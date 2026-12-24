@@ -49,3 +49,14 @@ star is theirs. Don't change those without asking.
   command in them and in the guides.
 - An agent approved for MCP can't use the API with the same approval. The command
   line asks for all of the app.
+- ★ Settings shows the real version, with the commit it was built from, and has a
+  "Check for updates" button. A version that isn't a release says so. The app shows
+  what is new and how to update, and never updates itself.
+- ★ It can also look for updates once a day, with a switch that is off by default. A
+  new version then shows as a message. That message comes once for each version: closing
+  it, following it, or clicking the button in Settings counts as seen, in every browser.
+- The server asks GitHub, not the browser, and the request doesn't even say which version
+  is running. When GitHub can't be reached, the button says so, and the daily check stays
+  quiet and tries again an hour later.
+- Anyone who can use the boards can look for updates, also without signing in at home,
+  because it doesn't change who has access. Agents and scripts can't.

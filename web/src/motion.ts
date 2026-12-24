@@ -5,7 +5,7 @@ import { drag, dropped } from './drag'
 import { forget, pictures, takeOff } from './glide'
 
 const inLine = '.card, .list:not(.new), .it, .cm, .parts > section, .wrap > .row, .rows > .row, .box'
-const alone = '.ft, .tile, .pop, .toast, dialog' // nothing around it has to make room
+const alone = '.ft, .tile, .pop, .toast, .news, dialog' // nothing around it has to make room
 const time = 180
 // What stands in a line only fades, at its full size and in its place. The
 // space for it opens first, and closes last.

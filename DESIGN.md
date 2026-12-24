@@ -231,6 +231,15 @@ Faces, radio buttons and the loading ring are always circles.
   stays where it is.
 - None of it for people who ask their device for less motion.
 
+## New version message
+
+- ★ It is a toast in the bottom right corner. It stays until it is closed, because it can
+  appear when nobody is looking.
+- The other messages stay at the bottom in the middle, with the same look. When one of
+  them shows on a window under 1,400 px, this one moves up to make room.
+- On a phone it is as wide as the screen, less the margins.
+- An open dialog covers it, because it is never urgent.
+
 ## Settings
 
 - ★ A menu on the left with an icon for each section, and one section at a time

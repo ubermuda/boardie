@@ -82,6 +82,7 @@ command under "Forgotten password" below lets you add them too.
 | `BOARDIE_MAX_UPLOAD_MB` | `25` | Largest attachment |
 | `BOARDIE_REQUESTS_PER_MINUTE` | `600` | Limit for each agent, script or browser |
 | `BOARDIE_SMTP_HOST`, `_PORT`, `_USERNAME`, `_PASSWORD`, `_FROM` | port `587` | To email a link when you forget your password |
+| `BOARDIE_RELEASES_URL` | this project on GitHub | Where to ask for the latest release, such as for a fork |
 | `BOARDIE_OIDC_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_NAME` | | To also sign in with OpenID Connect |
 
 **S3:** `s3://bucket?region=us-east-1`, with `AWS_ACCESS_KEY_ID` and
@@ -111,7 +112,13 @@ docker compose pull && docker compose up -d
 ```
 
 `BOARDIE_VERSION` in `.env` keeps you on one version, such as `0.1.0`. Without it
-you get the latest release each time you pull. Settings shows the version you run.
+you get the latest release each time you pull.
+
+Settings, under Updates, shows the version you run and has a button to look for a newer
+one. It can also look once a day, which is off until you turn it on. The server asks
+GitHub for the latest release and sends nothing about your install. Nothing is ever
+updated by itself. A version you built yourself can't be compared, so then you only see
+what the latest release is.
 
 The database is brought up to date when the app starts. To go back to an older
 version, restore the backup you made before updating.

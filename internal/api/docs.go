@@ -28,6 +28,7 @@ var apiTags = []*huma.Tag{
 	{Name: "Live updates"},
 	{Name: inAgents, Description: "Only for a signed-in person, not for keys."},
 	{Name: inSession, Description: "Used by the web app."},
+	{Name: inUpdates, Description: "Only for a person, not for keys."},
 }
 
 //go:embed docs.html

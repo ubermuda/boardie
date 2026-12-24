@@ -11,8 +11,8 @@ var (
 
 var release = regexp.MustCompile(`^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$`)
 
-// Released tells a published version from one that somebody built.
-func Released() bool { return release.MatchString(Version) }
+// IsRelease tells a published version from one that somebody built.
+func IsRelease(version string) bool { return release.MatchString(version) }
 
 // String is what the version command prints: 1.2.3 (abc1234).
 func String() string {

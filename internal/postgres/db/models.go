@@ -175,3 +175,11 @@ type Stream struct {
 	OwnerID core.ID
 	Seq     int64
 }
+
+type Update struct {
+	OnlyOne   bool
+	Daily     bool
+	CheckedAt *time.Time
+	Latest    []byte
+	Dismissed string
+}

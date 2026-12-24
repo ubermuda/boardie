@@ -172,6 +172,7 @@ function apply(e: Event) {
     agents = agents.filter((a) => a.id !== c.id)
     if (c.value) agents = [...agents, c.value as Agent].sort((a, b) => a.createdAt < b.createdAt ? -1 : 1)
   }
+  for (const c of e.changes) if (c.kind === 'update') session.value = { ...session.value, update: c.value as Session['update'] }
   if (/\.(archived|restored|deleted)$/.test(e.type)) archiveChanged.value++
   if (ops.value.some((o) => o.seq && o.seq <= seen)) ops.value = ops.value.filter((o) => !o.seq || o.seq > seen)
   changed()

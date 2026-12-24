@@ -17,12 +17,15 @@ import (
 	"github.com/ubermuda/boardie/internal/api"
 	"github.com/ubermuda/boardie/internal/attachments"
 	"github.com/ubermuda/boardie/internal/boards"
+	"github.com/ubermuda/boardie/internal/build"
 	"github.com/ubermuda/boardie/internal/config"
+	"github.com/ubermuda/boardie/internal/core"
 	"github.com/ubermuda/boardie/internal/live"
 	"github.com/ubermuda/boardie/internal/mail"
 	"github.com/ubermuda/boardie/internal/mcpserver"
 	"github.com/ubermuda/boardie/internal/oauth"
 	"github.com/ubermuda/boardie/internal/postgres"
+	"github.com/ubermuda/boardie/internal/updates"
 	"github.com/ubermuda/boardie/internal/web"
 )
 
@@ -34,6 +37,7 @@ type App struct {
 	Boards  *boards.Service
 	Access  *access.Service
 	Files   *attachments.Service
+	Updates *updates.Service
 	Hub     *live.Hub
 	API     *api.Server
 	Handler http.Handler
@@ -69,6 +73,14 @@ func New(ctx context.Context, c config.Config, version string) (*App, error) {
 		d.Close()
 		return nil, err
 	}
+	running := version
+	if !build.IsRelease(version) {
+		running = ""
+	}
+	a.Updates = updates.New(d, d, d, func(ctx context.Context) (core.ID, error) {
+		acc, err := a.Access.Account(ctx)
+		return acc.OwnerID, err
+	}, running, c.Releases)
 	stopping, stop := context.WithCancel(context.Background())
 	a.stop = stop
 	var hidden netip.Addr
@@ -76,7 +88,7 @@ func New(ctx context.Context, c config.Config, version string) (*App, error) {
 		hidden = gateway()
 	}
 	a.API = api.New(api.Deps{
-		Config: c, Version: version, Boards: a.Boards, Access: a.Access, OAuth: grants, Attachments: a.Files, Hub: a.Hub, Journal: d,
+		Config: c, Version: version, Boards: a.Boards, Access: a.Access, OAuth: grants, Attachments: a.Files, Updates: a.Updates, Hub: a.Hub, Journal: d,
 		Network:  access.Network{Base: c.Base, Proxies: c.Proxies, Gateway: hidden},
 		Sessions: d.Sessions(), Ping: d.Ping, Stopping: stopping,
 	})
@@ -96,6 +108,7 @@ func (a *App) Run(ctx context.Context) {
 		go fn(ctx)
 	}
 	go a.tidy(ctx)
+	go a.Updates.Run(ctx)
 	a.Hub.Run(ctx)
 }
 

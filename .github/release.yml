@@ -1,7 +1,7 @@
 # How the notes of a release are grouped. They come from the pull requests.
 changelog:
   categories:
-    - title: What's new
+    - title: New and fixed
       labels: ["*"]
       exclude: { labels: [dependencies, chore] }
     - title: Under the hood

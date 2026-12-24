@@ -13,6 +13,7 @@ import (
 	"github.com/ubermuda/boardie/internal/access"
 	"github.com/ubermuda/boardie/internal/build"
 	"github.com/ubermuda/boardie/internal/core"
+	"github.com/ubermuda/boardie/internal/updates"
 )
 
 // Session is what the web app needs to know before anything else.
@@ -30,11 +31,13 @@ type Session struct {
 	// CanSkip is true when setup can go without an account.
 	CanSkip    bool `json:"canSkip,omitempty" doc:"The account can be skipped, because this is the local network"`
 	NoPassword bool `json:"noPassword,omitempty" doc:"The install has no email and password"`
+	// Update is a new version nobody has been told about yet.
+	Update *updates.Notice `json:"update,omitempty" doc:"A new version to tell the person about"`
 }
 
 func (s *Server) Session(ctx context.Context) (Session, error) {
 	v := visitor(ctx)
-	out := Session{State: "signed-out", SignedIn: v.SignedIn, Version: s.Version, Released: build.Released(), CanEmail: s.Access.CanEmail(), MaxUploadMB: s.Config.MaxUploadMB}
+	out := Session{State: "signed-out", SignedIn: v.SignedIn, Version: s.Version, Released: build.IsRelease(s.Version), CanEmail: s.Access.CanEmail(), MaxUploadMB: s.Config.MaxUploadMB}
 	if s.Config.OIDC.Issuer != "" {
 		out.OIDCName = s.Config.OIDC.Name
 	}
@@ -48,6 +51,8 @@ func (s *Server) Session(ctx context.Context) (Session, error) {
 	case v.Actor.OwnerID != "":
 		out.State, out.Commit = "open", build.Commit
 		out.AskLocal = v.SignedIn && a.LocalSignIn == access.NotChosen
+		out.Update, err = s.Updates.Notice(ctx)
+		return out, err
 	}
 	return out, nil
 }

@@ -78,7 +78,7 @@ export function Edit({ value, save, done, multiline, take: outer, ...rest }: { t
       onInput={(e: Event) => set((e.target as HTMLInputElement).value.replace(/\n/g, ''))}
       onKeyDown={(e: KeyboardEvent) => {
         if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); el.current!.blur() }
-        if (e.key === 'Escape' && draft !== null) { e.preventDefault(); e.stopPropagation(); drop.current = true; el.current!.blur() }
+        if (e.key === 'Escape' && (draft !== null || done)) { e.preventDefault(); e.stopPropagation(); drop.current = true; el.current!.blur() }
       }}
       onBlur={() => {
         const v = draft?.trim()

@@ -7,10 +7,10 @@ import {
 } from './actions'
 import { get } from './api'
 import { Markdown } from './markdown'
-import { Checklist, Clock, pastIcon } from './past'
+import { Checklist, Clock, pastIcon, Pencil } from './past'
 import { back, boardPath } from './router'
 import { canEdit, loadCard, loadHistory, problem, run, session, shownBoard, shownCard, type ShownCard } from './store'
-import type { Attachment, Comment, HistoryEntry } from './types'
+import type { Attachment, Comment, HistoryEntry, Item } from './types'
 import { Clip, Close, Dialog, Edit, focus, Person, plural, Plus, question, Speech, Text, Time, useLeave, who } from './ui'
 
 const sure = (title: string, text: string, label: string, yes: () => void) => { question.value = { title, text, label, yes } }
@@ -65,10 +65,7 @@ function Details({ d }: { d: ShownCard }) {
             <div class="bar" role="progressbar" aria-label={k.name} aria-valuemin={0} aria-valuemax={items.length} aria-valuenow={n}><div style={`width:${items.length ? n / items.length * 100 : 0}%`} /></div>
             {hiding && n > 0 && n === items.length && <p class="hint">All items are completed and hidden.</p>}
             {items.map((i) => hiding && i.done ? null : (
-              <div class="it" key={i.id}>
-                <label><input class="check" type="checkbox" checked={i.done} onChange={() => updateItem(id, i.id, { done: !i.done })} /><span class={i.done ? 'done' : ''}>{i.text}</span></label>
-                <button class="ico" aria-label={`Remove ${i.text}`} onClick={() => sure('Remove this item?', `“${i.text}” will be gone. This can’t be undone.`, 'Remove', () => deleteItem(id, i.id))}><Close size={12} /></button>
-              </div>
+              <ItemLine key={i.id} card={id} i={i} />
             ))}
             <AddItem add={(t) => createItem(id, k.id, t)} />
           </section>
@@ -143,6 +140,21 @@ function DescriptionPart({ id, text }: { id: string; text: string }) {
         </Leave>
       )}
     </section>
+  )
+}
+
+function ItemLine({ card, i }: { card: string; i: Item }) {
+  const [editing, setEditing] = useState(false)
+  const tick = <input class="check" type="checkbox" aria-label={editing ? i.text : undefined} checked={i.done} onChange={() => updateItem(card, i.id, { done: !i.done })} />
+  // The cursor starts at the end of the text.
+  const start = (el: HTMLElement | null) => { if (el && !el.dataset.met) { focus(el); (el as HTMLTextAreaElement).setSelectionRange(1e4, 1e4) } }
+  if (editing) return <div class="it">{tick}<Edit aria-label="Checklist item" multiline maxLength={1000} take={start} value={i.text} save={(text) => updateItem(card, i.id, { text })} done={() => setEditing(false)} /></div>
+  return (
+    <div class="it">
+      <label>{tick}<span class={i.done ? 'done' : ''}>{i.text}</span></label>
+      <button class="ico" aria-label={`Edit ${i.text}`} title="Edit" onClick={() => { if (canEdit()) setEditing(true) }}><Pencil /></button>
+      <button class="ico" aria-label={`Remove ${i.text}`} title="Remove" onClick={() => sure('Remove this item?', `“${i.text}” will be gone. This can’t be undone.`, 'Remove', () => deleteItem(card, i.id))}><Close size={12} /></button>
+    </div>
   )
 }
 

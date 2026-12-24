@@ -98,10 +98,10 @@ export function archiveList(boardId: string, id: string) {
 
 /* Cards */
 
-export function createCard(boardId: string, listId: string, title: string, description: string) {
+export function createCard(boardId: string, listId: string, title: string) {
   const id = newId(), at = spot(cardsOf(boardId, listId), -1)
-  const c: Card = { id, boardId, listId, title, position: at.position, hasDescription: !!description, itemsDone: 0, itemsTotal: 0, comments: 0, attachments: 0, createdAt: now() }
-  return change('The card', [{ kind: 'card', id, make: c }], () => call('POST', `/lists/${listId}/cards`, { id, title, description }))
+  const c: Card = { id, boardId, listId, title, position: at.position, hasDescription: false, itemsDone: 0, itemsTotal: 0, comments: 0, attachments: 0, createdAt: now() }
+  return change('The card', [{ kind: 'card', id, make: c }], () => call('POST', `/lists/${listId}/cards`, { id, title }))
 }
 
 /** Moves a card to an index in a list, counted without the card itself. -1 is the end. */

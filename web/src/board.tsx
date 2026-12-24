@@ -6,7 +6,7 @@ import { cancel, drag, dropped, ghost, over, press } from './drag'
 import { cardPath } from './router'
 import { canEdit, expectCard, loadBoard, run, shownBoard, touched, type ShownBoard } from './store'
 import type { Card, List } from './types'
-import { Check, Clip, Dots, Down, Edit, focus, Plus, Pop, Speech, Text } from './ui'
+import { Check, Clip, Dots, Down, Edit, focus, Plus, Pop, Speech, Text, useLeave } from './ui'
 
 const adding = signal<string | null>(null) // list a card is being added to
 const menu = signal<string | null>(null) // list whose menu is open
@@ -151,34 +151,37 @@ class Front extends Component<{ card: Card; lift: boolean; by: string | undefine
 }
 
 function AddCard({ list }: { list: List }) {
-  const [title, setTitle] = useState(''), [text, setText] = useState('')
+  const [title, setTitle] = useState('')
   const box = useRef<HTMLInputElement>(null)
   const add = () => {
-    const t = title.trim(), d = text.trim()
+    const t = title.trim()
     if (!t || !canEdit()) return
-    createCard(list.boardId, list.id, t, d).then((ok) => { if (!ok) { setTitle((v) => v || t); setText((v) => v || d) } })
-    setTitle(''); setText('')
+    createCard(list.boardId, list.id, t).then((ok) => { if (!ok) setTitle((v) => v || t) })
+    setTitle('')
     box.current?.focus()
     requestAnimationFrame(() => box.current?.closest('.cards')?.scrollTo({ top: 1e9 }))
   }
-  const cancelAdd = () => { adding.value = null }
+  const cancelAdd = () => { if (adding.peek() === list.id) adding.value = null }
+  const form = useLeave<HTMLFormElement>(cancelAdd)
   useLayoutEffect(() => { box.current?.focus({ preventScroll: true }); box.current?.closest('.cards')?.scrollTo({ top: 1e9 }) }, [])
   return (
-    <form class="draft" onSubmit={(e) => { e.preventDefault(); add() }} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); cancelAdd() } }}>
+    <form class="draft" ref={form} onSubmit={(e) => { e.preventDefault(); add() }} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); cancelAdd() } }}>
       <input class="field" aria-label="Card title" placeholder="Card title" maxLength={500} ref={box} value={title} onInput={(e) => setTitle(e.currentTarget.value)} />
-      <textarea class="field" aria-label="Description, optional" placeholder="Description (optional)" rows={2} value={text} onInput={(e) => setText(e.currentTarget.value)}
-        onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); add() } }} />
       <div class="acts"><button class="btn sm" type="submit">Add card</button><button class="btn sm sec" type="button" onClick={cancelAdd}>Cancel</button></div>
     </form>
   )
 }
 
 function AddList({ board }: { board: string }) {
-  const [open, setOpen] = useState(false), [name, setName] = useState('')
-  if (!open) return <button class="addl" onClick={() => setOpen(true)}>Add a list</button>
-  const close = () => { setOpen(false); setName('') }
+  const [open, setOpen] = useState(false)
+  return open ? <NewList board={board} close={() => setOpen(false)} /> : <button class="addl" onClick={() => setOpen(true)}><Plus />Add a list</button>
+}
+
+function NewList({ board, close }: { board: string; close: () => void }) {
+  const [name, setName] = useState('')
+  const form = useLeave<HTMLFormElement>(close)
   return (
-    <form class="list new" onSubmit={(e) => { e.preventDefault(); if (name.trim() && canEdit()) { createList(board, name.trim()); close() } }} onKeyDown={(e) => { if (e.key === 'Escape') close() }}>
+    <form class="list new" ref={form} onSubmit={(e) => { e.preventDefault(); if (name.trim() && canEdit()) { createList(board, name.trim()); close() } }} onKeyDown={(e) => { if (e.key === 'Escape') close() }}>
       <input class="field" aria-label="List name" placeholder="List name" maxLength={200} ref={focus} value={name} onInput={(e) => setName(e.currentTarget.value)} />
       <div class="acts"><button class="btn sm" type="submit">Add list</button><button class="btn sm sec" type="button" onClick={close}>Cancel</button></div>
     </form>

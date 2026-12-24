@@ -65,8 +65,8 @@ describe('changes by the person', () => {
   })
 
   it('are sent in order, one at a time', async () => {
-    createCard('b', 'l1', 'first', '')
-    createCard('b', 'l1', 'second', '')
+    createCard('b', 'l1', 'first')
+    createCard('b', 'l1', 'second')
     expect(shown().l1).toEqual(['x', 'y', 'first', 'second'])
     await settle()
     expect(sent.map((s) => (s.body as { title: string }).title)).toEqual(['first', 'second'])

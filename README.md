@@ -110,8 +110,8 @@ Measured with a board of 1,000 cards on December 24, 2026:
 | Everything the browser downloads | 98 KB |
 | Memory after a new install | 29 MB, and 54 MB for PostgreSQL |
 
-Everything ran on a GitHub Actions machine with Ubuntu 24.04. The times are how long the server takes to answer, without the network. They are the
-median of 40 requests, from
+Everything ran on a GitHub Actions machine with Ubuntu 24.04. The times are how long the
+server takes to answer, without the network: the median of 40 requests, from
 [this test](cmd/boardie/speed_test.go). The download is compressed, and includes the font.
 
 The checks fail when an answer takes more than 50 ms, the server uses more than 100 MB,

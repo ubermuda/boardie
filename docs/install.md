@@ -101,8 +101,13 @@ provider under Settings. Only the linked person gets in.
 ```sh
 scripts/backup
 git pull    # the compose file can change too
-docker compose pull --ignore-buildable
-docker compose up -d --build    # without --build once there is a release
+docker compose up -d --build
+```
+
+Once there is a release, this takes the published image instead of building one:
+
+```sh
+docker compose pull && docker compose up -d
 ```
 
 `BOARDIE_VERSION` in `.env` keeps you on one version, such as `0.1.0`. Without it

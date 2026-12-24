@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/mail"
+	"slices"
 	"strings"
 	"time"
 
@@ -316,6 +317,30 @@ func (s *Service) approveAgent(ctx context.Context, name string, also func(ctx c
 		}
 		return core.Set("agent", g.ID, g), also(ctx, g)
 	})
+}
+
+// RenameAgent changes the name shown next to future changes.
+func (s *Service) RenameAgent(ctx context.Context, id core.ID, name string) (g Agent, err error) {
+	if name, err = cleanName(name); err != nil {
+		return g, err
+	}
+	err = s.writeAgent(ctx, "agent.renamed", func(ctx context.Context, a core.Actor) (core.Change, error) {
+		others, err := s.store.Agents(ctx, a.OwnerID)
+		if err != nil {
+			return core.Change{}, err
+		}
+		i := slices.IndexFunc(others, func(o Agent) bool { return o.ID == id })
+		if i < 0 {
+			return core.Change{}, core.NotFound("That agent or script isn’t connected.")
+		}
+		g = others[i]
+		if taken(slices.Delete(others, i, i+1), name) {
+			return core.Change{}, core.Conflict("“%s” is already connected. Choose another name.", name)
+		}
+		g.Name = name
+		return core.Set("agent", g.ID, g), s.store.RenameAgent(ctx, id, name)
+	})
+	return g, err
 }
 
 // Disconnect removes an agent's access at once. What it did stays.

@@ -121,7 +121,7 @@ func (s *Server) boardRoutes(api huma.API) {
 			return b().CreateCard(ctx, in.ID, boards.NewCard{ID: i.ID, Title: i.Title, Description: i.Description, Placement: i.to()})
 		})
 	add(api, operation("GET", "/cards/{id}", "get-card", inCards, "Get a card", "Everything on the card."),
-		func(ctx context.Context, in *ByID) (CardView, error) { return s.card(ctx, in.ID) })
+		func(ctx context.Context, in *ByID) (CardView, error) { return s.Card(ctx, in.ID) })
 	add(api, operation("PATCH", "/cards/{id}", "update-card", inCards, "Change a card", "Its title or description. The description from before is kept in the history."),
 		func(ctx context.Context, in *struct {
 			ByID
@@ -247,7 +247,8 @@ type CardView struct {
 	boards.CardView
 }
 
-func (s *Server) card(ctx context.Context, id core.ID) (CardView, error) {
+// Card reads a whole card.
+func (s *Server) Card(ctx context.Context, id core.ID) (CardView, error) {
 	v, err := s.Boards.Card(ctx, id)
 	return CardView{v}, err
 }

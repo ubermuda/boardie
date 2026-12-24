@@ -42,6 +42,10 @@ func Open(ctx context.Context, url string) (*DB, error) {
 		return nil, err
 	}
 	d := &DB{pool: pool}
+	if err := d.wait(ctx); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("the database doesn’t answer: %w", err)
+	}
 	if err := d.migrate(ctx); err != nil {
 		pool.Close()
 		return nil, fmt.Errorf("updating the database: %w", err)
@@ -52,6 +56,23 @@ func Open(ctx context.Context, url string) (*DB, error) {
 func (d *DB) Close() { d.pool.Close() }
 
 func (d *DB) Ping(ctx context.Context) error { return d.pool.Ping(ctx) }
+
+// wait gives a database that starts along with the app time to get ready.
+func (d *DB) wait(ctx context.Context) (err error) {
+	for range 60 {
+		var refused *pgconn.PgError
+		// 57P03: it is starting up. Any other answer, such as a wrong password, is final.
+		if err = d.Ping(ctx); err == nil || errors.As(err, &refused) && refused.Code != "57P03" {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+	return err
+}
 
 func (d *DB) migrate(ctx context.Context) error {
 	dir, err := subFS()

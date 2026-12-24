@@ -61,6 +61,7 @@ type Store interface {
 	Agent(ctx context.Context, id core.ID) (owner core.ID, a Agent, err error)
 	AgentByKey(ctx context.Context, keyHash []byte) (owner core.ID, a Agent, err error)
 	InsertAgent(ctx context.Context, owner core.ID, a Agent, keyHash []byte) error
+	RenameAgent(ctx context.Context, id core.ID, name string) error
 	DeleteAgent(ctx context.Context, owner, id core.ID) error
 	TouchAgent(ctx context.Context, id core.ID, at time.Time) error
 

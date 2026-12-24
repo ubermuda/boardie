@@ -67,6 +67,10 @@ func (d *DB) InsertAgent(ctx context.Context, owner core.ID, a access.Agent, key
 	}), "agent or script")
 }
 
+func (d *DB) RenameAgent(ctx context.Context, id core.ID, name string) error {
+	return d.q(ctx).RenameAgent(ctx, db.RenameAgentParams{ID: id, Name: name})
+}
+
 func (d *DB) DeleteAgent(ctx context.Context, owner, id core.ID) error {
 	n, err := d.q(ctx).DeleteAgent(ctx, db.DeleteAgentParams{OwnerID: owner, ID: id})
 	if err == nil && n == 0 {

@@ -46,3 +46,6 @@ DELETE FROM agents WHERE owner_id = $1 AND id = $2;
 
 -- name: TouchAgent :exec
 UPDATE agents SET last_active_at = $2 WHERE id = $1;
+
+-- name: RenameAgent :exec
+UPDATE agents SET name = $2 WHERE id = $1;

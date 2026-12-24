@@ -217,6 +217,20 @@ func (q *Queries) PruneSessions(ctx context.Context) error {
 	return err
 }
 
+const renameAgent = `-- name: RenameAgent :exec
+UPDATE agents SET name = $2 WHERE id = $1
+`
+
+type RenameAgentParams struct {
+	ID   core.ID
+	Name string
+}
+
+func (q *Queries) RenameAgent(ctx context.Context, arg RenameAgentParams) error {
+	_, err := q.db.Exec(ctx, renameAgent, arg.ID, arg.Name)
+	return err
+}
+
 const saveSession = `-- name: SaveSession :exec
 INSERT INTO sessions (token, data, expires) VALUES ($1, $2, $3)
 ON CONFLICT (token) DO UPDATE SET data = excluded.data, expires = excluded.expires

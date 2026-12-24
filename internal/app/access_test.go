@@ -1,7 +1,6 @@
 package app_test
 
 import (
-	"encoding/json"
 	"net/http"
 	"regexp"
 	"strings"
@@ -201,6 +200,13 @@ func TestAgents(t *testing.T) {
 		t.Fatalf("agents: %+v", list)
 	}
 
+	owner.ok("PATCH", "/api/v1/agents/"+id, map[string]any{"name": "Claude"}, nil)
+	claude.ok("PATCH", "/api/v1/cards/"+made.ID, map[string]any{"title": "Write it all down"}, nil)
+	owner.ok("GET", "/api/v1/cards/"+made.ID, nil, &card)
+	if card.History[0].Actor.Name != "Claude" || card.History[1].Actor.Name != "Claude Code" {
+		t.Fatalf("history: %+v", card.History)
+	}
+
 	// Disconnecting ends open streams too, at once.
 	stream := claude.follow("")
 	other, _ := in.agent(owner, "Backup script")
@@ -216,7 +222,7 @@ func TestAgents(t *testing.T) {
 	claude.fails(401, "GET", "/api/v1/boards", nil)
 	other.ok("GET", "/api/v1/boards", nil, nil)
 	owner.ok("GET", "/api/v1/cards/"+made.ID, nil, &card)
-	if card.History[0].Actor.Name != "Claude Code" {
+	if card.History[0].Actor.Name != "Claude" {
 		t.Fatal("its past changes should stay")
 	}
 }
@@ -274,5 +280,3 @@ func TestReference(t *testing.T) {
 	}
 	in.from(outside).fails(404, "GET", "/api/v1/nothing", nil)
 }
-
-var _ = json.Marshal

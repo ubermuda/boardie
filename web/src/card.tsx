@@ -9,7 +9,9 @@ import { Markdown } from './markdown'
 import { back, boardPath } from './router'
 import { canEdit, loadCard, loadHistory, problem, run, session, shownBoard, shownCard, type ShownCard } from './store'
 import type { Attachment, Comment, HistoryEntry } from './types'
-import { Close, Dialog, Edit, focus, Person, Plus, question, Time, useLeave, who } from './ui'
+import { Close, Dialog, Edit, focus, Person, plural, Plus, question, Time, useLeave, who } from './ui'
+
+const sure = (title: string, text: string, label: string, yes: () => void) => { question.value = { title, text, label, yes } }
 
 export function CardDialog({ id, board }: { id: string; board: string }) {
   const b = shownBoard(board).value, d = shownCard(id).value
@@ -20,7 +22,7 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
   const close = () => back(boardPath(board))
   if (!front) return missing ? <Dialog label="Card" width={420} close={close}><h2>This card doesn’t exist</h2><p>It may have been deleted.</p><button class="btn sec" onClick={close}>Close</button></Dialog> : null
   const c = front, archived = !!c.archivedAt
-  const add = (files: Iterable<File>) => { if (d && !archived) for (const f of files) attach(id, f, session.value.maxUploadMb) }
+  const add = (files: Iterable<File>) => { if (!d || archived) return; setHistory(false); for (const f of files) attach(id, f, session.value.maxUploadMb) }
   return (
     <Dialog label={c.title} width={820} close={close} padded={false} drop={add} dropText={d && !archived ? 'Drop to attach' : ''}>
       <div class="ct">
@@ -29,20 +31,21 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
       </div>
       {archived && <div class="note"><span class="grow">This card is archived.</span><button class="btn sm" onClick={() => run('POST', `/cards/${id}/restore`)}>Restore</button></div>}
       <div class="two">
-        <div class="parts" inert={archived}>{d && <Details d={d} />}</div>
+        {/* The card stays there behind its history, so unsaved text is kept. */}
+        <div class="parts" inert={archived} style={history ? 'display:none' : ''}>{d && <Details d={d} />}</div>
+        {history && d && <History d={d} archived={archived} back={() => setHistory(false)} />}
         <aside>
           <div class="tools" inert={archived}>
           {b && <div><label class="l" for="mv">List</label><select class="field" id="mv" value={c.listId} onChange={(e) => moveCard(board, id, e.currentTarget.value, -1)}>{b.lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></div>}
-          <button class="btn sec" onClick={() => createChecklist(id)}>Add checklist</button>
+          <button class="btn sec" onClick={() => { setHistory(false); createChecklist(id) }}>Add checklist</button>
           <label class="btn sec file">Attach a file<input type="file" multiple onChange={(e) => { add([...e.currentTarget.files ?? []]); e.currentTarget.value = '' }} /></label>
           </div>
-          <button class="btn sec" aria-haspopup="dialog" onClick={() => setHistory(true)}>History</button>
+          <button class="btn sec" aria-pressed={history} onClick={() => setHistory(!history)}>History</button>
           {!archived && <button class="btn sec" onClick={() => {
             question.value = { title: 'Archive this card?', text: 'It leaves the board. You can bring it back from the archive.', label: 'Archive', safe: true, yes: () => { close(); archiveCard(board, id) } }
           }}>Archive card</button>}
         </aside>
       </div>
-      {history && d && <HistoryDialog d={d} archived={archived} close={() => setHistory(false)} />}
     </Dialog>
   )
 }
@@ -56,13 +59,13 @@ function Details({ d }: { d: ShownCard }) {
         const n = items.filter((i) => i.done).length, hiding = hidden.value.includes(k.id)
         return (
           <section key={k.id}>
-            <div class="kh"><Edit class="field bare" aria-label="Checklist name" maxLength={200} value={k.name} save={(v: string) => renameChecklist(k.id, v)} /><span class="hint">{n} of {items.length}</span>{(n > 0 || hiding) && <button class="btn sm sec" onClick={() => hide(k.id, !hiding)}>{hiding ? 'Show completed' : 'Hide completed'}</button>}<button class="btn sm sec" onClick={() => deleteChecklist(id, k.id)}>Remove</button></div>
+            <div class="kh"><Edit class="field bare" aria-label="Checklist name" maxLength={200} value={k.name} save={(v: string) => renameChecklist(k.id, v)} /><span class="hint">{n} of {items.length}</span>{(n > 0 || hiding) && <button class="btn sm sec" onClick={() => hide(k.id, !hiding)}>{hiding ? 'Show completed' : 'Hide completed'}</button>}<button class="btn sm sec" onClick={() => sure(`Remove “${k.name}”?`, items.length ? `Its ${plural(items.length, 'item')} ${items.length === 1 ? 'goes' : 'go'} too. This can’t be undone.` : 'This can’t be undone.', 'Remove', () => deleteChecklist(id, k.id))}>Remove</button></div>
             <div class="bar" role="progressbar" aria-label={k.name} aria-valuemin={0} aria-valuemax={items.length} aria-valuenow={n}><div style={`width:${items.length ? n / items.length * 100 : 0}%`} /></div>
             {hiding && n > 0 && n === items.length && <p class="hint">All items are completed and hidden.</p>}
             {items.map((i) => hiding && i.done ? null : (
               <div class="it" key={i.id}>
                 <label><input class="check" type="checkbox" checked={i.done} onChange={() => updateItem(id, i.id, { done: !i.done })} /><span class={i.done ? 'done' : ''}>{i.text}</span></label>
-                <button class="ico" aria-label={`Remove ${i.text}`} onClick={() => deleteItem(id, i.id)}><Close size={12} /></button>
+                <button class="ico" aria-label={`Remove ${i.text}`} onClick={() => sure('Remove this item?', `“${i.text}” will be gone. This can’t be undone.`, 'Remove', () => deleteItem(id, i.id))}><Close size={12} /></button>
               </div>
             ))}
             <AddItem add={(t) => createItem(id, k.id, t)} />
@@ -75,16 +78,16 @@ function Details({ d }: { d: ShownCard }) {
   )
 }
 
-function HistoryDialog({ d, archived, close }: { d: ShownCard; archived: boolean; close: () => void }) {
-  const id = d.card.id
+function History({ d, archived, back }: { d: ShownCard; archived: boolean; back: () => void }) {
+  const id = d.card.id, top = useRef<HTMLDivElement>(null)
+  // On a phone the button is far below.
+  useEffect(() => { top.current!.scrollIntoView({ block: 'nearest' }) }, [])
   return (
-    <Dialog label="History" width={560} close={close}>
-      <div class="head slim"><h2>History</h2><button class="ico big" aria-label="Close history" onClick={close}><Close /></button></div>
-      <div>
-        {d.history.map((h) => <HistoryLine key={h.id} card={id} h={h} fixed={archived} />)}
-        {d.moreHistory && <button class="link" onClick={() => { loadHistory(id).catch(() => {}) }}>Show older</button>}
-      </div>
-    </Dialog>
+    <section class="past">
+      <div class="head slim" ref={top}><h3>History</h3><button class="btn sm sec" onClick={back}>Back to the card</button></div>
+      {d.history.map((h) => <HistoryLine key={h.id} card={id} h={h} fixed={archived} />)}
+      {d.moreHistory && <button class="link" onClick={() => { loadHistory(id).catch(() => {}) }}>Show older</button>}
+    </section>
   )
 }
 
@@ -188,7 +191,7 @@ function CommentLine({ card, m }: { card: string; m: Comment }) {
       <div>
         <div class="cmh"><strong>{name}</strong>{m.author.automated && <span class="auto">Automated</span>}<Time at={m.createdAt} />{m.editedAt && <span class="hint">Edited</span>}</div>
         {draft === null
-          ? <><div class="say"><Markdown text={m.text} /></div><div class="cma"><button aria-label="Edit comment" onClick={() => set(m.text)}>Edit</button><button aria-label="Delete comment" onClick={() => deleteComment(card, m.id)}>Delete</button></div></>
+          ? <><div class="say"><Markdown text={m.text} /></div><div class="cma"><button aria-label="Edit comment" onClick={() => set(m.text)}>Edit</button><button aria-label="Delete comment" onClick={() => sure('Delete this comment?', 'This can’t be undone.', 'Delete', () => deleteComment(card, m.id))}>Delete</button></div></>
           : <><textarea class="field" aria-label="Edit comment" ref={focus} rows={3} value={draft} onInput={(e) => set(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save(); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (draft === m.text) set(null) } }} />
             <div class="acts" style="margin-top:8px"><button class="btn sm" onClick={save}>Save</button><button class="btn sm sec" onClick={() => set(null)}>Cancel</button></div></>}
       </div>
@@ -217,7 +220,7 @@ function FileTile({ card, a }: { card: string; a: Attachment }) {
   return (
     <div class="ft">
       {sending ? <div class="pic">{picture}</div> : <a class="pic" data-plain href={`/api/v1/attachments/${a.id}/file`} target="_blank" rel="noopener" aria-label={`Open ${a.name}`}>{picture}</a>}
-      <div class="fd"><p title={a.name}>{a.name}</p><div><span class="hint">{sending ? 'Uploading…' : size(a.size)}</span>{!sending && <button class="link" aria-label={`Remove ${a.name}`} onClick={() => deleteAttachment(card, a.id)}>Remove</button>}</div></div>
+      <div class="fd"><p title={a.name}>{a.name}</p><div><span class="hint">{sending ? 'Uploading…' : size(a.size)}</span>{!sending && <button class="link" aria-label={`Remove ${a.name}`} onClick={() => sure('Remove this file?', `${a.name} will be deleted. This can’t be undone.`, 'Remove', () => deleteAttachment(card, a.id))}>Remove</button>}</div></div>
     </div>
   )
 }

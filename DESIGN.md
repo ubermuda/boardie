@@ -30,7 +30,9 @@ exist yet. What a feature does, or that it exists, goes in `docs/product.md`.
   across the full width of the list.
 - Color says something: which board, which list, the main action, a problem.
   Everything else is gray.
-- ★ The accent color, `--act`, is a bit dim. A brighter blue was too much.
+- ★ The accent color, `--act`, is dim. Two brighter blues were too much.
+- ★ The focus outline is quiet: 2 px in the accent color. It sits on the edge of a
+  field and just outside anything else, and has a contrast of at least 3 to 1.
 - Shadows are soft and tinted by the board. Only what floats has a strong one:
   a dialog, a menu, a message, a card being dragged.
 - Colors are variables at the top of `web/src/style.css`, each with a light and

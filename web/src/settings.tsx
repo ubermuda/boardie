@@ -1,86 +1,142 @@
-import type { ComponentChildren } from 'preact'
+import { Fragment, type ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { ApiError, call } from './api'
 import { harnesses, skill, type Step } from './harnesses'
 import { path } from './router'
-import { loadAgents, online, problem, run, session, shownAgents } from './store'
+import { canEdit, loadAgents, online, problem, run, session, shownAgents, track } from './store'
 import { setTheme, theme, type Theme } from './theme'
 import { toast } from './toast'
 import type { Agent, SignInSettings } from './types'
-import { Act, Dialog, Edit, focus, question, saving, State, Wait, when } from './ui'
+import { Act, Down, focus, icon, question, saving, State, Wait, when } from './ui'
 
-const tabs = [['', 'Agents and scripts'], ['sign-in', 'Sign-in'], ['appearance', 'Appearance']] as const
+const round = { 'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }
+const Terminal = icon(18, <path d="M4.5 3h9A2.5 2.5 0 0 1 16 5.5v7a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 2 12.5v-7A2.5 2.5 0 0 1 4.5 3zM5.5 7l2 2-2 2M9.5 11h3" />, round)
+const Lock = icon(18, <path d="M4 8h10v7.5H4zM6 8V5.5a3 3 0 0 1 6 0V8" />, round)
+const Half = icon(18, <path d="M9 2.5a6.5 6.5 0 1 0 0 13zM9 2.5a6.5 6.5 0 0 1 0 13" />, round)
+const parts = [['', 'Agents and scripts', Terminal], ['sign-in', 'Sign-in', Lock], ['appearance', 'Appearance', Half]] as const
 
 export function SettingsScreen({ tab }: { tab: string }) {
+  const [id, title, Icon] = parts.find(([x]) => x === tab) ?? parts[0]
+  const locked = id !== 'appearance' && !session.value.signedIn
   return (
-    <main class="page"><div class="wrap thin">
-      <h1 class="gapped">Settings</h1>
-      <nav class="tabs" aria-label="Settings">{tabs.map(([id, label]) => <a key={id} class="tab" aria-current={tab === id ? 'page' : undefined} href={'/settings' + (id && '/' + id)}>{label}</a>)}</nav>
-      {tab === 'appearance' ? <Appearance /> : !session.value.signedIn ? <SignInFirst /> : tab === 'sign-in' ? <SignIn /> : <Agents />}
+    <main class="page"><div class="wrap set">
+      <h1>Settings</h1>
+      <nav class="tabs" aria-label="Settings">{parts.map(([x, label, I]) => <a key={x} class="tab" aria-current={id === x ? 'page' : undefined} href={'/settings' + (x && '/' + x)}><I />{label}</a>)}</nav>
+      <section class="sheet" key={id} aria-labelledby="part">
+        {locked ? <SignInFirst /> : <><div class="sect"><Icon /><h2 id="part">{title}</h2></div><div class="in">{id === 'appearance' ? <Appearance /> : id === 'sign-in' ? <SignIn /> : <Agents />}</div></>}
+      </section>
       <p class="foot"><a data-plain href="/api">API reference</a><a data-plain href="/source.tar.gz">Source code</a><span>Version {session.value.version}</span></p>
     </div></main>
   )
 }
 
 const SignInFirst = () => (
-  <><h2>Sign in to change this</h2><p class="gapped lead">You’re in without signing in, because this device is on your local network. These settings decide who has access, so they need your password.</p><a class="btn" data-plain href={'/sign-in?next=' + encodeURIComponent(path.value)}>Sign in</a></>
+  <><h2 id="part">Sign in to change this</h2><p class="gapped lead">You’re in without signing in, because this device is on your local network. These settings decide who has access, so they need your password.</p><a class="btn" data-plain href={'/sign-in?next=' + encodeURIComponent(path.value)}>Sign in</a></>
 )
+
+/** A form or steps that open in place. When asked for, it scrolls into view. Escape closes it. */
+function Box({ asked = true, close, children }: { asked?: boolean; close?: () => void; children: ComponentChildren }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (asked) ref.current!.scrollIntoView({ block: 'nearest' }) }, [])
+  return <div class="box" ref={ref} onKeyDown={(e) => { if (e.key === 'Escape' && close) { e.preventDefault(); close() } }}>{children}</div>
+}
 
 /* Agents and scripts */
 
 function Agents() {
   const all = shownAgents.value
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState<'connect' | 'key' | null>(null)
+  // What was asked for with a button gets the focus, and gives it back.
+  const [asked, setAsked] = useState(false), back = useRef('')
   useEffect(() => { loadAgents().catch(() => { problem.value = 'The list couldn’t be loaded. Try again.' }) }, [])
+  // With nothing connected the steps are open. They stay when the first one connects, as there may be more to do.
+  const none = all?.length === 0, box = open ?? (none ? 'connect' : null)
+  useEffect(() => { if (none && !open) { setAsked(false); setOpen('connect') } }, [none, open])
+  const show = (b: 'connect' | 'key') => { setAsked(true); setOpen(b) }
+  const close = () => { back.current = box ?? ''; setAsked(false); setOpen(null) }
+  const opener = (b: string) => (el: HTMLElement | null) => { if (el && back.current === b) { back.current = ''; focus(el) } }
+  if (!all) return <Wait />
   return (
     <>
-      <h2>Agents and scripts</h2>
-      <p class="lead gapped">Connect AI agents and scripts to your boards. Each one can do anything you can do on a board, and its changes show under its name.</p>
-      <Connect />
-      <div class="row"><div class="grow"><p class="strong">Scripts, and agents that can’t sign in</p><p class="hint">They use a key instead. The <a data-plain href="/api">API reference</a> says how.</p></div><button class="btn sm sec" onClick={() => setOpen(true)}>Create a key</button></div>
-      <h2 class="next">Connected</h2>
-      {!all && <Wait />}
-      {all?.length === 0 && <p class="none">Nothing is connected yet.</p>}
-      {all?.map((a) => <AgentLine key={a.id} a={a} />)}
-      {open && <AddAgent close={() => setOpen(false)} />}
+      <p class="soft">Connect AI agents and scripts to your boards. Each one can do anything you can do on a board, and its changes show under its name.</p>
+      {none ? <p>Nothing is connected yet.</p> : <div class="rows">{all.map((a) => <AgentLine key={a.id} a={a} />)}</div>}
+      {box === 'connect' && <Connect key="connect" asked={asked} close={none ? undefined : close} makeKey={() => show('key')} />}
+      {box === 'key' && <AddKey key="key" close={close} />}
+      {!box && <div class="acts wraps"><button class="btn" ref={opener('connect')} onClick={() => show('connect')}>Connect an agent</button><button class="btn sec" ref={opener('key')} onClick={() => show('key')}>Create a key</button></div>}
     </>
   )
 }
 
-function Connect() {
+function Connect({ asked, close, makeKey }: { asked: boolean; close?: () => void; makeKey: () => void }) {
   const [id, pick] = useState(harnesses[0]!.id)
   const h = harnesses.find((x) => x.id === id)!
   return (
-    <div class="connect">
-      <div><label class="l" for="hs">Which agent do you use?</label><select class="field" id="hs" value={id} onChange={(e) => pick(e.currentTarget.value)}>{harnesses.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
+    <Box asked={asked} close={close}>
+      <div><label class="l" for="hs">Which agent do you use?</label><select class="field" id="hs" ref={asked ? focus : undefined} value={id} onChange={(e) => pick(e.currentTarget.value)}>{harnesses.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
       {h.steps(location.origin).map((s) => <CodeStep key={id + s.code} s={s} />)}
       {h.note && <p class="hint">{h.note}</p>}
-      <details><summary>Or use the command line</summary><div class="connect">
+      <details><summary><Down />Or use the command line</summary><div>
         <p>For agents that work in a shell. Install the command first, as <span class="mono">docs/cli.md</span> in the <a data-plain href="/source.tar.gz">source code</a> explains.</p>
         <CodeStep key={'login'} s={{ say: 'Sign in. Your browser opens, and you approve it there.', code: 'kanban login ' + location.origin }} />
         <CodeStep key={'skill' + id} s={skill(id, location.origin)} />
       </div></details>
-    </div>
+      <div class="acts wraps">{close && <button class="btn sec" onClick={close}>Done</button>}<button class="link soft" onClick={makeKey}>For scripts, and agents that can’t sign in: create a key</button></div>
+    </Box>
   )
 }
 
-function CodeStep({ s }: { s: Step }) {
+const CodeStep = ({ s }: { s: Step }) => <div><p>{s.say}</p><Code text={s.code} /></div>
+
+/** Something to copy. A command breaks between words, or after a slash when one word is wider than the box. The rest of a long line is indented. */
+function Code({ text, first }: { text: string; first?: boolean }) {
   const [copied, setCopied] = useState(false), code = useRef<HTMLPreElement>(null)
   const blocked = () => { getSelection()?.selectAllChildren(code.current!); toast('Copying was blocked. The text is selected, so you can copy it yourself.') }
-  const copy = () => navigator.clipboard?.writeText(s.code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000) }, blocked) ?? blocked()
-  return <div><p>{s.say}</p><div class="code"><pre ref={code} tabIndex={0}>{s.code}</pre><button class="btn sm" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button></div></div>
+  const copy = () => navigator.clipboard?.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000) }, blocked) ?? blocked()
+  return (
+    <div class="code"><pre ref={code} tabIndex={0}>{text.split('\n').map((line, i) => <div key={i}>{line.match(/^\s+|\S+\s*/g)?.map((word, j) => <span key={j}>{word.split(/(?<=[^/]\/)(?=[^/])/).map((bit, k) => <Fragment key={k}>{k > 0 && <wbr />}{bit}</Fragment>)}</span>)}</div>)}</pre>
+      <button class="btn sm sec" ref={first ? focus : undefined} onClick={copy}>{copied ? 'Copied' : 'Copy'}</button></div>
+  )
 }
 
 export const about = (a: Agent) => `${a.kind === 'key' ? `Uses a key ending in ${a.keyEnding}` : 'Approved in the browser'}. ${a.lastActiveAt ? 'Last active: ' + when(a.lastActiveAt).replace(/^./, (c) => c.toLowerCase()) : 'Not used yet'}`
 
 function AgentLine({ a }: { a: Agent }) {
-  const [editing, setEditing] = useState(false)
-  const cut = () => { question.value = { title: `Disconnect ${a.name}?`, text: 'It will lose access right away. Its past changes and comments will stay.', label: 'Disconnect', wait: true, yes: async () => { if (await run('DELETE', '/agents/' + a.id)) toast(`${a.name} is disconnected`) } } }
+  const [draft, setDraft] = useState<string | null>(null), [error, setError] = useState('')
+  // The new name shows at once, until the server's answer is here.
+  const [sent, setSent] = useState('')
+  const at = useRef(1e4), byKey = useRef(false), button = useRef<HTMLButtonElement>(null), left = useRef(false)
+  useEffect(() => setSent(''), [a.name])
+  useEffect(() => { if (draft === null && byKey.current) { byKey.current = false; button.current?.focus() } }, [draft])
+  const name = sent || a.name
+  const start = (el: HTMLInputElement | null) => { if (el && !el.dataset.met && (!error || document.activeElement === document.body)) { focus(el); el.setSelectionRange(at.current, at.current) } }
+  const edit = (e: MouseEvent) => {
+    if (!canEdit()) return
+    // The cursor goes where the click was, or to the end for the keyboard.
+    const spot = e.detail ? document.caretPositionFromPoint?.(e.clientX, e.clientY) : null
+    at.current = spot?.offsetNode.nodeType === Node.TEXT_NODE ? spot.offset : 1e4
+    left.current = false
+    setDraft(name)
+  }
+  const stop = () => { left.current = true; setDraft(null); setError('') }
+  const save = async () => {
+    if (left.current) return
+    const v = draft!.trim()
+    stop()
+    if (!v || v === name || !canEdit()) return
+    setSent(v)
+    const work = call('PATCH', '/agents/' + a.id, { name: v }).then(() => '', (e) => e instanceof ApiError ? e.message : 'The server can’t be reached. Try again.')
+    track([a.id], work.then((e) => !e))
+    const failed = await work
+    if (failed) { left.current = false; at.current = 1e4; setSent(''); setError(failed); setDraft(v) }
+  }
+  const cut = () => { question.value = { title: `Disconnect ${name}?`, text: 'It will lose access right away. Its past changes and comments will stay.', label: 'Disconnect', wait: true, yes: async () => { if (await run('DELETE', '/agents/' + a.id)) toast(`${name} is disconnected`) } } }
   return (
-    <div class="row"><div class="grow">
-      {editing ? <Edit aria-label="Name" take={focus} maxLength={80} value={a.name} save={(name) => run('PATCH', '/agents/' + a.id, { name }, a.id)} done={() => setEditing(false)} /> : <p class="strong">{a.name}<State id={a.id} /></p>}
-      <p class="hint">{about(a)}</p></div>
-      <button class="btn sm sec" onClick={() => setEditing(true)}>Rename</button><button class="btn sm sec bad" onClick={cut}>Disconnect</button>
+    <div class="row"><span class="face auto" aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span><div class="mid">
+      {draft !== null ? <input class="nm" aria-label="Name" aria-invalid={!!error} ref={start} maxLength={80} autocomplete="off" value={draft} onInput={(e) => setDraft(e.currentTarget.value)} onBlur={save}
+        onKeyDown={(e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); byKey.current = true; save() } if (e.key === 'Escape') { e.preventDefault(); byKey.current = true; stop() } }} />
+        : <><button class="nm" ref={button} title="Click to rename" onClick={edit}>{name}</button><State id={a.id} /></>}
+      {error ? <p role="alert" class="alert">{error}</p> : <p class="hint">{about(a)}</p>}</div>
+      <button class="btn sm sec" onClick={cut}>Disconnect</button>
     </div>
   )
 }
@@ -97,34 +153,31 @@ function useForm() {
   return { send, busy, alert: error && <p role="alert" class="alert">{error}</p> }
 }
 
-function AddAgent({ close }: { close: () => void }) {
-  const [name, setName] = useState(''), [key, setKey] = useState(''), [copied, setCopied] = useState(false)
+function AddKey({ close }: { close: () => void }) {
+  const [name, setName] = useState(''), [key, setKey] = useState('')
   const { send, busy, alert } = useForm()
   const make = async (e: Event) => {
     e.preventDefault()
     const v = await send(() => call<{ key: string }>('POST', '/agents', { name }))
     if (v) setKey(v.data.key)
   }
-  const copy = () => navigator.clipboard?.writeText(key).then(() => setCopied(true), blocked) ?? blocked()
-  const blocked = () => { document.querySelector<HTMLInputElement>('#key')?.select(); toast('Copying was blocked. The key is selected, so you can copy it yourself.') }
+  // Escape doesn't close this one, because the key can't be shown again.
   if (key) return (
-    <Dialog label={`Key for ${name}`} width={500} close={close}>
-      <h2>Key for {name.trim()}</h2>
-      <div><p class="strong" style="margin-bottom:8px">Copy this key now. You won’t be able to see it again.</p>
-        <div class="acts"><input class="field" id="key" aria-label="Key" readOnly value={key} onFocus={(e) => e.currentTarget.select()} /><button class="btn" ref={focus} onClick={copy}>{copied ? 'Copied' : 'Copy'}</button></div>
-        <p class="hint" style="margin-top:8px">Works with the API and MCP. Use a separate key for each agent or script, so you can tell them apart.</p></div>
-      <button class="btn sec" onClick={close}>Done</button>
-    </Dialog>
+    <Box key="made">
+      <div><h3>Copy this key now</h3><p>You won’t be able to see it again.</p></div>
+      <Code text={key} first />
+      <p class="hint">Works with the <a data-plain target="_blank" href="/api">API</a> and MCP. Use a separate key for each agent or script, so you can tell them apart.</p>
+      <div class="acts"><button class="btn" onClick={close}>Done</button></div>
+    </Box>
   )
   return (
-    <Dialog label="Create a key" width={500} close={close}>
-      <h2>Create a key</h2>
+    <Box key="form" close={close}>
+      <h3>Create a key</h3>
       <form class="stack" onSubmit={make}>
-        <div><label class="l" for="ag">Name</label><input class="field" id="ag" ref={focus} maxLength={80} value={name} onInput={(e) => setName(e.currentTarget.value)} /><p class="hint" style="margin-top:6px">Shown next to every change it makes. For example: Claude Code, or Backup script.</p></div>
-        {alert}
+        <div><label class="l" for="ag">Name</label><input class="field" id="ag" ref={focus} maxLength={80} autocomplete="off" value={name} onInput={(e) => setName(e.currentTarget.value)} /><p class="hint under">Shown next to every change it makes. For example: Backup script.</p>{alert}</div>
         <div class="acts"><button class="btn" type="submit" {...saving(busy)}>Create key</button><button class="btn sec" type="button" onClick={close}>Cancel</button></div>
       </form>
-    </Dialog>
+    </Box>
   )
 }
 
@@ -145,7 +198,8 @@ const why: Record<string, string> = {
 
 function SignIn() {
   const [s, set] = useState<SignInSettings | null>(null)
-  const [changing, setChanging] = useState(false)
+  const [changing, setChanging] = useState(false), opener = useRef<HTMLButtonElement>(null)
+  const close = () => { setChanging(false); opener.current?.focus() }
   const load = () => call<SignInSettings>('GET', '/settings/sign-in').then((a) => set(a.data), () => { problem.value = 'The settings couldn’t be loaded. Try again.' })
   useEffect(() => {
     load()
@@ -162,17 +216,15 @@ function SignIn() {
   const name = session.value.oidcName, closed = !s.email && !s.oidcLinked
   const unlink = () => { question.value = { title: `Disconnect ${name}?`, text: `You won’t be able to sign in with ${name} until you connect it again.`, label: 'Disconnect', wait: true, yes: async () => { if (await run('DELETE', '/oidc')) { await load(); toast(`${name} is disconnected`) } } } }
   return (
-    <>
-      <h2>On your local network</h2>
-      <div class="opts"><Networks value={s.localSignIn === 'unset' ? 'ask' : s.localSignIn} pick={pick} only={closed} /></div>
-      <p class="hint" style="margin-bottom:32px">{closed ? 'Nobody can get in from anywhere else. To change that, or to ask for sign-in here, add an email and password.' : 'Connections from anywhere else always need sign-in.'}{!s.local && s.notLocal && <><br />{why[s.notLocal]}</>}</p>
-      <h2>Ways to sign in</h2>
-      <div class="row"><div class="grow"><p class="strong">Email and password</p><p class="hint">{s.email || 'Not set up'}</p></div><button class="btn sm sec" onClick={() => setChanging(true)}>{s.email ? 'Change password' : 'Add'}</button></div>
-      {name && <div class="row"><div class="grow"><p class="strong">{name}</p><p class="hint">{s.oidcLinked ? 'Connected' : 'Not connected yet'}</p></div>
-        {s.oidcLinked ? <button class="btn sm sec bad" onClick={unlink}>Disconnect</button> : <Act class="btn sm sec" act={link}>Connect</Act>}</div>}
-      {!closed && <div class="row"><Act class="btn sec" act={async () => { const ok = await run('DELETE', '/session'); if (ok) location.assign('/'); return ok }}>Sign out</Act></div>}
-      {changing && (s.email ? <ChangePassword close={() => setChanging(false)} /> : <AddPassword close={() => setChanging(false)} done={load} />)}
-    </>
+    <div class="rows">
+      <div class="row"><div class="mid"><h3>Email and password</h3><p class="hint">{s.email || 'Not set up'}</p></div><button class="btn sm sec" ref={opener} aria-expanded={changing} onClick={() => setChanging(!changing)}>{s.email ? 'Change password' : 'Add'}</button></div>
+      {changing && (s.email ? <ChangePassword close={close} /> : <AddPassword close={close} done={load} />)}
+      {name && <div class="row"><div class="mid"><h3>{name}</h3><p class="hint">{s.oidcLinked ? 'Connected' : 'Not connected yet'}</p></div>
+        {s.oidcLinked ? <button class="btn sm sec" onClick={unlink}>Disconnect</button> : <Act class="btn sm sec" act={link}>Connect</Act>}</div>}
+      <div class="row"><div class="mid"><h3>On your local network</h3><p class="hint">{closed ? 'Nobody can get in from anywhere else. To change that, or to ask for sign-in here, add an email and password.' : 'Connections from anywhere else always need sign-in.'}{!s.local && s.notLocal && <><br />{why[s.notLocal]}</>}</p>
+        <div class="opts"><Networks value={s.localSignIn === 'unset' ? 'ask' : s.localSignIn} pick={pick} only={closed} /></div></div></div>
+      {!closed && <div class="row"><div class="mid"><h3>This browser</h3><p class="hint">You’re signed in.</p></div><Act class="btn sm sec" act={async () => { const ok = await run('DELETE', '/session'); if (ok) location.assign('/'); return ok }}>Sign out</Act></div>}
+    </div>
   )
 }
 
@@ -180,16 +232,15 @@ function AddPassword({ close, done }: { close: () => void; done: () => void }) {
   const [email, setEmail] = useState(''), [password, setPassword] = useState('')
   const { send, busy, alert } = useForm()
   return (
-    <Dialog label="Add an email and password" width={440} close={close}>
-      <h2>Add an email and password</h2>
+    <Box close={close}>
       <p>With these you can get in from anywhere. From then on, changing who has access needs them too, also on your local network.</p>
       <form class="stack" onSubmit={async (e) => { e.preventDefault(); if (await send(() => call('PUT', '/password', { email, password }))) { session.value = { ...session.value, noPassword: false }; done(); close(); toast('Email and password added') } }}>
         <div><label class="l" for="ae">Email</label><input class="field" id="ae" type="email" autocomplete="username" ref={focus} value={email} onInput={(e) => setEmail(e.currentTarget.value)} /></div>
-        <div><label class="l" for="ap">Password</label><input class="field" id="ap" type="password" autocomplete="new-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} /><p class="hint" style="margin-top:6px">At least 10 characters.</p></div>
+        <div><label class="l" for="ap">Password</label><input class="field" id="ap" type="password" autocomplete="new-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} /><p class="hint under">At least 10 characters.</p></div>
         {alert}
         <div class="acts"><button class="btn" type="submit" {...saving(busy)}>Add</button><button class="btn sec" type="button" onClick={close}>Cancel</button></div>
       </form>
-    </Dialog>
+    </Box>
   )
 }
 
@@ -197,22 +248,19 @@ function ChangePassword({ close }: { close: () => void }) {
   const [current, setCurrent] = useState(''), [password, setPassword] = useState('')
   const { send, busy, alert } = useForm()
   return (
-    <Dialog label="Change password" width={440} close={close}>
-      <h2>Change password</h2>
+    <Box close={close}>
       <form class="stack" onSubmit={async (e) => { e.preventDefault(); if (await send(() => call('POST', '/password', { current, password }))) { close(); toast('Password changed. Other browsers were signed out.') } }}>
         <input type="text" autocomplete="username" hidden />
         <div><label class="l" for="pc">Current password</label><input class="field" id="pc" type="password" autocomplete="current-password" ref={focus} value={current} onInput={(e) => setCurrent(e.currentTarget.value)} /></div>
-        <div><label class="l" for="pn">New password</label><input class="field" id="pn" type="password" autocomplete="new-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} /><p class="hint" style="margin-top:6px">At least 10 characters.</p></div>
+        <div><label class="l" for="pn">New password</label><input class="field" id="pn" type="password" autocomplete="new-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} /><p class="hint under">At least 10 characters.</p></div>
         {alert}
-        <div class="acts"><button class="btn" type="submit" {...saving(busy)}>Change password</button><button class="btn sec" type="button" onClick={close}>Cancel</button></div>
+        <div class="acts"><button class="btn" type="submit" {...saving(busy)}>Save</button><button class="btn sec" type="button" onClick={close}>Cancel</button></div>
       </form>
-    </Dialog>
+    </Box>
   )
 }
 
 /* Appearance */
 
 const themes: [Theme, string][] = [['system', 'Match my device'], ['light', 'Light'], ['dark', 'Dark']]
-const Appearance = () => (
-  <><h2>Appearance</h2><div class="opts">{themes.map(([id, label]) => <Option key={id} on={theme.value === id} pick={() => setTheme(id)}><span class="strong">{label}</span></Option>)}</div></>
-)
+const Appearance = () => <div class="seg" role="group" aria-label="Theme">{themes.map(([id, label]) => <button key={id} aria-pressed={theme.value === id} onClick={() => setTheme(id)}>{label}</button>)}</div>

@@ -266,7 +266,7 @@ function show(keys: string[], state: 'saving' | 'saved' | null) {
   for (const k of keys) state ? m.set(k, state) : m.delete(k)
   states.value = m
 }
-function track(keys: string[], work: Promise<boolean>) {
+export function track(keys: string[], work: Promise<boolean>) {
   if (!keys.length) return
   for (const k of keys) { busy.set(k, (busy.get(k) ?? 0) + 1); clearTimeout(fading.get(k)) }
   show(keys, 'saving')

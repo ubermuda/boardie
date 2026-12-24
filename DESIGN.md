@@ -211,6 +211,29 @@ Faces, radio buttons and the loading ring are always circles.
   stays where it is.
 - None of it for people who ask their device for less motion.
 
+## Settings
+
+- ★ A menu on the left with an icon for each section, and one section at a time
+  in a white panel. The links to the API reference and the source code are under
+  the panel.
+- ★ What is there comes first: the connected agents. The steps to connect one
+  wait behind "Connect an agent". With nothing connected they are open from the
+  start.
+- Forms open in place, in a gray box under what they belong to, not in a
+  dialog. A box that opens scrolls into view and has the focus. Escape closes it
+  and the focus goes back to its button. A new key is the exception: it can't be
+  shown again, so only its Done button closes it.
+- Click a name to rename it, so each row has one button.
+- Disconnect is gray in a row, and only red in the question that follows.
+- A problem with a name shows under it, and the field stays open.
+- A command breaks between words, and the rest of a long line is indented. A
+  word wider than its box breaks after a slash. Copy buttons are gray.
+- Two or three short choices are a row of buttons in one gray bar, like the
+  theme. Choices that need explaining are boxes with a radio button.
+- On a phone the menu is a row of tabs without icons, the content isn't
+  indented, a row keeps its button on the same line, and Copy is under the
+  command.
+
 ## Setup and sign-in
 
 - ★ Setup and sign-in look the same. So do a new password and approving an agent.

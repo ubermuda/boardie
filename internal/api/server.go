@@ -1,0 +1,239 @@
+// Package api is the HTTP side of the app: the JSON API that the web app,
+// scripts and agents share, its live stream, and signing in.
+package api
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/alexedwards/scs/v2"
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humachi"
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+	"github.com/go-chi/httprate"
+	"github.com/klauspost/compress/gzhttp"
+
+	"kanban/internal/access"
+	"kanban/internal/boards"
+	"kanban/internal/config"
+	"kanban/internal/core"
+	"kanban/internal/live"
+)
+
+const Prefix = "/api/v1"
+
+type Deps struct {
+	Config   config.Config
+	Version  string
+	Network  access.Network
+	Boards   *boards.Service
+	Access   *access.Service
+	Hub      *live.Hub
+	Journal  core.Journal
+	Sessions scs.CtxStore
+	Ping     func(context.Context) error
+	Stopping context.Context // ends when the server is about to stop
+}
+
+type Server struct {
+	Deps
+	sessions *scs.SessionManager
+	oidc     oidcClient
+	huma     huma.API
+}
+
+func New(d Deps) *Server {
+	s := &Server{Deps: d}
+	m := scs.New()
+	m.Store = d.Sessions
+	m.HashTokenInStore = true
+	m.Lifetime = sessionTime
+	m.Cookie.Name = "kanban"
+	if d.Config.Base != nil && d.Config.Base.Scheme == "https" {
+		m.Cookie.Name = "__Host-kanban"
+		m.Cookie.Secure = true
+	}
+	m.ErrorFunc = func(w http.ResponseWriter, r *http.Request, err error) {
+		if !errors.Is(err, context.Canceled) {
+			slog.Error("reading the session failed", "error", err)
+		}
+		writeError(w, http.StatusInternalServerError, oops)
+	}
+	s.sessions = m
+	return s
+}
+
+// Mount adds the API to a router.
+func (s *Server) Mount(r chi.Router) {
+	r.Get("/healthz", s.health)
+	r.Group(func(r chi.Router) {
+		r.Use(s.Identify, s.limit, receipts, compressed)
+		s.register(r)
+	})
+	r.Get("/api", s.docs)
+	r.Get("/api/", s.docs)
+	r.Handle("/api/*", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, http.StatusNotFound, "There is nothing at this address.")
+	}))
+}
+
+// OpenAPI describes the API. It needs no running server.
+func OpenAPI(version string) ([]byte, error) {
+	s := &Server{Deps: Deps{Version: version}}
+	s.register(chi.NewMux())
+	return s.huma.OpenAPI().MarshalJSON()
+}
+
+func (s *Server) register(r chi.Router) {
+	huma.DefaultArrayNullable = false
+	c := huma.DefaultConfig("Kanban API", s.Version)
+	c.CreateHooks = nil // no $schema links in answers
+	c.DocsPath, c.SchemasPath = "", ""
+	c.OpenAPIPath = "/api/openapi"
+	c.Info.Description = apiIntro
+	c.Tags = apiTags
+	c.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
+		"key": {Type: "http", Scheme: "bearer", Description: "A key from Settings, under Agents and scripts."},
+	}
+	c.Security = []map[string][]string{{"key": {}}}
+	s.huma = humachi.New(r, c)
+	v1 := huma.NewGroup(s.huma, Prefix)
+	v1.UseMiddleware(s.guard)
+	s.boardRoutes(v1)
+	s.eventRoutes(v1)
+	s.accessRoutes(v1)
+	s.agentRoutes(v1)
+}
+
+// operation describes one API call.
+func operation(method, path, id, tag, summary, description string) huma.Operation {
+	return huma.Operation{Method: method, Path: path, OperationID: id, Tags: []string{tag}, Summary: summary, Description: description}
+}
+
+type (
+	none       struct{}
+	out[T any] struct{ Body T }
+	ByID       struct {
+		ID core.ID `path:"id" format:"uuid"`
+	}
+)
+
+// add registers a call and turns the errors of the modules into answers.
+func add[I, O any](api huma.API, op huma.Operation, fn func(context.Context, *I) (O, error)) {
+	huma.Register(api, op, func(ctx context.Context, in *I) (*out[O], error) {
+		v, err := fn(ctx, in)
+		if err != nil {
+			return nil, answer(err)
+		}
+		return &out[O]{v}, nil
+	})
+}
+
+// do is add for calls that answer with nothing.
+func do[I any](api huma.API, op huma.Operation, fn func(context.Context, *I) error) {
+	op.DefaultStatus = http.StatusNoContent
+	huma.Register(api, op, func(ctx context.Context, in *I) (*none, error) { return nil, answer(fn(ctx, in)) })
+}
+
+const oops = "Something went wrong on the server. Try again."
+
+var statuses = map[core.ErrorKind]int{
+	core.KindInvalid: http.StatusUnprocessableEntity, core.KindUnauthorized: http.StatusUnauthorized, core.KindForbidden: http.StatusForbidden,
+	core.KindNotFound: http.StatusNotFound, core.KindConflict: http.StatusConflict, core.KindTooLarge: http.StatusRequestEntityTooLarge,
+	core.KindTooMany: http.StatusTooManyRequests,
+}
+
+func answer(err error) error {
+	if err == nil {
+		return nil
+	}
+	if status, ok := statuses[core.KindOf(err)]; ok {
+		return huma.NewError(status, err.Error())
+	}
+	if !errors.Is(err, context.Canceled) {
+		slog.Error("a request failed", "error", err)
+	}
+	return huma.NewError(http.StatusInternalServerError, oops)
+}
+
+func writeError(w http.ResponseWriter, status int, detail string) {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(status)
+	huma.DefaultJSONFormat.Marshal(w, &huma.ErrorModel{Status: status, Title: http.StatusText(status), Detail: detail})
+}
+
+func (s *Server) health(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	if err := s.Ping(ctx); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "The database doesn’t answer.")
+		return
+	}
+	w.Write([]byte("ok"))
+}
+
+// limit counts requests for each agent, or for each address.
+func (s *Server) limit(next http.Handler) http.Handler {
+	return httprate.LimitBy(s.Config.RequestsLimit, time.Minute, func(r *http.Request) (string, error) {
+		if v := visitor(r.Context()); v.Actor.Automated() {
+			return string(v.Actor.AgentID), nil
+		}
+		return s.clientKey(r), nil
+	}, tooMany)(next)
+}
+
+func (s *Server) clientKey(r *http.Request) string {
+	a, _ := s.Network.Client(r)
+	return httprate.CanonicalizeIP(a.String())
+}
+
+var tooMany = httprate.WithLimitHandler(func(w http.ResponseWriter, r *http.Request) {
+	writeError(w, http.StatusTooManyRequests, "Too many requests. Wait a moment and try again.")
+})
+
+const seqHeader = "Kanban-Seq"
+
+// receipts tells the caller which event its change became, so the web app
+// knows when the live stream has caught up with it.
+func receipts(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			next.ServeHTTP(w, r)
+			return
+		}
+		ctx, receipt := core.WithReceipt(r.Context())
+		next.ServeHTTP(&receiptWriter{ResponseWriter: w, receipt: receipt}, r.WithContext(ctx))
+	})
+}
+
+var gzip, _ = gzhttp.NewWrapper(gzhttp.MinSize(1024), gzhttp.CompressionLevel(4), gzhttp.ContentTypes([]string{"application/json", "text/html", "application/problem+json"}))
+
+func compressed(next http.Handler) http.Handler {
+	zipped := gzip(next)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == Prefix+"/events" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		zipped.ServeHTTP(w, r)
+	})
+}
+
+// Secure adds the headers every answer needs.
+func Secure(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "same-origin")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// Recover answers a crash in one request without stopping the server.
+var Recover = middleware.Recoverer

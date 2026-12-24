@@ -11,13 +11,13 @@ import (
 // together with the change itself. Live updates are built on events, and
 // plugins will be.
 type Event struct {
-	Seq     int64    `json:"seq" doc:"Increases by one with every event. Pass the last one you saw as after to continue from there."`
-	Type    string   `json:"type" doc:"What happened, for example card.moved"`
+	Seq     int64     `json:"seq" doc:"Increases by one with every event. Pass the last one you saw as after to continue from there."`
+	Type    string    `json:"type" doc:"What happened, for example card.moved"`
 	At      time.Time `json:"at"`
-	Actor   ActorRef `json:"actor"`
-	BoardID ID       `json:"boardId,omitempty"`
-	CardID  ID       `json:"cardId,omitempty"`
-	Changes []Change `json:"changes" doc:"New values of everything that changed. Apply them in order."`
+	Actor   ActorRef  `json:"actor"`
+	BoardID ID        `json:"boardId,omitempty"`
+	CardID  ID        `json:"cardId,omitempty"`
+	Changes []Change  `json:"changes" doc:"New values of everything that changed. Apply them in order."`
 }
 
 // Change is the new value of one thing, or its removal.

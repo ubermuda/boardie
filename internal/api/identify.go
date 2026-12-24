@@ -1,0 +1,156 @@
+package api
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"kanban/internal/access"
+	"kanban/internal/core"
+)
+
+const (
+	sessionTime  = 180 * 24 * time.Hour
+	sessionOwner = "owner"
+)
+
+// Visitor is who a request comes from.
+type Visitor struct {
+	Actor core.Actor // empty when nobody
+	// SignedIn is false for someone let in by the local network setting.
+	SignedIn bool
+	// Failed is why a key was refused.
+	Failed error
+	// Still checks that the visitor has not lost access since.
+	Still func(context.Context) bool
+}
+
+type visitorKey struct{}
+
+func visitor(ctx context.Context) Visitor {
+	v, _ := ctx.Value(visitorKey{}).(Visitor)
+	return v
+}
+
+// VisitorOf returns who a request that passed Identify comes from.
+func VisitorOf(r *http.Request) Visitor { return visitor(r.Context()) }
+
+var sameOrigin = http.NewCrossOriginProtection()
+
+// Identify finds out who a request comes from. A key is judged on its own: one
+// that doesn't work never falls back to a session or the local network.
+func (s *Server) Identify(next http.Handler) http.Handler {
+	proceed := func(w http.ResponseWriter, r *http.Request, v Visitor) {
+		ctx := context.WithValue(r.Context(), visitorKey{}, v)
+		if v.Actor.OwnerID != "" {
+			ctx = core.WithActor(ctx, v.Actor)
+		}
+		next.ServeHTTP(w, r.WithContext(ctx))
+	}
+	browser := s.sessions.LoadAndSave(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		v, err := s.browser(r)
+		if err != nil {
+			s.sessions.ErrorFunc(w, r, err)
+			return
+		}
+		proceed(w, r, v)
+	}))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if h := r.Header.Get("Authorization"); h != "" {
+			key, _ := Bearer(h)
+			actor, err := s.Access.CheckKey(r.Context(), key)
+			if err != nil && core.KindOf(err) == 0 {
+				s.sessions.ErrorFunc(w, r, err)
+				return
+			}
+			proceed(w, r, Visitor{Actor: actor, Failed: err, Still: func(ctx context.Context) bool {
+				_, err := s.Access.CheckKey(ctx, key)
+				return err == nil
+			}})
+			return
+		}
+		// Other websites can't use the browser's session or place on the network.
+		if sameOrigin.Check(r) != nil {
+			writeError(w, http.StatusForbidden, "This request came from another website.")
+			return
+		}
+		browser.ServeHTTP(w, r)
+	})
+}
+
+// Bearer returns the key in an Authorization header.
+func Bearer(header string) (string, bool) {
+	scheme, key, ok := strings.Cut(header, " ")
+	return strings.TrimSpace(key), ok && strings.EqualFold(scheme, "Bearer")
+}
+
+func (s *Server) browser(r *http.Request) (Visitor, error) {
+	ctx := r.Context()
+	if owner := s.sessions.GetString(ctx, sessionOwner); owner != "" {
+		token := s.sessions.Token(ctx)
+		return Visitor{Actor: access.Person(core.ID(owner)), SignedIn: true, Still: func(context.Context) bool {
+			// A fresh context, because the request's holds the session as it was.
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			ctx, err := s.sessions.Load(ctx, token)
+			return err == nil && s.sessions.GetString(ctx, sessionOwner) == owner
+		}}, nil
+	}
+	if local, _ := s.Network.Local(r); !local {
+		return Visitor{}, nil
+	}
+	a, err := s.Access.Account(ctx)
+	if core.KindOf(err) == core.KindNotFound {
+		return Visitor{}, nil
+	}
+	if err != nil || a.LocalSignIn != access.Skip {
+		return Visitor{}, err
+	}
+	return Visitor{Actor: access.Person(a.OwnerID), Still: func(ctx context.Context) bool {
+		a, err := s.Access.Account(ctx)
+		return err == nil && a.LocalSignIn == access.Skip
+	}}, nil
+}
+
+// Operations marked public work without signing in.
+var public = map[string]any{"public": true}
+
+// guard refuses everything that isn't public to those not signed in. The
+// modules check again.
+func (s *Server) guard(ctx huma.Context, next func(huma.Context)) {
+	v := visitor(ctx.Context())
+	err := v.Failed
+	if err == nil && v.Actor.OwnerID == "" && ctx.Operation().Metadata["public"] == nil {
+		err = core.Unauthorized("Sign in, or use a valid key.")
+	}
+	if err != nil {
+		ctx.SetHeader("WWW-Authenticate", "Bearer")
+		huma.WriteErr(s.huma, ctx, http.StatusUnauthorized, err.Error())
+		return
+	}
+	next(ctx)
+}
+
+// signedIn refuses agents, scripts and people let in by the local network
+// setting. Settings that give or take away access need it.
+func signedIn(ctx context.Context) error {
+	v := visitor(ctx)
+	if v.Actor.Automated() {
+		return core.Forbidden("Only a signed-in person can do this.")
+	}
+	if !v.SignedIn {
+		return core.Unauthorized("Sign in to change this.")
+	}
+	return nil
+}
+
+func (s *Server) startSession(ctx context.Context, owner core.ID) error {
+	if err := s.sessions.RenewToken(ctx); err != nil {
+		return err
+	}
+	s.sessions.Put(ctx, sessionOwner, string(owner))
+	return nil
+}

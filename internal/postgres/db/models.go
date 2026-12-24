@@ -10,6 +10,30 @@ import (
 	"kanban/internal/core"
 )
 
+type Account struct {
+	OnlyOne      bool
+	OwnerID      core.ID
+	Email        string
+	PasswordHash string
+	LocalSignIn  string
+	OidcIssuer   string
+	OidcSubject  string
+	ResetHash    []byte
+	ResetUntil   *time.Time
+	CreatedAt    time.Time
+}
+
+type Agent struct {
+	ID           core.ID
+	OwnerID      core.ID
+	Name         string
+	Kind         string
+	KeyHash      []byte
+	KeyEnding    string
+	CreatedAt    time.Time
+	LastActiveAt *time.Time
+}
+
 type Board struct {
 	ID         core.ID
 	OwnerID    core.ID
@@ -86,6 +110,17 @@ type List struct {
 	Collapsed  bool
 	Position   string
 	ArchivedAt *time.Time
+}
+
+type Secret struct {
+	Name  string
+	Value []byte
+}
+
+type Session struct {
+	Token   string
+	Data    []byte
+	Expires time.Time
 }
 
 type Stream struct {

@@ -1,0 +1,97 @@
+// Package config reads the server's settings from the environment. Only the
+// web address and the database are required.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"net/netip"
+	"net/url"
+	"strings"
+
+	"github.com/caarlos0/env/v11"
+)
+
+type Config struct {
+	URL      string `env:"URL,required"`          // address people open, such as https://kanban.example.com
+	Database string `env:"DATABASE_URL,required"` // postgres://user:password@host/name
+	Listen   string `env:"LISTEN" envDefault:":8080"`
+
+	// TrustedProxies are the addresses of reverse proxies whose X-Forwarded-For
+	// is believed, as IPs or ranges.
+	TrustedProxies []string `env:"TRUSTED_PROXIES"`
+
+	// Files is where attachments go: a folder, or s3://bucket?region=...
+	Files         string `env:"FILES" envDefault:"/data/files"`
+	MaxUploadMB   int64  `env:"MAX_UPLOAD_MB" envDefault:"25"`
+	RequestsLimit int    `env:"REQUESTS_PER_MINUTE" envDefault:"600"`
+
+	SMTP SMTP `envPrefix:"SMTP_"`
+	OIDC OIDC `envPrefix:"OIDC_"`
+
+	// Proxies and Base are parsed from the values above.
+	Proxies []netip.Prefix `env:"-"`
+	Base    *url.URL       `env:"-"`
+}
+
+type SMTP struct {
+	Host     string `env:"HOST"`
+	Port     int    `env:"PORT" envDefault:"587"`
+	Username string `env:"USERNAME"`
+	Password string `env:"PASSWORD"`
+	From     string `env:"FROM"`
+}
+
+type OIDC struct {
+	Issuer       string `env:"ISSUER"`
+	ClientID     string `env:"CLIENT_ID"`
+	ClientSecret string `env:"CLIENT_SECRET"`
+	Name         string `env:"NAME" envDefault:"OpenID Connect"` // shown on the button
+}
+
+const Prefix = "KANBAN_"
+
+func Load() (Config, error) {
+	c, err := env.ParseAsWithOptions[Config](env.Options{Prefix: Prefix})
+	if err != nil {
+		return c, err
+	}
+	return c, c.Finish()
+}
+
+// Finish checks the values and fills in the parsed ones.
+func (c *Config) Finish() error {
+	u, err := url.Parse(strings.TrimRight(c.URL, "/"))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("%sURL must be a full address such as https://kanban.example.com", Prefix)
+	}
+	if u.Path != "" || u.RawQuery != "" {
+		return fmt.Errorf("%sURL can’t have a path: the app needs its own host name", Prefix)
+	}
+	c.Base, c.URL = u, u.String()
+	c.Proxies = nil
+	for _, s := range c.TrustedProxies {
+		if s = strings.TrimSpace(s); s == "" {
+			continue
+		}
+		p, err := netip.ParsePrefix(s)
+		if err != nil {
+			a, err := netip.ParseAddr(s)
+			if err != nil {
+				return fmt.Errorf("%sTRUSTED_PROXIES: %q is not an IP address or range", Prefix, s)
+			}
+			p = netip.PrefixFrom(a, a.BitLen())
+		}
+		c.Proxies = append(c.Proxies, p.Masked())
+	}
+	if c.MaxUploadMB < 1 || c.RequestsLimit < 1 {
+		return errors.New("the upload and request limits must be at least 1")
+	}
+	if c.SMTP.Host != "" && c.SMTP.From == "" {
+		return fmt.Errorf("%sSMTP_FROM is needed to send email", Prefix)
+	}
+	if c.OIDC.Issuer != "" && c.OIDC.ClientID == "" {
+		return fmt.Errorf("%sOIDC_CLIENT_ID is needed for OpenID Connect", Prefix)
+	}
+	return nil
+}

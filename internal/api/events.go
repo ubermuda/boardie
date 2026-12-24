@@ -1,0 +1,122 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"reflect"
+	"strings"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humachi"
+
+	"kanban/internal/core"
+)
+
+// heartbeat keeps the connection open, lets the web app notice when it is
+// gone, and is when access is checked again.
+const heartbeat = 15 * time.Second
+
+const eventsDoc = `Follow every change as it happens, as [server-sent events](https://developer.mozilla.org/docs/Web/API/Server-sent_events).
+
+- ` + "`change`" + `: something changed. The data is an Event and the ID is its sequence number.
+- ` + "`reset`" + `: events after the one you gave are no longer kept. Load what you need again and continue from the ` + "`seq`" + ` in the data.
+- ` + "`ping`" + `: sent every 15 seconds when it is quiet.
+
+To miss nothing, load a board or card first, then pass its ` + "`seq`" + ` as ` + "`after`" + `. When reconnecting, pass the last ID you saw, as ` + "`after`" + ` or in the Last-Event-ID header. Events are kept for 7 days.`
+
+func (s *Server) eventRoutes(api huma.API) {
+	op := operation("GET", "/events", "follow-events", "Live updates", "Follow changes", eventsDoc)
+	event := api.OpenAPI().Components.Schemas.Schema(reflect.TypeFor[core.Event](), true, "Event")
+	op.Responses = map[string]*huma.Response{"200": {
+		Description: "A stream that stays open",
+		Content:     map[string]*huma.MediaType{"text/event-stream": {Schema: event}},
+	}}
+	huma.Register(api, op, func(ctx context.Context, in *struct {
+		After       int64   `query:"after" default:"-1" minimum:"-1" doc:"Sequence number to continue after. Without it, only new events are sent."`
+		LastEventID string  `header:"Last-Event-ID"`
+		Board       core.ID `query:"board" format:"uuid" doc:"Only events of this board"`
+	}) (*huma.StreamResponse, error) {
+		a, err := core.ActorFrom(ctx)
+		if err != nil {
+			return nil, answer(err)
+		}
+		var after int64
+		if _, err := fmt.Sscan(in.LastEventID, &after); err != nil {
+			if after = in.After; after >= 0 {
+				// as asked
+			} else if after, err = s.Journal.LastSeq(ctx, a.OwnerID); err != nil {
+				return nil, answer(err)
+			}
+		}
+		return &huma.StreamResponse{Body: func(hc huma.Context) {
+			r, w := humachi.Unwrap(hc)
+			s.stream(r.Context(), w, a, after, in.Board)
+		}}, nil
+	})
+}
+
+func (s *Server) stream(ctx context.Context, w http.ResponseWriter, a core.Actor, after int64, board core.ID) {
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	defer context.AfterFunc(s.Stopping, stop)()
+	out := http.NewResponseController(w)
+	h := w.Header()
+	h.Set("Content-Type", "text/event-stream")
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Accel-Buffering", "no") // nginx
+	send := func(format string, args ...any) bool {
+		out.SetWriteDeadline(time.Now().Add(heartbeat))
+		_, err := fmt.Fprintf(w, format, args...)
+		return err == nil
+	}
+	still := visitor(ctx).Still
+	// Something to read at once tells the other side it is connected.
+	if !send("event: ping\ndata: {}\n\n") || out.Flush() != nil {
+		return
+	}
+	for {
+		wait, cancel := context.WithTimeout(ctx, heartbeat)
+		events, ok, err := s.Hub.Next(wait, a.OwnerID, after)
+		cancel()
+		switch {
+		case ctx.Err() != nil:
+			return
+		case errors.Is(err, context.DeadlineExceeded):
+			if !still(ctx) || !send("event: ping\ndata: {}\n\n") {
+				return
+			}
+		case err != nil:
+			return // the reader reconnects
+		case !ok:
+			if after, err = s.Journal.LastSeq(ctx, a.OwnerID); err != nil || !send("event: reset\ndata: {\"seq\":%d}\n\n", after) {
+				return
+			}
+		}
+		for _, e := range events {
+			after = e.Seq
+			if strings.HasPrefix(e.Type, "agent.") {
+				// This may have been about the reader itself.
+				if !still(ctx) {
+					return
+				}
+				if a.Automated() {
+					continue
+				}
+			}
+			if board != "" && e.BoardID != board {
+				continue
+			}
+			b, err := json.Marshal(e)
+			if err != nil || !send("event: change\nid: %d\ndata: %s\n\n", e.Seq, b) {
+				return
+			}
+		}
+		if out.Flush() != nil {
+			return
+		}
+	}
+}

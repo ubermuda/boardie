@@ -116,6 +116,7 @@ Faces, radio buttons and the loading ring are always circles.
   second, so a fast answer doesn't flicker.
 - The success state is a green tick that fades after a second. When the result
   can be seen, as with signing in or loading more, that is the success state.
+- ★ Collapsing or expanding a list has no tick. Use `plain` for that.
 - Something that was archived or removed can't show a cue any more, so the
   message at the bottom does.
 - A failure puts things back as they were and shows a message.

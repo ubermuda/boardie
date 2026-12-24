@@ -1,29 +1,32 @@
 import { Fragment, type ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { ApiError, call } from './api'
+import { ApiError, call, get } from './api'
 import { harnesses, skill, type Step } from './harnesses'
 import { path } from './router'
 import { canEdit, loadAgents, online, problem, run, session, shownAgents, track } from './store'
 import { setTheme, theme, type Theme } from './theme'
 import { toast } from './toast'
-import type { Agent, SignInSettings } from './types'
-import { Act, Down, focus, icon, Plus, question, saving, State, useLeave, Wait, when } from './ui'
+import type { Agent, SignInSettings, Updates } from './types'
+import { Act, Down, focus, icon, later, Plus, question, saving, State, useLeave, Wait, when } from './ui'
 
+// The sign-in page uses parts of this file, and doesn't need this one.
+const Markdown = later(() => import('./markdown').then((m) => m.Markdown))
 const round = { 'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }
 const Terminal = icon(18, <path d="M4.5 3h9A2.5 2.5 0 0 1 16 5.5v7a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 2 12.5v-7A2.5 2.5 0 0 1 4.5 3zM5.5 7l2 2-2 2M9.5 11h3" />, round)
 const Lock = icon(18, <path d="M4 8h10v7.5H4zM6 8V5.5a3 3 0 0 1 6 0V8" />, round)
 const Half = icon(18, <path d="M9 2.5a6.5 6.5 0 1 0 0 13zM9 2.5a6.5 6.5 0 0 1 0 13" />, round)
-const parts = [['', 'Agents and scripts', Terminal], ['sign-in', 'Sign-in', Lock], ['appearance', 'Appearance', Half]] as const
+const Fresh = icon(18, <path d="M15.5 9a6.5 6.5 0 1 1-2-4.7M15.5 2v3.5H12" />, round)
+const parts = [['', 'Agents and scripts', Terminal], ['sign-in', 'Sign-in', Lock], ['appearance', 'Appearance', Half], ['updates', 'Updates', Fresh]] as const
 
 export function SettingsScreen({ tab }: { tab: string }) {
   const [id, title, Icon] = parts.find(([x]) => x === tab) ?? parts[0]
-  const locked = id !== 'appearance' && !session.value.signedIn
+  const locked = id !== 'appearance' && id !== 'updates' && !session.value.signedIn
   return (
     <main class="page"><div class="wrap set">
       <h1>Settings</h1>
       <nav class="tabs" aria-label="Settings">{parts.map(([x, label, I]) => <a key={x} class="tab" aria-current={id === x ? 'page' : undefined} href={'/settings' + (x && '/' + x)}><I />{label}</a>)}</nav>
       <section class="sheet" key={id} aria-labelledby="part">
-        {locked ? <SignInFirst /> : <><div class="sect"><Icon /><h2 id="part">{title}</h2></div><div class="in">{id === 'appearance' ? <Appearance /> : id === 'sign-in' ? <SignIn /> : <Agents />}</div></>}
+        {locked ? <SignInFirst /> : <><div class="sect"><Icon /><h2 id="part">{title}</h2></div><div class="in">{id === 'updates' ? <News /> : id === 'appearance' ? <Appearance /> : id === 'sign-in' ? <SignIn /> : <Agents />}</div></>}
       </section>
       <p class="foot"><a data-plain href="/api">API reference</a><a data-plain href="/source.tar.gz">Source code</a><Version /></p>
     </div></main>
@@ -281,3 +284,28 @@ function ChangePassword({ close, leave }: { close: () => void; leave: () => void
 
 const themes: [Theme, string][] = [['system', 'Match my device'], ['light', 'Light'], ['dark', 'Dark']]
 const Appearance = () => <div class="seg" role="group" aria-label="Theme">{themes.map(([id, label]) => <button key={id} aria-pressed={theme.value === id} onClick={() => setTheme(id)}>{label}</button>)}</div>
+
+/* Updates */
+
+function News() {
+  const [u, set] = useState<Updates | null>(null)
+  const { version, released } = session.value
+  useEffect(() => { get<Updates>('/updates').then(set, () => { problem.value = 'This couldn’t be loaded. Try again.' }) }, [])
+  if (!u) return <Wait />
+  const check = async () => { const r = await run<Updates>('POST', '/updates/check'); if (r) set(r); return r }
+  const daily = async () => { const was = u; set({ ...u, daily: !u.daily }); const r = await run<Updates>('PATCH', '/updates', { daily: !was.daily }, 'daily'); set((now) => r ? { ...now!, daily: r.daily } : was) }
+  const { latest, checkedAt } = u
+  const found = !checkedAt ? 'Click to see if there is a new version.' : !latest ? 'There is no release yet.' : u.newer ? `Version ${latest.version} is out.` : released ? 'You have the latest version.' : `The latest release is ${latest.version}.`
+  return (
+    <div class="rows">
+      <div class="row"><div class="mid"><h3>{released ? `Boardie ${version}` : 'This version isn’t a release'}</h3><p class="hint" role="status">{found}{checkedAt && ` Checked ${when(checkedAt).replace(/^./, (c) => c.toLowerCase())}.`}</p></div><Act class="btn sm sec" act={check}>Check for updates</Act></div>
+      {latest && (u.newer || !released) && <Box asked={false}>
+        <div><h3>What’s new in {latest.version}</h3><p class="hint">{when(latest.publishedAt)}. <a href={latest.url} target="_blank" rel="noreferrer">See it on GitHub</a></p></div>
+        {latest.notes && <Markdown text={latest.notes} />}
+        <div><h3>How to update</h3><p>Run this in the folder where you installed Boardie. It makes a backup first.</p><Code text={'scripts/backup && docker compose pull && docker compose up -d'} />
+          <p class="hint under">Not using Docker Compose? <a href={repo + '/blob/main/docs/install.md#update'} target="_blank" rel="noreferrer">The install guide</a> has the other ways.</p></div>
+      </Box>}
+      <div class="row"><div class="mid"><h3 id="daily">Check every day <State id="daily" /></h3><p class="hint">Asks GitHub once a day, and shows a message when there is a new version. Nothing about your install is sent.</p></div><button class="switch" role="switch" aria-checked={u.daily} aria-labelledby="daily" onClick={daily}><span /></button></div>
+    </div>
+  )
+}

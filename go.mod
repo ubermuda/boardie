@@ -25,6 +25,7 @@ require (
 	github.com/wneessen/go-mail v0.8.2
 	gocloud.dev v0.51.0
 	golang.org/x/image v0.49.0
+	golang.org/x/mod v0.44.0
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/term v0.49.0
 	roci.dev/fracdex v0.0.0-20241211175510-82d7df79e312

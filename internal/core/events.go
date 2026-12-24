@@ -22,7 +22,7 @@ type Event struct {
 
 // Change is the new value of one thing, or its removal.
 type Change struct {
-	Kind  string          `json:"kind" enum:"board,list,card,description,checklist,item,comment,history,attachment,agent"`
+	Kind  string          `json:"kind" enum:"board,list,card,description,checklist,item,comment,history,attachment,agent,update"`
 	ID    ID              `json:"id"`
 	Value json.RawMessage `json:"value,omitempty" doc:"The new value. Absent when it is gone."`
 }

@@ -804,6 +804,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** See what is known about new versions */
+        get: operations["get-updates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Turn the daily check on or off */
+        patch: operations["update-updates"];
+        trace?: never;
+    };
+    "/api/v1/updates/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask GitHub for the latest release
+         * @description Sends nothing about this install.
+         */
+        post: operations["check-for-updates"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/updates/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Hide the message about a version */
+        post: operations["dismiss-update"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -956,7 +1011,7 @@ export interface components {
         Change: {
             id: string;
             /** @enum {string} */
-            kind: "board" | "list" | "card" | "description" | "checklist" | "item" | "comment" | "history" | "attachment" | "agent";
+            kind: "board" | "list" | "card" | "description" | "checklist" | "item" | "comment" | "history" | "attachment" | "agent" | "update";
             /** @description The new value. Absent when it is gone. */
             value?: unknown;
         };
@@ -1063,6 +1118,9 @@ export interface components {
             cardId: string;
             /** @description Markdown */
             text: string;
+        };
+        "Dismiss-updateRequest": {
+            version: string;
         };
         ErrorDetail: {
             /** @description Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
@@ -1175,6 +1233,10 @@ export interface components {
             /** @description Send the browser here */
             url: string;
         };
+        Notice: {
+            url: string;
+            version: string;
+        };
         Placement: {
             /**
              * Format: uuid
@@ -1183,6 +1245,16 @@ export interface components {
             after?: string;
             /** @description Put it first. Without after or first, it goes last. */
             first?: boolean;
+        };
+        Release: {
+            /** @description What is new, in Markdown */
+            notes: string;
+            /** Format: date-time */
+            publishedAt: string;
+            /** @description Its page on GitHub */
+            url: string;
+            /** @description Such as 1.2.3 */
+            version: string;
         };
         "Rename-agentRequest": {
             name: string;
@@ -1217,6 +1289,8 @@ export interface components {
              * @enum {string}
              */
             state: "setup" | "signed-out" | "open";
+            /** @description A new version to tell the person about */
+            update?: components["schemas"]["Notice"];
             version: string;
         };
         SignInSettings: {
@@ -1276,6 +1350,22 @@ export interface components {
             /** @enum {string} */
             localSignIn: "ask" | "skip";
         };
+        "Update-updatesRequest": {
+            daily: boolean;
+        };
+        Updates: {
+            /**
+             * Format: date-time
+             * @description The last time GitHub answered
+             */
+            checkedAt?: string;
+            /** @description Look once a day */
+            daily: boolean;
+            /** @description The latest release. Absent when there is none. */
+            latest?: components["schemas"]["Release"];
+            /** @description The latest release is newer than this version. Always false when this version isn’t a release. */
+            newer: boolean;
+        };
     };
     responses: never;
     parameters: never;
@@ -1308,6 +1398,7 @@ export type CreateItemRequest = components['schemas']['Create-itemRequest'];
 export type CreateListRequest = components['schemas']['Create-listRequest'];
 export type CredentialsBody = components['schemas']['CredentialsBody'];
 export type Description = components['schemas']['Description'];
+export type DismissUpdateRequest = components['schemas']['Dismiss-updateRequest'];
 export type ErrorDetail = components['schemas']['ErrorDetail'];
 export type ErrorModel = components['schemas']['ErrorModel'];
 export type Event = components['schemas']['Event'];
@@ -1317,7 +1408,9 @@ export type Item = components['schemas']['Item'];
 export type List = components['schemas']['List'];
 export type MoveCardRequest = components['schemas']['Move-cardRequest'];
 export type Next = components['schemas']['Next'];
+export type Notice = components['schemas']['Notice'];
 export type Placement = components['schemas']['Placement'];
+export type Release = components['schemas']['Release'];
 export type RenameAgentRequest = components['schemas']['Rename-agentRequest'];
 export type ResetPasswordRequest = components['schemas']['Reset-passwordRequest'];
 export type Session = components['schemas']['Session'];
@@ -1331,6 +1424,8 @@ export type UpdateCommentRequest = components['schemas']['Update-commentRequest'
 export type UpdateItemRequest = components['schemas']['Update-itemRequest'];
 export type UpdateListRequest = components['schemas']['Update-listRequest'];
 export type UpdateSignInSettingsRequest = components['schemas']['Update-sign-in-settingsRequest'];
+export type UpdateUpdatesRequest = components['schemas']['Update-updatesRequest'];
+export type Updates = components['schemas']['Updates'];
 export type $defs = Record<string, never>;
 export interface operations {
     "list-agents": {
@@ -3119,6 +3214,128 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Updates"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Update-updatesRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Updates"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "check-for-updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Updates"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "dismiss-update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Dismiss-updateRequest"];
+            };
+        };
         responses: {
             /** @description No Content */
             204: {

@@ -24,6 +24,7 @@ import (
 	"github.com/ubermuda/boardie/internal/core"
 	"github.com/ubermuda/boardie/internal/live"
 	"github.com/ubermuda/boardie/internal/oauth"
+	"github.com/ubermuda/boardie/internal/updates"
 )
 
 const Prefix = "/api/v1"
@@ -36,6 +37,7 @@ type Deps struct {
 	Access      *access.Service
 	OAuth       *oauth.Service
 	Attachments *attachments.Service
+	Updates     *updates.Service
 	Hub         *live.Hub
 	Journal     core.Journal
 	Sessions    scs.CtxStore
@@ -115,6 +117,7 @@ func (s *Server) register(r chi.Router) {
 	s.accessRoutes(v1)
 	s.agentRoutes(v1)
 	s.approvalRoutes(v1)
+	s.updateRoutes(v1)
 }
 
 // operation describes one API call.
@@ -152,7 +155,7 @@ const oops = "Something went wrong on the server. Try again."
 var statuses = map[core.ErrorKind]int{
 	core.KindInvalid: http.StatusUnprocessableEntity, core.KindUnauthorized: http.StatusUnauthorized, core.KindForbidden: http.StatusForbidden,
 	core.KindNotFound: http.StatusNotFound, core.KindConflict: http.StatusConflict, core.KindTooLarge: http.StatusRequestEntityTooLarge,
-	core.KindTooMany: http.StatusTooManyRequests,
+	core.KindTooMany: http.StatusTooManyRequests, core.KindUnavailable: http.StatusFailedDependency,
 }
 
 func answer(err error) error {

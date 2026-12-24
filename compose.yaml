@@ -24,6 +24,7 @@ services:
       BOARDIE_OIDC_CLIENT_ID: ${BOARDIE_OIDC_CLIENT_ID:-}
       BOARDIE_OIDC_CLIENT_SECRET: ${BOARDIE_OIDC_CLIENT_SECRET:-}
       BOARDIE_OIDC_NAME: ${BOARDIE_OIDC_NAME:-OpenID Connect}
+      BOARDIE_RELEASES_URL: ${BOARDIE_RELEASES_URL:-https://api.github.com/repos/ubermuda/boardie/releases/latest}
     ports: ["${BOARDIE_PORT:-8080}:8080"]
     volumes: ["files:/data/files"]
   db:

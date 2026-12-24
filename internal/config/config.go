@@ -30,6 +30,9 @@ type Config struct {
 	MaxUploadMB   int64  `env:"MAX_UPLOAD_MB" envDefault:"25"`
 	RequestsLimit int    `env:"REQUESTS_PER_MINUTE" envDefault:"600"`
 
+	// Releases answers with the latest release, in the form GitHub uses.
+	Releases string `env:"RELEASES_URL" envDefault:"https://api.github.com/repos/ubermuda/boardie/releases/latest"`
+
 	SMTP SMTP `envPrefix:"SMTP_"`
 	OIDC OIDC `envPrefix:"OIDC_"`
 

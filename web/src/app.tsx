@@ -2,9 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { BoardMenu, BoardScreen } from './board'
 import { BoardsScreen } from './boards'
 import { path } from './router'
-import { boardOf, loadCard, online, session, shownBoard } from './store'
+import { boardOf, loadCard, online, run, session, shownBoard } from './store'
 import { shownToast } from './toast'
-import { Ask, Dialog, later, Logo, State, Wait } from './ui'
+import { Ask, Close, Dialog, later, Logo, State, Wait } from './ui'
 
 const CardDialog = later(() => import('./card').then((m) => m.CardDialog))
 const Archive = later(() => import('./archive').then((m) => m.ArchiveScreen))
@@ -36,6 +36,7 @@ export function App() {
       {card && !board ? <FindCard id={card} /> : board ? <BoardScreen key={board} id={board} card={!!card} /> : kind === 'archive' ? <Archive /> : kind === 'settings' ? <Settings tab={id ?? ''} /> : <BoardsScreen />}
       {card && board && <CardDialog key={card} id={card} board={board} />}
       <Ask />
+      <News />
       <Toast />
     </div>
   )
@@ -78,6 +79,14 @@ const Shortcuts = ({ close }: { close: () => void }) => (
     <div>{shortcuts.map(([does, key]) => <div class="row tight" key={key}><span class="grow">{does}</span><kbd>{key}</kbd></div>)}</div>
   </Dialog>
 )
+
+/** Says once that there is a new version. Reading about it counts as seen. */
+function News() {
+  const { update } = session.value, there = path.value === '/settings/updates'
+  const seen = () => { run('POST', '/updates/dismiss', { version: update!.version }); session.value = { ...session.value, update: undefined } }
+  useEffect(() => { if (update && there) seen() }, [update, there])
+  return <div role="status" class="newsat">{update && !there && <div class="news"><p><b>Boardie {update.version} is out</b><a href="/settings/updates">See what’s new</a></p><button class="ico" onClick={seen}><Close size={14} label="Dismiss" /></button></div>}</div>
+}
 
 function Toast() {
   const t = shownToast.value

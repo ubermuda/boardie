@@ -31,7 +31,7 @@ supported versions are 15 and 19.
 ## How the server is built
 
 - `internal/core`: IDs, errors, actors, events and the interfaces modules share.
-- `internal/boards`, `attachments`, `access`, `live`: the modules. Each holds
+- `internal/boards`, `attachments`, `access`, `live`, `updates`: the modules. Each holds
   its own rules and defines the store it needs. They don't import the database,
   the API or MCP, and use each other only through public functions and events.
 - `internal/postgres`: the only place with SQL. Edit `migrations/` and
@@ -49,7 +49,9 @@ one event are saved in one transaction. Live updates are those events.
 - Never poll. The server pushes, the web app listens.
 - Optimistic UI: a change shows at once, and is undone with a message if saving fails.
 - The first download of the web app stays under 100 KB compressed.
-- Nothing loads from other servers, and no usage data is sent.
+- Nothing loads from other servers, and no usage data is sent. The one request to the
+  outside is the check for updates (`internal/updates`): only when asked for or turned
+  on, and it says nothing about the install.
 - The interface says "agents and scripts" and "key", never identity, token or
   account for them.
 - Board and card titles never appear in pages served without signing in.

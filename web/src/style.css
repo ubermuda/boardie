@@ -132,7 +132,7 @@ dialog.over { position: fixed; inset: 0; width: 100%; height: 100%; max-width: n
 
 @media (max-width: 680px) {
   .two { grid-template-columns: minmax(0, 1fr); padding: 4px 18px 24px } .art, .top > .wide, .top > a > .wide { display: none } .ct { padding: 14px 12px 8px 20px } .note { margin-inline: 18px } .top { gap: 0; padding-inline: 6px } .top > a, .top > button, .bn { padding: 0 9px }
-  .kh { flex-wrap: wrap } .kh .field.bare { flex-basis: calc(100% - 26px) } .kh .hint { margin-right: auto; padding-left: 26px }
+  .kh { flex-wrap: wrap } .kh .field.bare { flex-basis: calc(100% - 26px) } .kh .hint { margin-right: auto; padding-left: 26px } .kh .mark { order: 1 } .kh .btn { order: 2 }
   .lists { padding: 12px; gap: 12px } h1 { font-size: 28px } dialog.over { padding: 10px 8px } .wrap { padding-top: 22px }
 }
 @media (prefers-reduced-motion: reduce) { .addc textarea { transition: none } }

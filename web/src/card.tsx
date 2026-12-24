@@ -31,7 +31,7 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
     <Dialog label={c.title} width={820} close={close} padded={false} drop={add} dropText={d && !archived ? 'Drop to attach' : ''}>
       <div class="ct">
         <Edit class="field title" multiline aria-label="Card title" maxLength={500} value={c.title} readOnly={archived} save={(t: string) => renameCard(id, t)} />
-        <State id={'title:' + id} />
+        <span class="slot"><State id={'title:' + id} /></span>
         <button class="ico big" aria-label="Close" onClick={close}><Close /></button>
       </div>
       {archived && <div class="note"><span class="grow">This card is archived.</span><Act class="btn sm" act={restore}>Restore</Act></div>}

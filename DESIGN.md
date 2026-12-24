@@ -215,7 +215,7 @@ Faces, radio buttons and the loading ring are always circles.
 
 - ★ The page has two sides: the form on the left, and cards sliding at an angle on
   the right. The cards are lists like the app's own.
-- ★ They lean to the right, and the contrast is soft. The background is a muted
+- ★ They lean to the right by 8 degrees, on trial (14 before), and the contrast is soft. The background is a muted
   blue, not the full board color.
 - ★ The side with the form has a clean edge and a tight shadow on the cards, as if
   it lies on top of them. No fade.

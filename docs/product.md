@@ -31,3 +31,5 @@ star is theirs. Don't change those without asking.
   the browser, where the name can be changed on the spot.
 - ★ A card that an agent just changed is highlighted, without the agent's name.
   The name is in the card's history and on comments.
+- ★ Settings shows how to connect each agent, picked from a dropdown, with the
+  install's own address filled in. The list is in `web/src/harnesses.ts`.

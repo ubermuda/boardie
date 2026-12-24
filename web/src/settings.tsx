@@ -1,6 +1,7 @@
 import type { ComponentChildren } from 'preact'
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { ApiError, call } from './api'
+import { harnesses, type Step } from './harnesses'
 import { path } from './router'
 import { loadAgents, online, problem, run, session, shownAgents } from './store'
 import { setTheme, theme, type Theme } from './theme'
@@ -35,13 +36,34 @@ function Agents() {
     <>
       <h2>Agents and scripts</h2>
       <p class="lead gapped">Connect AI agents and scripts to your boards. Each one can do anything you can do on a board, and its changes show under its name.</p>
-      <button class="btn gapped" onClick={() => setOpen(true)}>Add agent or script</button>
+      <Connect />
+      <div class="row"><div class="grow"><p class="strong">Scripts, and agents that can’t sign in</p><p class="hint">They use a key instead. The <a data-plain href="/api">API reference</a> says how.</p></div><button class="btn sm sec" onClick={() => setOpen(true)}>Create a key</button></div>
+      <h2 class="next">Connected</h2>
       {!all && <Wait />}
       {all?.length === 0 && <p class="none">Nothing is connected yet.</p>}
       {all?.map((a) => <AgentLine key={a.id} a={a} />)}
       {open && <AddAgent close={() => setOpen(false)} />}
     </>
   )
+}
+
+function Connect() {
+  const [id, pick] = useState(harnesses[0]!.id)
+  const h = harnesses.find((x) => x.id === id)!
+  return (
+    <div class="connect">
+      <div><label class="l" for="hs">Which agent do you use?</label><select class="field" id="hs" value={id} onChange={(e) => pick(e.currentTarget.value)}>{harnesses.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
+      {h.steps(location.origin + '/mcp').map((s) => <CodeStep key={id + s.code} s={s} />)}
+      {h.note && <p class="hint">{h.note}</p>}
+    </div>
+  )
+}
+
+function CodeStep({ s }: { s: Step }) {
+  const [copied, setCopied] = useState(false), code = useRef<HTMLPreElement>(null)
+  const blocked = () => { getSelection()?.selectAllChildren(code.current!); toast('Copying was blocked. The text is selected, so you can copy it yourself.') }
+  const copy = () => navigator.clipboard?.writeText(s.code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000) }, blocked) ?? blocked()
+  return <div><p>{s.say}</p><div class="code"><pre ref={code} tabIndex={0}>{s.code}</pre><button class="btn sm" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button></div></div>
 }
 
 export const about = (a: Agent) => `${a.kind === 'key' ? `Uses a key ending in ${a.keyEnding}` : 'Approved in the browser'}. ${a.lastActiveAt ? 'Last active: ' + when(a.lastActiveAt).replace(/^./, (c) => c.toLowerCase()) : 'Not used yet'}`
@@ -90,14 +112,13 @@ function AddAgent({ close }: { close: () => void }) {
     </Dialog>
   )
   return (
-    <Dialog label="Add agent or script" width={500} close={close}>
-      <h2>Add agent or script</h2>
+    <Dialog label="Create a key" width={500} close={close}>
+      <h2>Create a key</h2>
       <form class="stack" onSubmit={make}>
         <div><label class="l" for="ag">Name</label><input class="field" id="ag" ref={focus} maxLength={80} value={name} onInput={(e) => setName(e.currentTarget.value)} /><p class="hint" style="margin-top:6px">Shown next to every change it makes. For example: Claude Code, or Backup script.</p></div>
         {alert}
         <div class="acts"><button class="btn" type="submit" {...saving(busy)}>Create key</button><button class="btn sec" type="button" onClick={close}>Cancel</button></div>
       </form>
-      <div class="more"><h3>No key needed for some agents</h3><p>If your agent can sign in by itself, give it this address. It will ask you to approve it here.</p><p class="addr">{location.origin}/mcp</p></div>
     </Dialog>
   )
 }

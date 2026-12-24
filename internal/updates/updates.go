@@ -46,7 +46,7 @@ type Updates struct {
 	Daily     bool       `json:"daily" doc:"Look once a day"`
 	CheckedAt *time.Time `json:"checkedAt,omitempty" doc:"The last time GitHub answered"`
 	Latest    *Release   `json:"latest,omitempty" doc:"The latest release. Absent when there is none."`
-	Newer     bool       `json:"newer" doc:"The latest release is newer than this version. Always false when this version isn’t a release."`
+	Newer     bool       `json:"newer" doc:"The latest release is newer than this version. Always false when it isn’t known which release this version is based on."`
 }
 
 // Notice is the message about a new version.
@@ -65,15 +65,15 @@ type Service struct {
 	tx      core.Transactor
 	journal core.Journal
 	owner   func(context.Context) (core.ID, error)
-	version string // empty when this isn't a release
+	version string // empty when it isn't known which release this is based on
 	url     string
 	http    *http.Client
 	asking  sync.Mutex
 	wake    chan struct{}
 }
 
-// New takes the version that is running, or nothing when it isn't a release,
-// and the address that answers with the latest release.
+// New takes the version that is running, or nothing when it isn't known
+// which release it is based on, and the address that answers with the latest release.
 func New(store Store, tx core.Transactor, journal core.Journal, owner func(context.Context) (core.ID, error), version, url string) *Service {
 	return &Service{
 		store: store, tx: tx, journal: journal, owner: owner, version: version, url: url,

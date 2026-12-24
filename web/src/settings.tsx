@@ -8,7 +8,7 @@ import { canEdit, loadAgents, online, problem, run, session, shownAgents, track 
 import { setTheme, theme, type Theme } from './theme'
 import { toast } from './toast'
 import type { Agent, SignInSettings, Updates } from './types'
-import { Act, Down, focus, icon, later, Plus, question, saving, State, useLeave, Wait, when } from './ui'
+import { Act, Down, focus, icon, later, plural, Plus, question, saving, State, useLeave, Wait, when } from './ui'
 
 // The sign-in page uses parts of this file, and doesn't need this one.
 const Markdown = later(() => import('./markdown').then((m) => m.Markdown))
@@ -30,9 +30,11 @@ export function SettingsScreen({ tab }: { tab: string }) {
 }
 
 export const repo = 'https://github.com/ubermuda/boardie'
+/** 0.1.1+3 is three changes after 0.1.1. */
+const spoken = (v: string) => v.replace(/\+(\d+)$/, (_, n) => ` + ${plural(+n, 'change')}`)
 function Version() {
-  const { version, released, commit } = session.value
-  return <span>{released ? `Version ${version}` : version === 'dev' ? 'Not a release' : `Version ${version}, not a release`}{commit && <> (<a href={`${repo}/commit/${commit}`} target="_blank" rel="noreferrer">{commit.slice(0, 7)}</a>)</>}</span>
+  const { version, commit } = session.value
+  return <span>{version === 'dev' ? 'Built from source' : `Version ${spoken(version)}`}{commit && <> (<a href={`${repo}/commit/${commit}`} target="_blank" rel="noreferrer">{commit.slice(0, 7)}</a>)</>}</span>
 }
 
 const SignInFirst = () => (
@@ -294,8 +296,8 @@ function News() {
   const found = !checkedAt ? 'Click to see if there is a new version.' : !latest ? 'There is no release yet.' : u.newer ? `Version ${latest.version} is out.` : released ? 'You have the latest version.' : `The latest release is ${latest.version}.`
   return (
     <div class="rows">
-      <div class="row"><div class="mid"><h3>{released ? `Boardie ${version}` : 'This version isn’t a release'}</h3><p class="hint" role="status">{found}{checkedAt && ` Checked ${when(checkedAt).replace(/^./, (c) => c.toLowerCase())}.`}</p></div><Act class="btn sm sec" act={check}>Check for updates</Act></div>
-      {latest && (u.newer || !released) && <Box asked={false}>
+      <div class="row"><div class="mid"><h3>{version === 'dev' ? 'Built from source' : `Boardie ${spoken(version)}`}</h3><p class="hint" role="status">{found}{checkedAt && ` Checked ${when(checkedAt).replace(/^./, (c) => c.toLowerCase())}.`}</p></div><Act class="btn sm sec" act={check}>Check for updates</Act></div>
+      {latest && (u.newer || version === 'dev') && <Box asked={false}>
         <div><h3>What’s new in {latest.version}</h3><p class="hint">{when(latest.publishedAt)}. <a href={latest.url} target="_blank" rel="noreferrer">See it on GitHub</a></p></div>
         {latest.notes && <Markdown text={latest.notes} />}
         <div><h3>How to update</h3><p>Run this in the folder where you installed Boardie. It makes a backup first.</p><Code text={'scripts/backup && docker compose pull && docker compose up -d'} />

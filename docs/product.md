@@ -50,7 +50,8 @@ star is theirs. Don't change those without asking.
 - An agent approved for MCP can't use the API with the same approval. The command
   line asks for all of the app.
 - ★ Settings shows the real version, with the commit it was built from, and has a
-  "Check for updates" button. A version that isn't a release says so. The app shows
+  "Check for updates" button. Code that is newer than the last release
+  shows as "0.1.1 + 3 changes", with one for each merged pull request. The app shows
   what is new and how to update, and never updates itself.
 - ★ It can also look for updates once a day, with a switch that is off by default. A
   new version then shows as a message. That message comes once for each version: closing

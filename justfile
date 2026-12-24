@@ -1,4 +1,5 @@
 commit := `git rev-parse HEAD`
+version := `scripts/version`
 
 # List the commands
 default:
@@ -36,13 +37,13 @@ start-over: web
     @for i in $(seq 90); do curl -sf -o /dev/null http://localhost:8090/ && echo "Ready: http://localhost:8090" && exit; sleep 1; done; echo "It didn't start"; exit 1
 
 # Make one program for this computer in bin/boardie, with the web app inside
-build version="dev": web
+build version=version: web
     docker run --rm -v "$PWD":/src -w /src -v boardie-gomod:/go/pkg/mod -v boardie-gocache:/root/.cache/go-build -e CGO_ENABLED=0 \
         -e GOOS={{ if os() == "macos" { "darwin" } else { os() } }} -e GOARCH={{ if arch() == "aarch64" { "arm64" } else { "amd64" } }} \
         golang:1.27.5 go build -trimpath -buildvcs=false -ldflags "-s -w -X github.com/ubermuda/boardie/internal/build.Version={{version}} -X github.com/ubermuda/boardie/internal/build.Commit={{commit}}" -o bin/boardie ./cmd/boardie
 
 # Build the command line tool for this computer and put it in ~/.local/bin
-install-cli to="~/.local/bin" version="dev":
+install-cli to="~/.local/bin" version=version:
     docker run --rm -v "$PWD":/src -w /src -v boardie-gomod:/go/pkg/mod -v boardie-gocache:/root/.cache/go-build -e CGO_ENABLED=0 \
         -e GOOS={{ if os() == "macos" { "darwin" } else { os() } }} -e GOARCH={{ if arch() == "aarch64" { "arm64" } else { "amd64" } }} \
         golang:1.27.5 go build -trimpath -buildvcs=false -ldflags "-s -w -X github.com/ubermuda/boardie/internal/build.Version={{version}} -X github.com/ubermuda/boardie/internal/build.Commit={{commit}}" -o bin/cli/boardie ./cmd/cli

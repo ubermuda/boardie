@@ -61,7 +61,7 @@ body:not(.dragging) .card:active { background: color-mix(in oklab, var(--act) 9%
 
 /* The bar */
 .top { --hover: light-dark(#0000000f, #ffffff1a); position: relative; z-index: 20; flex: none; display: flex; align-items: center; gap: 6px; padding: calc(6px + env(safe-area-inset-top)) 12px 6px; background: light-dark(#fff, #1c1f25); border-bottom: 1px solid light-dark(#0000001a, #ffffff1a) }
-.top > .home { padding: 0 6px; margin: 0 -6px 0 6px } .top .bm > .bn { padding-left: 10px }
+.top > .home { padding: 0 6px; margin: 0 -6px 0 6px; gap: 16px; font-size: 18px; font-weight: 750 } .top .bm > .bn { padding-left: 10px }
 .pair { display: flex; align-items: center; gap: 14px; color: var(--soft) } .pair i { display: grid; place-items: center; width: 52px; height: 52px; border-radius: var(--r-card); background: #ffe08a; color: #14171c }
 .logo { flex: none; fill: light-dark(#5370ac, #93a9d6) } .logo path + path { fill: light-dark(#a9bce0, #536894) }
 .top > a, .top > button, .bn { min-height: 40px; padding: 0 12px; border-radius: var(--r-button); font-weight: 600; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; text-decoration: none; flex: none }
@@ -166,7 +166,7 @@ summary { display: flex; align-items: center; gap: 8px; width: fit-content; min-
 
 @media (max-width: 680px) {
   .news { left: 16px; right: 16px; width: auto; max-width: none } .kb:has(.toast) .news { translate: 0 -120px } .news p { flex: 1 }
-  .two { grid-template-columns: minmax(0, 1fr); padding: 4px 18px 24px } .top > .wide { display: none } .ct { padding: 14px 12px 8px 20px } .note { margin-inline: 18px } .top { gap: 0; padding-inline: 6px } .top > a, .top > button, .bn { padding: 0 9px }
+  .two { grid-template-columns: minmax(0, 1fr); padding: 4px 18px 24px } .top > .wide { display: none } .ct { padding: 14px 12px 8px 20px } .note { margin-inline: 18px } .top { gap: 0; padding-inline: 6px } .top > .home { gap: 10px } .top > a, .top > button, .bn { padding: 0 9px }
   .kh { flex-wrap: wrap } .kh .field.bare { flex-basis: calc(100% - 26px) } .kh .hint { margin-right: auto; padding-left: 26px } .kh .mark { order: 1 } .kh .btn { order: 2 }
   .lists { padding: 12px; gap: 12px } h1 { font-size: 28px } .over { padding: 10px 8px } .wrap { padding-top: 22px }
   .set { grid-template-columns: minmax(0, 1fr); gap: 16px; padding-inline: 14px } .set .foot { grid-column: 1; padding: 0 4px } .set .tabs { display: flex; overflow-x: auto; scrollbar-width: none } .set .tab { flex: none; padding: 0 11px } .set .tab svg { display: none }

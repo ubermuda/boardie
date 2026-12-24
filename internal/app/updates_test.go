@@ -141,8 +141,11 @@ func TestUpdateMessage(t *testing.T) {
 	if e := next(t, stream); !strings.Contains(e.data, `"kind":"update"`) || !strings.Contains(e.data, "0.10.0") {
 		t.Fatalf("open pages hear %s", e.data)
 	}
-	if told(on("0.10.0")) != "" || told(on("0.11.0")) != "" || told(on("")) != "" {
+	if told(on("0.10.0")) != "" || told(on("0.11.0")) != "" || told(on("0.10.0+3")) != "" || told(on("")) != "" {
 		t.Fatal("a version that isn’t older is told to update")
+	}
+	if told(on("0.9.0+3")) == "" {
+		t.Fatal("changes after an older release aren’t told about the new one")
 	}
 	if told(on("0.10.0-beta.1")) == "" {
 		t.Fatal("a beta isn’t told about the release")

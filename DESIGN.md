@@ -75,6 +75,7 @@ Faces, radio buttons and the loading ring are always circles.
   boards, so "Boards" can disappear on a phone.
 - ★ All the links are on the right: Boards, Archive, Shortcuts, Settings.
 - ★ The board name is close to the bird: 16 px, or 10 px on a phone.
+- ★ Without a board name, "Boardie" is there instead. It looks the same as a board name.
 - Board name and its menu on the left, everything else on the right.
 
 ## Buttons

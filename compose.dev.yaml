@@ -9,7 +9,7 @@ services:
   app:
     image: golang:1.27.5
     working_dir: /src
-    command: ["sh", "-c", "exec go run -ldflags \"-X github.com/ubermuda/boardie/internal/build.Commit=$$(git -c safe.directory=/src rev-parse HEAD)\" ./cmd/boardie"]
+    command: ["sh", "-c", "exec go run -ldflags \"-X github.com/ubermuda/boardie/internal/build.Commit=$$(git -c safe.directory=/src rev-parse HEAD) -X github.com/ubermuda/boardie/internal/build.Version=$$(scripts/version)\" ./cmd/boardie"]
     environment:
       CGO_ENABLED: "0"
       GOFLAGS: -buildvcs=false

@@ -1,4 +1,4 @@
-// The moving side of the first run: lists that slide by at an angle. It is only
+// What moves behind the first run: lists that slide by at an angle. It is only
 // there to look at.
 import { Check, Clip, Speech, Text } from './ui'
 
@@ -14,9 +14,12 @@ const samples: Sample[][] = [
 ]
 const icons = { t: Text, c: Check, s: Speech, f: Clip }
 
+// Enough columns for a wide window. The second time around they start elsewhere.
+const columns = [...samples, ...samples.map(([first, ...rest]) => [...rest, first!])]
+
 export const Drift = () => (
   <div class="drift" aria-hidden="true">
-    <div>{samples.map((lists, i) => (
+    <div>{columns.map((lists, i) => (
       // The same three times: moving by one of them ends where it began.
       <div key={i}>{[0, 1, 2].map((n) => lists.map(([name, color, ...cards]) => (
         <div class="list" data-lc={color} key={n + name}>

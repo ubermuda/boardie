@@ -59,10 +59,11 @@ function Agents() {
   return (
     <>
       <p class="soft">Connect AI agents and scripts to your boards. Each one can do anything you can do on a board, and its changes show under its name.</p>
-      {none ? <p>Nothing is connected yet.</p> : <div class="rows">{all.map((a) => <AgentLine key={a.id} a={a} />)}</div>}
+      {none && <p>Nothing is connected yet.</p>}
       {box === 'connect' && <Connect key="connect" asked={asked} close={none ? undefined : close} makeKey={() => show('key')} />}
       {box === 'key' && <AddKey key="key" close={close} leave={() => { setAsked(false); setOpen(null) }} />}
       {!box && <div class="acts wraps"><button class="btn" ref={opener('connect')} onClick={() => show('connect')}>Connect an agent</button><button class="btn sec" ref={opener('key')} onClick={() => show('key')}>Create a key</button></div>}
+      {!none && <div class="rows">{all.map((a) => <AgentLine key={a.id} a={a} />)}</div>}
     </>
   )
 }

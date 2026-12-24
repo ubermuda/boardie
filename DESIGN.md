@@ -216,12 +216,10 @@ Faces, radio buttons and the loading ring are always circles.
 - ★ A menu on the left with an icon for each section, and one section at a time
   in a white panel. The links to the API reference and the source code are under
   the panel.
-- ★ What is there comes first: the connected agents. The steps to connect one
-  wait behind "Connect an agent". With nothing connected they are open from the
-  start.
-- ★ Buttons under a list have clearly more space above them than there is between
-  the rows, and the same light line as between the rows, with even space around it.
-- Forms open in place, in a gray box under what they belong to, not in a
+- ★ The buttons to connect an agent or create a key are above the list of agents,
+  with clear space between them and no line. The steps or the form open in their
+  place. With nothing connected the steps are open from the start.
+- Forms open in place, in a gray box where they were asked for, not in a
   dialog. A box that opens scrolls into view and has the focus. Escape closes it
   and the focus goes back to its button. A new key is the exception: it can't be
   shown again, so only its Done button closes it.

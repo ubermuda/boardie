@@ -1,6 +1,6 @@
 # DESIGN.md
 
-How Kanban looks and behaves, so that a new screen feels like the ones already
+How Kanban looks and responds, so that a new screen feels like the ones already
 there. When a rule here and the app disagree, ask which one is right, then fix
 the other.
 
@@ -9,12 +9,13 @@ the star is theirs. What follows it is how it was built. Don't change a starred
 rule without asking. Everything else is a choice made while building. It can
 change for a good reason, and this file changes with it.
 
+**Only design goes here**: looks, layout, wording, and how things respond to
+being used. A rule belongs here if it would also help on a screen that doesn't
+exist yet. What a feature does, or that it exists, goes in `docs/product.md`.
+
 ## Principles
 
-- ★ **Simple first, with sensible defaults, and options for those who look for
-  them.** The reference is the original Trello, because other tools do too much.
-- ★ **Instant: a change shows at once, a board opens in under 250 ms, and nothing
-  polls.** Saving happens behind the scenes.
+- ★ **Instant: a change shows at once.** Saving happens behind the scenes.
 - **Never lose what someone typed.** If saving fails, the text comes back. A
   form with text in it doesn't close by itself.
 - **Quiet until needed.** Show the thing itself. Forms, options and history
@@ -51,8 +52,7 @@ smaller corners than what is around it, except buttons.
 
 ## The bar
 
-- ★ A normal full-width bar at the top. It floated at the bottom at first. The
-  owner tried both and chose the top on 2026-12-24.
+- ★ A normal full-width bar at the top.
 - Board name and its menu on the left, everything else on the right.
 
 ## Buttons
@@ -69,8 +69,8 @@ smaller corners than what is around it, except buttons.
 | A card's sidebar | 40 px |
 | A card's main area | 32 px |
 
-- ★ The History button is highlighted while the history shows. Any button that
-  switches a view does the same, and a second click switches back.
+- ★ A button that switches a view, like History, is highlighted while it is on.
+  A second click switches back.
 - Labels say what happens: "Archive card", "Add an item". Not "OK" or "Submit".
 
 ## Clickable things
@@ -107,8 +107,7 @@ smaller corners than what is around it, except buttons.
 
 ## Icons
 
-- ★ Every section title in a card has an icon, and so does every line of its
-  history.
+- ★ Section titles have an icon, and so do the lines of a history.
 - ★ "Add a list" has an icon. It is a plus, as on everything that adds.
 - Drawn as lines on a 14 px grid with rounded ends. The shared ones are in
   `web/src/ui.tsx`, the ones for cards in `web/src/past.tsx`.
@@ -119,13 +118,12 @@ smaller corners than what is around it, except buttons.
 ## Forms
 
 - ★ A form to add something hides behind a button: "Add a card", "Add an item".
-- ★ A new card asks only for its title. The same goes for other forms: ask for
-  what is needed to start, and leave the rest for later.
-- ★ Adding a card closes when it is left empty. Other small forms do the same,
-  and any form with text in it stays. Use `useLeave`: it waits for the mouse
+- ★ The form to add a card closes when it is left empty. So do other small
+  forms, and any form with text in it stays. Use `useLeave`: it waits for the mouse
   button to come up, so that nothing moves under a click.
 - After adding, the form stays open and focused for the next one.
-- ★ A comment box starts one line high and grows to about three when used.
+- ★ The comment box starts one line high and grows to about three when used. The
+  same goes for other boxes for longer text that are always there.
 - Enter saves a single line. Cmd or Ctrl with Enter saves longer text. Escape
   leaves a small form and doesn't close the card.
 
@@ -133,10 +131,10 @@ smaller corners than what is around it, except buttons.
 
 - ★ Click the description to edit it, with a hover state and no Edit button. Do
   the same for other text where a click has no other job.
-- ★ Checklist items are edited in place too. A click on the text edits it, with
-  the cursor where the click was, and only the checkbox ticks the item. The text
-  doesn't move when the box appears.
-- In the description, links still open and dragging still selects.
+- ★ Checklist items are edited in place too.
+- The cursor goes where the click was, and the text doesn't move when the box
+  appears.
+- In formatted text, links still open and dragging still selects.
 - Clicking away saves a single line. Longer text is only saved with its button,
   and stays open once something changed.
 - When the click is the only visible way in, the keyboard gets a button that
@@ -144,28 +142,28 @@ smaller corners than what is around it, except buttons.
 
 ## Destructive actions
 
-- ★ In a card, everything destructive asks first, and so does archiving, in the
-  app's own dialog and never the browser's. Use `question` in `web/src/ui.tsx`.
-- Outside a card, archiving happens at once and shows a message with Undo.
-  Deleting for good always asks.
+- ★ Destructive actions ask first, in the app's own dialog and never the
+  browser's. Use `question` in `web/src/ui.tsx`.
 - The dialog names the thing, says what goes with it and whether it can be
   undone. The focus starts on Cancel.
 - The button repeats the verb. It is red when there is no way back, and blue
-  when there is, as with archiving.
+  when there is.
 
-## Cards
+## Dialogs and sections
 
 - ★ What is in a section is indented by its icon, so it lines up with the title.
   Only the icon is in the left margin.
-- ★ History replaces the content of the card, in the same window. In general,
-  don't stack windows, except to ask a question. Unsaved text is kept behind it.
-- ★ A file can be dropped on an open card. The whole window takes it, so a near
-  miss doesn't make the browser open the file.
+- ★ A second view, like a card's history, replaces the content of the dialog.
+  Don't stack windows, except to ask a question. Unsaved text is kept behind it.
+- Where a file can be dropped, the whole window takes it, so a near miss doesn't
+  make the browser open the file.
+
+## Comments
+
 - ★ Comments need real design, not a plain list. Each has a round face, the name
-  and time, and the text in a bubble. You have a person icon in the main color.
-  Agents have their initial in a lighter one, and the word "Automated".
-- ★ Completed checklist items can be hidden. The count and the bar still
-  include them, and the choice stays in that browser.
+  and time, and the text in a bubble.
+- A person's face is an icon in the main color. An agent's is its initial in a
+  lighter one, with the word "Automated".
 
 ## Fields and dropdowns
 
@@ -175,8 +173,8 @@ smaller corners than what is around it, except buttons.
 
 ## Phones
 
-- One finger scrolls. Holding a card for a moment picks it up.
-- Below 680 px a card's sidebar goes under its content, and words in the bar
+- One finger scrolls, and holding for a moment picks something up.
+- Below 680 px a sidebar goes under the content next to it, and words in the bar
   that aren't needed disappear.
 - Nothing depends on hovering.
 

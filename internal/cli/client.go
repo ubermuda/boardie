@@ -71,7 +71,7 @@ func (c *client) send(ctx context.Context, method, path string, body io.Reader, 
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.bearer)
-	req.Header.Set("User-Agent", "boardie-cli/"+c.version)
+	req.Header.Set("User-Agent", "boardie-cli/"+strings.Fields(c.version)[0])
 	if kind != "" {
 		req.Header.Set("Content-Type", kind)
 	}

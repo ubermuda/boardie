@@ -2,8 +2,12 @@
 # Runs Go in a container, so the only tool to install is Docker.
 # Tests start their own PostgreSQL through the Docker socket.
 cd "$(dirname "$0")/.." || exit 1
+# BOARDIE_GO_CACHE is a folder to keep downloads and builds in, instead of volumes.
+mod=boardie-gomod cache=boardie-gocache
+if [ -n "${BOARDIE_GO_CACHE:-}" ]; then mod=$BOARDIE_GO_CACHE/mod cache=$BOARDIE_GO_CACHE/build; fi
 exec docker run --rm -i \
-	-v boardie-gomod:/go/pkg/mod -v boardie-gocache:/root/.cache/go-build \
+	-v "$mod":/go/pkg/mod -v "$cache":/root/.cache/go-build \
+	--add-host host.docker.internal:host-gateway \
 	-v /var/run/docker.sock:/var/run/docker.sock \
 	-e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal \
 	-e BOARDIE_TEST_POSTGRES -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \

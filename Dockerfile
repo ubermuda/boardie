@@ -7,7 +7,7 @@ COPY web .
 RUN npm run -s build
 
 FROM --platform=$BUILDPLATFORM golang:1.27.5 AS server
-ARG TARGETOS TARGETARCH VERSION=dev
+ARG TARGETOS TARGETARCH VERSION=dev COMMIT
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
@@ -16,7 +16,7 @@ COPY . .
 RUN tar czf /tmp/source.tar.gz --transform 's,^\.,boardie,' . && mv /tmp/source.tar.gz internal/web/dist/
 COPY --from=web /src/internal/web/dist internal/web/dist
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
-	CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=$VERSION" -o /out/boardie ./cmd/boardie
+	CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -buildvcs=false -ldflags "-s -w -X github.com/ubermuda/boardie/internal/build.Version=$VERSION -X github.com/ubermuda/boardie/internal/build.Commit=$COMMIT" -o /out/boardie ./cmd/boardie
 RUN mkdir -p /out/data/files
 
 FROM gcr.io/distroless/static-debian13:nonroot

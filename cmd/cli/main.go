@@ -7,15 +7,13 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/ubermuda/boardie/internal/build"
 	"github.com/ubermuda/boardie/internal/cli"
 )
 
-// version is set when building a release.
-var version = "dev"
-
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	code := cli.Run(ctx, version, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
+	code := cli.Run(ctx, build.String(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
 	cancel()
 	os.Exit(code)
 }

@@ -25,9 +25,15 @@ export function SettingsScreen({ tab }: { tab: string }) {
       <section class="sheet" key={id} aria-labelledby="part">
         {locked ? <SignInFirst /> : <><div class="sect"><Icon /><h2 id="part">{title}</h2></div><div class="in">{id === 'appearance' ? <Appearance /> : id === 'sign-in' ? <SignIn /> : <Agents />}</div></>}
       </section>
-      <p class="foot"><a data-plain href="/api">API reference</a><a data-plain href="/source.tar.gz">Source code</a><span>Version {session.value.version}</span></p>
+      <p class="foot"><a data-plain href="/api">API reference</a><a data-plain href="/source.tar.gz">Source code</a><Version /></p>
     </div></main>
   )
+}
+
+export const repo = 'https://github.com/ubermuda/boardie'
+function Version() {
+  const { version, released, commit } = session.value
+  return <span>{released ? `Version ${version}` : version === 'dev' ? 'Not a release' : `Version ${version}, not a release`}{commit && <> (<a href={`${repo}/commit/${commit}`} target="_blank" rel="noreferrer">{commit.slice(0, 7)}</a>)</>}</span>
 }
 
 const SignInFirst = () => (

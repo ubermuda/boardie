@@ -7,7 +7,8 @@
      `https://boardie.example.com`. It can't have a path.
    - `POSTGRES_PASSWORD`: any letters and digits, such as the output of
      `openssl rand -hex 24`. It is set the first time the database starts.
-2. `docker compose up -d --build`
+2. `docker compose up -d`. It takes the published image. There is no release yet,
+   so for now it builds Boardie on your computer instead, which takes a few minutes.
 3. Open the address and set it up straight away. Until you do, anyone who can
    reach the app can. On your local network you can go without an account.
 
@@ -99,9 +100,18 @@ provider under Settings. Only the linked person gets in.
 
 ```sh
 scripts/backup
-git pull    # or unpack the new version over this one
+git pull    # the compose file can change too
 docker compose up -d --build
 ```
+
+Once there is a release, this takes the published image instead of building one:
+
+```sh
+docker compose pull && docker compose up -d
+```
+
+`BOARDIE_VERSION` in `.env` keeps you on one version, such as `0.1.0`. Without it
+you get the latest release each time you pull. Settings shows the version you run.
 
 The database is brought up to date when the app starts. To go back to an older
 version, restore the backup you made before updating.

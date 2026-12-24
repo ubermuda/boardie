@@ -15,11 +15,9 @@ import (
 
 	"github.com/ubermuda/boardie/internal/api"
 	"github.com/ubermuda/boardie/internal/app"
+	"github.com/ubermuda/boardie/internal/build"
 	"github.com/ubermuda/boardie/internal/config"
 )
-
-// version is set when building a release.
-var version = "dev"
 
 const usage = `Usage: boardie [command]
 
@@ -49,11 +47,11 @@ func main() {
 		err = health(ctx)
 	case "openapi":
 		var b []byte
-		if b, err = api.OpenAPI(version); err == nil {
+		if b, err = api.OpenAPI(build.Version); err == nil {
 			_, err = os.Stdout.Write(append(b, '\n'))
 		}
 	case "version":
-		fmt.Println(version)
+		fmt.Println(build.String())
 	default:
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
@@ -69,7 +67,7 @@ func serve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	a, err := app.New(ctx, c, version)
+	a, err := app.New(ctx, c, build.Version)
 	if err != nil {
 		return err
 	}
@@ -78,7 +76,7 @@ func serve(ctx context.Context) error {
 	srv := &http.Server{Addr: c.Listen, Handler: a.Handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	failed := make(chan error, 1)
 	go func() { failed <- srv.ListenAndServe() }()
-	slog.Info("ready", "address", c.URL, "listening", c.Listen, "version", version)
+	slog.Info("ready", "address", c.URL, "listening", c.Listen, "version", build.String())
 	select {
 	case err := <-failed:
 		return err
@@ -98,7 +96,7 @@ func resetPassword(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	a, err := app.New(ctx, c, version)
+	a, err := app.New(ctx, c, build.Version)
 	if err != nil {
 		return err
 	}

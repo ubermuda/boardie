@@ -5,7 +5,7 @@
 :root {
   color-scheme: light dark;
   --panel: light-dark(#f3f4f6, #1c1f25); --card: light-dark(#fff, #2a2e36); --ink: light-dark(#14171c, #eef0f3); --soft: light-dark(#565d69, #a9b0bc);
-  --line: light-dark(#d9dce2, #3b404a); --act: light-dark(#1d4fd7, #8fb1ff); --on: light-dark(#fff, #10131a); --bad: light-dark(#b3261e, #ff9d94); --good: light-dark(#1b7a4b, #7fd8a6);
+  --line: light-dark(#d9dce2, #3b404a); --act: light-dark(#2a52b3, #87a2df); --on: light-dark(#fff, #10131a); --bad: light-dark(#b3261e, #ff9d94); --good: light-dark(#1b7a4b, #7fd8a6);
   --tint: light-dark(#e6edff, #26324d); --quiet: light-dark(#e4e7ec, #3a3f4a); --dlg: light-dark(#fff, #20242b);
 }
 [data-theme=light] { color-scheme: light } [data-theme=dark] { color-scheme: dark }
@@ -120,7 +120,7 @@ dialog.over { position: fixed; inset: 0; width: 100%; height: 100%; max-width: n
 .kh { display: flex; align-items: center; gap: 10px; margin-bottom: 8px } .field.bare { flex: 1; border-color: transparent; background: transparent; font-weight: 700; padding: 4px 0 } .kh .hint { white-space: nowrap }
 .bar { height: 8px; border-radius: 4px; background: var(--panel); overflow: hidden; margin-bottom: 8px } .bar div { height: 100%; border-radius: 4px; background: var(--act) }
 .it { display: flex; align-items: center } .it .field, .itx { display: block; width: 100%; min-height: 40px; padding: 8px 11px; border: 0; border-radius: 12px; font: inherit; line-height: 1.5; text-align: left; overflow-wrap: anywhere } .it .field { resize: none; overflow: hidden; outline-offset: -2px } .itx { flex: 1; min-width: 0; background: none; color: inherit } .itx:hover { background: var(--panel) } .itx:active { background: var(--quiet) } .itx.done { color: var(--soft) }
-.it .ico { color: var(--soft) } .it .ico:hover { color: var(--ink) } .tick { display: grid; place-items: center start; align-self: start; width: 26px; height: 40px; flex: none } .done { text-decoration: line-through; color: var(--soft) } .check { width: 22px; height: 22px; accent-color: light-dark(#1d4fd7, #8fb1ff); flex: none; margin: 0 }
+.it .ico { color: var(--soft) } .it .ico:hover { color: var(--ink) } .tick { display: grid; place-items: center start; align-self: start; width: 26px; height: 40px; flex: none } .done { text-decoration: line-through; color: var(--soft) } .check { width: 22px; height: 22px; accent-color: var(--act); flex: none; margin: 0 }
 .addi { margin-top: 8px } .newi { display: grid; gap: 8px; margin-top: 8px }
 .addc { display: grid; gap: 8px; justify-items: start; margin-bottom: 20px } .addc textarea { resize: none; field-sizing: content; min-height: 44px; max-height: 40vh; transition: min-height .12s ease-out } .addc.open textarea { min-height: 90px }
 .files { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px } .ft { background: var(--panel); border-radius: 16px; overflow: hidden } .pic { height: 96px; display: grid; place-items: center; text-decoration: none } .pic img { width: 100%; height: 96px; object-fit: cover; display: block } .ext { font-weight: 750; font-size: 20px; color: var(--soft) }

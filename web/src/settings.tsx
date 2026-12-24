@@ -7,7 +7,7 @@ import { canEdit, loadAgents, online, problem, run, session, shownAgents, track 
 import { setTheme, theme, type Theme } from './theme'
 import { toast } from './toast'
 import type { Agent, SignInSettings } from './types'
-import { Act, Down, focus, icon, question, saving, State, Wait, when } from './ui'
+import { Act, Down, focus, icon, question, saving, State, useLeave, Wait, when } from './ui'
 
 const round = { 'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }
 const Terminal = icon(18, <path d="M4.5 3h9A2.5 2.5 0 0 1 16 5.5v7a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 2 12.5v-7A2.5 2.5 0 0 1 4.5 3zM5.5 7l2 2-2 2M9.5 11h3" />, round)
@@ -34,9 +34,9 @@ const SignInFirst = () => (
   <><h2 id="part">Sign in to change this</h2><p class="gapped lead">You’re in without signing in, because this device is on your local network. These settings decide who has access, so they need your password.</p><a class="btn" data-plain href={'/sign-in?next=' + encodeURIComponent(path.value)}>Sign in</a></>
 )
 
-/** A form or steps that open in place. When asked for, it scrolls into view. Escape closes it. */
-function Box({ asked = true, close, children }: { asked?: boolean; close?: () => void; children: ComponentChildren }) {
-  const ref = useRef<HTMLDivElement>(null)
+/** A form or steps that open in place. When asked for, it scrolls into view. Escape closes it, and so does leaving it empty when `leave` is given. */
+function Box({ asked = true, close, leave, children }: { asked?: boolean; close?: () => void; leave?: () => void; children: ComponentChildren }) {
+  const ref = useLeave<HTMLDivElement>(leave ?? (() => {}))
   useEffect(() => { if (asked) ref.current!.scrollIntoView({ block: 'nearest' }) }, [])
   return <div class="box" ref={ref} onKeyDown={(e) => { if (e.key === 'Escape' && close) { e.preventDefault(); close() } }}>{children}</div>
 }
@@ -61,7 +61,7 @@ function Agents() {
       <p class="soft">Connect AI agents and scripts to your boards. Each one can do anything you can do on a board, and its changes show under its name.</p>
       {none ? <p>Nothing is connected yet.</p> : <div class="rows">{all.map((a) => <AgentLine key={a.id} a={a} />)}</div>}
       {box === 'connect' && <Connect key="connect" asked={asked} close={none ? undefined : close} makeKey={() => show('key')} />}
-      {box === 'key' && <AddKey key="key" close={close} />}
+      {box === 'key' && <AddKey key="key" close={close} leave={() => { setAsked(false); setOpen(null) }} />}
       {!box && <div class="acts wraps"><button class="btn" ref={opener('connect')} onClick={() => show('connect')}>Connect an agent</button><button class="btn sec" ref={opener('key')} onClick={() => show('key')}>Create a key</button></div>}
     </>
   )
@@ -153,7 +153,7 @@ function useForm() {
   return { send, busy, alert: error && <p role="alert" class="alert">{error}</p> }
 }
 
-function AddKey({ close }: { close: () => void }) {
+function AddKey({ close, leave }: { close: () => void; leave: () => void }) {
   const [name, setName] = useState(''), [key, setKey] = useState('')
   const { send, busy, alert } = useForm()
   const make = async (e: Event) => {
@@ -171,7 +171,7 @@ function AddKey({ close }: { close: () => void }) {
     </Box>
   )
   return (
-    <Box key="form" close={close}>
+    <Box key="form" close={close} leave={leave}>
       <h3>Create a key</h3>
       <form class="stack" onSubmit={make}>
         <div><label class="l" for="ag">Name</label><input class="field" id="ag" ref={focus} maxLength={80} autocomplete="off" value={name} onInput={(e) => setName(e.currentTarget.value)} /><p class="hint under">Shown next to every change it makes. For example: Backup script.</p>{alert}</div>
@@ -199,7 +199,7 @@ const why: Record<string, string> = {
 function SignIn() {
   const [s, set] = useState<SignInSettings | null>(null)
   const [changing, setChanging] = useState(false), opener = useRef<HTMLButtonElement>(null)
-  const close = () => { setChanging(false); opener.current?.focus() }
+  const leave = () => setChanging(false), close = () => { leave(); opener.current?.focus() }
   const load = () => call<SignInSettings>('GET', '/settings/sign-in').then((a) => set(a.data), () => { problem.value = 'The settings couldn’t be loaded. Try again.' })
   useEffect(() => {
     load()
@@ -218,7 +218,7 @@ function SignIn() {
   return (
     <div class="rows">
       <div class="row"><div class="mid"><h3>Email and password</h3><p class="hint">{s.email || 'Not set up'}</p></div><button class="btn sm sec" ref={opener} aria-expanded={changing} onClick={() => setChanging(!changing)}>{s.email ? 'Change password' : 'Add'}</button></div>
-      {changing && (s.email ? <ChangePassword close={close} /> : <AddPassword close={close} done={load} />)}
+      {changing && (s.email ? <ChangePassword close={close} leave={leave} /> : <AddPassword close={close} leave={leave} done={load} />)}
       {name && <div class="row"><div class="mid"><h3>{name}</h3><p class="hint">{s.oidcLinked ? 'Connected' : 'Not connected yet'}</p></div>
         {s.oidcLinked ? <button class="btn sm sec" onClick={unlink}>Disconnect</button> : <Act class="btn sm sec" act={link}>Connect</Act>}</div>}
       <div class="row"><div class="mid"><h3>On your local network</h3><p class="hint">{closed ? 'Nobody can get in from anywhere else. To change that, or to ask for sign-in here, add an email and password.' : 'Connections from anywhere else always need sign-in.'}{!s.local && s.notLocal && <><br />{why[s.notLocal]}</>}</p>
@@ -228,11 +228,11 @@ function SignIn() {
   )
 }
 
-function AddPassword({ close, done }: { close: () => void; done: () => void }) {
+function AddPassword({ close, leave, done }: { close: () => void; leave: () => void; done: () => void }) {
   const [email, setEmail] = useState(''), [password, setPassword] = useState('')
   const { send, busy, alert } = useForm()
   return (
-    <Box close={close}>
+    <Box close={close} leave={leave}>
       <p>With these you can get in from anywhere. From then on, changing who has access needs them too, also on your local network.</p>
       <form class="stack" onSubmit={async (e) => { e.preventDefault(); if (await send(() => call('PUT', '/password', { email, password }))) { session.value = { ...session.value, noPassword: false }; done(); close(); toast('Email and password added') } }}>
         <div><label class="l" for="ae">Email</label><input class="field" id="ae" type="email" autocomplete="username" ref={focus} value={email} onInput={(e) => setEmail(e.currentTarget.value)} /></div>
@@ -244,11 +244,11 @@ function AddPassword({ close, done }: { close: () => void; done: () => void }) {
   )
 }
 
-function ChangePassword({ close }: { close: () => void }) {
+function ChangePassword({ close, leave }: { close: () => void; leave: () => void }) {
   const [current, setCurrent] = useState(''), [password, setPassword] = useState('')
   const { send, busy, alert } = useForm()
   return (
-    <Box close={close}>
+    <Box close={close} leave={leave}>
       <form class="stack" onSubmit={async (e) => { e.preventDefault(); if (await send(() => call('POST', '/password', { current, password }))) { close(); toast('Password changed. Other browsers were signed out.') } }}>
         <input type="text" autocomplete="username" hidden />
         <div><label class="l" for="pc">Current password</label><input class="field" id="pc" type="password" autocomplete="current-password" ref={focus} value={current} onInput={(e) => setCurrent(e.currentTarget.value)} /></div>

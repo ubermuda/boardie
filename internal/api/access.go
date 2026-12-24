@@ -20,7 +20,7 @@ import (
 type Session struct {
 	State       string `json:"state" enum:"setup,signed-out,open" doc:"setup: there is no account yet. open: the boards can be used."`
 	SignedIn    bool   `json:"signedIn" doc:"False when let in by the local network setting"`
-	Version     string `json:"version"`
+	Version     string `json:"version" doc:"Such as 1.2.3, or 1.2.3+4 with 4 changes after that release. dev when that isn’t known."`
 	Released    bool   `json:"released" doc:"False when somebody built this version themselves"`
 	Commit      string `json:"commit,omitempty" doc:"The full hash of the commit it was built from, when that is known. Only when the boards can be used."`
 	OIDCName    string `json:"oidcName,omitempty" doc:"Name of the OpenID Connect provider, when one is set up"`

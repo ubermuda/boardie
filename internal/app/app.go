@@ -74,7 +74,7 @@ func New(ctx context.Context, c config.Config, version string) (*App, error) {
 		return nil, err
 	}
 	running := version
-	if !build.IsRelease(version) {
+	if !build.Comparable(version) {
 		running = ""
 	}
 	a.Updates = updates.New(d, d, d, func(ctx context.Context) (core.ID, error) {

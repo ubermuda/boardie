@@ -1,0 +1,8 @@
+#!/bin/sh
+# Prints the version of the code in this folder: 1.2.3 for a release, or 1.2.3+4 when
+# main got 4 changes since. Without any release to compare with, it prints dev.
+cd "$(dirname "$0")/.." || exit 1
+g() { git -c safe.directory='*' "$@" 2>/dev/null; }
+tag=$(g describe --tags --first-parent --abbrev=0 --match 'v[0-9]*') || { echo dev; exit; }
+ahead=$(g rev-list --count --first-parent "$tag..HEAD")
+[ "$ahead" = 0 ] && echo "${tag#v}" || echo "${tag#v}+$ahead"

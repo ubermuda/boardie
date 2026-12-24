@@ -112,8 +112,9 @@ you get the latest release each time you pull.
 Settings, under Updates, shows the version you run and has a button to look for a newer
 one. It can also look once a day, which is off until you turn it on. The server asks
 GitHub for the latest release and sends nothing about your install. Nothing is ever
-updated by itself. A version you built yourself can't be compared, so then you only see
-what the latest release is.
+updated by itself. "0.1.1 + 3 changes" is a copy that `just`
+built from code that is newer than that release. A Docker image you build yourself doesn't
+know which release it is based on, so there you only see what the latest one is.
 
 The database is brought up to date when the app starts. To go back to an older
 version, restore the backup you made before updating.

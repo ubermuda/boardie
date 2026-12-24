@@ -1291,6 +1291,7 @@ export interface components {
             state: "setup" | "signed-out" | "open";
             /** @description A new version to tell the person about */
             update?: components["schemas"]["Notice"];
+            /** @description Such as 1.2.3, or 1.2.3+4 with 4 changes after that release. dev when that isn’t known. */
             version: string;
         };
         SignInSettings: {
@@ -1363,7 +1364,7 @@ export interface components {
             daily: boolean;
             /** @description The latest release. Absent when there is none. */
             latest?: components["schemas"]["Release"];
-            /** @description The latest release is newer than this version. Always false when this version isn’t a release. */
+            /** @description The latest release is newer than this version. Always false when it isn’t known which release this version is based on. */
             newer: boolean;
         };
     };

@@ -61,7 +61,7 @@ function Bar({ board, at }: { board: string | undefined; at: string }) {
   const here = (k: string) => at === k ? 'page' as const : undefined
   return (
     <header class="top">
-      <a class="home" href="/" aria-label="Boardie, all boards" title="All boards"><Logo /></a>
+      <a class="home" href="/" aria-label="Boardie, all boards" title="All boards"><Logo />{!board && 'Boardie'}</a>
       {board && <><BoardMenu key={board} id={board} /><State id={board} /></>}
       <div class="gap" />
       <a class="wide" href="/" aria-current={here('')}>Boards</a>

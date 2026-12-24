@@ -8,7 +8,7 @@ scripts, and agents that work in a shell. It only calls the [API](agents.md).
 On macOS and Linux, this puts it in `~/.local/bin`, which has to be on your `PATH`:
 
 ```sh
-version=0.1.0
+version=0.1.1
 system=$(uname -s | tr A-Z a-z)_$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
 mkdir -p ~/.local/bin
 curl -fL "https://github.com/ubermuda/boardie/releases/download/v$version/boardie-cli_${version}_$system.tar.gz" | tar -xz -C ~/.local/bin boardie

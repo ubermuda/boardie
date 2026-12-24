@@ -10,9 +10,10 @@ agents.
 
 ## Start it
 
-You need Docker.
+You need Docker. There is no release yet, so this builds Boardie on your computer.
 
 ```sh
+git clone https://github.com/ubermuda/boardie && cd boardie
 cp .env.example .env    # then set a database password in it
 docker compose up -d --build
 ```

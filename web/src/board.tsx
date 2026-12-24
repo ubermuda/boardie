@@ -8,7 +8,7 @@ import { cardPath } from './router'
 import { byPosition, canEdit, expectCard, loadBoard, run, shownBoard, states, touched, type ShownBoard, type Touch } from './store'
 import { toast } from './toast'
 import type { Card, List } from './types'
-import { Act, Check, Clip, Dots, Down, Edit, focus, Fold, Mark, Plus, Pop, question, saving, Speech, State, Text, useLeave, Wait } from './ui'
+import { Act, Check, Clip, Dots, Down, Edit, focus, Fold, Mark, plural, Plus, Pop, question, saving, Speech, State, Text, useLeave, Wait } from './ui'
 
 const adding = signal<string | null>(null) // list a card is being added to
 const menu = signal<string | null>(null) // list whose menu is open
@@ -103,7 +103,7 @@ function Column({ list: l, cards, index, last, moving, gone }: { list: List; car
         {isRenaming
           ? <Edit aria-label="List name" take={focus} value={l.name} save={(name) => updateList(l.id, { name })} done={() => { renaming.value = null }} />
           : <button class="name" title="Rename" onClick={() => { if (!gone && !dropped() && canEdit()) renaming.value = l.id }}><Name text={l.name} /></button>}
-        <span class="num" aria-label={l.cardLimit ? `${cards.length} cards, limit ${l.cardLimit}` : `${cards.length} cards`}>{l.cardLimit ? `${cards.length} of ${l.cardLimit}` : cards.length}</span>
+        <span class="num" aria-label={l.cardLimit ? `${plural(cards.length, 'card')}, limit ${l.cardLimit}` : plural(cards.length, 'card')}>{l.cardLimit ? `${cards.length} of ${l.cardLimit}` : cards.length}</span>
         <State id={l.id} />
         {!gone && <button class="ico fold" aria-label={`Collapse ${l.name}`} title="Collapse" onClick={collapse}><Fold /></button>}
         {!gone && <button class="ico" aria-label={`Options for ${l.name}`} aria-expanded={menuOpen} onClick={() => { menu.value = menuOpen ? null : l.id }}><Dots /></button>}

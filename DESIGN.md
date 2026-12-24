@@ -211,6 +211,15 @@ Faces, radio buttons and the loading ring are always circles.
   stays where it is.
 - None of it for people who ask their device for less motion.
 
+## First-time setup
+
+- ★ The page has two sides: the form on the left, and cards sliding at an angle on
+  the right. On trial. The cards are lists like the app's own, on the board color.
+- Neighbouring columns go in opposite directions, at about 14 px a second, and the
+  loop has no visible start. It is only there to look at: no clicks, no focus,
+  nothing for screen readers.
+- Below 861 px only the form is left. With less motion the cards stand still.
+
 ## Words
 
 - Short, plain sentences. Say "agents and scripts" and "key", never identity,

@@ -198,6 +198,9 @@ Faces, radio buttons and the loading ring are always circles.
 - Below 680 px a sidebar goes under the content next to it, and words in the bar
   that aren't needed disappear.
 - Nothing depends on hovering.
+- ★ The arrow that collapses a list shows when the pointer is over the list. It
+  also shows when the keyboard is in the list, and always on touch screens. Its
+  space is always there, so nothing shifts.
 
 ## Motion
 

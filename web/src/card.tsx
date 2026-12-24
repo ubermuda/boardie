@@ -7,7 +7,7 @@ import {
 } from './actions'
 import { get } from './api'
 import { Markdown } from './markdown'
-import { Checklist, Clock, pastIcon, Pencil } from './past'
+import { Checklist, Clock, pastIcon } from './past'
 import { back, boardPath } from './router'
 import { canEdit, loadCard, loadHistory, problem, run, session, shownBoard, shownCard, type ShownCard } from './store'
 import { toast } from './toast'
@@ -148,16 +148,25 @@ function DescriptionPart({ id, text }: { id: string; text: string }) {
 
 function ItemLine({ card, i }: { card: string; i: Item }) {
   const [editing, setEditing] = useState(false)
-  const tick = <input class="check" type="checkbox" aria-label={editing ? i.text : undefined} checked={i.done} onChange={() => updateItem(card, i.id, { done: !i.done })} />
-  // The cursor starts at the end of the text.
-  const start = (el: HTMLElement | null) => { if (el && !el.dataset.met) { focus(el); (el as HTMLTextAreaElement).setSelectionRange(1e4, 1e4) } }
-  if (editing) return <div class="it">{tick}<Edit aria-label="Checklist item" multiline maxLength={1000} take={start} value={i.text} save={(text) => updateItem(card, i.id, { text })} done={() => setEditing(false)} /></div>
+  const at = useRef(1e4), byKey = useRef(false), text = useRef<HTMLButtonElement>(null)
+  const start = (el: HTMLElement | null) => { if (el && !el.dataset.met) { focus(el); (el as HTMLTextAreaElement).setSelectionRange(at.current, at.current) } }
+  const edit = (e: MouseEvent) => {
+    if (!canEdit()) return
+    // The cursor goes where the click was, or to the end for the keyboard.
+    const spot = e.detail ? document.caretPositionFromPoint?.(e.clientX, e.clientY) : null
+    at.current = spot?.offsetNode.nodeType === Node.TEXT_NODE ? spot.offset : 1e4
+    byKey.current = false
+    setEditing(true)
+  }
+  useEffect(() => { if (!editing && byKey.current) text.current?.focus() }, [editing])
   return (
     <div class="it">
-      <label>{tick}<span class={i.done ? 'done' : ''}>{i.text}</span></label>
+      <label class="tick"><input class="check" type="checkbox" aria-label={i.text} checked={i.done} onChange={() => updateItem(card, i.id, { done: !i.done })} /></label>
+      {editing
+        ? <div key="box" class="grow" onKeyDownCapture={(e) => { byKey.current = e.key === 'Enter' || e.key === 'Escape' }}><Edit aria-label="Checklist item" multiline maxLength={1000} take={start} value={i.text} save={(t) => updateItem(card, i.id, { text: t })} done={() => setEditing(false)} /></div>
+        : <button key="text" class={'itx' + (i.done ? ' done' : '')} ref={text} aria-label={`Edit ${i.text}`} onClick={edit}>{i.text}</button>}
       <span class="slot"><State id={i.id} /></span>
-      <button class="ico" aria-label={`Edit ${i.text}`} title="Edit" onClick={() => { if (canEdit()) setEditing(true) }}><Pencil /></button>
-      <button class="ico" aria-label={`Remove ${i.text}`} title="Remove" onClick={() => sure('Remove this item?', `“${i.text}” will be gone. This can’t be undone.`, 'Remove', () => deleteItem(card, i.id))}><Close size={12} /></button>
+      <button key="remove" class="ico" aria-label={`Remove ${i.text}`} title="Remove" onClick={() => sure('Remove this item?', `“${i.text}” will be gone. This can’t be undone.`, 'Remove', () => deleteItem(card, i.id))}><Close size={12} /></button>
     </div>
   )
 }

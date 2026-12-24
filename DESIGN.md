@@ -133,8 +133,10 @@ smaller corners than what is around it, except buttons.
 
 - ★ Click the description to edit it, with a hover state and no Edit button. Do
   the same for other text where a click has no other job.
-- ★ Checklist items have an edit button. A click there already ticks the item.
-- Links in the text still open, and dragging still selects.
+- ★ Checklist items are edited in place too. A click on the text edits it, with
+  the cursor where the click was, and only the checkbox ticks the item. The text
+  doesn't move when the box appears.
+- In the description, links still open and dragging still selects.
 - Clicking away saves a single line. Longer text is only saved with its button,
   and stays open once something changed.
 - When the click is the only visible way in, the keyboard gets a button that

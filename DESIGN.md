@@ -219,6 +219,9 @@ Faces, radio buttons and the loading ring are always circles.
   is a muted blue, not the full board color.
 - ★ The side with the form has a clean edge and a tight shadow on the cards, as if
   it lies on top of them. No fade.
+- ★ The side with the form is frosted glass, on trial (solid before). The cards go
+  on behind it, blurred so much that only soft color and movement come through.
+  It is solid for people who ask their device for less transparency.
 - ★ The cards stay on their side. The form as a card on top of them made the page
   too busy.
 - Neighbouring columns go in opposite directions, at about 14 px a second, and the

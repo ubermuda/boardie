@@ -1,3 +1,4 @@
+import { signal } from '@preact/signals'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import {
   archiveCard, attach, createChecklist, createComment, createItem, deleteAttachment, deleteChecklist, deleteComment, deleteItem, describeCard,
@@ -8,33 +9,40 @@ import { Markdown } from './markdown'
 import { back, boardPath } from './router'
 import { canEdit, loadCard, loadHistory, problem, run, session, shownBoard, shownCard, type ShownCard } from './store'
 import type { Attachment, Comment, HistoryEntry } from './types'
-import { Close, Dialog, Edit, focus, Time, who } from './ui'
+import { Close, Dialog, Edit, focus, Person, Plus, question, Time, useLeave, who } from './ui'
 
 export function CardDialog({ id, board }: { id: string; board: string }) {
   const b = shownBoard(board).value, d = shownCard(id).value
-  const [missing, setMissing] = useState(false)
+  const [missing, setMissing] = useState(false), [history, setHistory] = useState(false)
   useEffect(() => { loadCard(id).catch(() => setMissing(true)) }, [id])
   let front = d?.card
   if (!front && b) for (const cards of b.cards.values()) front ??= cards.find((c) => c.id === id)
   const close = () => back(boardPath(board))
   if (!front) return missing ? <Dialog label="Card" width={420} close={close}><h2>This card doesn’t exist</h2><p>It may have been deleted.</p><button class="btn sec" onClick={close}>Close</button></Dialog> : null
   const c = front, archived = !!c.archivedAt
+  const add = (files: Iterable<File>) => { if (d && !archived) for (const f of files) attach(id, f, session.value.maxUploadMb) }
   return (
-    <Dialog label={c.title} width={820} close={close} padded={false}>
+    <Dialog label={c.title} width={820} close={close} padded={false} drop={add} dropText={d && !archived ? 'Drop to attach' : ''}>
       <div class="ct">
         <Edit class="field title" multiline aria-label="Card title" maxLength={500} value={c.title} readOnly={archived} save={(t: string) => renameCard(id, t)} />
         <button class="ico big" aria-label="Close" onClick={close}><Close /></button>
       </div>
       {archived && <div class="note"><span class="grow">This card is archived.</span><button class="btn sm" onClick={() => run('POST', `/cards/${id}/restore`)}>Restore</button></div>}
-      <div class="two" inert={archived}>
-        <div class="parts">{d && <Details d={d} />}</div>
+      <div class="two">
+        <div class="parts" inert={archived}>{d && <Details d={d} />}</div>
         <aside>
+          <div class="tools" inert={archived}>
           {b && <div><label class="l" for="mv">List</label><select class="field" id="mv" value={c.listId} onChange={(e) => moveCard(board, id, e.currentTarget.value, -1)}>{b.lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></div>}
           <button class="btn sec" onClick={() => createChecklist(id)}>Add checklist</button>
-          <label class="btn sec file">Attach a file<input type="file" onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (f) attach(id, f, session.value.maxUploadMb) }} /></label>
-          <button class="btn sec" onClick={() => { close(); archiveCard(board, id) }}>Archive card</button>
+          <label class="btn sec file">Attach a file<input type="file" multiple onChange={(e) => { add([...e.currentTarget.files ?? []]); e.currentTarget.value = '' }} /></label>
+          </div>
+          <button class="btn sec" aria-haspopup="dialog" onClick={() => setHistory(true)}>History</button>
+          {!archived && <button class="btn sec" onClick={() => {
+            question.value = { title: 'Archive this card?', text: 'It leaves the board. You can bring it back from the archive.', label: 'Archive', safe: true, yes: () => { close(); archiveCard(board, id) } }
+          }}>Archive card</button>}
         </aside>
       </div>
+      {history && d && <HistoryDialog d={d} archived={archived} close={() => setHistory(false)} />}
     </Dialog>
   )
 }
@@ -45,12 +53,13 @@ function Details({ d }: { d: ShownCard }) {
     <>
       <DescriptionPart id={id} text={d.description} />
       {d.checklists.map(({ checklist: k, items }) => {
-        const n = items.filter((i) => i.done).length
+        const n = items.filter((i) => i.done).length, hiding = hidden.value.includes(k.id)
         return (
           <section key={k.id}>
-            <div class="kh"><Edit class="field bare" aria-label="Checklist name" maxLength={200} value={k.name} save={(v: string) => renameChecklist(k.id, v)} /><span class="hint">{n} of {items.length}</span><button class="btn sm sec" onClick={() => deleteChecklist(id, k.id)}>Remove</button></div>
+            <div class="kh"><Edit class="field bare" aria-label="Checklist name" maxLength={200} value={k.name} save={(v: string) => renameChecklist(k.id, v)} /><span class="hint">{n} of {items.length}</span>{(n > 0 || hiding) && <button class="btn sm sec" onClick={() => hide(k.id, !hiding)}>{hiding ? 'Show completed' : 'Hide completed'}</button>}<button class="btn sm sec" onClick={() => deleteChecklist(id, k.id)}>Remove</button></div>
             <div class="bar" role="progressbar" aria-label={k.name} aria-valuemin={0} aria-valuemax={items.length} aria-valuenow={n}><div style={`width:${items.length ? n / items.length * 100 : 0}%`} /></div>
-            {items.map((i) => (
+            {hiding && n > 0 && n === items.length && <p class="hint">All items are completed and hidden.</p>}
+            {items.map((i) => hiding && i.done ? null : (
               <div class="it" key={i.id}>
                 <label><input class="check" type="checkbox" checked={i.done} onChange={() => updateItem(id, i.id, { done: !i.done })} /><span class={i.done ? 'done' : ''}>{i.text}</span></label>
                 <button class="ico" aria-label={`Remove ${i.text}`} onClick={() => deleteItem(id, i.id)}><Close size={12} /></button>
@@ -62,13 +71,28 @@ function Details({ d }: { d: ShownCard }) {
       })}
       {d.attachments.length > 0 && <section><h3>Attachments</h3><div class="files">{d.attachments.map((a) => <FileTile key={a.id} card={id} a={a} />)}</div></section>}
       <Comments id={id} all={d.comments} />
-      <section>
-        <h3>History</h3>
-        {d.history.map((h) => <HistoryLine key={h.id} card={id} h={h} />)}
-        {d.moreHistory && <button class="link" onClick={() => { loadHistory(id).catch(() => {}) }}>Show older</button>}
-      </section>
     </>
   )
+}
+
+function HistoryDialog({ d, archived, close }: { d: ShownCard; archived: boolean; close: () => void }) {
+  const id = d.card.id
+  return (
+    <Dialog label="History" width={560} close={close}>
+      <div class="head slim"><h2>History</h2><button class="ico big" aria-label="Close history" onClick={close}><Close /></button></div>
+      <div>
+        {d.history.map((h) => <HistoryLine key={h.id} card={id} h={h} fixed={archived} />)}
+        {d.moreHistory && <button class="link" onClick={() => { loadHistory(id).catch(() => {}) }}>Show older</button>}
+      </div>
+    </Dialog>
+  )
+}
+
+// Which checklists hide their completed items, remembered in this browser.
+const hidden = signal<string[]>(JSON.parse(localStorage.getItem('hideDone') ?? '[]'))
+const hide = (id: string, on: boolean) => {
+  hidden.value = on ? [...hidden.value, id] : hidden.value.filter((x) => x !== id)
+  localStorage.setItem('hideDone', JSON.stringify(hidden.value))
 }
 
 function DescriptionPart({ id, text }: { id: string; text: string }) {
@@ -104,32 +128,46 @@ function DescriptionPart({ id, text }: { id: string; text: string }) {
 }
 
 function AddItem({ add }: { add: (t: string) => Promise<boolean> }) {
+  const [open, setOpen] = useState(false)
+  return open ? <NewItem add={add} close={() => setOpen(false)} /> : <button class="btn sm sec addi" onClick={() => setOpen(true)}><Plus />Add an item</button>
+}
+
+function NewItem({ add, close }: { add: (t: string) => Promise<boolean>; close: () => void }) {
   const [text, set] = useState('')
+  const form = useLeave<HTMLFormElement>(close), box = useRef<HTMLInputElement | null>(null)
   return (
-    <form class="addi" onSubmit={(e) => {
+    <form class="newi" ref={form} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() } }} onSubmit={(e) => {
       e.preventDefault()
+      box.current?.focus()
       const t = text.trim()
       if (!t || !canEdit()) return
       set('')
       add(t).then((ok) => { if (!ok) set((v) => v || t) })
-    }}><input class="field" aria-label="New checklist item" placeholder="Add an item" maxLength={1000} value={text} onInput={(e) => set(e.currentTarget.value)} /><button class="btn sec" type="submit">Add</button></form>
+    }}>
+      <input class="field" aria-label="New checklist item" placeholder="What needs doing?" maxLength={1000} ref={(el) => { box.current = el; focus(el) }} value={text} onInput={(e) => set(e.currentTarget.value)} />
+      <div class="acts"><button class="btn sm" type="submit">Add</button><button class="btn sm sec" type="button" onClick={close}>Cancel</button></div>
+    </form>
   )
 }
 
 function Comments({ id, all }: { id: string; all: Comment[] }) {
-  const [text, set] = useState('')
+  const [text, set] = useState(''), [open, setOpen] = useState(false)
+  const form = useLeave<HTMLFormElement>(() => setOpen(false))
   const post = (e: Event) => {
     e.preventDefault()
     const t = text.trim()
     if (!t || !canEdit()) return
     set('')
-    createComment(id, t).then((ok) => { if (!ok) set((v) => v || t) })
+    createComment(id, t).then((ok) => { if (!ok) { set((v) => v || t); setOpen(true) } })
   }
   return (
     <section>
       <h3>Comments</h3>
-      <form class="addc" onSubmit={post}><textarea class="field" aria-label="Write a comment" placeholder="Write a comment" rows={text.includes('\n') || text.length > 60 ? 4 : 1} value={text} onInput={(e) => set(e.currentTarget.value)}
-        onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) post(e) }} /><button class="btn sec" type="submit">Post</button></form>
+      <form class={'addc' + (open ? ' open' : '')} ref={form} onSubmit={post}>
+        <textarea class="field" aria-label="Write a comment" placeholder="Write a comment" rows={open ? 3 : 1} value={text} onFocus={() => setOpen(true)} onInput={(e) => set(e.currentTarget.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) post(e) }} />
+        {open && <button class="btn sm" type="submit">Post</button>}
+      </form>
       {all.map((m) => <CommentLine key={m.id} card={id} m={m} />)}
     </section>
   )
@@ -143,18 +181,22 @@ function CommentLine({ card, m }: { card: string; m: Comment }) {
     set(null)
     if (t !== m.text) updateComment(m.id, t).then((ok) => { if (!ok) set((v) => v ?? t) })
   }
+  const name = who(m.author)
   return (
-    <div class="cm">
-      <div class="cmh"><strong>{who(m.author)}</strong>{m.author.automated && <span class="auto">Automated</span>}<Time at={m.createdAt} />{m.editedAt && <span class="hint">Edited</span>}<button class="link end" aria-label="Delete comment" onClick={() => deleteComment(card, m.id)}>Delete</button></div>
-      {draft === null
-        ? <><Markdown text={m.text} /><button class="link" onClick={() => set(m.text)}>Edit</button></>
-        : <><textarea class="field" aria-label="Edit comment" ref={focus} rows={3} value={draft} onInput={(e) => set(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save(); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (draft === m.text) set(null) } }} />
-          <div class="acts" style="margin-top:8px"><button class="btn sm" onClick={save}>Save</button><button class="btn sm sec" onClick={() => set(null)}>Cancel</button></div></>}
-    </div>
+    <article class="cm">
+      <span class={'face' + (m.author.automated ? ' auto' : '')} aria-hidden="true">{m.author.automated ? name.slice(0, 1).toUpperCase() : <Person />}</span>
+      <div>
+        <div class="cmh"><strong>{name}</strong>{m.author.automated && <span class="auto">Automated</span>}<Time at={m.createdAt} />{m.editedAt && <span class="hint">Edited</span>}</div>
+        {draft === null
+          ? <><div class="say"><Markdown text={m.text} /></div><div class="cma"><button aria-label="Edit comment" onClick={() => set(m.text)}>Edit</button><button aria-label="Delete comment" onClick={() => deleteComment(card, m.id)}>Delete</button></div></>
+          : <><textarea class="field" aria-label="Edit comment" ref={focus} rows={3} value={draft} onInput={(e) => set(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save(); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (draft === m.text) set(null) } }} />
+            <div class="acts" style="margin-top:8px"><button class="btn sm" onClick={save}>Save</button><button class="btn sm sec" onClick={() => set(null)}>Cancel</button></div></>}
+      </div>
+    </article>
   )
 }
 
-function HistoryLine({ card, h }: { card: string; h: HistoryEntry }) {
+function HistoryLine({ card, h, fixed }: { card: string; h: HistoryEntry; fixed: boolean }) {
   const [text, set] = useState<string | null>(null)
   const show = async () => {
     if (text !== null) return set(null)
@@ -163,7 +205,7 @@ function HistoryLine({ card, h }: { card: string; h: HistoryEntry }) {
   return (
     <div class="hl"><strong>{who(h.actor)}</strong> {h.text} {h.actor.automated && <><span class="auto">Automated</span> </>}<Time at={h.at} />
       {h.hasPrevious && <> <button class="link" aria-expanded={text !== null} onClick={show}>{text === null ? 'See earlier version' : 'Hide earlier version'}</button></>}
-      {text !== null && <div class="preview"><p class="pre">{text || 'It was empty.'}</p><button class="btn sm sec" onClick={() => { restoreDescription(card, h.id, text); set(null) }}>Restore this version</button></div>}
+      {text !== null && <div class="preview"><p class="pre">{text || 'It was empty.'}</p>{!fixed && <button class="btn sm sec" onClick={() => { restoreDescription(card, h.id, text); set(null) }}>Restore this version</button>}</div>}
     </div>
   )
 }

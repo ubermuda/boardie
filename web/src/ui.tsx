@@ -13,6 +13,7 @@ export const Dots = icon(18, <><circle cx="3" cy="9" r="1.7" /><circle cx="9" cy
 export const Logo = icon(20, <><rect x="1" y="2" width="5" height="16" rx="1.6" /><rect x="7.5" y="2" width="5" height="10" rx="1.6" /><rect x="14" y="2" width="5" height="13" rx="1.6" /></>, { fill: 'currentColor', stroke: 'none' })
 export const Text = icon(14, <path d="M1 3h12M1 7h12M1 11h7" />)
 export const Check = icon(14, <><rect x="1" y="1" width="12" height="12" rx="3" /><path d="M4 7l2 2 4-4" /></>)
+export const Person = icon(18, <><circle cx="9" cy="6.2" r="3" /><path d="M3 15.5c.6-3 3-4.5 6-4.5s5.4 1.5 6 4.5" /></>, { 'stroke-linecap': 'round' })
 export const Speech = icon(14, <path d="M1.5 2h11v7.5H6L3 12.5V9.5H1.5z" />, { 'stroke-linejoin': 'round' })
 export const Clip = icon(14, <path d="M12 6.5L7 11.4a3 3 0 0 1-4.3-4.3L7.6 2.3a2 2 0 0 1 2.9 2.9L5.9 9.7" />, { 'stroke-width': 1.7, 'stroke-linecap': 'round' })
 
@@ -20,16 +21,32 @@ export const Clip = icon(14, <path d="M12 6.5L7 11.4a3 3 0 0 1-4.3-4.3L7.6 2.3a2
 export const focus = (el: HTMLElement | null) => { if (el && !el.dataset.met) { el.dataset.met = 'y'; el.focus({ preventScroll: true }); el.scrollIntoView?.({ block: 'nearest' }) } }
 
 /** The browser's own dialog: it keeps the focus inside and gives it back. */
-export function Dialog({ label, width, close, children, center, padded = true, alert }: { label: string; width: number; close: () => void; children: ComponentChildren; center?: boolean; padded?: boolean; alert?: boolean }) {
+export function Dialog({ label, width, close, children, center, padded = true, alert, drop, dropText }: { label: string; width: number; close: () => void; children: ComponentChildren; center?: boolean; padded?: boolean; alert?: boolean; drop?: (files: File[]) => void; dropText?: string }) {
   const ref = useRef<HTMLDialogElement>(null)
   useLayoutEffect(() => { const d = ref.current!, start = d.querySelector<HTMLElement>('[data-met]'); d.showModal(); (start ?? d).focus({ preventScroll: true }); return () => d.close() }, [])
   const pressed = useRef(false)
+  const [over, setOver] = useState(false), leaving = useRef(0)
+  // A file dropped anywhere is caught, so the browser never leaves the page to open it.
+  const dragged = (e: DragEvent) => {
+    if (!drop || !e.dataTransfer?.types.includes('Files')) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = dropText ? 'copy' : 'none'
+    clearTimeout(leaving.current)
+    setOver(!!dropText)
+  }
   return (
     <dialog ref={ref} tabIndex={-1} class={'over' + (center ? ' center' : '')} aria-label={label} role={alert ? 'alertdialog' : undefined}
       onCancel={(e) => { e.preventDefault(); if (e.target === e.currentTarget) close() }}
+      onDragEnter={dragged} onDragOver={dragged} onDragLeave={() => { clearTimeout(leaving.current); leaving.current = window.setTimeout(() => setOver(false), 100) }}
+      onDrop={(e) => {
+        dragged(e); setOver(false)
+        if (!drop || !dropText || !e.dataTransfer?.types.includes('Files')) return
+        // Folders arrive as files that can't be read.
+        drop([...e.dataTransfer.items].filter((i) => i.kind === 'file' && !i.webkitGetAsEntry()?.isDirectory).map((i) => i.getAsFile()).filter((f) => f !== null))
+      }}
       onPointerDown={(e) => { pressed.current = e.target === e.currentTarget }}
       onClick={(e) => { if (e.target === e.currentTarget && pressed.current) close() }}>
-      <div class={'dlg' + (padded ? ' pad' : '')} style={`max-width:${width}px`}>{children}</div>
+      <div class={'dlg' + (padded ? ' pad' : '')} style={`max-width:${width}px`}>{children}{over && <div class="drop"><span>{dropText}</span></div>}</div>
     </dialog>
   )
 }
@@ -87,6 +104,37 @@ export const Time = ({ at }: { at: string }) => <time class="hint" dateTime={at}
 export const who = (a: { name: string; automated: boolean }) => a.automated ? a.name : 'You'
 export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 
+/**
+ * For a small form: closes it when it is left while still empty. It waits for
+ * the mouse button to come up, because closing moves what is below, and the
+ * click would land on something else.
+ */
+export function useLeave<T extends HTMLElement>(close: () => void) {
+  const ref = useRef<T>(null), latest = useRef(close)
+  latest.current = close
+  useEffect(() => {
+    const el = ref.current!
+    let down = false, timer = 0
+    const filled = () => [...el.querySelectorAll<HTMLInputElement>('input, textarea')].some((i) => i.value.trim())
+    const check = () => { if (el.isConnected && !el.contains(document.activeElement) && !filled()) latest.current() }
+    const press = () => { down = true }
+    const release = () => { down = false; clearTimeout(timer); timer = window.setTimeout(check) }
+    const out = (e: FocusEvent) => { if (!down && document.hasFocus() && !el.contains(e.relatedTarget as Node | null)) timer = window.setTimeout(check) }
+    el.addEventListener('focusout', out)
+    addEventListener('pointerdown', press, true)
+    addEventListener('pointerup', release, true)
+    addEventListener('pointercancel', release, true)
+    return () => {
+      clearTimeout(timer)
+      el.removeEventListener('focusout', out)
+      removeEventListener('pointerdown', press, true)
+      removeEventListener('pointerup', release, true)
+      removeEventListener('pointercancel', release, true)
+    }
+  }, [])
+  return ref
+}
+
 /** Loads a part of the app the first time it is shown. */
 export function later<P extends object>(load: () => Promise<FunctionComponent<P>>) {
   let part: FunctionComponent<P> | null = null, loading: Promise<void> | null = null
@@ -100,7 +148,7 @@ export function later<P extends object>(load: () => Promise<FunctionComponent<P>
   return Object.assign(Later, { preload: () => { fetchPart().catch(() => {}) } })
 }
 
-export interface Question { title: string; text: string; label: string; yes: () => void }
+export interface Question { title: string; text: string; label: string; safe?: boolean; yes: () => void }
 export const question = signal<Question | null>(null)
 export function Ask() {
   const q = question.value
@@ -109,7 +157,7 @@ export function Ask() {
   return (
     <Dialog label={q.title} width={420} close={close} center alert>
       <h2>{q.title}</h2><p>{q.text}</p>
-      <div class="acts"><button class="btn danger" onClick={() => { close(); q.yes() }}>{q.label}</button><button class="btn sec" ref={focus} onClick={close}>Cancel</button></div>
+      <div class="acts"><button class={q.safe ? 'btn' : 'btn danger'} onClick={() => { close(); q.yes() }}>{q.label}</button><button class="btn sec" ref={focus} onClick={close}>Cancel</button></div>
     </Dialog>
   )
 }

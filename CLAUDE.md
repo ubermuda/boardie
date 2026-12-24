@@ -5,7 +5,9 @@ Go server, TypeScript web app, PostgreSQL, AGPL. "kanban" is a working name.
 
 - **Product spec:** a private page
 - **Design:** the "Soft" look of a private page.
-  The floating bar stays at the bottom. No full-width colored header bands on
+  The bar is at the top, as a trial since
+  2026-12-24. It floated at the bottom before: revert the commit "The bar moves
+  to the top" to go back. No full-width colored header bands on
   lists: the list name sits in a colored pill.
 
 ## Git

@@ -1,3 +1,5 @@
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/icon-dark.svg"><img src="docs/images/icon.svg" alt="" width="88"></picture>
+
 # Boardie
 
 A small, fast kanban board that you host yourself, for one person and the AI agents

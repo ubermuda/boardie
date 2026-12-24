@@ -124,6 +124,18 @@ Faces, radio buttons and the loading ring are always circles.
 | A question has to wait for the answer | `wait: true` on the question |
 | There is nothing to show yet | `<Wait />` |
 
+## The bird
+
+- ★ Boardie's icon is a blue bird with an orange wing. It is in the browser tab, the
+  bar at the top, the phone's home screen, and on the pages before the boards.
+- Its blue is `#284dd7`, or `#6f93fd` in the dark, and the wing `#fec065`. These are only
+  for the bird. The rest of the app keeps its own colors.
+- In the app it is `<Logo>`: 26 px in the bar, and 52 px above the title on the pages
+  before the boards. It follows the theme picked in the app. The one in the tab follows
+  the device, and has a bigger eye and gap so that it reads at 16 px.
+- Where the background isn't ours, such as a home screen, it sits on `#e8effe`,
+  or on `#0d1429` in a dark version, as in the README.
+
 ## Icons
 
 - ★ Section titles have an icon, and so do the lines of a history.

@@ -4,8 +4,10 @@ Kanban: a small, fast, self-hosted kanban board for one person and their agents.
 Go server, TypeScript web app, PostgreSQL, AGPL. "kanban" is a working name.
 
 - **Product spec:** a private page
+- **Product decisions** made since the spec: `docs/product.md`.
 - **Design:** read `DESIGN.md` before changing anything people see, and add new
-  design decisions there. The first prototype, whose "Soft" look was chosen:
+  design decisions there. What a feature does isn't design: it goes in
+  `docs/product.md`. The first prototype, whose "Soft" look was chosen:
   a private page
 
 ## Git

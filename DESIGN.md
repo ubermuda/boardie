@@ -74,6 +74,7 @@ Faces, radio buttons and the loading ring are always circles.
 - ★ A normal full-width bar at the top. The bird is on the left and also opens all
   boards, so "Boards" can disappear on a phone.
 - ★ All the links are on the right: Boards, Archive, Shortcuts, Settings.
+- ★ The board name is close to the bird: 16 px, or 10 px on a phone.
 - Board name and its menu on the left, everything else on the right.
 
 ## Buttons
@@ -128,14 +129,14 @@ Faces, radio buttons and the loading ring are always circles.
 
 ## The bird
 
-- ★ Boardie's icon is a soft blue bird with a sand wing. It is in the browser tab, the
+- ★ Boardie's icon is a soft blue bird, with a wing in another blue. It is in the browser tab, the
   bar at the top, the phone's home screen, and on the pages before the boards.
 - These colors are only for the bird. The rest of the app keeps its own.
 
-  | | Blue | Wing | Behind it |
+  | | Body | Wing | Behind it |
   |---|---|---|---|
-  | Light | `#5370ac` | `#ebc792` | `#e9eef7` |
-  | Dark | `#8fa5d3` | `#e0bb88` | `#161d2c` |
+  | Light | `#5370ac` | `#a9bce0` | `#ebf0f9` |
+  | Dark | `#93a9d6` | `#536894` | `#161d2c` |
 
 - In the app it is `<Logo>`: 26 px in the bar, and 52 px above the title on the pages
   before the boards. It follows the theme picked in the app. The one in the tab follows

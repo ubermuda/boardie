@@ -3,15 +3,18 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { signal, useComputed } from '@preact/signals'
 import { archiveBoard, archiveCard, archiveList, boardColors, createCard, createList, listColors, moveCard, moveList, updateBoard, updateList } from './actions'
 import { cancel, drag, dropped, ghost, over, press } from './drag'
+import { Name, Panel, Row } from './lists'
 import { cardPath } from './router'
-import { canEdit, expectCard, loadBoard, run, shownBoard, states, touched, type ShownBoard, type Touch } from './store'
+import { byPosition, canEdit, expectCard, loadBoard, run, shownBoard, states, touched, type ShownBoard, type Touch } from './store'
+import { toast } from './toast'
 import type { Card, List } from './types'
-import { Act, Check, Clip, Dots, Down, Edit, focus, Mark, Plus, Pop, question, Speech, State, Text, useLeave, Wait } from './ui'
+import { Act, Check, Clip, Dots, Down, Edit, focus, Mark, Plus, Pop, question, saving, Speech, State, Text, useLeave, Wait } from './ui'
 
 const adding = signal<string | null>(null) // list a card is being added to
 const menu = signal<string | null>(null) // list whose menu is open
 const renaming = signal<string | null>(null)
 let wantFocus: string | null = null
+let typed = '' // the title of the card that is being added
 
 const cardEl = (id: string) => document.querySelector<HTMLElement>(`[data-card="${id}"]`)
 
@@ -41,36 +44,49 @@ function Lists({ b }: { b: ShownBoard }) {
   const hole = useComputed(() => drag.value?.kind === 'list' ? over.value?.index ?? -1 : -1).value
   const out: JSX.Element[] = []
   let at = 0
+  // The list a card is being written in stays until the card is done, also
+  // when somebody archives the list meanwhile.
+  const on = adding.value, before = useRef<List[]>([])
+  const gone = on && typed.trim() && !b.lists.some((l) => l.id === on) ? before.current.find((l) => l.id === on) : undefined
+  const lists = gone ? [...b.lists, gone].sort(byPosition) : b.lists
+  before.current = lists
+  // What is in the hand can be archived by somebody else.
+  const lost = !!d && (d.kind === 'list' ? !b.lists.some((l) => l.id === d.id) : ![...b.cards.values()].some((cs) => cs.some((c) => c.id === d.id)))
+  useEffect(() => { if (lost) { toast(`${d!.title} was archived meanwhile`); cancel() } }, [lost])
   const space = () => <div key="hole" class="hole" style={`width:${d!.w}px;height:${Math.min(d!.h, 260)}px`} />
-  b.lists.forEach((l, i) => {
+  for (const l of lists) {
+    if (l === gone) { out.push(<Column key={l.id} list={l} cards={[]} index={0} last moving={false} gone />); continue }
+    const i = b.lists.indexOf(l)
     const moving = d?.kind === 'list' && d.id === l.id
     if (!moving && hole === at) out.push(space())
     if (!moving) at++
     out.push(<Column key={l.id} list={l} cards={b.cards.get(l.id)!} index={i} last={i === b.lists.length - 1} moving={moving} />)
-  })
+  }
   if (d?.kind === 'list' && hole >= at) out.push(space())
   return (
     <>
-      <main class="lists">{out}<AddList board={b.board.id} /></main>
+      <Row lists={lists}>{out}<AddList board={b.board.id} /></Row>
       {d && <div class="ghost" ref={(el) => { ghost.el = el }} style={`width:${d.w}px`}>{d.title}</div>}
     </>
   )
 }
 
-function Column({ list: l, cards, index, last, moving }: { list: List; cards: Card[]; index: number; last: boolean; moving: boolean }) {
+function Column({ list: l, cards, index, last, moving, gone }: { list: List; cards: Card[]; index: number; last: boolean; moving: boolean; gone?: boolean }) {
   const hole = useComputed(() => over.value?.list === l.id ? over.value.index : -1).value
   const lifted = useComputed(() => drag.value?.kind === 'card' && cards.some((c) => c.id === drag.value!.id) ? drag.value.id : '').value
   const isRenaming = useComputed(() => renaming.value === l.id).value
   const menuOpen = useComputed(() => menu.value === l.id).value
   const isAdding = useComputed(() => adding.value === l.id).value
   const hot = touched.value, saves = states.value
-  const down = (e: PointerEvent) => press(e, 'list', l.boardId)
-  const collapse = () => { menu.value = null; if (!dropped()) updateList(l.id, { collapsed: !l.collapsed }) }
+  // It stays open while somebody is busy in it, and collapses after that.
+  const shut = l.collapsed && !gone && !isAdding && !isRenaming && !menuOpen
+  const down = (e: PointerEvent) => { if (!gone) press(e, 'list', l.boardId) }
+  const collapse = () => { menu.value = null; if (isAdding) adding.value = null; if (!dropped() && l.collapsed === shut) updateList(l.id, { collapsed: !shut }) }
 
-  if (l.collapsed) return (
-    <section class="list shut" data-lc={l.color} data-list={l.id} data-title={l.name} data-shut="y" style={moving ? 'display:none' : ''}>
-      <button onPointerDown={down} onClick={collapse} aria-label={`Expand ${l.name}`}><span>{cards.length}</span><span class="side">{l.name}</span></button><State id={l.id} />
-    </section>
+  if (shut) return (
+    <Panel shut data-lc={l.color} data-list={l.id} data-title={l.name} data-shut="y" style={moving ? 'display:none' : ''}>
+      <button onPointerDown={down} onClick={collapse} aria-label={`Expand ${l.name}`}><span>{cards.length}</span><span class="side"><Name text={l.name} /></span></button><State id={l.id} />
+    </Panel>
   )
   const items: JSX.Element[] = []
   let n = 0
@@ -82,19 +98,19 @@ function Column({ list: l, cards, index, last, moving }: { list: List; cards: Ca
   }
   if (hole >= n) space()
   return (
-    <section class="list" data-lc={l.color} data-list={l.id} data-title={l.name} data-over={l.cardLimit > 0 && cards.length > l.cardLimit ? 'y' : 'n'} aria-label={l.name} style={moving ? 'display:none' : ''}>
+    <Panel shut={false} data-lc={l.color} data-list={gone ? undefined : l.id} data-title={l.name} data-over={l.cardLimit > 0 && cards.length > l.cardLimit ? 'y' : 'n'} aria-label={l.name} style={moving ? 'display:none' : ''}>
       <div class="lh" onPointerDown={down}>
         {isRenaming
           ? <Edit aria-label="List name" take={focus} value={l.name} save={(name) => updateList(l.id, { name })} done={() => { renaming.value = null }} />
-          : <button class="name" title="Rename" onClick={() => { if (!dropped() && canEdit()) renaming.value = l.id }}>{l.name}</button>}
+          : <button class="name" title="Rename" onClick={() => { if (!gone && !dropped() && canEdit()) renaming.value = l.id }}><Name text={l.name} /></button>}
         <span class="num" aria-label={l.cardLimit ? `${cards.length} cards, limit ${l.cardLimit}` : `${cards.length} cards`}>{l.cardLimit ? `${cards.length} of ${l.cardLimit}` : cards.length}</span>
         <State id={l.id} />
-        <button class="ico" aria-label={`Options for ${l.name}`} aria-expanded={menuOpen} onClick={() => { menu.value = menuOpen ? null : l.id }}><Dots /></button>
+        {!gone && <button class="ico" aria-label={`Options for ${l.name}`} aria-expanded={menuOpen} onClick={() => { menu.value = menuOpen ? null : l.id }}><Dots /></button>}
       </div>
       {menuOpen && <ListMenu list={l} index={index} last={last} collapse={collapse} />}
-      <div class="cards">{items}{isAdding && <AddCard list={l} />}</div>
+      <div class="cards">{items}{isAdding && <AddCard list={l} gone={!!gone} />}</div>
       {!isAdding && <button class="item add" onClick={() => { adding.value = l.id }}><Plus />Add a card</button>}
-    </section>
+    </Panel>
   )
 }
 
@@ -112,7 +128,7 @@ function ListMenu({ list: l, index, last, collapse }: { list: List; index: numbe
       {index > 0 && <button class="item" onClick={() => moveList(l.boardId, l.id, index - 1)}>Move left</button>}
       {!last && <button class="item" onClick={() => moveList(l.boardId, l.id, index + 1)}>Move right</button>}
       <button class="item" onClick={collapse}>Collapse</button>
-      <button class="item" onClick={() => { close(); question.value = { title: `Archive ${l.name}?`, text: 'The list and its cards leave the board. You can bring them back from the archive.', label: 'Archive', safe: true, yes: () => archiveList(l.boardId, l.id) } }}>Archive list</button>
+      <button class="item" onClick={() => { close(); question.value = { title: `Archive ${l.name}?`, text: 'The list and its cards leave the board. You can bring them back from the archive.', label: 'Archive', safe: true, yes: () => { if (adding.peek() === l.id) adding.value = null; archiveList(l.boardId, l.id) } } }}>Archive list</button>
     </Pop>
   )
 }
@@ -152,9 +168,13 @@ class Front extends Component<FrontProps> {
   }
 }
 
-function AddCard({ list }: { list: List }) {
+function AddCard({ list, gone }: { list: List; gone: boolean }) {
   const [title, setTitle] = useState('')
+  const [busy, setBusy] = useState(false)
   const box = useRef<HTMLInputElement>(null)
+  typed = title
+  useEffect(() => () => { typed = '' }, [])
+  const restore = async () => { setBusy(true); await run('POST', `/lists/${list.id}/restore`); setBusy(false); box.current?.focus() }
   const add = () => {
     const t = title.trim()
     if (!t || !canEdit()) return
@@ -167,9 +187,10 @@ function AddCard({ list }: { list: List }) {
   const form = useLeave<HTMLFormElement>(cancelAdd)
   useLayoutEffect(() => { box.current?.focus({ preventScroll: true }); box.current?.closest('.cards')?.scrollTo({ top: 1e9 }) }, [])
   return (
-    <form class="draft" ref={form} onSubmit={(e) => { e.preventDefault(); add() }} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); cancelAdd() } }}>
+    <form class="draft" ref={form} onSubmit={(e) => { e.preventDefault(); if (gone) { if (!busy) restore() } else add() }} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); cancelAdd() } }}>
       <input class="field" aria-label="Card title" placeholder="Card title" maxLength={500} ref={box} value={title} onInput={(e) => setTitle(e.currentTarget.value)} />
-      <div class="acts"><button class="btn sm" type="submit">Add card</button><button class="btn sm sec" type="button" onClick={cancelAdd}>Cancel</button></div>
+      {gone && <p class="hint" role="status">This list was archived. Restore it to add the card.</p>}
+      <div class="acts"><button class="btn sm" type="submit" {...saving(busy)}>{gone ? 'Restore list' : 'Add card'}</button><button class="btn sm sec" type="button" onClick={cancelAdd}>Cancel</button></div>
     </form>
   )
 }

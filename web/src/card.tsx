@@ -24,7 +24,7 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
   if (!front && b) for (const cards of b.cards.values()) front ??= cards.find((c) => c.id === id)
   const close = () => back(boardPath(board))
   if (!front) return missing ? <Dialog label="Card" width={420} close={close}><h2>This card doesn’t exist</h2><p>It may have been deleted.</p><button class="btn sec" onClick={close}>Close</button></Dialog> : null
-  const c = front, archived = !!c.archivedAt
+  const c = front, archived = !!c.archivedAt, noList = !archived && !!b && !b.lists.some((l) => l.id === c.listId)
   const restore = async () => { const ok = await run('POST', `/cards/${id}/restore`); if (ok) toast(`${c.title} is back`); return ok }
   const add = (files: Iterable<File>) => { if (!d || archived) return; setHistory(false); for (const f of files) attach(id, f, session.value.maxUploadMb) }
   return (
@@ -35,13 +35,14 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
         <button class="ico big" aria-label="Close" onClick={close}><Close /></button>
       </div>
       {archived && <div class="note"><span class="grow">This card is archived.</span><Act class="btn sm" act={restore}>Restore</Act></div>}
+      {noList && <div class="note"><span class="grow">This card’s list is archived. Restore the list to change the card.</span><Act class="btn sm" act={() => run('POST', `/lists/${c.listId}/restore`)}>Restore list</Act></div>}
       <div class="two">
         {/* The card stays there behind its history, so unsaved text is kept. */}
         <div class="parts" inert={archived} style={history ? 'display:none' : ''}>{d ? <Details d={d} /> : <Wait />}</div>
         {history && d && <History d={d} archived={archived} back={() => setHistory(false)} />}
         <aside>
           <div class="tools" inert={archived}>
-          {b && <div><label class="l" for="mv">List<State id={'list:' + id} /></label><select class="field" id="mv" value={c.listId} onChange={(e) => moveCard(board, id, e.currentTarget.value, -1)}>{b.lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></div>}
+          {b && !noList && <div><label class="l" for="mv">List<State id={'list:' + id} /></label><select class="field" id="mv" value={c.listId} onChange={(e) => moveCard(board, id, e.currentTarget.value, -1)}>{b.lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></div>}
           <button class="btn sec" onClick={() => { setHistory(false); createChecklist(id) }}><Plus />Add checklist</button>
           <label class="btn sec file"><Clip />Attach a file<input type="file" multiple onChange={(e) => { add([...e.currentTarget.files ?? []]); e.currentTarget.value = '' }} /></label>
           </div>

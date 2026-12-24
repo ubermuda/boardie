@@ -14,6 +14,13 @@ star is theirs. Don't change those without asking.
   the A key, it happens at once and shows a message with Undo.
 - ★ Archiving a board asks first. So does archiving a list. Both also show a message
   with Undo afterwards. Deleting for good always asks.
+- A change by somebody else never interrupts what a person is doing. A list stays
+  open while a card is being written in it, or its name is being changed, and
+  collapses after that. If the list is archived meanwhile, the half-written card
+  stays on the board and offers to restore the list.
+- When a card or list is archived while it is being dragged, it is let go and a
+  message says so. An open card whose list is archived says so too, keeps
+  unsaved text, and offers to restore the list.
 - ★ Files can be attached by dropping them on an open card.
 - ★ Completed checklist items can be hidden. The count and the bar still include
   them, and the choice is remembered in that browser.

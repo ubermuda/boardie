@@ -4,11 +4,9 @@ Kanban: a small, fast, self-hosted kanban board for one person and their agents.
 Go server, TypeScript web app, PostgreSQL, AGPL. "kanban" is a working name.
 
 - **Product spec:** a private page
-- **Design:** the "Soft" look of a private page.
-  The bar is at the top, as a trial since
-  2026-12-24. It floated at the bottom before: revert the commit "The bar moves
-  to the top" to go back. No full-width colored header bands on
-  lists: the list name sits in a colored pill.
+- **Design:** read `DESIGN.md` before changing anything people see, and add new
+  design decisions there. The first prototype, whose "Soft" look was chosen:
+  a private page
 
 ## Git
 

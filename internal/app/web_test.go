@@ -1,0 +1,48 @@
+package app_test
+
+import (
+	"strings"
+	"testing"
+)
+
+// A page has its title and data only for someone who may see them, and
+// strangers can't tell which boards exist.
+func TestPages(t *testing.T) {
+	in := start(t)
+	owner := in.setUp()
+	b := owner.board("Secret </script> plans")
+	owner.ok("POST", "/api/v1/lists/"+b.Lists[0].ID+"/cards", map[string]any{"title": "Hidden & card"}, nil)
+	var v struct{ Cards []struct{ ID string } }
+	owner.ok("GET", "/api/v1/boards/"+b.Board.ID, nil, &v)
+	board, card, unknown := "/b/"+b.Board.ID, "/c/"+v.Cards[0].ID, "/b/01a00000-0000-7000-8000-000000000000"
+
+	status, head, body := owner.send("GET", board, nil)
+	page := string(body)
+	if status == 501 {
+		t.Skip("the web app isn’t built")
+	}
+	if status != 200 || !strings.Contains(page, "<title>Secret &lt;/script&gt; plans · Kanban</title>") || !strings.Contains(page, "Hidden \\u0026 card") {
+		t.Fatalf("board page: %d %s", status, page)
+	}
+	if strings.Count(page, "</script>") != strings.Count(page, "<script") {
+		t.Error("a name ended the script early")
+	}
+	if !strings.Contains(head.Get("Content-Security-Policy"), "script-src 'self' 'sha256-") || head.Get("Cache-Control") != "no-store" {
+		t.Error("headers", head)
+	}
+	if status, _, body := owner.send("GET", card, nil); status != 200 || !strings.Contains(string(body), "<title>Hidden &amp; card · Kanban</title>") {
+		t.Errorf("card page: %d", status)
+	}
+	if status, _, _ := owner.send("GET", unknown, nil); status != 404 {
+		t.Errorf("unknown board: %d", status)
+	}
+
+	stranger := in.from(outside)
+	_, _, plain := stranger.send("GET", unknown, nil)
+	for _, at := range []string{board, card} {
+		status, _, body := stranger.send("GET", at, nil)
+		if status != 200 || string(body) != string(plain) || strings.Contains(string(body), "Secret") {
+			t.Errorf("a stranger can tell something about %s: %d", at, status)
+		}
+	}
+}

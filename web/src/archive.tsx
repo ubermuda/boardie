@@ -1,0 +1,48 @@
+import { useEffect, useState } from 'preact/hooks'
+import { get } from './api'
+import { archiveChanged, problem, run } from './store'
+import { toast } from './toast'
+import type { ArchivedItem } from './types'
+import { plural, question } from './ui'
+
+const tabs = [['', 'Everything'], ['card', 'Cards'], ['list', 'Lists'], ['board', 'Boards']] as const
+const path = { card: 'cards', list: 'lists', board: 'boards' } as const
+
+const from = (a: ArchivedItem) => a.type === 'card' ? `Card from ${a.listName}, ${a.boardName}` : a.type === 'list' ? `List with ${plural(a.count, 'card')}, ${a.boardName}` : `Board with ${plural(a.count, 'list')}`
+
+export function ArchiveScreen() {
+  const [tab, setTab] = useState<string>('')
+  const [items, setItems] = useState<ArchivedItem[] | null>(null)
+  const [more, setMore] = useState(false)
+  const load = async (before?: string) => {
+    const q = new URLSearchParams({ ...(tab && { type: tab }), ...(before && { before }) })
+    const page = await get<ArchivedItem[]>('/archive?' + q)
+    setMore(page.length >= 50)
+    setItems((was) => before && was ? [...was, ...page] : page)
+  }
+  const version = archiveChanged.value
+  useEffect(() => {
+    let old = false
+    const t = setTimeout(() => { if (!old) load().catch(() => { problem.value = 'The archive couldn’t be loaded. Try again.' }) }, items ? 100 : 0)
+    return () => { old = true; clearTimeout(t) }
+  }, [tab, version])
+  const gone = (a: ArchivedItem) => setItems((was) => was?.filter((x) => x.id !== a.id) ?? null)
+  const restore = async (a: ArchivedItem) => { if (await run('POST', `/${path[a.type]}/${a.id}/restore`)) { gone(a); toast(`${a.name} is back`) } }
+  const remove = (a: ArchivedItem) => {
+    question.value = { title: `Delete ${a.name}?`, text: a.type === 'card' ? 'This can’t be undone.' : `Everything on this ${a.type} goes too. This can’t be undone.`, label: 'Delete', yes: async () => { if (await run('DELETE', `/${path[a.type]}/${a.id}`)) gone(a) } }
+  }
+  return (
+    <main class="page"><div class="wrap thin">
+      <h1>Archive</h1><p class="hint big gapped">Archived cards, lists and boards stay here until you restore or delete them.</p>
+      <div class="tabs">{tabs.map(([id, label]) => <button key={id} class="tab" aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}</div>
+      {items?.length === 0 && <p class="none">Nothing archived here.</p>}
+      {items?.map((a) => (
+        <div class="row" key={a.id}>
+          <div class="grow">{a.type === 'card' ? <a class="strong" href={'/c/' + a.id}>{a.name}</a> : <p class="strong">{a.name}</p>}<p class="hint">{from(a)}</p></div>
+          <button class="btn sm sec" onClick={() => restore(a)}>Restore</button><button class="btn sm sec bad" onClick={() => remove(a)}>Delete</button>
+        </div>
+      ))}
+      {more && <button class="btn sec" onClick={() => load(items!.at(-1)!.archivedAt)}>Show older</button>}
+    </div></main>
+  )
+}

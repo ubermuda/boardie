@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Info.Title}}</title>
+<style>
+:root { color-scheme: light dark; --line: light-dark(#e3e1dc, #34332f); --soft: light-dark(#6b6862, #a5a199); --box: light-dark(#f6f4f0, #23221f) }
+body { font: 16px/1.55 system-ui, sans-serif; margin: 0 auto; max-width: 62rem; padding: 2rem 1.25rem 6rem; background: light-dark(#fff, #1a1917); color: light-dark(#22211e, #edeae4) }
+h1 { margin: 0 0 .5rem } h2 { margin: 3rem 0 .5rem } h3 { margin: 0; font-size: 1rem }
+nav { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin: 1.5rem 0 }
+a { color: light-dark(#1f5fbf, #8bb8ff) }
+pre, code { font: .875em/1.5 ui-monospace, monospace; background: var(--box); border-radius: 6px }
+code { padding: .1em .35em } pre { padding: .75rem 1rem; overflow-x: auto }
+details { border-top: 1px solid var(--line) } summary { padding: .7rem 0; cursor: pointer; display: flex; flex-wrap: wrap; gap: .25rem .75rem; align-items: baseline }
+summary code { background: none; padding: 0 } .m { font: 600 .8rem ui-monospace, monospace; width: 4rem }
+summary span:last-child { color: var(--soft); margin-left: auto }
+.in { padding: 0 0 1rem } .t { overflow-x: auto } table { border-collapse: collapse; width: 100%; font-size: .925rem }
+td { border-top: 1px solid var(--line); padding: .4rem .75rem .4rem 0; vertical-align: top } h4 { margin: 1rem 0 .25rem; font-size: .9rem }
+small { color: var(--soft) }
+</style>
+{{define "table"}}<div class="t"><table>{{range .}}<tr><td>{{if .Name}}<code>{{.Name}}</code>{{if not .Required}} <small>optional</small>{{end}}{{end}}</td><td>{{if .Link}}<a href="{{.Link}}">{{.Type}}</a>{{else}}{{.Type}}{{end}}</td><td>{{.Doc}}</td></tr>{{end}}</table></div>{{end}}
+<h1>{{.Info.Title}}</h1>
+{{text .Info.Description}}
+<p><a href="/api/openapi.json">openapi.json</a> describes the same calls for tools. <a href="/">Back to your boards</a></p>
+<nav>{{range .Groups}}<a href="#{{slug .Name}}">{{.Name}}</a>{{end}}<a href="#types">Types</a></nav>
+{{range .Groups}}<h2 id="{{slug .Name}}">{{.Name}}</h2>{{text .Description}}
+{{range .Calls}}<details id="{{.OperationID}}"><summary><span class="m">{{.Method}}</span><code>{{.Path}}</code><span>{{.Summary}}</span></summary><div class="in">
+{{text .Description}}
+{{if .Parameters}}<h4>Parameters</h4><div class="t"><table>{{range .Parameters}}<tr><td><code>{{.Name}}</code> <small>{{.In}}{{if not .Required}}, optional{{end}}</small></td><td>{{.Description}}</td></tr>{{end}}</table></div>{{end}}
+{{if .RequestBody}}<h4>Body</h4>{{range .RequestBody.Content}}{{template "table" schema .Schema}}{{end}}{{end}}
+{{range $code, $r := .Responses}}{{if ne $code "default"}}<h4>Answer {{$code}}</h4>{{range $r.Content}}{{template "table" schema .Schema}}{{end}}{{end}}{{end}}
+</div></details>
+{{end}}{{end}}
+<h2 id="types">Types</h2>
+{{range $name, $s := .Schemas}}<div id="{{$name}}" class="in"><h3>{{$name}}</h3>{{template "table" schema $s}}</div>
+{{end}}
+</html>

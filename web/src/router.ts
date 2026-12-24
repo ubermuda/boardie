@@ -1,0 +1,29 @@
+import { signal } from '@preact/signals'
+
+export const path = signal(typeof location === 'undefined' ? '/' : location.pathname)
+
+export function go(to: string, replace = false) {
+  if (to === path.value) return
+  history[replace ? 'replaceState' : 'pushState']({ inApp: true }, '', to)
+  path.value = to
+}
+
+/** Goes back when that stays in the app, or to an address when it doesn't. */
+export function back(to: string) {
+  if (history.state?.inApp) history.back()
+  else go(to, true)
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('popstate', () => { path.value = location.pathname })
+  // Plain clicks on links inside the app don't load a new page.
+  document.addEventListener('click', (e) => {
+    const a = (e.target as Element).closest?.('a')
+    if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || a.target || a.origin !== location.origin || a.hasAttribute('data-plain')) return
+    e.preventDefault()
+    go(a.pathname)
+  })
+}
+
+export const boardPath = (id: string) => '/b/' + id
+export const cardPath = (id: string) => '/c/' + id

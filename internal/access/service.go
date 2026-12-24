@@ -1,0 +1,393 @@
+package access
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"fmt"
+	"log/slog"
+	"net/mail"
+	"slices"
+	"strings"
+	"time"
+
+	"kanban/internal/core"
+)
+
+// OwnerName is how the person appears to agents and scripts. The web app says
+// "You".
+const OwnerName = "Owner"
+
+const resetTime = time.Hour
+
+type Service struct {
+	store   Store
+	tx      core.Transactor
+	journal core.Journal
+	mailer  Mailer
+	baseURL string
+}
+
+func NewService(store Store, tx core.Transactor, journal core.Journal, mailer Mailer, baseURL string) *Service {
+	return &Service{store: store, tx: tx, journal: journal, mailer: mailer, baseURL: baseURL}
+}
+
+// Person is the actor for the person who owns the install.
+func Person(owner core.ID) core.Actor { return core.Actor{OwnerID: owner, Name: OwnerName} }
+
+// CanEmail says whether password resets can be sent by email.
+func (s *Service) CanEmail() bool { return s.mailer != nil }
+
+// Account returns a core not-found error until the first account is created.
+func (s *Service) Account(ctx context.Context) (Account, error) { return s.store.Account(ctx) }
+
+func cleanEmail(e string) (string, error) {
+	e = strings.TrimSpace(e)
+	a, err := mail.ParseAddress(e)
+	if err != nil || a.Address != e || len(e) > 254 {
+		return "", core.Invalid("Enter a valid email address.")
+	}
+	return e, nil
+}
+
+// CreateAccount makes the first account. After that, sign-up is closed.
+func (s *Service) CreateAccount(ctx context.Context, email, password string) (Account, error) {
+	closed := core.Conflict("This install already has an account. Sign in instead.")
+	if _, err := s.store.Account(ctx); err == nil {
+		return Account{}, closed
+	} else if core.KindOf(err) != core.KindNotFound {
+		return Account{}, err
+	}
+	email, err := cleanEmail(email)
+	if err != nil {
+		return Account{}, err
+	}
+	hash, err := hashPassword(ctx, password)
+	if err != nil {
+		return Account{}, err
+	}
+	a := Account{OwnerID: core.NewID(), Email: email, PasswordHash: hash, LocalSignIn: NotChosen, CreatedAt: core.Now()}
+	if err := s.store.InsertAccount(ctx, a); err != nil {
+		if core.KindOf(err) == core.KindConflict {
+			return Account{}, closed
+		}
+		return Account{}, err
+	}
+	return a, nil
+}
+
+// CheckPassword returns the account when the email and password match it.
+func (s *Service) CheckPassword(ctx context.Context, email, password string) (Account, error) {
+	a, err := s.store.Account(ctx)
+	if err != nil {
+		return Account{}, err
+	}
+	ok, err := checkPassword(ctx, password, a.PasswordHash)
+	if err != nil {
+		return Account{}, err
+	}
+	if !strings.EqualFold(strings.TrimSpace(email), a.Email) || !ok {
+		return Account{}, core.Unauthorized("That email and password don’t match.")
+	}
+	return a, nil
+}
+
+// update changes the account under a lock, so two changes can't mix.
+func (s *Service) update(ctx context.Context, fn func(ctx context.Context, a *Account) error) error {
+	return s.tx.InTx(ctx, func(ctx context.Context) error {
+		a, err := s.store.Account(ctx)
+		if err != nil {
+			return err
+		}
+		if err := s.journal.Lock(ctx, a.OwnerID); err != nil {
+			return err
+		}
+		if a, err = s.store.Account(ctx); err != nil {
+			return err
+		}
+		if err := fn(ctx, &a); err != nil {
+			return err
+		}
+		return s.store.UpdateAccount(ctx, a)
+	})
+}
+
+func (s *Service) SetLocalSignIn(ctx context.Context, v LocalSignIn) error {
+	if v != Ask && v != Skip {
+		return core.Invalid("Choose whether to ask for sign-in on the local network.")
+	}
+	return s.update(ctx, func(_ context.Context, a *Account) error {
+		a.LocalSignIn = v
+		return nil
+	})
+}
+
+// ChangePassword also signs out every browser. The caller signs its own back in.
+func (s *Service) ChangePassword(ctx context.Context, current, next string) error {
+	a, err := s.store.Account(ctx)
+	if err != nil {
+		return err
+	}
+	if ok, err := checkPassword(ctx, current, a.PasswordHash); err != nil {
+		return err
+	} else if !ok {
+		return core.Invalid("The current password isn’t right.")
+	}
+	return s.setPassword(ctx, next, func(Account) error { return nil })
+}
+
+func (s *Service) setPassword(ctx context.Context, password string, allowed func(Account) error) error {
+	hash, err := hashPassword(ctx, password)
+	if err != nil {
+		return err
+	}
+	return s.update(ctx, func(ctx context.Context, a *Account) error {
+		if err := allowed(*a); err != nil {
+			return err
+		}
+		a.PasswordHash, a.ResetHash, a.ResetUntil = hash, nil, nil
+		return s.store.EndSessions(ctx)
+	})
+}
+
+// NewResetLink returns a link that sets a new password. It works once, for an hour.
+func (s *Service) NewResetLink(ctx context.Context) (string, error) {
+	token := rand.Text()
+	err := s.update(ctx, func(_ context.Context, a *Account) error {
+		until := core.Now().Add(resetTime)
+		a.ResetHash, a.ResetUntil = hash(token), &until
+		return nil
+	})
+	// After the #, so it stays out of server and proxy logs.
+	return s.baseURL + "/reset#" + token, err
+}
+
+// SendReset emails a reset link when the address is the account's. It never
+// tells the caller whether it was.
+func (s *Service) SendReset(ctx context.Context, email string) error {
+	if s.mailer == nil {
+		return core.Invalid("This install can’t send email. Run “kanban reset-password” on the server instead.")
+	}
+	a, err := s.store.Account(ctx)
+	if core.KindOf(err) == core.KindNotFound {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !strings.EqualFold(strings.TrimSpace(email), a.Email) {
+		return nil
+	}
+	link, err := s.NewResetLink(ctx)
+	if err != nil {
+		return err
+	}
+	// In the background: waiting would show that the address matched.
+	go func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		defer cancel()
+		text := fmt.Sprintf("Open this link to choose a new password for %s:\n\n%s\n\nIt works once, for one hour. If you didn’t ask for it, you can ignore this email.\n", s.baseURL, link)
+		if err := s.mailer.Send(ctx, a.Email, "Choose a new password", text); err != nil {
+			slog.Error("sending the password reset email failed", "error", err)
+		}
+	}()
+	return nil
+}
+
+// ResetPassword sets a new password with the secret from a reset link.
+func (s *Service) ResetPassword(ctx context.Context, token, password string) error {
+	return s.setPassword(ctx, password, func(a Account) error {
+		if a.ResetUntil == nil || core.Now().After(*a.ResetUntil) || subtle.ConstantTimeCompare(a.ResetHash, hash(token)) != 1 {
+			return core.Invalid("This link has expired or was already used. Ask for a new one.")
+		}
+		return nil
+	})
+}
+
+// LinkOIDC adds an OpenID Connect sign-in to the account.
+func (s *Service) LinkOIDC(ctx context.Context, issuer, subject string) error {
+	return s.update(ctx, func(_ context.Context, a *Account) error {
+		a.OIDCIssuer, a.OIDCSubject = issuer, subject
+		return nil
+	})
+}
+
+func (s *Service) UnlinkOIDC(ctx context.Context) error { return s.LinkOIDC(ctx, "", "") }
+
+// CheckOIDC returns the account when this OpenID Connect sign-in was linked to
+// it. A matching email address is never enough.
+func (s *Service) CheckOIDC(ctx context.Context, issuer, subject string) (Account, error) {
+	a, err := s.store.Account(ctx)
+	if err != nil {
+		return Account{}, err
+	}
+	if subject == "" || a.OIDCIssuer != issuer || a.OIDCSubject != subject {
+		return Account{}, core.Unauthorized("That sign-in isn’t linked to this app. Sign in with your password, then link it in settings.")
+	}
+	return a, nil
+}
+
+// Secret returns a random value of 32 bytes that stays the same for this install.
+func (s *Service) Secret(ctx context.Context, name string) ([]byte, error) {
+	fresh := make([]byte, 32)
+	rand.Read(fresh)
+	return s.store.Secret(ctx, name, fresh)
+}
+
+func hash(secret string) []byte {
+	h := sha256.Sum256([]byte(secret))
+	return h[:]
+}
+
+// Agents and scripts
+
+const keyPrefix = "kb_"
+
+// IsKey tells keys apart from what approved agents send.
+func IsKey(s string) bool { return strings.HasPrefix(s, keyPrefix) }
+
+func (s *Service) Agents(ctx context.Context) ([]Agent, error) {
+	a, err := core.ActorFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.store.Agents(ctx, a.OwnerID)
+}
+
+func cleanName(name string) (string, error) {
+	name = strings.Join(strings.Fields(name), " ")
+	if name == "" {
+		return "", core.Invalid("Give the agent or script a name.")
+	}
+	if len([]rune(name)) > 80 {
+		return "", core.Invalid("The name can’t be longer than 80 characters.")
+	}
+	return name, nil
+}
+
+// AddAgent connects an agent or script and returns its key, which is not kept.
+func (s *Service) AddAgent(ctx context.Context, name string) (Agent, string, error) {
+	name, err := cleanName(name)
+	if err != nil {
+		return Agent{}, "", err
+	}
+	raw := make([]byte, 30)
+	rand.Read(raw)
+	key := keyPrefix + base64.RawURLEncoding.EncodeToString(raw)
+	g := Agent{ID: core.NewID(), Name: name, Kind: ByKey, KeyEnding: key[len(key)-4:], CreatedAt: core.Now()}
+	err = s.writeAgent(ctx, "agent.connected", func(ctx context.Context, a core.Actor) (core.Change, error) {
+		others, err := s.store.Agents(ctx, a.OwnerID)
+		if err != nil {
+			return core.Change{}, err
+		}
+		if taken(others, name) {
+			return core.Change{}, core.Conflict("“%s” is already connected. Choose another name.", name)
+		}
+		return core.Set("agent", g.ID, g), s.store.InsertAgent(ctx, a.OwnerID, g, hash(key))
+	})
+	return g, key, err
+}
+
+func taken(agents []Agent, name string) bool {
+	for _, a := range agents {
+		if strings.EqualFold(a.Name, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// approveAgent connects an agent that was approved in the browser. A name
+// already in use gets a number.
+func (s *Service) approveAgent(ctx context.Context, name string, also func(ctx context.Context, g Agent) error) error {
+	return s.writeAgent(ctx, "agent.connected", func(ctx context.Context, a core.Actor) (core.Change, error) {
+		others, err := s.store.Agents(ctx, a.OwnerID)
+		if err != nil {
+			return core.Change{}, err
+		}
+		free := name
+		for i := 2; taken(others, free); i++ {
+			free = fmt.Sprintf("%s %d", name, i)
+		}
+		g := Agent{ID: core.NewID(), Name: free, Kind: ByApproval, CreatedAt: core.Now()}
+		if err := s.store.InsertAgent(ctx, a.OwnerID, g, nil); err != nil {
+			return core.Change{}, err
+		}
+		return core.Set("agent", g.ID, g), also(ctx, g)
+	})
+}
+
+// RenameAgent changes the name shown next to future changes.
+func (s *Service) RenameAgent(ctx context.Context, id core.ID, name string) (g Agent, err error) {
+	if name, err = cleanName(name); err != nil {
+		return g, err
+	}
+	err = s.writeAgent(ctx, "agent.renamed", func(ctx context.Context, a core.Actor) (core.Change, error) {
+		others, err := s.store.Agents(ctx, a.OwnerID)
+		if err != nil {
+			return core.Change{}, err
+		}
+		i := slices.IndexFunc(others, func(o Agent) bool { return o.ID == id })
+		if i < 0 {
+			return core.Change{}, core.NotFound("That agent or script isn’t connected.")
+		}
+		g = others[i]
+		if taken(slices.Delete(others, i, i+1), name) {
+			return core.Change{}, core.Conflict("“%s” is already connected. Choose another name.", name)
+		}
+		g.Name = name
+		return core.Set("agent", g.ID, g), s.store.RenameAgent(ctx, id, name)
+	})
+	return g, err
+}
+
+// Disconnect removes an agent's access at once. What it did stays.
+func (s *Service) Disconnect(ctx context.Context, id core.ID) error {
+	return s.writeAgent(ctx, "agent.disconnected", func(ctx context.Context, a core.Actor) (core.Change, error) {
+		return core.Gone("agent", id), s.store.DeleteAgent(ctx, a.OwnerID, id)
+	})
+}
+
+func (s *Service) writeAgent(ctx context.Context, event string, fn func(context.Context, core.Actor) (core.Change, error)) error {
+	a, err := core.ActorFrom(ctx)
+	if err != nil {
+		return err
+	}
+	if a.Automated() {
+		return core.Forbidden("Only a signed-in person can manage agents and scripts.")
+	}
+	return s.tx.InTx(ctx, func(ctx context.Context) error {
+		if err := s.journal.Lock(ctx, a.OwnerID); err != nil {
+			return err
+		}
+		c, err := fn(ctx, a)
+		if err != nil {
+			return err
+		}
+		return core.Publish(ctx, s.journal, a, core.Event{Type: event, Changes: []core.Change{c}})
+	})
+}
+
+// CheckKey returns who a key belongs to.
+func (s *Service) CheckKey(ctx context.Context, key string) (core.Actor, error) {
+	owner, g, err := s.store.AgentByKey(ctx, hash(key))
+	return s.active(ctx, owner, g, err)
+}
+
+// active turns a found agent into an actor and notes that it is active.
+func (s *Service) active(ctx context.Context, owner core.ID, g Agent, err error) (core.Actor, error) {
+	if core.KindOf(err) == core.KindNotFound {
+		return core.Actor{}, core.Unauthorized("This key doesn’t work. It may have been disconnected.")
+	}
+	if err != nil {
+		return core.Actor{}, err
+	}
+	if now := core.Now(); g.LastActiveAt == nil || now.Sub(*g.LastActiveAt) > time.Minute {
+		if err := s.store.TouchAgent(ctx, g.ID, now); err != nil {
+			return core.Actor{}, err
+		}
+	}
+	return core.Actor{OwnerID: owner, AgentID: g.ID, Name: g.Name}, nil
+}

@@ -1,0 +1,282 @@
+package app_test
+
+import (
+	"net/http"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"kanban/internal/config"
+)
+
+type session struct {
+	State    string
+	SignedIn bool
+	AskLocal bool
+}
+
+func (c *client) session() (s session) {
+	c.in.t.Helper()
+	c.ok("GET", "/api/v1/session", nil, &s)
+	return s
+}
+
+func (c *client) want(state string, signedIn bool) {
+	c.in.t.Helper()
+	if s := c.session(); s.State != state || s.SignedIn != signedIn {
+		c.in.t.Fatalf("session is %+v, want %s, signed in %v", s, state, signedIn)
+	}
+}
+
+func TestFirstRunAndSignIn(t *testing.T) {
+	in := start(t)
+	c := in.from(outside)
+	c.want("setup", false)
+	c.fails(422, "POST", "/api/v1/setup", map[string]any{"email": "nope", "password": password})
+	c.fails(422, "POST", "/api/v1/setup", map[string]any{"email": email, "password": "short"})
+	in.setUp().want("open", true)
+	c.want("signed-out", false)
+	// Only the first account is ever created.
+	c.fails(409, "POST", "/api/v1/setup", map[string]any{"email": "eve@example.com", "password": password})
+	c.fails(401, "POST", "/api/v1/session", map[string]any{"email": email, "password": "wrong password"})
+	c.fails(401, "POST", "/api/v1/session", map[string]any{"email": "eve@example.com", "password": password})
+	c.want("signed-out", false)
+	c.ok("POST", "/api/v1/session", map[string]any{"email": "Sam@Example.com ", "password": password}, nil)
+	c.want("open", true)
+	c.ok("DELETE", "/api/v1/session", nil, nil)
+	c.want("signed-out", false)
+}
+
+func TestGuessingIsSlowedDown(t *testing.T) {
+	in := start(t)
+	in.setUp()
+	c := in.from("198.51.100.4")
+	for range 10 {
+		c.fails(401, "POST", "/api/v1/session", map[string]any{"email": email, "password": "wrong password"})
+	}
+	c.fails(429, "POST", "/api/v1/session", map[string]any{"email": email, "password": password})
+	in.from(home).ok("POST", "/api/v1/session", map[string]any{"email": email, "password": password}, nil)
+}
+
+// Every call in the API description must refuse a stranger, unless it is one
+// of these.
+func TestNothingWorksWithoutSigningIn(t *testing.T) {
+	in := start(t)
+	owner := in.setUp()
+	open := map[string]bool{
+		"get-session": true, "create-account": true, "sign-in": true, "sign-out": true,
+		"forgot-password": true, "reset-password": true, "start-oidc": true,
+	}
+	var doc struct {
+		Paths map[string]map[string]struct{ OperationID string }
+	}
+	in.from(outside).ok("GET", "/api/openapi.json", nil, &doc)
+	id := "0198c0de-0000-7000-8000-000000000000"
+	checked := 0
+	for path, methods := range doc.Paths {
+		for method, op := range methods {
+			if open[op.OperationID] {
+				continue
+			}
+			checked++
+			path := strings.ReplaceAll(path, "{id}", id)
+			for name, c := range map[string]*client{
+				"stranger": in.from(outside), "neighbour": in.from(home), "bad key": in.withKey("kb_nope"), "no kind of key": in.withKey("nope"),
+			} {
+				if status, _, b := c.send(strings.ToUpper(method), path, map[string]any{}); status != 401 {
+					t.Errorf("%s: %s got %d %s", op.OperationID, name, status, b)
+				}
+			}
+			// A key that doesn't work must not fall back to the session.
+			req := owner.request(strings.ToUpper(method), path, map[string]any{})
+			req.Header.Set("Authorization", "Bearer kb_nope")
+			res, err := owner.http.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res.Body.Close()
+			if res.StatusCode != 401 {
+				t.Errorf("%s: a bad key next to a session got %d", op.OperationID, res.StatusCode)
+			}
+		}
+	}
+	if checked < 30 {
+		t.Fatalf("only %d calls were checked", checked)
+	}
+}
+
+func TestLocalNetwork(t *testing.T) {
+	in := start(t)
+	owner := in.setUp()
+	if !owner.session().AskLocal {
+		t.Fatal("the first run should ask about the local network")
+	}
+	near := in.from(home)
+	near.want("signed-out", false) // until the person chooses
+	owner.ok("PATCH", "/api/v1/settings/sign-in", map[string]any{"localSignIn": "skip"}, nil)
+	if owner.session().AskLocal {
+		t.Fatal("it was chosen")
+	}
+	near.want("open", false)
+	var b struct{ ID string }
+	near.ok("POST", "/api/v1/boards", map[string]any{"name": "Home"}, &b)
+
+	// Still closed to everyone else.
+	in.from(outside).fails(401, "GET", "/api/v1/boards", nil)
+	in.from(outside+", "+outside).fails(401, "GET", "/api/v1/boards", nil)
+	in.from(home+", "+outside).fails(401, "GET", "/api/v1/boards", nil) // made up by the visitor
+	in.from("").fails(401, "GET", "/api/v1/boards", nil)                // the proxy didn't say
+	rebound := in.from(home)
+	rebound.host = "evil.example"
+	rebound.fails(401, "GET", "/api/v1/boards", nil)
+	elsewhere := in.from(home)
+	elsewhere.head = map[string]string{"Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example"}
+	elsewhere.fails(403, "POST", "/api/v1/boards", map[string]any{"name": "x"})
+	bad := in.from(home)
+	bad.key = "kb_nope"
+	bad.fails(401, "GET", "/api/v1/boards", nil)
+
+	// What gives or takes away access needs signing in.
+	near.fails(401, "GET", "/api/v1/agents", nil)
+	near.fails(401, "POST", "/api/v1/agents", map[string]any{"name": "Sneaky"})
+	near.fails(401, "PATCH", "/api/v1/settings/sign-in", map[string]any{"localSignIn": "ask"})
+	near.fails(401, "GET", "/api/v1/settings/sign-in", nil)
+
+	owner.ok("PATCH", "/api/v1/settings/sign-in", map[string]any{"localSignIn": "ask"}, nil)
+	near.fails(401, "GET", "/api/v1/boards", nil)
+}
+
+func TestUnlistedProxy(t *testing.T) {
+	in := start(t, func(c *config.Config) { c.TrustedProxies = nil })
+	owner := in.setUp()
+	owner.ok("PATCH", "/api/v1/settings/sign-in", map[string]any{"localSignIn": "skip"}, nil)
+	in.from(home).fails(401, "GET", "/api/v1/boards", nil) // through a proxy nobody listed
+	in.from("").ok("GET", "/api/v1/boards", nil, nil)      // straight from this computer
+}
+
+func TestAgents(t *testing.T) {
+	in := start(t)
+	owner := in.setUp()
+	claude, id := in.agent(owner, "Claude Code")
+	owner.fails(409, "POST", "/api/v1/agents", map[string]any{"name": "claude code"})
+	owner.fails(422, "POST", "/api/v1/agents", map[string]any{"name": " "})
+
+	var b struct {
+		Board struct{ ID string }
+		Cards []struct{ ID string }
+		Lists []struct{ ID string }
+	}
+	var made struct{ ID string }
+	claude.ok("POST", "/api/v1/boards", map[string]any{"name": "Plans"}, &made)
+	claude.ok("GET", "/api/v1/boards/"+made.ID, nil, &b)
+	claude.ok("POST", "/api/v1/lists/"+b.Lists[0].ID+"/cards", map[string]any{"title": "Write it down"}, &made)
+	var card struct {
+		History []struct {
+			Text  string
+			Actor struct {
+				Name      string
+				Automated bool
+			}
+		}
+	}
+	owner.ok("GET", "/api/v1/cards/"+made.ID, nil, &card)
+	if h := card.History[0]; h.Actor.Name != "Claude Code" || !h.Actor.Automated {
+		t.Fatalf("history: %+v", h)
+	}
+
+	// Agents can't manage agents or sign-in.
+	claude.fails(403, "GET", "/api/v1/agents", nil)
+	claude.fails(403, "POST", "/api/v1/agents", map[string]any{"name": "Copy"})
+	claude.fails(403, "PATCH", "/api/v1/settings/sign-in", map[string]any{"localSignIn": "skip"})
+	claude.fails(403, "POST", "/api/v1/password", map[string]any{"current": password, "password": password + "!"})
+
+	var list []struct {
+		KeyEnding    string
+		LastActiveAt *time.Time
+	}
+	owner.ok("GET", "/api/v1/agents", nil, &list)
+	if len(list) != 1 || !strings.HasSuffix(claude.key, list[0].KeyEnding) || len(list[0].KeyEnding) != 4 || list[0].LastActiveAt == nil {
+		t.Fatalf("agents: %+v", list)
+	}
+
+	owner.ok("PATCH", "/api/v1/agents/"+id, map[string]any{"name": "Claude"}, nil)
+	claude.ok("PATCH", "/api/v1/cards/"+made.ID, map[string]any{"title": "Write it all down"}, nil)
+	owner.ok("GET", "/api/v1/cards/"+made.ID, nil, &card)
+	if card.History[0].Actor.Name != "Claude" || card.History[1].Actor.Name != "Claude Code" {
+		t.Fatalf("history: %+v", card.History)
+	}
+
+	// Disconnecting ends open streams too, at once.
+	stream := claude.follow("")
+	other, _ := in.agent(owner, "Backup script")
+	owner.ok("DELETE", "/api/v1/agents/"+id, nil, nil)
+	select {
+	case e, ok := <-stream:
+		if ok {
+			t.Fatalf("got %+v", e)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the stream stayed open")
+	}
+	claude.fails(401, "GET", "/api/v1/boards", nil)
+	other.ok("GET", "/api/v1/boards", nil, nil)
+	owner.ok("GET", "/api/v1/cards/"+made.ID, nil, &card)
+	if card.History[0].Actor.Name != "Claude" {
+		t.Fatal("its past changes should stay")
+	}
+}
+
+func TestPasswords(t *testing.T) {
+	in := start(t)
+	owner := in.setUp()
+	second := in.from(home)
+	second.ok("POST", "/api/v1/session", map[string]any{"email": email, "password": password}, nil)
+	owner.fails(422, "POST", "/api/v1/password", map[string]any{"current": "not this one", "password": "another good one"})
+	owner.ok("POST", "/api/v1/password", map[string]any{"current": password, "password": "another good one"}, nil)
+	owner.want("open", true)
+	second.want("signed-out", false)
+
+	link, err := in.app.Access.NewResetLink(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, token, _ := strings.Cut(link, "#")
+	c := in.from("198.51.100.9")
+	c.fails(422, "POST", "/api/v1/password/reset", map[string]any{"token": "nope", "password": "a third password"})
+	c.ok("POST", "/api/v1/password/reset", map[string]any{"token": token, "password": "a third password"}, nil)
+	c.fails(422, "POST", "/api/v1/password/reset", map[string]any{"token": token, "password": "a fourth password"})
+	owner.want("signed-out", false)
+	c.ok("POST", "/api/v1/session", map[string]any{"email": email, "password": "a third password"}, nil)
+	if msg := c.fails(422, "POST", "/api/v1/password/forgot", map[string]any{"email": email}); !strings.Contains(msg, "kanban reset-password") {
+		t.Fatal(msg)
+	}
+}
+
+func TestRequestLimit(t *testing.T) {
+	in := start(t, func(c *config.Config) { c.RequestsLimit = 20 })
+	owner := in.setUp()
+	a, _ := in.agent(owner, "Busy")
+	b, _ := in.agent(owner, "Quiet")
+	limited := false
+	for range 30 {
+		status, h, _ := a.send("GET", "/api/v1/boards", nil)
+		if status == http.StatusTooManyRequests {
+			limited = h.Get("Retry-After") != ""
+			break
+		}
+	}
+	if !limited {
+		t.Fatal("the limit did nothing")
+	}
+	b.ok("GET", "/api/v1/boards", nil, nil)
+}
+
+func TestReference(t *testing.T) {
+	in := start(t)
+	status, _, b := in.from(outside).send("GET", "/api", nil)
+	if status != 200 || !strings.Contains(string(b), "/api/v1/cards/{id}/move") || regexp.MustCompile(`(src|@import)=?"?https?:`).Match(b) {
+		t.Fatalf("the reference: %d", status)
+	}
+	in.from(outside).fails(404, "GET", "/api/v1/nothing", nil)
+}

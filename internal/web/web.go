@@ -1,0 +1,228 @@
+// Package web serves the web app. Each page comes with the data it shows, so
+// opening an address takes one request.
+package web
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"embed"
+	"encoding/base64"
+	"encoding/json"
+	"html"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"path"
+	"regexp"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/klauspost/compress/gzhttp"
+
+	"kanban/internal/api"
+	"kanban/internal/boards"
+	"kanban/internal/core"
+)
+
+//go:embed all:dist
+var built embed.FS
+
+type Site struct {
+	api     *api.Server
+	files   fs.FS
+	index   string // the page, split where the server adds to it
+	policy  string
+	assets  map[string]string // name without its hash → address
+	present bool
+}
+
+var (
+	inline  = regexp.MustCompile(`(?s)<script>(.*?)</script>`)
+	hashed  = regexp.MustCompile(`^(.+)-[A-Za-z0-9_-]{8}(\.\w+)$`)
+	title   = regexp.MustCompile(`<title>.*?</title>`)
+	bootTag = regexp.MustCompile(`(<script type="application/json" id="boot">).*?(</script>)`)
+)
+
+func New(a *api.Server) *Site {
+	files, _ := fs.Sub(built, "dist")
+	s := &Site{api: a, files: files, assets: map[string]string{}}
+	b, err := fs.ReadFile(files, "index.html")
+	if err != nil {
+		return s
+	}
+	s.present, s.index = true, string(b)
+	s.policy = "default-src 'none'; script-src 'self'"
+	for _, m := range inline.FindAllStringSubmatch(s.index, -1) {
+		sum := sha256.Sum256([]byte(m[1]))
+		s.policy += " 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
+	}
+	s.policy += "; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+	names, _ := fs.Glob(files, "assets/*")
+	for _, n := range names {
+		if m := hashed.FindStringSubmatch(path.Base(n)); m != nil {
+			s.assets[m[1]+m[2]] = "/" + n
+		}
+	}
+	return s
+}
+
+var pages = []string{"/", "/b/{id}", "/c/{id}", "/archive", "/settings", "/settings/{tab}", "/setup", "/sign-in", "/reset", "/approve"}
+
+// Mount adds the pages and files of the web app to a router.
+func (s *Site) Mount(r chi.Router) {
+	r.Group(func(r chi.Router) {
+		r.Use(s.api.Identify, func(h http.Handler) http.Handler { return gzhttp.GzipHandler(h) })
+		for _, p := range pages {
+			r.Get(p, s.page)
+		}
+	})
+	r.Get("/assets/*", s.asset)
+	r.Get("/icon.svg", s.file)
+	r.Get("/source.tar.gz", s.file)
+	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "There is nothing at this address.", http.StatusNotFound)
+	})
+}
+
+// boot is the data a page starts with.
+type boot struct {
+	Session api.Session           `json:"session"`
+	Seq     int64                 `json:"seq"`
+	Boards  []boards.BoardSummary `json:"boards,omitempty"`
+	Board   *boards.BoardView     `json:"board,omitempty"`
+	Card    *api.CardView         `json:"card,omitempty"`
+}
+
+func (s *Site) page(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("Cache-Control", "no-store")
+	if !s.present {
+		http.Error(w, "The web app isn’t built. Run: just build", http.StatusNotImplemented)
+		return
+	}
+	b, name, err := s.load(r.Context(), r.URL.Path, core.ID(chi.URLParam(r, "id")))
+	status := http.StatusOK
+	switch core.KindOf(err) {
+	case core.KindNotFound:
+		status = http.StatusNotFound
+	case 0:
+		if err != nil {
+			slog.Error("a page failed", "error", err)
+			http.Error(w, "Something went wrong on the server. Try again.", http.StatusInternalServerError)
+			return
+		}
+	}
+	data, err := json.Marshal(b)
+	if err != nil {
+		http.Error(w, "Something went wrong on the server. Try again.", http.StatusInternalServerError)
+		return
+	}
+	var head bytes.Buffer
+	head.WriteString(`<link rel="preload" as="font" type="font/woff2" crossorigin href="` + s.assets["figtree-latin-wght-normal.woff2"] + `">`)
+	for _, part := range parts(b, r.URL.Path) {
+		if at := s.assets[part+".js"]; at != "" {
+			head.WriteString(`<link rel="modulepreload" crossorigin href="` + at + `">`)
+		}
+	}
+	if name != "" {
+		name += " · "
+	}
+	page := strings.Replace(s.index, "<!--head-->", head.String(), 1)
+	page = title.ReplaceAllLiteralString(page, "<title>"+html.EscapeString(name)+"Kanban</title>")
+	// JSON for HTML has no < in it, so it can't end the script early.
+	page = bootTag.ReplaceAllStringFunc(page, func(t string) string {
+		m := bootTag.FindStringSubmatch(t)
+		return m[1] + string(data) + m[2]
+	})
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Content-Security-Policy", s.policy)
+	w.WriteHeader(status)
+	w.Write([]byte(page))
+}
+
+// load reads what a page shows, and its title. Someone not signed in gets
+// neither, and can't tell whether a board or card exists.
+func (s *Site) load(ctx context.Context, at string, id core.ID) (b boot, name string, err error) {
+	if b.Session, err = s.api.Session(ctx); err != nil || b.Session.State != "open" {
+		return b, "", err
+	}
+	a, err := core.ActorFrom(ctx)
+	if err != nil {
+		return b, "", err
+	}
+	// Read first: the live stream then repeats what the rest may lack.
+	if b.Seq, err = s.api.Journal.LastSeq(ctx, a.OwnerID); err != nil {
+		return b, "", err
+	}
+	switch {
+	case at == "/":
+		b.Boards, err = s.api.Boards.Boards(ctx)
+	case strings.HasPrefix(at, "/b/"):
+		v, err := s.api.Boards.Board(ctx, id)
+		if err != nil {
+			return b, "", err
+		}
+		b.Board, name = &v, v.Board.Name
+	case strings.HasPrefix(at, "/c/"):
+		c, err := s.api.Card(ctx, id)
+		if err != nil {
+			return b, "", err
+		}
+		b.Card, name = &c, c.Card.Title
+		v, err := s.api.Boards.Board(ctx, c.Card.BoardID)
+		if err != nil {
+			return b, "", err
+		}
+		b.Board = &v
+	}
+	return b, name, err
+}
+
+// parts names the pieces of the app a page needs, besides the main one.
+func parts(b boot, at string) []string {
+	switch {
+	case b.Session.State != "open" || b.Session.AskLocal || at == "/reset" || at == "/approve":
+		return []string{"gate", "settings"}
+	case b.Card != nil:
+		return []string{"card"}
+	case at == "/archive":
+		return []string{"archive"}
+	case strings.HasPrefix(at, "/settings"):
+		return []string{"settings"}
+	}
+	return nil
+}
+
+// asset serves files whose names change with their content.
+func (s *Site) asset(w http.ResponseWriter, r *http.Request) {
+	name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+	if _, err := fs.Stat(s.files, name); err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	h := w.Header()
+	h.Set("Cache-Control", "public, max-age=31536000, immutable")
+	h.Set("Vary", "Accept-Encoding")
+	for _, enc := range []struct{ name, ext string }{{"br", ".br"}, {"gzip", ".gz"}} {
+		if !strings.Contains(r.Header.Get("Accept-Encoding"), enc.name) {
+			continue
+		}
+		if b, err := fs.ReadFile(s.files, name+enc.ext); err == nil {
+			switch path.Ext(name) {
+			case ".js":
+				h.Set("Content-Type", "text/javascript; charset=utf-8")
+			case ".css":
+				h.Set("Content-Type", "text/css; charset=utf-8")
+			}
+			h.Set("Content-Encoding", enc.name)
+			w.Write(b)
+			return
+		}
+	}
+	http.ServeFileFS(w, r, s.files, name)
+}
+
+func (s *Site) file(w http.ResponseWriter, r *http.Request) {
+	http.ServeFileFS(w, r, s.files, strings.TrimPrefix(r.URL.Path, "/"))
+}

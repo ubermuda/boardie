@@ -1,0 +1,26 @@
+# A database for working on the app: just dev
+name: kanban-dev
+services:
+  db:
+    image: postgres:18-alpine
+    environment: { POSTGRES_USER: kanban, POSTGRES_PASSWORD: kanban, POSTGRES_DB: kanban }
+    ports: ["127.0.0.1:54329:5432"]
+    volumes: ["db:/var/lib/postgresql"]
+  app:
+    image: golang:1.27.5
+    working_dir: /src
+    command: go run ./cmd/kanban
+    environment:
+      CGO_ENABLED: "0"
+      GOFLAGS: -buildvcs=false
+      KANBAN_URL: http://localhost:8090
+      KANBAN_DATABASE_URL: postgres://kanban:kanban@db/kanban?sslmode=disable
+      KANBAN_REQUESTS_PER_MINUTE: "100000"
+    ports: ["127.0.0.1:8090:8080"]
+    volumes: [".:/src", "gomod:/go/pkg/mod", "gocache:/root/.cache/go-build", "files:/data/files"]
+    depends_on: [db]
+volumes:
+  db:
+  files:
+  gomod: { external: true, name: kanban-gomod }
+  gocache: { external: true, name: kanban-gocache }

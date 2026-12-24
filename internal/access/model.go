@@ -1,0 +1,75 @@
+// Package access owns the person's account, how they sign in, and the agents
+// and scripts they connect. It decides who a request comes from.
+package access
+
+import (
+	"context"
+	"time"
+
+	"kanban/internal/core"
+)
+
+// Account is the one person of an install.
+type Account struct {
+	OwnerID      core.ID
+	Email        string
+	PasswordHash string
+	LocalSignIn  LocalSignIn
+	// OIDCIssuer and OIDCSubject identify the linked OpenID Connect sign-in.
+	OIDCIssuer  string
+	OIDCSubject string
+	ResetHash   []byte
+	ResetUntil  *time.Time
+	CreatedAt   time.Time
+}
+
+// LocalSignIn is what happens on the local network.
+type LocalSignIn string
+
+const (
+	NotChosen LocalSignIn = "unset" // works like Ask
+	Ask       LocalSignIn = "ask"
+	Skip      LocalSignIn = "skip"
+)
+
+// Agent is a connected agent or script.
+type Agent struct {
+	ID           core.ID    `json:"id"`
+	Name         string     `json:"name"`
+	Kind         string     `json:"kind" enum:"key,approved" doc:"How it connects: with a key, or approved in the browser"`
+	KeyEnding    string     `json:"keyEnding,omitempty" doc:"Last characters of its key"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	LastActiveAt *time.Time `json:"lastActiveAt,omitempty"`
+}
+
+const (
+	ByKey      = "key"
+	ByApproval = "approved"
+)
+
+// Store is what this module needs from a database.
+type Store interface {
+	// Account returns a core not-found error on a new install.
+	Account(ctx context.Context) (Account, error)
+	// InsertAccount returns a core conflict error when there is one already.
+	InsertAccount(ctx context.Context, a Account) error
+	UpdateAccount(ctx context.Context, a Account) error
+	// EndSessions signs out every browser.
+	EndSessions(ctx context.Context) error
+
+	Agents(ctx context.Context, owner core.ID) ([]Agent, error)
+	Agent(ctx context.Context, id core.ID) (owner core.ID, a Agent, err error)
+	AgentByKey(ctx context.Context, keyHash []byte) (owner core.ID, a Agent, err error)
+	InsertAgent(ctx context.Context, owner core.ID, a Agent, keyHash []byte) error
+	RenameAgent(ctx context.Context, id core.ID, name string) error
+	DeleteAgent(ctx context.Context, owner, id core.ID) error
+	TouchAgent(ctx context.Context, id core.ID, at time.Time) error
+
+	// Secret returns a stored random value, saving fresh the first time.
+	Secret(ctx context.Context, name string, fresh []byte) ([]byte, error)
+}
+
+// Mailer sends email. It is nil when no email server is set up.
+type Mailer interface {
+	Send(ctx context.Context, to, subject, text string) error
+}

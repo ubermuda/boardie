@@ -1,0 +1,132 @@
+// Dragging cards and lists. A mouse drags at once, a finger after a short
+// hold, so that swiping still scrolls.
+import { signal } from '@preact/signals'
+import { moveCard, moveList } from './actions'
+import { canEdit } from './store'
+
+export interface Drag { kind: 'card' | 'list'; id: string; title: string; w: number; h: number }
+export interface Over { list?: string; index: number }
+export const drag = signal<Drag | null>(null)
+export const over = signal<Over | null>(null)
+
+interface Hold extends Drag { board: string; x: number; y: number; ox: number; oy: number; touch: boolean; live: boolean }
+let held: Hold | null = null
+let timer = 0, frame = 0, justDropped = 0
+export const ghost: { el: HTMLElement | null } = { el: null }
+
+/** True right after a drop, when the browser also sends a click. */
+export const dropped = () => performance.now() - justDropped < 80
+
+export function press(e: PointerEvent, kind: Drag['kind'], board: string) {
+  if (e.button || held) return
+  if (kind === 'list' && (e.target as Element).closest('.ico, input')) return
+  const el = (e.currentTarget as Element).closest<HTMLElement>(`[data-${kind}]`)!
+  const r = el.getBoundingClientRect()
+  held = { kind, board, id: el.dataset[kind]!, title: el.dataset.title ?? '', x: e.clientX, y: e.clientY, ox: e.clientX - r.left, oy: e.clientY - r.top, w: r.width, h: r.height, touch: e.pointerType === 'touch', live: false }
+  if (held.touch) timer = window.setTimeout(lift, 260)
+  addEventListener('pointermove', move)
+  addEventListener('pointerup', up)
+  addEventListener('pointercancel', cancel)
+  addEventListener('touchmove', still, { passive: false })
+  addEventListener('contextmenu', still)
+}
+
+const still = (e: Event) => { if (held?.live || e.type === 'contextmenu' && held?.touch) e.preventDefault() }
+
+function lift() {
+  const d = held
+  if (!d) return
+  if (!canEdit()) return end()
+  d.live = true
+  // The first place is worked out before anything moves on the page.
+  over.value = where(d)
+  drag.value = { kind: d.kind, id: d.id, title: d.title, w: d.w, h: d.h }
+  document.body.classList.add('dragging')
+  frame = requestAnimationFrame(step)
+}
+
+function step() {
+  const d = held
+  if (!d?.live) return
+  if (ghost.el) ghost.el.style.transform = `translate(${d.x - d.ox}px,${d.y - d.oy}px) rotate(2deg)`
+  scroll(d)
+  const o = where(d), p = over.peek()
+  if (o && (!p || o.list !== p.list || o.index !== p.index)) over.value = o
+  frame = requestAnimationFrame(step)
+}
+
+/** Scrolls when something is held near an edge. */
+function scroll(d: Hold) {
+  const near = (from: number, to: number, at: number) => at > to - 48 ? Math.min(1, (at - to + 48) / 48) : at < from + 48 ? -Math.min(1, (from + 48 - at) / 48) : 0
+  const lists = document.querySelector('.lists')
+  if (lists) { const r = lists.getBoundingClientRect(); lists.scrollLeft += 16 * near(r.left, r.right, d.x) }
+  const at = over.peek()?.list
+  const cards = at && document.querySelector(`[data-list="${at}"] .cards`)
+  if (cards) { const r = cards.getBoundingClientRect(); cards.scrollTop += 14 * near(r.top, r.bottom, d.y) }
+}
+
+function where(d: Hold): Over | null {
+  const cols = [...document.querySelectorAll<HTMLElement>('[data-list]')]
+  if (d.kind === 'list') {
+    let index = 0
+    for (const c of cols) {
+      if (c.dataset.list === d.id) continue
+      const r = c.getBoundingClientRect()
+      if (d.x > r.left + r.width / 2) index++
+    }
+    return { index }
+  }
+  let best: HTMLElement | null = null, gap = Infinity
+  for (const c of cols) {
+    const r = c.getBoundingClientRect(), g = d.x < r.left ? r.left - d.x : d.x > r.right ? d.x - r.right : 0
+    if (g < gap) { gap = g; best = c }
+  }
+  if (!best) return null
+  if (best.dataset.shut) return { list: best.dataset.list!, index: -1 }
+  // Cards are in order from top to bottom, so half of them can be skipped each time.
+  const cards = best.querySelectorAll(`[data-card]:not([data-card="${d.id}"])`)
+  let lo = 0, hi = cards.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1, r = cards[mid]!.getBoundingClientRect()
+    if (d.y > r.top + r.height / 2) lo = mid + 1
+    else hi = mid
+  }
+  return { list: best.dataset.list!, index: lo }
+}
+
+function move(e: PointerEvent) {
+  const d = held
+  if (!d) return
+  const far = Math.hypot(e.clientX - d.x, e.clientY - d.y)
+  if (!d.live) {
+    if (d.touch) { if (far > 9) end(); return }
+    if (far < 6) return
+    lift()
+  }
+  d.x = e.clientX; d.y = e.clientY
+}
+
+function up() {
+  const d = held, o = over.peek()
+  if (!d?.live) return end()
+  justDropped = performance.now()
+  // One render: the card leaves the hand and lands in the same frame.
+  if (o) { if (d.kind === 'card') moveCard(d.board, d.id, o.list!, o.index); else moveList(d.board, d.id, o.index) }
+  end()
+}
+
+export function cancel() { end() }
+
+function end() {
+  clearTimeout(timer)
+  cancelAnimationFrame(frame)
+  held = null
+  drag.value = null
+  over.value = null
+  document.body.classList.remove('dragging')
+  removeEventListener('pointermove', move)
+  removeEventListener('pointerup', up)
+  removeEventListener('pointercancel', cancel)
+  removeEventListener('touchmove', still)
+  removeEventListener('contextmenu', still)
+}

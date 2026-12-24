@@ -1,0 +1,123 @@
+// Package app puts the modules together into one server.
+package app
+
+import (
+	"context"
+	"encoding/hex"
+	"log/slog"
+	"net/http"
+	"net/netip"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"kanban/internal/access"
+	"kanban/internal/api"
+	"kanban/internal/boards"
+	"kanban/internal/config"
+	"kanban/internal/live"
+	"kanban/internal/mail"
+	"kanban/internal/postgres"
+	"kanban/internal/web"
+)
+
+const keepEvents = 7 * 24 * time.Hour
+
+type App struct {
+	Config  config.Config
+	DB      *postgres.DB
+	Boards  *boards.Service
+	Access  *access.Service
+	Hub     *live.Hub
+	API     *api.Server
+	Handler http.Handler
+	stop    context.CancelFunc
+	started []func(context.Context)
+}
+
+// New connects to the database, brings it up to date, and builds the server.
+func New(ctx context.Context, c config.Config, version string) (*App, error) {
+	d, err := postgres.Open(ctx, c.Database)
+	if err != nil {
+		return nil, err
+	}
+	a := &App{Config: c, DB: d}
+	var mailer access.Mailer
+	if c.SMTP.Host != "" {
+		if mailer, err = mail.New(c.SMTP); err != nil {
+			d.Close()
+			return nil, err
+		}
+	}
+	a.Boards = boards.NewService(d, d, d)
+	a.Access = access.NewService(d, d, d, mailer, c.URL)
+	a.Hub = live.NewHub(d, d)
+	stopping, stop := context.WithCancel(context.Background())
+	a.stop = stop
+	a.API = api.New(api.Deps{
+		Config: c, Version: version, Boards: a.Boards, Access: a.Access, Hub: a.Hub, Journal: d,
+		Network:  access.Network{Base: c.Base, Proxies: c.Proxies, Gateway: gateway()},
+		Sessions: d.Sessions(), Ping: d.Ping, Stopping: stopping,
+	})
+	r := chi.NewRouter()
+	r.Use(api.Recover, api.Secure)
+	a.API.Mount(r)
+	a.API.MountOIDC(r)
+	web.New(a.API).Mount(r)
+	a.Handler = r
+	return a, nil
+}
+
+// Run does the work behind the scenes until ctx ends.
+func (a *App) Run(ctx context.Context) {
+	for _, fn := range a.started {
+		go fn(ctx)
+	}
+	go a.tidy(ctx)
+	a.Hub.Run(ctx)
+}
+
+func (a *App) tidy(ctx context.Context) {
+	for {
+		if err := a.DB.Prune(ctx, time.Now().Add(-keepEvents)); err != nil && ctx.Err() == nil {
+			slog.Warn("removing old events failed", "error", err)
+		}
+		if err := a.DB.PruneSessions(ctx); err != nil && ctx.Err() == nil {
+			slog.Warn("removing old sessions failed", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(6 * time.Hour):
+		}
+	}
+}
+
+// Stop ends the live streams, so the server can finish what it is doing.
+func (a *App) Stop() { a.stop() }
+
+func (a *App) Close() {
+	a.stop()
+	a.DB.Close()
+}
+
+// gateway finds the default gateway on Linux. In a container, connections
+// that seem to come from it may come from anywhere.
+func gateway() netip.Addr {
+	b, err := os.ReadFile("/proc/net/route")
+	if err != nil {
+		return netip.Addr{}
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		f := strings.Fields(line)
+		if len(f) < 3 || f[1] != "00000000" {
+			continue
+		}
+		if ip, err := hex.DecodeString(f[2]); err == nil && len(ip) == 4 {
+			return netip.AddrFrom4([4]byte{ip[3], ip[2], ip[1], ip[0]})
+		}
+	}
+	return netip.Addr{}
+}

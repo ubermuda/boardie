@@ -1,0 +1,85 @@
+import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
+import { BoardMenu, BoardScreen } from './board'
+import { BoardsScreen } from './boards'
+import { path } from './router'
+import { boardOf, loadCard, online, session, shownBoard } from './store'
+import { shownToast } from './toast'
+import { Ask, Dialog, later, Logo } from './ui'
+
+const CardDialog = later(() => import('./card').then((m) => m.CardDialog))
+const Archive = later(() => import('./archive').then((m) => m.ArchiveScreen))
+const Settings = later(() => import('./settings').then((m) => m.SettingsScreen))
+const Gate = later(() => import('./gate').then((m) => m.Gate))
+
+/** Gets the rest of the app while nothing else is going on. */
+export function preload() {
+  const go = () => { for (const part of [CardDialog, Archive, Settings]) part.preload() }
+  'requestIdleCallback' in window ? requestIdleCallback(go) : setTimeout(go, 300)
+}
+
+export function App() {
+  const [, kind, id] = path.value.split('/')
+  const s = session.value
+  const closed = s.state !== 'open' || s.askLocal || kind === 'reset' || kind === 'approve'
+  const card = kind === 'c' && id ? id : null
+  const board = kind === 'b' ? id : card ? boardOf(card) : undefined
+  const shown = board ? shownBoard(board).value?.board : undefined
+  useLayoutEffect(() => {
+    document.documentElement.dataset.c = shown?.color ?? 'blue'
+    document.title = shown && !closed ? `${shown.name} · Kanban` : 'Kanban'
+  }, [shown?.color, shown?.name, closed])
+  if (closed) return <><Gate at={kind ?? ''} /><Toast /></>
+  return (
+    <div class="kb">
+      {!online.value && <div role="status" class="lost">Connection lost. Editing is paused, and your unsaved text is still here.</div>}
+      <Bar board={board} at={kind ?? ''} />
+      {card && !board ? <FindCard id={card} /> : board ? <BoardScreen key={board} id={board} card={!!card} /> : kind === 'archive' ? <Archive /> : kind === 'settings' ? <Settings tab={id ?? ''} /> : <BoardsScreen />}
+      {card && board && <CardDialog key={card} id={card} board={board} />}
+      <Ask />
+      <Toast />
+    </div>
+  )
+}
+
+function FindCard({ id }: { id: string }) {
+  const [missing, setMissing] = useState(false)
+  useEffect(() => { loadCard(id).catch(() => setMissing(true)) }, [id])
+  return missing ? <main class="page"><div class="wrap"><h1>This card doesn’t exist</h1><p class="hint big">It may have been deleted. <a href="/">See your boards</a></p></div></main> : <main class="lists" />
+}
+
+function Bar({ board, at }: { board: string | undefined; at: string }) {
+  const [keys, setKeys] = useState(false)
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== '?' || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target as Element).tagName) || document.querySelector('dialog[open]')) return
+      e.preventDefault(); setKeys(true)
+    }
+    addEventListener('keydown', key)
+    return () => removeEventListener('keydown', key)
+  }, [])
+  const here = (k: string) => at === k ? 'page' as const : undefined
+  return (
+    <header class="top">
+      <a href="/" aria-label="All boards" aria-current={here('')}><Logo /><span class="wide">Boards</span></a>
+      {board && <BoardMenu key={board} id={board} />}
+      <div class="gap" />
+      <a href="/archive" aria-current={here('archive')} onPointerEnter={Archive.preload}>Archive</a>
+      <button class="wide" onClick={() => setKeys(true)}>Shortcuts</button>
+      <a href="/settings" aria-current={here('settings')} onPointerEnter={Settings.preload}>Settings</a>
+      {keys && <Shortcuts close={() => setKeys(false)} />}
+    </header>
+  )
+}
+
+const shortcuts = [['Move between cards', 'Arrow keys'], ['Move the card', 'Shift + arrow keys'], ['Open the card', 'Enter'], ['New card', 'N'], ['Archive the card', 'A'], ['Close', 'Esc'], ['Show this list', '?']]
+const Shortcuts = ({ close }: { close: () => void }) => (
+  <Dialog label="Keyboard shortcuts" width={460} close={close}>
+    <div class="head slim"><h2>Keyboard shortcuts</h2><button class="btn sm sec" onClick={close}>Close</button></div>
+    <div>{shortcuts.map(([does, key]) => <div class="row tight" key={key}><span class="grow">{does}</span><kbd>{key}</kbd></div>)}</div>
+  </Dialog>
+)
+
+function Toast() {
+  const t = shownToast.value
+  return <div role="status" aria-live="polite">{t && <div class="toast"><span>{t.text}</span>{t.undo && <button onClick={() => { shownToast.value = null; t.undo!() }}>Undo</button>}</div>}</div>
+}

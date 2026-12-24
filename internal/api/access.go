@@ -1,0 +1,217 @@
+package api
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humachi"
+	"github.com/go-chi/httprate"
+
+	"kanban/internal/access"
+	"kanban/internal/core"
+)
+
+// Session is what the web app needs to know before anything else.
+type Session struct {
+	State       string `json:"state" enum:"setup,signed-out,open" doc:"setup: there is no account yet. open: the boards can be used."`
+	SignedIn    bool   `json:"signedIn" doc:"False when let in by the local network setting"`
+	Version     string `json:"version"`
+	OIDCName    string `json:"oidcName,omitempty" doc:"Name of the OpenID Connect provider, when one is set up"`
+	CanEmail    bool   `json:"canEmail" doc:"Password resets can be sent by email"`
+	MaxUploadMB int64  `json:"maxUploadMb"`
+	// AskLocal is true until the person has chosen what happens locally.
+	AskLocal bool `json:"askLocal,omitempty" doc:"The local network setting has not been chosen yet"`
+}
+
+func (s *Server) Session(ctx context.Context) (Session, error) {
+	v := visitor(ctx)
+	out := Session{State: "signed-out", SignedIn: v.SignedIn, Version: s.Version, CanEmail: s.Access.CanEmail(), MaxUploadMB: s.Config.MaxUploadMB}
+	if s.Config.OIDC.Issuer != "" {
+		out.OIDCName = s.Config.OIDC.Name
+	}
+	a, err := s.Access.Account(ctx)
+	switch {
+	case core.KindOf(err) == core.KindNotFound:
+		out.State = "setup"
+	case err != nil:
+		return out, err
+	case v.Actor.OwnerID != "":
+		out.State = "open"
+		out.AskLocal = v.SignedIn && a.LocalSignIn == access.NotChosen
+	}
+	return out, nil
+}
+
+// SignInSettings is the Sign-in part of the settings.
+type SignInSettings struct {
+	Email       string             `json:"email"`
+	LocalSignIn access.LocalSignIn `json:"localSignIn" enum:"unset,ask,skip"`
+	Local       bool               `json:"local" doc:"This connection counts as local"`
+	NotLocal    string             `json:"notLocal,omitempty" enum:"outside,proxy,hidden,address" doc:"Why it doesn’t"`
+	OIDCLinked  bool               `json:"oidcLinked"`
+}
+
+const (
+	inSession = "Signing in"
+	inAgents  = "Agents and scripts"
+)
+
+type credentials struct {
+	Body struct {
+		Email    string `json:"email" maxLength:"254"`
+		Password string `json:"password" maxLength:"1000"`
+	}
+}
+
+func (s *Server) accessRoutes(api huma.API) {
+	open := func(op huma.Operation) huma.Operation {
+		op.Metadata = public
+		op.Security = []map[string][]string{}
+		return op
+	}
+	// Guessing passwords is slowed down for each address.
+	guesses := httprate.NewRateLimiter(10, time.Minute, httprate.WithLimitHandler(func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusTooManyRequests, "Too many attempts. Wait a minute and try again.")
+	}))
+	slow := func(op huma.Operation) huma.Operation {
+		op.Middlewares = append(op.Middlewares, func(ctx huma.Context, next func(huma.Context)) {
+			r, w := humachi.Unwrap(ctx)
+			if !guesses.RespondOnLimit(w, r, s.clientKey(r)) {
+				next(ctx)
+			}
+		})
+		return op
+	}
+
+	add(api, open(operation("GET", "/session", "get-session", inSession, "See whether you are signed in", "")),
+		func(ctx context.Context, _ *none) (Session, error) { return s.Session(ctx) })
+	do(api, slow(open(operation("POST", "/setup", "create-account", inSession, "Create the first account", "Works once, on a new install."))),
+		func(ctx context.Context, in *credentials) error {
+			a, err := s.Access.CreateAccount(ctx, in.Body.Email, in.Body.Password)
+			if err != nil {
+				return err
+			}
+			return s.startSession(ctx, a.OwnerID)
+		})
+	do(api, slow(open(operation("POST", "/session", "sign-in", inSession, "Sign in", "Starts a browser session. Agents and scripts use a key instead."))),
+		func(ctx context.Context, in *credentials) error {
+			a, err := s.Access.CheckPassword(ctx, in.Body.Email, in.Body.Password)
+			if err != nil {
+				return err
+			}
+			return s.startSession(ctx, a.OwnerID)
+		})
+	do(api, open(operation("DELETE", "/session", "sign-out", inSession, "Sign out", "")),
+		func(ctx context.Context, _ *none) error { return s.sessions.Destroy(ctx) })
+	do(api, slow(open(operation("POST", "/password/forgot", "forgot-password", inSession, "Email a link to choose a new password", "The answer is the same whether or not the address is right."))),
+		func(ctx context.Context, in *struct {
+			Body struct {
+				Email string `json:"email" maxLength:"254"`
+			}
+		}) error {
+			return s.Access.SendReset(ctx, in.Body.Email)
+		})
+	do(api, slow(open(operation("POST", "/password/reset", "reset-password", inSession, "Choose a new password with a reset link", ""))),
+		func(ctx context.Context, in *struct {
+			Body struct {
+				Token    string `json:"token" maxLength:"200"`
+				Password string `json:"password" maxLength:"1000"`
+			}
+		}) error {
+			return s.Access.ResetPassword(ctx, in.Body.Token, in.Body.Password)
+		})
+	do(api, slow(operation("POST", "/password", "change-password", inSession, "Change the password", "Signs out every other browser.")),
+		func(ctx context.Context, in *struct {
+			Body struct {
+				Current  string `json:"current" maxLength:"1000"`
+				Password string `json:"password" maxLength:"1000"`
+			}
+		}) error {
+			if err := signedIn(ctx); err != nil {
+				return err
+			}
+			if err := s.Access.ChangePassword(ctx, in.Body.Current, in.Body.Password); err != nil {
+				return err
+			}
+			return s.startSession(ctx, visitor(ctx).Actor.OwnerID)
+		})
+	add(api, operation("GET", "/settings/sign-in", "get-sign-in-settings", inSession, "Get the sign-in settings", ""),
+		func(ctx context.Context, in *requestIn) (v SignInSettings, err error) {
+			if err := signedIn(ctx); err != nil {
+				return v, err
+			}
+			a, err := s.Access.Account(ctx)
+			local, why := s.Network.Local(in.request)
+			return SignInSettings{Email: a.Email, LocalSignIn: a.LocalSignIn, Local: local, NotLocal: why, OIDCLinked: a.OIDCSubject != ""}, err
+		})
+	do(api, operation("PATCH", "/settings/sign-in", "update-sign-in-settings", inSession, "Choose what happens on the local network", ""),
+		func(ctx context.Context, in *struct {
+			Body struct {
+				LocalSignIn access.LocalSignIn `json:"localSignIn" enum:"ask,skip"`
+			}
+		}) error {
+			if err := signedIn(ctx); err != nil {
+				return err
+			}
+			return s.Access.SetLocalSignIn(ctx, in.Body.LocalSignIn)
+		})
+	s.oidcRoutes(api, open)
+}
+
+// requestIn gives a handler the request itself.
+type requestIn struct{ request *http.Request }
+
+func (i *requestIn) Resolve(ctx huma.Context) []error {
+	i.request, _ = humachi.Unwrap(ctx)
+	return nil
+}
+
+func (s *Server) agentRoutes(api huma.API) {
+	add(api, operation("GET", "/agents", "list-agents", inAgents, "List connected agents and scripts", ""),
+		func(ctx context.Context, _ *none) ([]access.Agent, error) {
+			if err := signedIn(ctx); err != nil {
+				return nil, err
+			}
+			return s.Access.Agents(ctx)
+		})
+	type added struct {
+		Agent access.Agent `json:"agent"`
+		Key   string       `json:"key" doc:"Shown only this once"`
+	}
+	add(api, operation("POST", "/agents", "add-agent", inAgents, "Add an agent or script", "Answers with its key."),
+		func(ctx context.Context, in *struct {
+			Body struct {
+				Name string `json:"name"`
+			}
+		}) (v added, err error) {
+			if err := signedIn(ctx); err != nil {
+				return v, err
+			}
+			v.Agent, v.Key, err = s.Access.AddAgent(ctx, in.Body.Name)
+			return v, err
+		})
+	add(api, operation("PATCH", "/agents/{id}", "rename-agent", inAgents, "Rename an agent or script", "Its past changes keep the old name."),
+		func(ctx context.Context, in *struct {
+			ByID
+			Body struct {
+				Name string `json:"name"`
+			}
+		}) (access.Agent, error) {
+			if err := signedIn(ctx); err != nil {
+				return access.Agent{}, err
+			}
+			return s.Access.RenameAgent(ctx, in.ID, in.Body.Name)
+		})
+	do(api, operation("DELETE", "/agents/{id}", "disconnect-agent", inAgents, "Disconnect an agent or script", "It loses access right away. Its past changes and comments stay."),
+		func(ctx context.Context, in *ByID) error {
+			if err := signedIn(ctx); err != nil {
+				return err
+			}
+			return s.Access.Disconnect(ctx, in.ID)
+		})
+}
+
+func warn(msg string, err error) { slog.Warn(msg, "error", err) }

@@ -1,0 +1,9 @@
+import './style.css'
+import { render } from 'preact'
+import { App, preload } from './app'
+import { start, type Boot } from './store'
+
+// The server puts what the page needs in it, so showing it takes no more calls.
+start(JSON.parse(document.getElementById('boot')!.textContent!) as Boot)
+render(<App />, document.getElementById('app')!)
+preload()

@@ -1,0 +1,130 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { archiveCard, createCard, moveCard, newId, renameCard, spot } from './actions'
+import { internals, online, problem, shownBoard, shownCard } from './store'
+import { shownToast } from './toast'
+import type { Card, Event } from './types'
+
+const card = (id: string, listId: string, position: string, title = id): Card =>
+  ({ id, listId, boardId: 'b', title, position, hasDescription: false, itemsDone: 0, itemsTotal: 0, comments: 0, attachments: 0, createdAt: '' }) as Card
+const view = (seq = 1) => ({
+  seq, board: { id: 'b', name: 'Board', color: 'blue', createdAt: '' },
+  lists: [{ id: 'l1', name: 'One', position: 'a0' }, { id: 'l2', name: 'Two', position: 'a1' }].map((l) => ({ ...l, boardId: 'b', color: 'none', cardLimit: 0, collapsed: false })),
+  cards: [card('x', 'l1', 'a0'), card('y', 'l1', 'a1'), card('z', 'l2', 'a0')],
+}) as Parameters<typeof internals.keepBoard>[0]
+const event = (seq: number, value: Card | undefined, id = value!.id): Event =>
+  ({ seq, type: 'card.updated', boardId: 'b', cardId: id, actor: { name: 'Owner', automated: false }, at: '', changes: [{ kind: 'card', id, value }] }) as unknown as Event
+
+const shown = () => Object.fromEntries([...shownBoard('b').value!.cards].map(([l, cs]) => [l, cs.map((c) => c.title)]))
+type Reply = { status?: number; seq?: number; body?: unknown } | 'unreachable'
+let sent: { method: string; path: string; body: unknown }[], replies: Reply[]
+const settle = () => new Promise((r) => setTimeout(r, 5))
+
+beforeEach(() => {
+  internals.reset()
+  shownToast.value = null
+  sent = []; replies = []
+  vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
+    sent.push({ method: init.method!, path: path.replace('/api/v1', ''), body: init.body && JSON.parse(init.body as string) })
+    const r = replies.shift() ?? {}
+    if (r === 'unreachable') throw new TypeError('failed')
+    return new Response(r.body ? JSON.stringify(r.body) : null, { status: r.status ?? (r.body ? 200 : 204), headers: r.seq ? { 'Kanban-Seq': String(r.seq) } : {} })
+  })
+  internals.keepBoard(view())
+})
+
+describe('changes by the person', () => {
+  it('show at once and stay until the stream has them', async () => {
+    replies = [{ seq: 5 }]
+    moveCard('b', 'x', 'l2', 1)
+    expect(shown()).toEqual({ l1: ['y'], l2: ['z', 'x'] })
+    await settle()
+    expect(sent).toEqual([{ method: 'POST', path: '/cards/x/move', body: { listId: 'l2' } }])
+    internals.apply(event(4, card('y', 'l1', 'a1', 'y2')))
+    expect(shown()).toEqual({ l1: ['y2'], l2: ['z', 'x'] })
+    internals.apply(event(5, card('x', 'l2', 'a1')))
+    expect(shown()).toEqual({ l1: ['y2'], l2: ['z', 'x'] })
+  })
+
+  it('go back when saving fails, and say so', async () => {
+    replies = [{ status: 422, body: { detail: 'Too long.' } }]
+    renameCard('x', 'new')
+    expect(shown().l1).toEqual(['new', 'y'])
+    await settle()
+    expect(shown().l1).toEqual(['x', 'y'])
+    expect(shownToast.value?.text).toBe('The title wasn’t saved. Too long.')
+  })
+
+  it('keep what others changed on the same card meanwhile', async () => {
+    replies = [{ seq: 9 }]
+    renameCard('x', 'mine')
+    internals.apply(event(6, card('x', 'l2', 'a5', 'theirs')))
+    expect(shown()).toEqual({ l1: ['y'], l2: ['z', 'mine'] })
+    await settle()
+    internals.apply(event(9, card('x', 'l2', 'a5', 'mine')))
+    expect(shown().l2).toEqual(['z', 'mine'])
+  })
+
+  it('are sent in order, one at a time', async () => {
+    createCard('b', 'l1', 'first', '')
+    createCard('b', 'l1', 'second', '')
+    expect(shown().l1).toEqual(['x', 'y', 'first', 'second'])
+    await settle()
+    expect(sent.map((s) => (s.body as { title: string }).title)).toEqual(['first', 'second'])
+  })
+
+  it('are not made while the connection is gone', () => {
+    online.value = false
+    renameCard('x', 'new'); archiveCard('b', 'x')
+    expect(shown().l1).toEqual(['x', 'y'])
+    expect(sent).toEqual([])
+    expect(shownToast.value?.text).toContain('offline')
+  })
+
+  it('can undo archiving, back to the same place', async () => {
+    archiveCard('b', 'x')
+    expect(shown().l1).toEqual(['y'])
+    shownToast.value!.undo!()
+    expect(shown().l1).toEqual(['x', 'y'])
+    await settle()
+    expect(sent.map((s) => s.path)).toEqual(['/cards/x/archive', '/cards/x/restore', '/cards/x/move'])
+    expect(sent[2]!.body).toEqual({ listId: 'l1', first: true })
+  })
+})
+
+describe('live events', () => {
+  it('are ignored when the snapshot already has them', () => {
+    internals.keepBoard(view(10))
+    internals.apply(event(8, card('x', 'l1', 'a0', 'old')))
+    expect(shown().l1).toEqual(['x', 'y'])
+  })
+  it('are replayed over a snapshot that is older', () => {
+    internals.apply(event(8, card('x', 'l1', 'a0', 'newer')))
+    internals.keepBoard(view(3))
+    expect(shown().l1).toEqual(['newer', 'y'])
+  })
+  it('remove what was deleted', () => {
+    internals.apply(event(8, undefined, 'x'))
+    expect(shown().l1).toEqual(['y'])
+  })
+  it('reach an open card', () => {
+    internals.keepCard({ seq: 1, card: card('x', 'l1', 'a0'), description: '', checklists: [], items: [], comments: [], history: [] } as unknown as Parameters<typeof internals.keepCard>[0])
+    internals.apply({ ...event(2, card('x', 'l1', 'a0', 'renamed')), changes: [{ kind: 'card', id: 'x', value: card('x', 'l1', 'a0', 'renamed') }, { kind: 'description', id: 'x', value: { text: 'words' } }] } as unknown as Event)
+    expect(shownCard('x').value).toMatchObject({ card: { title: 'renamed' }, description: 'words' })
+    expect(problem.value).toBeNull()
+  })
+})
+
+describe('places', () => {
+  const at = [{ id: 'a', position: 'a0' }, { id: 'b', position: 'a1' }]
+  it('are named by the neighbour before', () => {
+    expect(spot(at, 0).body).toEqual({ first: true })
+    expect(spot(at, 1).body).toEqual({ after: 'a' })
+    expect(spot(at, 2).body).toEqual({})
+    expect(spot(at, -1).body).toEqual({})
+    const p = spot(at, 1).position
+    expect(p > 'a0' && p < 'a1').toBe(true)
+  })
+  it('get ids that sort by time', () => {
+    expect(newId()).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+  })
+})

@@ -15,6 +15,7 @@ import (
 
 	"kanban/internal/access"
 	"kanban/internal/api"
+	"kanban/internal/attachments"
 	"kanban/internal/boards"
 	"kanban/internal/config"
 	"kanban/internal/live"
@@ -32,6 +33,7 @@ type App struct {
 	DB      *postgres.DB
 	Boards  *boards.Service
 	Access  *access.Service
+	Files   *attachments.Service
 	Hub     *live.Hub
 	API     *api.Server
 	Handler http.Handler
@@ -55,6 +57,12 @@ func New(ctx context.Context, c config.Config, version string) (*App, error) {
 	}
 	a.Boards = boards.NewService(d, d, d)
 	a.Access = access.NewService(d, d, d, mailer, c.URL)
+	files, err := attachments.OpenFiles(ctx, c.Files)
+	if err != nil {
+		d.Close()
+		return nil, err
+	}
+	a.Files = attachments.NewService(d, d, a.Boards, files, c.MaxUploadMB)
 	a.Hub = live.NewHub(d, d)
 	grants, err := oauth.New(ctx, d, d, a.Access, c.URL)
 	if err != nil {
@@ -64,7 +72,7 @@ func New(ctx context.Context, c config.Config, version string) (*App, error) {
 	stopping, stop := context.WithCancel(context.Background())
 	a.stop = stop
 	a.API = api.New(api.Deps{
-		Config: c, Version: version, Boards: a.Boards, Access: a.Access, OAuth: grants, Hub: a.Hub, Journal: d,
+		Config: c, Version: version, Boards: a.Boards, Access: a.Access, OAuth: grants, Attachments: a.Files, Hub: a.Hub, Journal: d,
 		Network:  access.Network{Base: c.Base, Proxies: c.Proxies, Gateway: gateway()},
 		Sessions: d.Sessions(), Ping: d.Ping, Stopping: stopping,
 	})
@@ -72,7 +80,7 @@ func New(ctx context.Context, c config.Config, version string) (*App, error) {
 	r.Use(api.Recover, api.Secure)
 	a.API.Mount(r)
 	a.API.MountOIDC(r)
-	a.API.MountMCP(r, mcpserver.New(a.Boards, c.URL, version))
+	a.API.MountMCP(r, mcpserver.New(a.Boards, a.Files, c.URL, version))
 	web.New(a.API).Mount(r)
 	a.Handler = r
 	return a, nil
@@ -97,6 +105,9 @@ func (a *App) tidy(ctx context.Context) {
 		}
 		if err := a.DB.PruneOAuth(ctx); err != nil && ctx.Err() == nil {
 			slog.Warn("removing old approvals failed", "error", err)
+		}
+		if err := a.Files.Sweep(ctx); err != nil && ctx.Err() == nil {
+			slog.Warn("cleaning up attachments failed", "error", err)
 		}
 		select {
 		case <-ctx.Done():

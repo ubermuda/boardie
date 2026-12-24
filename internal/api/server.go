@@ -18,6 +18,7 @@ import (
 	"github.com/klauspost/compress/gzhttp"
 
 	"kanban/internal/access"
+	"kanban/internal/attachments"
 	"kanban/internal/boards"
 	"kanban/internal/config"
 	"kanban/internal/core"
@@ -28,17 +29,18 @@ import (
 const Prefix = "/api/v1"
 
 type Deps struct {
-	Config   config.Config
-	Version  string
-	Network  access.Network
-	Boards   *boards.Service
-	Access   *access.Service
-	OAuth    *oauth.Service
-	Hub      *live.Hub
-	Journal  core.Journal
-	Sessions scs.CtxStore
-	Ping     func(context.Context) error
-	Stopping context.Context // ends when the server is about to stop
+	Config      config.Config
+	Version     string
+	Network     access.Network
+	Boards      *boards.Service
+	Access      *access.Service
+	OAuth       *oauth.Service
+	Attachments *attachments.Service
+	Hub         *live.Hub
+	Journal     core.Journal
+	Sessions    scs.CtxStore
+	Ping        func(context.Context) error
+	Stopping    context.Context // ends when the server is about to stop
 }
 
 type Server struct {
@@ -106,6 +108,7 @@ func (s *Server) register(r chi.Router) {
 	v1 := huma.NewGroup(s.huma, Prefix)
 	v1.UseMiddleware(s.guard)
 	s.boardRoutes(v1)
+	s.attachmentRoutes(v1)
 	s.eventRoutes(v1)
 	s.accessRoutes(v1)
 	s.agentRoutes(v1)

@@ -6,9 +6,9 @@ import { drag, dropped } from './drag'
 const inLine = '.card, .list:not(.new), .it, .cm, .parts > section, .wrap > .row, .rows > .row, .box'
 const alone = '.ft, .tile, .pop, .toast, dialog' // nothing around it has to make room
 const time = 180
-// A trial: a card only fades, at its full size and in its place. The space opens
-// first, and closes last. Without this line cards move like everything else.
-const card = { selector: '.card', open: 160, fadeIn: 320, after: 110, fadeOut: 200, before: 130 }
+// What stands in a line only fades, at its full size and in its place. The
+// space for it opens first, and closes last.
+const calmly = { open: 160, fadeIn: 320, after: 110, fadeOut: 200, before: 130 }
 const ghosts = new WeakSet<Node>()
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
 const px = (v: string) => parseFloat(v) || 0
@@ -24,22 +24,22 @@ const slide = (height: number) => ({ transform: [`translateY(${-height}px)`, 'no
 /** `was` is the height of a box this one takes over from. */
 function appear(el: HTMLElement, box: HTMLElement, was = 0) {
   if (el.matches('dialog')) return // has its own, in the styles
-  const plain = el.matches(card.selector), makesRoom = !scrolls(box)
+  const plain = el.matches(inLine) && !el.matches('.box'), makesRoom = !scrolls(box)
   if (plain) {
     // A card that was never on screen only has a guessed height, and would jump.
-    const own = () => { el.style.contentVisibility = '' }
-    el.style.contentVisibility = 'visible'
-    el.animate({ opacity: [0, 1] }, { duration: card.fadeIn, delay: makesRoom ? card.after : 0, easing: 'ease-out', fill: 'backwards' }).finished.then(own, own)
+    const own = () => { if (el.matches('.card')) el.style.contentVisibility = '' }
+    if (el.matches('.card')) el.style.contentVisibility = 'visible'
+    el.animate({ opacity: [0, 1] }, { duration: calmly.fadeIn, delay: makesRoom ? calmly.after : 0, easing: 'ease-out', fill: 'backwards' }).finished.then(own, own)
   }
   else el.animate(el.matches('.box') && !was ? slide(el.offsetHeight) : { opacity: [0, 1] }, { duration: time, easing: 'ease-out' })
   if (!el.matches(inLine) || scrolls(box)) return
   const side = box.matches('.lists') ? 'Right' : 'Bottom'
   const s = getComputedStyle(el), now = px(s[`margin${side}`])
   const size = was ? el.offsetHeight : (side === 'Right' ? el.offsetWidth : el.offsetHeight) + px(s.marginTop) + px(getComputedStyle(box)[side === 'Right' ? 'columnGap' : 'rowGap'])
-  el.animate({ [`margin${side}`]: [(el.matches('.box') && !was ? 0 : now) - size + was + 'px', now + 'px'] }, { duration: plain ? card.open : time, easing: 'ease-out' })
+  el.animate({ [`margin${side}`]: [(el.matches('.box') && !was ? 0 : now) - size + was + 'px', now + 'px'] }, { duration: plain ? calmly.open : time, easing: 'ease-out' })
   // A row of a grid can't be less than nothing, so the gap has to come off what is below.
   const next = el.nextElementSibling, gap = px(getComputedStyle(box).rowGap)
-  if (el.matches('.box') && !was && gap && next) { const m = px(getComputedStyle(next).marginTop); next.animate({ marginTop: [m - gap + 'px', m + 'px'] }, { duration: time, easing: 'ease-out' }) }
+  if (getComputedStyle(box).display === 'grid' && !was && gap && next) { const m = px(getComputedStyle(next).marginTop); next.animate({ marginTop: [m - gap + 'px', m + 'px'] }, { duration: plain ? calmly.open : time, easing: 'ease-out' }) }
 }
 
 /** `heir` is a box that takes its place. Gives back its height. */
@@ -53,7 +53,9 @@ function vanish({ el, next, prev }: Gone, box: HTMLElement, heir?: HTMLElement) 
     el = picture
   }
   const here = (n: Node | null) => n instanceof HTMLElement && n.parentNode === box && !ghosts.has(n) ? n : null
-  const after = heir ?? here(next), before = here(prev), line = el.matches(inLine), flat = box.matches('.lists'), plain = el.matches(card.selector)
+  const after = heir ?? here(next), before = here(prev), flat = box.matches('.lists')
+  // Outside the page it no longer has the parent that some of the selectors ask for.
+  const line = el.matches(inLine) || !el.matches(alone) && el.matches(inside(box)), plain = line && !el.matches('.box')
   // Goes last, so that Preact finds its own elements where it left them.
   ghosts.add(el)
   el.inert = true
@@ -76,17 +78,20 @@ function vanish({ el, next, prev }: Gone, box: HTMLElement, heir?: HTMLElement) 
     if (mover && !heir && !scrolls(box)) {
       const side = `margin${after ? flat ? 'Left' : 'Top' : flat ? 'Right' : 'Bottom'}` as 'marginTop'
       const now = px(getComputedStyle(mover)[side])
-      mover.animate({ [side]: [now + size + 'px', now + 'px'] }, { duration: plain ? card.open : time, delay: plain ? card.before : 0, easing: 'ease-out', fill: 'backwards' })
+      mover.animate({ [side]: [now + size + 'px', now + 'px'] }, { duration: plain ? calmly.open : time, delay: plain ? calmly.before : 0, easing: 'ease-out', fill: 'backwards' })
     }
   }
   const end = () => el.remove()
   const slides = el.matches('.box') && !heir, height = el.offsetHeight
-  el.animate(slides ? slide(height) : { opacity: [1, 0] }, { duration: plain ? card.fadeOut : slides ? time : time - 40, easing: slides ? 'ease-in' : 'ease-out', direction: slides ? 'reverse' : 'normal', fill: 'forwards' }).finished.then(end, end)
+  el.animate(slides ? slide(height) : { opacity: [1, 0] }, { duration: plain ? calmly.fadeOut : slides ? time : time - 40, easing: slides ? 'ease-in' : 'ease-out', direction: slides ? 'reverse' : 'normal', fill: 'forwards' }).finished.then(end, end)
   return height
 }
 
 // A long list only fades: making room there would move what is being read.
 const scrolls = (box: HTMLElement) => box.matches('.cards') && box.scrollHeight > box.clientHeight + 1
+
+/** What counts as a thing of its own in here. */
+const inside = (box: HTMLElement) => box.matches('.parts') ? 'section' : box.matches('.wrap, .rows') ? '.row, .box' : `${inLine}, ${alone}`
 
 function look(all: MutationRecord[]) {
   if (calm.matches || document.hidden || drag.peek() || dropped()) return
@@ -107,7 +112,7 @@ function look(all: MutationRecord[]) {
   for (const m of all) for (const n of m.removedNodes) if (n.isConnected) moved.add(n)
   for (const [box, { came, went, other }] of boxes) {
     if (other) continue
-    const fits = (el: HTMLElement) => el.isConnected ? el.matches(`${inLine}, ${alone}`) : (box.matches('.parts') ? el.matches('section') : box.matches('.wrap, .rows') ? el.matches('.row, .box') : el.matches(`${inLine}, ${alone}`))
+    const fits = (el: HTMLElement) => el.isConnected ? el.matches(`${inLine}, ${alone}`) : el.matches(inside(box))
     const a = [...came].filter((el) => !moved.has(el) && fits(el)), g = [...went.values()].filter((x) => fits(x.el))
     // Many at once is a new page or a filter, not something that happened.
     if (a.length + g.length > 4 || box.matches('.wrap') && a.length + g.length < came.size + went.size) continue

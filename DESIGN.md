@@ -215,6 +215,10 @@ Faces, radio buttons and the loading ring are always circles.
 - Into and out of a collapsed list a card shrinks and grows. An end that is
   scrolled out of view counts as the edge of its list, where the card fades. A
   card that moves again on the way turns from where it is.
+- Lists move like cards. A list glides sideways with everything in it in 380 ms,
+  on top of the others, and those make room at the same time. A list folds and
+  unfolds in 260 ms, and its content isn't squeezed meanwhile. A new color blends
+  in over 300 ms, and a new name fades in while its label grows or shrinks.
 - The highlight on a card that an agent changed fades in over 300 ms, stays for
   2.6 seconds after the last change, and fades out over 400 ms.
 - Motion never makes anyone wait: what appears can be used from the first frame,

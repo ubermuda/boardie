@@ -1,0 +1,140 @@
+// How the lists of a board change place, size and name, whoever changes them.
+// These parts look at the page right before and right after Preact changes it.
+import { Component, type ComponentChildren, type HTMLAttributes } from 'preact'
+import { drag, dropped } from './drag'
+
+const time = 380, fold = 260 // the same as for a card that moves
+const calm = matchMedia('(prefers-reduced-motion: reduce)')
+const still = () => calm.matches || document.hidden || !!drag.peek() || dropped()
+
+const glides = new WeakMap<Element, Animation>()
+const columns = (row: Element) => [...row.children].filter((x): x is HTMLElement => x.matches('.list:not(.new, [inert])'))
+
+interface Place { id: string; position: string }
+interface Before { back: () => void; at: Map<HTMLElement, number> | null }
+
+/** The lists next to each other. A list that moves glides, and the others make room. */
+export class Row extends Component<{ lists: Place[]; children: ComponentChildren }> {
+  row: HTMLElement | null = null
+
+  override getSnapshotBeforeUpdate(old: { lists: Place[] }): Before | null {
+    const now = this.props.lists, was = old.lists
+    if (now === was || now.length === was.length && now.every((l, i) => l.id === was[i]!.id)) return null
+    const same = now.length === was.length && now.every((l) => was.some((o) => o.id === l.id))
+    return { back: keep(this.row!), at: same && !still() ? new Map(columns(this.row!).map((x) => [x, x.getBoundingClientRect().left])) : null }
+  }
+
+  override componentDidUpdate(old: { lists: Place[] }, _: unknown, before: Before | null) {
+    if (!before) return
+    before.back()
+    if (!before.at) return
+    const moved = new Set(this.props.lists.filter((l) => old.lists.find((o) => o.id === l.id)?.position !== l.position).map((l) => l.id))
+    if (moved.size > 4) return
+    for (const x of before.at.keys()) glides.get(x)?.cancel()
+    const ends = new Map([...before.at.keys()].map((x) => [x, x.getBoundingClientRect()]))
+    for (const [x, from] of before.at) {
+      const end = ends.get(x)!, off = (left: number) => left + end.width < 0 || left > innerWidth
+      if (Math.abs(from - end.left) < 1 || off(from) && off(end.left)) continue
+      // One that comes from far out of view starts at the edge.
+      const by = Math.max(-end.width, Math.min(from, innerWidth)) - end.left, top = moved.has(x.dataset.list!)
+      const shadow = '0 0 0 0 #0000'
+      const a = x.animate({ translate: [by + 'px', '0px'], ...(top && { boxShadow: [shadow, '0 10px 26px #00000040', '0 10px 26px #00000040', shadow] }) }, { duration: time, easing: 'cubic-bezier(.65, 0, .35, 1)' })
+      glides.set(x, a)
+      x.classList.toggle('going', top)
+      const end_ = () => { if (glides.get(x) === a) { glides.delete(x); x.classList.remove('going') } }
+      a.finished.then(end_, end_)
+    }
+  }
+
+  override render() { return <main class="lists" ref={(el) => { this.row = el }}>{this.props.children}</main> }
+}
+
+/**
+ * Taking an element out of the page and putting it back elsewhere makes it
+ * forget the cursor and how far it was scrolled. Newer browsers can move it
+ * without that. For the others, this puts both back.
+ */
+function keep(row: HTMLElement): () => void {
+  if ('moveBefore' in Element.prototype) return () => {}
+  const el = document.activeElement instanceof HTMLElement && row.contains(document.activeElement) ? document.activeElement : null
+  const field = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el : null
+  let at: [number | null, number | null] = [null, null]
+  try { if (field) at = [field.selectionStart, field.selectionEnd] } catch { /* a number field has none */ }
+  const scrolled = [...row.querySelectorAll('.cards')].map((x) => [x, x.scrollTop] as const).filter(([, top]) => top)
+  // It isn't really left, so nothing should be saved or closed.
+  const hush = (e: Event) => e.stopImmediatePropagation(), kinds = ['blur', 'focusout', 'change'] as const
+  for (const k of kinds) addEventListener(k, hush, true)
+  return () => {
+    for (const [x, top] of scrolled) if (x.scrollTop !== top) x.scrollTop = top
+    if (el?.isConnected && document.activeElement !== el) {
+      el.focus({ preventScroll: true })
+      try { if (field && at[0] !== null) field.setSelectionRange(at[0], at[1]) } catch { /* as above */ }
+    }
+    for (const k of kinds) removeEventListener(k, hush, true)
+  }
+}
+
+interface Size { w: number; h: number; old: HTMLElement[]; top: number }
+
+/** One list. It folds and unfolds, with what is in it at its own width all the time. */
+export class Panel extends Component<{ shut: boolean } & HTMLAttributes<HTMLElement> & Record<`data-${string}`, string | undefined>> {
+  el: HTMLElement | null = null
+  folding: Animation | null = null
+
+  override getSnapshotBeforeUpdate(old: { shut: boolean }): Size | null {
+    const el = this.el
+    if (old.shut === this.props.shut || !el || still()) return null
+    const r = el.getBoundingClientRect()
+    if (r.right < 0 || r.left > innerWidth) return null
+    return { w: el.offsetWidth, h: el.offsetHeight, old: this.props.shut ? [...el.querySelectorAll<HTMLElement>(':scope > .lh, :scope > .cards')] : [], top: el.querySelector('.cards')?.scrollTop ?? 0 }
+  }
+
+  override componentDidUpdate(_: unknown, __: unknown, was: Size | null) {
+    const el = this.el
+    if (!was || !el) return
+    this.folding?.cancel()
+    el.querySelector(':scope > .past')?.remove()
+    // A card that was not on screen only has a guessed height.
+    const cards = [...el.querySelectorAll<HTMLElement>('.card')].slice(0, 30)
+    for (const c of cards) c.style.contentVisibility = 'visible'
+    const w = el.offsetWidth, h = el.offsetHeight
+    el.style.setProperty('--w', w + 'px')
+    el.classList.add('folding')
+    const a = this.folding = el.animate({ width: [was.w + 'px', w + 'px'], height: [was.h + 'px', h + 'px'] }, { duration: fold, easing: 'ease-in-out' })
+    for (const x of el.children) x.animate({ opacity: [0, 1] }, { duration: fold, easing: 'ease-out' })
+    let past: HTMLElement | null = null
+    if (was.old.length) {
+      // What was in it fades out where it was. Only a picture of it stays.
+      past = document.createElement('div')
+      past.className = 'past'
+      past.inert = true
+      past.setAttribute('aria-hidden', 'true')
+      past.style.cssText = `width:${was.w}px;height:${was.h}px`
+      past.append(...was.old)
+      for (const x of past.querySelectorAll('[data-card], [id]')) { x.removeAttribute('data-card'); x.removeAttribute('id') }
+      el.append(past)
+      past.querySelector('.cards')!.scrollTop = was.top
+      past.animate({ opacity: [1, 0] }, { duration: fold - 60, easing: 'ease-out', fill: 'forwards' })
+    }
+    const end = () => { past?.remove(); for (const c of cards) c.style.contentVisibility = ''; if (this.folding === a) { this.folding = null; el.classList.remove('folding'); el.style.removeProperty('--w') } }
+    a.finished.then(end, end)
+  }
+
+  override render() {
+    const { shut, children, ...rest } = this.props
+    return <section {...rest} class={'list' + (shut ? ' shut' : '')} ref={(el: HTMLElement | null) => { this.el = el }}>{children}</section>
+  }
+}
+
+/** The name of a list. A new one fades in while its label grows or shrinks to fit. */
+export class Name extends Component<{ text: string }> {
+  el: HTMLElement | null = null
+  override getSnapshotBeforeUpdate(old: { text: string }): number | null { return old.text !== this.props.text && this.el && !still() ? this.el.parentElement!.offsetWidth : null }
+  override componentDidUpdate(_: unknown, __: unknown, was: number | null) {
+    if (was === null) return
+    const label = this.el!.parentElement!, now = label.offsetWidth
+    if (now !== was) label.animate({ width: [was + 'px', now + 'px'] }, { duration: fold, easing: 'ease-in-out' })
+    this.el!.animate({ opacity: [0, 1] }, { duration: 320, easing: 'ease-out' })
+  }
+  override render() { return <span ref={(el) => { this.el = el }}>{this.props.text}</span> }
+}

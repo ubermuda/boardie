@@ -25,15 +25,15 @@ exist yet. What a feature does, or that it exists, goes in `docs/product.md`.
 ## The Soft look
 
 - ★ A pale background tinted by the board's color, with rounded lists and cards.
-- ★ Less round than it was at first. This is on trial since 2026-12-24, and one
-  commit, "Less round corners", so it is easy to undo.
+- ★ Corners are only slightly round. The owner tried rounder ones first, and
+  chose these on 2026-12-24.
 - ★ Figtree for all text. It comes with the app: nothing loads from elsewhere.
 - ★ A list's name sits in a small label in the list's color, never in a colored band
   across the full width of the list.
 - Color says something: which board, which list, the main action, a problem.
   Everything else is gray.
-- ★ The accent color is dim, with low contrast to what is around it. Stronger
-  blues were too much. Text on it keeps a contrast of at least 4.5 to 1, also
+- ★ The accent color is dim, with low contrast to what is around it. The owner
+  chose it on 2026-12-24, after stronger blues were too much. Text on it keeps a contrast of at least 4.5 to 1, also
   when hovering, so buttons get darker then and not lighter.
 - ★ The focus outline is quiet: 2 px in a light tone of the accent. It sits on
   the edge of a field and just outside anything else, and has a contrast of at

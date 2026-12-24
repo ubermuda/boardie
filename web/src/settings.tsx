@@ -1,3 +1,4 @@
+import { Contrast, Lock, RefreshCw, SquareTerminal } from 'lucide'
 import { Fragment, type ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ApiError, call, get } from './api'
@@ -11,12 +12,7 @@ import { Act, Down, focus, icon, later, Plus, question, saving, State, useLeave,
 
 // The sign-in page uses parts of this file, and doesn't need this one.
 const Markdown = later(() => import('./markdown').then((m) => m.Markdown))
-const round = { 'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }
-const Terminal = icon(18, <path d="M4.5 3h9A2.5 2.5 0 0 1 16 5.5v7a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 2 12.5v-7A2.5 2.5 0 0 1 4.5 3zM5.5 7l2 2-2 2M9.5 11h3" />, round)
-const Lock = icon(18, <path d="M4 8h10v7.5H4zM6 8V5.5a3 3 0 0 1 6 0V8" />, round)
-const Half = icon(18, <path d="M9 2.5a6.5 6.5 0 1 0 0 13zM9 2.5a6.5 6.5 0 0 1 0 13" />, round)
-const Fresh = icon(18, <path d="M15.5 9a6.5 6.5 0 1 1-2-4.7M15.5 2v3.5H12" />, round)
-const parts = [['', 'Agents and scripts', Terminal], ['sign-in', 'Sign-in', Lock], ['appearance', 'Appearance', Half], ['updates', 'Updates', Fresh]] as const
+const parts = [['', 'Agents and scripts', icon(SquareTerminal, 18)], ['sign-in', 'Sign-in', icon(Lock, 18)], ['appearance', 'Appearance', icon(Contrast, 18)], ['updates', 'Updates', icon(RefreshCw, 18)]] as const
 
 export function SettingsScreen({ tab }: { tab: string }) {
   const [id, title, Icon] = parts.find(([x]) => x === tab) ?? parts[0]

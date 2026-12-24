@@ -2,7 +2,7 @@
 
 Everything you can do on your boards, agents and scripts can do too, including
 deleting. Only sign-in settings, looking for updates, and managing agents and scripts, need you. What they
-do is marked "Automated" in a card's history.
+do is marked with a robot in a card's history.
 
 ## Agents, through MCP
 

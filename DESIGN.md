@@ -208,7 +208,9 @@ Faces, radio buttons and the loading ring are always circles.
 - ★ Comments need real design, not a plain list. Each has a round face, the name
   and time, and the text in a bubble.
 - A person's face is an icon in the main color. An agent's is its initial in a
-  lighter one, with the word "Automated".
+  lighter one.
+- ★ A robot icon marks what an agent or script did, in comments and in the history. Its
+  tooltip and its name for screen readers are "Automated".
 
 ## Fields and dropdowns
 
@@ -225,6 +227,8 @@ Faces, radio buttons and the loading ring are always circles.
 - ★ The icon that collapses a list is `> <`. It shows when the pointer is over the list. It
   also shows when the keyboard is in the list, and always on touch screens. Its
   space is always there, so nothing shifts.
+- ★ In a collapsed list, the space under the name is the same as at its sides. A long
+  name stays on one line and is cut off.
 
 ## Motion
 

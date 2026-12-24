@@ -217,12 +217,18 @@ Faces, radio buttons and the loading ring are always circles.
   in a white panel. The links to the API reference and the source code are under
   the panel.
 - ★ The buttons to connect an agent or create a key are above the list of agents,
-  with clear space between them and no line. The steps or the form open in their
-  place. With nothing connected the steps are open from the start.
+  with clear space between them and no line. They stay when the steps or the form
+  open under them. With nothing connected the steps are open from the start.
+- ★ A box slides out from under its button and pushes down what is below it, and
+  slides back when it closes. When one box takes over from another, they fade
+  into each other and only the height moves.
+- The button of an open box is highlighted, and a second click closes the box.
+  One box is open at a time.
 - Forms open in place, in a gray box where they were asked for, not in a
   dialog. A box that opens scrolls into view and has the focus. Escape closes it
   and the focus goes back to its button. A new key is the exception: it can't be
-  shown again, so only its Done button closes it.
+  shown again, so only its Done button closes it, and the buttons above it are
+  off until then.
 - Click a name to rename it, so each row has one button.
 - Disconnect is gray in a row, and only red in the question that follows.
 - A problem with a name shows under it, and the field stays open.

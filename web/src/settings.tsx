@@ -1,5 +1,5 @@
 import { Fragment, type ComponentChildren } from 'preact'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ApiError, call } from './api'
 import { harnesses, skill, type Step } from './harnesses'
 import { path } from './router'
@@ -34,10 +34,13 @@ const SignInFirst = () => (
   <><h2 id="part">Sign in to change this</h2><p class="gapped lead">You’re in without signing in, because this device is on your local network. These settings decide who has access, so they need your password.</p><a class="btn" data-plain href={'/sign-in?next=' + encodeURIComponent(path.value)}>Sign in</a></>
 )
 
-/** A form or steps that open in place. When asked for, it scrolls into view. Escape closes it, and so does leaving it empty when `leave` is given. */
+/** A form or steps that open in place. When asked for, it scrolls into view once it has slid out. Escape closes it, and so does leaving it empty when `leave` is given. */
 function Box({ asked = true, close, leave, children }: { asked?: boolean; close?: () => void; leave?: () => void; children: ComponentChildren }) {
   const ref = useLeave<HTMLDivElement>(leave ?? (() => {}))
-  useEffect(() => { if (asked) ref.current!.scrollIntoView({ block: 'nearest' }) }, [])
+  useEffect(() => {
+    const el = ref.current!, slides = el.getAnimations()
+    if (asked) Promise.allSettled(slides.map((a) => a.finished)).then(() => { if (el.isConnected && !el.inert) el.scrollIntoView({ block: 'nearest', behavior: slides.length ? 'smooth' : 'auto' }) })
+  }, [])
   return <div class="box" ref={ref} onKeyDown={(e) => { if (e.key === 'Escape' && close) { e.preventDefault(); close() } }}>{children}</div>
 }
 
@@ -45,30 +48,37 @@ function Box({ asked = true, close, leave, children }: { asked?: boolean; close?
 
 function Agents() {
   const all = shownAgents.value
-  const [open, setOpen] = useState<'connect' | 'key' | null>(null)
-  // What was asked for with a button gets the focus, and gives it back.
-  const [asked, setAsked] = useState(false), back = useRef('')
+  // Undefined until something was opened or closed: with nothing connected, the steps are open.
+  const [open, setOpen] = useState<'connect' | 'key' | null>()
+  // Only what was asked for gets the focus. While a new key shows, just its Done button closes it.
+  const [asked, setAsked] = useState(false), [made, setMade] = useState(false)
+  const connect = useRef<HTMLButtonElement>(null), key = useRef<HTMLButtonElement>(null)
   useEffect(() => { loadAgents().catch(() => { problem.value = 'The list couldn’t be loaded. Try again.' }) }, [])
-  // With nothing connected the steps are open. They stay when the first one connects, as there may be more to do.
-  const none = all?.length === 0, box = open ?? (none ? 'connect' : null)
-  useEffect(() => { if (none && !open) { setAsked(false); setOpen('connect') } }, [none, open])
-  const show = (b: 'connect' | 'key') => { setAsked(true); setOpen(b) }
-  const close = () => { back.current = box ?? ''; setAsked(false); setOpen(null) }
-  const opener = (b: string) => (el: HTMLElement | null) => { if (el && back.current === b) { back.current = ''; focus(el) } }
+  const none = all?.length === 0, box = open === undefined ? none ? 'connect' : null : open
+  // They stay when the first one connects, as there may be more to do, and open when the last one goes.
+  useEffect(() => { if (none && !box) setAsked(false); if (none) setOpen((o) => o ?? 'connect') }, [none])
+  const show = (b: 'connect' | 'key' | null) => { setAsked(!!b); setMade(false); setOpen(b) }
+  // Focus can only go back once the buttons are on again.
+  const back = useRef<HTMLElement | null>(null)
+  useLayoutEffect(() => { back.current?.focus(); back.current = null })
+  const close = () => { back.current = (box === 'key' ? key : connect).current; show(null) }
   if (!all) return <Wait />
   return (
     <>
       <p class="soft">Connect AI agents and scripts to your boards. Each one can do anything you can do on a board, and its changes show under its name.</p>
       {none && <p>Nothing is connected yet.</p>}
-      {box === 'connect' && <Connect key="connect" asked={asked} close={none ? undefined : close} makeKey={() => show('key')} />}
-      {box === 'key' && <AddKey key="key" close={close} leave={() => { setAsked(false); setOpen(null) }} />}
-      {!box && <div class="acts wraps"><button class="btn" ref={opener('connect')} onClick={() => show('connect')}>Connect an agent</button><button class="btn sec" ref={opener('key')} onClick={() => show('key')}>Create a key</button></div>}
+      <div class="acts wraps">
+        <button class="btn" ref={connect} disabled={made} aria-expanded={box === 'connect'} onClick={() => show(box === 'connect' ? null : 'connect')}>Connect an agent</button>
+        <button class="btn sec" ref={key} disabled={made} aria-expanded={box === 'key'} onClick={() => show(box === 'key' ? null : 'key')}>Create a key</button>
+      </div>
+      {box === 'connect' && <Connect key="connect" asked={asked} close={close} done={!none} makeKey={() => show('key')} />}
+      {box === 'key' && <AddKey key="key" close={close} leave={() => setOpen((o) => o === 'key' ? null : o)} made={() => setMade(true)} />}
       {!none && <div class="rows">{all.map((a) => <AgentLine key={a.id} a={a} />)}</div>}
     </>
   )
 }
 
-function Connect({ asked, close, makeKey }: { asked: boolean; close?: () => void; makeKey: () => void }) {
+function Connect({ asked, close, done, makeKey }: { asked: boolean; close: () => void; done: boolean; makeKey: () => void }) {
   const [id, pick] = useState(harnesses[0]!.id)
   const h = harnesses.find((x) => x.id === id)!
   return (
@@ -81,7 +91,7 @@ function Connect({ asked, close, makeKey }: { asked: boolean; close?: () => void
         <CodeStep key={'login'} s={{ say: 'Sign in. Your browser opens, and you approve it there.', code: 'kanban login ' + location.origin }} />
         <CodeStep key={'skill' + id} s={skill(id, location.origin)} />
       </div></details>
-      <div class="acts wraps">{close && <button class="btn sec" onClick={close}>Done</button>}<button class="link soft" onClick={makeKey}>For scripts, and agents that can’t sign in: create a key</button></div>
+      <div class="acts wraps">{done && <button class="btn sec" onClick={close}>Done</button>}<button class="link soft" onClick={makeKey}>For scripts, and agents that can’t sign in: create a key</button></div>
     </Box>
   )
 }
@@ -154,13 +164,13 @@ function useForm() {
   return { send, busy, alert: error && <p role="alert" class="alert">{error}</p> }
 }
 
-function AddKey({ close, leave }: { close: () => void; leave: () => void }) {
+function AddKey({ close, leave, made }: { close: () => void; leave: () => void; made: () => void }) {
   const [name, setName] = useState(''), [key, setKey] = useState('')
   const { send, busy, alert } = useForm()
   const make = async (e: Event) => {
     e.preventDefault()
     const v = await send(() => call<{ key: string }>('POST', '/agents', { name }))
-    if (v) setKey(v.data.key)
+    if (v) { setKey(v.data.key); made() }
   }
   // Escape doesn't close this one, because the key can't be shown again.
   if (key) return (

@@ -15,18 +15,25 @@ const scrolled = new WeakMap<EventTarget, number>()
 
 type Gone = { el: HTMLElement; next: Node | null; prev: Node | null }
 
-function appear(el: HTMLElement, box: HTMLElement) {
+// A box in the settings slides out from under its button, and back.
+const slide = (height: number) => ({ transform: [`translateY(${-height}px)`, 'none'], clipPath: [`inset(${height}px 0 0)`, 'inset(0)'] })
+
+/** `was` is the height of a box this one takes over from. */
+function appear(el: HTMLElement, box: HTMLElement, was = 0) {
   if (el.matches('dialog')) return // has its own, in the styles
-  el.animate({ opacity: [0, 1] }, { duration: time, easing: 'ease-out' })
-  // A box in the settings scrolls into view, which needs its full size.
-  if (!el.matches(inLine) || el.matches('.box') || scrolls(box)) return
+  el.animate(el.matches('.box') && !was ? slide(el.offsetHeight) : { opacity: [0, 1] }, { duration: time, easing: 'ease-out' })
+  if (!el.matches(inLine) || scrolls(box)) return
   const side = box.matches('.lists') ? 'Right' : 'Bottom'
   const s = getComputedStyle(el), now = px(s[`margin${side}`])
-  const size = (side === 'Right' ? el.offsetWidth : el.offsetHeight) + px(s.marginTop) + px(getComputedStyle(box)[side === 'Right' ? 'columnGap' : 'rowGap'])
-  el.animate({ [`margin${side}`]: [now - size + 'px', now + 'px'] }, { duration: time, easing: 'ease-out' })
+  const size = was ? el.offsetHeight : (side === 'Right' ? el.offsetWidth : el.offsetHeight) + px(s.marginTop) + px(getComputedStyle(box)[side === 'Right' ? 'columnGap' : 'rowGap'])
+  el.animate({ [`margin${side}`]: [(el.matches('.box') && !was ? 0 : now) - size + was + 'px', now + 'px'] }, { duration: time, easing: 'ease-out' })
+  // A row of a grid can't be less than nothing, so the gap has to come off what is below.
+  const next = el.nextElementSibling, gap = px(getComputedStyle(box).rowGap)
+  if (el.matches('.box') && !was && gap && next) { const m = px(getComputedStyle(next).marginTop); next.animate({ marginTop: [m - gap + 'px', m + 'px'] }, { duration: time, easing: 'ease-out' }) }
 }
 
-function vanish({ el, next, prev }: Gone, box: HTMLElement) {
+/** `heir` is a box that takes its place. Gives back its height. */
+function vanish({ el, next, prev }: Gone, box: HTMLElement, heir?: HTMLElement) {
   if (el.matches('dialog')) {
     // Only its picture stays. The page can be used at once, and no dialog is open.
     const top = scrolled.get(el) ?? 0, picture = document.createElement('div')
@@ -36,7 +43,7 @@ function vanish({ el, next, prev }: Gone, box: HTMLElement) {
     el = picture
   }
   const here = (n: Node | null) => n instanceof HTMLElement && n.parentNode === box && !ghosts.has(n) ? n : null
-  const after = here(next), before = here(prev), line = el.matches(inLine), flat = box.matches('.lists')
+  const after = heir ?? here(next), before = here(prev), line = el.matches(inLine), flat = box.matches('.lists')
   // Goes last, so that Preact finds its own elements where it left them.
   ghosts.add(el)
   el.inert = true
@@ -52,15 +59,20 @@ function vanish({ el, next, prev }: Gone, box: HTMLElement) {
     const x = flat && (a || p) ? a ? a.left : p!.right + gap : b.left + px(style.paddingLeft)
     const y = !flat && (a || p) ? a ? a.top : p!.bottom + gap : b.top + px(style.paddingTop)
     el.style.left = x - r.left + 'px'; el.style.top = y - r.top + 'px'
-    const size = (flat ? r.width : r.height) + gap, mover = after ?? before
-    if (mover && !scrolls(box)) {
+    el.style.margin = ''
+    const own = el.matches('.box') ? px(getComputedStyle(el).marginBottom) : 0
+    el.style.margin = '0'
+    const size = (flat ? r.width : r.height) + gap + own, mover = after ?? before
+    if (mover && !heir && !scrolls(box)) {
       const side = `margin${after ? flat ? 'Left' : 'Top' : flat ? 'Right' : 'Bottom'}` as 'marginTop'
       const now = px(getComputedStyle(mover)[side])
       mover.animate({ [side]: [now + size + 'px', now + 'px'] }, { duration: time, easing: 'ease-out' })
     }
   }
   const end = () => el.remove()
-  el.animate({ opacity: [1, 0] }, { duration: time - 40, easing: 'ease-out', fill: 'forwards' }).finished.then(end, end)
+  const slides = el.matches('.box') && !heir, height = el.offsetHeight
+  el.animate(slides ? slide(height) : { opacity: [1, 0] }, { duration: slides ? time : time - 40, easing: slides ? 'ease-in' : 'ease-out', direction: slides ? 'reverse' : 'normal', fill: 'forwards' }).finished.then(end, end)
+  return height
 }
 
 // A long list only fades: making room there would move what is being read.
@@ -89,8 +101,9 @@ function look(all: MutationRecord[]) {
     const a = [...came].filter((el) => !moved.has(el) && fits(el)), g = [...went.values()].filter((x) => fits(x.el))
     // Many at once is a new page or a filter, not something that happened.
     if (a.length + g.length > 4 || box.matches('.wrap') && a.length + g.length < came.size + went.size) continue
-    for (const x of g) vanish(x, box)
-    for (const el of a) appear(el, box)
+    const heir = a.find((el) => el.matches('.box')), was = new Map<HTMLElement, number>()
+    for (const x of g) { const next = x.el.matches('.box') ? heir : undefined, h = vanish(x, box, next); if (next) was.set(next, h) }
+    for (const el of a) appear(el, box, was.get(el))
   }
 }
 

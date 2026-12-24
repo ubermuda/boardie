@@ -71,6 +71,7 @@ export function Edit({ value, save, done, multiline, take: outer, ...rest }: { t
   const drop = useRef(false)
   const fit = () => { const t = el.current; if (multiline && t) { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px' } }
   useLayoutEffect(fit, [draft, value])
+  useEffect(() => { if (!multiline) return; addEventListener('resize', fit); return () => removeEventListener('resize', fit) }, [])
   const Tag = (multiline ? 'textarea' : 'input') as unknown as FunctionComponent<Record<string, unknown>>
   return (
     <Tag class="field" {...rest} ref={(e: HTMLInputElement & HTMLTextAreaElement | null) => { el.current = e!; if (typeof outer === 'function') outer(e) }} value={draft ?? value} rows={multiline ? 1 : undefined}

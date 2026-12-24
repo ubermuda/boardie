@@ -21,8 +21,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/go
-          key: go-${{ github.job }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
-          restore-keys: go-${{ github.job }}-${{ hashFiles('go.sum') }}-
+          key: go-${{ github.job }}-${{ hashFiles('go.sum') }}
       - run: echo "BOARDIE_GO_CACHE=$RUNNER_TEMP/go" >>"$GITHUB_ENV"
       - run: scripts/check
 
@@ -41,8 +40,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/go
-          key: go-${{ github.job }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
-          restore-keys: go-${{ github.job }}-${{ hashFiles('go.sum') }}-
+          key: go-${{ github.job }}-${{ hashFiles('go.sum') }}
       - run: echo "BOARDIE_GO_CACHE=$RUNNER_TEMP/go" >>"$GITHUB_ENV"
       - run: npm ci --no-audit --no-fund && npm run -s build
         working-directory: web

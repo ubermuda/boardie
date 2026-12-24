@@ -53,7 +53,7 @@ kbd { font: 600 13px/1 Figtree, system-ui; background: var(--panel); border: 1px
 .num { color: var(--soft); font-size: 14px; font-weight: 600; padding: 0 4px 0 8px; margin-right: auto; white-space: nowrap } .list[data-over=y] .num { color: var(--bad) }
 .cards { display: flex; flex-direction: column; gap: 10px; padding: 8px 10px; overflow-y: auto; min-height: 20px; position: relative; scrollbar-width: thin; scrollbar-color: light-dark(#0003, #fff3) transparent }
 .card { display: block; background: var(--card); border-radius: 16px; padding: 14px 16px; box-shadow: 0 2px 10px color-mix(in oklab, var(--g) 14%, transparent); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-user-drag: none; cursor: pointer; flex: none; text-decoration: none; content-visibility: auto; contain-intrinsic-size: auto 50px }
-.card:hover { box-shadow: 0 0 0 2px var(--act) } .card.hot { box-shadow: 0 0 0 2.5px #ffb300 } .card.lift { position: absolute; opacity: 0; pointer-events: none; width: 10px; height: 10px; padding: 0; overflow: hidden }
+body:not(.dragging) .card:hover { box-shadow: 0 0 0 2px var(--act) } .card.hot { box-shadow: 0 0 0 2.5px #ffb300 } .card.lift { position: absolute; opacity: 0; pointer-events: none; width: 10px; height: 10px; padding: 0; overflow: hidden }
 .title { display: block; font-weight: 550; overflow-wrap: anywhere } .card .auto { margin-bottom: 6px }
 .meta { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; color: var(--soft); font-size: 13px; font-weight: 550 } .meta span { display: inline-flex; align-items: center; gap: 4px }
 .hole { flex: none; border-radius: 16px; background: light-dark(#0000001a, #ffffff1c) } .lists > .hole { border-radius: 24px }
@@ -76,6 +76,7 @@ kbd { font: 600 13px/1 Figtree, system-ui; background: var(--panel); border: 1px
 .row { display: flex; align-items: center; gap: 12px; padding: 14px 0; border-top: 1px solid light-dark(#0000001a, #ffffff24); flex-wrap: wrap } .row.tight { padding: 10px 0 } .none { padding: 28px 0; color: var(--soft); border-top: 1px solid light-dark(#0000001a, #ffffff24) }
 .page .btn.sec { background: light-dark(#fff, #2a2e36) } .page dialog .btn.sec { background: var(--quiet) } .page dialog { --panel: light-dark(#f3f4f6, #1c1f25) }
 .tabs { display: flex; gap: 4px; margin: 0 -4px 22px; overflow-x: auto; padding: 4px } .tab { min-height: 44px; padding: 0 14px; display: inline-flex; align-items: center; font-weight: 650; border-radius: 99px; color: var(--soft); white-space: nowrap; text-decoration: none } .tab:is([aria-pressed=true], [aria-current]) { background: light-dark(#fff, #26324d); color: var(--ink) }
+.wrap h2 + .row { margin-top: 12px }
 .opts { display: grid; gap: 10px; margin: 12px 0 10px } .opt { display: flex; gap: 12px; align-items: flex-start; width: 100%; padding: 14px; border-radius: 18px; border: 2px solid var(--line); background: light-dark(#ffffffb3, #ffffff0d) } .opt[aria-pressed=true] { border-color: var(--act); background: light-dark(#fff, #26324d) } .opt > span > span { display: block }
 .dot { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--soft); flex: none; margin-top: 1px } .opt[aria-pressed=true] .dot { border: 6px solid var(--act) }
 .foot { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 44px; font-size: 14px; color: var(--soft) }

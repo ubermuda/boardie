@@ -15,6 +15,7 @@ services:
       GOFLAGS: -buildvcs=false
       KANBAN_URL: http://localhost:8090
       KANBAN_DATABASE_URL: postgres://kanban:kanban@db/kanban?sslmode=disable
+      KANBAN_REQUESTS_PER_MINUTE: "100000"
     ports: ["127.0.0.1:8090:8080"]
     volumes: [".:/src", "gomod:/go/pkg/mod", "gocache:/root/.cache/go-build", "files:/data/files"]
     depends_on: [db]

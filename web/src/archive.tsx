@@ -3,7 +3,7 @@ import { get } from './api'
 import { archiveChanged, problem, run } from './store'
 import { toast } from './toast'
 import type { ArchivedItem } from './types'
-import { plural, question } from './ui'
+import { Act, plural, question, Wait } from './ui'
 
 const tabs = [['', 'Everything'], ['card', 'Cards'], ['list', 'Lists'], ['board', 'Boards']] as const
 const path = { card: 'cards', list: 'lists', board: 'boards' } as const
@@ -27,22 +27,23 @@ export function ArchiveScreen() {
     return () => { old = true; clearTimeout(t) }
   }, [tab, version])
   const gone = (a: ArchivedItem) => setItems((was) => was?.filter((x) => x.id !== a.id) ?? null)
-  const restore = async (a: ArchivedItem) => { if (await run('POST', `/${path[a.type]}/${a.id}/restore`)) { gone(a); toast(`${a.name} is back`) } }
+  const restore = async (a: ArchivedItem) => { const ok = await run('POST', `/${path[a.type]}/${a.id}/restore`); if (ok) { gone(a); toast(`${a.name} is back`) } return ok }
   const remove = (a: ArchivedItem) => {
-    question.value = { title: `Delete ${a.name}?`, text: a.type === 'card' ? 'This can’t be undone.' : `Everything on this ${a.type} goes too. This can’t be undone.`, label: 'Delete', yes: async () => { if (await run('DELETE', `/${path[a.type]}/${a.id}`)) gone(a) } }
+    question.value = { title: `Delete ${a.name}?`, text: a.type === 'card' ? 'This can’t be undone.' : `Everything on this ${a.type} goes too. This can’t be undone.`, label: 'Delete', wait: true, yes: async () => { if (await run('DELETE', `/${path[a.type]}/${a.id}`)) { gone(a); toast(`${a.name} is deleted`) } } }
   }
   return (
     <main class="page"><div class="wrap thin">
       <h1>Archive</h1><p class="hint big gapped">Archived cards, lists and boards stay here until you restore or delete them.</p>
       <div class="tabs">{tabs.map(([id, label]) => <button key={id} class="tab" aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}</div>
+      {!items && <Wait />}
       {items?.length === 0 && <p class="none">Nothing archived here.</p>}
       {items?.map((a) => (
         <div class="row" key={a.id}>
           <div class="grow">{a.type === 'card' ? <a class="strong" href={'/c/' + a.id}>{a.name}</a> : <p class="strong">{a.name}</p>}<p class="hint">{from(a)}</p></div>
-          <button class="btn sm sec" onClick={() => restore(a)}>Restore</button><button class="btn sm sec bad" onClick={() => remove(a)}>Delete</button>
+          <Act class="btn sm sec" act={() => restore(a)}>Restore</Act><button class="btn sm sec bad" onClick={() => remove(a)}>Delete</button>
         </div>
       ))}
-      {more && <button class="btn sec" onClick={() => load(items!.at(-1)!.archivedAt)}>Show older</button>}
+      {more && <Act class="btn sec" quiet act={() => load(items!.at(-1)!.archivedAt).catch(() => { problem.value = 'The archive couldn’t be loaded. Try again.' })}>Show older</Act>}
     </div></main>
   )
 }

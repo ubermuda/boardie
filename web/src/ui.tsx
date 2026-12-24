@@ -1,6 +1,7 @@
 import type { ComponentChildren, FunctionComponent, JSX } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { signal } from '@preact/signals'
+import { states } from './store'
 
 type Svg = { size?: number; label?: string }
 export const icon = (box: number, body: JSX.Element, extra: object = {}) => ({ size = box, label }: Svg) => (
@@ -137,6 +138,33 @@ export function useLeave<T extends HTMLElement>(close: () => void, untouched?: (
   return ref
 }
 
+/** Shows that something is being saved, and that it was. Failing shows a message. */
+export function Mark({ state }: { state: 'saving' | 'saved' | undefined }) {
+  return state ? <span class="mark" data-s={state} aria-hidden="true" /> : null
+}
+export const State = ({ id }: { id: string }) => <Mark state={states.value.get(id)} />
+
+/** For when there is nothing to show yet. It only appears when that takes a while. */
+export const Wait = () => <div class="wait" role="status" aria-label="Loading"><span class="mark" data-s="saving" /></div>
+
+/** A button that waits for the server, and shows it. `act` returns undefined or false when it failed. */
+export function Act({ act, quiet, children, ...rest }: { act: () => Promise<unknown>; quiet?: boolean; children: ComponentChildren } & Record<string, unknown>) {
+  const [state, set] = useState<'saving' | 'saved' | undefined>()
+  const timer = useRef(0)
+  const go = async () => {
+    if (state === 'saving') return
+    clearTimeout(timer.current)
+    set('saving')
+    const r = await act()
+    const ok = r !== undefined && r !== false && !quiet
+    set(ok ? 'saved' : undefined)
+    if (ok) timer.current = window.setTimeout(() => set(undefined), 1400)
+  }
+  return <button type="button" {...rest} data-s={state} aria-busy={state === 'saving'} onClick={go}>{children}</button>
+}
+/** The same for the button of a form. */
+export const saving = (on: boolean) => ({ disabled: on, 'data-s': on ? 'saving' : undefined, 'aria-busy': on })
+
 /** Loads a part of the app the first time it is shown. */
 export function later<P extends object>(load: () => Promise<FunctionComponent<P>>) {
   let part: FunctionComponent<P> | null = null, loading: Promise<void> | null = null
@@ -150,16 +178,23 @@ export function later<P extends object>(load: () => Promise<FunctionComponent<P>
   return Object.assign(Later, { preload: () => { fetchPart().catch(() => {}) } })
 }
 
-export interface Question { title: string; text: string; label: string; safe?: boolean; yes: () => void }
+export interface Question { title: string; text: string; label: string; safe?: boolean; /** Keeps asking until the server has answered. */ wait?: boolean; yes: () => unknown }
 export const question = signal<Question | null>(null)
 export function Ask() {
   const q = question.value
+  const [busy, setBusy] = useState(false)
   if (!q) return null
   const close = () => { question.value = null }
+  const yes = async () => {
+    if (!q.wait) { close(); q.yes(); return }
+    setBusy(true)
+    await q.yes()
+    setBusy(false); close()
+  }
   return (
     <Dialog label={q.title} width={420} close={close} center alert>
       <h2>{q.title}</h2><p>{q.text}</p>
-      <div class="acts"><button class={q.safe ? 'btn' : 'btn danger'} onClick={() => { close(); q.yes() }}>{q.label}</button><button class="btn sec" ref={focus} onClick={close}>Cancel</button></div>
+      <div class="acts"><button class={q.safe ? 'btn' : 'btn danger'} {...saving(busy)} onClick={yes}>{q.label}</button><button class="btn sec" ref={focus} onClick={close}>Cancel</button></div>
     </Dialog>
   )
 }

@@ -59,9 +59,9 @@ export const updateBoard = (id: string, set: Partial<Pick<Board, 'name' | 'color
   change(set.name ? 'The new name' : 'The color', [{ kind: 'board', id, set }], () => call('PATCH', '/boards/' + id, set))
 
 export function archiveBoard(id: string) {
-  change('Archiving the board', [{ kind: 'board', id, set: { archivedAt: now() } }], () => call('POST', `/boards/${id}/archive`)).then((ok) => {
-    if (ok) toast('Board archived', () => { change('Restoring the board', [{ kind: 'board', id, set: { archivedAt: undefined } }], () => call('POST', `/boards/${id}/restore`)) })
-  })
+  if (!canEdit()) return
+  change('Archiving the board', [{ kind: 'board', id, set: { archivedAt: now() } }], () => call('POST', `/boards/${id}/archive`))
+  toast('Board archived', () => { change('Restoring the board', [{ kind: 'board', id, set: { archivedAt: undefined } }], () => call('POST', `/boards/${id}/restore`)) }, id)
 }
 
 /* Lists */
@@ -93,7 +93,7 @@ export function archiveList(boardId: string, id: string) {
       await call('POST', `/lists/${id}/restore`)
       return call('POST', `/lists/${id}/move`, at.body)
     })
-  })
+  }, id)
 }
 
 /* Cards */
@@ -109,7 +109,7 @@ export function moveCard(boardId: string, id: string, listId: string, index: num
   const from = board(boardId)?.cards
   if (from?.get(listId)?.findIndex((c) => c.id === id) === index && index >= 0) return
   const at = spot(cardsOf(boardId, listId, id), index)
-  change('Moving the card', [{ kind: 'card', id, set: { listId, position: at.position } }], () => call('POST', `/cards/${id}/move`, { listId, ...at.body }))
+  change('Moving the card', [{ kind: 'card', id, set: { listId, position: at.position } }], () => call('POST', `/cards/${id}/move`, { listId, ...at.body }), { at: 'list:' + id })
 }
 
 export function archiveCard(boardId: string, id: string) {
@@ -119,20 +119,28 @@ export function archiveCard(boardId: string, id: string) {
   if (b) for (const [listId, cards] of b.cards) { const index = cards.findIndex((c) => c.id === id); if (index >= 0) home = { listId, index } }
   change('Archiving the card', [{ kind: 'card', id, set: { archivedAt: now() } }], () => call('POST', `/cards/${id}/archive`))
   toast('Card archived', () => {
-    if (!home || !board(boardId)?.cards.has(home.listId)) { change('Restoring the card', [], () => call('POST', `/cards/${id}/restore`)); return }
+    if (!home || !board(boardId)?.cards.has(home.listId)) { change('Restoring the card', [], () => call('POST', `/cards/${id}/restore`)).then((ok) => { if (ok) toast('The card is back') }); return }
     const { listId, index } = home, at = spot(cardsOf(boardId, listId), index)
     change('Restoring the card', [{ kind: 'card', id, set: { archivedAt: undefined, listId, position: at.position } }], async () => {
       await call('POST', `/cards/${id}/restore`)
       return call('POST', `/cards/${id}/move`, { listId, ...at.body })
     })
-  })
+  }, id)
 }
 
-export const renameCard = (id: string, title: string) => change('The title', [{ kind: 'card', id, set: { title } }], () => call('PATCH', '/cards/' + id, { title }))
+export const renameCard = (id: string, title: string) => change('The title', [{ kind: 'card', id, set: { title } }], () => call('PATCH', '/cards/' + id, { title }), { at: 'title:' + id })
 export const describeCard = (id: string, text: string) =>
   change('The description', [{ kind: 'description', id, set: { text } }, { kind: 'card', id, set: { hasDescription: text !== '' } }], () => call('PATCH', '/cards/' + id, { description: text }))
 export const restoreDescription = (id: string, entry: string, text: string) =>
   change('The description', [{ kind: 'description', id, set: { text } }, { kind: 'card', id, set: { hasDescription: text !== '' } }], () => call('POST', `/history/${entry}/restore`))
+
+/** Nothing is left to show how it goes on, so a message does. */
+function remove(text: string, what: string, edits: Edit[], path: string) {
+  if (!canEdit()) return
+  const at = 'gone:' + edits[0]!.id
+  change(what, edits, () => call('DELETE', path), { at })
+  toast(text, undefined, at)
+}
 
 /* Checklists. The numbers on the front of the card change along. */
 
@@ -145,7 +153,7 @@ export function createChecklist(cardId: string) {
 }
 export const renameChecklist = (id: string, name: string) => change('The checklist', [{ kind: 'checklist', id, set: { name } }], () => call('PATCH', '/checklists/' + id, { name }))
 export const deleteChecklist = (cardId: string, id: string) =>
-  change('Removing the checklist', [{ kind: 'checklist', id, gone: true }, count(cardId, items(cardId).filter((i) => i.checklistId !== id))], () => call('DELETE', '/checklists/' + id))
+  remove('Checklist removed', 'Removing the checklist', [{ kind: 'checklist', id, gone: true }, count(cardId, items(cardId).filter((i) => i.checklistId !== id))], '/checklists/' + id)
 
 export function createItem(cardId: string, checklistId: string, text: string) {
   const all = items(cardId), id = newId()
@@ -155,7 +163,7 @@ export function createItem(cardId: string, checklistId: string, text: string) {
 export const updateItem = (cardId: string, id: string, set: Partial<Pick<Item, 'text' | 'done'>>) =>
   change('The item', [{ kind: 'item', id, set }, count(cardId, items(cardId).map((i) => i.id === id ? { ...i, ...set } : i))], () => call('PATCH', '/items/' + id, set))
 export const deleteItem = (cardId: string, id: string) =>
-  change('Removing the item', [{ kind: 'item', id, gone: true }, count(cardId, items(cardId).filter((i) => i.id !== id))], () => call('DELETE', '/items/' + id))
+  remove('Item removed', 'Removing the item', [{ kind: 'item', id, gone: true }, count(cardId, items(cardId).filter((i) => i.id !== id))], '/items/' + id)
 
 /* Comments */
 
@@ -166,7 +174,7 @@ export function createComment(cardId: string, text: string) {
 }
 export const updateComment = (id: string, text: string) => change('The comment', [{ kind: 'comment', id, set: { text } }], () => call('PATCH', '/comments/' + id, { text }))
 export const deleteComment = (cardId: string, id: string) =>
-  change('Deleting the comment', [{ kind: 'comment', id, gone: true }, comments(cardId, -1)], () => call('DELETE', '/comments/' + id))
+  remove('Comment deleted', 'Deleting the comment', [{ kind: 'comment', id, gone: true }, comments(cardId, -1)], '/comments/' + id)
 
 /* Attachments */
 
@@ -178,7 +186,7 @@ export function attach(cardId: string, file: File, maxMb: number) {
   const body = new FormData()
   body.set('id', id)
   body.set('file', file, file.name)
-  change('The file', [{ kind: 'attachment', id, make: a }, files(cardId, 1)], () => call('POST', `/cards/${cardId}/attachments`, body), true)
+  change('The file', [{ kind: 'attachment', id, make: a }, files(cardId, 1)], () => call('POST', `/cards/${cardId}/attachments`, body), { aside: true })
 }
 export const deleteAttachment = (cardId: string, id: string) =>
-  change('Removing the file', [{ kind: 'attachment', id, gone: true }, files(cardId, -1)], () => call('DELETE', '/attachments/' + id))
+  remove('File removed', 'Removing the file', [{ kind: 'attachment', id, gone: true }, files(cardId, -1)], '/attachments/' + id)

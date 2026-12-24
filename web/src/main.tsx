@@ -7,3 +7,5 @@ import { start, type Boot } from './store'
 start(JSON.parse(document.getElementById('boot')!.textContent!) as Boot)
 render(<App />, document.getElementById('app')!)
 preload()
+// Without a listener, iPhones don't show when something is pressed.
+document.addEventListener('touchstart', () => {}, { passive: true })

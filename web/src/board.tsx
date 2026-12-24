@@ -4,9 +4,9 @@ import { signal, useComputed } from '@preact/signals'
 import { archiveBoard, archiveCard, archiveList, boardColors, createCard, createList, listColors, moveCard, moveList, updateBoard, updateList } from './actions'
 import { cancel, drag, dropped, ghost, over, press } from './drag'
 import { cardPath } from './router'
-import { canEdit, expectCard, loadBoard, run, shownBoard, touched, type ShownBoard } from './store'
+import { canEdit, expectCard, loadBoard, run, shownBoard, states, touched, type ShownBoard } from './store'
 import type { Card, List } from './types'
-import { Check, Clip, Dots, Down, Edit, focus, Plus, Pop, Speech, Text, useLeave } from './ui'
+import { Act, Check, Clip, Dots, Down, Edit, focus, Mark, Plus, Pop, Speech, State, Text, useLeave, Wait } from './ui'
 
 const adding = signal<string | null>(null) // list a card is being added to
 const menu = signal<string | null>(null) // list whose menu is open
@@ -29,9 +29,9 @@ export function BoardScreen({ id, card }: { id: string; card: boolean }) {
   useLayoutEffect(() => { if (wantFocus) { cardEl(wantFocus)?.focus(); wantFocus = null } })
 
   if (missing) return <main class="page"><div class="wrap"><h1>This board doesn’t exist</h1><p class="hint big">It may have been deleted. <a href="/">See your boards</a></p></div></main>
-  if (!b) return <main class="lists" />
+  if (!b) return <main class="lists"><Wait /></main>
   if (b.board.archivedAt) return (
-    <main class="page"><div class="wrap"><h1>{b.board.name} is archived</h1><p class="hint big gapped">Restore it to use it again.</p><button class="btn" onClick={() => run('POST', `/boards/${id}/restore`)}>Restore</button></div></main>
+    <main class="page"><div class="wrap"><h1>{b.board.name} is archived</h1><p class="hint big gapped">Restore it to use it again.</p><Act class="btn" act={() => run('POST', `/boards/${id}/restore`)}>Restore</Act></div></main>
   )
   return <Lists b={b} />
 }
@@ -63,13 +63,13 @@ function Column({ list: l, cards, index, last, moving }: { list: List; cards: Ca
   const isRenaming = useComputed(() => renaming.value === l.id).value
   const menuOpen = useComputed(() => menu.value === l.id).value
   const isAdding = useComputed(() => adding.value === l.id).value
-  const hot = touched.value
+  const hot = touched.value, saves = states.value
   const down = (e: PointerEvent) => press(e, 'list', l.boardId)
   const collapse = () => { menu.value = null; if (!dropped()) updateList(l.id, { collapsed: !l.collapsed }) }
 
   if (l.collapsed) return (
     <section class="list shut" data-lc={l.color} data-list={l.id} data-title={l.name} data-shut="y" style={moving ? 'display:none' : ''}>
-      <button onPointerDown={down} onClick={collapse} aria-label={`Expand ${l.name}`}><span>{cards.length}</span><span class="side">{l.name}</span></button>
+      <button onPointerDown={down} onClick={collapse} aria-label={`Expand ${l.name}`}><span>{cards.length}</span><span class="side">{l.name}</span></button><State id={l.id} />
     </section>
   )
   const items: JSX.Element[] = []
@@ -78,7 +78,7 @@ function Column({ list: l, cards, index, last, moving }: { list: List; cards: Ca
   for (const c of cards) {
     const gone = c.id === lifted
     if (!gone && hole === n++) space()
-    items.push(<Front key={c.id} card={c} lift={gone} by={hot.get(c.id)} />)
+    items.push(<Front key={c.id} card={c} lift={gone} by={hot.get(c.id)} state={saves.get(c.id)} />)
   }
   if (hole >= n) space()
   return (
@@ -88,6 +88,7 @@ function Column({ list: l, cards, index, last, moving }: { list: List; cards: Ca
           ? <Edit aria-label="List name" take={focus} value={l.name} save={(name) => updateList(l.id, { name })} done={() => { renaming.value = null }} />
           : <button class="name" title="Rename" onClick={() => { if (!dropped() && canEdit()) renaming.value = l.id }}>{l.name}</button>}
         <span class="num" aria-label={l.cardLimit ? `${cards.length} cards, limit ${l.cardLimit}` : `${cards.length} cards`}>{l.cardLimit ? `${cards.length} of ${l.cardLimit}` : cards.length}</span>
+        <State id={l.id} />
         <button class="ico" aria-label={`Options for ${l.name}`} aria-expanded={menuOpen} onClick={() => { menu.value = menuOpen ? null : l.id }}><Dots /></button>
       </div>
       {menuOpen && <ListMenu list={l} index={index} last={last} collapse={collapse} />}
@@ -126,18 +127,20 @@ const cardNear = (e: Event) => {
 }
 const cardFar = () => clearTimeout(soon)
 
+interface FrontProps { card: Card; lift: boolean; by: string | undefined; state: 'saving' | 'saved' | undefined }
 /** The front of a card. Only drawn again when something on it changed. */
-class Front extends Component<{ card: Card; lift: boolean; by: string | undefined }> {
-  override shouldComponentUpdate(next: Readonly<{ card: Card; lift: boolean; by: string | undefined }>) {
-    return next.card !== this.props.card || next.lift !== this.props.lift || next.by !== this.props.by
+class Front extends Component<FrontProps> {
+  override shouldComponentUpdate(next: Readonly<FrontProps>) {
+    return next.card !== this.props.card || next.lift !== this.props.lift || next.by !== this.props.by || next.state !== this.props.state
   }
   render() {
-    const { card: c, lift, by } = this.props
+    const { card: c, lift, by, state } = this.props
     const meta = c.hasDescription || c.itemsTotal || c.comments || c.attachments
     return (
       <a href={cardPath(c.id)} draggable={false} class={'card' + (lift ? ' lift' : '') + (by ? ' hot' : '')} data-card={c.id} data-board={c.boardId} data-title={c.title}
         onPointerDown={cardDown} onClick={cardClick} onPointerEnter={cardNear} onPointerLeave={cardFar} onFocus={cardNear}>
         {by && <span class="auto">{by}</span>}
+        <Mark state={state} />
         <span class="title">{c.title}</span>
         {meta ? <span class="meta">
           {c.hasDescription && <span><Text label="Has a description" /></span>}

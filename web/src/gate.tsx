@@ -4,7 +4,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { ApiError, call } from './api'
 import { session } from './store'
 import { Networks } from './settings'
-import { focus } from './ui'
+import { Act, focus, saving, Wait } from './ui'
 
 const Art = () => (
   <div class="art" aria-hidden="true">
@@ -52,21 +52,21 @@ function SetUp() {
       <div><label class="l" for="se">Email</label><input class="field" id="se" type="email" autocomplete="username" ref={focus} value={email} onInput={(e) => setEmail(e.currentTarget.value)} /></div>
       <div><label class="l" for="sp">Password</label><input class="field" id="sp" type="password" autocomplete="new-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} /><p class="hint" style="margin-top:6px">At least 10 characters.</p></div>
       {alert}
-      <button class="btn" type="submit" disabled={busy}>Continue</button>
+      <button class="btn" type="submit" {...saving(busy)}>Continue</button>
     </form>
   )
 }
 
 function AskLocal() {
   const [value, pick] = useState<'ask' | 'skip'>('ask')
-  const { send, busy, alert } = useSend()
+  const { send, alert } = useSend()
   return (
     <section>
       <div><h1>Sign in at home?</h1><p class="hint big">Choose what happens when you open the app from your local network. You can change this later.</p></div>
       <Networks value={value} pick={pick} />
       <p class="hint">Connections from anywhere else always need sign-in.</p>
       {alert}
-      <button class="btn" disabled={busy} onClick={async () => { if (await send(() => call('PATCH', '/settings/sign-in', { localSignIn: value }))) next() }}>Open your boards</button>
+      <Act class="btn" act={async () => { const ok = await send(() => call('PATCH', '/settings/sign-in', { localSignIn: value })); if (ok) next(); return ok }}>Open your boards</Act>
     </section>
   )
 }
@@ -74,7 +74,7 @@ function AskLocal() {
 function SignIn() {
   const s = session.value
   const [email, setEmail] = useState(''), [password, setPassword] = useState(''), [forgot, setForgot] = useState(false), [sent, setSent] = useState(false)
-  const { send, busy, setError, alert } = useSend()
+  const { send, busy, setError, alert } = useSend(), { send: start, alert: other } = useSend()
   useEffect(() => {
     const e = new URLSearchParams(location.search).get('oidc')
     if (e) setError(e === 'not-linked' ? `This ${s.oidcName} sign-in isn’t linked yet. Sign in with your password, then connect it in settings.` : `Signing in with ${s.oidcName} didn’t work. Try again.`)
@@ -85,7 +85,7 @@ function SignIn() {
       <h1>Choose a new password</h1>
       {!s.canEmail ? <><p>This install can’t send email. Run this on the server to get a link:</p><p class="addr">kanban reset-password</p><p class="hint">With Docker Compose: docker compose exec app kanban reset-password</p></>
         : sent ? <p>If that’s the address of the account, a link is on its way. It works once, for one hour.</p>
-        : <>{address}{alert}<button class="btn" type="submit" disabled={busy}>Email me a link</button></>}
+        : <>{address}{alert}<button class="btn" type="submit" {...saving(busy)}>Email me a link</button></>}
       <button class="btn sec" type="button" onClick={() => { setForgot(false); setSent(false) }}>Back to sign-in</button>
     </form>
   )
@@ -98,9 +98,9 @@ function SignIn() {
       <h1>Sign in</h1>
       {address}
       <div><label class="l" for="ip">Password</label><input class="field" id="ip" type="password" autocomplete="current-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} /></div>
-      {alert}
-      <button class="btn" type="submit" disabled={busy}>Sign in</button>
-      {s.oidcName && <button class="btn sec" type="button" onClick={() => send(async () => { location.assign((await call<{ url: string }>('POST', '/oidc/start', {})).data.url) })}>Continue with {s.oidcName}</button>}
+      {alert || other}
+      <button class="btn" type="submit" {...saving(busy)}>Sign in</button>
+      {s.oidcName && <Act class="btn sec" act={() => start(async () => { location.assign((await call<{ url: string }>('POST', '/oidc/start', {})).data.url) })}>Continue with {s.oidcName}</Act>}
       <button class="link" type="button" onClick={() => setForgot(true)}>Forgot your password?</button>
     </form>
   )
@@ -115,7 +115,7 @@ function Reset() {
       <h1>Choose a new password</h1>
       <div><label class="l" for="rp">New password</label><input class="field" id="rp" type="password" autocomplete="new-password" ref={focus} value={password} onInput={(e) => setPassword(e.currentTarget.value)} /><p class="hint" style="margin-top:6px">At least 10 characters. You’ll be signed out everywhere.</p></div>
       {alert}
-      <button class="btn" type="submit" disabled={busy}>Save password</button>
+      <button class="btn" type="submit" {...saving(busy)}>Save password</button>
     </form>
   )
 }
@@ -127,7 +127,7 @@ function Approve() {
   const { send, busy, alert } = useSend()
   useEffect(() => { send(async () => { const { data } = await call<{ name: string; site: string }>('GET', '/approvals/' + encodeURIComponent(id)); setAsk(data); setName(data.name) }) }, [])
   const answer = (approve: boolean) => send(async () => { location.assign((await call<{ url: string }>('POST', '/approvals/' + encodeURIComponent(id), { approve, name })).data.url) })
-  if (!ask) return alert ? <section><h1>This request has expired</h1><p>Go back to your agent and connect again.</p><a class="btn" data-plain href="/">Open your boards</a></section> : null
+  if (!ask) return alert ? <section><h1>This request has expired</h1><p>Go back to your agent and connect again.</p><a class="btn" data-plain href="/">Open your boards</a></section> : <Wait />
   return (
     <section>
       <svg width="88" height="40" viewBox="0 0 88 40" aria-hidden="true"><rect x="1" y="2" width="36" height="36" rx="10" fill="#ffe08a" /><path d="M12 14l6 6-6 6M20 27h8" stroke="#14171c" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round" /><path d="M41 20h6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" /><rect x="51" y="2" width="36" height="36" rx="10" fill="#1d4fd7" /><rect x="58" y="10" width="6" height="20" rx="1.5" fill="#fff" /><rect x="66" y="10" width="6" height="12" rx="1.5" fill="#fff" /><rect x="74" y="10" width="6" height="16" rx="1.5" fill="#fff" /></svg>
@@ -136,7 +136,7 @@ function Approve() {
       <p class="hint">After this you go back to <strong>{ask.site}</strong>. Only connect it if you just asked for this.</p>
       <div><label class="l" for="an">Name</label><input class="field" id="an" maxLength={80} value={name} onInput={(e) => setName(e.currentTarget.value)} /><p class="hint" style="margin-top:6px">Shown next to every change it makes.</p></div>
       {alert}
-      <div class="acts even"><button class="btn" disabled={busy} onClick={() => answer(true)}>Connect</button><button class="btn sec" disabled={busy} onClick={() => answer(false)}>Cancel</button></div>
+      <div class="acts even"><Act class="btn" disabled={busy} act={() => answer(true)}>Connect</Act><Act class="btn sec" disabled={busy} act={() => answer(false)}>Cancel</Act></div>
     </section>
   )
 }

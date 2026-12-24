@@ -5,7 +5,7 @@
 :root {
   color-scheme: light dark;
   --panel: light-dark(#f3f4f6, #1c1f25); --card: light-dark(#fff, #2a2e36); --ink: light-dark(#14171c, #eef0f3); --soft: light-dark(#565d69, #a9b0bc);
-  --line: light-dark(#d9dce2, #3b404a); --act: light-dark(#1d4fd7, #8fb1ff); --on: light-dark(#fff, #10131a); --bad: light-dark(#b3261e, #ff9d94);
+  --line: light-dark(#d9dce2, #3b404a); --act: light-dark(#1d4fd7, #8fb1ff); --on: light-dark(#fff, #10131a); --bad: light-dark(#b3261e, #ff9d94); --good: light-dark(#1b7a4b, #7fd8a6);
   --tint: light-dark(#e6edff, #26324d); --quiet: light-dark(#e4e7ec, #3a3f4a); --dlg: light-dark(#fff, #20242b);
 }
 [data-theme=light] { color-scheme: light } [data-theme=dark] { color-scheme: dark }
@@ -21,7 +21,8 @@ html { height: 100%; background: color-mix(in oklab, var(--g) 15%, light-dark(#f
 body { margin: 0; height: 100%; font: 15px/1.45 Figtree, system-ui, sans-serif; color: var(--ink); -webkit-tap-highlight-color: transparent }
 h1, h2, h3, p { margin: 0 }
 h1 { font-size: 34px; line-height: 1.08; font-weight: 800; letter-spacing: -.02em; overflow-wrap: anywhere } h2 { font-size: 21px; font-weight: 750; line-height: 1.2; overflow-wrap: anywhere } h3 { font-size: 16px; font-weight: 700 }
-button, input, textarea, select { font: inherit; color: inherit } button { cursor: pointer; border: 0; background: none; padding: 0; text-align: inherit } a { color: inherit }
+button, input, textarea, select { font: inherit; color: inherit } :is(button, a, select, summary, label:has(input), .check) { cursor: pointer } :is(button, select):disabled { cursor: default }
+button { border: 0; background: none; padding: 0; text-align: inherit } a { color: inherit }
 :focus-visible { outline: 3px solid light-dark(#ffb300, #ffc94d); outline-offset: 2px }
 .kb { position: fixed; inset: 0; display: flex; flex-direction: column; overflow: hidden }
 .hint { color: var(--soft); font-size: 14px } .hint.big { font-size: 16px; margin-top: 8px } .strong { font-weight: 650; overflow-wrap: anywhere } .soft { color: var(--soft) }
@@ -37,6 +38,23 @@ textarea.field { resize: vertical; line-height: 1.45; display: block }
 .auto { display: inline-flex; font-size: 13px; font-weight: 600; background: var(--tint); color: light-dark(#1b3f9f, #bcd0ff); border-radius: 6px; padding: 1px 7px }
 .lost { background: #ffe08a; color: #14171c; padding: 9px 16px; font-weight: 600; text-align: center; flex: none }
 kbd { font: 600 13px/1 Figtree, system-ui; background: var(--panel); border: 1px solid var(--line); border-bottom-width: 3px; border-radius: 6px; padding: 5px 8px; white-space: nowrap }
+
+/* Saving, and saved. The first only shows when it takes a while. */
+:root { --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 7.5l3.3 3.3L12 3.8'/%3E%3C/svg%3E") center / 100% no-repeat }
+.mark { display: inline-block; flex: none; width: 14px; height: 14px; margin-left: 6px; vertical-align: -2px } :is(.sect, .kh, .lh, .top, .cmh, .slot) > .mark { margin-left: 0 }
+.mark[data-s=saving], .btn[data-s=saving]::after, .link[data-s=saving]::after { border: 2px solid; border-color: var(--act) var(--act) transparent; border-radius: 50%; animation: spin .7s linear infinite, late .15s .25s both }
+.mark[data-s=saved] { background: var(--good); mask: var(--tick); animation: done 1.4s both }
+.btn { --fg: var(--on) } .btn.sec { --fg: var(--ink) } .btn.danger { --fg: light-dark(#fff, #2b0805) } :is(.btn, .link)[data-s] { position: relative } .btn[data-s=saving] { opacity: 1; animation: hush 0s .25s forwards } .btn[data-s=saved] { color: transparent }
+:is(.btn, .link)[data-s]::after { content: ''; position: absolute; width: 16px; height: 16px; top: calc(50% - 8px); left: calc(50% - 8px) } .btn[data-s=saving]::after { border-color: var(--fg) var(--fg) transparent } .btn[data-s=saved]::after { background: var(--fg); mask: var(--tick) } .link[data-s]::after { left: calc(100% + 8px); width: 14px; height: 14px; top: calc(50% - 7px) }
+.wait { display: grid; place-items: center; width: 100%; padding: 40px 0 } .wait .mark { width: 24px; height: 24px; margin: 0 } .slot { flex: none; width: 18px; display: grid; place-items: center }
+@keyframes spin { to { transform: rotate(1turn) } } @keyframes late { from { opacity: 0 } } @keyframes hush { to { color: transparent } } @keyframes done { 0% { opacity: 0; transform: scale(.5) } 10%, 75% { opacity: 1; transform: none } 100% { opacity: 0 } }
+
+/* Pressed */
+:is(.btn, .ico, .sw, .tile, .item, .tab, .opt, .link, .addl, .name, .cma button, .toast button, .top > a, .top > button, .bn, .list.shut button, .file, .pic):active { filter: brightness(.9); scale: .97 } .btn:not(.sec):active { filter: brightness(.82) } :is(.item, .opt, .tile, .addl):active { scale: .985 }
+:is(.link, .addl, .cma button, .toast button, .md a, .foot a):active { opacity: .6 } :is(.ico, .item, .tab):active { background: light-dark(#00000024, #ffffff33) } .top :is(a, button):active { background: light-dark(#0000001f, #ffffff33) }
+body:not(.dragging) .card:active { background: color-mix(in oklab, var(--act) 9%, var(--card)); box-shadow: 0 0 0 2px var(--act) } .desc:active:not(:has(a:active)) { background: var(--quiet) } label:active .check, .check:active { scale: .86 } select.field:active { border-color: var(--act) }
+:is(button, a):disabled:active { filter: none; scale: none }
+@media (prefers-reduced-motion: reduce) { :active { scale: none !important } .mark, .btn::after, .link::after { animation-duration: 1.4s, .15s !important } }
 
 /* The bar */
 .top { --hover: light-dark(#0000000f, #ffffff1a); position: relative; z-index: 20; flex: none; display: flex; align-items: center; gap: 6px; padding: calc(6px + env(safe-area-inset-top)) 12px 6px; background: light-dark(#fff, #1c1f25); border-bottom: 1px solid light-dark(#0000001a, #ffffff1a) }
@@ -57,6 +75,7 @@ kbd { font: 600 13px/1 Figtree, system-ui; background: var(--panel); border: 1px
 body:not(.dragging) .card:hover { box-shadow: 0 0 0 2px var(--act) } .card.hot { box-shadow: 0 0 0 2.5px #ffb300 } .card.lift { position: absolute; opacity: 0; pointer-events: none; width: 10px; height: 10px; padding: 0; overflow: hidden }
 .title { display: block; font-weight: 550; overflow-wrap: anywhere } .card .auto { margin-bottom: 6px }
 .meta { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; color: var(--soft); font-size: 13px; font-weight: 550 } .meta span { display: inline-flex; align-items: center; gap: 4px }
+.card { position: relative } .card .mark { position: absolute; top: 5px; right: 5px; margin: 0; border-radius: 50% } .list.shut > .mark { position: absolute; bottom: 10px; left: 19px; margin: 0; pointer-events: none }
 .hole { flex: none; border-radius: 16px; background: light-dark(#0000001a, #ffffff1c) } .lists > .hole { border-radius: 24px }
 .ghost { position: fixed; left: 0; top: 0; z-index: 60; pointer-events: none; background: var(--card); border-radius: 16px; padding: 14px 16px; box-shadow: 0 14px 32px #00000059; font-weight: 550; overflow-wrap: anywhere; will-change: transform } .dragging { cursor: grabbing; user-select: none; -webkit-user-select: none }
 .item { display: flex; width: 100%; align-items: center; gap: 8px; min-height: 40px; padding: 0 10px; border-radius: 12px; font-weight: 550 } .item:hover { background: light-dark(#f0f2f5, #3a3f4a) }
@@ -109,11 +128,11 @@ dialog.over { position: fixed; inset: 0; width: 100%; height: 100%; max-width: n
 .cmh { display: flex; align-items: center; gap: 2px 8px; flex-wrap: wrap; min-height: 26px; margin-bottom: 4px } .say { background: var(--panel); border-radius: 6px 18px 18px; padding: 10px 15px; width: fit-content; max-width: 100% } .cma { display: flex; gap: 14px; padding-left: 15px } .cma button { min-height: 30px; font-size: 13px; font-weight: 600; color: var(--soft) } .cma button:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 2px } .hl { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; padding: 5px 0; font-size: 14px; line-height: 20px; overflow-wrap: anywhere } .hl > div { padding: 4px 0 } .hl .link { min-height: 0 } .hi { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--panel); color: var(--soft) } .preview { background: var(--panel); border-radius: 14px; padding: 12px 14px; margin: 6px 0 10px; display: grid; gap: 8px; justify-items: start } .pre { white-space: pre-wrap } .warn { color: var(--bad); font-weight: 600; margin-bottom: 10px }
 .md { overflow-wrap: anywhere; display: grid; gap: 8px; width: 100% } .md :is(ul, ol, pre, blockquote, table, h1, h2, h3, h4, h5, h6) { margin: 0 } .md h1 { font-size: 21px; letter-spacing: 0; line-height: 1.25 } .md h2 { font-size: 18px } .md :is(h3, h4, h5, h6) { font-size: 16px } .md :is(ul, ol) { padding-left: 22px } .md a { color: var(--act) } .md :is(code, pre) { font: 14px/1.5 ui-monospace, monospace; background: light-dark(#eceef2, #14171c); border-radius: 6px } .md code { padding: 1px 5px } .md pre { padding: 10px 12px; overflow-x: auto } .md pre code { padding: 0 } .md blockquote { border-left: 3px solid var(--line); padding-left: 12px; color: var(--soft) } .md table { border-collapse: collapse; display: block; overflow-x: auto } .md :is(td, th) { border: 1px solid var(--line); padding: 4px 9px; text-align: left } .md hr { width: 100%; border: 0; border-top: 1px solid var(--line) } .md li:has(> input) { list-style: none; margin-left: -20px }
 
-.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(20px + env(safe-area-inset-bottom)); z-index: 70; background: light-dark(#14171c, #eef0f3); color: light-dark(#fff, #14171c); border-radius: 26px; padding: 8px 8px 8px 22px; display: flex; align-items: center; gap: 12px; box-shadow: 0 10px 30px #00000059; width: max-content; max-width: calc(100% - 32px); font-weight: 550 } .toast span { padding: 6px 0 } .toast span:last-child { padding-right: 14px } .toast button { min-height: 36px; padding: 0 12px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px }
+.toast { inset: auto; margin: 0; border: 0; position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(20px + env(safe-area-inset-bottom)); z-index: 70; background: light-dark(#14171c, #eef0f3); color: light-dark(#fff, #14171c); border-radius: 26px; padding: 8px 8px 8px 22px; display: flex; align-items: center; gap: 12px; box-shadow: 0 10px 30px #00000059; width: max-content; max-width: calc(100% - 32px); font-weight: 550 } .toast span { padding: 6px 0 } .toast .mark { padding: 0; margin: 0 -4px 0 -6px; --good: light-dark(#7fd8a6, #1b7a4b); --act: currentColor } .toast span:last-child { padding-right: 14px } .toast button { min-height: 36px; padding: 0 12px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px }
 
 @media (max-width: 680px) {
   .two { grid-template-columns: minmax(0, 1fr); padding: 4px 18px 24px } .art, .top > .wide, .top > a > .wide { display: none } .ct { padding: 14px 12px 8px 20px } .note { margin-inline: 18px } .top { gap: 0; padding-inline: 6px } .top > a, .top > button, .bn { padding: 0 9px }
-  .kh { flex-wrap: wrap } .kh .field.bare { flex-basis: calc(100% - 26px) } .kh .hint { margin-right: auto; padding-left: 26px }
+  .kh { flex-wrap: wrap } .kh .field.bare { flex-basis: calc(100% - 26px) } .kh .hint { margin-right: auto; padding-left: 26px } .kh .mark { order: 1 } .kh .btn { order: 2 }
   .lists { padding: 12px; gap: 12px } h1 { font-size: 28px } dialog.over { padding: 10px 8px } .wrap { padding-top: 22px }
 }
 @media (prefers-reduced-motion: reduce) { .addc textarea { transition: none } }

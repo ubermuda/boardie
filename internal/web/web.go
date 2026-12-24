@@ -57,7 +57,7 @@ func New(a *api.Server) *Site {
 		sum := sha256.Sum256([]byte(m[1]))
 		s.policy += " 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
 	}
-	s.policy += "; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+	s.policy += "; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 	names, _ := fs.Glob(files, "assets/*")
 	for _, n := range names {
 		if m := hashed.FindStringSubmatch(path.Base(n)); m != nil {
@@ -78,8 +78,9 @@ func (s *Site) Mount(r chi.Router) {
 		}
 	})
 	r.Get("/assets/*", s.asset)
-	r.Get("/icon.svg", s.file)
-	r.Get("/source.tar.gz", s.file)
+	for _, f := range []string{"/icon.svg", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/manifest.json", "/source.tar.gz"} {
+		r.Get(f, s.file)
+	}
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "There is nothing at this address.", http.StatusNotFound)
 	})

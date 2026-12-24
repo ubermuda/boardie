@@ -61,6 +61,7 @@ body:not(.dragging) .card:active { background: color-mix(in oklab, var(--act) 9%
 
 /* The bar */
 .top { --hover: light-dark(#0000000f, #ffffff1a); position: relative; z-index: 20; flex: none; display: flex; align-items: center; gap: 6px; padding: calc(6px + env(safe-area-inset-top)) 12px 6px; background: light-dark(#fff, #1c1f25); border-bottom: 1px solid light-dark(#0000001a, #ffffff1a) }
+.logo { flex: none; fill: light-dark(#284dd7, #7d97f5) } .logo path + path { fill: #fec065 }
 .top > a, .top > button, .bn { min-height: 40px; padding: 0 12px; border-radius: var(--r-button); font-weight: 600; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; text-decoration: none; flex: none }
 .top > a:hover, .top > button:hover, .bn:hover, .top [aria-current=page] { background: var(--hover) } .gap { flex: 1 }
 .bm { position: relative } .bn { font-size: 18px; font-weight: 750; max-width: 100% } .bn span { overflow: hidden; text-overflow: ellipsis } .bn svg { flex: none } .bm .pop { top: 46px }

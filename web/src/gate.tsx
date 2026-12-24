@@ -6,7 +6,7 @@ import { Drift } from './drift'
 import { session } from './store'
 import { about, Networks } from './settings'
 import type { Agent } from './types'
-import { Act, focus, saving, Wait } from './ui'
+import { Act, focus, Logo, saving, Wait } from './ui'
 
 export function Gate({ at }: { at: string }) {
   const s = session.value
@@ -42,7 +42,7 @@ function SkipAccount({ other }: { other: () => void }) {
   const { send, alert } = useSend()
   return (
     <section>
-      <div><h1>Set up your boards</h1><p class="hint big">You’re on your local network, so you don’t need an account.</p></div>
+      <Logo size={52} /><div><h1>Set up your boards</h1><p class="hint big">You’re on your local network, so you don’t need an account.</p></div>
       <p>Anyone on this network can open the app and change anything in it. Nobody can get in from anywhere else.</p>
       <p class="hint">You can add an email and password later in settings.</p>
       {alert}
@@ -62,7 +62,7 @@ function NewAccount({ back }: { back: (() => void) | undefined }) {
       if (password.length < 10) return setError('Use at least 10 characters for the password.')
       if (await send(() => call('POST', '/setup', { email, password }))) session.value = { ...session.value, state: 'open', signedIn: true, askLocal: true }
     }}>
-      <div><h1>Set up your boards</h1><p class="hint big">Create the one account for this install. After this, nobody else can sign up.</p></div>
+      <Logo size={52} /><div><h1>Set up your boards</h1><p class="hint big">Create the one account for this install. After this, nobody else can sign up.</p></div>
       <div><label class="l" for="se">Email</label><input class="field" id="se" type="email" autocomplete="username" ref={focus} value={email} onInput={(e) => setEmail(e.currentTarget.value)} /></div>
       <div><label class="l" for="sp">Password</label><input class="field" id="sp" type="password" autocomplete="new-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} /><p class="hint" style="margin-top:6px">At least 10 characters.</p></div>
       {alert}
@@ -77,7 +77,7 @@ function AskLocal() {
   const { send, alert } = useSend()
   return (
     <section>
-      <div><h1>Sign in at home?</h1><p class="hint big">Choose what happens when you open the app from your local network. You can change this later.</p></div>
+      <Logo size={52} /><div><h1>Sign in at home?</h1><p class="hint big">Choose what happens when you open the app from your local network. You can change this later.</p></div>
       <Networks value={value} pick={pick} />
       <p class="hint">Connections from anywhere else always need sign-in.</p>
       {alert}
@@ -96,7 +96,7 @@ function SignIn() {
   }, [])
   if (s.noPassword) return (
     <section>
-      <h1>Open this from your local network</h1>
+      <Logo size={52} /><h1>Open this from your local network</h1>
       <p>This install has no password, so it only opens on its own network. There you can add an email and password in settings, to get in from anywhere.</p>
       {alert || other}
       {s.oidcName && <Act class="btn" act={() => start(async () => { location.assign((await call<{ url: string }>('POST', '/oidc/start', {})).data.url) })}>Continue with {s.oidcName}</Act>}
@@ -107,7 +107,7 @@ function SignIn() {
   const address = <div><label class="l" for="ie">Email</label><input class="field" id="ie" type="email" autocomplete="username" ref={focus} value={email} onInput={(e) => setEmail(e.currentTarget.value)} /></div>
   if (forgot) return (
     <form onSubmit={async (e) => { e.preventDefault(); if (await send(() => call('POST', '/password/forgot', { email }))) setSent(true) }}>
-      <h1>Choose a new password</h1>
+      <Logo size={52} /><h1>Choose a new password</h1>
       {!s.canEmail ? <><p>This install can’t send email. Run this on the server to get a link:</p><p class="addr">boardie reset-password</p><p class="hint">With Docker Compose: docker compose exec app boardie reset-password</p></>
         : sent ? <p>If that’s the address of the account, a link is on its way. It works once, for one hour.</p>
         : <>{address}{alert}<button class="btn" type="submit" {...saving(busy)}>Email me a link</button></>}
@@ -120,7 +120,7 @@ function SignIn() {
       if (!email.includes('@') || !password) return setError('Enter your email and password.')
       if (await send(() => call('POST', '/session', { email, password }))) next()
     }}>
-      <h1>Sign in</h1>
+      <Logo size={52} /><h1>Sign in</h1>
       {address}
       <div><label class="l" for="ip">Password</label><input class="field" id="ip" type="password" autocomplete="current-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} /></div>
       {alert || other}
@@ -134,10 +134,10 @@ function SignIn() {
 function Reset() {
   const [token] = useState(() => location.hash.slice(1)), [email, setEmail] = useState(''), [password, setPassword] = useState(''), [done, setDone] = useState(false)
   const { send, busy, alert } = useSend()
-  if (done || !token) return <section><h1>{done ? 'Password changed' : 'This link is incomplete'}</h1><p>{done ? 'Sign in with your new password.' : 'Open the whole link, or ask for a new one.'}</p><a class="btn" data-plain href="/sign-in">Sign in</a></section>
+  if (done || !token) return <section><Logo size={52} /><h1>{done ? 'Password changed' : 'This link is incomplete'}</h1><p>{done ? 'Sign in with your new password.' : 'Open the whole link, or ask for a new one.'}</p><a class="btn" data-plain href="/sign-in">Sign in</a></section>
   return (
     <form onSubmit={async (e) => { e.preventDefault(); if (await send(() => call('POST', '/password/reset', { token, password, ...(session.value.noPassword && { email }) }))) { history.replaceState(null, '', '/reset'); setDone(true) } }}>
-      <h1>Choose a new password</h1>
+      <Logo size={52} /><h1>Choose a new password</h1>
       {session.value.noPassword && <div><label class="l" for="re">Email</label><input class="field" id="re" type="email" autocomplete="username" value={email} onInput={(e) => setEmail(e.currentTarget.value)} /></div>}
       <div><label class="l" for="rp">New password</label><input class="field" id="rp" type="password" autocomplete="new-password" ref={focus} value={password} onInput={(e) => setPassword(e.currentTarget.value)} /><p class="hint" style="margin-top:6px">At least 10 characters. You’ll be signed out everywhere.</p></div>
       {alert}
@@ -154,11 +154,11 @@ function Approve() {
   const same = others.find((a) => a.name.toLowerCase() === name.trim().replace(/\s+/g, ' ').toLowerCase())
   useEffect(() => { call<Agent[]>('GET', '/agents').then((r) => setOthers(r.data), () => {}); send(async () => { const { data } = await call<{ name: string; site: string }>('GET', '/approvals/' + encodeURIComponent(id)); setAsk(data); setName(data.name) }) }, [])
   const answer = async (approve: boolean) => approve && same ? document.getElementById('an')!.focus() : send(async () => { location.assign((await call<{ url: string }>('POST', '/approvals/' + encodeURIComponent(id), { approve, name })).data.url) })
-  if (!ask) return alert ? <section><h1>This request has expired</h1><p>Go back to your agent and connect again.</p><a class="btn" data-plain href="/">Open your boards</a></section> : <Wait />
+  if (!ask) return alert ? <section><Logo size={52} /><h1>This request has expired</h1><p>Go back to your agent and connect again.</p><a class="btn" data-plain href="/">Open your boards</a></section> : <Wait />
   return (
     <section>
       <svg width="88" height="40" viewBox="0 0 88 40" aria-hidden="true"><rect x="1" y="2" width="36" height="36" rx="10" fill="#ffe08a" /><path d="M12 14l6 6-6 6M20 27h8" stroke="#14171c" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round" /><path d="M41 20h6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" /><rect x="51" y="2" width="36" height="36" rx="10" fill="#1d4fd7" /><rect x="58" y="10" width="6" height="20" rx="1.5" fill="#fff" /><rect x="66" y="10" width="6" height="12" rx="1.5" fill="#fff" /><rect x="74" y="10" width="6" height="16" rx="1.5" fill="#fff" /></svg>
-      <h1>Connect {name.trim() || 'this agent'} to your boards?</h1>
+      <Logo size={52} /><h1>Connect {name.trim() || 'this agent'} to your boards?</h1>
       <p>It will be able to view, change and delete anything on your boards. You can disconnect it at any time in settings.</p>
       <p class="hint">After this you go back to <strong>{ask.site}</strong>. Only connect it if you just asked for this.</p>
       <div><label class="l" for="an">Name</label><input class="field" id="an" maxLength={80} value={name} onInput={(e) => setName(e.currentTarget.value)} /><p class="hint" style="margin-top:6px">Shown next to every change it makes.</p></div>

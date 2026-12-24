@@ -84,7 +84,7 @@ func (s *Server) docs(w http.ResponseWriter, r *http.Request) {
 		renderDocs.Store(s, page)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'")
 	w.Write(page.([]byte))
 }
 

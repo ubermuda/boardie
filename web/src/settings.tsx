@@ -7,7 +7,7 @@ import { canEdit, loadAgents, online, problem, run, session, shownAgents, track 
 import { setTheme, theme, type Theme } from './theme'
 import { toast } from './toast'
 import type { Agent, SignInSettings } from './types'
-import { Act, Down, focus, icon, question, saving, State, useLeave, Wait, when } from './ui'
+import { Act, Down, focus, icon, Plus, question, saving, State, useLeave, Wait, when } from './ui'
 
 const round = { 'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }
 const Terminal = icon(18, <path d="M4.5 3h9A2.5 2.5 0 0 1 16 5.5v7a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 2 12.5v-7A2.5 2.5 0 0 1 4.5 3zM5.5 7l2 2-2 2M9.5 11h3" />, round)
@@ -68,8 +68,8 @@ function Agents() {
       <p class="soft">Connect AI agents and scripts to your boards. Each one can do anything you can do on a board, and its changes show under its name.</p>
       {none && <p>Nothing is connected yet.</p>}
       <div class="acts wraps">
-        <button class="btn" ref={connect} disabled={made} aria-expanded={box === 'connect'} onClick={() => show(box === 'connect' ? null : 'connect')}>Connect an agent</button>
-        <button class="btn sec" ref={key} disabled={made} aria-expanded={box === 'key'} onClick={() => show(box === 'key' ? null : 'key')}>Create a key</button>
+        <button class="btn" ref={connect} disabled={made} aria-expanded={box === 'connect'} onClick={() => show(box === 'connect' ? null : 'connect')}><Plus />Connect an agent</button>
+        <button class="btn sec" ref={key} disabled={made} aria-expanded={box === 'key'} onClick={() => show(box === 'key' ? null : 'key')}><Plus />Create a key</button>
       </div>
       {box === 'connect' && <Connect key="connect" asked={asked} close={close} done={!none} makeKey={() => show('key')} />}
       {box === 'key' && <AddKey key="key" close={close} leave={() => setOpen((o) => o === 'key' ? null : o)} made={() => setMade(true)} />}
@@ -228,7 +228,7 @@ function SignIn() {
   const unlink = () => { question.value = { title: `Disconnect ${name}?`, text: `You won’t be able to sign in with ${name} until you connect it again.`, label: 'Disconnect', wait: true, yes: async () => { if (await run('DELETE', '/oidc')) { await load(); toast(`${name} is disconnected`) } } } }
   return (
     <div class="rows">
-      <div class="row"><div class="mid"><h3>Email and password</h3><p class="hint">{s.email || 'Not set up'}</p></div><button class="btn sm sec" ref={opener} aria-expanded={changing} onClick={() => setChanging(!changing)}>{s.email ? 'Change password' : 'Add'}</button></div>
+      <div class="row"><div class="mid"><h3>Email and password</h3><p class="hint">{s.email || 'Not set up'}</p></div><button class="btn sm sec" ref={opener} aria-expanded={changing} onClick={() => setChanging(!changing)}>{s.email ? 'Change password' : <><Plus />Add</>}</button></div>
       {changing && (s.email ? <ChangePassword close={close} leave={leave} /> : <AddPassword close={close} leave={leave} done={load} />)}
       {name && <div class="row"><div class="mid"><h3>{name}</h3><p class="hint">{s.oidcLinked ? 'Connected' : 'Not connected yet'}</p></div>
         {s.oidcLinked ? <button class="btn sm sec" onClick={unlink}>Disconnect</button> : <Act class="btn sm sec" act={link}>Connect</Act>}</div>}

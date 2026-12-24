@@ -127,7 +127,9 @@ Faces, radio buttons and the loading ring are always circles.
 ## Icons
 
 - ★ Section titles have an icon, and so do the lines of a history.
-- ★ "Add a list" has an icon. It is a plus, as on everything that adds.
+- ★ "Add a list" and "New board" have an icon. It is a plus, as on every button
+  that starts something new. Attaching a file has the paperclip instead. The
+  button that then saves a form has no icon.
 - Drawn as lines on a 14 px grid with rounded ends. The shared ones are in
   `web/src/ui.tsx`, the ones for cards in `web/src/past.tsx`.
 - One meaning per icon: the speech bubble is always comments.

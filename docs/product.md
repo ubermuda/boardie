@@ -12,8 +12,8 @@ star is theirs. Don't change those without asking.
 - ★ A new card asks only for its title. The rest is added in the card.
 - ★ Archiving asks first when it is done from inside a card. From the board, with
   the A key, it happens at once and shows a message with Undo.
-- Archiving a list or a board also happens at once, with Undo. Deleting for good
-  always asks.
+- ★ Archiving a board asks first. So does archiving a list. Both also show a message
+  with Undo afterwards. Deleting for good always asks.
 - ★ Files can be attached by dropping them on an open card.
 - ★ Completed checklist items can be hidden. The count and the bar still include
   them, and the choice is remembered in that browser.

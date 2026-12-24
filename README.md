@@ -1,0 +1,42 @@
+# Kanban
+
+A small, fast kanban board that you host yourself, for one person and their
+agents. "Kanban" is a working name.
+
+- Boards, lists and cards with descriptions, checklists, comments, files and history
+- Changes show at once and reach every open window without reloading
+- Agents work through MCP, scripts through a documented API
+- One server program and a PostgreSQL database. No usage data is sent
+
+## Start it
+
+You need Docker.
+
+```sh
+cp .env.example .env    # then set a database password in it
+docker compose up -d --build
+```
+
+Open http://localhost:8080 and create the account. There is only one: after
+that, nobody else can sign up.
+
+[docs/install.md](docs/install.md) has the rest: your own address, reverse
+proxies, all settings, updates, backups and how to restore them.
+[docs/agents.md](docs/agents.md) explains how to connect agents and scripts.
+
+## Work on it
+
+You need Docker, Node 26 and [just](https://just.systems).
+
+```sh
+just dev      # http://localhost:8090, with a database of its own
+just check    # everything that must pass before a merge
+```
+
+[CLAUDE.md](CLAUDE.md) explains how the code is organized.
+
+## License
+
+[AGPL 3.0](LICENSE), or any later version. The app links to its own source
+under Settings. If you change the app and let others use it, that link has to
+lead to your version, which it does when you build it with the Dockerfile.

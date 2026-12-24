@@ -1,0 +1,22 @@
+#!/bin/sh
+# Puts back what scripts/backup saved: scripts/restore <folder>
+# It replaces everything in this install.
+set -eu
+cd "$(dirname "$0")/.."
+from=${1:?give the folder of a backup}
+[ -s "$from/database.dump" ] && [ -s "$from/files.tar" ] || { echo "There is no complete backup in $from"; exit 1; }
+if [ "${2:-}" != --yes ]; then
+	printf 'This replaces every board in this install. Type yes to go on: '
+	read -r answer
+	[ "$answer" = yes ] || exit 1
+fi
+docker compose up -d --wait db
+docker compose stop app
+# The dump is read completely before anything is replaced, in one transaction.
+docker compose exec -T db sh -c 'cat >/tmp/restore.dump && pg_restore -l /tmp/restore.dump >/dev/null &&
+	psql -q -v ON_ERROR_STOP=1 -U kanban -d postgres -c "DROP DATABASE IF EXISTS kanban WITH (FORCE)" -c "CREATE DATABASE kanban" &&
+	pg_restore -U kanban -d kanban --no-owner --exit-on-error --single-transaction /tmp/restore.dump; s=$?; rm -f /tmp/restore.dump; exit $s' <"$from/database.dump"
+docker compose create app
+docker compose cp -a - app:/data <"$from/files.tar"
+docker compose up -d --wait
+echo "Restored from $from"

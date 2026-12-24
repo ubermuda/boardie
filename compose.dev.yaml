@@ -1,4 +1,4 @@
-# A database for working on the app: just dev
+# For working on the app: just dev
 name: kanban-dev
 services:
   db:

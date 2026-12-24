@@ -1,0 +1,31 @@
+# syntax=docker/dockerfile:1
+FROM --platform=$BUILDPLATFORM node:26-alpine AS web
+WORKDIR /src/web
+COPY web/package.json web/package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
+COPY web .
+RUN npm run -s build
+
+FROM --platform=$BUILDPLATFORM golang:1.27.5 AS server
+ARG TARGETOS TARGETARCH VERSION=dev
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
+COPY . .
+# The license asks to offer the source of the running version, changes included.
+RUN tar czf /tmp/source.tar.gz --transform 's,^\.,kanban,' . && mv /tmp/source.tar.gz internal/web/dist/
+COPY --from=web /src/internal/web/dist internal/web/dist
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+	CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=$VERSION" -o /out/kanban ./cmd/kanban
+RUN mkdir -p /out/data/files
+
+FROM gcr.io/distroless/static-debian13:nonroot
+COPY --from=server /out/kanban /usr/local/bin/kanban
+COPY --from=server --chown=65532:65532 /out/data /data
+# Gives memory back sooner, to stay small on small servers.
+ENV GOMEMLIMIT=200MiB
+VOLUME /data/files
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=6s --start-period=40s --start-interval=1s CMD ["kanban", "health"]
+ENTRYPOINT ["kanban"]
+CMD ["serve"]

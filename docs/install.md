@@ -1,0 +1,120 @@
+# Install, settings and backups
+
+## Install with Docker Compose
+
+1. `cp .env.example .env`, and fill in:
+   - `KANBAN_URL`: the exact address you will open, such as
+     `https://kanban.example.com`. It can't have a path.
+   - `POSTGRES_PASSWORD`: any letters and digits, such as the output of
+     `openssl rand -hex 24`. It is set the first time the database starts.
+2. `docker compose up -d --build`
+3. Open the address and create the account straight away. Until you do, anyone
+   who can reach the app can.
+
+It runs fine on a server with one core and 1 GB of memory.
+
+### Your own PostgreSQL
+
+Remove the `db` service from `compose.yaml` and point `KANBAN_DATABASE_URL` at
+your server. Versions 15 to 19 work. The user must own its database, because
+the app creates and updates its own tables when it starts.
+
+### Without Docker
+
+`just build` makes one program for this computer's system in `./bin/kanban`,
+with the web app inside. It needs `KANBAN_URL`, `KANBAN_DATABASE_URL` and
+`KANBAN_FILES`, and PostgreSQL.
+
+## Behind a reverse proxy
+
+Use HTTPS for anything beyond your own network. Send the proxy's traffic to
+port 8080, pass on the `Host` header, and add the visitor's address to
+`X-Forwarded-For`. Traefik and Caddy do this by themselves. Don't buffer
+answers, or live updates arrive late: in nginx, that is `proxy_buffering off`.
+nginx also needs `client_max_body_size 26m` for attachments.
+
+Then list the proxy's address in `KANBAN_TRUSTED_PROXIES`, as IPs or ranges:
+
+```sh
+KANBAN_TRUSTED_PROXIES=172.26.0.0/16
+```
+
+Only list proxies that you run. The app believes what they say about where a
+visitor is, and that decides who can skip signing in.
+
+## Skipping sign-in at home
+
+Under Settings, you can let everyone on your local network in without a
+password. Anything the app isn't sure about has to sign in. Settings tells you
+when that applies to your own connection:
+
+- **"A reverse proxy the app doesn't know"**: list it in `KANBAN_TRUSTED_PROXIES`.
+- **"Docker hides where this connection comes from"**: Docker Desktop makes all
+  visitors look the same, and so does Docker on Linux for visits from the server
+  itself. Run the app behind a reverse proxy that sees the real addresses, or
+  keep signing in. On Linux, visits from other devices normally work as they are.
+- **"address"**: open the app at the address in `KANBAN_URL`, at an IP address
+  or at `localhost`.
+
+Agents and scripts always need a key or your approval, also at home.
+
+## Settings
+
+| Name | Default | |
+| --- | --- | --- |
+| `KANBAN_URL` | required | The address you open |
+| `KANBAN_DATABASE_URL` | required | `postgres://user:password@host/name` |
+| `KANBAN_LISTEN` | `:8080` | Where the server listens |
+| `KANBAN_TRUSTED_PROXIES` | | Your reverse proxies, separated by commas |
+| `KANBAN_FILES` | `/data/files` | Folder for attachments, or an S3 bucket |
+| `KANBAN_MAX_UPLOAD_MB` | `25` | Largest attachment |
+| `KANBAN_REQUESTS_PER_MINUTE` | `600` | Limit for each agent, script or browser |
+| `KANBAN_SMTP_HOST`, `_PORT`, `_USERNAME`, `_PASSWORD`, `_FROM` | port `587` | To email a link when you forget your password |
+| `KANBAN_OIDC_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_NAME` | | To also sign in with OpenID Connect |
+
+**S3:** `s3://bucket?region=us-east-1`, with `AWS_ACCESS_KEY_ID` and
+`AWS_SECRET_ACCESS_KEY`. For other S3 services, add
+`&endpoint=https://s3.example.com&use_path_style=true`. Add these three to
+`environment` in `compose.yaml`.
+
+**OpenID Connect:** use `KANBAN_URL` followed by `/auth/oidc/callback` as the
+redirect address at your provider. Sign in with your password once and link the
+provider under Settings. Only the linked person gets in.
+
+**Forgotten password:** without email, run
+`docker compose exec app kanban reset-password` for a link that works once.
+
+## Update
+
+```sh
+scripts/backup
+git pull    # or unpack the new version over this one
+docker compose up -d --build
+```
+
+The database is brought up to date when the app starts. To go back to an older
+version, restore the backup you made before updating.
+
+A new major version of PostgreSQL can't read the old one's files. Make a
+backup, change the version in `compose.yaml`, remove the old database volume,
+and restore.
+
+## Back up and restore
+
+```sh
+scripts/backup                    # saves in backups/<date and time>
+scripts/restore backups/<folder>
+```
+
+A backup is two files: the database, and the attachments. The app keeps running
+meanwhile. Keep copies on another machine, together with your `.env`. Copying
+the database's volume while it runs doesn't make a usable backup.
+
+Restoring replaces everything in the install. To move to a new server, copy
+this folder with your `.env` and the backup there, then run `scripts/restore`.
+Backups contain everything on your boards, so keep them private.
+
+These scripts cover the setup in `compose.yaml`. With your own PostgreSQL, use
+its `pg_dump` and `pg_restore`; with S3, use your provider's copies.
+
+`scripts/check-install` tries all this on a copy that it removes afterwards.

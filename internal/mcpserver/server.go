@@ -1,0 +1,71 @@
+// Package mcpserver lets AI agents work with the boards over MCP. It calls the
+// same modules as the API, so the same rules hold.
+package mcpserver
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"kanban/internal/boards"
+	"kanban/internal/core"
+)
+
+// The current version of the protocol, and the one most agents still use.
+var versions = []string{"2026-07-28", "2025-11-25"}
+
+const instructions = `Kanban boards. A board has lists, a list has cards, and a card can have a Markdown description, checklists, comments and attachments.
+
+Start with list_boards, then get_board for its lists and cards. Use the IDs from those answers. Everything you change shows on the person's screen right away, under your name.
+
+Prefer archiving to deleting: the archive can be undone, deleting can't. Only things in the archive can be deleted.`
+
+type Server struct {
+	boards *boards.Service
+	url    string
+}
+
+// New returns the MCP endpoint. Requests must already say who they come from.
+func New(b *boards.Service, url, version string) http.Handler {
+	s := &Server{boards: b, url: url}
+	srv := mcp.NewServer(&mcp.Implementation{Name: "kanban", Title: "Kanban", Version: version}, &mcp.ServerOptions{
+		Instructions: instructions, SupportedProtocolVersions: versions, Capabilities: &mcp.ServerCapabilities{}, PageSize: 200,
+	})
+	s.tools(srv)
+	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{
+		// Each request stands on its own, so restarts go unnoticed. Whoever
+		// calls needs a key, so requests through a local proxy are fine.
+		Stateless: true, JSONResponse: true, DisableLocalhostProtection: true, PropagateRequestCancellation: true,
+	})
+}
+
+type kind int
+
+const (
+	reads kind = iota
+	changes
+	repeats  // changes that have no further effect when repeated
+	destroys // changes that can lose something
+)
+
+func add[In, Out any](srv *mcp.Server, k kind, name, title, description string, fn func(context.Context, In) (Out, error)) {
+	yes, no := true, false
+	a := &mcp.ToolAnnotations{Title: title, OpenWorldHint: &no, ReadOnlyHint: k == reads, IdempotentHint: k == repeats, DestructiveHint: &no}
+	if k == destroys {
+		a.DestructiveHint = &yes
+	}
+	mcp.AddTool(srv, &mcp.Tool{Name: name, Title: title, Description: description, Annotations: a},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
+			out, err := fn(ctx, in)
+			if err != nil && core.KindOf(err) == 0 {
+				if !errors.Is(err, context.Canceled) {
+					slog.Error("an MCP tool failed", "tool", name, "error", err)
+				}
+				err = errors.New("something went wrong on the server, try again")
+			}
+			return nil, out, err
+		})
+}

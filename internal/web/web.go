@@ -104,7 +104,7 @@ func (s *Site) page(w http.ResponseWriter, r *http.Request) {
 	b, name, err := s.load(r.Context(), r.URL.Path, core.ID(chi.URLParam(r, "id")))
 	status := http.StatusOK
 	switch core.KindOf(err) {
-	case core.KindNotFound:
+	case core.KindNotFound, core.KindInvalid:
 		status = http.StatusNotFound
 	case 0:
 		if err != nil {

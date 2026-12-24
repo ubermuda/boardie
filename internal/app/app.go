@@ -19,6 +19,8 @@ import (
 	"kanban/internal/config"
 	"kanban/internal/live"
 	"kanban/internal/mail"
+	"kanban/internal/mcpserver"
+	"kanban/internal/oauth"
 	"kanban/internal/postgres"
 	"kanban/internal/web"
 )
@@ -54,10 +56,15 @@ func New(ctx context.Context, c config.Config, version string) (*App, error) {
 	a.Boards = boards.NewService(d, d, d)
 	a.Access = access.NewService(d, d, d, mailer, c.URL)
 	a.Hub = live.NewHub(d, d)
+	grants, err := oauth.New(ctx, d, d, a.Access, c.URL)
+	if err != nil {
+		d.Close()
+		return nil, err
+	}
 	stopping, stop := context.WithCancel(context.Background())
 	a.stop = stop
 	a.API = api.New(api.Deps{
-		Config: c, Version: version, Boards: a.Boards, Access: a.Access, Hub: a.Hub, Journal: d,
+		Config: c, Version: version, Boards: a.Boards, Access: a.Access, OAuth: grants, Hub: a.Hub, Journal: d,
 		Network:  access.Network{Base: c.Base, Proxies: c.Proxies, Gateway: gateway()},
 		Sessions: d.Sessions(), Ping: d.Ping, Stopping: stopping,
 	})
@@ -65,6 +72,7 @@ func New(ctx context.Context, c config.Config, version string) (*App, error) {
 	r.Use(api.Recover, api.Secure)
 	a.API.Mount(r)
 	a.API.MountOIDC(r)
+	a.API.MountMCP(r, mcpserver.New(a.Boards, c.URL, version))
 	web.New(a.API).Mount(r)
 	a.Handler = r
 	return a, nil
@@ -86,6 +94,9 @@ func (a *App) tidy(ctx context.Context) {
 		}
 		if err := a.DB.PruneSessions(ctx); err != nil && ctx.Err() == nil {
 			slog.Warn("removing old sessions failed", "error", err)
+		}
+		if err := a.DB.PruneOAuth(ctx); err != nil && ctx.Err() == nil {
+			slog.Warn("removing old approvals failed", "error", err)
 		}
 		select {
 		case <-ctx.Done():

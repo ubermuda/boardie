@@ -49,6 +49,27 @@ export interface paths {
         patch: operations["rename-agent"];
         trace?: never;
     };
+    "/api/v1/approvals/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * See which agent asks to connect
+         * @description Used by the page where you approve it.
+         */
+        get: operations["get-approval"];
+        put?: never;
+        /** Connect the agent, or refuse it */
+        post: operations["answer-approval"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/archive": {
         parameters: {
             query?: never;
@@ -718,6 +739,11 @@ export interface components {
             lastActiveAt?: string;
             name: string;
         };
+        "Answer-approvalRequest": {
+            approve: boolean;
+            /** @description Shown next to every change it makes */
+            name?: string;
+        };
         ArchivedItem: {
             /** Format: date-time */
             archivedAt: string;
@@ -734,6 +760,12 @@ export interface components {
             name: string;
             /** @enum {string} */
             type: "card" | "list" | "board";
+        };
+        Asking: {
+            /** @description What the agent calls itself */
+            name: string;
+            /** @description Where the browser goes afterwards */
+            site: string;
         };
         Board: {
             /** Format: date-time */
@@ -1024,6 +1056,10 @@ export interface components {
             /** Format: uuid */
             listId: string;
         };
+        Next: {
+            /** @description Send the browser here */
+            url: string;
+        };
         Placement: {
             /**
              * Format: uuid
@@ -1126,7 +1162,9 @@ export type ActorRef = components['schemas']['ActorRef'];
 export type AddAgentRequest = components['schemas']['Add-agentRequest'];
 export type Added = components['schemas']['Added'];
 export type Agent = components['schemas']['Agent'];
+export type AnswerApprovalRequest = components['schemas']['Answer-approvalRequest'];
 export type ArchivedItem = components['schemas']['ArchivedItem'];
+export type Asking = components['schemas']['Asking'];
 export type Board = components['schemas']['Board'];
 export type BoardSummary = components['schemas']['BoardSummary'];
 export type BoardView = components['schemas']['BoardView'];
@@ -1152,6 +1190,7 @@ export type HistoryEntry = components['schemas']['HistoryEntry'];
 export type Item = components['schemas']['Item'];
 export type List = components['schemas']['List'];
 export type MoveCardRequest = components['schemas']['Move-cardRequest'];
+export type Next = components['schemas']['Next'];
 export type Placement = components['schemas']['Placement'];
 export type RenameAgentRequest = components['schemas']['Rename-agentRequest'];
 export type ResetPasswordRequest = components['schemas']['Reset-passwordRequest'];
@@ -1281,6 +1320,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Agent"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-approval": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Asking"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "answer-approval": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Answer-approvalRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Next"];
                 };
             };
             /** @description Error */

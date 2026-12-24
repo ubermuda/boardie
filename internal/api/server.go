@@ -22,6 +22,7 @@ import (
 	"kanban/internal/config"
 	"kanban/internal/core"
 	"kanban/internal/live"
+	"kanban/internal/oauth"
 )
 
 const Prefix = "/api/v1"
@@ -32,6 +33,7 @@ type Deps struct {
 	Network  access.Network
 	Boards   *boards.Service
 	Access   *access.Service
+	OAuth    *oauth.Service
 	Hub      *live.Hub
 	Journal  core.Journal
 	Sessions scs.CtxStore
@@ -107,6 +109,7 @@ func (s *Server) register(r chi.Router) {
 	s.eventRoutes(v1)
 	s.accessRoutes(v1)
 	s.agentRoutes(v1)
+	s.approvalRoutes(v1)
 }
 
 // operation describes one API call.
@@ -230,7 +233,11 @@ func Secure(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("X-Frame-Options", "DENY")
-		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		// Agents on the web may ask for approval in a popup, and must still
+		// see it close.
+		if r.URL.Path != "/approve" && r.URL.Path != "/oauth/authorize" {
+			h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		}
 		next.ServeHTTP(w, r)
 	})
 }

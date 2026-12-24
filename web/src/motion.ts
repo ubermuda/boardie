@@ -3,7 +3,7 @@
 // component, so what is on screen is always right and only looks softer.
 import { drag, dropped } from './drag'
 
-const inLine = '.card, .list:not(.new), .it, .cm, .parts > section, .wrap > .row'
+const inLine = '.card, .list:not(.new), .it, .cm, .parts > section, .wrap > .row, .rows > .row, .box'
 const alone = '.ft, .tile, .pop, .toast, dialog' // nothing around it has to make room
 const time = 180
 const ghosts = new WeakSet<Node>()
@@ -18,7 +18,8 @@ type Gone = { el: HTMLElement; next: Node | null; prev: Node | null }
 function appear(el: HTMLElement, box: HTMLElement) {
   if (el.matches('dialog')) return // has its own, in the styles
   el.animate({ opacity: [0, 1] }, { duration: time, easing: 'ease-out' })
-  if (!el.matches(inLine) || scrolls(box)) return
+  // A box in the settings scrolls into view, which needs its full size.
+  if (!el.matches(inLine) || el.matches('.box') || scrolls(box)) return
   const side = box.matches('.lists') ? 'Right' : 'Bottom'
   const s = getComputedStyle(el), now = px(s[`margin${side}`])
   const size = (side === 'Right' ? el.offsetWidth : el.offsetHeight) + px(s.marginTop) + px(getComputedStyle(box)[side === 'Right' ? 'columnGap' : 'rowGap'])
@@ -84,7 +85,7 @@ function look(all: MutationRecord[]) {
   for (const m of all) for (const n of m.removedNodes) if (n.isConnected) moved.add(n)
   for (const [box, { came, went, other }] of boxes) {
     if (other) continue
-    const fits = (el: HTMLElement) => el.isConnected ? el.matches(`${inLine}, ${alone}`) : (box.matches('.parts') ? el.matches('section') : box.matches('.wrap') ? el.matches('.row') : el.matches(`${inLine}, ${alone}`))
+    const fits = (el: HTMLElement) => el.isConnected ? el.matches(`${inLine}, ${alone}`) : (box.matches('.parts') ? el.matches('section') : box.matches('.wrap, .rows') ? el.matches('.row, .box') : el.matches(`${inLine}, ${alone}`))
     const a = [...came].filter((el) => !moved.has(el) && fits(el)), g = [...went.values()].filter((x) => fits(x.el))
     // Many at once is a new page or a filter, not something that happened.
     if (a.length + g.length > 4 || box.matches('.wrap') && a.length + g.length < came.size + went.size) continue

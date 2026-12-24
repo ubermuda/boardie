@@ -1,0 +1,220 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+	"golang.org/x/oauth2"
+	"golang.org/x/term"
+
+	"kanban/internal/boards"
+)
+
+func (a *app) login() *cobra.Command {
+	var name string
+	var withKey bool
+	c := command("login [address]", "Sign in, by approving it in your browser",
+		"kanban login https://kanban.example.com\nkanban login --name \"Backup script\"\nkanban login --with-key < key.txt", cobra.MaximumNArgs(1),
+		func(ctx context.Context, args []string) error {
+			old, err := load()
+			if err != nil {
+				old = saved{}
+			}
+			to := old.URL
+			if v := os.Getenv("KANBAN_URL"); v != "" {
+				to = v
+			}
+			if len(args) > 0 {
+				to = args[0]
+			}
+			if to == "" {
+				return fail(exitUsage, "Say which address to sign in to. For example: kanban login https://kanban.example.com")
+			}
+			if to, err = address(to); err != nil {
+				return err
+			}
+			s := saved{URL: to}
+			if withKey {
+				s.Key, err = a.readKey()
+			} else {
+				err = a.approve(ctx, &s, name)
+			}
+			if err != nil {
+				return err
+			}
+			a.api = &client{http: httpClient(), url: s.URL, version: a.version, bearer: s.Key}
+			if s.Token != nil {
+				a.api.bearer = s.Token.AccessToken
+			}
+			if _, err := call[[]boards.BoardSummary](ctx, a, "GET", "/boards", nil); err != nil {
+				return err
+			}
+			if err := locked(ctx, s.save); err != nil {
+				return err
+			}
+			return a.say(ok, "You are signed in to %s.", s.URL)
+		})
+	c.Flags().StringVar(&name, "name", "Kanban CLI", "shown next to every change; you can still change it in the browser")
+	c.Flags().BoolVar(&withKey, "with-key", false, "read a key from the input instead of opening a browser")
+	return c
+}
+
+func (a *app) readKey() (string, error) {
+	var b []byte
+	var err error
+	if f, isFile := a.in.(*os.File); isFile && a.terminal {
+		fmt.Fprint(a.err, "Key: ")
+		b, err = term.ReadPassword(int(f.Fd()))
+		fmt.Fprintln(a.err)
+	} else {
+		b, err = io.ReadAll(io.LimitReader(a.in, 4096))
+	}
+	key := strings.TrimSpace(string(b))
+	if err == nil && key == "" {
+		err = fail(exitUsage, "There was no key on the input.")
+	}
+	return key, err
+}
+
+func openBrowser(u string) error {
+	switch runtime.GOOS {
+	case "darwin":
+		return exec.Command("open", u).Start()
+	case "windows":
+		return exec.Command("rundll32", "url.dll,FileProtocolHandler", u).Start()
+	}
+	return exec.Command("xdg-open", u).Start()
+}
+
+// approve signs in through the browser, the way agents do.
+func (a *app) approve(ctx context.Context, s *saved, name string) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	h := httpClient()
+	ctx = context.WithValue(ctx, oauth2.HTTPClient, h)
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	defer l.Close()
+	back := "http://" + l.Addr().String() + "/callback"
+
+	b, _ := json.Marshal(obj{"client_name": name, "redirect_uris": []string{back}})
+	req, err := http.NewRequestWithContext(ctx, "POST", s.URL+"/oauth/register", bytes.NewReader(b))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := h.Do(req)
+	if err != nil {
+		return fail(exitFailed, "%s can't be reached: %v", s.URL, err)
+	}
+	var known struct {
+		ID string `json:"client_id"`
+	}
+	err = json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&known)
+	res.Body.Close()
+	if err != nil || known.ID == "" {
+		return fail(exitFailed, "%s didn't answer like Kanban does. Check the address.", s.URL)
+	}
+	s.ClientID = known.ID
+
+	conf, state, proof := s.oauth(), rand.Text(), oauth2.GenerateVerifier()
+	conf.RedirectURL = back
+	type result struct {
+		code string
+		err  error
+	}
+	got := make(chan result, 1)
+	srv := &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if r.URL.Path != "/callback" || q.Get("state") != state {
+			http.NotFound(w, r)
+			return
+		}
+		res, text := result{code: q.Get("code")}, "You are signed in. You can close this page."
+		if res.code == "" {
+			res.err, text = fail(exitSignIn, "The sign-in was refused in the browser."), "The sign-in was refused. You can close this page."
+		}
+		fmt.Fprintln(w, text)
+		select {
+		case got <- res:
+		default:
+		}
+	})}
+	go srv.Serve(l)
+	defer func() {
+		end, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		srv.Shutdown(end)
+	}()
+
+	at := conf.AuthCodeURL(state, oauth2.S256ChallengeOption(proof), oauth2.SetAuthURLParam("resource", s.URL))
+	fmt.Fprintf(a.err, "Approve this in your browser:\n%s\n", at)
+	openBrowser(at) // the address is on the screen when this fails
+	select {
+	case r := <-got:
+		if r.err != nil {
+			return r.err
+		}
+		s.Token, err = conf.Exchange(ctx, r.code, oauth2.VerifierOption(proof))
+		if err != nil {
+			return fail(exitFailed, "Signing in didn't work: %v", err)
+		}
+		return nil
+	case <-ctx.Done():
+		return fail(exitSignIn, "Nobody approved it within 5 minutes. Without a browser on this computer, use a key: kanban login --with-key")
+	}
+}
+
+func (a *app) logout() *cobra.Command {
+	return command("logout", "Sign out on this computer", "", cobra.NoArgs, func(ctx context.Context, _ []string) error {
+		s, err := load()
+		if err != nil {
+			s = saved{}
+		}
+		if s.Token != nil {
+			// Best effort: without a connection it can still be cut off in Settings.
+			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			form := url.Values{"token": {s.Token.RefreshToken}, "client_id": {s.ClientID}}
+			if req, err := http.NewRequestWithContext(ctx, "POST", s.URL+"/oauth/revoke", strings.NewReader(form.Encode())); err == nil {
+				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+				if res, err := httpClient().Do(req); err == nil {
+					res.Body.Close()
+				}
+			}
+		}
+		p, err := configPath()
+		if err != nil {
+			return err
+		}
+		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return a.say(ok, "You are signed out on this computer. Its name stays in Settings, under \"Agents and scripts\", until you disconnect it there.")
+	})
+}
+
+func (a *app) status() *cobra.Command {
+	return command("status", "Show where you are signed in", "", cobra.NoArgs, func(ctx context.Context, _ []string) error {
+		all, err := call[[]boards.BoardSummary](ctx, a, "GET", "/boards", nil)
+		if err != nil {
+			return err
+		}
+		return a.say(obj{"url": a.api.url, "boards": len(all.v)}, "You are signed in to %s, with %s.", a.api.url, count(len(all.v), "board"))
+	})
+}

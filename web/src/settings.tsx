@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { ApiError, call } from './api'
-import { harnesses, type Step } from './harnesses'
+import { harnesses, skill, type Step } from './harnesses'
 import { path } from './router'
 import { loadAgents, online, problem, run, session, shownAgents } from './store'
 import { setTheme, theme, type Theme } from './theme'
@@ -53,8 +53,13 @@ function Connect() {
   return (
     <div class="connect">
       <div><label class="l" for="hs">Which agent do you use?</label><select class="field" id="hs" value={id} onChange={(e) => pick(e.currentTarget.value)}>{harnesses.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
-      {h.steps(location.origin + '/mcp').map((s) => <CodeStep key={id + s.code} s={s} />)}
+      {h.steps(location.origin).map((s) => <CodeStep key={id + s.code} s={s} />)}
       {h.note && <p class="hint">{h.note}</p>}
+      <details><summary>Or use the command line</summary><div class="connect">
+        <p>For agents that work in a shell. Install the command first, as <span class="mono">docs/cli.md</span> in the <a data-plain href="/source.tar.gz">source code</a> explains.</p>
+        <CodeStep key={'login'} s={{ say: 'Sign in. Your browser opens, and you approve it there.', code: 'kanban login ' + location.origin }} />
+        <CodeStep key={'skill' + id} s={skill(id, location.origin)} />
+      </div></details>
     </div>
   )
 }

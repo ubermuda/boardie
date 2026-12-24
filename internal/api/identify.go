@@ -64,13 +64,18 @@ func (s *Server) Identify(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if h := r.Header.Get("Authorization"); h != "" {
 			key, _ := Bearer(h)
-			actor, err := s.Access.CheckKey(r.Context(), key)
+			// Agents that were approved in the browser have a token instead.
+			check := s.Access.CheckKey
+			if !access.IsKey(key) && s.OAuth != nil {
+				check = s.OAuth.CheckAPI
+			}
+			actor, err := check(r.Context(), key)
 			if err != nil && core.KindOf(err) == 0 {
 				s.sessions.ErrorFunc(w, r, err)
 				return
 			}
 			proceed(w, r, Visitor{Actor: actor, Failed: err, Still: func(ctx context.Context) bool {
-				_, err := s.Access.CheckKey(ctx, key)
+				_, err := check(ctx, key)
 				return err == nil
 			}})
 			return

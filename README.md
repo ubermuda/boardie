@@ -22,7 +22,8 @@ that, nobody else can sign up. On your local network you can go without one.
 
 [docs/install.md](docs/install.md) has the rest: your own address, reverse
 proxies, all settings, updates, backups and how to restore them.
-[docs/agents.md](docs/agents.md) explains how to connect agents and scripts.
+[docs/agents.md](docs/agents.md) explains how to connect agents and scripts, and
+[docs/cli.md](docs/cli.md) the command line.
 
 ## Work on it
 

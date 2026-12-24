@@ -1,0 +1,234 @@
+package app_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"kanban/internal/cli"
+)
+
+type output struct {
+	code      int
+	out, errs string
+}
+
+// kanban runs the command line tool.
+func kanban(in string, args ...string) output {
+	var out, errs bytes.Buffer
+	code := cli.Run(context.Background(), "test", args, strings.NewReader(in), &out, &errs)
+	return output{code, out.String(), errs.String()}
+}
+
+func worked(t *testing.T, in string, args ...string) string {
+	t.Helper()
+	o := kanban(in, args...)
+	if o.code != 0 {
+		t.Fatalf("kanban %q: %d %s", args, o.code, o.errs)
+	}
+	return o.out
+}
+
+func refused(t *testing.T, code int, says string, args ...string) {
+	t.Helper()
+	if o := kanban("", args...); o.code != code || !strings.Contains(o.errs, says) {
+		t.Fatalf("kanban %q: %d %s, wanted %d %s", args, o.code, o.errs, code, says)
+	}
+}
+
+func made(t *testing.T, args ...string) string {
+	t.Helper()
+	var v struct{ ID string }
+	if err := json.Unmarshal([]byte(worked(t, "", append(args, "--json")...)), &v); err != nil || v.ID == "" {
+		t.Fatal(args, err)
+	}
+	return v.ID
+}
+
+func cliHome(t *testing.T) string {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	for _, k := range []string{"KANBAN_URL", "KANBAN_KEY", "KANBAN_BOARD"} {
+		t.Setenv(k, "")
+	}
+	return filepath.Join(dir, "kanban", "login.json")
+}
+
+func TestCommandLine(t *testing.T) {
+	in := start(t)
+	you := in.setUp()
+	script, _ := in.agent(you, "Script")
+	cliHome(t)
+	refused(t, 4, "Sign in first", "board", "list")
+	t.Setenv("KANBAN_URL", in.url)
+	refused(t, 4, "not signed in", "board", "list")
+	t.Setenv("KANBAN_KEY", script.key)
+
+	worked(t, "", "board", "add", "Website", "--list", "To do", "--list", "Doing", "--list", "Done")
+	worked(t, "", "board", "add", "House", "--list", "Doing", "--list", "Paint")
+	refused(t, 3, "More than one list", "card", "add", "Fix login", "--list", "Doing")
+	refused(t, 3, "There is no list", "card", "add", "Fix login", "--list", "Nope")
+	card := made(t, "card", "add", "Fix login", "--list", "doing", "--board", "website")
+	worked(t, "one\ntwo\n", "card", "add", "Second", "-l", "Doing", "-b", "Website", "-d", "-")
+	// Cards are found on any board, and what follows is looked up on the same one.
+	worked(t, "", "card", "move", "Second", "--first")
+	worked(t, "", "card", "move", "fix login", "--list", "Done")
+	worked(t, "", "card", "edit", "Fix login", "--title", "Fix \x1b[31mlogin", "--description", "First")
+	worked(t, "", "card", "edit", card, "--description", "Later")
+	worked(t, "", "checklist", "add", card, "Steps", "--item", "Reproduce", "--item", "Fix")
+	comment := made(t, "comment", "add", in.url+"/c/"+card, "Only on Safari")
+
+	pic := filepath.Join(t.TempDir(), "notes.txt")
+	os.WriteFile(pic, []byte("hello"), 0o600)
+	file := made(t, "file", "add", card, pic)
+	t.Chdir(t.TempDir())
+	worked(t, "", "file", "get", file)
+	if b, _ := os.ReadFile("notes.txt"); string(b) != "hello" {
+		t.Fatalf("%q", b)
+	}
+	refused(t, 1, "already exists", "file", "get", file)
+
+	var v struct {
+		Items   []struct{ ID string }
+		History []struct {
+			ID          string
+			HasPrevious bool
+		}
+	}
+	json.Unmarshal([]byte(worked(t, "", "card", "show", card, "--json")), &v)
+	worked(t, "", "item", "check", v.Items[0].ID)
+	seen := worked(t, "", "card", "show", card)
+	for _, want := range []string{"In Done on Website", "Later", "[x] " + v.Items[0].ID, "Only on Safari", "notes.txt (text/plain", "Script"} {
+		if !strings.Contains(seen, want) {
+			t.Errorf("%q is missing in:\n%s", want, seen)
+		}
+	}
+	if strings.Contains(seen, "\x1b") {
+		t.Error("a title can control the terminal")
+	}
+	for _, h := range v.History {
+		if h.HasPrevious {
+			worked(t, "", "history", "restore", h.ID)
+			break
+		}
+	}
+	if seen = worked(t, "", "card", "show", card); !strings.Contains(seen, "First") {
+		t.Error("the description didn’t come back", seen)
+	}
+
+	// Deleting needs a yes, and an archived card.
+	refused(t, 2, "--yes", "comment", "delete", comment)
+	worked(t, "", "comment", "delete", comment, "--yes")
+	refused(t, 3, "no archived card", "card", "delete", "Second", "--yes")
+	worked(t, "", "card", "archive", "Second")
+	if seen = worked(t, "", "archive"); !strings.Contains(seen, "Second") {
+		t.Error(seen)
+	}
+	refused(t, 2, "card Second for good", "card", "delete", "Second")
+	worked(t, "", "card", "restore", "Second")
+	worked(t, "", "card", "archive", "Second")
+	worked(t, "", "card", "delete", "Second", "-y")
+	refused(t, 2, "--limit takes a number", "list", "edit", "Paint", "--limit", "many")
+	worked(t, "", "list", "edit", "Paint", "--limit", "3")
+	if seen = worked(t, "", "board", "show", "House"); !strings.Contains(seen, "Paint (0 cards, limit 3)") {
+		t.Error(seen)
+	}
+
+	t.Setenv("KANBAN_KEY", "kb_wrong")
+	refused(t, 4, "Sign in with: kanban login", "board", "list")
+}
+
+var approveURL = regexp.MustCompile(`http\S+/oauth/authorize\S+`)
+
+func TestCommandLineSignIn(t *testing.T) {
+	in := start(t)
+	you := in.setUp()
+	file := cliHome(t)
+
+	var errs safe
+	done := make(chan int)
+	go func() {
+		var out bytes.Buffer
+		done <- cli.Run(context.Background(), "test", []string{"login", in.url, "--name", "Shell"}, strings.NewReader(""), &out, &errs)
+	}()
+	var at string
+	for range 100 {
+		if at = approveURL.FindString(errs.String()); at != "" {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if at == "" {
+		t.Fatal(errs.String())
+	}
+	_, h, _ := you.send("GET", strings.TrimPrefix(at, in.url), nil)
+	page, _ := url.Parse(h.Get("Location"))
+	var v struct{ URL string }
+	you.ok("POST", "/api/v1/approvals/"+page.Query().Get("request"), obj{"approve": true, "name": "Shell"}, &v)
+	res, err := http.Get(v.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if code := <-done; code != 0 {
+		t.Fatal(code, errs.String())
+	}
+	worked(t, "", "board", "add", "Mine")
+	if i, err := os.Stat(file); err != nil || i.Mode().Perm() != 0o600 {
+		t.Fatal(i.Mode(), err)
+	}
+
+	// Commands that run together renew the access once, and all keep working.
+	was, _ := os.ReadFile(file)
+	var s map[string]any
+	json.Unmarshal(was, &s)
+	s["token"].(map[string]any)["expiry"] = time.Now().Add(-time.Hour)
+	old, _ := json.Marshal(s)
+	os.WriteFile(file, old, 0o600)
+	var all sync.WaitGroup
+	for range 8 {
+		all.Go(func() {
+			if o := kanban("", "board", "list"); o.code != 0 {
+				t.Error(o)
+			}
+		})
+	}
+	all.Wait()
+	worked(t, "", "status")
+
+	// The sign-in is only for the address it was made for.
+	t.Setenv("KANBAN_URL", "http://127.0.0.1:1")
+	refused(t, 4, "not signed in to http://127.0.0.1:1", "board", "list")
+	t.Setenv("KANBAN_URL", "")
+
+	now, _ := os.ReadFile(file)
+	worked(t, "", "logout")
+	refused(t, 4, "Sign in first", "status")
+	os.WriteFile(file, now, 0o600)
+	refused(t, 4, "Sign in with: kanban login", "status")
+}
+
+type safe struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *safe) Write(b []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(b)
+}
+func (s *safe) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}

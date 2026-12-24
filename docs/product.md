@@ -33,3 +33,12 @@ star is theirs. Don't change those without asking.
   The name is in the card's history and on comments.
 - ★ Settings shows how to connect each agent, picked from a dropdown, with the
   install's own address filled in. The list is in `web/src/harnesses.ts`.
+- ★ There is a command line tool for agents that work in a shell, and for scripts.
+  It is a client of the public API with no rules of its own. It never guesses
+  between things with the same name, and asks before deleting for good.
+- ★ Every install serves `/agents.md`, which tells an agent how to connect, and
+  `/skill.md`, a small skill for the command line. Both work without signing in,
+  so they say nothing about the boards or the account. A test checks every
+  command in them and in the guides.
+- An agent approved for MCP can't use the API with the same approval. The command
+  line asks for all of the app.

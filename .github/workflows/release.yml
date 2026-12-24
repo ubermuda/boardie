@@ -1,20 +1,26 @@
 # Pushing a tag such as v1.2.3 publishes the image, the command line tool and a
-# release. Started by hand, it builds the same things and publishes nothing.
+# release. Started by hand, or by a pull request that changes how this works, it
+# builds the same things and publishes nothing.
 name: Release
 on:
   push: { tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+-*"] }
   workflow_dispatch:
+  pull_request: { paths: [.github/workflows/release.yml, .goreleaser.yaml, Dockerfile] }
+env:
+  PUBLISH: ${{ github.event_name == 'push' }}
 permissions:
   contents: read
 concurrency:
-  group: release
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   check:
+    if: github.event_name != 'pull_request' # runs on its own there
     uses: ./.github/workflows/check.yml
 
   image:
     needs: check
+    if: ${{ !cancelled() && (needs.check.result == 'success' || github.event_name == 'pull_request') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -31,9 +37,9 @@ jobs:
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-            type=sha,enable=${{ github.ref_type != 'tag' }}
+            type=sha,enable=${{ env.PUBLISH == 'false' }}
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        if: github.ref_type == 'tag'
+        if: env.PUBLISH == 'true'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -42,16 +48,17 @@ jobs:
         with:
           context: .
           platforms: linux/amd64,linux/arm64
-          push: ${{ github.ref_type == 'tag' }}
+          push: ${{ env.PUBLISH }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
-            VERSION=${{ github.ref_type == 'tag' && steps.meta.outputs.version || 'dev' }}
+            VERSION=${{ env.PUBLISH == 'true' && steps.meta.outputs.version || 'dev' }}
             COMMIT=${{ github.sha }}
 
   # Last, so that a release never points at an image that isn't there.
   release:
     needs: image
+    if: ${{ !cancelled() && needs.image.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -59,9 +66,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0, persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version: 1.27.5, cache: false }
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: v2.20.7
-          args: release --clean ${{ github.ref_type != 'tag' && '--snapshot' || '' }}
+          args: release --clean ${{ env.PUBLISH == 'false' && '--snapshot' || '' }}
         env:
-          GITHUB_TOKEN: ${{ github.ref_type == 'tag' && secrets.GITHUB_TOKEN || '' }}
+          GITHUB_TOKEN: ${{ env.PUBLISH == 'true' && secrets.GITHUB_TOKEN || '' }}

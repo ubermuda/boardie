@@ -56,9 +56,19 @@ type Placement struct {
 	First bool
 }
 
+func (p Placement) check() error {
+	if p.After != nil && p.First {
+		return core.Invalid("Say after or first, not both.")
+	}
+	return nil
+}
+
 // place returns the position for a list placed among its siblings, which are
 // sorted and don't include the list itself.
 func place(siblings []List, p Placement) (string, error) {
+	if err := p.check(); err != nil {
+		return "", err
+	}
 	i := len(siblings)
 	if p.After != nil {
 		i = slices.IndexFunc(siblings, func(l List) bool { return l.ID == *p.After }) + 1

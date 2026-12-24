@@ -144,7 +144,7 @@ func pasts(all []boards.HistoryEntry, max int) []past {
 // place says where something goes. Shared by the tools that need it.
 type place struct {
 	After *core.ID `json:"after,omitempty" jsonschema:"ID of the one it goes right after"`
-	First bool     `json:"first,omitempty" jsonschema:"put it first. Without after or first it goes last"`
+	First bool     `json:"first,omitempty" jsonschema:"put it first. Not together with after. Without either it goes last"`
 }
 
 func (p place) to() boards.Placement { return boards.Placement{After: p.After, First: p.First} }
@@ -196,7 +196,7 @@ func (s *Server) tools(srv *mcp.Server) {
 			}
 			return out, nil
 		})
-	add(srv, reads, "get_card", "Get a card", "Shows everything on a card: description, checklists, comments, attachments and recent history.",
+	add(srv, reads, "get_card", "Get a card", "Shows everything on a card: description, checklists, comments, attachments and the latest 20 history entries. get_card_history has the rest.",
 		func(ctx context.Context, in cardID) (card, error) {
 			v, err := s.boards.Card(ctx, in.CardID)
 			if err != nil {
@@ -239,7 +239,7 @@ func (s *Server) tools(srv *mcp.Server) {
 			d, err := s.boards.PreviousDescription(ctx, in.HistoryID)
 			return text{d.Text}, err
 		})
-	add(srv, reads, "list_archive", "List the archive", "Lists archived cards, lists and boards, latest first.",
+	add(srv, reads, "list_archive", "List the archive", "Lists archived cards, lists and boards of all boards, latest first.",
 		func(ctx context.Context, in struct {
 			Type   string    `json:"type,omitempty" jsonschema:"only this type: card, list or board"`
 			Before time.Time `json:"before,omitzero" jsonschema:"only what was archived before this time"`
@@ -449,7 +449,7 @@ func (s *Server) tools(srv *mcp.Server) {
 	}
 	add(srv, changes, "archive", "Archive a card, list or board", "Moves a card, list or board to the archive. A list takes its cards along. The restore tool brings it back.",
 		choose(s.boards.ArchiveCard, s.boards.ArchiveList, s.boards.ArchiveBoard))
-	add(srv, changes, "restore", "Restore from the archive", "Brings back an archived card, list or board.",
+	add(srv, changes, "restore", "Restore from the archive", "Brings back an archived card, list or board. A card goes to the end of its list and a list to the end of its board.",
 		choose(s.boards.RestoreCard, s.boards.RestoreList, s.boards.RestoreBoard))
 	add(srv, destroys, "delete", "Delete from the archive", "Deletes an archived card, list or board and everything in it, for good. This can't be undone.",
 		choose(s.boards.DeleteCard, s.boards.DeleteList, s.boards.DeleteBoard))

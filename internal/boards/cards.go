@@ -101,6 +101,9 @@ func (s *Service) CreateCard(ctx context.Context, list core.ID, n NewCard) (c Ca
 // cardPosition returns the position for a card placed in a list. card itself
 // is ignored when it is already there.
 func (s *Service) cardPosition(ctx context.Context, owner, list, card core.ID, p Placement) (string, error) {
+	if err := p.check(); err != nil {
+		return "", err
+	}
 	var a, b string
 	var err error
 	switch {

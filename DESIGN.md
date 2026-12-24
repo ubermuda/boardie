@@ -220,8 +220,8 @@ Faces, radio buttons and the loading ring are always circles.
 - ★ The side with the form has a clean edge and a tight shadow on the cards, as if
   it lies on top of them. No fade.
 - ★ The side with the form is frosted glass, on trial (solid before). The cards go
-  on behind it. The glass is clear enough to make out their shapes, but not to
-  read them, and it has a thin light edge. The gray text on it is a bit stronger.
+  on behind it. You notice them moving, but their outlines are soft: a blur of
+  38 px was too subtle and 13 px too clear. It has a thin light edge. The gray text on it is a bit stronger.
   It is solid for people who ask their device for less transparency.
 - ★ The cards stay on their side. The form as a card on top of them made the page
   too busy.

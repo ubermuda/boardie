@@ -93,7 +93,9 @@ dialog.over { position: fixed; inset: 0; width: 100%; height: 100%; max-width: n
 .parts { display: grid; gap: 28px; align-content: start } .parts h3 { margin-bottom: 8px } .parts .slim h3 { margin: 0 } aside, .tools { display: grid; gap: 10px; align-content: start }
 .dlg { position: relative } .drop { position: absolute; inset: 0; z-index: 5; pointer-events: none; border-radius: inherit; background: color-mix(in oklab, var(--dlg) 82%, transparent); outline: 3px dashed var(--act); outline-offset: -12px } .drop span { position: sticky; top: calc(50dvh - 60px); display: block; width: max-content; margin: 80px auto; padding: 12px 22px; border-radius: 99px; background: var(--act); color: var(--on); font-size: 17px; font-weight: 700 }
 .sect { display: flex; align-items: center; gap: 10px } .sect svg, .kh > svg { flex: none; color: var(--soft) }
-.desc { margin: 0 -12px; padding: 8px 12px; border-radius: 14px; cursor: pointer } .desc:hover { background: var(--panel) } .desc.none { margin: 0; padding: 12px 14px; border: 0; color: var(--soft); background: var(--panel); font-weight: 550 } .desc.none:hover { background: var(--quiet); color: var(--ink) }
+/* What is in a section lines up with its title, past the icon. */
+.two section { padding-left: 26px } .two section > :is(.head, .kh, .sect) { margin-left: -26px }
+.desc { margin: -6px -12px -8px; padding: 8px 12px; border-radius: 14px; cursor: pointer } .desc:hover { background: var(--panel) } .desc.none { margin: 0; padding: 12px 14px; border: 0; color: var(--soft); background: var(--panel); font-weight: 550 } .desc.none:hover { background: var(--quiet); color: var(--ink) }
 .unseen:not(:focus) { position: absolute; opacity: 0; pointer-events: none }
 .kh { display: flex; align-items: center; gap: 10px; margin-bottom: 8px } .field.bare { flex: 1; border-color: transparent; background: transparent; font-weight: 700; padding: 4px 0 } .kh .hint { white-space: nowrap }
 .bar { height: 8px; border-radius: 4px; background: var(--panel); overflow: hidden; margin-bottom: 8px } .bar div { height: 100%; border-radius: 4px; background: var(--act) }
@@ -110,7 +112,7 @@ dialog.over { position: fixed; inset: 0; width: 100%; height: 100%; max-width: n
 
 @media (max-width: 680px) {
   .two { grid-template-columns: minmax(0, 1fr); padding: 4px 18px 24px } .art, .top > .wide, .top > a > .wide { display: none } .ct { padding: 14px 12px 8px 20px } .note { margin-inline: 18px } .top { gap: 0; padding-inline: 6px } .top > a, .top > button, .bn { padding: 0 9px }
-  .kh { flex-wrap: wrap } .kh .field.bare { flex-basis: calc(100% - 26px) } .kh .hint { margin-right: auto }
+  .kh { flex-wrap: wrap } .kh .field.bare { flex-basis: calc(100% - 26px) } .kh .hint { margin-right: auto; padding-left: 26px }
   .lists { padding: 12px; gap: 12px } h1 { font-size: 28px } dialog.over { padding: 10px 8px } .wrap { padding-top: 22px }
 }
 @media (prefers-reduced-motion: reduce) { .addc textarea { transition: none } }

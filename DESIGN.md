@@ -199,9 +199,12 @@ Faces, radio buttons and the loading ring are always circles.
 
 ## Motion
 
-- ★ Elements fade in and out, and so does the highlight. This is for what appears
-  or goes away: cards, lists, and everything in a card. It takes 140 to 180 ms,
-  and the space around them opens or closes at the same time.
+- ★ Elements fade in and out, and so does the highlight. A new card only fades in,
+  at its full size and in its place.
+- The space for it opens first, in 160 ms, and then it fades in over 320 ms. What
+  goes away fades out over 200 ms, and then the space closes. Lists, checklist
+  items, comments and rows do the same. Menus and messages, which need no space,
+  fade in 140 to 180 ms.
 - The highlight on a card that an agent changed fades in over 300 ms, stays for
   2.6 seconds after the last change, and fades out over 400 ms.
 - Motion never makes anyone wait: what appears can be used from the first frame,

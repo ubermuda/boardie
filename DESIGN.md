@@ -71,7 +71,9 @@ Faces, radio buttons and the loading ring are always circles.
 
 ## The bar
 
-- ★ A normal full-width bar at the top.
+- ★ A normal full-width bar at the top. The bird is on the left and also opens all
+  boards, so "Boards" can disappear on a phone.
+- ★ All the links are on the right: Boards, Archive, Shortcuts, Settings.
 - Board name and its menu on the left, everything else on the right.
 
 ## Buttons

@@ -61,9 +61,10 @@ function Bar({ board, at }: { board: string | undefined; at: string }) {
   const here = (k: string) => at === k ? 'page' as const : undefined
   return (
     <header class="top">
-      <a href="/" aria-label="All boards" aria-current={here('')}><Logo /><span class="wide">Boards</span></a>
+      <a href="/" aria-label="Boardie, all boards" title="All boards"><Logo /></a>
       {board && <><BoardMenu key={board} id={board} /><State id={board} /></>}
       <div class="gap" />
+      <a class="wide" href="/" aria-current={here('')}>Boards</a>
       <a href="/archive" aria-current={here('archive')} onPointerEnter={Archive.preload}>Archive</a>
       <button class="wide" onClick={() => setKeys(true)}>Shortcuts</button>
       <a href="/settings" aria-current={here('settings')} onPointerEnter={Settings.preload}>Settings</a>

@@ -2,7 +2,7 @@ import type { ComponentChildren, FunctionComponent } from 'preact'
 import { h } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { signal } from '@preact/signals'
-import { ChevronDown, ChevronsRightLeft, Ellipsis, type IconNode, MessageSquare, Paperclip, Plus as PlusShape, SquareCheck, TextAlignStart, User, X } from 'lucide'
+import { Bot, ChevronDown, ChevronsRightLeft, Ellipsis, type IconNode, MessageSquare, Paperclip, Plus as PlusShape, SquareCheck, TextAlignStart, User, X } from 'lucide'
 import { states } from './store'
 
 type Svg = { size?: number; label?: string }
@@ -108,6 +108,9 @@ export function when(at: string): string {
 }
 export const Time = ({ at }: { at: string }) => <time class="hint" dateTime={at} title={new Date(at).toLocaleString()}>{when(at)}</time>
 
+const Robot = icon(Bot, 16, 1.8)
+/** Marks what an agent or script did. */
+export const Auto = () => <span class="bot" title="Automated"><Robot label="Automated" /></span>
 export const who = (a: { name: string; automated: boolean }) => a.automated ? a.name : 'You'
 export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 

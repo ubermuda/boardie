@@ -12,7 +12,7 @@ import { back, boardPath } from './router'
 import { canEdit, loadCard, loadHistory, problem, run, session, shownBoard, shownCard, type ShownCard } from './store'
 import { toast } from './toast'
 import type { Attachment, Comment, HistoryEntry, Item } from './types'
-import { Act, Clip, Close, Dialog, Edit, focus, Person, plural, Plus, question, Speech, State, Text, Time, useLeave, Wait, who } from './ui'
+import { Act, Auto, Clip, Close, Dialog, Edit, focus, Person, plural, Plus, question, Speech, State, Text, Time, useLeave, Wait, who } from './ui'
 
 const sure = (title: string, text: string, label: string, yes: () => void) => { question.value = { title, text, label, yes } }
 
@@ -231,7 +231,7 @@ function CommentLine({ card, m }: { card: string; m: Comment }) {
     <article class="cm">
       <span class={'face' + (m.author.automated ? ' auto' : '')} aria-hidden="true">{m.author.automated ? name.slice(0, 1).toUpperCase() : <Person />}</span>
       <div>
-        <div class="cmh"><strong>{name}</strong>{m.author.automated && <span class="auto">Automated</span>}<Time at={m.createdAt} />{m.editedAt && <span class="hint">Edited</span>}<State id={m.id} /></div>
+        <div class="cmh"><strong>{name}</strong>{m.author.automated && <Auto />}<Time at={m.createdAt} />{m.editedAt && <span class="hint">Edited</span>}<State id={m.id} /></div>
         {draft === null
           ? <><div class="say"><Markdown text={m.text} /></div><div class="cma"><button aria-label="Edit comment" onClick={() => set(m.text)}>Edit</button><button aria-label="Delete comment" onClick={() => sure('Delete this comment?', 'This can’t be undone.', 'Delete', () => deleteComment(card, m.id))}>Delete</button></div></>
           : <><textarea class="field" aria-label="Edit comment" ref={focus} rows={3} value={draft} onInput={(e) => set(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save(); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (draft === m.text) set(null) } }} />
@@ -249,7 +249,7 @@ function HistoryLine({ card, h, fixed }: { card: string; h: HistoryEntry; fixed:
   }
   const Icon = pastIcon(h.text)
   return (
-    <div class="hl"><span class="hi"><Icon /></span><div><strong>{who(h.actor)}</strong> {h.text} {h.actor.automated && <><span class="auto">Automated</span> </>}<Time at={h.at} />
+    <div class="hl"><span class="hi"><Icon /></span><div><strong>{who(h.actor)}</strong> {h.actor.automated && <><Auto /> </>}{h.text} <Time at={h.at} />
       {h.hasPrevious && <> <Act class="link" quiet aria-expanded={text !== null} act={show}>{text === null ? 'See earlier version' : 'Hide earlier version'}</Act></>}
       {text !== null && <div class="preview"><p class="pre">{text || 'It was empty.'}</p>{!fixed && <button class="btn sm sec" onClick={() => { restoreDescription(card, h.id, text); set(null) }}>Restore this version</button>}</div>}
     </div></div>

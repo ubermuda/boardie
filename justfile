@@ -1,3 +1,5 @@
+commit := `git rev-parse HEAD`
+
 # List the commands
 default:
     @just --list
@@ -37,13 +39,13 @@ start-over: web
 build version="dev": web
     docker run --rm -v "$PWD":/src -w /src -v boardie-gomod:/go/pkg/mod -v boardie-gocache:/root/.cache/go-build -e CGO_ENABLED=0 \
         -e GOOS={{ if os() == "macos" { "darwin" } else { os() } }} -e GOARCH={{ if arch() == "aarch64" { "arm64" } else { "amd64" } }} \
-        golang:1.27.5 go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version={{version}}" -o bin/boardie ./cmd/boardie
+        golang:1.27.5 go build -trimpath -buildvcs=false -ldflags "-s -w -X github.com/ubermuda/boardie/internal/build.Version={{version}} -X github.com/ubermuda/boardie/internal/build.Commit={{commit}}" -o bin/boardie ./cmd/boardie
 
 # Build the command line tool for this computer and put it in ~/.local/bin
 install-cli to="~/.local/bin" version="dev":
     docker run --rm -v "$PWD":/src -w /src -v boardie-gomod:/go/pkg/mod -v boardie-gocache:/root/.cache/go-build -e CGO_ENABLED=0 \
         -e GOOS={{ if os() == "macos" { "darwin" } else { os() } }} -e GOARCH={{ if arch() == "aarch64" { "arm64" } else { "amd64" } }} \
-        golang:1.27.5 go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version={{version}}" -o bin/cli/boardie ./cmd/cli
+        golang:1.27.5 go build -trimpath -buildvcs=false -ldflags "-s -w -X github.com/ubermuda/boardie/internal/build.Version={{version}} -X github.com/ubermuda/boardie/internal/build.Commit={{commit}}" -o bin/cli/boardie ./cmd/cli
     mkdir -p {{to}}
     install -m 755 bin/cli/boardie {{to}}/boardie
     @echo "Installed. Next: boardie login http://localhost:8090"

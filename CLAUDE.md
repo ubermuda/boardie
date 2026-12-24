@@ -10,8 +10,13 @@ Go server, TypeScript web app, PostgreSQL, AGPL.
 
 ## Git
 
-Work on a branch and merge it into `main` with `git merge --no-ff`. The gate
-is `just check`; it must pass before a merge.
+Work on a branch and open a pull request to `main`. Run `just check` first; the
+same checks run on GitHub (`.github/workflows/check.yml`), also against every
+supported PostgreSQL. All must pass before a merge. The title of a pull request
+becomes a line in the release notes, so write it for the people who use the app.
+
+`docs/releasing.md` explains how a version is published. Only the owner decides
+when, and with which number: never create a version tag on your own.
 
 ## Commands
 

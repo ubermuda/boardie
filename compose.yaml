@@ -2,8 +2,9 @@
 name: boardie
 services:
   app:
-    build: { context: ., args: { VERSION: "${BOARDIE_VERSION:-1.0.0}" } }
-    image: boardie:${BOARDIE_VERSION:-1.0.0}
+    # Set BOARDIE_VERSION to stay on one version. With --build it is built here instead.
+    image: ghcr.io/ubermuda/boardie:${BOARDIE_VERSION:-latest}
+    build: { context: ., args: { COMMIT: "${BOARDIE_COMMIT:-}" } }
     restart: unless-stopped
     depends_on: { db: { condition: service_healthy } }
     environment:

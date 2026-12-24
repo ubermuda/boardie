@@ -1200,12 +1200,16 @@ export interface components {
             canEmail: boolean;
             /** @description The account can be skipped, because this is the local network */
             canSkip?: boolean;
+            /** @description The full hash of the commit it was built from, when that is known. Only when the boards can be used. */
+            commit?: string;
             /** Format: int64 */
             maxUploadMb: number;
             /** @description The install has no email and password */
             noPassword?: boolean;
             /** @description Name of the OpenID Connect provider, when one is set up */
             oidcName?: string;
+            /** @description False when somebody built this version themselves */
+            released: boolean;
             /** @description False when let in by the local network setting */
             signedIn: boolean;
             /**

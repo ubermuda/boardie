@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/httprate"
 
 	"github.com/ubermuda/boardie/internal/access"
+	"github.com/ubermuda/boardie/internal/build"
 	"github.com/ubermuda/boardie/internal/core"
 )
 
@@ -19,6 +20,8 @@ type Session struct {
 	State       string `json:"state" enum:"setup,signed-out,open" doc:"setup: there is no account yet. open: the boards can be used."`
 	SignedIn    bool   `json:"signedIn" doc:"False when let in by the local network setting"`
 	Version     string `json:"version"`
+	Released    bool   `json:"released" doc:"False when somebody built this version themselves"`
+	Commit      string `json:"commit,omitempty" doc:"The full hash of the commit it was built from, when that is known. Only when the boards can be used."`
 	OIDCName    string `json:"oidcName,omitempty" doc:"Name of the OpenID Connect provider, when one is set up"`
 	CanEmail    bool   `json:"canEmail" doc:"Password resets can be sent by email"`
 	MaxUploadMB int64  `json:"maxUploadMb"`
@@ -31,7 +34,7 @@ type Session struct {
 
 func (s *Server) Session(ctx context.Context) (Session, error) {
 	v := visitor(ctx)
-	out := Session{State: "signed-out", SignedIn: v.SignedIn, Version: s.Version, CanEmail: s.Access.CanEmail(), MaxUploadMB: s.Config.MaxUploadMB}
+	out := Session{State: "signed-out", SignedIn: v.SignedIn, Version: s.Version, Released: build.Released(), CanEmail: s.Access.CanEmail(), MaxUploadMB: s.Config.MaxUploadMB}
 	if s.Config.OIDC.Issuer != "" {
 		out.OIDCName = s.Config.OIDC.Name
 	}
@@ -43,7 +46,7 @@ func (s *Server) Session(ctx context.Context) (Session, error) {
 	case err != nil:
 		return out, err
 	case v.Actor.OwnerID != "":
-		out.State = "open"
+		out.State, out.Commit = "open", build.Commit
 		out.AskLocal = v.SignedIn && a.LocalSignIn == access.NotChosen
 	}
 	return out, nil

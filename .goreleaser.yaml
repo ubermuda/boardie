@@ -1,0 +1,27 @@
+# The command line tool for every system, with checksums, and the release on
+# GitHub. The server comes as a Docker image, see .github/workflows/release.yml.
+version: 2
+project_name: boardie
+builds:
+  - id: cli
+    main: ./cmd/cli
+    binary: boardie
+    env: [CGO_ENABLED=0]
+    goos: [darwin, linux, windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath, -buildvcs=false]
+    ldflags:
+      - -s -w -X github.com/ubermuda/boardie/internal/build.Version={{ .Version }} -X github.com/ubermuda/boardie/internal/build.Commit={{ .FullCommit }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+archives:
+  - name_template: "boardie-cli_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    format_overrides: [{ goos: windows, formats: [zip] }]
+    files: [LICENSE, docs/cli.md]
+checksum: { name_template: checksums.txt }
+changelog: { use: github-native }
+snapshot: { version_template: "0.0.0-{{ .ShortCommit }}" }
+release:
+  prerelease: auto
+  footer: |
+    **Server:** `docker pull ghcr.io/ubermuda/boardie:{{ .Version }}`. See [how to update](https://github.com/ubermuda/boardie/blob/v{{ .Version }}/docs/install.md#update).

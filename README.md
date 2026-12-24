@@ -47,9 +47,6 @@ cp .env.example .env    # then set a database password in it
 docker compose up -d
 ```
 
-There is no release yet, so for now this builds Boardie on your computer. That takes a
-few minutes the first time.
-
 Open http://localhost:8080 and set it up. There is one account: after that, nobody
 else can sign up. On your local network you can go without one.
 
@@ -77,7 +74,7 @@ boardie login http://localhost:8080
 boardie card add "Fix the gate" --list "To do" --board Garden
 ```
 
-There is no download yet, so [build it first](docs/cli.md#install).
+[Download it](docs/cli.md#install) for macOS, Linux or Windows.
 
 **The skill** teaches an agent to use the command line. Every install serves it at
 `/skill.md`, and `/agents.md` tells any agent how to connect.

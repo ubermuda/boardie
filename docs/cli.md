@@ -5,15 +5,21 @@ scripts, and agents that work in a shell. It only calls the [API](agents.md).
 
 ## Install
 
-There is no download yet. This builds it with Docker, for the computer you run it
-on, and puts it in `~/.local/bin`:
+On macOS and Linux, this puts it in `~/.local/bin`, which has to be on your `PATH`:
 
 ```sh
-just install-cli
+version=0.1.0
+system=$(uname -s | tr A-Z a-z)_$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
+mkdir -p ~/.local/bin
+curl -fL "https://github.com/ubermuda/boardie/releases/download/v$version/boardie-cli_${version}_$system.tar.gz" | tar -xz -C ~/.local/bin boardie
+boardie --version
 ```
 
-With Go instead: `go build -o ~/.local/bin/boardie ./cmd/cli`. It is one program
-with nothing else to install. The server's program is called `boardie` too, but
+On Windows, take the zip from the [releases](https://github.com/ubermuda/boardie/releases)
+and put `boardie.exe` in a folder on your `PATH`. The same page has `checksums.txt`.
+
+To build it from the source code instead, use `just install-cli`, which needs Docker, or
+`go build -o ~/.local/bin/boardie ./cmd/cli`. It is one program with nothing else to install. The server's program is called `boardie` too, but
 that one normally stays in its container.
 
 ## Sign in

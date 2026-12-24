@@ -1,0 +1,181 @@
+// Package live pushes events to whoever follows them: open boards, scripts,
+// and other modules.
+package live
+
+import (
+	"context"
+	"log/slog"
+	"sync"
+	"time"
+
+	"kanban/internal/core"
+)
+
+const (
+	kept  = 1024 // recent events held in memory for each owner
+	batch = 500
+)
+
+type Hub struct {
+	journal core.Journal
+	feed    core.Feed
+
+	mu       sync.Mutex
+	topics   map[core.ID]*topic
+	handlers []func(ctx context.Context, owner core.ID, e core.Event)
+}
+
+type topic struct {
+	mu     sync.Mutex
+	events []core.Event  // the most recent ones, without holes
+	last   int64         // sequence number of the newest event seen
+	wake   chan struct{} // closed when events arrive
+}
+
+func NewHub(j core.Journal, f core.Feed) *Hub {
+	return &Hub{journal: j, feed: f, topics: map[core.ID]*topic{}}
+}
+
+// On calls fn for each event, one at a time. Call it before Run. An event may
+// be missed while the server is down, so handlers also need a way to catch up.
+func (h *Hub) On(fn func(ctx context.Context, owner core.ID, e core.Event)) {
+	h.handlers = append(h.handlers, fn)
+}
+
+// Run follows the feed until ctx ends.
+func (h *Hub) Run(ctx context.Context) {
+	for ctx.Err() == nil {
+		err := h.feed.Listen(ctx, func(owner core.ID, seq int64) { h.notify(ctx, owner, seq) })
+		if ctx.Err() == nil {
+			slog.Warn("live updates lost the database, trying again", "error", err)
+			select {
+			case <-ctx.Done():
+			case <-time.After(time.Second):
+			}
+		}
+	}
+}
+
+func (h *Hub) notify(ctx context.Context, owner core.ID, seq int64) {
+	if owner == "" {
+		h.mu.Lock()
+		all := make(map[core.ID]*topic, len(h.topics))
+		for id, t := range h.topics {
+			all[id] = t
+		}
+		h.mu.Unlock()
+		for id, t := range all {
+			h.pull(ctx, id, t)
+		}
+		return
+	}
+	h.mu.Lock()
+	t, ok := h.topics[owner]
+	if !ok {
+		t = &topic{last: seq - 1, wake: make(chan struct{})}
+		h.topics[owner] = t
+	}
+	h.mu.Unlock()
+	h.pull(ctx, owner, t)
+}
+
+// pull loads what is new. Only the feed's goroutine calls it.
+func (h *Hub) pull(ctx context.Context, owner core.ID, t *topic) {
+	for {
+		t.mu.Lock()
+		last := t.last
+		t.mu.Unlock()
+		events, ok, err := h.journal.Since(ctx, owner, last, batch)
+		if err != nil {
+			slog.Warn("reading new events failed", "error", err)
+			return
+		}
+		if len(events) == 0 {
+			return
+		}
+		t.mu.Lock()
+		if !ok {
+			t.events = nil
+		}
+		t.events = append(t.events, events...)
+		if n := len(t.events) - kept; n > 0 {
+			t.events = append([]core.Event(nil), t.events[n:]...)
+		}
+		t.last = events[len(events)-1].Seq
+		close(t.wake)
+		t.wake = make(chan struct{})
+		t.mu.Unlock()
+		for _, e := range events {
+			for _, fn := range h.handlers {
+				fn(ctx, owner, e)
+			}
+		}
+		if len(events) < batch {
+			return
+		}
+	}
+}
+
+func (h *Hub) topic(ctx context.Context, owner core.ID) (*topic, error) {
+	h.mu.Lock()
+	t, ok := h.topics[owner]
+	h.mu.Unlock()
+	if ok {
+		return t, nil
+	}
+	last, err := h.journal.LastSeq(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if t, ok := h.topics[owner]; ok {
+		return t, nil
+	}
+	t = &topic{last: last, wake: make(chan struct{})}
+	h.topics[owner] = t
+	return t, nil
+}
+
+// Next returns the events after seq, waiting until there is one. ok is false
+// when events after seq are no longer kept, and the reader must start over.
+func (h *Hub) Next(ctx context.Context, owner core.ID, after int64) (events []core.Event, ok bool, err error) {
+	t, err := h.topic(ctx, owner)
+	if err != nil {
+		return nil, false, err
+	}
+	for {
+		t.mu.Lock()
+		last, wake := t.last, t.wake
+		var held []core.Event
+		if n := len(t.events); n > 0 && t.events[0].Seq <= after+1 && after < last {
+			held = t.events[after+1-t.events[0].Seq:]
+		}
+		t.mu.Unlock()
+		if len(held) > 0 {
+			return held, true, nil
+		}
+		if after < last {
+			events, ok, err := h.journal.Since(ctx, owner, after, batch)
+			if err != nil || len(events) > 0 || !ok {
+				return events, ok, err
+			}
+		}
+		if after > last {
+			// The reader is ahead, for example after a backup was restored. The
+			// database knows better than this process, which may be behind.
+			now, err := h.journal.LastSeq(ctx, owner)
+			if err != nil {
+				return nil, false, err
+			}
+			if after > now {
+				return nil, false, nil
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return nil, false, ctx.Err()
+		case <-wake:
+		}
+	}
+}

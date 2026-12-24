@@ -1,0 +1,193 @@
+// Package postgres is the PostgreSQL side of the data layer. It implements the
+// store, transaction and event interfaces the modules define. Supporting
+// another database means writing a package like this one that passes the same
+// tests, in internal/storetest.
+package postgres
+
+import (
+	"context"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
+	"github.com/pressly/goose/v3/lock"
+
+	"kanban/internal/core"
+	"kanban/internal/postgres/db"
+)
+
+//go:embed migrations/*.sql
+var migrations embed.FS
+
+type DB struct{ pool *pgxpool.Pool }
+
+// Open connects and brings the database up to date.
+func Open(ctx context.Context, url string) (*DB, error) {
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, fmt.Errorf("the database URL: %w", err)
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	d := &DB{pool: pool}
+	if err := d.migrate(ctx); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("updating the database: %w", err)
+	}
+	return d, nil
+}
+
+func (d *DB) Close() { d.pool.Close() }
+
+func (d *DB) Ping(ctx context.Context) error { return d.pool.Ping(ctx) }
+
+func (d *DB) migrate(ctx context.Context) error {
+	dir, err := subFS()
+	if err != nil {
+		return err
+	}
+	conn := stdlib.OpenDBFromPool(d.pool)
+	defer conn.Close()
+	locker, err := lock.NewPostgresSessionLocker()
+	if err != nil {
+		return err
+	}
+	p, err := goose.NewProvider(goose.DialectPostgres, conn, dir, goose.WithSessionLocker(locker))
+	if err != nil {
+		return err
+	}
+	done, err := p.Up(ctx)
+	for _, r := range done {
+		slog.Info("database updated", "step", r.Source.Path)
+	}
+	return err
+}
+
+type txKey struct{}
+
+// q returns the queries to use: inside the transaction in ctx, or on the pool.
+func (d *DB) q(ctx context.Context) *db.Queries { return db.New(d.conn(ctx)) }
+
+func (d *DB) conn(ctx context.Context) db.DBTX {
+	if tx, ok := ctx.Value(txKey{}).(pgx.Tx); ok {
+		return tx
+	}
+	return d.pool
+}
+
+func (d *DB) InTx(ctx context.Context, fn func(context.Context) error) error {
+	return d.in(ctx, pgx.TxOptions{}, fn)
+}
+
+func (d *DB) InSnapshot(ctx context.Context, fn func(context.Context) error) error {
+	return d.in(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, fn)
+}
+
+func (d *DB) in(ctx context.Context, o pgx.TxOptions, fn func(context.Context) error) error {
+	if _, ok := ctx.Value(txKey{}).(pgx.Tx); ok {
+		return fn(ctx)
+	}
+	return pgx.BeginTxFunc(ctx, d.pool, o, func(tx pgx.Tx) error {
+		return fn(context.WithValue(ctx, txKey{}, tx))
+	})
+}
+
+// translate turns database errors into ones the modules know.
+func translate(err error, what string) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return core.NotFound("That %s doesn’t exist.", what)
+	}
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) && pe.Code == "23505" {
+		return core.Conflict("That %s already exists.", what)
+	}
+	return err
+}
+
+// Journal
+
+func (d *DB) Lock(ctx context.Context, owner core.ID) error { return d.q(ctx).LockStream(ctx, owner) }
+
+func (d *DB) LastSeq(ctx context.Context, owner core.ID) (int64, error) {
+	return d.q(ctx).LastSeq(ctx, owner)
+}
+
+func (d *DB) Append(ctx context.Context, owner core.ID, e core.Event) (core.Event, error) {
+	q := d.q(ctx)
+	seq, err := q.NextSeq(ctx, owner)
+	if err != nil {
+		return e, err
+	}
+	e.Seq = seq
+	payload, err := json.Marshal(e)
+	if err != nil {
+		return e, err
+	}
+	if err := q.InsertEvent(ctx, db.InsertEventParams{OwnerID: owner, Seq: seq, Payload: payload, CreatedAt: e.At}); err != nil {
+		return e, err
+	}
+	// PostgreSQL delivers this when the transaction commits, and never if it doesn't.
+	return e, q.NotifyEvent(ctx, string(owner)+" "+strconv.FormatInt(seq, 10))
+}
+
+func (d *DB) Since(ctx context.Context, owner core.ID, seq int64, limit int) ([]core.Event, bool, error) {
+	rows, err := d.q(ctx).EventsSince(ctx, db.EventsSinceParams{OwnerID: owner, Seq: seq, Limit: int32(limit)})
+	if err != nil {
+		return nil, false, err
+	}
+	out := make([]core.Event, len(rows))
+	for i, r := range rows {
+		if err := json.Unmarshal(r, &out[i]); err != nil {
+			return nil, false, err
+		}
+	}
+	if len(out) > 0 {
+		return out, out[0].Seq == seq+1, nil
+	}
+	last, err := d.LastSeq(ctx, owner)
+	return nil, last <= seq, err
+}
+
+func (d *DB) Prune(ctx context.Context, olderThan time.Time) error {
+	return d.q(ctx).PruneEvents(ctx, olderThan)
+}
+
+// Listen implements core.Feed with LISTEN and NOTIFY.
+func (d *DB) Listen(ctx context.Context, notify func(core.ID, int64)) error {
+	c, err := d.pool.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	// The connection keeps listening, so it must not go back to the pool.
+	conn := c.Hijack()
+	defer conn.Close(context.WithoutCancel(ctx))
+	if _, err := conn.Exec(ctx, "LISTEN events"); err != nil {
+		return err
+	}
+	// An empty owner means: catch up with everyone, events may have been missed.
+	notify("", 0)
+	for {
+		n, err := conn.WaitForNotification(ctx)
+		if err != nil {
+			return err
+		}
+		owner, s, _ := strings.Cut(n.Payload, " ")
+		seq, err := strconv.ParseInt(s, 10, 64)
+		if err != nil {
+			continue
+		}
+		notify(core.ID(owner), seq)
+	}
+}

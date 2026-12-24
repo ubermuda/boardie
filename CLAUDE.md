@@ -1,0 +1,47 @@
+# CLAUDE.md
+
+Kanban: a small, fast, self-hosted kanban board for one person and their agents.
+Go server, TypeScript web app, PostgreSQL, AGPL. "kanban" is a working name.
+
+- **Product spec:** a private page
+- **Design:** the "Soft" look of a private page.
+  The floating bar stays at the bottom. No full-width colored header bands on
+  lists: the list name sits in a colored pill.
+
+## Git
+
+Work on a branch and merge it into `main` with `git merge --no-ff`. There is no
+remote yet: don't create one or push. The gate is `just check`; it must pass
+before a merge.
+
+## Commands
+
+Only Docker, Node and `just` are needed. Go runs in a container through
+`scripts/go`. `just` lists every command.
+
+## How the server is built
+
+- `internal/core`: IDs, errors, actors, events and the interfaces modules share.
+- `internal/boards`, `attachments`, `access`, `live`: the modules. Each holds
+  its own rules and defines the store it needs. They don't import the database,
+  the API or MCP, and use each other only through public functions and events.
+- `internal/postgres`: the only place with SQL. Edit `migrations/` and
+  `queries/`, then run `just generate`.
+- `internal/storetest`: what any database must pass.
+- `internal/api`, `internal/mcpserver`: thin layers over the modules. A new
+  feature goes in the module first, then gets one API operation and one MCP tool.
+- `internal/web`: serves the built web app from `web/`.
+
+Every change goes through a module's `write`: the change, its card history and
+one event are saved in one transaction. Live updates are those events.
+
+## Rules
+
+- Never poll. The server pushes, the web app listens.
+- Optimistic UI: a change shows at once, and is undone with a message if saving fails.
+- The first download of the web app stays under 100 KB compressed.
+- Nothing loads from other servers, and no usage data is sent.
+- The interface says "agents and scripts" and "key", never identity, token or
+  account for them.
+- Board and card titles never appear in pages served without signing in.
+- No end-to-end browser tests for now.

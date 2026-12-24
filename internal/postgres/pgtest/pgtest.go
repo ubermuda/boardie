@@ -1,0 +1,77 @@
+// Package pgtest gives tests a real PostgreSQL with an empty database each.
+package pgtest
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+	"os"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/testcontainers/testcontainers-go"
+	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
+
+	"kanban/internal/postgres"
+)
+
+var (
+	once   sync.Once
+	server string
+	failed error
+	n      atomic.Int64
+)
+
+func start() {
+	image := os.Getenv("KANBAN_TEST_POSTGRES")
+	if image == "" {
+		image = "postgres:18-alpine"
+	}
+	ctx := context.Background()
+	c, err := tcpostgres.Run(ctx, image,
+		tcpostgres.WithUsername("postgres"), tcpostgres.WithPassword("test"), tcpostgres.BasicWaitStrategies(),
+		testcontainers.WithCmdArgs("-c", "fsync=off", "-c", "max_connections=300"))
+	if err != nil {
+		failed = err
+		return
+	}
+	server, failed = c.ConnectionString(ctx, "sslmode=disable")
+}
+
+// URL returns the address of a new, empty database.
+func URL(t testing.TB) string {
+	t.Helper()
+	once.Do(start)
+	if failed != nil {
+		t.Fatalf("starting PostgreSQL: %v", failed)
+	}
+	ctx := context.Background()
+	c, err := pgx.Connect(ctx, server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close(ctx)
+	name := fmt.Sprintf("test%d", n.Add(1))
+	if _, err := c.Exec(ctx, "CREATE DATABASE "+name); err != nil {
+		t.Fatal(err)
+	}
+	u, err := url.Parse(server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.Path = "/" + name
+	return u.String()
+}
+
+// Open returns a new, empty and up to date database.
+func Open(t testing.TB) *postgres.DB {
+	t.Helper()
+	d, err := postgres.Open(context.Background(), URL(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	return d
+}

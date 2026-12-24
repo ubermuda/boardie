@@ -1,0 +1,63 @@
+package boards
+
+import (
+	"context"
+	"time"
+
+	"kanban/internal/core"
+)
+
+// Store is what this module needs from a database. Lookups are limited to one
+// owner, return a core not-found error when nothing matches, and take part in
+// the transaction carried by ctx.
+type Store interface {
+	Boards(ctx context.Context, owner core.ID) ([]BoardSummary, error)
+	Board(ctx context.Context, owner, id core.ID) (Board, error)
+	InsertBoard(ctx context.Context, owner core.ID, b Board) error
+	UpdateBoard(ctx context.Context, b Board) error
+	DeleteBoard(ctx context.Context, id core.ID) error
+
+	Lists(ctx context.Context, board core.ID) ([]List, error)
+	List(ctx context.Context, owner, id core.ID) (List, error)
+	InsertList(ctx context.Context, l List) error
+	UpdateList(ctx context.Context, l List) error
+	DeleteList(ctx context.Context, id core.ID) error
+
+	// Cards returns the cards of a board that are not archived, nor in an archived list.
+	Cards(ctx context.Context, board core.ID) ([]Card, error)
+	Card(ctx context.Context, owner, id core.ID) (Card, error)
+	InsertCard(ctx context.Context, c Card, description string) error
+	UpdateCard(ctx context.Context, c Card) error
+	DeleteCard(ctx context.Context, id core.ID) error
+	Description(ctx context.Context, card core.ID) (string, error)
+	SetDescription(ctx context.Context, card core.ID, text string) error
+	// CardPositionAfter returns the lowest position above pos in a list, or "".
+	CardPositionAfter(ctx context.Context, list core.ID, pos string, except core.ID) (string, error)
+	LastCardPosition(ctx context.Context, list, except core.ID) (string, error)
+	ExistingCards(ctx context.Context, ids []core.ID) ([]core.ID, error)
+
+	Checklists(ctx context.Context, card core.ID) ([]Checklist, error)
+	Checklist(ctx context.Context, owner, id core.ID) (Checklist, error)
+	InsertChecklist(ctx context.Context, c Checklist) error
+	UpdateChecklist(ctx context.Context, c Checklist) error
+	DeleteChecklist(ctx context.Context, id core.ID) error
+	Items(ctx context.Context, card core.ID) ([]Item, error)
+	Item(ctx context.Context, owner, id core.ID) (Item, error)
+	InsertItem(ctx context.Context, i Item) error
+	UpdateItem(ctx context.Context, i Item) error
+	DeleteItem(ctx context.Context, id core.ID) error
+
+	Comments(ctx context.Context, card core.ID) ([]Comment, error)
+	Comment(ctx context.Context, owner, id core.ID) (Comment, error)
+	InsertComment(ctx context.Context, c Comment) error
+	UpdateComment(ctx context.Context, c Comment) error
+	DeleteComment(ctx context.Context, id core.ID) error
+
+	// History returns entries newest first, starting below before when it is set.
+	History(ctx context.Context, card core.ID, before core.ID, limit int) ([]HistoryEntry, error)
+	InsertHistory(ctx context.Context, h HistoryEntry, previous *string) error
+	// PreviousDescription returns the card and text kept with a history entry.
+	PreviousDescription(ctx context.Context, owner, entry core.ID) (card core.ID, text string, err error)
+
+	Archived(ctx context.Context, owner core.ID, kind string, before time.Time, limit int) ([]ArchivedItem, error)
+}

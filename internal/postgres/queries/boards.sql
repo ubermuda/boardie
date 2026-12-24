@@ -1,0 +1,180 @@
+-- name: LockStream :exec
+INSERT INTO streams (owner_id) VALUES ($1)
+ON CONFLICT (owner_id) DO UPDATE SET seq = streams.seq;
+
+-- name: NextSeq :one
+INSERT INTO streams (owner_id, seq) VALUES ($1, 1)
+ON CONFLICT (owner_id) DO UPDATE SET seq = streams.seq + 1
+RETURNING seq;
+
+-- name: LastSeq :one
+SELECT coalesce(max(seq), 0)::bigint FROM streams WHERE owner_id = $1;
+
+-- name: InsertEvent :exec
+INSERT INTO events (owner_id, seq, payload, created_at) VALUES ($1, $2, $3, $4);
+
+-- name: NotifyEvent :exec
+SELECT pg_notify('events', sqlc.arg(payload)::text);
+
+-- name: EventsSince :many
+SELECT payload FROM events WHERE owner_id = $1 AND seq > $2 ORDER BY seq LIMIT $3;
+
+-- name: PruneEvents :exec
+DELETE FROM events WHERE created_at < $1;
+
+-- name: Boards :many
+SELECT b.id, b.name, b.color, b.created_at,
+       coalesce((SELECT array_agg(n.cards ORDER BY n.position)
+                 FROM (SELECT l.position, (SELECT count(*) FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NULL) AS cards
+                       FROM lists l WHERE l.board_id = b.id AND l.archived_at IS NULL) n), '{}')::int[] AS cards_per_list
+FROM boards b
+WHERE b.owner_id = $1 AND b.archived_at IS NULL
+ORDER BY b.created_at, b.id;
+
+-- name: Board :one
+SELECT id, name, color, created_at, archived_at FROM boards WHERE owner_id = $1 AND id = $2;
+
+-- name: InsertBoard :exec
+INSERT INTO boards (id, owner_id, name, color, created_at) VALUES ($1, $2, $3, $4, $5);
+
+-- name: UpdateBoard :exec
+UPDATE boards SET name = $2, color = $3, archived_at = $4 WHERE id = $1;
+
+-- name: DeleteBoard :exec
+DELETE FROM boards WHERE id = $1;
+
+-- name: Lists :many
+SELECT * FROM lists WHERE board_id = $1 AND archived_at IS NULL ORDER BY position, id;
+
+-- name: List :one
+SELECT l.* FROM lists l JOIN boards b ON b.id = l.board_id WHERE b.owner_id = $1 AND l.id = $2;
+
+-- name: InsertList :exec
+INSERT INTO lists (id, board_id, name, color, card_limit, collapsed, position) VALUES ($1, $2, $3, $4, $5, $6, $7);
+
+-- name: UpdateList :exec
+UPDATE lists SET name = $2, color = $3, card_limit = $4, collapsed = $5, position = $6, archived_at = $7 WHERE id = $1;
+
+-- name: DeleteList :exec
+DELETE FROM lists WHERE id = $1;
+
+-- name: Cards :many
+SELECT c.id, c.board_id, c.list_id, c.title, (c.description <> '')::boolean AS has_description, c.position,
+       c.items_done, c.items_total, c.comment_count, c.attachment_count, c.created_at, c.archived_at
+FROM cards c JOIN lists l ON l.id = c.list_id
+WHERE c.board_id = $1 AND c.archived_at IS NULL AND l.archived_at IS NULL
+ORDER BY c.position, c.id;
+
+-- name: Card :one
+SELECT c.id, c.board_id, c.list_id, c.title, (c.description <> '')::boolean AS has_description, c.position,
+       c.items_done, c.items_total, c.comment_count, c.attachment_count, c.created_at, c.archived_at
+FROM cards c JOIN boards b ON b.id = c.board_id
+WHERE b.owner_id = $1 AND c.id = $2;
+
+-- name: InsertCard :exec
+INSERT INTO cards (id, board_id, list_id, title, description, position, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7);
+
+-- name: UpdateCard :exec
+UPDATE cards SET list_id = $2, title = $3, position = $4, items_done = $5, items_total = $6,
+       comment_count = $7, attachment_count = $8, archived_at = $9
+WHERE id = $1;
+
+-- name: DeleteCard :exec
+DELETE FROM cards WHERE id = $1;
+
+-- name: Description :one
+SELECT description FROM cards WHERE id = $1;
+
+-- name: SetDescription :exec
+UPDATE cards SET description = $2 WHERE id = $1;
+
+-- name: CardPositionAfter :one
+SELECT coalesce(min(position COLLATE "C"), '')::text FROM cards
+WHERE list_id = $1 AND position > sqlc.arg(pos)::text AND id <> $2 AND archived_at IS NULL;
+
+-- name: LastCardPosition :one
+SELECT coalesce(max(position COLLATE "C"), '')::text FROM cards WHERE list_id = $1 AND id <> $2 AND archived_at IS NULL;
+
+-- name: ExistingCards :many
+SELECT id FROM cards WHERE id = ANY(sqlc.arg(ids)::uuid[]);
+
+-- name: Checklists :many
+SELECT * FROM checklists WHERE card_id = $1 ORDER BY position, id;
+
+-- name: Checklist :one
+SELECT k.* FROM checklists k JOIN cards c ON c.id = k.card_id JOIN boards b ON b.id = c.board_id
+WHERE b.owner_id = $1 AND k.id = $2;
+
+-- name: InsertChecklist :exec
+INSERT INTO checklists (id, card_id, name, position) VALUES ($1, $2, $3, $4);
+
+-- name: UpdateChecklist :exec
+UPDATE checklists SET name = $2 WHERE id = $1;
+
+-- name: DeleteChecklist :exec
+DELETE FROM checklists WHERE id = $1;
+
+-- name: Items :many
+SELECT * FROM checklist_items WHERE card_id = $1 ORDER BY position, id;
+
+-- name: Item :one
+SELECT i.* FROM checklist_items i JOIN cards c ON c.id = i.card_id JOIN boards b ON b.id = c.board_id
+WHERE b.owner_id = $1 AND i.id = $2;
+
+-- name: InsertItem :exec
+INSERT INTO checklist_items (id, checklist_id, card_id, text, done, position) VALUES ($1, $2, $3, $4, $5, $6);
+
+-- name: UpdateItem :exec
+UPDATE checklist_items SET text = $2, done = $3 WHERE id = $1;
+
+-- name: DeleteItem :exec
+DELETE FROM checklist_items WHERE id = $1;
+
+-- name: Comments :many
+SELECT * FROM comments WHERE card_id = $1 ORDER BY created_at, id;
+
+-- name: Comment :one
+SELECT m.* FROM comments m JOIN cards c ON c.id = m.card_id JOIN boards b ON b.id = c.board_id
+WHERE b.owner_id = $1 AND m.id = $2;
+
+-- name: InsertComment :exec
+INSERT INTO comments (id, card_id, author_name, author_automated, text, created_at) VALUES ($1, $2, $3, $4, $5, $6);
+
+-- name: UpdateComment :exec
+UPDATE comments SET text = $2, edited_at = $3 WHERE id = $1;
+
+-- name: DeleteComment :exec
+DELETE FROM comments WHERE id = $1;
+
+-- name: History :many
+SELECT id, card_id, actor_name, actor_automated, text, at, (previous_description IS NOT NULL)::boolean AS has_previous
+FROM card_history
+WHERE card_id = $1 AND (sqlc.narg(before)::uuid IS NULL OR id < sqlc.narg(before)::uuid)
+ORDER BY id DESC LIMIT sqlc.arg(max);
+
+-- name: InsertHistory :exec
+INSERT INTO card_history (id, card_id, actor_name, actor_automated, text, at, previous_description) VALUES ($1, $2, $3, $4, $5, $6, $7);
+
+-- name: PreviousDescription :one
+SELECT h.card_id, h.previous_description::text AS text
+FROM card_history h JOIN cards c ON c.id = h.card_id JOIN boards b ON b.id = c.board_id
+WHERE b.owner_id = $1 AND h.id = $2 AND h.previous_description IS NOT NULL;
+
+-- name: Archived :many
+SELECT kind::text, id::uuid, name::text, board_id::uuid, board_name::text, list_name::text, count::int, archived_at::timestamptz FROM (
+    SELECT 'card' AS kind, c.id, c.title AS name, b.id AS board_id, b.name AS board_name, l.name AS list_name, 0 AS count, c.archived_at
+    FROM cards c JOIN boards b ON b.id = c.board_id JOIN lists l ON l.id = c.list_id
+    WHERE b.owner_id = $1 AND c.archived_at IS NOT NULL
+    UNION ALL
+    SELECT 'list', l.id, l.name, b.id, b.name, '',
+           (SELECT count(*) FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NULL), l.archived_at
+    FROM lists l JOIN boards b ON b.id = l.board_id
+    WHERE b.owner_id = $1 AND l.archived_at IS NOT NULL
+    UNION ALL
+    SELECT 'board', b.id, b.name, b.id, b.name, '',
+           (SELECT count(*) FROM lists l WHERE l.board_id = b.id AND l.archived_at IS NULL), b.archived_at
+    FROM boards b
+    WHERE b.owner_id = $1 AND b.archived_at IS NOT NULL
+) a
+WHERE (sqlc.arg(only_kind)::text = '' OR kind = sqlc.arg(only_kind)) AND archived_at < sqlc.arg(before)::timestamptz
+ORDER BY archived_at DESC LIMIT sqlc.arg(max);

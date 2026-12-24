@@ -1,0 +1,695 @@
+package boards
+
+import (
+	"context"
+	"slices"
+	"strings"
+
+	"kanban/internal/core"
+)
+
+func (s *Service) Card(ctx context.Context, id core.ID) (v CardView, err error) {
+	a, err := core.ActorFrom(ctx)
+	if err != nil {
+		return v, err
+	}
+	err = s.tx.InSnapshot(ctx, func(ctx context.Context) error {
+		if v.Card, err = s.store.Card(ctx, a.OwnerID, id); err != nil {
+			return err
+		}
+		if v.Seq, err = s.journal.LastSeq(ctx, a.OwnerID); err != nil {
+			return err
+		}
+		if v.Description, err = s.store.Description(ctx, id); err != nil {
+			return err
+		}
+		if v.Checklists, err = s.store.Checklists(ctx, id); err != nil {
+			return err
+		}
+		if v.Items, err = s.store.Items(ctx, id); err != nil {
+			return err
+		}
+		if v.Comments, err = s.store.Comments(ctx, id); err != nil {
+			return err
+		}
+		v.History, err = s.store.History(ctx, id, "", HistoryPage)
+		return err
+	})
+	return v, err
+}
+
+// History returns older entries, starting after the one with ID before.
+func (s *Service) History(ctx context.Context, card, before core.ID) ([]HistoryEntry, error) {
+	a, err := core.ActorFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.store.Card(ctx, a.OwnerID, card); err != nil {
+		return nil, err
+	}
+	return s.store.History(ctx, card, before, HistoryPage)
+}
+
+// PreviousDescription returns the description kept with a history entry.
+func (s *Service) PreviousDescription(ctx context.Context, entry core.ID) (Description, error) {
+	a, err := core.ActorFrom(ctx)
+	if err != nil {
+		return Description{}, err
+	}
+	card, text, err := s.store.PreviousDescription(ctx, a.OwnerID, entry)
+	return Description{CardID: card, Text: text}, err
+}
+
+type NewCard struct {
+	ID          *core.ID
+	Title       string
+	Description string
+	Placement   Placement
+}
+
+func (s *Service) CreateCard(ctx context.Context, list core.ID, n NewCard) (c Card, err error) {
+	id, err := core.OrNew(n.ID)
+	if err != nil {
+		return c, err
+	}
+	title, err := line("The title", n.Title, maxTitle)
+	if err != nil {
+		return c, err
+	}
+	if err := length("The description", n.Description, maxDescription); err != nil {
+		return c, err
+	}
+	err = s.write(ctx, "card.created", func(ctx context.Context, w *write) error {
+		l, err := w.activeList(ctx, list)
+		if err != nil {
+			return err
+		}
+		c = Card{ID: id, BoardID: l.BoardID, ListID: l.ID, Title: title, HasDescription: n.Description != "", CreatedAt: core.Now()}
+		if c.Position, err = s.cardPosition(ctx, w.owner, l.ID, id, n.Placement); err != nil {
+			return err
+		}
+		w.card = c.ID
+		if err := s.store.InsertCard(ctx, c, n.Description); err != nil {
+			return err
+		}
+		w.setCard(c)
+		return w.history(ctx, c.ID, "added this card", nil)
+	})
+	return c, err
+}
+
+// cardPosition returns the position for a card placed in a list. card itself
+// is ignored when it is already there.
+func (s *Service) cardPosition(ctx context.Context, owner, list, card core.ID, p Placement) (string, error) {
+	var a, b string
+	var err error
+	switch {
+	case p.After != nil:
+		prev, err := s.store.Card(ctx, owner, *p.After)
+		if err != nil && core.KindOf(err) != core.KindNotFound {
+			return "", err
+		}
+		if err != nil || prev.ListID != list || prev.ArchivedAt != nil || prev.ID == card {
+			return "", core.Invalid("The card to place it after isn’t in that list.")
+		}
+		a = prev.Position
+		b, err = s.store.CardPositionAfter(ctx, list, a, card)
+		if err != nil {
+			return "", err
+		}
+	case p.First:
+		b, err = s.store.CardPositionAfter(ctx, list, "", card)
+	default:
+		a, err = s.store.LastCardPosition(ctx, list, card)
+	}
+	if err != nil {
+		return "", err
+	}
+	return between(a, b)
+}
+
+type CardPatch struct {
+	Title       *string
+	Description *string
+}
+
+func (s *Service) UpdateCard(ctx context.Context, id core.ID, p CardPatch) (c Card, err error) {
+	err = s.write(ctx, "card.updated", func(ctx context.Context, w *write) error {
+		if c, err = w.activeCard(ctx, id); err != nil {
+			return err
+		}
+		if p.Title != nil {
+			title, err := line("The title", *p.Title, maxTitle)
+			if err != nil {
+				return err
+			}
+			if title != c.Title {
+				was := c.Title
+				c.Title = title
+				if err := s.store.UpdateCard(ctx, c); err != nil {
+					return err
+				}
+				if err := w.history(ctx, id, "renamed this card from “"+short(was)+"”", nil); err != nil {
+					return err
+				}
+			}
+		}
+		if p.Description != nil {
+			if err := w.describe(ctx, &c, *p.Description, ""); err != nil {
+				return err
+			}
+		}
+		if len(w.changes) > 0 {
+			w.setCard(c)
+		}
+		return nil
+	})
+	return c, err
+}
+
+// describe changes a card's description and keeps the earlier one.
+func (w *write) describe(ctx context.Context, c *Card, text, verb string) error {
+	if err := length("The description", text, maxDescription); err != nil {
+		return err
+	}
+	was, err := w.s.store.Description(ctx, c.ID)
+	if err != nil || was == text {
+		return err
+	}
+	if err := w.s.store.SetDescription(ctx, c.ID, text); err != nil {
+		return err
+	}
+	c.HasDescription = text != ""
+	w.set("description", c.ID, Description{CardID: c.ID, Text: text})
+	var previous *string
+	switch {
+	case was == "":
+		verb = cmpOr(verb, "added a description")
+	case text == "":
+		verb, previous = cmpOr(verb, "removed the description"), &was
+	default:
+		verb, previous = cmpOr(verb, "changed the description"), &was
+	}
+	return w.history(ctx, c.ID, verb, previous)
+}
+
+func cmpOr(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+// RestoreDescription brings back the description kept with a history entry.
+func (s *Service) RestoreDescription(ctx context.Context, entry core.ID) (c Card, err error) {
+	err = s.write(ctx, "card.updated", func(ctx context.Context, w *write) error {
+		card, text, err := s.store.PreviousDescription(ctx, w.owner, entry)
+		if err != nil {
+			return err
+		}
+		if c, err = w.activeCard(ctx, card); err != nil {
+			return err
+		}
+		if err := w.describe(ctx, &c, text, "restored an earlier description"); err != nil {
+			return err
+		}
+		if len(w.changes) > 0 {
+			w.setCard(c)
+		}
+		return nil
+	})
+	return c, err
+}
+
+// MoveCard moves a card within its list, or to another list of the same board.
+func (s *Service) MoveCard(ctx context.Context, id, list core.ID, to Placement) (c Card, err error) {
+	err = s.write(ctx, "card.moved", func(ctx context.Context, w *write) error {
+		if c, err = w.activeCard(ctx, id); err != nil {
+			return err
+		}
+		board := c.BoardID
+		l, err := w.activeList(ctx, list)
+		if err != nil {
+			return err
+		}
+		if l.BoardID != board {
+			return core.Invalid("Cards can only move to a list on the same board.")
+		}
+		if to.After != nil && *to.After == id {
+			return nil
+		}
+		if c.Position, err = s.cardPosition(ctx, w.owner, list, id, to); err != nil {
+			return err
+		}
+		moved := c.ListID != list
+		c.ListID = list
+		if err := s.store.UpdateCard(ctx, c); err != nil {
+			return err
+		}
+		w.setCard(c)
+		if moved {
+			return w.history(ctx, id, "moved this card to "+l.Name, nil)
+		}
+		return nil
+	})
+	return c, err
+}
+
+func (s *Service) ArchiveCard(ctx context.Context, id core.ID) error {
+	return s.write(ctx, "card.archived", func(ctx context.Context, w *write) error {
+		c, err := w.activeCard(ctx, id)
+		if err != nil {
+			return err
+		}
+		c.ArchivedAt = ptr(core.Now())
+		w.setCard(c)
+		if err := s.store.UpdateCard(ctx, c); err != nil {
+			return err
+		}
+		return w.history(ctx, id, "archived this card", nil)
+	})
+}
+
+// RestoreCard puts a card back at the end of its list. When that list is gone
+// from the board, the card goes to the first list.
+func (s *Service) RestoreCard(ctx context.Context, id core.ID) error {
+	return s.write(ctx, "card.restored", func(ctx context.Context, w *write) error {
+		c, err := s.store.Card(ctx, w.owner, id)
+		if err != nil || c.ArchivedAt == nil {
+			return err
+		}
+		w.card = c.ID
+		if err := w.homeBoard(ctx, c.BoardID); err != nil {
+			return err
+		}
+		lists, err := s.store.Lists(ctx, c.BoardID)
+		if err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(lists, func(l List) bool { return l.ID == c.ListID }) {
+			if len(lists) == 0 {
+				pos, err := between("", "")
+				if err != nil {
+					return err
+				}
+				l := List{ID: core.NewID(), BoardID: c.BoardID, Name: firstLists[0], Color: "none", Position: pos}
+				if err := s.store.InsertList(ctx, l); err != nil {
+					return err
+				}
+				w.set("list", l.ID, l)
+				lists = []List{l}
+			}
+			c.ListID = lists[0].ID
+		}
+		if c.Position, err = s.cardPosition(ctx, w.owner, c.ListID, id, Placement{}); err != nil {
+			return err
+		}
+		c.ArchivedAt = nil
+		w.setCard(c)
+		if err := s.store.UpdateCard(ctx, c); err != nil {
+			return err
+		}
+		return w.history(ctx, id, "restored this card", nil)
+	})
+}
+
+func (s *Service) DeleteCard(ctx context.Context, id core.ID) error {
+	return s.write(ctx, "card.deleted", func(ctx context.Context, w *write) error {
+		c, err := s.store.Card(ctx, w.owner, id)
+		if err != nil {
+			return err
+		}
+		if c.ArchivedAt == nil {
+			return core.Conflict(archiveFirst)
+		}
+		w.board, w.card = c.BoardID, c.ID
+		w.gone("card", c.ID)
+		return s.store.DeleteCard(ctx, c.ID)
+	})
+}
+
+// Checklists
+
+// recount updates the checklist numbers on the front of a card.
+func (w *write) recount(ctx context.Context, c Card) error {
+	items, err := w.s.store.Items(ctx, c.ID)
+	if err != nil {
+		return err
+	}
+	done := 0
+	for _, i := range items {
+		if i.Done {
+			done++
+		}
+	}
+	if c.ItemsDone == done && c.ItemsTotal == len(items) {
+		return nil
+	}
+	c.ItemsDone, c.ItemsTotal = done, len(items)
+	w.setCard(c)
+	return w.s.store.UpdateCard(ctx, c)
+}
+
+func (s *Service) CreateChecklist(ctx context.Context, card core.ID, chosen *core.ID, name string) (k Checklist, err error) {
+	id, err := core.OrNew(chosen)
+	if err != nil {
+		return k, err
+	}
+	if name, err = line("The checklist name", name, maxName); err != nil {
+		return k, err
+	}
+	err = s.write(ctx, "checklist.created", func(ctx context.Context, w *write) error {
+		if _, err := w.activeCard(ctx, card); err != nil {
+			return err
+		}
+		all, err := s.store.Checklists(ctx, card)
+		if err != nil {
+			return err
+		}
+		last := ""
+		if len(all) > 0 {
+			last = all[len(all)-1].Position
+		}
+		k = Checklist{ID: id, CardID: card, Name: name}
+		if k.Position, err = between(last, ""); err != nil {
+			return err
+		}
+		if err := s.store.InsertChecklist(ctx, k); err != nil {
+			return err
+		}
+		w.set("checklist", k.ID, k)
+		return w.history(ctx, card, "added the checklist "+short(k.Name), nil)
+	})
+	return k, err
+}
+
+func (s *Service) RenameChecklist(ctx context.Context, id core.ID, name string) (k Checklist, err error) {
+	if name, err = line("The checklist name", name, maxName); err != nil {
+		return k, err
+	}
+	err = s.write(ctx, "checklist.updated", func(ctx context.Context, w *write) error {
+		if k, err = s.store.Checklist(ctx, w.owner, id); err != nil {
+			return err
+		}
+		if _, err := w.activeCard(ctx, k.CardID); err != nil || k.Name == name {
+			return err
+		}
+		was := k.Name
+		k.Name = name
+		w.set("checklist", k.ID, k)
+		if err := s.store.UpdateChecklist(ctx, k); err != nil {
+			return err
+		}
+		return w.history(ctx, k.CardID, "renamed the checklist "+short(was)+" to "+short(name), nil)
+	})
+	return k, err
+}
+
+func (s *Service) DeleteChecklist(ctx context.Context, id core.ID) error {
+	return s.write(ctx, "checklist.deleted", func(ctx context.Context, w *write) error {
+		k, err := s.store.Checklist(ctx, w.owner, id)
+		if err != nil {
+			return err
+		}
+		c, err := w.activeCard(ctx, k.CardID)
+		if err != nil {
+			return err
+		}
+		if err := s.store.DeleteChecklist(ctx, id); err != nil {
+			return err
+		}
+		w.gone("checklist", id)
+		if err := w.recount(ctx, c); err != nil {
+			return err
+		}
+		return w.history(ctx, c.ID, "removed the checklist "+short(k.Name), nil)
+	})
+}
+
+func (s *Service) CreateItem(ctx context.Context, checklist core.ID, chosen *core.ID, text string) (i Item, err error) {
+	id, err := core.OrNew(chosen)
+	if err != nil {
+		return i, err
+	}
+	if text, err = line("The item", text, maxItem); err != nil {
+		return i, err
+	}
+	err = s.write(ctx, "item.created", func(ctx context.Context, w *write) error {
+		k, err := s.store.Checklist(ctx, w.owner, checklist)
+		if err != nil {
+			return err
+		}
+		c, err := w.activeCard(ctx, k.CardID)
+		if err != nil {
+			return err
+		}
+		items, err := s.store.Items(ctx, c.ID)
+		if err != nil {
+			return err
+		}
+		last := ""
+		for _, x := range items {
+			if x.ChecklistID == checklist {
+				last = max(last, x.Position)
+			}
+		}
+		i = Item{ID: id, ChecklistID: checklist, CardID: c.ID, Text: text}
+		if i.Position, err = between(last, ""); err != nil {
+			return err
+		}
+		if err := s.store.InsertItem(ctx, i); err != nil {
+			return err
+		}
+		w.set("item", i.ID, i)
+		if err := w.recount(ctx, c); err != nil {
+			return err
+		}
+		return w.history(ctx, c.ID, "added “"+short(text)+"” to "+short(k.Name), nil)
+	})
+	return i, err
+}
+
+type ItemPatch struct {
+	Text *string
+	Done *bool
+}
+
+func (s *Service) UpdateItem(ctx context.Context, id core.ID, p ItemPatch) (i Item, err error) {
+	err = s.write(ctx, "item.updated", func(ctx context.Context, w *write) error {
+		if i, err = s.store.Item(ctx, w.owner, id); err != nil {
+			return err
+		}
+		c, err := w.activeCard(ctx, i.CardID)
+		if err != nil {
+			return err
+		}
+		was := i
+		if p.Text != nil {
+			if i.Text, err = line("The item", *p.Text, maxItem); err != nil {
+				return err
+			}
+		}
+		if p.Done != nil {
+			i.Done = *p.Done
+		}
+		if i == was {
+			return nil
+		}
+		if err := s.store.UpdateItem(ctx, i); err != nil {
+			return err
+		}
+		w.set("item", i.ID, i)
+		if err := w.recount(ctx, c); err != nil {
+			return err
+		}
+		if i.Text != was.Text {
+			if err := w.history(ctx, c.ID, "changed the item “"+short(was.Text)+"” to “"+short(i.Text)+"”", nil); err != nil {
+				return err
+			}
+		}
+		if i.Done != was.Done {
+			verb := "unticked"
+			if i.Done {
+				verb = "ticked"
+			}
+			return w.history(ctx, c.ID, verb+" “"+short(i.Text)+"”", nil)
+		}
+		return nil
+	})
+	return i, err
+}
+
+func (s *Service) DeleteItem(ctx context.Context, id core.ID) error {
+	return s.write(ctx, "item.deleted", func(ctx context.Context, w *write) error {
+		i, err := s.store.Item(ctx, w.owner, id)
+		if err != nil {
+			return err
+		}
+		c, err := w.activeCard(ctx, i.CardID)
+		if err != nil {
+			return err
+		}
+		if err := s.store.DeleteItem(ctx, id); err != nil {
+			return err
+		}
+		w.gone("item", id)
+		if err := w.recount(ctx, c); err != nil {
+			return err
+		}
+		return w.history(ctx, c.ID, "removed the item “"+short(i.Text)+"”", nil)
+	})
+}
+
+// Comments
+
+func comment(text string) (string, error) {
+	if text = strings.TrimSpace(text); text == "" {
+		return "", core.Invalid("The comment can’t be empty.")
+	}
+	return text, length("The comment", text, maxComment)
+}
+
+func (s *Service) CreateComment(ctx context.Context, card core.ID, chosen *core.ID, text string) (m Comment, err error) {
+	id, err := core.OrNew(chosen)
+	if err != nil {
+		return m, err
+	}
+	if text, err = comment(text); err != nil {
+		return m, err
+	}
+	err = s.write(ctx, "comment.created", func(ctx context.Context, w *write) error {
+		c, err := w.activeCard(ctx, card)
+		if err != nil {
+			return err
+		}
+		m = Comment{ID: id, CardID: card, Author: w.actor.Ref(), Text: text, CreatedAt: core.Now()}
+		if err := s.store.InsertComment(ctx, m); err != nil {
+			return err
+		}
+		c.Comments++
+		w.set("comment", m.ID, m)
+		w.setCard(c)
+		if err := s.store.UpdateCard(ctx, c); err != nil {
+			return err
+		}
+		return w.history(ctx, card, "commented", nil)
+	})
+	return m, err
+}
+
+func (s *Service) UpdateComment(ctx context.Context, id core.ID, text string) (m Comment, err error) {
+	if text, err = comment(text); err != nil {
+		return m, err
+	}
+	err = s.write(ctx, "comment.updated", func(ctx context.Context, w *write) error {
+		if m, err = s.store.Comment(ctx, w.owner, id); err != nil {
+			return err
+		}
+		if _, err := w.activeCard(ctx, m.CardID); err != nil || m.Text == text {
+			return err
+		}
+		m.Text, m.EditedAt = text, ptr(core.Now())
+		w.set("comment", m.ID, m)
+		if err := s.store.UpdateComment(ctx, m); err != nil {
+			return err
+		}
+		return w.history(ctx, m.CardID, "edited a comment"+by(m.Author), nil)
+	})
+	return m, err
+}
+
+func (s *Service) DeleteComment(ctx context.Context, id core.ID) error {
+	return s.write(ctx, "comment.deleted", func(ctx context.Context, w *write) error {
+		m, err := s.store.Comment(ctx, w.owner, id)
+		if err != nil {
+			return err
+		}
+		c, err := w.activeCard(ctx, m.CardID)
+		if err != nil {
+			return err
+		}
+		if err := s.store.DeleteComment(ctx, id); err != nil {
+			return err
+		}
+		c.Comments--
+		w.gone("comment", id)
+		w.setCard(c)
+		if err := s.store.UpdateCard(ctx, c); err != nil {
+			return err
+		}
+		return w.history(ctx, c.ID, "deleted a comment"+by(m.Author), nil)
+	})
+}
+
+// Attachments belong to their own module. It calls these inside its own
+// transaction, so the file, the card and its history change together.
+
+// FileAttached records a new file on a card. change describes the file.
+func (s *Service) FileAttached(ctx context.Context, card core.ID, name string, change core.Change) error {
+	return s.file(ctx, "attachment.created", card, 1, "attached "+short(name), change)
+}
+
+// FileRemoved records that a file is gone from a card.
+func (s *Service) FileRemoved(ctx context.Context, card core.ID, name string, change core.Change) error {
+	return s.file(ctx, "attachment.deleted", card, -1, "removed "+short(name), change)
+}
+
+func (s *Service) file(ctx context.Context, event string, card core.ID, delta int, text string, change core.Change) error {
+	return s.write(ctx, event, func(ctx context.Context, w *write) error {
+		c, err := w.activeCard(ctx, card)
+		if err != nil {
+			return err
+		}
+		c.Attachments += delta
+		w.changes = append(w.changes, change)
+		w.setCard(c)
+		if err := s.store.UpdateCard(ctx, c); err != nil {
+			return err
+		}
+		return w.history(ctx, card, text, nil)
+	})
+}
+
+// CheckCard fails unless the actor can change the card.
+func (s *Service) CheckCard(ctx context.Context, id core.ID) error {
+	a, err := core.ActorFrom(ctx)
+	if err != nil {
+		return err
+	}
+	w := &write{s: s, actor: a, owner: a.OwnerID}
+	_, err = w.activeCard(ctx, id)
+	return err
+}
+
+// OwnsCard fails unless the actor can see the card.
+func (s *Service) OwnsCard(ctx context.Context, id core.ID) error {
+	a, err := core.ActorFrom(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = s.store.Card(ctx, a.OwnerID, id)
+	return err
+}
+
+// ExistingCards returns which of the given cards have not been deleted.
+func (s *Service) ExistingCards(ctx context.Context, ids []core.ID) ([]core.ID, error) {
+	return s.store.ExistingCards(ctx, ids)
+}
+
+// by names an agent or script. The person reads their own history, so they go
+// unnamed.
+func by(a core.ActorRef) string {
+	if a.Automated {
+		return " by " + a.Name
+	}
+	return ""
+}
+
+// short keeps names readable inside a history line.
+func short(s string) string {
+	r := []rune(s)
+	if len(r) <= 80 {
+		return s
+	}
+	return string(r[:79]) + "…"
+}

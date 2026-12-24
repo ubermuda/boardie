@@ -1,0 +1,125 @@
+// Package boards owns boards, lists, cards, checklists, comments, card history
+// and the archive. It knows nothing about the database, the API or MCP.
+package boards
+
+import (
+	"time"
+
+	"kanban/internal/core"
+)
+
+type Board struct {
+	ID         core.ID    `json:"id"`
+	Name       string     `json:"name"`
+	Color      string     `json:"color" enum:"blue,coral,forest,plum,graphite"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	ArchivedAt *time.Time `json:"archivedAt,omitempty"`
+}
+
+type BoardSummary struct {
+	Board
+	CardsPerList []int `json:"cardsPerList" doc:"Number of cards in each list, in list order"`
+}
+
+type List struct {
+	ID         core.ID    `json:"id"`
+	BoardID    core.ID    `json:"boardId"`
+	Name       string     `json:"name"`
+	Color      string     `json:"color" enum:"none,sky,lime,amber,rose,lilac"`
+	CardLimit  int        `json:"cardLimit" doc:"0 means no limit"`
+	Collapsed  bool       `json:"collapsed"`
+	Position   string     `json:"position" doc:"Sorts the lists of a board, compared byte by byte"`
+	ArchivedAt *time.Time `json:"archivedAt,omitempty"`
+}
+
+// Card is what the front of a card shows.
+type Card struct {
+	ID             core.ID    `json:"id"`
+	BoardID        core.ID    `json:"boardId"`
+	ListID         core.ID    `json:"listId"`
+	Title          string     `json:"title"`
+	Position       string     `json:"position" doc:"Sorts the cards of a list, compared byte by byte"`
+	HasDescription bool       `json:"hasDescription"`
+	ItemsDone      int        `json:"itemsDone" doc:"Ticked checklist items"`
+	ItemsTotal     int        `json:"itemsTotal"`
+	Comments       int        `json:"comments"`
+	Attachments    int        `json:"attachments"`
+	CreatedAt      time.Time  `json:"createdAt"`
+	ArchivedAt     *time.Time `json:"archivedAt,omitempty"`
+}
+
+type Description struct {
+	CardID core.ID `json:"cardId"`
+	Text   string  `json:"text" doc:"Markdown"`
+}
+
+type Checklist struct {
+	ID       core.ID `json:"id"`
+	CardID   core.ID `json:"cardId"`
+	Name     string  `json:"name"`
+	Position string  `json:"position"`
+}
+
+type Item struct {
+	ID          core.ID `json:"id"`
+	ChecklistID core.ID `json:"checklistId"`
+	CardID      core.ID `json:"cardId"`
+	Text        string  `json:"text"`
+	Done        bool    `json:"done"`
+	Position    string  `json:"position"`
+}
+
+type Comment struct {
+	ID        core.ID       `json:"id"`
+	CardID    core.ID       `json:"cardId"`
+	Author    core.ActorRef `json:"author"`
+	Text      string        `json:"text"`
+	CreatedAt time.Time     `json:"createdAt"`
+	EditedAt  *time.Time    `json:"editedAt,omitempty"`
+}
+
+type HistoryEntry struct {
+	ID     core.ID       `json:"id"`
+	CardID core.ID       `json:"cardId"`
+	Actor  core.ActorRef `json:"actor"`
+	Text   string        `json:"text" doc:"Reads after the name, for example: moved this card to Done"`
+	At     time.Time     `json:"at"`
+	// HasPrevious says an earlier description is kept with this entry.
+	HasPrevious bool `json:"hasPrevious,omitempty" doc:"True when this entry keeps the description from before the change"`
+}
+
+type BoardView struct {
+	Seq   int64  `json:"seq" doc:"Last event included. Follow the event stream from here."`
+	Board Board  `json:"board"`
+	Lists []List `json:"lists"`
+	Cards []Card `json:"cards"`
+}
+
+type CardView struct {
+	Seq         int64          `json:"seq" doc:"Last event included. Follow the event stream from here."`
+	Card        Card           `json:"card"`
+	Description string         `json:"description" doc:"Markdown"`
+	Checklists  []Checklist    `json:"checklists"`
+	Items       []Item         `json:"items"`
+	Comments    []Comment      `json:"comments"`
+	History     []HistoryEntry `json:"history" doc:"Newest first, at most 50. Older entries have their own address."`
+}
+
+type ArchivedItem struct {
+	Type       string    `json:"type" enum:"card,list,board"`
+	ID         core.ID   `json:"id"`
+	Name       string    `json:"name"`
+	BoardID    core.ID   `json:"boardId"`
+	BoardName  string    `json:"boardName"`
+	ListName   string    `json:"listName,omitempty" doc:"For cards, the list it was in"`
+	Count      int       `json:"count" doc:"Cards in an archived list, or lists in an archived board"`
+	ArchivedAt time.Time `json:"archivedAt"`
+}
+
+var (
+	BoardColors = []string{"blue", "plum", "forest", "coral", "graphite"}
+	ListColors  = []string{"none", "sky", "lime", "amber", "rose", "lilac"}
+	firstLists  = []string{"To do", "Doing", "Done"}
+)
+
+const HistoryPage = 50

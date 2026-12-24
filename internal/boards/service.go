@@ -1,0 +1,487 @@
+package boards
+
+import (
+	"context"
+	"slices"
+	"time"
+
+	"kanban/internal/core"
+)
+
+type Service struct {
+	store   Store
+	tx      core.Transactor
+	journal core.Journal
+}
+
+func NewService(store Store, tx core.Transactor, journal core.Journal) *Service {
+	return &Service{store: store, tx: tx, journal: journal}
+}
+
+// write is one change being made: who makes it, and what it does.
+type write struct {
+	s       *Service
+	actor   core.Actor
+	owner   core.ID
+	board   core.ID
+	card    core.ID
+	changes []core.Change
+}
+
+func (w *write) set(kind string, id core.ID, v any) {
+	w.changes = append(w.changes, core.Set(kind, id, v))
+}
+
+func (w *write) gone(kind string, id core.ID) {
+	w.changes = append(w.changes, core.Gone(kind, id))
+}
+
+func (w *write) setCard(c Card) { w.set("card", c.ID, c) }
+
+// history records a line in the card's history. previous is the description
+// from before the change, when there was one.
+func (w *write) history(ctx context.Context, card core.ID, text string, previous *string) error {
+	h := HistoryEntry{ID: core.NewID(), CardID: card, Actor: w.actor.Ref(), Text: text, At: core.Now(), HasPrevious: previous != nil}
+	if err := w.s.store.InsertHistory(ctx, h, previous); err != nil {
+		return err
+	}
+	w.set("history", h.ID, h)
+	return nil
+}
+
+// write saves a change, its history and its event together. An fn that changes
+// nothing publishes nothing.
+func (s *Service) write(ctx context.Context, event string, fn func(ctx context.Context, w *write) error) error {
+	actor, err := core.ActorFrom(ctx)
+	if err != nil {
+		return err
+	}
+	return s.tx.InTx(ctx, func(ctx context.Context) error {
+		if err := s.journal.Lock(ctx, actor.OwnerID); err != nil {
+			return err
+		}
+		w := &write{s: s, actor: actor, owner: actor.OwnerID}
+		if err := fn(ctx, w); err != nil {
+			return err
+		}
+		if len(w.changes) == 0 {
+			return nil
+		}
+		return core.Publish(ctx, s.journal, actor, core.Event{Type: event, BoardID: w.board, CardID: w.card, Changes: w.changes})
+	})
+}
+
+// activeBoard, activeList and activeCard load something to change it, and
+// refuse when it or what contains it is archived.
+func (w *write) activeBoard(ctx context.Context, id core.ID) (Board, error) {
+	b, err := w.s.store.Board(ctx, w.owner, id)
+	if err != nil {
+		return b, err
+	}
+	w.board = b.ID
+	if b.ArchivedAt != nil {
+		return b, core.Conflict("This board is archived. Restore it first.")
+	}
+	return b, nil
+}
+
+func (w *write) activeList(ctx context.Context, id core.ID) (List, error) {
+	l, err := w.s.store.List(ctx, w.owner, id)
+	if err != nil {
+		return l, err
+	}
+	if l.ArchivedAt != nil {
+		return l, core.Conflict("This list is archived. Restore it first.")
+	}
+	_, err = w.activeBoard(ctx, l.BoardID)
+	return l, err
+}
+
+func (w *write) activeCard(ctx context.Context, id core.ID) (Card, error) {
+	c, err := w.s.store.Card(ctx, w.owner, id)
+	if err != nil {
+		return c, err
+	}
+	w.card = c.ID
+	if c.ArchivedAt != nil {
+		return c, core.Conflict("This card is archived. Restore it first.")
+	}
+	_, err = w.activeList(ctx, c.ListID)
+	return c, err
+}
+
+// Boards
+
+func (s *Service) Boards(ctx context.Context) ([]BoardSummary, error) {
+	a, err := core.ActorFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.store.Boards(ctx, a.OwnerID)
+}
+
+func (s *Service) Board(ctx context.Context, id core.ID) (v BoardView, err error) {
+	a, err := core.ActorFrom(ctx)
+	if err != nil {
+		return v, err
+	}
+	err = s.tx.InSnapshot(ctx, func(ctx context.Context) error {
+		if v.Board, err = s.store.Board(ctx, a.OwnerID, id); err != nil {
+			return err
+		}
+		if v.Seq, err = s.journal.LastSeq(ctx, a.OwnerID); err != nil {
+			return err
+		}
+		if v.Lists, err = s.store.Lists(ctx, id); err != nil {
+			return err
+		}
+		v.Cards, err = s.store.Cards(ctx, id)
+		return err
+	})
+	return v, err
+}
+
+type NewBoard struct {
+	ID    *core.ID
+	Name  string
+	Color string   // chosen in turn when empty
+	Lists []string // To do, Doing and Done when nil
+	// ListIDs are optional and match Lists.
+	ListIDs []core.ID
+}
+
+func (s *Service) CreateBoard(ctx context.Context, n NewBoard) (b Board, err error) {
+	name, err := line("The board name", n.Name, maxName)
+	if err != nil {
+		return b, err
+	}
+	id, err := core.OrNew(n.ID)
+	if err != nil {
+		return b, err
+	}
+	if n.Lists == nil {
+		n.Lists = firstLists
+	}
+	if len(n.ListIDs) > 0 && len(n.ListIDs) != len(n.Lists) {
+		return b, core.Invalid("Give one ID for each list.")
+	}
+	err = s.write(ctx, "board.created", func(ctx context.Context, w *write) error {
+		if n.Color == "" {
+			existing, err := s.store.Boards(ctx, w.owner)
+			if err != nil {
+				return err
+			}
+			n.Color = BoardColors[len(existing)%len(BoardColors)]
+		}
+		if err := oneOf("The color", n.Color, BoardColors); err != nil {
+			return err
+		}
+		b = Board{ID: id, Name: name, Color: n.Color, CreatedAt: core.Now()}
+		w.board = b.ID
+		if err := s.store.InsertBoard(ctx, w.owner, b); err != nil {
+			return err
+		}
+		w.set("board", b.ID, b)
+		pos := ""
+		for i, name := range n.Lists {
+			if name, err = line("The list name", name, maxName); err != nil {
+				return err
+			}
+			var lid *core.ID
+			if len(n.ListIDs) > 0 {
+				lid = &n.ListIDs[i]
+			}
+			listID, err := core.OrNew(lid)
+			if err != nil {
+				return err
+			}
+			if pos, err = between(pos, ""); err != nil {
+				return err
+			}
+			l := List{ID: listID, BoardID: b.ID, Name: name, Color: "none", Position: pos}
+			if err := s.store.InsertList(ctx, l); err != nil {
+				return err
+			}
+			w.set("list", l.ID, l)
+		}
+		return nil
+	})
+	return b, err
+}
+
+type BoardPatch struct {
+	Name  *string
+	Color *string
+}
+
+func (s *Service) UpdateBoard(ctx context.Context, id core.ID, p BoardPatch) (b Board, err error) {
+	err = s.write(ctx, "board.updated", func(ctx context.Context, w *write) error {
+		if b, err = w.activeBoard(ctx, id); err != nil {
+			return err
+		}
+		was := b
+		if p.Name != nil {
+			if b.Name, err = line("The board name", *p.Name, maxName); err != nil {
+				return err
+			}
+		}
+		if p.Color != nil {
+			if err := oneOf("The color", *p.Color, BoardColors); err != nil {
+				return err
+			}
+			b.Color = *p.Color
+		}
+		if b == was {
+			return nil
+		}
+		w.set("board", b.ID, b)
+		return s.store.UpdateBoard(ctx, b)
+	})
+	return b, err
+}
+
+func (s *Service) ArchiveBoard(ctx context.Context, id core.ID) error {
+	return s.write(ctx, "board.archived", func(ctx context.Context, w *write) error {
+		b, err := w.activeBoard(ctx, id)
+		if err != nil {
+			return err
+		}
+		b.ArchivedAt = ptr(core.Now())
+		w.set("board", b.ID, b)
+		return s.store.UpdateBoard(ctx, b)
+	})
+}
+
+func (s *Service) RestoreBoard(ctx context.Context, id core.ID) error {
+	return s.write(ctx, "board.restored", func(ctx context.Context, w *write) error {
+		b, err := s.store.Board(ctx, w.owner, id)
+		if err != nil || b.ArchivedAt == nil {
+			return err
+		}
+		w.board = b.ID
+		b.ArchivedAt = nil
+		w.set("board", b.ID, b)
+		return s.store.UpdateBoard(ctx, b)
+	})
+}
+
+const archiveFirst = "Only archived items can be deleted. Archive it first."
+
+func (s *Service) DeleteBoard(ctx context.Context, id core.ID) error {
+	return s.write(ctx, "board.deleted", func(ctx context.Context, w *write) error {
+		b, err := s.store.Board(ctx, w.owner, id)
+		if err != nil {
+			return err
+		}
+		if b.ArchivedAt == nil {
+			return core.Conflict(archiveFirst)
+		}
+		w.board = b.ID
+		w.gone("board", b.ID)
+		return s.store.DeleteBoard(ctx, b.ID)
+	})
+}
+
+// Lists
+
+type NewList struct {
+	ID        *core.ID
+	Name      string
+	Color     string
+	CardLimit int
+	Placement Placement
+}
+
+func (s *Service) CreateList(ctx context.Context, board core.ID, n NewList) (l List, err error) {
+	id, err := core.OrNew(n.ID)
+	if err != nil {
+		return l, err
+	}
+	if n.Color == "" {
+		n.Color = "none"
+	}
+	err = s.write(ctx, "list.created", func(ctx context.Context, w *write) error {
+		if _, err := w.activeBoard(ctx, board); err != nil {
+			return err
+		}
+		l = List{ID: id, BoardID: board}
+		if err := l.apply(ListPatch{Name: &n.Name, Color: &n.Color, CardLimit: &n.CardLimit}); err != nil {
+			return err
+		}
+		siblings, err := s.store.Lists(ctx, board)
+		if err != nil {
+			return err
+		}
+		if l.Position, err = place(siblings, n.Placement); err != nil {
+			return err
+		}
+		w.set("list", l.ID, l)
+		return s.store.InsertList(ctx, l)
+	})
+	return l, err
+}
+
+type ListPatch struct {
+	Name      *string
+	Color     *string
+	CardLimit *int
+	Collapsed *bool
+}
+
+func (l *List) apply(p ListPatch) (err error) {
+	if p.Name != nil {
+		if l.Name, err = line("The list name", *p.Name, maxName); err != nil {
+			return err
+		}
+	}
+	if p.Color != nil {
+		if err := oneOf("The color", *p.Color, ListColors); err != nil {
+			return err
+		}
+		l.Color = *p.Color
+	}
+	if p.CardLimit != nil {
+		if *p.CardLimit < 0 || *p.CardLimit > maxCardLimit {
+			return core.Invalid("The card limit must be between 0 and %d. 0 means no limit.", maxCardLimit)
+		}
+		l.CardLimit = *p.CardLimit
+	}
+	if p.Collapsed != nil {
+		l.Collapsed = *p.Collapsed
+	}
+	return nil
+}
+
+func (s *Service) UpdateList(ctx context.Context, id core.ID, p ListPatch) (l List, err error) {
+	err = s.write(ctx, "list.updated", func(ctx context.Context, w *write) error {
+		if l, err = w.activeList(ctx, id); err != nil {
+			return err
+		}
+		was := l
+		if err := l.apply(p); err != nil || l == was {
+			return err
+		}
+		w.set("list", l.ID, l)
+		return s.store.UpdateList(ctx, l)
+	})
+	return l, err
+}
+
+func (s *Service) MoveList(ctx context.Context, id core.ID, to Placement) (l List, err error) {
+	err = s.write(ctx, "list.moved", func(ctx context.Context, w *write) error {
+		if l, err = w.activeList(ctx, id); err != nil {
+			return err
+		}
+		if to.After != nil && *to.After == id {
+			return nil
+		}
+		siblings, err := s.store.Lists(ctx, l.BoardID)
+		if err != nil {
+			return err
+		}
+		siblings = slices.DeleteFunc(siblings, func(x List) bool { return x.ID == id })
+		if l.Position, err = place(siblings, to); err != nil {
+			return err
+		}
+		w.set("list", l.ID, l)
+		return s.store.UpdateList(ctx, l)
+	})
+	return l, err
+}
+
+func (s *Service) ArchiveList(ctx context.Context, id core.ID) error {
+	return s.write(ctx, "list.archived", func(ctx context.Context, w *write) error {
+		l, err := w.activeList(ctx, id)
+		if err != nil {
+			return err
+		}
+		l.ArchivedAt = ptr(core.Now())
+		w.set("list", l.ID, l)
+		return s.store.UpdateList(ctx, l)
+	})
+}
+
+// RestoreList puts a list back at the end of its board, with its cards.
+func (s *Service) RestoreList(ctx context.Context, id core.ID) error {
+	return s.write(ctx, "list.restored", func(ctx context.Context, w *write) error {
+		l, err := s.store.List(ctx, w.owner, id)
+		if err != nil || l.ArchivedAt == nil {
+			return err
+		}
+		if err := w.homeBoard(ctx, l.BoardID); err != nil {
+			return err
+		}
+		siblings, err := s.store.Lists(ctx, l.BoardID)
+		if err != nil {
+			return err
+		}
+		if l.Position, err = place(siblings, Placement{}); err != nil {
+			return err
+		}
+		l.ArchivedAt = nil
+		if err := s.store.UpdateList(ctx, l); err != nil {
+			return err
+		}
+		w.set("list", l.ID, l)
+		cards, err := s.store.Cards(ctx, l.BoardID)
+		if err != nil {
+			return err
+		}
+		for _, c := range cards {
+			if c.ListID == l.ID {
+				w.setCard(c)
+			}
+		}
+		return nil
+	})
+}
+
+func (w *write) homeBoard(ctx context.Context, id core.ID) error {
+	b, err := w.s.store.Board(ctx, w.owner, id)
+	if err != nil {
+		return err
+	}
+	w.board = id
+	if b.ArchivedAt != nil {
+		return core.Conflict("Restore its board first.")
+	}
+	return nil
+}
+
+func (s *Service) DeleteList(ctx context.Context, id core.ID) error {
+	return s.write(ctx, "list.deleted", func(ctx context.Context, w *write) error {
+		l, err := s.store.List(ctx, w.owner, id)
+		if err != nil {
+			return err
+		}
+		if l.ArchivedAt == nil {
+			return core.Conflict(archiveFirst)
+		}
+		w.board = l.BoardID
+		w.gone("list", l.ID)
+		return s.store.DeleteList(ctx, l.ID)
+	})
+}
+
+// Archived lists what is in the archive, newest first. kind is card, list,
+// board or empty for everything.
+func (s *Service) Archived(ctx context.Context, kind string, before time.Time, limit int) ([]ArchivedItem, error) {
+	a, err := core.ActorFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if kind != "" {
+		if err := oneOf("The type", kind, []string{"card", "list", "board"}); err != nil {
+			return nil, err
+		}
+	}
+	if before.IsZero() {
+		before = core.Now().Add(time.Hour)
+	}
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	return s.store.Archived(ctx, a.OwnerID, kind, before, limit)
+}
+
+func ptr[T any](v T) *T { return &v }

@@ -1,0 +1,94 @@
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"sync/atomic"
+	"time"
+)
+
+// Event is something that happened. Every change publishes exactly one, saved
+// together with the change itself. Live updates are built on events, and
+// plugins will be.
+type Event struct {
+	Seq     int64    `json:"seq" doc:"Increases by one with every event. Pass the last one you saw as after to continue from there."`
+	Type    string   `json:"type" doc:"What happened, for example card.moved"`
+	At      time.Time `json:"at"`
+	Actor   ActorRef `json:"actor"`
+	BoardID ID       `json:"boardId,omitempty"`
+	CardID  ID       `json:"cardId,omitempty"`
+	Changes []Change `json:"changes" doc:"New values of everything that changed. Apply them in order."`
+}
+
+// Change is the new value of one thing, or its removal.
+type Change struct {
+	Kind  string          `json:"kind" enum:"board,list,card,description,checklist,item,comment,history,attachment,agent"`
+	ID    ID              `json:"id"`
+	Value json.RawMessage `json:"value,omitempty" doc:"The new value. Absent when it is gone."`
+}
+
+func Set(kind string, id ID, v any) Change {
+	b, err := json.Marshal(v)
+	if err != nil {
+		panic(err) // only our own plain structs get here
+	}
+	return Change{Kind: kind, ID: id, Value: b}
+}
+
+func Gone(kind string, id ID) Change { return Change{Kind: kind, ID: id} }
+
+// Transactor runs work as one unit. Calls nest: an inner call joins the outer one.
+type Transactor interface {
+	InTx(ctx context.Context, fn func(ctx context.Context) error) error
+	// InSnapshot runs reads that all see the same moment.
+	InSnapshot(ctx context.Context, fn func(ctx context.Context) error) error
+}
+
+// Journal stores events in order, one sequence per owner.
+type Journal interface {
+	// Lock makes the caller's transaction the owner's only writer until it ends,
+	// so events are numbered in the order they become visible.
+	Lock(ctx context.Context, owner ID) error
+	Append(ctx context.Context, owner ID, e Event) (Event, error)
+	LastSeq(ctx context.Context, owner ID) (int64, error)
+	// Since returns events after seq. ok is false when some have been pruned.
+	Since(ctx context.Context, owner ID, seq int64, limit int) (events []Event, ok bool, err error)
+	Prune(ctx context.Context, olderThan time.Time) error
+}
+
+// Feed reports that an owner has events up to seq, from any server process.
+// It blocks until ctx ends.
+type Feed interface {
+	Listen(ctx context.Context, notify func(owner ID, seq int64)) error
+}
+
+// Receipt collects the sequence number of the last event a request caused.
+type Receipt struct{ seq atomic.Int64 }
+
+func (r *Receipt) Seq() int64 { return r.seq.Load() }
+
+type receiptKey struct{}
+
+func WithReceipt(ctx context.Context) (context.Context, *Receipt) {
+	r := &Receipt{}
+	return context.WithValue(ctx, receiptKey{}, r), r
+}
+
+// Publish appends an event to the journal on behalf of the actor.
+func Publish(ctx context.Context, j Journal, a Actor, e Event) error {
+	e.Actor = a.Ref()
+	if e.At.IsZero() {
+		e.At = Now()
+	}
+	e, err := j.Append(ctx, a.OwnerID, e)
+	if err != nil {
+		return err
+	}
+	if r, ok := ctx.Value(receiptKey{}).(*Receipt); ok {
+		r.seq.Store(e.Seq)
+	}
+	return nil
+}
+
+// Now is the current time at the precision the database keeps.
+func Now() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }

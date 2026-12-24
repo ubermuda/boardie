@@ -21,8 +21,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 
-	"kanban/internal/access"
-	"kanban/internal/core"
+	"github.com/ubermuda/boardie/internal/access"
+	"github.com/ubermuda/boardie/internal/core"
 )
 
 const (
@@ -89,7 +89,7 @@ func New(ctx context.Context, store Store, tx core.Transactor, a *access.Service
 // Mount adds the addresses that agents use.
 func (s *Service) Mount(r chi.Router) {
 	resource := auth.ProtectedResourceMetadataHandler(&oauthex.ProtectedResourceMetadata{
-		Resource: s.base + "/mcp", AuthorizationServers: []string{s.base}, BearerMethodsSupported: []string{"header"}, ResourceName: "Kanban",
+		Resource: s.base + "/mcp", AuthorizationServers: []string{s.base}, BearerMethodsSupported: []string{"header"}, ResourceName: "Boardie",
 	})
 	r.Handle(ResourcePath, resource)
 	r.Handle("/.well-known/oauth-protected-resource", resource)

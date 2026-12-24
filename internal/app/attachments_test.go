@@ -19,7 +19,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"kanban/internal/config"
+	"github.com/ubermuda/boardie/internal/config"
 )
 
 type attachment struct {

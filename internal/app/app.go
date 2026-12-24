@@ -13,17 +13,17 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"kanban/internal/access"
-	"kanban/internal/api"
-	"kanban/internal/attachments"
-	"kanban/internal/boards"
-	"kanban/internal/config"
-	"kanban/internal/live"
-	"kanban/internal/mail"
-	"kanban/internal/mcpserver"
-	"kanban/internal/oauth"
-	"kanban/internal/postgres"
-	"kanban/internal/web"
+	"github.com/ubermuda/boardie/internal/access"
+	"github.com/ubermuda/boardie/internal/api"
+	"github.com/ubermuda/boardie/internal/attachments"
+	"github.com/ubermuda/boardie/internal/boards"
+	"github.com/ubermuda/boardie/internal/config"
+	"github.com/ubermuda/boardie/internal/live"
+	"github.com/ubermuda/boardie/internal/mail"
+	"github.com/ubermuda/boardie/internal/mcpserver"
+	"github.com/ubermuda/boardie/internal/oauth"
+	"github.com/ubermuda/boardie/internal/postgres"
+	"github.com/ubermuda/boardie/internal/web"
 )
 
 const keepEvents = 7 * 24 * time.Hour

@@ -7,8 +7,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"kanban/internal/boards"
-	"kanban/internal/core"
+	"github.com/ubermuda/boardie/internal/boards"
+	"github.com/ubermuda/boardie/internal/core"
 )
 
 // What tools answer with. Shorter than the API's answers, and nested, because

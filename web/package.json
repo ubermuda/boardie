@@ -1,5 +1,5 @@
 {
-  "name": "kanban-web",
+  "name": "boardie-web",
   "private": true,
   "type": "module",
   "scripts": {

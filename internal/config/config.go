@@ -13,7 +13,7 @@ import (
 )
 
 type Config struct {
-	URL      string `env:"URL,required"`          // address people open, such as https://kanban.example.com
+	URL      string `env:"URL,required"`          // address people open, such as https://boardie.example.com
 	Database string `env:"DATABASE_URL,required"` // postgres://user:password@host/name
 	Listen   string `env:"LISTEN" envDefault:":8080"`
 
@@ -53,7 +53,7 @@ type OIDC struct {
 	Name         string `env:"NAME" envDefault:"OpenID Connect"` // shown on the button
 }
 
-const Prefix = "KANBAN_"
+const Prefix = "BOARDIE_"
 
 func Load() (Config, error) {
 	c, err := env.ParseAsWithOptions[Config](env.Options{Prefix: Prefix})
@@ -67,7 +67,7 @@ func Load() (Config, error) {
 func (c *Config) Finish() error {
 	u, err := url.Parse(strings.TrimRight(c.URL, "/"))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return fmt.Errorf("%sURL must be a full address such as https://kanban.example.com", Prefix)
+		return fmt.Errorf("%sURL must be a full address such as https://boardie.example.com", Prefix)
 	}
 	if u.Path != "" || u.RawQuery != "" {
 		return fmt.Errorf("%sURL can’t have a path: the app needs its own host name", Prefix)

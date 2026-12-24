@@ -10,15 +10,15 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"kanban/internal/attachments"
-	"kanban/internal/boards"
-	"kanban/internal/core"
+	"github.com/ubermuda/boardie/internal/attachments"
+	"github.com/ubermuda/boardie/internal/boards"
+	"github.com/ubermuda/boardie/internal/core"
 )
 
 // The current version of the protocol, and the one most agents still use.
 var versions = []string{"2026-07-28", "2025-11-25"}
 
-const instructions = `Kanban boards. A board has lists, a list has cards, and a card can have a Markdown description, checklists, comments and attachments.
+const instructions = `Boardie is a kanban board app. A board has lists, a list has cards, and a card can have a Markdown description, checklists, comments and attachments.
 
 Start with list_boards, then get_board for its lists and cards. Use the IDs from those answers. Everything you change shows on the person's screen right away, under your name.
 
@@ -33,7 +33,7 @@ type Server struct {
 // New returns the MCP endpoint. Requests must already say who they come from.
 func New(b *boards.Service, f *attachments.Service, url, version string) http.Handler {
 	s := &Server{boards: b, files: f, url: url}
-	srv := mcp.NewServer(&mcp.Implementation{Name: "kanban", Title: "Kanban", Version: version}, &mcp.ServerOptions{
+	srv := mcp.NewServer(&mcp.Implementation{Name: "boardie", Title: "Boardie", Version: version}, &mcp.ServerOptions{
 		Instructions: instructions, SupportedProtocolVersions: versions, Capabilities: &mcp.ServerCapabilities{}, PageSize: 200,
 	})
 	s.tools(srv)

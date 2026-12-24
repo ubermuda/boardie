@@ -5,7 +5,7 @@ package boards
 import (
 	"time"
 
-	"kanban/internal/core"
+	"github.com/ubermuda/boardie/internal/core"
 )
 
 type Board struct {

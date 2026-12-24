@@ -26,7 +26,7 @@ export function App() {
   const shown = board ? shownBoard(board).value?.board : undefined
   useLayoutEffect(() => {
     document.documentElement.dataset.c = shown?.color ?? 'blue'
-    document.title = shown && !closed ? `${shown.name} · Kanban` : 'Kanban'
+    document.title = shown && !closed ? `${shown.name} · Boardie` : 'Boardie'
   }, [shown?.color, shown?.name, closed])
   if (closed) return <><Gate at={kind ?? ''} /><Toast /></>
   return (

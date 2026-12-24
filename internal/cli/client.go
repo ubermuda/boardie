@@ -35,7 +35,7 @@ func (a *app) connect(ctx context.Context) (*client, error) {
 	if err != nil {
 		return nil, err
 	}
-	if v := os.Getenv("KANBAN_URL"); v != "" {
+	if v := os.Getenv("BOARDIE_URL"); v != "" {
 		if v, err = address(v); err != nil {
 			return nil, err
 		}
@@ -44,11 +44,11 @@ func (a *app) connect(ctx context.Context) (*client, error) {
 		}
 	}
 	c := &client{http: httpClient(), version: a.version}
-	if key := os.Getenv("KANBAN_KEY"); key != "" {
+	if key := os.Getenv("BOARDIE_KEY"); key != "" {
 		s.Key, s.Token = strings.TrimSpace(key), nil
 	}
 	if s.URL == "" {
-		return nil, fail(exitSignIn, "Sign in first, with the address of your Kanban. For example: kanban login https://kanban.example.com")
+		return nil, fail(exitSignIn, "Sign in first, with the address of your Boardie. For example: boardie login https://boardie.example.com")
 	}
 	if s, err = fresh(ctx, s, c.http); err != nil {
 		return nil, err
@@ -58,7 +58,7 @@ func (a *app) connect(ctx context.Context) (*client, error) {
 		c.bearer = s.Token.AccessToken
 	}
 	if c.bearer == "" {
-		return nil, fail(exitSignIn, "You are not signed in to %s. Sign in with: kanban login %s", s.URL, s.URL)
+		return nil, fail(exitSignIn, "You are not signed in to %s. Sign in with: boardie login %s", s.URL, s.URL)
 	}
 	a.api = c
 	return c, nil
@@ -71,7 +71,7 @@ func (c *client) send(ctx context.Context, method, path string, body io.Reader, 
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.bearer)
-	req.Header.Set("User-Agent", "kanban-cli/"+c.version)
+	req.Header.Set("User-Agent", "boardie-cli/"+c.version)
 	if kind != "" {
 		req.Header.Set("Content-Type", kind)
 	}
@@ -100,14 +100,14 @@ func refusal(res *http.Response, at string) error {
 	}
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	if json.Unmarshal(b, &e) != nil || e.Detail == "" {
-		return fail(exitFailed, "%s answered %s. Is that the address of your Kanban?", at, res.Status)
+		return fail(exitFailed, "%s answered %s. Is that the address of your Boardie?", at, res.Status)
 	}
 	for _, d := range e.Errors {
 		e.Detail += "\n  " + strings.TrimPrefix(d.Location, "body.") + ": " + d.Message
 	}
 	switch res.StatusCode {
 	case http.StatusUnauthorized:
-		return fail(exitSignIn, "%s\nSign in with: kanban login %s", e.Detail, at)
+		return fail(exitSignIn, "%s\nSign in with: boardie login %s", e.Detail, at)
 	case http.StatusNotFound:
 		return fail(exitNotFound, "%s", e.Detail)
 	}
@@ -158,7 +158,7 @@ func read[T any](c *client, res *http.Response) (answer[T], error) {
 		return out, fail(exitFailed, "The answer from %s stopped halfway: %v", c.url, err)
 	}
 	if json.Unmarshal(b, &out.v) != nil {
-		return out, fail(exitFailed, "%s didn't answer like Kanban does. Check the address.", c.url)
+		return out, fail(exitFailed, "%s didn't answer like Boardie does. Check the address.", c.url)
 	}
 	out.raw = b
 	return out, nil

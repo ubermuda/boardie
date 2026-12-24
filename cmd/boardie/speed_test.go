@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"kanban/internal/postgres/pgtest"
+	"github.com/ubermuda/boardie/internal/postgres/pgtest"
 )
 
 const (
@@ -29,7 +29,7 @@ const (
 // TestSpeedAndMemory runs the real program with a board of 1,000 cards, and
 // fails when it answers too slowly or uses too much memory.
 func TestSpeedAndMemory(t *testing.T) {
-	bin := filepath.Join(t.TempDir(), "kanban")
+	bin := filepath.Join(t.TempDir(), "boardie")
 	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -41,7 +41,7 @@ func TestSpeedAndMemory(t *testing.T) {
 	l.Close()
 	base := "http://" + addr
 	cmd := exec.CommandContext(t.Context(), bin)
-	cmd.Env = append(os.Environ(), "KANBAN_URL="+base, "KANBAN_LISTEN="+addr, "KANBAN_DATABASE_URL="+pgtest.URL(t), "KANBAN_FILES="+t.TempDir(), "KANBAN_REQUESTS_PER_MINUTE=1000000")
+	cmd.Env = append(os.Environ(), "BOARDIE_URL="+base, "BOARDIE_LISTEN="+addr, "BOARDIE_DATABASE_URL="+pgtest.URL(t), "BOARDIE_FILES="+t.TempDir(), "BOARDIE_REQUESTS_PER_MINUTE=1000000")
 	var log bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &log, &log
 	if err := cmd.Start(); err != nil {

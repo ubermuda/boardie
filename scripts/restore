@@ -14,8 +14,8 @@ docker compose up -d --wait db
 docker compose stop app
 # The dump is read completely before anything is replaced, in one transaction.
 docker compose exec -T db sh -c 'cat >/tmp/restore.dump && pg_restore -l /tmp/restore.dump >/dev/null &&
-	psql -q -v ON_ERROR_STOP=1 -U kanban -d postgres -c "DROP DATABASE IF EXISTS kanban WITH (FORCE)" -c "CREATE DATABASE kanban" &&
-	pg_restore -U kanban -d kanban --no-owner --exit-on-error --single-transaction /tmp/restore.dump; s=$?; rm -f /tmp/restore.dump; exit $s' <"$from/database.dump"
+	psql -q -v ON_ERROR_STOP=1 -U boardie -d postgres -c "DROP DATABASE IF EXISTS boardie WITH (FORCE)" -c "CREATE DATABASE boardie" &&
+	pg_restore -U boardie -d boardie --no-owner --exit-on-error --single-transaction /tmp/restore.dump; s=$?; rm -f /tmp/restore.dump; exit $s' <"$from/database.dump"
 docker compose create app
 docker compose cp -a - app:/data <"$from/files.tar"
 docker compose up -d --wait

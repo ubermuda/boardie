@@ -7,9 +7,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"kanban/internal/access"
-	"kanban/internal/core"
-	"kanban/internal/postgres/db"
+	"github.com/ubermuda/boardie/internal/access"
+	"github.com/ubermuda/boardie/internal/core"
+	"github.com/ubermuda/boardie/internal/postgres/db"
 )
 
 var _ access.Store = (*DB)(nil)

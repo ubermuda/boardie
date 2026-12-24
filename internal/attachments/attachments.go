@@ -14,7 +14,7 @@ import (
 
 	"gocloud.dev/blob"
 
-	"kanban/internal/core"
+	"github.com/ubermuda/boardie/internal/core"
 )
 
 // Attachment is a file on a card.

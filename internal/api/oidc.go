@@ -13,8 +13,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"golang.org/x/oauth2"
 
-	"kanban/internal/config"
-	"kanban/internal/core"
+	"github.com/ubermuda/boardie/internal/config"
+	"github.com/ubermuda/boardie/internal/core"
 )
 
 const oidcCallback = "/auth/oidc/callback"

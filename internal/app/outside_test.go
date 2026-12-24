@@ -19,7 +19,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 
-	"kanban/internal/config"
+	"github.com/ubermuda/boardie/internal/config"
 )
 
 // provider is a small OpenID Connect provider, in place of Authentik and such.
@@ -58,7 +58,7 @@ func startProvider(t *testing.T) *provider {
 			http.Error(w, "no", http.StatusBadRequest)
 			return
 		}
-		claims := obj{"iss": p.url, "sub": p.subject, "aud": "kanban", "nonce": p.nonce, "iat": time.Now().Unix(), "exp": time.Now().Add(time.Minute).Unix()}
+		claims := obj{"iss": p.url, "sub": p.subject, "aud": "boardie", "nonce": p.nonce, "iat": time.Now().Unix(), "exp": time.Now().Add(time.Minute).Unix()}
 		if p.wrong != "" {
 			claims[p.wrong] = "wrong"
 		}
@@ -91,7 +91,7 @@ func (p *provider) visit(c *client, link bool) string {
 func TestOpenIDConnect(t *testing.T) {
 	p := startProvider(t)
 	in := start(t, func(c *config.Config) {
-		c.OIDC = config.OIDC{Issuer: p.url, ClientID: "kanban", ClientSecret: "s", Name: "Home login"}
+		c.OIDC = config.OIDC{Issuer: p.url, ClientID: "boardie", ClientSecret: "s", Name: "Home login"}
 	})
 	owner := in.setUp()
 
@@ -184,7 +184,7 @@ func mailbox(t *testing.T) (int, <-chan string) {
 func TestForgottenPassword(t *testing.T) {
 	port, mails := mailbox(t)
 	in := start(t, func(c *config.Config) {
-		c.SMTP = config.SMTP{Host: "127.0.0.1", Port: port, From: "Kanban <kanban@example.com>"}
+		c.SMTP = config.SMTP{Host: "127.0.0.1", Port: port, From: "Boardie <boardie@example.com>"}
 	})
 	in.setUp()
 	c := in.from(outside)

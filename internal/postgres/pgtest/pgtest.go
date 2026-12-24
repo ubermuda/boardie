@@ -16,7 +16,7 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 
-	"kanban/internal/postgres"
+	"github.com/ubermuda/boardie/internal/postgres"
 )
 
 var (
@@ -27,7 +27,7 @@ var (
 )
 
 func start() {
-	image := os.Getenv("KANBAN_TEST_POSTGRES")
+	image := os.Getenv("BOARDIE_TEST_POSTGRES")
 	if image == "" {
 		image = "postgres:18-alpine"
 	}

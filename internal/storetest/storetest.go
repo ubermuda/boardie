@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"kanban/internal/boards"
-	"kanban/internal/core"
-	"kanban/internal/live"
+	"github.com/ubermuda/boardie/internal/boards"
+	"github.com/ubermuda/boardie/internal/core"
+	"github.com/ubermuda/boardie/internal/live"
 )
 
 // DB is everything the server needs from a database for boards and live updates.

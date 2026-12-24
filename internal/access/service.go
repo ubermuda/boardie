@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"kanban/internal/core"
+	"github.com/ubermuda/boardie/internal/core"
 )
 
 // OwnerName is how the person appears to agents and scripts. The web app says
@@ -220,7 +220,7 @@ func (s *Service) NewResetLink(ctx context.Context) (string, error) {
 // tells the caller whether it was.
 func (s *Service) SendReset(ctx context.Context, email string) error {
 	if s.mailer == nil {
-		return core.Invalid("This install can’t send email. Run “kanban reset-password” on the server instead.")
+		return core.Invalid("This install can’t send email. Run “boardie reset-password” on the server instead.")
 	}
 	a, err := s.store.Account(ctx)
 	if core.KindOf(err) == core.KindNotFound {

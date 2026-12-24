@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"kanban/internal/core"
+	"github.com/ubermuda/boardie/internal/core"
 )
 
 // Store is what this module needs from a database. Lookups are limited to one

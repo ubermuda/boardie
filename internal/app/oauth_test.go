@@ -83,7 +83,7 @@ func (c *client) approve(at, name string, taken ...string) url.Values {
 		c.in.t.Fatalf("%+v", v)
 	}
 	for _, n := range taken {
-		if text := c.fails(409, "POST", "/api/v1/approvals/"+to.Query().Get("request"), obj{"approve": true, "name": n}); !strings.Contains(text, "another connection") {
+		if text := c.fails(409, "POST", "/api/v1/approvals/"+to.Query().Get("request"), obj{"approve": true, "name": n}); !strings.Contains(text, "name is taken") {
 			c.in.t.Fatal(text)
 		}
 	}

@@ -7,9 +7,9 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-chi/chi/v5"
 
-	"kanban/internal/access"
-	"kanban/internal/core"
-	"kanban/internal/oauth"
+	"github.com/ubermuda/boardie/internal/access"
+	"github.com/ubermuda/boardie/internal/core"
+	"github.com/ubermuda/boardie/internal/oauth"
 )
 
 // MountMCP adds what agents connect to. A browser's session or a place on the

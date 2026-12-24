@@ -6,7 +6,7 @@ import (
 
 	gomail "github.com/wneessen/go-mail"
 
-	"kanban/internal/config"
+	"github.com/ubermuda/boardie/internal/config"
 )
 
 type Mailer struct {

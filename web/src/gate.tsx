@@ -101,14 +101,14 @@ function SignIn() {
       {alert || other}
       {s.oidcName && <Act class="btn" act={() => start(async () => { location.assign((await call<{ url: string }>('POST', '/oidc/start', {})).data.url) })}>Continue with {s.oidcName}</Act>}
       <p class="hint">If you are on that network and still see this, run this on the server for a link to choose a password:</p>
-      <p class="addr">kanban reset-password</p>
+      <p class="addr">boardie reset-password</p>
     </section>
   )
   const address = <div><label class="l" for="ie">Email</label><input class="field" id="ie" type="email" autocomplete="username" ref={focus} value={email} onInput={(e) => setEmail(e.currentTarget.value)} /></div>
   if (forgot) return (
     <form onSubmit={async (e) => { e.preventDefault(); if (await send(() => call('POST', '/password/forgot', { email }))) setSent(true) }}>
       <h1>Choose a new password</h1>
-      {!s.canEmail ? <><p>This install can’t send email. Run this on the server to get a link:</p><p class="addr">kanban reset-password</p><p class="hint">With Docker Compose: docker compose exec app kanban reset-password</p></>
+      {!s.canEmail ? <><p>This install can’t send email. Run this on the server to get a link:</p><p class="addr">boardie reset-password</p><p class="hint">With Docker Compose: docker compose exec app boardie reset-password</p></>
         : sent ? <p>If that’s the address of the account, a link is on its way. It works once, for one hour.</p>
         : <>{address}{alert}<button class="btn" type="submit" {...saving(busy)}>Email me a link</button></>}
       <button class="btn sec" type="button" onClick={() => { setForgot(false); setSent(false) }}>Back to sign-in</button>

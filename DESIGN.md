@@ -1,6 +1,6 @@
 # DESIGN.md
 
-How Kanban looks and responds, so that a new screen feels like the ones already
+How Boardie looks and responds, so that a new screen feels like the ones already
 there. When a rule here and the app disagree, ask which one is right, then fix
 the other.
 
@@ -278,8 +278,7 @@ Faces, radio buttons and the loading ring are always circles.
 - Neighbouring columns go in opposite directions, at about 14 px a second, and the
   loop has no visible start. It is only there to look at: no clicks, no focus,
   nothing for screen readers.
-- When the page opens, the cards fade in and rise a little, once, in 900 ms, like
-  the covers on another app's sign-in page. The form is there from the first frame.
+- When the page opens, the cards fade in and rise a little, once, in 900 ms. The form is there from the first frame.
 - Below 861 px only the form is left. With less motion the cards stand still.
 
 ## Words

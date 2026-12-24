@@ -21,7 +21,7 @@ func TestPages(t *testing.T) {
 	if status == 501 {
 		t.Skip("the web app isn’t built")
 	}
-	if status != 200 || !strings.Contains(page, "<title>Secret &lt;/script&gt; plans · Kanban</title>") || !strings.Contains(page, "Hidden \\u0026 card") {
+	if status != 200 || !strings.Contains(page, "<title>Secret &lt;/script&gt; plans · Boardie</title>") || !strings.Contains(page, "Hidden \\u0026 card") {
 		t.Fatalf("board page: %d %s", status, page)
 	}
 	if strings.Count(page, "</script>") != strings.Count(page, "<script") {
@@ -30,7 +30,7 @@ func TestPages(t *testing.T) {
 	if !strings.Contains(head.Get("Content-Security-Policy"), "script-src 'self' 'sha256-") || head.Get("Cache-Control") != "no-store" {
 		t.Error("headers", head)
 	}
-	if status, _, body := owner.send("GET", card, nil); status != 200 || !strings.Contains(string(body), "<title>Hidden &amp; card · Kanban</title>") {
+	if status, _, body := owner.send("GET", card, nil); status != 200 || !strings.Contains(string(body), "<title>Hidden &amp; card · Boardie</title>") {
 		t.Errorf("card page: %d", status)
 	}
 	if status, _, _ := owner.send("GET", unknown, nil); status != 404 {

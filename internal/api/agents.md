@@ -1,6 +1,6 @@
-# Kanban, for agents
+# Boardie, for agents
 
-This is a kanban board app at {{.URL}}. Boards have lists, and lists have cards.
+Boardie is a kanban board app, at {{.URL}}. Boards have lists, and lists have cards.
 A card has a title, a description in Markdown, checklists, comments and files.
 You can do everything the owner can do on boards. Your changes show under your
 own name, so use your own connection, not another agent's.
@@ -18,16 +18,16 @@ common agents.
 
 ### The command line, if you work in a shell
 
-Check that it is there with `kanban --version`. Then:
+Check that it is there with `boardie --version`. Then:
 
 ```sh
-kanban login {{.URL}}
-kanban board list
-kanban card add "Fix login" --list Doing
-kanban --help
+boardie login {{.URL}}
+boardie board list
+boardie card add "Fix login" --list Doing
+boardie --help
 ```
 
-`kanban login` opens the owner's browser and waits up to 5 minutes for them to
+`boardie login` opens the owner's browser and waits up to 5 minutes for them to
 approve you. Every command explains itself with `--help`. There is a
 skill to save at {{.URL}}/skill.md.
 
@@ -36,7 +36,7 @@ from {{.URL}}/source.tar.gz:
 
 ```sh
 curl -fsS {{.URL}}/source.tar.gz | tar xz
-cd kanban && go build -o ~/.local/bin/kanban ./cmd/cli
+cd boardie && go build -o ~/.local/bin/boardie ./cmd/cli
 ```
 
 ### The API, for anything else
@@ -45,7 +45,7 @@ The reference is at {{.URL}}/api, and as OpenAPI at {{.URL}}/api/openapi.json.
 Ask the owner for a key from {{.URL}}/settings, and send it with every request:
 
 ```sh
-curl {{.URL}}/api/v1/boards -H "Authorization: Bearer $KANBAN_KEY"
+curl {{.URL}}/api/v1/boards -H "Authorization: Bearer $BOARDIE_KEY"
 ```
 
 ## Good manners

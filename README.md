@@ -1,7 +1,7 @@
-# Kanban
+# Boardie
 
 A small, fast kanban board that you host yourself, for one person and their
-agents. "Kanban" is a working name.
+agents.
 
 - Boards, lists and cards with descriptions, checklists, comments, files and history
 - Changes show at once and reach every open window without reloading

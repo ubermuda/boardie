@@ -1,6 +1,6 @@
 // Fills a development install with an example account and boards: node scripts/seed.mjs
 // Prints nothing secret: the account is owner@example.com, its password is below.
-const base = process.env.KANBAN ?? 'http://localhost:8090'
+const base = process.env.BOARDIE ?? 'http://localhost:8090'
 export const account = { email: 'owner@example.com', password: 'only-for-development' }
 let cookie = ''
 export async function call(method, path, body, headers = {}) {

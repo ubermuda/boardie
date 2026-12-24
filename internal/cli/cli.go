@@ -36,13 +36,13 @@ func fail(code int, format string, args ...any) error {
 	return &failure{code, fmt.Sprintf(format, args...)}
 }
 
-const about = `Work with your Kanban boards from the command line.
+const about = `Work with your Boardie boards from the command line.
 
-Sign in once with "kanban login". Without a browser, set KANBAN_URL and
-KANBAN_KEY instead; a key comes from Settings, under "Agents and scripts".
+Sign in once with "boardie login". Without a browser, set BOARDIE_URL and
+BOARDIE_KEY instead; a key comes from Settings, under "Agents and scripts".
 
 Boards, lists and cards can be given by name, ID or link. Everything else has an
-ID, which "kanban card show" prints. A text given as "-" is read from the input.`
+ID, which "boardie card show" prints. A text given as "-" is read from the input.`
 
 const codes = `
 Exit codes:
@@ -94,7 +94,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 
 func (a *app) root() *cobra.Command {
 	root := &cobra.Command{
-		Use: "kanban", Short: "Work with your Kanban boards", Long: about, Version: a.version,
+		Use: "boardie", Short: "Work with your Boardie boards", Long: about, Version: a.version,
 		SilenceErrors: true, SilenceUsage: true,
 	}
 	root.SetVersionTemplate("{{.Version}}\n")

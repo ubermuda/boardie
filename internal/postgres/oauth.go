@@ -4,9 +4,9 @@ import (
 	"context"
 	"time"
 
-	"kanban/internal/core"
-	"kanban/internal/oauth"
-	"kanban/internal/postgres/db"
+	"github.com/ubermuda/boardie/internal/core"
+	"github.com/ubermuda/boardie/internal/oauth"
+	"github.com/ubermuda/boardie/internal/postgres/db"
 )
 
 var _ oauth.Store = (*DB)(nil)

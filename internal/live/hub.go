@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"kanban/internal/core"
+	"github.com/ubermuda/boardie/internal/core"
 )
 
 const (

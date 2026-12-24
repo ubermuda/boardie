@@ -6,7 +6,7 @@ import (
 	"context"
 	"time"
 
-	"kanban/internal/core"
+	"github.com/ubermuda/boardie/internal/core"
 )
 
 // Account is the one person of an install. Without an email and password it is

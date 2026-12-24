@@ -1,24 +1,27 @@
-import type { ComponentChildren, FunctionComponent, JSX } from 'preact'
+import type { ComponentChildren, FunctionComponent } from 'preact'
+import { h } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { signal } from '@preact/signals'
+import { ChevronDown, ChevronsRightLeft, Ellipsis, type IconNode, MessageSquare, Paperclip, Plus as PlusShape, SquareCheck, TextAlignStart, User, X } from 'lucide'
 import { states } from './store'
 
 type Svg = { size?: number; label?: string }
-export const icon = (box: number, body: JSX.Element, extra: object = {}) => ({ size = box, label }: Svg) => (
-  <svg width={size} height={size} viewBox={`0 0 ${box} ${box}`} fill="none" stroke="currentColor" stroke-width="1.8" {...extra} {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}>{body}</svg>
+/** An icon from Lucide, with lines of the same thickness at every size. */
+export const icon = (shape: IconNode, usual = 16, line = 1.7) => ({ size = usual, label }: Svg) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width={line * 24 / size} stroke-linecap="round" stroke-linejoin="round" {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}>{shape.map(([tag, at]) => h(tag, at))}</svg>
 )
-export const Close = icon(18, <path d="M3 3l12 12M15 3L3 15" />, { 'stroke-width': 2.2, 'stroke-linecap': 'round' })
-export const Plus = icon(14, <path d="M7 1.5v11M1.5 7h11" />, { 'stroke-width': 2.2, 'stroke-linecap': 'round' })
-export const Down = icon(12, <path d="M2 4l4 4 4-4" />, { 'stroke-width': 2 })
-export const Fold = icon(18, <path d="M1.5 5 5.5 9l-4 4M16.5 5l-4 4 4 4" />, { 'stroke-width': 1.9, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })
-export const Dots = icon(18, <><circle cx="3" cy="9" r="1.7" /><circle cx="9" cy="9" r="1.7" /><circle cx="15" cy="9" r="1.7" /></>, { fill: 'currentColor', stroke: 'none' })
+export const Close = icon(X, 20, 2)
+export const Plus = icon(PlusShape, 16, 2.1)
+export const Down = icon(ChevronDown, 16, 2)
+export const Fold = icon(ChevronsRightLeft, 20, 1.7)
+export const Dots = icon(Ellipsis, 20, 2.6)
 /** The bird. Its blue is lighter in the dark, whichever way that was chosen. */
 export const Logo = ({ size = 26 }: { size?: number }) => <svg class="logo" width={size} height={size} viewBox="108 125 1010 1010" aria-hidden="true"><path fill-rule="evenodd" d="M487.9 483.6C490.3 336.1 605.2 189.4 762.1 189.4C860.5 189.4 933.4 237.9 983.6 321.6C999.6 328.5 1081.3 360.9 1087.6 364.4C1096.7 369.4 1104.4 375.9 1104.4 387.1C1104.4 396.8 1099.2 402 1093.1 407.1C1085.6 413.5 1044.7 438.3 1031.9 447.9C1007.1 466.5 992.4 488.6 992.4 520.1C992.4 560.1 993.4 599.9 993.4 640.1C993.4 726.6 981.9 805.6 935.1 880.4C864.3 993.7 715.3 1071.4 582.9 1071.4C467.4 1071.4 354.6 1008.3 309.4 899.6C362.6 925.4 399.2 939.1 460.1 939.1C601.6 939.1 750.6 848.2 750.6 699.9C750.6 551 596.1 512.5 487.9 483.6ZM783.9 374.6a50.2 50.2 0 1 0 100.4 0a50.2 50.2 0 1 0 -100.4 0Z" /><path d="M247.1 425.6C273.2 425.6 294.5 432.8 317.6 444.4C375.1 473.1 418.1 499.4 480.4 525.9C521.2 543.2 575.9 559.4 609.4 574.9C655.2 596.1 691.9 637.8 691.9 690.1C691.9 804.3 548.2 887.4 434.9 887.4C257.2 887.4 121.6 690.5 121.6 556.9C121.6 484 177.3 425.6 247.1 425.6Z" /></svg>
-export const Text = icon(14, <path d="M1 3h12M1 7h12M1 11h7" />)
-export const Check = icon(14, <><rect x="1" y="1" width="12" height="12" rx="3" /><path d="M4 7l2 2 4-4" /></>)
-export const Person = icon(18, <><circle cx="9" cy="6.2" r="3" /><path d="M3 15.5c.6-3 3-4.5 6-4.5s5.4 1.5 6 4.5" /></>, { 'stroke-linecap': 'round' })
-export const Speech = icon(14, <path d="M1.5 2h11v7.5H6L3 12.5V9.5H1.5z" />, { 'stroke-linejoin': 'round' })
-export const Clip = icon(14, <path d="M12 6.5L7 11.4a3 3 0 0 1-4.3-4.3L7.6 2.3a2 2 0 0 1 2.9 2.9L5.9 9.7" />, { 'stroke-width': 1.7, 'stroke-linecap': 'round' })
+export const Text = icon(TextAlignStart)
+export const Check = icon(SquareCheck)
+export const Person = icon(User, 18)
+export const Speech = icon(MessageSquare)
+export const Clip = icon(Paperclip)
 
 /** Focuses something when it appears. */
 export const focus = (el: HTMLElement | null) => { if (el && !el.dataset.met) { el.dataset.met = 'y'; el.focus({ preventScroll: true }); el.scrollIntoView?.({ block: 'nearest' }) } }

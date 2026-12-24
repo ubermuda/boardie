@@ -1,12 +1,15 @@
 // The pages in front of the boards: first run, signing in, a new password, and
 // approving an agent.
+import { Link, SquareTerminal } from 'lucide'
 import { useEffect, useState } from 'preact/hooks'
 import { ApiError, call } from './api'
 import { Drift } from './drift'
 import { session } from './store'
 import { about, Networks } from './settings'
 import type { Agent } from './types'
-import { Act, focus, Logo, saving, Wait } from './ui'
+import { Act, focus, icon, Logo, saving, Wait } from './ui'
+
+const Terminal = icon(SquareTerminal, 28, 1.9), Joined = icon(Link, 20)
 
 export function Gate({ at }: { at: string }) {
   const s = session.value
@@ -157,8 +160,8 @@ function Approve() {
   if (!ask) return alert ? <section><Logo size={52} /><h1>This request has expired</h1><p>Go back to your agent and connect again.</p><a class="btn" data-plain href="/">Open your boards</a></section> : <Wait />
   return (
     <section>
-      <svg width="88" height="40" viewBox="0 0 88 40" aria-hidden="true"><rect x="1" y="2" width="36" height="36" rx="10" fill="#ffe08a" /><path d="M12 14l6 6-6 6M20 27h8" stroke="#14171c" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round" /><path d="M41 20h6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" /><rect x="51" y="2" width="36" height="36" rx="10" fill="#1d4fd7" /><rect x="58" y="10" width="6" height="20" rx="1.5" fill="#fff" /><rect x="66" y="10" width="6" height="12" rx="1.5" fill="#fff" /><rect x="74" y="10" width="6" height="16" rx="1.5" fill="#fff" /></svg>
-      <Logo size={52} /><h1>Connect {name.trim() || 'this agent'} to your boards?</h1>
+      <div class="pair" aria-hidden="true"><i><Terminal /></i><Joined /><Logo size={52} /></div>
+      <h1>Connect {name.trim() || 'this agent'} to your boards?</h1>
       <p>It will be able to view, change and delete anything on your boards. You can disconnect it at any time in settings.</p>
       <p class="hint">After this you go back to <strong>{ask.site}</strong>. Only connect it if you just asked for this.</p>
       <div><label class="l" for="an">Name</label><input class="field" id="an" maxLength={80} value={name} onInput={(e) => setName(e.currentTarget.value)} /><p class="hint" style="margin-top:6px">Shown next to every change it makes.</p></div>

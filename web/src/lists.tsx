@@ -93,7 +93,7 @@ export class Panel extends Component<{ shut: boolean } & HTMLAttributes<HTMLElem
     const el = this.el
     if (!was || !el) return
     this.folding?.cancel()
-    el.querySelector(':scope > .past')?.remove()
+    el.querySelector(':scope > .leaving')?.remove()
     // A card that was not on screen only has a guessed height.
     const cards = [...el.querySelectorAll<HTMLElement>('.card')].slice(0, 30)
     for (const c of cards) c.style.contentVisibility = 'visible'
@@ -106,7 +106,7 @@ export class Panel extends Component<{ shut: boolean } & HTMLAttributes<HTMLElem
     if (was.old.length) {
       // What was in it fades out where it was. Only a picture of it stays.
       past = document.createElement('div')
-      past.className = 'past'
+      past.className = 'leaving'
       past.inert = true
       past.setAttribute('aria-hidden', 'true')
       past.style.cssText = `width:${was.w}px;height:${was.h}px`

@@ -34,7 +34,7 @@ button { border: 0; background: none; padding: 0; text-align: inherit } a { colo
 .btn:hover { filter: brightness(.95) } :is(.btn, .opt):disabled { opacity: .6 } .btn.sec { background: var(--quiet); color: var(--ink) } .btn.sec.bad { color: var(--bad) } .btn.danger { background: var(--bad); color: light-dark(#fff, #2b0805) } .btn.sm { min-height: 36px; padding: 0 13px; font-size: 14px }
 .link { min-height: 32px; font-size: 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 2px } .link.end { margin-left: auto }
 .ico { width: 36px; height: 36px; border-radius: var(--r-small); display: inline-grid; place-items: center; flex: none } .ico:hover { background: light-dark(#00000014, #ffffff1f) } .ico.big { width: 44px; height: 44px }
-.field { width: 100%; min-height: 44px; border: 1.5px solid var(--line); border-radius: var(--r-card); background: var(--card); padding: 9px 12px; font-size: 16px } select.field { appearance: none; padding: 9px 40px 9px 16px; text-overflow: ellipsis; cursor: pointer; background: var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' fill='none' stroke='%237b8494' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 5l4.5 4.5L11.5 5'/%3E%3C/svg%3E") no-repeat right 16px center } select.field:hover { border-color: light-dark(#b9bec8, #596070) }
+.field { width: 100%; min-height: 44px; border: 1.5px solid var(--line); border-radius: var(--r-card); background: var(--card); padding: 9px 12px; font-size: 16px } select.field { appearance: none; padding: 9px 40px 9px 16px; text-overflow: ellipsis; cursor: pointer; background: var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%237b8494' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 16px center } select.field:hover { border-color: light-dark(#b9bec8, #596070) }
 textarea.field { resize: vertical; line-height: 1.45; display: block }
 .l { display: block; font-weight: 650; margin-bottom: 6px } .lab { font-weight: 650; margin-bottom: 8px }
 .acts { display: flex; gap: 8px } .acts.even > * { flex: 1 } .stack { display: grid; gap: 18px }
@@ -43,7 +43,7 @@ textarea.field { resize: vertical; line-height: 1.45; display: block }
 kbd { font: 600 13px/1 Figtree, system-ui; background: var(--panel); border: 1px solid var(--line); border-bottom-width: 3px; border-radius: var(--r-tiny); padding: 5px 8px; white-space: nowrap }
 
 /* Saving, and saved. The first only shows when it takes a while. */
-:root { --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 7.5l3.3 3.3L12 3.8'/%3E%3C/svg%3E") center / 100% no-repeat }
+:root { --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 100% no-repeat }
 .mark { display: inline-block; flex: none; width: 14px; height: 14px; margin-left: 6px; vertical-align: -2px } :is(.sect, .kh, .lh, .top, .cmh, .slot) > .mark { margin-left: 0 }
 .mark[data-s=saving], .btn[data-s=saving]::after, .link[data-s=saving]::after { border: 2px solid; border-color: var(--act) var(--act) transparent; border-radius: 50%; animation: spin .7s linear infinite, late .15s .25s both }
 .mark[data-s=saved] { background: var(--good); mask: var(--tick); animation: done 1.4s both }
@@ -61,6 +61,7 @@ body:not(.dragging) .card:active { background: color-mix(in oklab, var(--act) 9%
 
 /* The bar */
 .top { --hover: light-dark(#0000000f, #ffffff1a); position: relative; z-index: 20; flex: none; display: flex; align-items: center; gap: 6px; padding: calc(6px + env(safe-area-inset-top)) 12px 6px; background: light-dark(#fff, #1c1f25); border-bottom: 1px solid light-dark(#0000001a, #ffffff1a) }
+.pair { display: flex; align-items: center; gap: 14px; color: var(--soft) } .pair i { display: grid; place-items: center; width: 52px; height: 52px; border-radius: var(--r-card); background: #ffe08a; color: #14171c }
 .logo { flex: none; fill: light-dark(#284dd7, #6f93fd) } .logo path + path { fill: #fec065 }
 .top > a, .top > button, .bn { min-height: 40px; padding: 0 12px; border-radius: var(--r-button); font-weight: 600; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; text-decoration: none; flex: none }
 .top > a:hover, .top > button:hover, .bn:hover, .top [aria-current=page] { background: var(--hover) } .gap { flex: 1 }
@@ -72,7 +73,7 @@ body:not(.dragging) .card:active { background: color-mix(in oklab, var(--act) 9%
 .list.new { padding: 10px; gap: 8px } .list.shut { width: 52px } .list.shut > button { padding: 14px 0; border-radius: var(--r-list); display: flex; flex-direction: column; align-items: center; gap: 10px; min-height: 150px; font-weight: 650; touch-action: pan-x } .side { writing-mode: vertical-rl; font-weight: 700; max-height: 50vh; overflow: hidden; text-overflow: ellipsis }
 @media (hover: hover) { .fold { opacity: 0; transition: opacity .14s } :is(.list:hover, .list:focus-within) .fold { opacity: 1 } .dragging .fold { opacity: 0 } }
 .list.going { z-index: 5; background: light-dark(color-mix(in oklab, #fff 55%, color-mix(in oklab, var(--g) 15%, #fff)), color-mix(in oklab, #fff 5%, color-mix(in oklab, var(--g) 15%, #0d0f13))) }
-.list.folding { overflow: clip } .list.folding > :not(.past, .mark) { width: var(--w); flex-shrink: 0 } .list.folding > .cards { flex-shrink: 1 } .past { position: absolute; left: 0; top: 0; display: flex; flex-direction: column }
+.list.folding { overflow: clip } .list.folding > :not(.leaving, .mark) { width: var(--w); flex-shrink: 0 } .list.folding > .cards { flex-shrink: 1 } .list > .leaving { position: absolute; left: 0; top: 0; display: flex; flex-direction: column }
 .lh { display: flex; align-items: center; gap: 4px; padding: 10px 10px 2px 12px; cursor: grab; touch-action: pan-x; user-select: none; -webkit-user-select: none } .lh .field { min-height: 36px; padding-block: 5px }
 .name, .list.shut .side { transition: background-color .3s; background: light-dark(color-mix(in oklab, var(--lc) 36%, #fff), color-mix(in oklab, var(--lc) 34%, #1a1d22)); border-radius: var(--r-button) }
 .name { min-height: 36px; padding: 0 14px; font-weight: 750; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .list.shut .side { padding: 14px 6px }

@@ -142,8 +142,10 @@ Faces, radio buttons and the loading ring are always circles.
 - ★ "Add a list" and "New board" have an icon. It is a plus, as on every button
   that starts something new. Attaching a file has the paperclip instead. The
   button that then saves a form has no icon.
-- Drawn as lines on a 14 px grid with rounded ends. The shared ones are in
-  `web/src/ui.tsx`, the ones for cards in `web/src/past.tsx`.
+- ★ Every icon is from [Lucide](https://lucide.dev/icons). Only the bird is ours. Import
+  the shape from `lucide` and wrap it in `icon()` from `web/src/ui.tsx`, which keeps the
+  lines equally thick at every size. They are 16 px next to text, and 18 to 20 px alone.
+  The two in `style.css`, the tick and the arrow of a dropdown, are copies.
 - One meaning per icon: the speech bubble is always comments.
 - In titles and history they are gray, so that the text comes first.
 - A button with only an icon needs a label for screen readers.

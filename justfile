@@ -18,6 +18,7 @@ test *args="./...":
 # Build the web app into the server
 web:
     cd web && ([ -d node_modules ] || npm ci --no-audit --no-fund) && npm run -s build
+    git archive --prefix=kanban/ -o internal/web/dist/source.tar.gz HEAD
 
 # Run the app with a database at http://localhost:8090
 dev: web
@@ -34,7 +35,6 @@ start-over: web
 
 # Make one program for this computer in bin/kanban, with the web app inside
 build version="dev": web
-    git archive --prefix=kanban/ -o internal/web/dist/source.tar.gz HEAD
     docker run --rm -v "$PWD":/src -w /src -v kanban-gomod:/go/pkg/mod -v kanban-gocache:/root/.cache/go-build -e CGO_ENABLED=0 \
         -e GOOS={{ if os() == "macos" { "darwin" } else { os() } }} -e GOARCH={{ if arch() == "aarch64" { "arm64" } else { "amd64" } }} \
         golang:1.27.5 go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version={{version}}" -o bin/kanban ./cmd/kanban

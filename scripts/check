@@ -23,7 +23,7 @@ server() (
 	scripts/go vet ./...
 	scripts/go test ./internal/...
 	# On its own, so that nothing else slows it down.
-	scripts/go test -v ./cmd/... | grep -E '_test.go|^(ok|FAIL|---|PASS)'
+	scripts/go test -count=1 -v ./cmd/... | grep -E '_test.go|^(ok|FAIL|---|PASS)'
 )
 
 # The server has the web app in it, so that comes first.

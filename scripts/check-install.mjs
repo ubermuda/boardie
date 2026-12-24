@@ -1,5 +1,6 @@
 // Used by scripts/check-install.
 import fs from 'node:fs'
+import { createHash, randomBytes } from 'node:crypto'
 import assert from 'node:assert/strict'
 const [, , step, state] = process.argv
 const base = process.env.KANBAN_URL
@@ -18,7 +19,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 async function everything(s) {
   const { seq, ...board } = await call('GET', '/api/v1/boards/' + s.board)
   const card = await call('GET', '/api/v1/cards/' + s.card)
-  const files = await Promise.all(card.attachments.map(async (a) => [a.name, (await call('GET', `/api/v1/attachments/${a.id}/file`)).toString('base64')]))
+  const files = await Promise.all(card.attachments.map(async (a) => [a.name, createHash('sha256').update(await call('GET', `/api/v1/attachments/${a.id}/file`)).digest('hex')]))
   return { board, card: { ...card, seq: 0 }, files }
 }
 if (step === 'fill') {
@@ -28,6 +29,7 @@ if (step === 'fill') {
   const c = await call('POST', `/api/v1/lists/${v.lists[0].id}/cards`, { title: 'Kept too', description: '**Yes**' })
   await attach(c.id, 'dot.png', png)
   await attach(c.id, 'notes.txt', 'Some notes')
+  await attach(c.id, 'large.bin', randomBytes(20 << 20))
   const source = await call('GET', '/source.tar.gz')
   assert.ok(source.length > 100_000, 'the source is offered')
   const s = { board: b.id, card: c.id }

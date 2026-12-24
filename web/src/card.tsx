@@ -6,11 +6,11 @@ import {
 } from './actions'
 import { get } from './api'
 import { Markdown } from './markdown'
-import { pastIcon } from './past'
+import { Checklist, Clock, pastIcon } from './past'
 import { back, boardPath } from './router'
 import { canEdit, loadCard, loadHistory, problem, run, session, shownBoard, shownCard, type ShownCard } from './store'
 import type { Attachment, Comment, HistoryEntry } from './types'
-import { Close, Dialog, Edit, focus, Person, plural, Plus, question, Time, useLeave, who } from './ui'
+import { Clip, Close, Dialog, Edit, focus, Person, plural, Plus, question, Speech, Text, Time, useLeave, who } from './ui'
 
 const sure = (title: string, text: string, label: string, yes: () => void) => { question.value = { title, text, label, yes } }
 
@@ -60,7 +60,7 @@ function Details({ d }: { d: ShownCard }) {
         const n = items.filter((i) => i.done).length, hiding = hidden.value.includes(k.id)
         return (
           <section key={k.id}>
-            <div class="kh"><Edit class="field bare" aria-label="Checklist name" maxLength={200} value={k.name} save={(v: string) => renameChecklist(k.id, v)} /><span class="hint">{n} of {items.length}</span>{(n > 0 || hiding) && <button class="btn sm sec" onClick={() => hide(k.id, !hiding)}>{hiding ? 'Show completed' : 'Hide completed'}</button>}<button class="btn sm sec" onClick={() => sure(`Remove “${k.name}”?`, items.length ? `Its ${plural(items.length, 'item')} ${items.length === 1 ? 'goes' : 'go'} too. This can’t be undone.` : 'This can’t be undone.', 'Remove', () => deleteChecklist(id, k.id))}>Remove</button></div>
+            <div class="kh"><Checklist size={16} /><Edit class="field bare" aria-label="Checklist name" maxLength={200} value={k.name} save={(v: string) => renameChecklist(k.id, v)} /><span class="hint">{n} of {items.length}</span>{(n > 0 || hiding) && <button class="btn sm sec" onClick={() => hide(k.id, !hiding)}>{hiding ? 'Show completed' : 'Hide completed'}</button>}<button class="btn sm sec" onClick={() => sure(`Remove “${k.name}”?`, items.length ? `Its ${plural(items.length, 'item')} ${items.length === 1 ? 'goes' : 'go'} too. This can’t be undone.` : 'This can’t be undone.', 'Remove', () => deleteChecklist(id, k.id))}>Remove</button></div>
             <div class="bar" role="progressbar" aria-label={k.name} aria-valuemin={0} aria-valuemax={items.length} aria-valuenow={n}><div style={`width:${items.length ? n / items.length * 100 : 0}%`} /></div>
             {hiding && n > 0 && n === items.length && <p class="hint">All items are completed and hidden.</p>}
             {items.map((i) => hiding && i.done ? null : (
@@ -73,7 +73,7 @@ function Details({ d }: { d: ShownCard }) {
           </section>
         )
       })}
-      {d.attachments.length > 0 && <section><h3>Attachments</h3><div class="files">{d.attachments.map((a) => <FileTile key={a.id} card={id} a={a} />)}</div></section>}
+      {d.attachments.length > 0 && <section><h3 class="sect"><Clip size={16} />Attachments</h3><div class="files">{d.attachments.map((a) => <FileTile key={a.id} card={id} a={a} />)}</div></section>}
       <Comments id={id} all={d.comments} />
     </>
   )
@@ -85,7 +85,7 @@ function History({ d, archived, back }: { d: ShownCard; archived: boolean; back:
   useEffect(() => { top.current!.scrollIntoView({ block: 'nearest' }) }, [])
   return (
     <section class="past">
-      <div class="head slim" ref={top}><h3>History</h3><button class="btn sm sec" onClick={back}>Back to the card</button></div>
+      <div class="head slim" ref={top}><h3 class="sect"><Clock size={16} />History</h3><button class="btn sm sec" onClick={back}>Back to the card</button></div>
       {d.history.map((h) => <HistoryLine key={h.id} card={id} h={h} fixed={archived} />)}
       {d.moreHistory && <button class="link" onClick={() => { loadHistory(id).catch(() => {}) }}>Show older</button>}
     </section>
@@ -113,7 +113,7 @@ function DescriptionPart({ id, text }: { id: string; text: string }) {
   }
   return (
     <section>
-      <div class="head slim"><h3>Description</h3>{draft === null && <button class="btn sm sec" onClick={edit}>Edit</button>}</div>
+      <div class="head slim"><h3 class="sect"><Text size={16} />Description</h3>{draft === null && <button class="btn sm sec" onClick={edit}>Edit</button>}</div>
       {draft === null ? text ? <Markdown text={text} /> : <p class="soft">No description yet.</p> : (
         <div onKeyDown={(e) => {
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save() }
@@ -166,7 +166,7 @@ function Comments({ id, all }: { id: string; all: Comment[] }) {
   }
   return (
     <section>
-      <h3>Comments</h3>
+      <h3 class="sect"><Speech size={16} />Comments</h3>
       <form class={'addc' + (open ? ' open' : '')} ref={form} onSubmit={post}>
         <textarea class="field" aria-label="Write a comment" placeholder="Write a comment" rows={open ? 3 : 1} value={text} onFocus={() => setOpen(true)} onInput={(e) => set(e.currentTarget.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) post(e) }} />

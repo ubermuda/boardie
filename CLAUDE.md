@@ -19,6 +19,11 @@ before a merge.
 Only Docker, Node and `just` are needed. Go runs in a container through
 `scripts/go`. `just` lists every command.
 
+After changing the Dockerfile, `compose.yaml`, a migration, or the backup
+scripts, also run `just check-install`. To try another PostgreSQL version:
+`KANBAN_TEST_POSTGRES=postgres:15-alpine just test`. The oldest and newest
+supported versions are 15 and 19.
+
 ## How the server is built
 
 - `internal/core`: IDs, errors, actors, events and the interfaces modules share.
@@ -45,3 +50,5 @@ one event are saved in one transaction. Live updates are those events.
   account for them.
 - Board and card titles never appear in pages served without signing in.
 - No end-to-end browser tests for now.
+- `cmd/kanban/speed_test.go` fails when an answer takes over 50 ms with 1,000
+  cards, or the server uses over 100 MB. `web/size.mjs` guards the download size.

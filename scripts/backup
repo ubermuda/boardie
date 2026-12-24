@@ -1,0 +1,13 @@
+#!/bin/sh
+# Saves everything in one new folder: scripts/backup [folder]
+# The database goes first, so the files it needs are already there. Only a file
+# that is removed during the backup can be missing from it.
+set -eu
+cd "$(dirname "$0")/.."
+to=${1:-backups/$(date +%Y-%m-%d-%H%M%S)}
+umask 077
+mkdir -p "$(dirname "$to")"
+mkdir "$to"
+docker compose exec -T db pg_dump -U kanban -Fc kanban >"$to/database.dump"
+docker compose cp app:/data/files - >"$to/files.tar"
+echo "Saved in $to"

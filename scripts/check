@@ -1,5 +1,5 @@
-#!/bin/sh
-# Everything that must pass before a merge. Takes about 15 seconds.
+#!/bin/bash
+# Everything that must pass before a merge. Takes about 40 seconds.
 cd "$(dirname "$0")/.." || exit 1
 log=$(mktemp -d) && trap 'rm -rf "$log"' EXIT
 
@@ -15,13 +15,15 @@ web() (
 	node size.mjs
 )
 server() (
-	set -e
+	set -eo pipefail
 	unformatted=$(docker run --rm -v "$PWD":/src -w /src golang:1.27.5 gofmt -l cmd internal)
 	[ -z "$unformatted" ] || { echo "Not formatted: $unformatted"; exit 1; }
 	docker run --rm -v "$PWD":/src -w /src sqlc/sqlc:1.32.0 diff
 	scripts/go run ./cmd/kanban openapi | cmp - web/openapi.json || { echo "web/openapi.json is out of date. Run: just generate"; exit 1; }
 	scripts/go vet ./...
-	scripts/go test ./...
+	scripts/go test ./internal/...
+	# On its own, so that nothing else slows it down.
+	scripts/go test -v ./cmd/... | grep -E '_test.go|^(ok|FAIL|---|PASS)'
 )
 
 # The server has the web app in it, so that comes first.

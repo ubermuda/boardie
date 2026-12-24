@@ -1,0 +1,18 @@
+#!/bin/sh
+# Tries the install, backup and restore as the guide describes them, on a copy
+# of its own at port 8097, and removes it afterwards.
+set -eu
+cd "$(dirname "$0")/.."
+export COMPOSE_PROJECT_NAME=kanban-check KANBAN_PORT=8097 KANBAN_URL=http://localhost:8097 POSTGRES_PASSWORD=only-for-this-check
+tmp=$(mktemp -d)
+trap 'docker compose down -v >/dev/null 2>&1; rm -rf "$tmp"' EXIT
+docker compose up -d --build --wait --quiet-pull 2>&1 | tail -3
+node scripts/check-install.mjs fill "$tmp/state.json"
+scripts/backup "$tmp/backup"
+docker compose down -v 2>/dev/null
+docker compose up -d --wait 2>/dev/null
+node scripts/check-install.mjs empty "$tmp/state.json"
+scripts/restore "$tmp/backup" --yes
+node scripts/check-install.mjs same "$tmp/state.json"
+docker stats --no-stream --format 'Memory: {{.Name}} {{.MemUsage}}' kanban-check-app-1 kanban-check-db-1
+echo "Install, backup and restore work."

@@ -6,5 +6,5 @@ exec docker run --rm -i \
 	-v kanban-gomod:/go/pkg/mod -v kanban-gocache:/root/.cache/go-build \
 	-v /var/run/docker.sock:/var/run/docker.sock \
 	-e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal \
-	-e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
+	-e KANBAN_TEST_POSTGRES -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
 	-v "$PWD":/src -w /src golang:1.27.5 go "$@"

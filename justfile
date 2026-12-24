@@ -24,3 +24,14 @@ dev: web
     docker compose -f compose.dev.yaml up -d
     docker compose -f compose.dev.yaml restart app
     docker compose -f compose.dev.yaml logs -f app
+
+# Make one program for this computer in bin/kanban, with the web app inside
+build version="dev": web
+    git archive --prefix=kanban/ -o internal/web/dist/source.tar.gz HEAD
+    docker run --rm -v "$PWD":/src -w /src -v kanban-gomod:/go/pkg/mod -v kanban-gocache:/root/.cache/go-build -e CGO_ENABLED=0 \
+        -e GOOS={{ if os() == "macos" { "darwin" } else { os() } }} -e GOARCH={{ if arch() == "aarch64" { "arm64" } else { "amd64" } }} \
+        golang:1.27.5 go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version={{version}}" -o bin/kanban ./cmd/kanban
+
+# Try the install, backup and restore on a copy, takes about 30 seconds
+check-install:
+    scripts/check-install

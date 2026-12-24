@@ -36,8 +36,9 @@ const changed = () => { tick.value++ }
 export const session = signal<Session>({} as Session)
 export const online = signal(true)
 export const archiveChanged = signal(0)
-/** Cards an agent or script just changed, with its name. */
-export const touched = signal<ReadonlyMap<string, string>>(new Map())
+/** Cards an agent or script just changed. The highlight is hot, then it cools down. */
+export type Touch = 'hot' | 'cool'
+export const touched = signal<ReadonlyMap<string, Touch>>(new Map())
 let summariesStale = false
 
 /* Snapshots */
@@ -153,7 +154,7 @@ function apply(e: Event) {
     const c = cards.get(e.cardId)
     if (c) toCard(c, e)
     if (e.type === 'card.deleted') cards.delete(e.cardId)
-    if (e.actor.automated) touch(e.cardId, e.actor.name)
+    if (e.actor.automated) touch(e.cardId)
   }
   if (agents) for (const c of e.changes) if (c.kind === 'agent') {
     agents = agents.filter((a) => a.id !== c.id)
@@ -177,9 +178,16 @@ export function watchBoards() {
   return () => { watching = false }
 }
 
-function touch(id: string, name: string) {
-  touched.value = new Map(touched.value).set(id, name)
-  setTimeout(() => { const m = new Map(touched.value); m.delete(id); touched.value = m }, 2600)
+const touches = new Map<string, ReturnType<typeof setTimeout>>()
+function touch(id: string) {
+  const show = (t: Touch | null) => { const m = new Map(touched.value); t ? m.set(id, t) : m.delete(id); touched.value = m }
+  clearTimeout(touches.get(id))
+  // The same card again keeps its highlight, without starting over.
+  if (touched.value.get(id) !== 'hot') show('hot')
+  touches.set(id, setTimeout(() => {
+    show('cool')
+    touches.set(id, setTimeout(() => { touches.delete(id); show(null) }, 400))
+  }, 2600))
 }
 
 /** Events were missed for good, so load what is open again. */

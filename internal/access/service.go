@@ -283,7 +283,7 @@ func (s *Service) AddAgent(ctx context.Context, name string) (Agent, string, err
 			return core.Change{}, err
 		}
 		if taken(others, name) {
-			return core.Change{}, core.Conflict("“%s” is already connected. Choose another name.", name)
+			return core.Change{}, nameTaken(name)
 		}
 		return core.Set("agent", g.ID, g), s.store.InsertAgent(ctx, a.OwnerID, g, hash(key))
 	})
@@ -299,8 +299,11 @@ func taken(agents []Agent, name string) bool {
 	return false
 }
 
-// ApproveAgent connects an agent that was approved in the browser. A name
-// already in use gets a number.
+func nameTaken(name string) error {
+	return core.Conflict("“%s” is already the name of another connection. Choose another name.", name)
+}
+
+// ApproveAgent connects an agent that was approved in the browser.
 func (s *Service) ApproveAgent(ctx context.Context, name string, also func(ctx context.Context, g Agent) error) error {
 	name, err := cleanName(name)
 	if err != nil {
@@ -311,11 +314,10 @@ func (s *Service) ApproveAgent(ctx context.Context, name string, also func(ctx c
 		if err != nil {
 			return core.Change{}, err
 		}
-		free := name
-		for i := 2; taken(others, free); i++ {
-			free = fmt.Sprintf("%s %d", name, i)
+		if taken(others, name) {
+			return core.Change{}, nameTaken(name)
 		}
-		g := Agent{ID: core.NewID(), Name: free, Kind: ByApproval, CreatedAt: core.Now()}
+		g := Agent{ID: core.NewID(), Name: name, Kind: ByApproval, CreatedAt: core.Now()}
 		if err := s.store.InsertAgent(ctx, a.OwnerID, g, nil); err != nil {
 			return core.Change{}, err
 		}
@@ -339,7 +341,7 @@ func (s *Service) RenameAgent(ctx context.Context, id core.ID, name string) (g A
 		}
 		g = others[i]
 		if taken(slices.Delete(others, i, i+1), name) {
-			return core.Change{}, core.Conflict("“%s” is already connected. Choose another name.", name)
+			return core.Change{}, nameTaken(name)
 		}
 		g.Name = name
 		return core.Set("agent", g.ID, g), s.store.RenameAgent(ctx, id, name)

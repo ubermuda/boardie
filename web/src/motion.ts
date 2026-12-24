@@ -26,6 +26,14 @@ function appear(el: HTMLElement, box: HTMLElement) {
 }
 
 function vanish({ el, next, prev }: Gone, box: HTMLElement) {
+  if (el.matches('dialog')) {
+    // Only its picture stays. The page can be used at once, and no dialog is open.
+    const top = scrolled.get(el) ?? 0, picture = document.createElement('div')
+    picture.className = el.className + ' bye'
+    picture.append(...el.childNodes)
+    scrolled.set(picture, top)
+    el = picture
+  }
   const here = (n: Node | null) => n instanceof HTMLElement && n.parentNode === box && !ghosts.has(n) ? n : null
   const after = here(next), before = here(prev), line = el.matches(inLine), flat = box.matches('.lists')
   // Goes last, so that Preact finds its own elements where it left them.
@@ -37,8 +45,6 @@ function vanish({ el, next, prev }: Gone, box: HTMLElement) {
   if (line) Object.assign(el.style, { position: 'absolute', top: '0', left: '0', margin: '0', ...(!flat && { width: b.width - px(style.paddingLeft) - px(style.paddingRight) + 'px' }) })
   box.append(el)
   if (el.matches('.toast')) el.showPopover()
-  // Not modal any more, so that the page can be used at once.
-  if (el.matches('dialog')) { el.setAttribute('open', ''); el.classList.add('bye') }
   for (const x of [el, ...el.querySelectorAll('.cards')]) x.scrollTop = scrolled.get(x) ?? 0
   if (line) {
     const r = el.getBoundingClientRect()

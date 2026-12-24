@@ -2,23 +2,18 @@
 // approving an agent.
 import { useEffect, useState } from 'preact/hooks'
 import { ApiError, call } from './api'
+import { Drift } from './drift'
 import { session } from './store'
 import { about, Networks } from './settings'
 import type { Agent } from './types'
 import { Act, focus, saving, Wait } from './ui'
 
-const Art = () => (
-  <div class="art" aria-hidden="true">
-    <div><i class="h" /><i style="height:44px" /><i style="height:62px" /><i style="height:34px" /></div>
-    <div style="margin-top:34px"><i class="h" /><i style="height:70px;background:#ffe08a" /><i style="height:38px" /></div>
-    <div><i class="h" /><i style="height:34px" /></div>
-  </div>
-)
-
 export function Gate({ at }: { at: string }) {
   const s = session.value
-  const inner = at === 'reset' ? <Reset /> : s.state === 'setup' ? <><Art /><SetUp /></> : at === 'approve' && s.signedIn ? <Approve /> : s.askLocal ? <><Art /><AskLocal /></> : <SignIn />
-  return <div class="kb"><main class="gate">{inner}</main></div>
+  const inner = at === 'reset' ? <Reset /> : at === 'approve' && s.signedIn ? <Approve /> : null
+  const first = s.state === 'setup' ? <SetUp /> : s.askLocal ? <AskLocal /> : null
+  if (!inner && first) return <div class="kb sides"><main class="gate">{first}</main><Drift /></div>
+  return <div class="kb"><main class="gate">{inner ?? <SignIn />}</main></div>
 }
 
 /** Where to go once signed in. Only addresses of this app count. */

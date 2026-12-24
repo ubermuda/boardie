@@ -104,7 +104,14 @@ body:not(.dragging) .card:hover { box-shadow: 0 0 0 2px var(--act) } .card.hot {
 .dot { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--soft); flex: none; margin-top: 1px } .opt[aria-pressed=true] .dot { border: 6px solid var(--act) }
 .foot { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 44px; font-size: 14px; color: var(--soft) }
 .gate { flex: 1; overflow-y: auto; display: flex; align-items: safe center; justify-content: center; gap: clamp(32px, 7vw, 110px); padding: 32px 20px; flex-wrap: wrap } .gate > :is(form, section) { background: var(--dlg); border-radius: var(--r-dialog); padding: 30px; width: min(440px, 100%); display: flex; flex-direction: column; gap: 18px; box-shadow: 0 14px 44px color-mix(in oklab, var(--g) 20%, transparent) }
-.art { display: flex; gap: 12px; align-items: flex-start } .art > div { width: 104px; background: light-dark(#ffffff8c, #ffffff12); border-radius: var(--r-list); padding: 11px; display: grid; gap: 8px } .art i { display: block; border-radius: var(--r-small); background: light-dark(#fff, #2a2e36); box-shadow: 0 2px 10px color-mix(in oklab, var(--g) 14%, transparent) } .art i.h { height: 8px; width: 56%; background: color-mix(in oklab, var(--g) 40%, light-dark(#fff, #8b94a3)); box-shadow: none }
+.drift { display: none; background: var(--g) }
+@media (min-width: 861px) {
+  .kb.sides { display: grid; grid-template-columns: minmax(420px, 1fr) minmax(0, 1.15fr) } .sides .gate { background: var(--dlg); padding: 40px } .sides .gate > * { width: min(400px, 100%); padding: 0; box-shadow: none }
+  .drift { display: block; position: relative; overflow: hidden; contain: strict; user-select: none; -webkit-user-select: none; pointer-events: none }
+  .drift > div { position: absolute; top: 50%; left: 50%; width: max(1330px, 165%); height: max(1500px, 170%); display: grid; grid-template-columns: repeat(5, 1fr); gap: 18px; transform: translate(-50%, -50%) rotate(-14deg) }
+  .drift > div > div { height: max-content; will-change: transform } .drift .list { width: 100%; max-height: none; margin-bottom: 18px; padding: 10px; gap: 10px; align-items: flex-start; background: #ffffff24 } .drift .name { display: inline-flex; align-items: center } .drift .card { width: 100%; box-shadow: none; content-visibility: visible }
+}
+@media (min-width: 861px) and (min-height: 1000px) { .drift > div { zoom: 1.35 } } @media (min-width: 861px) and (min-height: 1480px) { .drift > div { zoom: 2.2 } }
 .addr { background: var(--panel); border-radius: var(--r-small); padding: 11px 13px; font-weight: 600; overflow-wrap: anywhere } .gate .addr { background: light-dark(#f3f4f6, #1c1f25) } .more { border-top: 1px solid var(--line); padding-top: 18px; display: grid; gap: 10px }
 
 /* Dialogs */
@@ -135,9 +142,9 @@ body:not(.dragging) .card:hover { box-shadow: 0 0 0 2px var(--act) } .card.hot {
 .toast { inset: auto; margin: 0; border: 0; position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(20px + env(safe-area-inset-bottom)); z-index: 70; background: light-dark(#14171c, #eef0f3); color: light-dark(#fff, #14171c); border-radius: var(--r-list); padding: 8px 8px 8px 22px; display: flex; align-items: center; gap: 12px; box-shadow: 0 10px 30px #00000059; width: max-content; max-width: calc(100% - 32px); font-weight: 550 } .toast span { padding: 6px 0 } .toast .mark { padding: 0; margin: 0 -4px 0 -6px; --good: light-dark(#7fd8a6, #1b7a4b); --act: currentColor } .toast span:last-child { padding-right: 14px } .toast button { min-height: 36px; padding: 0 12px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px }
 
 @media (max-width: 680px) {
-  .two { grid-template-columns: minmax(0, 1fr); padding: 4px 18px 24px } .art, .top > .wide, .top > a > .wide { display: none } .ct { padding: 14px 12px 8px 20px } .note { margin-inline: 18px } .top { gap: 0; padding-inline: 6px } .top > a, .top > button, .bn { padding: 0 9px }
+  .two { grid-template-columns: minmax(0, 1fr); padding: 4px 18px 24px } .top > .wide, .top > a > .wide { display: none } .ct { padding: 14px 12px 8px 20px } .note { margin-inline: 18px } .top { gap: 0; padding-inline: 6px } .top > a, .top > button, .bn { padding: 0 9px }
   .kh { flex-wrap: wrap } .kh .field.bare { flex-basis: calc(100% - 26px) } .kh .hint { margin-right: auto; padding-left: 26px } .kh .mark { order: 1 } .kh .btn { order: 2 }
   .lists { padding: 12px; gap: 12px } h1 { font-size: 28px } .over { padding: 10px 8px } .wrap { padding-top: 22px }
 }
 @media (prefers-reduced-motion: reduce) { .addc textarea, .card { transition: none } }
-@media (prefers-reduced-motion: no-preference) { dialog[open] .dlg { animation: rise .14s ease-out } dialog[open]::backdrop { animation: fade .14s ease-out } @keyframes fade { from { opacity: 0 } } @keyframes rise { from { opacity: 0; transform: translateY(8px) } } }
+@media (prefers-reduced-motion: no-preference) { .drift > div > div { animation: drift 60s linear infinite } .drift > div > :nth-child(even) { animation-direction: reverse; animation-duration: 72s } .drift > div > :nth-child(3) { animation-duration: 52s } @keyframes drift { to { transform: translateY(-33.3333%) } } dialog[open] .dlg { animation: rise .14s ease-out } dialog[open]::backdrop { animation: fade .14s ease-out } @keyframes fade { from { opacity: 0 } } @keyframes rise { from { opacity: 0; transform: translateY(8px) } } }

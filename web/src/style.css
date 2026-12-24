@@ -104,12 +104,12 @@ body:not(.dragging) .card:hover { box-shadow: 0 0 0 2px var(--act) } .card.hot {
 .dot { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--soft); flex: none; margin-top: 1px } .opt[aria-pressed=true] .dot { border: 6px solid var(--act) }
 .foot { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 44px; font-size: 14px; color: var(--soft) }
 .gate { flex: 1; overflow-y: auto; display: flex; align-items: safe center; justify-content: center; gap: clamp(32px, 7vw, 110px); padding: 32px 20px; flex-wrap: wrap } .gate > :is(form, section) { background: var(--dlg); border-radius: var(--r-dialog); padding: 30px; width: min(440px, 100%); display: flex; flex-direction: column; gap: 18px; box-shadow: 0 14px 44px color-mix(in oklab, var(--g) 20%, transparent) }
-.drift { display: none; background: var(--g) }
+.drift { display: none; background: light-dark(#7e95c6, #26324d) }
 @media (min-width: 861px) {
-  .kb.sides { display: grid; grid-template-columns: minmax(420px, 1fr) minmax(0, 1.15fr) } .sides .gate { background: var(--dlg); padding: 40px } .sides .gate > * { width: min(400px, 100%); padding: 0; box-shadow: none }
-  .drift { display: block; position: relative; overflow: hidden; contain: strict; user-select: none; -webkit-user-select: none; pointer-events: none }
-  .drift > div { position: absolute; top: 50%; left: 50%; width: max(1330px, 165%); height: max(1500px, 170%); display: grid; grid-template-columns: repeat(5, 1fr); gap: 18px; transform: translate(-50%, -50%) rotate(-14deg) }
-  .drift > div > div { height: max-content; will-change: transform } .drift .list { width: 100%; max-height: none; margin-bottom: 18px; padding: 10px; gap: 10px; align-items: flex-start; background: #ffffff24 } .drift .name { display: inline-flex; align-items: center } .drift .card { width: 100%; box-shadow: none; content-visibility: visible }
+  .kb.sides { background: var(--dlg); display: grid; grid-template-columns: minmax(420px, 1fr) minmax(0, 1.15fr) } .sides .gate { background: var(--dlg); padding: 40px } .sides .gate > * { width: min(400px, 100%); padding: 0; box-shadow: none }
+  .drift { display: block; position: relative; margin-left: -40px; mask: linear-gradient(to right, #0000, #0001 5%, #0003 11%, #0007 19%, #000b 27%, #000e 35%, #000 44%); overflow: hidden; contain: strict; user-select: none; -webkit-user-select: none; pointer-events: none }
+  .drift > div { position: absolute; top: 50%; left: 50%; width: max(1330px, 165%); height: max(1500px, 170%); display: grid; grid-template-columns: repeat(5, 1fr); gap: 18px; transform: translate(-50%, -50%) rotate(14deg) }
+  .drift > div > div { height: max-content; will-change: transform } .drift .list { width: 100%; max-height: none; margin-bottom: 18px; padding: 10px; gap: 10px; align-items: flex-start; background: light-dark(#ffffff38, #ffffff12) } .drift .name { display: inline-flex; align-items: center } .drift .card { width: 100%; box-shadow: none; content-visibility: visible; background: light-dark(#fffffff0, #2a2e36) }
 }
 @media (min-width: 861px) and (min-height: 1000px) { .drift > div { zoom: 1.35 } } @media (min-width: 861px) and (min-height: 1480px) { .drift > div { zoom: 2.2 } }
 .addr { background: var(--panel); border-radius: var(--r-small); padding: 11px 13px; font-weight: 600; overflow-wrap: anywhere } .gate .addr { background: light-dark(#f3f4f6, #1c1f25) } .more { border-top: 1px solid var(--line); padding-top: 18px; display: grid; gap: 10px }

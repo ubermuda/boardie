@@ -41,7 +41,7 @@ change for a good reason, and this file changes with it.
 | `--act`, `--on` | The main action, and text on it |
 | `--quiet` | Other buttons |
 | `--tint` | Selected, or made by an agent |
-| `--bad` | Destructive actions and problems |
+| `--bad`, `--good` | Destructive actions and problems, and something saved |
 | `--line` | Borders |
 | `--g`, `--lc` | The board's color, the list's color |
 
@@ -72,6 +72,38 @@ smaller corners than what is around it, except buttons.
 - ★ The History button is highlighted while the history shows. Any button that
   switches a view does the same, and a second click switches back.
 - Labels say what happens: "Archive card", "Add an item". Not "OK" or "Submit".
+
+## Clickable things
+
+- ★ Everything that can be clicked has the hand cursor and a pressed state. This
+  goes for buttons, links, cards, tabs, dropdowns, checkboxes and text that is
+  clicked to edit it. The one exception is the empty part of a list's header,
+  which is only for dragging and has the grab cursor.
+- Pressing darkens a little and shrinks by 1 to 3%. A card only changes color,
+  because dragging measures its size. A link inside something clickable doesn't
+  press what is around it.
+- The rules are under "Pressed" in `web/src/style.css`. Add new kinds there.
+
+## Loading and success
+
+- ★ Every action that uses the API has a loading state and a success state. They
+  are small cues on the thing that was used.
+- ★ Nobody waits for them: the change itself shows right away.
+- The loading state is a small ring. It only appears after a quarter of a
+  second, so a fast answer doesn't flicker.
+- The success state is a green tick that fades after a second. When the result
+  can be seen, as with signing in or loading more, that is the success state.
+- Something that was archived or removed can't show a cue any more, so the
+  message at the bottom does.
+- A failure puts things back as they were and shows a message.
+- Neither state moves anything around it.
+
+| When | Use |
+|---|---|
+| The change shows at once | `change`, and `<State id>` where it shows |
+| A button has to wait for the answer | `<Act>`, or `saving()` on a form's button |
+| A question has to wait for the answer | `wait: true` on the question |
+| There is nothing to show yet | `<Wait />` |
 
 ## Icons
 
@@ -162,10 +194,5 @@ smaller corners than what is around it, except buttons.
 ## Before calling it done
 
 Look at it in light and dark, at 1280 and 390 px wide, with long text, with
-nothing in it, on an archived card, and using only the keyboard.
-
-## Not followed yet
-
-- Settings: disconnecting single sign-on happens at once, without asking. It
-  can be connected again.
-- Boards: the "New board" form doesn't close when it is left empty.
+nothing in it, on an archived card, with a slow server, and using only the
+keyboard.

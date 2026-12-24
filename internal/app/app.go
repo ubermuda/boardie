@@ -20,6 +20,7 @@ import (
 	"kanban/internal/live"
 	"kanban/internal/mail"
 	"kanban/internal/postgres"
+	"kanban/internal/web"
 )
 
 const keepEvents = 7 * 24 * time.Hour
@@ -64,6 +65,7 @@ func New(ctx context.Context, c config.Config, version string) (*App, error) {
 	r.Use(api.Recover, api.Secure)
 	a.API.Mount(r)
 	a.API.MountOIDC(r)
+	web.New(a.API).Mount(r)
 	a.Handler = r
 	return a, nil
 }

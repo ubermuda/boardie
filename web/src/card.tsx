@@ -1,0 +1,181 @@
+import { useEffect, useRef, useState } from 'preact/hooks'
+import {
+  archiveCard, attach, createChecklist, createComment, createItem, deleteAttachment, deleteChecklist, deleteComment, deleteItem, describeCard,
+  moveCard, renameCard, renameChecklist, restoreDescription, updateComment, updateItem,
+} from './actions'
+import { get } from './api'
+import { Markdown } from './markdown'
+import { back, boardPath } from './router'
+import { canEdit, loadCard, loadHistory, problem, run, session, shownBoard, shownCard, type ShownCard } from './store'
+import type { Attachment, Comment, HistoryEntry } from './types'
+import { Close, Dialog, Edit, focus, Time, who } from './ui'
+
+export function CardDialog({ id, board }: { id: string; board: string }) {
+  const b = shownBoard(board).value, d = shownCard(id).value
+  const [missing, setMissing] = useState(false)
+  useEffect(() => { loadCard(id).catch(() => setMissing(true)) }, [id])
+  let front = d?.card
+  if (!front && b) for (const cards of b.cards.values()) front ??= cards.find((c) => c.id === id)
+  const close = () => back(boardPath(board))
+  if (!front) return missing ? <Dialog label="Card" width={420} close={close}><h2>This card doesn’t exist</h2><p>It may have been deleted.</p><button class="btn sec" onClick={close}>Close</button></Dialog> : null
+  const c = front, archived = !!c.archivedAt
+  return (
+    <Dialog label={c.title} width={820} close={close} padded={false}>
+      <div class="ct">
+        <Edit class="field title" multiline aria-label="Card title" maxLength={500} value={c.title} readOnly={archived} save={(t: string) => renameCard(id, t)} />
+        <button class="ico big" aria-label="Close" onClick={close}><Close /></button>
+      </div>
+      {archived && <div class="note"><span class="grow">This card is archived.</span><button class="btn sm" onClick={() => run('POST', `/cards/${id}/restore`)}>Restore</button></div>}
+      <div class="two" inert={archived}>
+        <div class="parts">{d && <Details d={d} />}</div>
+        <aside>
+          {b && <div><label class="l" for="mv">List</label><select class="field" id="mv" value={c.listId} onChange={(e) => moveCard(board, id, e.currentTarget.value, -1)}>{b.lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></div>}
+          <button class="btn sec" onClick={() => createChecklist(id)}>Add checklist</button>
+          <label class="btn sec file">Attach a file<input type="file" onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (f) attach(id, f, session.value.maxUploadMb) }} /></label>
+          <button class="btn sec" onClick={() => { close(); archiveCard(board, id) }}>Archive card</button>
+        </aside>
+      </div>
+    </Dialog>
+  )
+}
+
+function Details({ d }: { d: ShownCard }) {
+  const id = d.card.id
+  return (
+    <>
+      <DescriptionPart id={id} text={d.description} />
+      {d.checklists.map(({ checklist: k, items }) => {
+        const n = items.filter((i) => i.done).length
+        return (
+          <section key={k.id}>
+            <div class="kh"><Edit class="field bare" aria-label="Checklist name" maxLength={200} value={k.name} save={(v: string) => renameChecklist(k.id, v)} /><span class="hint">{n} of {items.length}</span><button class="btn sm sec" onClick={() => deleteChecklist(id, k.id)}>Remove</button></div>
+            <div class="bar" role="progressbar" aria-label={k.name} aria-valuemin={0} aria-valuemax={items.length} aria-valuenow={n}><div style={`width:${items.length ? n / items.length * 100 : 0}%`} /></div>
+            {items.map((i) => (
+              <div class="it" key={i.id}>
+                <label><input class="check" type="checkbox" checked={i.done} onChange={() => updateItem(id, i.id, { done: !i.done })} /><span class={i.done ? 'done' : ''}>{i.text}</span></label>
+                <button class="ico" aria-label={`Remove ${i.text}`} onClick={() => deleteItem(id, i.id)}><Close size={12} /></button>
+              </div>
+            ))}
+            <AddItem add={(t) => createItem(id, k.id, t)} />
+          </section>
+        )
+      })}
+      {d.attachments.length > 0 && <section><h3>Attachments</h3><div class="files">{d.attachments.map((a) => <FileTile key={a.id} card={id} a={a} />)}</div></section>}
+      <Comments id={id} all={d.comments} />
+      <section>
+        <h3>History</h3>
+        {d.history.map((h) => <HistoryLine key={h.id} card={id} h={h} />)}
+        {d.moreHistory && <button class="link" onClick={() => { loadHistory(id).catch(() => {}) }}>Show older</button>}
+      </section>
+    </>
+  )
+}
+
+function DescriptionPart({ id, text }: { id: string; text: string }) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const from = useRef('')
+  const edit = () => { from.current = text; setDraft(text) }
+  const save = () => {
+    const v = draft!
+    if (v === text) return setDraft(null)
+    if (!canEdit()) return
+    setDraft(null)
+    // What was written comes back when it can't be saved.
+    describeCard(id, v).then((ok) => { if (!ok) setDraft((now) => now ?? v) })
+  }
+  return (
+    <section>
+      <div class="head slim"><h3>Description</h3>{draft === null && <button class="btn sm sec" onClick={edit}>Edit</button>}</div>
+      {draft === null ? text ? <Markdown text={text} /> : <p class="soft">No description yet.</p> : (
+        <div onKeyDown={(e) => {
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save() }
+          // Escape would close the card and lose what was written.
+          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (draft === from.current) setDraft(null) }
+        }}>
+          <textarea class="field" aria-label="Description" rows={7} ref={focus} value={draft} onInput={(e) => setDraft(e.currentTarget.value)} />
+          <p class="hint" style="margin:6px 0 10px">Markdown works: **bold**, `code`, # headings and - lists.</p>
+          {text !== from.current && <p class="warn">The description changed while you were writing. Saving replaces it, and the other version stays in the history.</p>}
+          {draft.trim() && <div class="preview"><p class="hint strong">Preview</p><Markdown text={draft} /></div>}
+          <div class="acts"><button class="btn sm" onClick={save}>Save</button><button class="btn sm sec" onClick={() => setDraft(null)}>Cancel</button></div>
+        </div>
+      )}
+    </section>
+  )
+}
+
+function AddItem({ add }: { add: (t: string) => Promise<boolean> }) {
+  const [text, set] = useState('')
+  return (
+    <form class="addi" onSubmit={(e) => {
+      e.preventDefault()
+      const t = text.trim()
+      if (!t || !canEdit()) return
+      set('')
+      add(t).then((ok) => { if (!ok) set((v) => v || t) })
+    }}><input class="field" aria-label="New checklist item" placeholder="Add an item" maxLength={1000} value={text} onInput={(e) => set(e.currentTarget.value)} /><button class="btn sec" type="submit">Add</button></form>
+  )
+}
+
+function Comments({ id, all }: { id: string; all: Comment[] }) {
+  const [text, set] = useState('')
+  const post = (e: Event) => {
+    e.preventDefault()
+    const t = text.trim()
+    if (!t || !canEdit()) return
+    set('')
+    createComment(id, t).then((ok) => { if (!ok) set((v) => v || t) })
+  }
+  return (
+    <section>
+      <h3>Comments</h3>
+      <form class="addc" onSubmit={post}><textarea class="field" aria-label="Write a comment" placeholder="Write a comment" rows={text.includes('\n') || text.length > 60 ? 4 : 1} value={text} onInput={(e) => set(e.currentTarget.value)}
+        onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) post(e) }} /><button class="btn sec" type="submit">Post</button></form>
+      {all.map((m) => <CommentLine key={m.id} card={id} m={m} />)}
+    </section>
+  )
+}
+
+function CommentLine({ card, m }: { card: string; m: Comment }) {
+  const [draft, set] = useState<string | null>(null)
+  const save = () => {
+    const t = draft!.trim()
+    if (!t || !canEdit()) return
+    set(null)
+    if (t !== m.text) updateComment(m.id, t).then((ok) => { if (!ok) set((v) => v ?? t) })
+  }
+  return (
+    <div class="cm">
+      <div class="cmh"><strong>{who(m.author)}</strong>{m.author.automated && <span class="auto">Automated</span>}<Time at={m.createdAt} />{m.editedAt && <span class="hint">Edited</span>}<button class="link end" aria-label="Delete comment" onClick={() => deleteComment(card, m.id)}>Delete</button></div>
+      {draft === null
+        ? <><Markdown text={m.text} /><button class="link" onClick={() => set(m.text)}>Edit</button></>
+        : <><textarea class="field" aria-label="Edit comment" ref={focus} rows={3} value={draft} onInput={(e) => set(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save(); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (draft === m.text) set(null) } }} />
+          <div class="acts" style="margin-top:8px"><button class="btn sm" onClick={save}>Save</button><button class="btn sm sec" onClick={() => set(null)}>Cancel</button></div></>}
+    </div>
+  )
+}
+
+function HistoryLine({ card, h }: { card: string; h: HistoryEntry }) {
+  const [text, set] = useState<string | null>(null)
+  const show = async () => {
+    if (text !== null) return set(null)
+    try { set((await get<{ text: string }>(`/history/${h.id}/description`)).text) } catch { problem.value = 'The earlier version couldn’t be loaded. Try again.' }
+  }
+  return (
+    <div class="hl"><strong>{who(h.actor)}</strong> {h.text} {h.actor.automated && <><span class="auto">Automated</span> </>}<Time at={h.at} />
+      {h.hasPrevious && <> <button class="link" aria-expanded={text !== null} onClick={show}>{text === null ? 'See earlier version' : 'Hide earlier version'}</button></>}
+      {text !== null && <div class="preview"><p class="pre">{text || 'It was empty.'}</p><button class="btn sm sec" onClick={() => { restoreDescription(card, h.id, text); set(null) }}>Restore this version</button></div>}
+    </div>
+  )
+}
+
+const size = (n: number) => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'
+function FileTile({ card, a }: { card: string; a: Attachment }) {
+  const sending = 'uploading' in a
+  const picture = <>{a.hasPreview ? <img src={`/api/v1/attachments/${a.id}/preview`} alt="" loading="lazy" /> : <span class="ext">{(a.name.includes('.') ? a.name.split('.').pop()! : 'file').toUpperCase().slice(0, 5)}</span>}</>
+  return (
+    <div class="ft">
+      {sending ? <div class="pic">{picture}</div> : <a class="pic" data-plain href={`/api/v1/attachments/${a.id}/file`} target="_blank" rel="noopener" aria-label={`Open ${a.name}`}>{picture}</a>}
+      <div class="fd"><p title={a.name}>{a.name}</p><div><span class="hint">{sending ? 'Uploading…' : size(a.size)}</span>{!sending && <button class="link" aria-label={`Remove ${a.name}`} onClick={() => deleteAttachment(card, a.id)}>Remove</button>}</div></div>
+    </div>
+  )
+}

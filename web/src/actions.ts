@@ -1,0 +1,184 @@
+// Everything a person can do on a board. Each action says what the screen
+// shows at once, and what the server is asked to save.
+import { generateKeyBetween } from 'fractional-indexing'
+import { call } from './api'
+import { canEdit, change, imagine, problem, shownBoard, shownBoards, shownCard, type Edit } from './store'
+import { toast } from './toast'
+import type { Attachment, Board, Card, Item, List } from './types'
+
+const now = () => new Date().toISOString()
+
+/** A UUIDv7: random, but in order of creation. */
+export function newId(): string {
+  const b = crypto.getRandomValues(new Uint8Array(16))
+  let t = Date.now()
+  for (let i = 5; i >= 0; i--) { b[i] = t % 256; t = Math.floor(t / 256) }
+  b[6] = b[6]! & 0x0f | 0x70
+  b[8] = b[8]! & 0x3f | 0x80
+  const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('')
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`
+}
+
+interface Placed { id: string; position: string }
+interface Spot { position: string; body: { after?: string; first?: boolean } }
+
+/** Where something goes at an index among its siblings, which don't include it. */
+export function spot(siblings: Placed[], index: number): Spot {
+  const i = index < 0 || index > siblings.length ? siblings.length : index
+  const before = siblings[i - 1], after = siblings[i]
+  let position: string
+  // The server's answer replaces this. Equal neighbours can't be split, so the
+  // earlier one's position will do until then.
+  try { position = generateKeyBetween(before?.position ?? null, after?.position ?? null) } catch { position = before?.position ?? 'a0' }
+  if (i === siblings.length) return { position, body: {} }
+  return { position, body: before ? { after: before.id } : { first: true } }
+}
+
+const board = (id: string) => shownBoard(id).peek()
+const cardsOf = (boardId: string, listId: string, except?: string) => (board(boardId)?.cards.get(listId) ?? []).filter((c) => c.id !== except)
+
+/* Boards */
+
+export const boardColors = ['blue', 'plum', 'forest', 'coral', 'graphite'] as const
+export const listColors = ['none', 'sky', 'lime', 'amber', 'rose', 'lilac'] as const
+
+export function createBoard(name: string): string {
+  const id = newId(), listIds = [newId(), newId(), newId()], names = ['To do', 'Doing', 'Done']
+  const color = boardColors[(shownBoards.peek()?.length ?? 0) % boardColors.length]!
+  const b: Board = { id, name, color, createdAt: now() }
+  let last: string | null = null
+  const undo = imagine({
+    seq: 0, board: b, cards: [],
+    lists: listIds.map((lid, i) => ({ id: lid, boardId: id, name: names[i]!, color: 'none', cardLimit: 0, collapsed: false, position: last = generateKeyBetween(last, null) })),
+  })
+  change('The board', [{ kind: 'board', id, make: { ...b, cardsPerList: [0, 0, 0] } }], () => call('POST', '/boards', { id, name, color, lists: names, listIds })).then((ok) => { if (!ok) undo() })
+  return id
+}
+
+export const updateBoard = (id: string, set: Partial<Pick<Board, 'name' | 'color'>>) =>
+  change(set.name ? 'The new name' : 'The color', [{ kind: 'board', id, set }], () => call('PATCH', '/boards/' + id, set))
+
+export function archiveBoard(id: string) {
+  change('Archiving the board', [{ kind: 'board', id, set: { archivedAt: now() } }], () => call('POST', `/boards/${id}/archive`)).then((ok) => {
+    if (ok) toast('Board archived', () => { change('Restoring the board', [{ kind: 'board', id, set: { archivedAt: undefined } }], () => call('POST', `/boards/${id}/restore`)) })
+  })
+}
+
+/* Lists */
+
+export function createList(boardId: string, name: string) {
+  const id = newId(), at = spot(board(boardId)?.lists ?? [], -1)
+  const l: List = { id, boardId, name, color: 'none', cardLimit: 0, collapsed: false, position: at.position }
+  return change('The list', [{ kind: 'list', id, make: l }], () => call('POST', `/boards/${boardId}/lists`, { id, name }))
+}
+
+export const updateList = (id: string, set: Partial<Pick<List, 'name' | 'color' | 'cardLimit' | 'collapsed'>>) =>
+  change('The list', [{ kind: 'list', id, set }], () => call('PATCH', '/lists/' + id, set))
+
+export function moveList(boardId: string, id: string, index: number) {
+  const b = board(boardId)
+  if (!b || b.lists.findIndex((l) => l.id === id) === index) return
+  const at = spot(b.lists.filter((l) => l.id !== id), index)
+  change('Moving the list', [{ kind: 'list', id, set: { position: at.position } }], () => call('POST', `/lists/${id}/move`, at.body))
+}
+
+export function archiveList(boardId: string, id: string) {
+  if (!canEdit()) return
+  const index = board(boardId)?.lists.findIndex((l) => l.id === id) ?? -1
+  const kept = cardsOf(boardId, id)
+  change('Archiving the list', [{ kind: 'list', id, set: { archivedAt: now() } }], () => call('POST', `/lists/${id}/archive`))
+  toast('List archived', () => {
+    const at = spot(board(boardId)?.lists ?? [], index)
+    change('Restoring the list', [{ kind: 'list', id, set: { archivedAt: undefined, position: at.position } }, ...kept.map((c): Edit => ({ kind: 'card', id: c.id, make: c }))], async () => {
+      await call('POST', `/lists/${id}/restore`)
+      return call('POST', `/lists/${id}/move`, at.body)
+    })
+  })
+}
+
+/* Cards */
+
+export function createCard(boardId: string, listId: string, title: string, description: string) {
+  const id = newId(), at = spot(cardsOf(boardId, listId), -1)
+  const c: Card = { id, boardId, listId, title, position: at.position, hasDescription: !!description, itemsDone: 0, itemsTotal: 0, comments: 0, attachments: 0, createdAt: now() }
+  return change('The card', [{ kind: 'card', id, make: c }], () => call('POST', `/lists/${listId}/cards`, { id, title, description }))
+}
+
+/** Moves a card to an index in a list, counted without the card itself. -1 is the end. */
+export function moveCard(boardId: string, id: string, listId: string, index: number) {
+  const from = board(boardId)?.cards
+  if (from?.get(listId)?.findIndex((c) => c.id === id) === index && index >= 0) return
+  const at = spot(cardsOf(boardId, listId, id), index)
+  change('Moving the card', [{ kind: 'card', id, set: { listId, position: at.position } }], () => call('POST', `/cards/${id}/move`, { listId, ...at.body }))
+}
+
+export function archiveCard(boardId: string, id: string) {
+  if (!canEdit()) return
+  const b = board(boardId)
+  let home: { listId: string; index: number } | null = null
+  if (b) for (const [listId, cards] of b.cards) { const index = cards.findIndex((c) => c.id === id); if (index >= 0) home = { listId, index } }
+  change('Archiving the card', [{ kind: 'card', id, set: { archivedAt: now() } }], () => call('POST', `/cards/${id}/archive`))
+  toast('Card archived', () => {
+    if (!home || !board(boardId)?.cards.has(home.listId)) { change('Restoring the card', [], () => call('POST', `/cards/${id}/restore`)); return }
+    const { listId, index } = home, at = spot(cardsOf(boardId, listId), index)
+    change('Restoring the card', [{ kind: 'card', id, set: { archivedAt: undefined, listId, position: at.position } }], async () => {
+      await call('POST', `/cards/${id}/restore`)
+      return call('POST', `/cards/${id}/move`, { listId, ...at.body })
+    })
+  })
+}
+
+export const renameCard = (id: string, title: string) => change('The title', [{ kind: 'card', id, set: { title } }], () => call('PATCH', '/cards/' + id, { title }))
+export const describeCard = (id: string, text: string) =>
+  change('The description', [{ kind: 'description', id, set: { text } }, { kind: 'card', id, set: { hasDescription: text !== '' } }], () => call('PATCH', '/cards/' + id, { description: text }))
+export const restoreDescription = (id: string, entry: string, text: string) =>
+  change('The description', [{ kind: 'description', id, set: { text } }, { kind: 'card', id, set: { hasDescription: text !== '' } }], () => call('POST', `/history/${entry}/restore`))
+
+/* Checklists. The numbers on the front of the card change along. */
+
+const items = (cardId: string) => shownCard(cardId).peek()?.checklists.flatMap((k) => k.items) ?? []
+const count = (cardId: string, all: Item[]): Edit => ({ kind: 'card', id: cardId, set: { itemsTotal: all.length, itemsDone: all.filter((i) => i.done).length } })
+
+export function createChecklist(cardId: string) {
+  const id = newId(), at = spot(shownCard(cardId).peek()?.checklists.map((k) => k.checklist) ?? [], -1), name = 'Checklist'
+  change('The checklist', [{ kind: 'checklist', id, make: { id, cardId, name, position: at.position } }], () => call('POST', `/cards/${cardId}/checklists`, { id, name }))
+}
+export const renameChecklist = (id: string, name: string) => change('The checklist', [{ kind: 'checklist', id, set: { name } }], () => call('PATCH', '/checklists/' + id, { name }))
+export const deleteChecklist = (cardId: string, id: string) =>
+  change('Removing the checklist', [{ kind: 'checklist', id, gone: true }, count(cardId, items(cardId).filter((i) => i.checklistId !== id))], () => call('DELETE', '/checklists/' + id))
+
+export function createItem(cardId: string, checklistId: string, text: string) {
+  const all = items(cardId), id = newId()
+  const i: Item = { id, cardId, checklistId, text, done: false, position: spot(all.filter((x) => x.checklistId === checklistId), -1).position }
+  return change('The item', [{ kind: 'item', id, make: i }, count(cardId, [...all, i])], () => call('POST', `/checklists/${checklistId}/items`, { id, text }))
+}
+export const updateItem = (cardId: string, id: string, set: Partial<Pick<Item, 'text' | 'done'>>) =>
+  change('The item', [{ kind: 'item', id, set }, count(cardId, items(cardId).map((i) => i.id === id ? { ...i, ...set } : i))], () => call('PATCH', '/items/' + id, set))
+export const deleteItem = (cardId: string, id: string) =>
+  change('Removing the item', [{ kind: 'item', id, gone: true }, count(cardId, items(cardId).filter((i) => i.id !== id))], () => call('DELETE', '/items/' + id))
+
+/* Comments */
+
+const comments = (cardId: string, by: number): Edit => ({ kind: 'card', id: cardId, set: { comments: (shownCard(cardId).peek()?.comments.length ?? 0) + by } })
+export function createComment(cardId: string, text: string) {
+  const id = newId()
+  return change('The comment', [{ kind: 'comment', id, make: { id, cardId, text, author: { name: '', automated: false }, createdAt: now() } }, comments(cardId, 1)], () => call('POST', `/cards/${cardId}/comments`, { id, text }))
+}
+export const updateComment = (id: string, text: string) => change('The comment', [{ kind: 'comment', id, set: { text } }], () => call('PATCH', '/comments/' + id, { text }))
+export const deleteComment = (cardId: string, id: string) =>
+  change('Deleting the comment', [{ kind: 'comment', id, gone: true }, comments(cardId, -1)], () => call('DELETE', '/comments/' + id))
+
+/* Attachments */
+
+const files = (cardId: string, by: number): Edit => ({ kind: 'card', id: cardId, set: { attachments: (shownCard(cardId).peek()?.attachments.length ?? 0) + by } })
+export function attach(cardId: string, file: File, maxMb: number) {
+  if (file.size > maxMb * 1048576) { problem.value = `That file is over the ${maxMb} MB limit.`; return }
+  const id = newId()
+  const a = { id, cardId, name: file.name, size: file.size, type: file.type, hasPreview: false, createdAt: now(), uploading: true } as Attachment
+  const body = new FormData()
+  body.set('id', id)
+  body.set('file', file, file.name)
+  change('The file', [{ kind: 'attachment', id, make: a }, files(cardId, 1)], () => call('POST', `/cards/${cardId}/attachments`, body), true)
+}
+export const deleteAttachment = (cardId: string, id: string) =>
+  change('Removing the file', [{ kind: 'attachment', id, gone: true }, files(cardId, -1)], () => call('DELETE', '/attachments/' + id))

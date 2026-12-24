@@ -1,0 +1,248 @@
+import { Component, type JSX } from 'preact'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { signal, useComputed } from '@preact/signals'
+import { archiveBoard, archiveCard, archiveList, boardColors, createCard, createList, listColors, moveCard, moveList, updateBoard, updateList } from './actions'
+import { cancel, drag, dropped, ghost, over, press } from './drag'
+import { cardPath } from './router'
+import { canEdit, expectCard, loadBoard, run, shownBoard, touched, type ShownBoard } from './store'
+import type { Card, List } from './types'
+import { Check, Clip, Dots, Down, Edit, focus, Plus, Pop, Speech, Text } from './ui'
+
+const adding = signal<string | null>(null) // list a card is being added to
+const menu = signal<string | null>(null) // list whose menu is open
+const renaming = signal<string | null>(null)
+let wantFocus: string | null = null
+
+const cardEl = (id: string) => document.querySelector<HTMLElement>(`[data-card="${id}"]`)
+
+export function BoardScreen({ id, card }: { id: string; card: boolean }) {
+  const b = shownBoard(id).value
+  const [missing, setMissing] = useState(false)
+  useEffect(() => { setMissing(false); if (!shownBoard(id).peek()) loadBoard(id).catch(() => setMissing(true)) }, [id])
+  useEffect(() => () => { adding.value = menu.value = renaming.value = null; cancel() }, [id])
+  useEffect(() => {
+    if (card) return
+    const key = (e: KeyboardEvent) => keys(e, id)
+    addEventListener('keydown', key)
+    return () => removeEventListener('keydown', key)
+  }, [id, card])
+  useLayoutEffect(() => { if (wantFocus) { cardEl(wantFocus)?.focus(); wantFocus = null } })
+
+  if (missing) return <main class="page"><div class="wrap"><h1>This board doesn’t exist</h1><p class="hint big">It may have been deleted. <a href="/">See your boards</a></p></div></main>
+  if (!b) return <main class="lists" />
+  if (b.board.archivedAt) return (
+    <main class="page"><div class="wrap"><h1>{b.board.name} is archived</h1><p class="hint big gapped">Restore it to use it again.</p><button class="btn" onClick={() => run('POST', `/boards/${id}/restore`)}>Restore</button></div></main>
+  )
+  return <Lists b={b} />
+}
+
+function Lists({ b }: { b: ShownBoard }) {
+  const d = drag.value
+  const hole = useComputed(() => drag.value?.kind === 'list' ? over.value?.index ?? -1 : -1).value
+  const out: JSX.Element[] = []
+  let at = 0
+  const space = () => <div key="hole" class="hole" style={`width:${d!.w}px;height:${Math.min(d!.h, 260)}px`} />
+  b.lists.forEach((l, i) => {
+    const moving = d?.kind === 'list' && d.id === l.id
+    if (!moving && hole === at) out.push(space())
+    if (!moving) at++
+    out.push(<Column key={l.id} list={l} cards={b.cards.get(l.id)!} index={i} last={i === b.lists.length - 1} moving={moving} />)
+  })
+  if (d?.kind === 'list' && hole >= at) out.push(space())
+  return (
+    <>
+      <main class="lists">{out}<AddList board={b.board.id} /></main>
+      {d && <div class="ghost" ref={(el) => { ghost.el = el }} style={`width:${d.w}px`}>{d.title}</div>}
+    </>
+  )
+}
+
+function Column({ list: l, cards, index, last, moving }: { list: List; cards: Card[]; index: number; last: boolean; moving: boolean }) {
+  const hole = useComputed(() => over.value?.list === l.id ? over.value.index : -1).value
+  const lifted = useComputed(() => drag.value?.kind === 'card' && cards.some((c) => c.id === drag.value!.id) ? drag.value.id : '').value
+  const isRenaming = useComputed(() => renaming.value === l.id).value
+  const menuOpen = useComputed(() => menu.value === l.id).value
+  const isAdding = useComputed(() => adding.value === l.id).value
+  const hot = touched.value
+  const down = (e: PointerEvent) => press(e, 'list', l.boardId)
+  const collapse = () => { menu.value = null; if (!dropped()) updateList(l.id, { collapsed: !l.collapsed }) }
+
+  if (l.collapsed) return (
+    <section class="list shut" data-lc={l.color} data-list={l.id} data-title={l.name} data-shut="y" style={moving ? 'display:none' : ''}>
+      <button onPointerDown={down} onClick={collapse} aria-label={`Expand ${l.name}`}><span>{cards.length}</span><span class="side">{l.name}</span></button>
+    </section>
+  )
+  const items: JSX.Element[] = []
+  let n = 0
+  const space = () => items.push(<div key="hole" class="hole" style={`height:${drag.peek()?.h ?? 0}px`} />)
+  for (const c of cards) {
+    const gone = c.id === lifted
+    if (!gone && hole === n++) space()
+    items.push(<Front key={c.id} card={c} lift={gone} by={hot.get(c.id)} />)
+  }
+  if (hole >= n) space()
+  return (
+    <section class="list" data-lc={l.color} data-list={l.id} data-title={l.name} data-over={l.cardLimit > 0 && cards.length > l.cardLimit ? 'y' : 'n'} aria-label={l.name} style={moving ? 'display:none' : ''}>
+      <div class="lh" onPointerDown={down}>
+        {isRenaming
+          ? <Edit aria-label="List name" take={focus} value={l.name} save={(name) => updateList(l.id, { name })} done={() => { renaming.value = null }} />
+          : <button class="name" title="Rename" onClick={() => { if (!dropped() && canEdit()) renaming.value = l.id }}>{l.name}</button>}
+        <span class="num" aria-label={l.cardLimit ? `${cards.length} cards, limit ${l.cardLimit}` : `${cards.length} cards`}>{l.cardLimit ? `${cards.length} of ${l.cardLimit}` : cards.length}</span>
+        <button class="ico" aria-label={`Options for ${l.name}`} aria-expanded={menuOpen} onClick={() => { menu.value = menuOpen ? null : l.id }}><Dots /></button>
+      </div>
+      {menuOpen && <ListMenu list={l} index={index} last={last} collapse={collapse} />}
+      <div class="cards">{items}{isAdding && <AddCard list={l} />}</div>
+      {!isAdding && <button class="item add" onClick={() => { adding.value = l.id }}><Plus />Add a card</button>}
+    </section>
+  )
+}
+
+function ListMenu({ list: l, index, last, collapse }: { list: List; index: number; last: boolean; collapse: () => void }) {
+  const close = () => { menu.value = null }
+  return (
+    <Pop close={close} style="top:48px;right:6px;width:268px">
+      <p class="lab">Color</p>
+      <div class="sws">{listColors.map((c) => <button key={c} class="sw" data-lc={c} aria-label={c === 'none' ? 'No color' : c} aria-pressed={l.color === c} onClick={() => updateList(l.id, { color: c })}>{c === 'none' ? '–' : ''}</button>)}</div>
+      <label class="l" for="limit">Card limit</label>
+      <input class="field" id="limit" type="number" min="0" inputMode="numeric" placeholder="No limit" defaultValue={l.cardLimit ? String(l.cardLimit) : ''}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.currentTarget.blur(); close() } }}
+        onChange={(e) => { const n = Math.min(9999, Math.max(0, parseInt(e.currentTarget.value, 10) || 0)); if (n !== l.cardLimit) updateList(l.id, { cardLimit: n }) }} />
+      <p class="hint" style="margin:6px 0 8px">Past the limit the list is outlined. You can still add cards.</p>
+      {index > 0 && <button class="item" onClick={() => moveList(l.boardId, l.id, index - 1)}>Move left</button>}
+      {!last && <button class="item" onClick={() => moveList(l.boardId, l.id, index + 1)}>Move right</button>}
+      <button class="item" onClick={collapse}>Collapse</button>
+      <button class="item" onClick={() => { close(); archiveList(l.boardId, l.id) }}>Archive list</button>
+    </Pop>
+  )
+}
+
+const cardDown = (e: PointerEvent) => press(e, 'card', (e.currentTarget as HTMLElement).dataset.board!)
+const cardClick = (e: MouseEvent) => { if (dropped()) e.preventDefault() }
+let soon: ReturnType<typeof setTimeout>
+const cardNear = (e: Event) => {
+  const id = (e.currentTarget as HTMLElement).dataset.card!
+  clearTimeout(soon)
+  soon = setTimeout(expectCard, 60, id)
+}
+const cardFar = () => clearTimeout(soon)
+
+/** The front of a card. Only drawn again when something on it changed. */
+class Front extends Component<{ card: Card; lift: boolean; by: string | undefined }> {
+  override shouldComponentUpdate(next: Readonly<{ card: Card; lift: boolean; by: string | undefined }>) {
+    return next.card !== this.props.card || next.lift !== this.props.lift || next.by !== this.props.by
+  }
+  render() {
+    const { card: c, lift, by } = this.props
+    const meta = c.hasDescription || c.itemsTotal || c.comments || c.attachments
+    return (
+      <a href={cardPath(c.id)} draggable={false} class={'card' + (lift ? ' lift' : '') + (by ? ' hot' : '')} data-card={c.id} data-board={c.boardId} data-title={c.title}
+        onPointerDown={cardDown} onClick={cardClick} onPointerEnter={cardNear} onPointerLeave={cardFar} onFocus={cardNear}>
+        {by && <span class="auto">{by}</span>}
+        <span class="title">{c.title}</span>
+        {meta ? <span class="meta">
+          {c.hasDescription && <span><Text label="Has a description" /></span>}
+          {c.itemsTotal > 0 && <span><Check label="Checklist" />{c.itemsDone}/{c.itemsTotal}</span>}
+          {c.comments > 0 && <span><Speech label="Comments" />{c.comments}</span>}
+          {c.attachments > 0 && <span><Clip label="Attachments" />{c.attachments}</span>}
+        </span> : null}
+      </a>
+    )
+  }
+}
+
+function AddCard({ list }: { list: List }) {
+  const [title, setTitle] = useState(''), [text, setText] = useState('')
+  const box = useRef<HTMLInputElement>(null)
+  const add = () => {
+    const t = title.trim(), d = text.trim()
+    if (!t || !canEdit()) return
+    createCard(list.boardId, list.id, t, d).then((ok) => { if (!ok) { setTitle((v) => v || t); setText((v) => v || d) } })
+    setTitle(''); setText('')
+    box.current?.focus()
+    requestAnimationFrame(() => box.current?.closest('.cards')?.scrollTo({ top: 1e9 }))
+  }
+  const cancelAdd = () => { adding.value = null }
+  useLayoutEffect(() => { box.current?.focus({ preventScroll: true }); box.current?.closest('.cards')?.scrollTo({ top: 1e9 }) }, [])
+  return (
+    <form class="draft" onSubmit={(e) => { e.preventDefault(); add() }} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); cancelAdd() } }}>
+      <input class="field" aria-label="Card title" placeholder="Card title" maxLength={500} ref={box} value={title} onInput={(e) => setTitle(e.currentTarget.value)} />
+      <textarea class="field" aria-label="Description, optional" placeholder="Description (optional)" rows={2} value={text} onInput={(e) => setText(e.currentTarget.value)}
+        onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); add() } }} />
+      <div class="acts"><button class="btn sm" type="submit">Add card</button><button class="btn sm sec" type="button" onClick={cancelAdd}>Cancel</button></div>
+    </form>
+  )
+}
+
+function AddList({ board }: { board: string }) {
+  const [open, setOpen] = useState(false), [name, setName] = useState('')
+  if (!open) return <button class="addl" onClick={() => setOpen(true)}>Add a list</button>
+  const close = () => { setOpen(false); setName('') }
+  return (
+    <form class="list new" onSubmit={(e) => { e.preventDefault(); if (name.trim() && canEdit()) { createList(board, name.trim()); close() } }} onKeyDown={(e) => { if (e.key === 'Escape') close() }}>
+      <input class="field" aria-label="List name" placeholder="List name" maxLength={200} ref={focus} value={name} onInput={(e) => setName(e.currentTarget.value)} />
+      <div class="acts"><button class="btn sm" type="submit">Add list</button><button class="btn sm sec" type="button" onClick={close}>Cancel</button></div>
+    </form>
+  )
+}
+
+/** The board's name in the bar, with its menu. */
+export function BoardMenu({ id }: { id: string }) {
+  const b = shownBoard(id).value?.board
+  const [open, setOpen] = useState(false)
+  if (!b) return null
+  return (
+    <div class="bm">
+      <button class="bn" aria-expanded={open} onClick={() => setOpen(!open)}><span>{b.name}</span><Down /></button>
+      {open && <Pop close={() => setOpen(false)} style="left:0;width:272px">
+        <label class="l" for="bname">Board name</label>
+        <Edit id="bname" value={b.name} maxLength={200} save={(name) => updateBoard(id, { name })} />
+        <p class="lab" style="margin-top:14px">Color</p>
+        <div class="sws wide">{boardColors.map((c) => <button key={c} class="sw" data-c={c} style="background:var(--g)" aria-label={c} aria-pressed={b.color === c} onClick={() => updateBoard(id, { color: c })} />)}</div>
+        <button class="item" onClick={() => { setOpen(false); history.pushState({ inApp: true }, '', '/'); dispatchEvent(new PopStateEvent('popstate')); archiveBoard(id) }}>Archive this board</button>
+      </Pop>}
+    </div>
+  )
+}
+
+/* Keyboard */
+
+function keys(e: KeyboardEvent, id: string) {
+  if (e.key === 'Escape' && drag.peek()) return cancel()
+  const t = e.target as HTMLElement
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('dialog[open]')) return
+  const b = shownBoard(id).peek()
+  if (!b) return
+  const on = t.closest<HTMLElement>('[data-card]')?.dataset.card
+  const open = b.lists.filter((l) => !l.collapsed), k = e.key.toLowerCase()
+  const li = open.findIndex((l) => b.cards.get(l.id)!.some((c) => c.id === on))
+  const cards = li >= 0 ? b.cards.get(open[li]!.id)! : [], i = cards.findIndex((c) => c.id === on)
+  if (k === 'n' && open.length) { e.preventDefault(); menu.value = null; adding.value = (open[li] ?? open[0]!).id; return }
+  if (k === 'a' && i >= 0) {
+    const next = cards[i + 1] ?? cards[i - 1]
+    if (next && canEdit()) wantFocus = next.id
+    return archiveCard(id, on!)
+  }
+  if (!k.startsWith('arrow')) return
+  if (i < 0) {
+    const first = open.map((l) => b.cards.get(l.id)![0]).find(Boolean)
+    if (first && t === document.body) { e.preventDefault(); cardEl(first.id)?.focus() }
+    return
+  }
+  e.preventDefault()
+  if (k === 'arrowup' || k === 'arrowdown') {
+    const j = i + (k === 'arrowup' ? -1 : 1)
+    if (j < 0 || j >= cards.length) return
+    if (e.shiftKey) { wantFocus = on!; moveCard(id, on!, open[li]!.id, j) } else cardEl(cards[j]!.id)?.focus()
+    return
+  }
+  const step = k === 'arrowleft' ? -1 : 1
+  if (e.shiftKey) {
+    const to = open[li + step]
+    if (to) { wantFocus = on!; moveCard(id, on!, to.id, Math.min(i, b.cards.get(to.id)!.length)) }
+    return
+  }
+  for (let j = li + step; open[j]; j += step) {
+    const other = b.cards.get(open[j]!.id)!
+    if (other.length) return cardEl(other[Math.min(i, other.length - 1)]!.id)?.focus()
+  }
+}

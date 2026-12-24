@@ -1,0 +1,34 @@
+#!/bin/sh
+# Everything that must pass before a merge. Takes about 15 seconds.
+cd "$(dirname "$0")/.." || exit 1
+log=$(mktemp -d) && trap 'rm -rf "$log"' EXIT
+
+web() (
+	set -e
+	cd web
+	[ -d node_modules ] || npm ci --no-audit --no-fund
+	npm run -s types
+	git diff --quiet -- src/schema.d.ts || { echo "web/src/schema.d.ts was out of date. Commit the new one."; exit 1; }
+	npx tsc --noEmit
+	npx vitest run
+	npm run -s build
+	node size.mjs
+)
+server() (
+	set -e
+	unformatted=$(docker run --rm -v "$PWD":/src -w /src golang:1.27.5 gofmt -l cmd internal)
+	[ -z "$unformatted" ] || { echo "Not formatted: $unformatted"; exit 1; }
+	docker run --rm -v "$PWD":/src -w /src sqlc/sqlc:1.32.0 diff
+	scripts/go run ./cmd/kanban openapi | cmp - web/openapi.json || { echo "web/openapi.json is out of date. Run: just generate"; exit 1; }
+	scripts/go vet ./...
+	scripts/go test ./...
+)
+
+# The server has the web app in it, so that comes first.
+ok=0
+web >"$log/web" 2>&1 || ok=1
+cat "$log/web"
+server >"$log/server" 2>&1 || ok=1
+cat "$log/server"
+[ $ok = 0 ] && echo "All good." || echo "Something failed, see above."
+exit $ok

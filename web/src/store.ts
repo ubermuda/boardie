@@ -1,0 +1,372 @@
+// What the app knows. Two layers: `base` is what the server said, changed only
+// by snapshots and live events. On top are the person's own changes that the
+// server hasn't confirmed yet. Screens show both, so a change appears at once,
+// and disappears by itself when saving it fails.
+import { computed, signal, type ReadonlySignal } from '@preact/signals'
+import { ApiError, call, get, Unreachable, type Answer } from './api'
+import type { Agent, Attachment, Board, BoardSummary, BoardView, Card, CardView, Checklist, Comment, Event, HistoryEntry, Item, List, Session } from './types'
+
+type Row = { id: string }
+type Table<T extends Row> = Map<string, T>
+
+export interface BoardBase { seq: number; board: Board; lists: Table<List>; cards: Table<Card> }
+export interface CardBase {
+  seq: number; card: Card; description: string; moreHistory: boolean
+  checklists: Table<Checklist>; items: Table<Item>; comments: Table<Comment>; history: Table<HistoryEntry>; attachments: Table<Attachment>
+}
+
+/** One part of an unconfirmed change, in the same terms as events. */
+export type Edit = { kind: string; id: string } & ({ make: object } | { set: object } | { gone: true })
+interface Op { edits: Edit[]; seq: number }
+
+export interface Boot { session: Session; seq: number; boards?: BoardSummary[]; board?: BoardView; card?: CardView; missing?: boolean }
+
+const table = <T extends Row>(rows: T[]): Table<T> => new Map(rows.map((r) => [r.id, r]))
+
+const boards = new Map<string, BoardBase>()
+const cards = new Map<string, CardBase>()
+let summaries: BoardSummary[] | null = null
+let agents: Agent[] | null = null
+let recent: Event[] = [] // replayed over snapshots that are older than the stream
+let seen = 0 // last event received
+const tick = signal(0)
+const ops = signal<Op[]>([])
+const changed = () => { tick.value++ }
+
+export const session = signal<Session>({} as Session)
+export const online = signal(true)
+export const archiveChanged = signal(0)
+/** Cards an agent or script just changed, with its name. */
+export const touched = signal<ReadonlyMap<string, string>>(new Map())
+let summariesStale = false
+
+/* Snapshots */
+
+const boardBase = (v: BoardView): BoardBase => ({ seq: v.seq, board: v.board, lists: table(v.lists), cards: table(v.cards) })
+const cardBase = (v: CardView): CardBase => ({
+  seq: v.seq, card: v.card, description: v.description, moreHistory: v.history.length >= 50,
+  checklists: table(v.checklists), items: table(v.items), comments: table(v.comments), history: table(v.history), attachments: table((v as { attachments?: Attachment[] }).attachments ?? []),
+})
+
+function keepBoard(v: BoardView) {
+  const b = boardBase(v)
+  boards.set(v.board.id, b)
+  for (const e of recent) toBoard(b, e)
+  changed()
+}
+
+function keepCard(v: CardView) {
+  const c = cardBase(v)
+  cards.set(v.card.id, c)
+  for (const e of recent) toCard(c, e)
+  changed()
+}
+
+export function start(boot: Boot) {
+  session.value = boot.session
+  seen = boot.seq
+  summaries = boot.boards ?? null
+  if (boot.board) keepBoard(boot.board)
+  if (boot.card) keepCard(boot.card)
+  if (boot.session.state === 'open') connect()
+}
+
+const loading = new Map<string, Promise<void>>()
+function once(key: string, load: () => Promise<void>): Promise<void> {
+  let p = loading.get(key)
+  if (!p) loading.set(key, p = load().finally(() => loading.delete(key)))
+  return p
+}
+
+export const loadBoard = (id: string, again = false) => boards.has(id) && !again ? Promise.resolve() : once('b' + id, async () => keepBoard(await get<BoardView>('/boards/' + id)))
+export const loadCard = (id: string, again = false) => cards.has(id) && !again ? Promise.resolve() : once('c' + id, async () => keepCard(await get<CardView>('/cards/' + id)))
+export const loadBoards = () => summaries && !summariesStale ? Promise.resolve() : once('all', async () => {
+  summariesStale = false
+  summaries = await get<BoardSummary[]>('/boards')
+  changed()
+})
+export const loadAgents = () => once('agents', async () => { agents = await get<Agent[]>('/agents'); changed() })
+export async function loadHistory(id: string) {
+  const c = cards.get(id)
+  if (!c) return
+  const oldest = [...c.history.keys()].sort()[0]
+  const more = await get<HistoryEntry[]>(`/cards/${id}/history?before=${oldest}`)
+  for (const h of more) c.history.set(h.id, h)
+  c.moreHistory = more.length >= 50
+  changed()
+}
+/** Loads a card a little early, when it looks like it will be opened. */
+export const expectCard = (id: string) => { if (online.value) loadCard(id).catch(() => {}) }
+/** The board a card is on, when that is known yet. */
+export function boardOf(card: string): string | undefined {
+  tick.value
+  const known = cards.get(card)?.card.boardId
+  if (known) return known
+  for (const [id, b] of boards) if (b.cards.has(card)) return id
+  return undefined
+}
+
+/* Events */
+
+function put<T extends Row>(t: Table<T>, id: string, value: unknown) { value === undefined ? t.delete(id) : t.set(id, value as T) }
+
+function toBoard(b: BoardBase, e: Event) {
+  if (e.seq <= b.seq) return
+  b.seq = e.seq
+  for (const c of e.changes) {
+    if (c.kind === 'board' && c.id === b.board.id && c.value) b.board = c.value as Board
+    if (c.kind === 'list') put(b.lists, c.id, c.value)
+    if (c.kind === 'card') put(b.cards, c.id, c.value)
+  }
+}
+
+const parts = { checklist: 'checklists', item: 'items', comment: 'comments', history: 'history', attachment: 'attachments' } as const
+function toCard(d: CardBase, e: Event) {
+  if (e.seq <= d.seq) return
+  d.seq = e.seq
+  for (const c of e.changes) {
+    if (c.kind === 'card' && c.id === d.card.id && c.value) d.card = c.value as Card
+    if (c.kind === 'description' && c.id === d.card.id) d.description = (c.value as { text: string }).text
+    const part = parts[c.kind as keyof typeof parts]
+    if (part) put(d[part] as Table<Row>, c.id, c.value)
+  }
+}
+
+function apply(e: Event) {
+  if (e.seq <= seen) return
+  seen = e.seq
+  recent.push(e)
+  if (recent.length > 2000) recent = recent.slice(-1000)
+  if (e.boardId) {
+    const b = boards.get(e.boardId)
+    if (b) toBoard(b, e)
+    if (!b || e.type.startsWith('board.')) staleSummaries()
+    if (e.type === 'board.deleted') { boards.delete(e.boardId); staleSummaries() }
+  }
+  if (e.cardId) {
+    const c = cards.get(e.cardId)
+    if (c) toCard(c, e)
+    if (e.type === 'card.deleted') cards.delete(e.cardId)
+    if (e.actor.automated) touch(e.cardId, e.actor.name)
+  }
+  if (agents) for (const c of e.changes) if (c.kind === 'agent') {
+    agents = agents.filter((a) => a.id !== c.id)
+    if (c.value) agents = [...agents, c.value as Agent].sort((a, b) => a.createdAt < b.createdAt ? -1 : 1)
+  }
+  if (/\.(archived|restored|deleted)$/.test(e.type)) archiveChanged.value++
+  if (ops.value.some((o) => o.seq && o.seq <= seen)) ops.value = ops.value.filter((o) => !o.seq || o.seq > seen)
+  changed()
+}
+
+let staleTimer = 0
+function staleSummaries() {
+  summariesStale = true
+  if (watching && !staleTimer) staleTimer = window.setTimeout(() => { staleTimer = 0; loadBoards().catch(() => {}) }, 200)
+}
+let watching = false
+/** Keeps the overview fresh while it is on screen. */
+export function watchBoards() {
+  watching = true
+  loadBoards().catch(() => {})
+  return () => { watching = false }
+}
+
+function touch(id: string, name: string) {
+  touched.value = new Map(touched.value).set(id, name)
+  setTimeout(() => { const m = new Map(touched.value); m.delete(id); touched.value = m }, 2600)
+}
+
+/** Events were missed for good, so load what is open again. */
+async function reset(seq: number) {
+  recent = []
+  seen = seq
+  const [b, c] = [[...boards.keys()], [...cards.keys()]]
+  summariesStale = true
+  const again = (load: Promise<void>, drop: () => void) => load.catch((e) => { if (e instanceof ApiError && e.status === 404) { drop(); changed() } })
+  await Promise.allSettled([...b.map((id) => again(loadBoard(id, true), () => boards.delete(id))), ...c.map((id) => again(loadCard(id, true), () => cards.delete(id))), loadBoards(), ...(agents ? [loadAgents()] : [])])
+  ops.value = ops.value.filter((o) => !o.seq || o.seq > seq)
+}
+
+let source: EventSource | null = null
+let retry = 0, tries = 0, quiet = 0, hidden = 0, dropped = 0
+let waiting: (() => void)[] = []
+
+function alive() {
+  clearTimeout(quiet); clearTimeout(dropped); dropped = 0
+  // The server says something every 15 seconds. Longer silence means it's gone.
+  quiet = window.setTimeout(lost, 35_000)
+  tries = 0
+  if (!online.value) online.value = true
+  for (const go of waiting.splice(0)) go()
+}
+
+function connect() {
+  clearTimeout(retry)
+  source?.close()
+  source = new EventSource('/api/v1/events?after=' + seen)
+  source.addEventListener('ping', alive)
+  source.addEventListener('change', (m) => { alive(); apply(JSON.parse(m.data)) })
+  source.addEventListener('reset', (m) => { alive(); reset(JSON.parse(m.data).seq) })
+  source.onerror = lost
+}
+
+function lost() {
+  source?.close(); source = null
+  clearTimeout(quiet); clearTimeout(retry)
+  // A restart of the server is over before anyone needs to know about it.
+  if (!dropped) dropped = window.setTimeout(() => { online.value = false }, 1500)
+  retry = window.setTimeout(async () => {
+    try {
+      const s = await get<Session>('/session')
+      if (s.state !== 'open') return location.reload()
+      connect()
+    } catch { lost() }
+  }, Math.min(10_000, 250 * 2 ** tries++))
+}
+
+/** Waits for the live stream to be back. */
+const reconnected = () => new Promise<void>((go) => { waiting.push(go); if (source === null && !retry) lost() })
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    clearTimeout(hidden)
+    // Browsers allow few connections, so tabs nobody looks at give theirs back.
+    if (document.hidden) hidden = window.setTimeout(() => { source?.close(); source = null; clearTimeout(quiet); clearTimeout(retry); clearTimeout(dropped); dropped = 0 }, 60_000)
+    else if (!source && session.value.state === 'open') { tries = 0; connect() }
+  })
+  window.addEventListener('online', () => { if (!source && session.value.state === 'open') { tries = 0; connect() } })
+}
+
+/* Changes by the person */
+
+export const problem = signal<string | null>(null)
+let queue: Promise<unknown> = Promise.resolve()
+
+export function canEdit(): boolean {
+  if (!online.value) problem.value = 'You’re offline, so editing is paused.'
+  return online.value
+}
+
+/**
+ * Shows edits at once and saves them. Changes are sent one after the other, so
+ * they arrive in the order they were made, except slow ones sent `aside`.
+ * Returns whether saving worked.
+ */
+export function change(what: string, edits: Edit[], send: () => Promise<Answer<unknown>>, aside = false): Promise<boolean> {
+  if (!canEdit()) return Promise.resolve(false)
+  const op: Op = { edits, seq: 0 }
+  ops.value = [...ops.value, op]
+  const drop = () => { ops.value = ops.value.filter((o) => o !== op) }
+  const saved = queue.then(async () => {
+    for (let again = false; ; again = true) {
+      try {
+        const { seq } = await send()
+        if (seq > seen) op.seq = seq // stays until the stream has it
+        else drop()
+        return true
+      } catch (e) {
+        if (e instanceof Unreachable) { await reconnected(); continue }
+        // Sent twice because the first answer got lost, and the first one worked.
+        const did = again && e instanceof ApiError && (e.status === 409 && edits.some((x) => 'make' in x) || e.status === 404 && edits.some((x) => 'gone' in x))
+        drop()
+        if (did) return true
+        problem.value = e instanceof ApiError && e.status < 500 ? `${what} wasn’t saved. ${e.message}` : `${what} wasn’t saved, so it’s back as it was. Try again.`
+        return false
+      }
+    }
+  })
+  if (!aside) queue = saved
+  return saved
+}
+
+/** For calls without anything to show first. */
+export async function run<T>(method: string, path: string, body?: unknown): Promise<T | undefined> {
+  if (!canEdit()) return
+  try { return (await call<T>(method, path, body)).data ?? ({} as T) } catch (e) { problem.value = e instanceof ApiError ? e.message : 'The server can’t be reached. Try again.' }
+}
+
+/* What screens show */
+
+function layer<T extends Row>(t: Table<T>, kind: string, pending: Op[], fits: (v: T) => boolean): Table<T> {
+  let out = t
+  for (const o of pending) for (const e of o.edits) {
+    if (e.kind !== kind) continue
+    if (out === t) out = new Map(t)
+    if ('gone' in e) out.delete(e.id)
+    else if ('make' in e) { if (!out.has(e.id) && fits(e.make as T)) out.set(e.id, e.make as T) }
+    else { const was = out.get(e.id); if (was) out.set(e.id, { ...was, ...e.set }) }
+  }
+  return out
+}
+
+export const byPosition = (a: { position: string; id: string }, b: { position: string; id: string }) =>
+  a.position < b.position ? -1 : a.position > b.position ? 1 : a.id < b.id ? -1 : 1
+
+export interface ShownBoard { board: Board; lists: List[]; cards: Map<string, Card[]> }
+export interface ShownCard {
+  card: Card; description: string; checklists: { checklist: Checklist; items: Item[] }[]
+  comments: Comment[]; history: HistoryEntry[]; attachments: Attachment[]; moreHistory: boolean
+}
+
+function cached<T>(make: (id: string) => T | null): (id: string) => ReadonlySignal<T | null> {
+  const all = new Map<string, ReadonlySignal<T | null>>()
+  return (id) => {
+    let s = all.get(id)
+    if (!s) all.set(id, s = computed(() => { tick.value; return make(id) }))
+    return s
+  }
+}
+
+function one<T extends Row>(row: T, kind: string, pending: Op[]): T {
+  return layer(new Map([[row.id, row]]), kind, pending, () => false).get(row.id) ?? row
+}
+
+export const shownBoard = cached((id): ShownBoard | null => {
+  const b = boards.get(id), pending = ops.value
+  if (!b) return null
+  const lists = [...layer(b.lists, 'list', pending, (l) => l.boardId === id).values()].filter((l) => !l.archivedAt).sort(byPosition)
+  const by = new Map<string, Card[]>(lists.map((l) => [l.id, []]))
+  for (const c of layer(b.cards, 'card', pending, (c) => c.boardId === id).values()) if (!c.archivedAt) by.get(c.listId)?.push(c)
+  for (const l of by.values()) l.sort(byPosition)
+  return { board: one(b.board, 'board', pending), lists, cards: by }
+})
+
+export const shownCard = cached((id): ShownCard | null => {
+  const d = cards.get(id), pending = ops.value
+  if (!d) return null
+  const mine = (v: { cardId: string }) => v.cardId === id
+  const items = [...layer(d.items, 'item', pending, mine).values()].sort(byPosition)
+  let description = d.description
+  for (const o of pending) for (const e of o.edits) if (e.kind === 'description' && e.id === id && 'set' in e) description = (e.set as { text: string }).text
+  return {
+    card: one(d.card, 'card', pending), description, moreHistory: d.moreHistory,
+    checklists: [...layer(d.checklists, 'checklist', pending, mine).values()].sort(byPosition).map((checklist) => ({ checklist, items: items.filter((i) => i.checklistId === checklist.id) })),
+    comments: [...layer(d.comments, 'comment', pending, mine).values()].sort((a, b) => a.createdAt < b.createdAt ? 1 : -1),
+    history: [...d.history.values()].sort((a, b) => a.id < b.id ? 1 : -1),
+    attachments: [...layer(d.attachments, 'attachment', pending, mine).values()].sort((a, b) => a.createdAt < b.createdAt ? -1 : 1),
+  }
+})
+
+export const shownBoards = computed((): BoardSummary[] | null => {
+  tick.value
+  if (!summaries) return null
+  return [...layer(table(summaries), 'board', ops.value, () => true).values()].filter((b) => !b.archivedAt)
+    .sort((a, b) => a.createdAt < b.createdAt ? -1 : 1)
+    .map((s) => {
+      // An open board is more recent than its line in the overview.
+      const open = shownBoard(s.id).value
+      return open ? { ...open.board, cardsPerList: open.lists.map((l) => open.cards.get(l.id)!.length) } : s
+    })
+})
+
+export const shownAgents = computed(() => { tick.value; return agents })
+
+/** Puts a new board on screen before the server knows about it. */
+export function imagine(v: BoardView) {
+  boards.set(v.board.id, boardBase(v))
+  changed()
+  return () => { boards.delete(v.board.id); changed() }
+}
+
+/** For tests. */
+export const internals = { apply, keepBoard, keepCard, reset: () => { boards.clear(); cards.clear(); summaries = null; agents = null; recent = []; seen = 0; ops.value = []; queue = Promise.resolve(); online.value = true; problem.value = null } }

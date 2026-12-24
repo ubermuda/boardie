@@ -1,0 +1,10 @@
+import { readFileSync } from 'node:fs'
+import { expect, it } from 'vitest'
+import { harnesses } from './harnesses'
+
+const guide = readFileSync('../docs/agents.md', 'utf8')
+
+it.each(harnesses.map((h) => [h.name, h] as const))('docs/agents.md says the same as Settings for %s', (name, h) => {
+  if (h.id !== 'other') expect(guide).toContain(`### ${name}\n`)
+  for (const s of h.steps('https://kanban.example.com/mcp')) expect(guide).toContain(s.code)
+})

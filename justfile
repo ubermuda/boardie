@@ -25,6 +25,13 @@ dev: web
     docker compose -f compose.dev.yaml restart app
     docker compose -f compose.dev.yaml logs -f app
 
+# Delete everything in the app at http://localhost:8090 and open it on the first-time setup
+[confirm("Delete all boards, files, connections and the account at http://localhost:8090? (y/N)")]
+start-over: web
+    docker compose -f compose.dev.yaml down -v
+    docker compose -f compose.dev.yaml up -d
+    @for i in $(seq 90); do curl -sf -o /dev/null http://localhost:8090/ && echo "Ready: http://localhost:8090" && exit; sleep 1; done; echo "It didn't start"; exit 1
+
 # Make one program for this computer in bin/kanban, with the web app inside
 build version="dev": web
     git archive --prefix=kanban/ -o internal/web/dist/source.tar.gz HEAD

@@ -1,6 +1,6 @@
 # Publish a version
 
-Push a tag with the new number. That is all:
+To publish a version, push a tag with its number:
 
 ```sh
 git tag v0.1.0
@@ -9,9 +9,9 @@ git push origin v0.1.0
 
 GitHub then runs every check, and only when they pass it publishes, in this order:
 
-1. The image `ghcr.io/ubermuda/boardie` for Intel and ARM, tagged `0.1.0`, `0.1` and
+1. The image `ghcr.io/ubermuda/boardie` for Intel and ARM, tagged `0.1.0`, `0.1`, and
    `latest`.
-2. The command line tool for macOS, Linux and Windows, with checksums.
+2. The command line tool for macOS, Linux, and Windows, with checksums.
 3. The [release](https://github.com/ubermuda/boardie/releases), with notes made from
    the titles of the pull requests since the last one.
 

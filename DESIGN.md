@@ -4,23 +4,22 @@ How Boardie looks and responds, so that a new screen feels like the ones already
 there. When a rule here and the app disagree, ask which one is right, then fix
 the other.
 
-**★ marks what the owner asked for or confirmed.** Only the first sentence after
-the star is theirs. What follows it is how it was built. Don't change a starred
-rule without asking. Everything else is a choice made while building. It can
-change for a good reason, and this file changes with it.
+★ marks what the owner asked for or confirmed. Only the first sentence after the star
+is theirs. What follows it is how it was built. Don't change a starred rule without
+asking. Everything else is a choice made while building. It can change for a good
+reason, and this file changes with it.
 
-**Only design goes here**: looks, layout, wording, and how things respond to
-being used. A rule belongs here if it would also help on a screen that doesn't
-exist yet. What a feature does, or that it exists, goes in `docs/product.md`.
+Only design goes here: looks, layout, wording, and how things respond to being used. A
+rule belongs here if it would also help on a screen that doesn't exist yet. What a
+feature does, or that it exists, goes in `docs/product.md`.
 
 ## Principles
 
-- ★ **Instant: a change shows at once.** Saving happens behind the scenes.
-- **Never lose what someone typed.** If saving fails, the text comes back. A
-  form with text in it doesn't close by itself.
-- **Quiet until needed.** Show the thing itself. Forms, options and history
-  wait behind a click.
-- **Everything works with a mouse, a finger and a keyboard**, in light and dark.
+- ★ Instant: a change shows at once. Saving happens behind the scenes.
+- Never lose what someone typed. If saving fails, the text comes back. A form with
+  text in it doesn't close by itself.
+- Stay quiet until needed. Forms, options, and history wait behind a click.
+- Everything works with a mouse, a finger, and a keyboard, in light and dark.
 
 ## The Soft look
 
@@ -30,11 +29,11 @@ exist yet. What a feature does, or that it exists, goes in `docs/product.md`.
 - ★ Figtree for all text. It comes with the app: nothing loads from elsewhere.
 - ★ A list's name sits in a small label in the list's color, never in a colored band
   across the full width of the list.
-- Color says something: which board, which list, the main action, a problem.
-  Everything else is gray.
-- ★ The accent color is dim, with low contrast to what is around it. The owner
-  chose it on 2026-12-24, after stronger blues were too much. Text on it keeps a contrast of at least 4.5 to 1, also
-  when hovering, so buttons get darker then and not lighter.
+- Color is for the board, the list, the main action, and problems. Everything else is
+  gray.
+- ★ The accent color is dim, with low contrast to what is around it. The owner chose
+  it on 2026-12-24, after stronger blues were too much. Text on it keeps a contrast of
+  at least 4.5 to 1, also when hovering, so buttons get darker when hovered.
 - ★ The focus outline is quiet: 2 px in a light tone of the accent. It sits on
   the edge of a field and just outside anything else, and has a contrast of at
   least 3 to 1.
@@ -66,8 +65,8 @@ Corners are variables at the top of `web/src/style.css`. Always use those:
 | `--r-small` | Menu items, color swatches, items | 6 px |
 | `--r-tiny` | Tags, keys, progress bars | 4 px |
 
-What sits inside something never has larger corners than what is around it.
-Faces, radio buttons and the loading ring are always circles.
+What sits inside something never has larger corners than what is around it. Faces,
+radio buttons, and the loading ring are always circles.
 
 ## The bar
 
@@ -94,14 +93,15 @@ Faces, radio buttons and the loading ring are always circles.
 
 - ★ A button that switches a view, like History, is highlighted while it is on.
   A second click switches back.
-- Labels say what happens: "Archive card", "Add an item". Not "OK" or "Submit".
+- Labels say what happens, such as "Archive card" or "Add an item", and never "OK" or
+  "Submit".
 
 ## Clickable things
 
-- ★ Everything that can be clicked has the hand cursor and a pressed state. This
-  goes for buttons, links, cards, tabs, dropdowns, checkboxes and text that is
-  clicked to edit it. The one exception is the empty part of a list's header,
-  which is only for dragging and has the grab cursor.
+- ★ Everything that can be clicked has the hand cursor and a pressed state. This goes
+  for buttons, links, cards, tabs, dropdowns, checkboxes, and text that is clicked to
+  edit it. The one exception is the empty part of a list's header, which is only for
+  dragging and has the grab cursor.
 - Pressing darkens a little and shrinks by 1 to 3%. A card only changes color,
   because dragging measures its size. A link inside something clickable doesn't
   press what is around it.
@@ -189,8 +189,8 @@ Faces, radio buttons and the loading ring are always circles.
 
 - ★ Destructive actions ask first, in the app's own dialog and never the
   browser's. Use `question` in `web/src/ui.tsx`.
-- The dialog names the thing, says what goes with it and whether it can be
-  undone. The focus starts on Cancel.
+- The dialog names the thing, and says what goes with it and whether it can be undone.
+  The focus starts on Cancel.
 - The button repeats the verb. It is red when there is no way back, and blue
   when there is.
 
@@ -234,10 +234,10 @@ Faces, radio buttons and the loading ring are always circles.
 
 - ★ Elements fade in and out, and so does the highlight. A new card only fades in,
   at its full size and in its place.
-- The space for it opens first, in 160 ms, and then it fades in over 320 ms. What
-  goes away fades out over 200 ms, and then the space closes. Lists, checklist
-  items, comments and rows do the same. Menus and messages, which need no space,
-  fade in 140 to 180 ms.
+- The space for it opens first, in 160 ms, and then it fades in over 320 ms. What goes
+  away fades out over 200 ms, and then the space closes. Lists, checklist items,
+  comments, and rows do the same. Menus and messages, which need no space, fade in 140
+  to 180 ms.
 - ★ A card that moves is seen moving. It glides from its old place to its new one
   in 380 ms, on top of the others, while the old gap closes and the new one
   opens. Its highlight shows on arrival. Moves made with the keyboard or the
@@ -313,15 +313,15 @@ Faces, radio buttons and the loading ring are always circles.
 - ★ The cards stay on their side. The form as a card on top of them made the page
   too busy.
 - Neighbouring columns go in opposite directions, at about 14 px a second, and the
-  loop has no visible start. It is only there to look at: no clicks, no focus,
-  nothing for screen readers.
+  loop has no visible start. It is decoration, so it takes no clicks or focus, and
+  screen readers skip it.
 - When the page opens, the cards fade in and rise a little, once, in 900 ms. The form is there from the first frame.
 - Below 861 px only the form is left. With less motion the cards stand still.
 
 ## Words
 
-- Short, plain sentences. Say "agents and scripts" and "key", never identity,
-  token or account for them.
+- Short, plain sentences. Say "agents and scripts" and "key", never identity, token,
+  or account for them.
 - A problem message says what didn't work and what to do about it.
 - Use the same word everywhere. *Archive* can be brought back, *Remove* and
   *Delete* can't.

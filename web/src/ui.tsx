@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { signal } from '@preact/signals'
 
 type Svg = { size?: number; label?: string }
-const icon = (box: number, body: JSX.Element, extra: object = {}) => ({ size = box, label }: Svg) => (
+export const icon = (box: number, body: JSX.Element, extra: object = {}) => ({ size = box, label }: Svg) => (
   <svg width={size} height={size} viewBox={`0 0 ${box} ${box}`} fill="none" stroke="currentColor" stroke-width="1.8" {...extra} {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}>{body}</svg>
 )
 export const Close = icon(18, <path d="M3 3l12 12M15 3L3 15" />, { 'stroke-width': 2.2, 'stroke-linecap': 'round' })

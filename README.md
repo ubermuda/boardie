@@ -1,4 +1,4 @@
-<img src="docs/images/icon.svg" alt="" width="88">
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/icon-dark.svg"><img src="docs/images/icon.svg" alt="" width="88"></picture>
 
 # Boardie
 

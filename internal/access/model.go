@@ -9,7 +9,8 @@ import (
 	"kanban/internal/core"
 )
 
-// Account is the one person of an install.
+// Account is the one person of an install. Without an email and password it is
+// open to the local network, and closed to everyone else.
 type Account struct {
 	OwnerID      core.ID
 	Email        string
@@ -22,6 +23,9 @@ type Account struct {
 	ResetUntil  *time.Time
 	CreatedAt   time.Time
 }
+
+// CanSignIn says whether there is any way to sign in.
+func (a Account) CanSignIn() bool { return a.PasswordHash != "" || a.OIDCSubject != "" }
 
 // LocalSignIn is what happens on the local network.
 type LocalSignIn string

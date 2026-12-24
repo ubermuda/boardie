@@ -18,6 +18,14 @@ star is theirs. Don't change those without asking.
 - ★ Completed checklist items can be hidden. The count and the bar still include
   them, and the choice is remembered in that browser.
 - Only the checkbox ticks a checklist item. A click on its text edits it.
+- ★ On a local network, the first-time setup can skip creating an account. The
+  install is then open to everyone on that network, settings included, and closed
+  to everyone else. The skip is only offered when the app is sure that the visit
+  is local. An email and password can be added later, and until then the local
+  network can't be set to ask for sign-in, because nobody could get in.
+- The app doesn't ask for the owner's name. Their own changes say "You", and
+  agents see "Owner". ★ The question was theirs: "do we even need a name in a
+  single user app?"
 - ★ A name that is taken gives an error, and the app never changes a name on its
   own. This is for agents and scripts: making a key, renaming, and approving in
   the browser, where the name can be changed on the spot.

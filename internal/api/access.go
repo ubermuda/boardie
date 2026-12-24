@@ -24,6 +24,9 @@ type Session struct {
 	MaxUploadMB int64  `json:"maxUploadMb"`
 	// AskLocal is true until the person has chosen what happens locally.
 	AskLocal bool `json:"askLocal,omitempty" doc:"The local network setting has not been chosen yet"`
+	// CanSkip is true when setup can go without an account.
+	CanSkip    bool `json:"canSkip,omitempty" doc:"The account can be skipped, because this is the local network"`
+	NoPassword bool `json:"noPassword,omitempty" doc:"The install has no email and password"`
 }
 
 func (s *Server) Session(ctx context.Context) (Session, error) {
@@ -33,9 +36,10 @@ func (s *Server) Session(ctx context.Context) (Session, error) {
 		out.OIDCName = s.Config.OIDC.Name
 	}
 	a, err := s.Access.Account(ctx)
+	out.NoPassword = err == nil && a.PasswordHash == ""
 	switch {
 	case core.KindOf(err) == core.KindNotFound:
-		out.State = "setup"
+		out.State, out.CanSkip = "setup", v.Local
 	case err != nil:
 		return out, err
 	case v.Actor.OwnerID != "":
@@ -96,6 +100,24 @@ func (s *Server) accessRoutes(api huma.API) {
 			}
 			return s.startSession(ctx, a.OwnerID)
 		})
+	do(api, open(operation("POST", "/setup/skip", "skip-account", inSession, "Go without an account", "Works once, on a new install, from the local network. Everyone there can then do anything, and nobody else gets in.")),
+		func(ctx context.Context, _ *none) error {
+			if !visitor(ctx).Local {
+				return core.Forbidden("This only works from the local network. Create an account instead.")
+			}
+			return s.Access.SkipAccount(ctx)
+		})
+	do(api, slow(operation("PUT", "/password", "add-password", inSession, "Add an email and password", "For an install that was set up without an account.")),
+		func(ctx context.Context, in *credentials) error {
+			if err := signedIn(ctx); err != nil {
+				return err
+			}
+			a, err := s.Access.AddPassword(ctx, in.Body.Email, in.Body.Password)
+			if err != nil {
+				return err
+			}
+			return s.startSession(ctx, a.OwnerID)
+		})
 	do(api, slow(open(operation("POST", "/session", "sign-in", inSession, "Sign in", "Starts a browser session. Agents and scripts use a key instead."))),
 		func(ctx context.Context, in *credentials) error {
 			a, err := s.Access.CheckPassword(ctx, in.Body.Email, in.Body.Password)
@@ -118,10 +140,11 @@ func (s *Server) accessRoutes(api huma.API) {
 		func(ctx context.Context, in *struct {
 			Body struct {
 				Token    string `json:"token" maxLength:"200"`
+				Email    string `json:"email,omitempty" maxLength:"254" doc:"Needed when the install has none"`
 				Password string `json:"password" maxLength:"1000"`
 			}
 		}) error {
-			return s.Access.ResetPassword(ctx, in.Body.Token, in.Body.Password)
+			return s.Access.ResetPassword(ctx, in.Body.Token, in.Body.Email, in.Body.Password)
 		})
 	do(api, slow(operation("POST", "/password", "change-password", inSession, "Change the password", "Signs out every other browser.")),
 		func(ctx context.Context, in *struct {

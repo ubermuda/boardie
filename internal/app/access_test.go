@@ -65,7 +65,7 @@ func TestNothingWorksWithoutSigningIn(t *testing.T) {
 	in := start(t)
 	owner := in.setUp()
 	open := map[string]bool{
-		"get-session": true, "create-account": true, "sign-in": true, "sign-out": true,
+		"get-session": true, "create-account": true, "skip-account": true, "sign-in": true, "sign-out": true,
 		"forgot-password": true, "reset-password": true, "start-oidc": true,
 	}
 	var doc struct {
@@ -145,6 +145,88 @@ func TestLocalNetwork(t *testing.T) {
 
 	owner.ok("PATCH", "/api/v1/settings/sign-in", map[string]any{"localSignIn": "ask"}, nil)
 	near.fails(401, "GET", "/api/v1/boards", nil)
+}
+
+func TestWithoutAnAccount(t *testing.T) {
+	in := start(t)
+	near, far := in.from(home), in.from(outside)
+	setup := func(c *client) bool {
+		var s struct{ CanSkip bool }
+		c.ok("GET", "/api/v1/session", nil, &s)
+		return s.CanSkip
+	}
+	if !setup(near) || setup(far) {
+		t.Fatal("only the local network can skip the account")
+	}
+	rebound, made := in.from(home), in.from(home+", "+outside)
+	rebound.host = "evil.example"
+	elsewhere := in.from(home)
+	elsewhere.head = map[string]string{"Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example"}
+	for _, c := range []*client{far, made, rebound, elsewhere, in.from("")} {
+		c.fails(403, "POST", "/api/v1/setup/skip", nil)
+	}
+	near.ok("POST", "/api/v1/setup/skip", nil, nil)
+	near.fails(409, "POST", "/api/v1/setup/skip", nil)
+	far.fails(409, "POST", "/api/v1/setup", obj{"email": "eve@example.com", "password": password})
+
+	// Everyone on the network is the owner, and nobody else gets in.
+	phone := in.from("192.168.1.30")
+	for _, c := range []*client{near, phone} {
+		c.want("open", true)
+	}
+	var board thing
+	near.ok("POST", "/api/v1/boards", obj{"name": "Home"}, &board)
+	phone.ok("GET", "/api/v1/boards/"+board.ID, nil, nil)
+	agent, id := in.agent(phone, "Script")
+	agent.ok("GET", "/api/v1/boards", nil, nil)
+	near.ok("DELETE", "/api/v1/agents/"+id, nil, nil)
+	for _, c := range []*client{far, made, rebound, in.from("")} {
+		c.want("signed-out", false)
+		for path, method := range map[string]string{"/api/v1/boards": "GET", "/api/v1/agents": "GET", "/api/v1/settings/sign-in": "GET"} {
+			c.fails(401, method, path, nil)
+		}
+		c.fails(401, "PUT", "/api/v1/password", obj{"email": "eve@example.com", "password": password})
+	}
+	elsewhere.fails(403, "PUT", "/api/v1/password", obj{"email": "eve@example.com", "password": password})
+	for _, e := range []string{"", email} {
+		far.fails(401, "POST", "/api/v1/session", obj{"email": e, "password": ""})
+	}
+
+	// Agents can still be approved.
+	near.approve(ask(in, in.from(outside).register("http://localhost/callback"), nil), "Claude Code")
+
+	// Nobody can lock everybody out.
+	near.fails(422, "PATCH", "/api/v1/settings/sign-in", obj{"localSignIn": "ask"})
+	near.fails(422, "POST", "/api/v1/password", obj{"current": "", "password": password})
+	near.want("open", true)
+
+	near.fails(422, "PUT", "/api/v1/password", obj{"email": "nope", "password": password})
+	near.ok("PUT", "/api/v1/password", obj{"email": email, "password": password}, nil)
+	near.want("open", true)
+	phone.want("open", false) // from now on, changing access needs signing in
+	phone.fails(401, "PUT", "/api/v1/password", obj{"email": "eve@example.com", "password": password})
+	near.fails(409, "PUT", "/api/v1/password", obj{"email": "eve@example.com", "password": password})
+	far.ok("POST", "/api/v1/session", obj{"email": email, "password": password}, nil)
+	far.ok("GET", "/api/v1/boards/"+board.ID, nil, nil)
+	near.ok("PATCH", "/api/v1/settings/sign-in", obj{"localSignIn": "ask"}, nil)
+	phone.want("signed-out", false)
+}
+
+// The command on the server helps when the network isn't recognised any more.
+func TestResetWithoutAnAccount(t *testing.T) {
+	in := start(t)
+	in.from(home).ok("POST", "/api/v1/setup/skip", nil, nil)
+	link, err := in.app.Access.NewResetLink(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, token, _ := strings.Cut(link, "#")
+	far := in.from(outside)
+	far.fails(422, "POST", "/api/v1/password/reset", obj{"token": token, "password": password})
+	far.fails(422, "POST", "/api/v1/password/reset", obj{"token": "nope", "email": email, "password": password})
+	far.ok("POST", "/api/v1/password/reset", obj{"token": token, "email": email, "password": password}, nil)
+	far.ok("POST", "/api/v1/session", obj{"email": email, "password": password}, nil)
+	far.want("open", true)
 }
 
 func TestUnlistedProxy(t *testing.T) {

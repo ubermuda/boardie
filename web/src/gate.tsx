@@ -40,6 +40,26 @@ function useSend() {
 }
 
 function SetUp() {
+  const [account, setAccount] = useState(!session.value.canSkip)
+  return account ? <NewAccount back={session.value.canSkip ? () => setAccount(false) : undefined} /> : <SkipAccount other={() => setAccount(true)} />
+}
+
+/** On the local network the app works without an account. */
+function SkipAccount({ other }: { other: () => void }) {
+  const { send, alert } = useSend()
+  return (
+    <section>
+      <div><h1>Set up your boards</h1><p class="hint big">You’re on your local network, so you don’t need an account.</p></div>
+      <p>Anyone on this network can open the app and change anything in it. Nobody can get in from anywhere else.</p>
+      <p class="hint">You can add an email and password later in settings.</p>
+      {alert}
+      <Act class="btn" act={async () => { const ok = await send(() => call('POST', '/setup/skip')); if (ok) next(); return ok }}>Open your boards</Act>
+      <button class="btn sec" type="button" onClick={other}>Create an account instead</button>
+    </section>
+  )
+}
+
+function NewAccount({ back }: { back: (() => void) | undefined }) {
   const [email, setEmail] = useState(''), [password, setPassword] = useState('')
   const { send, busy, setError, alert } = useSend()
   return (
@@ -54,6 +74,7 @@ function SetUp() {
       <div><label class="l" for="sp">Password</label><input class="field" id="sp" type="password" autocomplete="new-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} /><p class="hint" style="margin-top:6px">At least 10 characters.</p></div>
       {alert}
       <button class="btn" type="submit" {...saving(busy)}>Continue</button>
+      {back && <button class="btn sec" type="button" onClick={back}>Back</button>}
     </form>
   )
 }
@@ -80,6 +101,16 @@ function SignIn() {
     const e = new URLSearchParams(location.search).get('oidc')
     if (e) setError(e === 'not-linked' ? `This ${s.oidcName} sign-in isn’t linked yet. Sign in with your password, then connect it in settings.` : `Signing in with ${s.oidcName} didn’t work. Try again.`)
   }, [])
+  if (s.noPassword) return (
+    <section>
+      <h1>Open this from your local network</h1>
+      <p>This install has no password, so it only opens on its own network. There you can add an email and password in settings, to get in from anywhere.</p>
+      {alert || other}
+      {s.oidcName && <Act class="btn" act={() => start(async () => { location.assign((await call<{ url: string }>('POST', '/oidc/start', {})).data.url) })}>Continue with {s.oidcName}</Act>}
+      <p class="hint">If you are on that network and still see this, run this on the server for a link to choose a password:</p>
+      <p class="addr">kanban reset-password</p>
+    </section>
+  )
   const address = <div><label class="l" for="ie">Email</label><input class="field" id="ie" type="email" autocomplete="username" ref={focus} value={email} onInput={(e) => setEmail(e.currentTarget.value)} /></div>
   if (forgot) return (
     <form onSubmit={async (e) => { e.preventDefault(); if (await send(() => call('POST', '/password/forgot', { email }))) setSent(true) }}>
@@ -108,12 +139,13 @@ function SignIn() {
 }
 
 function Reset() {
-  const [token] = useState(() => location.hash.slice(1)), [password, setPassword] = useState(''), [done, setDone] = useState(false)
+  const [token] = useState(() => location.hash.slice(1)), [email, setEmail] = useState(''), [password, setPassword] = useState(''), [done, setDone] = useState(false)
   const { send, busy, alert } = useSend()
   if (done || !token) return <section><h1>{done ? 'Password changed' : 'This link is incomplete'}</h1><p>{done ? 'Sign in with your new password.' : 'Open the whole link, or ask for a new one.'}</p><a class="btn" data-plain href="/sign-in">Sign in</a></section>
   return (
-    <form onSubmit={async (e) => { e.preventDefault(); if (await send(() => call('POST', '/password/reset', { token, password }))) { history.replaceState(null, '', '/reset'); setDone(true) } }}>
+    <form onSubmit={async (e) => { e.preventDefault(); if (await send(() => call('POST', '/password/reset', { token, password, ...(session.value.noPassword && { email }) }))) { history.replaceState(null, '', '/reset'); setDone(true) } }}>
       <h1>Choose a new password</h1>
+      {session.value.noPassword && <div><label class="l" for="re">Email</label><input class="field" id="re" type="email" autocomplete="username" value={email} onInput={(e) => setEmail(e.currentTarget.value)} /></div>}
       <div><label class="l" for="rp">New password</label><input class="field" id="rp" type="password" autocomplete="new-password" ref={focus} value={password} onInput={(e) => setPassword(e.currentTarget.value)} /><p class="hint" style="margin-top:6px">At least 10 characters. You’ll be signed out everywhere.</p></div>
       {alert}
       <button class="btn" type="submit" {...saving(busy)}>Save password</button>

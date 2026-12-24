@@ -671,7 +671,11 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put?: never;
+        /**
+         * Add an email and password
+         * @description For an install that was set up without an account.
+         */
+        put: operations["add-password"];
         /**
          * Change the password
          * @description Signs out every other browser.
@@ -774,6 +778,26 @@ export interface paths {
          * @description Works once, on a new install.
          */
         post: operations["create-account"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/setup/skip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Go without an account
+         * @description Works once, on a new install, from the local network. Everyone there can then do anything, and nobody else gets in.
+         */
+        post: operations["skip-account"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1164,6 +1188,8 @@ export interface components {
             name: string;
         };
         "Reset-passwordRequest": {
+            /** @description Needed when the install has none */
+            email?: string;
             password: string;
             token: string;
         };
@@ -1172,8 +1198,12 @@ export interface components {
             askLocal?: boolean;
             /** @description Password resets can be sent by email */
             canEmail: boolean;
+            /** @description The account can be skipped, because this is the local network */
+            canSkip?: boolean;
             /** Format: int64 */
             maxUploadMb: number;
+            /** @description The install has no email and password */
+            noPassword?: boolean;
             /** @description Name of the OpenID Connect provider, when one is set up */
             oidcName?: string;
             /** @description False when let in by the local network setting */
@@ -2775,6 +2805,37 @@ export interface operations {
             };
         };
     };
+    "add-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CredentialsBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "change-password": {
         parameters: {
             query?: never;
@@ -3027,6 +3088,33 @@ export interface operations {
                 "application/json": components["schemas"]["CredentialsBody"];
             };
         };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "skip-account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description No Content */
             204: {

@@ -217,8 +217,8 @@ Faces, radio buttons and the loading ring are always circles.
   the right. The cards are lists like the app's own.
 - ★ They lean to the right, and the contrast is soft. The background is a muted
   blue, not the full board color.
-- ★ The line between the two sides is soft. The cards fade into the background of
-  the form.
+- ★ The side with the form has a clean edge and a tight shadow on the cards, as if
+  it lies on top of them. No fade.
 - Neighbouring columns go in opposite directions, at about 14 px a second, and the
   loop has no visible start. It is only there to look at: no clicks, no focus,
   nothing for screen readers.

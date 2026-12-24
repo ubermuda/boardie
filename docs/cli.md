@@ -5,7 +5,15 @@ scripts, and agents that work in a shell. It only calls the [API](agents.md).
 
 ## Install
 
-On macOS and Linux, this puts it in `~/.local/bin`, which has to be on your `PATH`:
+With [Homebrew](https://brew.sh), on macOS and Linux:
+
+```sh
+brew install ubermuda/tap/boardie
+```
+
+`brew upgrade boardie` updates it. A new release is there within a few hours at most.
+
+Without Homebrew, this puts it in `~/.local/bin`, which has to be on your `PATH`:
 
 ```sh
 version=0.1.1

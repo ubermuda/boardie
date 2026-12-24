@@ -30,9 +30,12 @@ exist yet. What a feature does, or that it exists, goes in `docs/product.md`.
   across the full width of the list.
 - Color says something: which board, which list, the main action, a problem.
   Everything else is gray.
-- ★ The accent color, `--act`, is dim. Two brighter blues were too much.
-- ★ The focus outline is quiet: 2 px in the accent color. It sits on the edge of a
-  field and just outside anything else, and has a contrast of at least 3 to 1.
+- ★ The accent color is dim, with low contrast to what is around it. Stronger
+  blues were too much. Text on it keeps a contrast of at least 4.5 to 1, also
+  when hovering, so buttons get darker then and not lighter.
+- ★ The focus outline is quiet: 2 px in a light tone of the accent. It sits on
+  the edge of a field and just outside anything else, and has a contrast of at
+  least 3 to 1.
 - Shadows are soft and tinted by the board. Only what floats has a strong one:
   a dialog, a menu, a message, a card being dragged.
 - Colors are variables at the top of `web/src/style.css`, each with a light and
@@ -43,6 +46,7 @@ exist yet. What a feature does, or that it exists, goes in `docs/product.md`.
 | `--ink`, `--soft` | Text, and quieter text or icons |
 | `--card`, `--panel`, `--dlg` | Cards and fields, gray areas, dialogs |
 | `--act`, `--on` | The main action, and text on it |
+| `--focus` | The focus outline |
 | `--quiet` | Other buttons |
 | `--tint` | Selected, or made by an agent |
 | `--bad`, `--good` | Destructive actions and problems, and something saved |

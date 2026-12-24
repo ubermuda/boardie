@@ -41,6 +41,9 @@ func (s *Server) fileTools(srv *mcp.Server) {
 			Text   string  `json:"text,omitempty"`
 			Base64 string  `json:"base64,omitempty"`
 		}) (file, error) {
+			if strings.TrimSpace(in.Name) == "" {
+				return file{}, core.Invalid("Give the file a name.")
+			}
 			data := []byte(in.Text)
 			if in.Base64 != "" {
 				if in.Text != "" {

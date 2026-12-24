@@ -68,8 +68,13 @@ func add[In, Out any](srv *mcp.Server, k kind, name, title, description string, 
 
 // explain hides what only the person who runs the server should see.
 func explain(tool string, err error) error {
-	if err == nil || core.KindOf(err) != 0 {
-		return err
+	if err == nil {
+		return nil
+	}
+	// Only our own message, without what the database driver put around it.
+	var known *core.Error
+	if errors.As(err, &known) {
+		return known
 	}
 	if !errors.Is(err, context.Canceled) {
 		slog.Error("an MCP tool failed", "tool", tool, "error", err)

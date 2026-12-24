@@ -158,7 +158,16 @@ func TestMCP(t *testing.T) {
 			m.call("archive", obj{"type": "card", "id": first.ID}, nil)
 			m.call("delete", obj{"type": "card", "id": first.ID}, nil)
 			m.fails("doesn’t exist", "get_card", obj{"cardId": first.ID})
-			m.fails("not a valid ID", "get_card", obj{"cardId": "first"})
+			if _, text := m.try("get_card", obj{"cardId": "first"}); text != `"first" is not a valid ID.` {
+				t.Fatalf("%q", text)
+			}
+			m.fails("not both", "create_list", obj{"boardId": b.ID, "name": "Both", "first": true, "after": list.ID})
+			m.fails("not both", "move_card", obj{"cardId": second.ID, "listId": list.ID, "first": true, "after": third.ID})
+			m.fails("a name", "attach_file", obj{"cardId": second.ID, "name": " ", "text": "hello"})
+
+			if text := owner.fails(422, "GET", "/api/v1/cards/first", nil); strings.Contains(text, "encode") {
+				t.Fatalf("%q", text)
+			}
 
 			// The person sees it under the agent's name.
 			var seen struct {

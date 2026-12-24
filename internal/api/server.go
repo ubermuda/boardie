@@ -157,8 +157,10 @@ func answer(err error) error {
 	if err == nil {
 		return nil
 	}
-	if status, ok := statuses[core.KindOf(err)]; ok {
-		return huma.NewError(status, err.Error())
+	// Only our own message, without what the database driver put around it.
+	var known *core.Error
+	if errors.As(err, &known) {
+		return huma.NewError(statuses[known.Kind], known.Message)
 	}
 	if !errors.Is(err, context.Canceled) {
 		slog.Error("a request failed", "error", err)

@@ -10,6 +10,7 @@ export const icon = (box: number, body: JSX.Element, extra: object = {}) => ({ s
 export const Close = icon(18, <path d="M3 3l12 12M15 3L3 15" />, { 'stroke-width': 2.2, 'stroke-linecap': 'round' })
 export const Plus = icon(14, <path d="M7 1.5v11M1.5 7h11" />, { 'stroke-width': 2.2, 'stroke-linecap': 'round' })
 export const Down = icon(12, <path d="M2 4l4 4 4-4" />, { 'stroke-width': 2 })
+export const Fold = icon(14, <path d="M12.5 2.5 8 7l4.5 4.5M6.5 2.5 2 7l4.5 4.5" />, { 'stroke-width': 1.9, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })
 export const Dots = icon(18, <><circle cx="3" cy="9" r="1.7" /><circle cx="9" cy="9" r="1.7" /><circle cx="15" cy="9" r="1.7" /></>, { fill: 'currentColor', stroke: 'none' })
 export const Logo = icon(20, <><rect x="1" y="2" width="5" height="16" rx="1.6" /><rect x="7.5" y="2" width="5" height="10" rx="1.6" /><rect x="14" y="2" width="5" height="13" rx="1.6" /></>, { fill: 'currentColor', stroke: 'none' })
 export const Text = icon(14, <path d="M1 3h12M1 7h12M1 11h7" />)

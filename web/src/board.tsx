@@ -8,7 +8,7 @@ import { cardPath } from './router'
 import { byPosition, canEdit, expectCard, loadBoard, run, shownBoard, states, touched, type ShownBoard, type Touch } from './store'
 import { toast } from './toast'
 import type { Card, List } from './types'
-import { Act, Check, Clip, Dots, Down, Edit, focus, Mark, Plus, Pop, question, saving, Speech, State, Text, useLeave, Wait } from './ui'
+import { Act, Check, Clip, Dots, Down, Edit, focus, Fold, Mark, Plus, Pop, question, saving, Speech, State, Text, useLeave, Wait } from './ui'
 
 const adding = signal<string | null>(null) // list a card is being added to
 const menu = signal<string | null>(null) // list whose menu is open
@@ -81,11 +81,11 @@ function Column({ list: l, cards, index, last, moving, gone }: { list: List; car
   // It stays open while somebody is busy in it, and collapses after that.
   const shut = l.collapsed && !gone && !isAdding && !isRenaming && !menuOpen
   const down = (e: PointerEvent) => { if (!gone) press(e, 'list', l.boardId) }
-  const collapse = () => { menu.value = null; if (isAdding) adding.value = null; if (!dropped() && l.collapsed === shut) updateList(l.id, { collapsed: !shut }) }
+  const collapse = () => { menu.value = null; if (isAdding) adding.value = null; if (dropped() || l.collapsed !== shut) return; updateList(l.id, { collapsed: !shut }); requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-list="${l.id}"] :is(.fold, .open)`)?.focus({ preventScroll: true })) }
 
   if (shut) return (
     <Panel shut data-lc={l.color} data-list={l.id} data-title={l.name} data-shut="y" style={moving ? 'display:none' : ''}>
-      <button onPointerDown={down} onClick={collapse} aria-label={`Expand ${l.name}`}><span>{cards.length}</span><span class="side"><Name text={l.name} /></span></button><State id={l.id} />
+      <button class="open" onPointerDown={down} onClick={collapse} aria-label={`Expand ${l.name}`}><span>{cards.length}</span><span class="side"><Name text={l.name} /></span></button><State id={l.id} />
     </Panel>
   )
   const items: JSX.Element[] = []
@@ -105,6 +105,7 @@ function Column({ list: l, cards, index, last, moving, gone }: { list: List; car
           : <button class="name" title="Rename" onClick={() => { if (!gone && !dropped() && canEdit()) renaming.value = l.id }}><Name text={l.name} /></button>}
         <span class="num" aria-label={l.cardLimit ? `${cards.length} cards, limit ${l.cardLimit}` : `${cards.length} cards`}>{l.cardLimit ? `${cards.length} of ${l.cardLimit}` : cards.length}</span>
         <State id={l.id} />
+        {!gone && <button class="ico fold" aria-label={`Collapse ${l.name}`} title="Collapse" onClick={collapse}><Fold /></button>}
         {!gone && <button class="ico" aria-label={`Options for ${l.name}`} aria-expanded={menuOpen} onClick={() => { menu.value = menuOpen ? null : l.id }}><Dots /></button>}
       </div>
       {menuOpen && <ListMenu list={l} index={index} last={last} collapse={collapse} />}

@@ -6,7 +6,7 @@ import { cancel, drag, dropped, ghost, over, press } from './drag'
 import { cardPath } from './router'
 import { canEdit, expectCard, loadBoard, run, shownBoard, states, touched, type ShownBoard, type Touch } from './store'
 import type { Card, List } from './types'
-import { Act, Check, Clip, Dots, Down, Edit, focus, Mark, Plus, Pop, Speech, State, Text, useLeave, Wait } from './ui'
+import { Act, Check, Clip, Dots, Down, Edit, focus, Mark, Plus, Pop, question, Speech, State, Text, useLeave, Wait } from './ui'
 
 const adding = signal<string | null>(null) // list a card is being added to
 const menu = signal<string | null>(null) // list whose menu is open
@@ -112,7 +112,7 @@ function ListMenu({ list: l, index, last, collapse }: { list: List; index: numbe
       {index > 0 && <button class="item" onClick={() => moveList(l.boardId, l.id, index - 1)}>Move left</button>}
       {!last && <button class="item" onClick={() => moveList(l.boardId, l.id, index + 1)}>Move right</button>}
       <button class="item" onClick={collapse}>Collapse</button>
-      <button class="item" onClick={() => { close(); archiveList(l.boardId, l.id) }}>Archive list</button>
+      <button class="item" onClick={() => { close(); question.value = { title: `Archive ${l.name}?`, text: 'The list and its cards leave the board. You can bring them back from the archive.', label: 'Archive', safe: true, yes: () => archiveList(l.boardId, l.id) } }}>Archive list</button>
     </Pop>
   )
 }
@@ -203,7 +203,7 @@ export function BoardMenu({ id }: { id: string }) {
         <Edit id="bname" value={b.name} maxLength={200} save={(name) => updateBoard(id, { name })} />
         <p class="lab" style="margin-top:14px">Color</p>
         <div class="sws wide">{boardColors.map((c) => <button key={c} class="sw" data-c={c} style="background:var(--g)" aria-label={c} aria-pressed={b.color === c} onClick={() => updateBoard(id, { color: c })} />)}</div>
-        <button class="item" onClick={() => { setOpen(false); history.pushState({ inApp: true }, '', '/'); dispatchEvent(new PopStateEvent('popstate')); archiveBoard(id) }}>Archive this board</button>
+        <button class="item" onClick={() => { setOpen(false); question.value = { title: `Archive ${b.name}?`, text: 'The board leaves your boards, with everything on it. You can bring it back from the archive.', label: 'Archive', safe: true, yes: () => { history.pushState({ inApp: true }, '', '/'); dispatchEvent(new PopStateEvent('popstate')); archiveBoard(id) } } }}>Archive this board</button>
       </Pop>}
     </div>
   )

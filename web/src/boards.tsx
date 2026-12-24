@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { createBoard } from './actions'
 import { boardPath, go } from './router'
 import { canEdit, loadBoard, shownBoards, watchBoards } from './store'
-import { focus, plural, State, useLeave, Wait } from './ui'
+import { focus, plural, Plus, State, useLeave, Wait } from './ui'
 
 export function BoardsScreen() {
   const all = shownBoards.value
@@ -10,7 +10,7 @@ export function BoardsScreen() {
   useEffect(watchBoards, [])
   return (
     <main class="page"><div class="wrap">
-      <div class="head"><h1>Your boards</h1><button class="btn" onClick={() => setMaking(true)}>New board</button></div>
+      <div class="head"><h1>Your boards</h1><button class="btn" onClick={() => setMaking(true)}><Plus />New board</button></div>
       {making && <NewBoard close={() => setMaking(false)} />}
       {!all && <Wait />}
       {all?.length === 0 && !making && <div class="empty"><h2>Create your first board</h2><p class="hint big">It starts with three lists: To do, Doing and Done.</p></div>}

@@ -42,8 +42,8 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
         <aside>
           <div class="tools" inert={archived}>
           {b && <div><label class="l" for="mv">List<State id={'list:' + id} /></label><select class="field" id="mv" value={c.listId} onChange={(e) => moveCard(board, id, e.currentTarget.value, -1)}>{b.lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></div>}
-          <button class="btn sec" onClick={() => { setHistory(false); createChecklist(id) }}>Add checklist</button>
-          <label class="btn sec file">Attach a file<input type="file" multiple onChange={(e) => { add([...e.currentTarget.files ?? []]); e.currentTarget.value = '' }} /></label>
+          <button class="btn sec" onClick={() => { setHistory(false); createChecklist(id) }}><Plus />Add checklist</button>
+          <label class="btn sec file"><Clip />Attach a file<input type="file" multiple onChange={(e) => { add([...e.currentTarget.files ?? []]); e.currentTarget.value = '' }} /></label>
           </div>
           <button class="btn sec" aria-pressed={history} onClick={() => setHistory(!history)}>History</button>
           {!archived && <button class="btn sec" onClick={() => {

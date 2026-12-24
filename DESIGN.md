@@ -199,7 +199,16 @@ Faces, radio buttons and the loading ring are always circles.
 
 ## Motion
 
-- Short, and only to show where something came from: 120 to 140 ms.
+- ★ Elements fade in and out, and so does the highlight. This is for what appears
+  or goes away: cards, lists, and everything in a card. It takes 140 to 180 ms,
+  and the space around them opens or closes at the same time.
+- The highlight on a card that an agent changed fades in over 300 ms, stays for
+  2.6 seconds after the last change, and fades out over 400 ms.
+- Motion never makes anyone wait: what appears can be used from the first frame,
+  and what goes away can't be clicked any more.
+- No motion for a whole page, for more than four things at once, or for a card
+  that was just dropped. A list that scrolls only fades, so that what you read
+  stays where it is.
 - None of it for people who ask their device for less motion.
 
 ## Words

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -67,8 +68,9 @@ func ask(in *install, client string, change obj) string {
 	return "/oauth/authorize?" + q.Encode()
 }
 
-// approve goes through the page and returns what comes back to the agent.
-func (c *client) approve(at string, yes bool) url.Values {
+// approve goes through the page and returns what comes back to the agent. It
+// refuses when there is no name. Names that are taken are tried first.
+func (c *client) approve(at, name string, taken ...string) url.Values {
 	c.in.t.Helper()
 	status, h, b := c.send("GET", at, nil)
 	to, _ := url.Parse(h.Get("Location"))
@@ -80,7 +82,13 @@ func (c *client) approve(at string, yes bool) url.Values {
 	if v.Name != "Claude Code" || v.Site != "an app on this computer" {
 		c.in.t.Fatalf("%+v", v)
 	}
-	c.ok("POST", "/api/v1/approvals/"+to.Query().Get("request"), obj{"approve": yes, "name": "Claude Code"}, &v)
+	for _, n := range taken {
+		if text := c.fails(409, "POST", "/api/v1/approvals/"+to.Query().Get("request"), obj{"approve": true, "name": n}); !strings.Contains(text, "another connection") {
+			c.in.t.Fatal(text)
+		}
+	}
+	yes := name != ""
+	c.ok("POST", "/api/v1/approvals/"+to.Query().Get("request"), obj{"approve": yes, "name": name}, &v)
 	back, _ := url.Parse(v.URL)
 	if back.Host != "localhost:4567" || back.Path != "/callback" || back.Query().Get("state") != "xyz" {
 		c.in.t.Fatalf("back to %s", v.URL)
@@ -109,11 +117,11 @@ func TestApprovingAnAgent(t *testing.T) {
 	}
 
 	id := agent.register("http://localhost/callback")
-	if q := owner.approve(ask(in, id, nil), false); q.Get("error") != "access_denied" || q.Get("code") != "" {
+	if q := owner.approve(ask(in, id, nil), ""); q.Get("error") != "access_denied" || q.Get("code") != "" {
 		t.Fatalf("refused: %v", q)
 	}
 	verifier := fresh()
-	q := owner.approve(ask(in, id, obj{"scope": "whatever", "code_challenge": challenge(verifier)}), true)
+	q := owner.approve(ask(in, id, obj{"scope": "whatever", "code_challenge": challenge(verifier)}), "Claude Code")
 	if q.Get("iss") != in.url {
 		t.Fatalf("no issuer in %v", q)
 	}
@@ -129,9 +137,11 @@ func TestApprovingAnAgent(t *testing.T) {
 	if status, v := agent.form("/oauth/token", wrong); status != 400 || v.Access != "" {
 		t.Fatalf("a wrong verifier got %d", status)
 	}
+	n := 1
 	again := func() {
+		n++
 		verifier := fresh()
-		exchange.Set("code", owner.approve(ask(in, id, obj{"code_challenge": challenge(verifier)}), true).Get("code"))
+		exchange.Set("code", owner.approve(ask(in, id, obj{"code_challenge": challenge(verifier)}), fmt.Sprintf("Claude Code %d", n), "Claude Code", " claude  code").Get("code"))
 		exchange.Set("code_verifier", verifier)
 	}
 	again()

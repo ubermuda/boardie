@@ -4,7 +4,7 @@ import { signal, useComputed } from '@preact/signals'
 import { archiveBoard, archiveCard, archiveList, boardColors, createCard, createList, listColors, moveCard, moveList, updateBoard, updateList } from './actions'
 import { cancel, drag, dropped, ghost, over, press } from './drag'
 import { cardPath } from './router'
-import { canEdit, expectCard, loadBoard, run, shownBoard, states, touched, type ShownBoard } from './store'
+import { canEdit, expectCard, loadBoard, run, shownBoard, states, touched, type ShownBoard, type Touch } from './store'
 import type { Card, List } from './types'
 import { Act, Check, Clip, Dots, Down, Edit, focus, Mark, Plus, Pop, Speech, State, Text, useLeave, Wait } from './ui'
 
@@ -78,7 +78,7 @@ function Column({ list: l, cards, index, last, moving }: { list: List; cards: Ca
   for (const c of cards) {
     const gone = c.id === lifted
     if (!gone && hole === n++) space()
-    items.push(<Front key={c.id} card={c} lift={gone} by={hot.get(c.id)} state={saves.get(c.id)} />)
+    items.push(<Front key={c.id} card={c} lift={gone} touch={hot.get(c.id)} state={saves.get(c.id)} />)
   }
   if (hole >= n) space()
   return (
@@ -127,19 +127,18 @@ const cardNear = (e: Event) => {
 }
 const cardFar = () => clearTimeout(soon)
 
-interface FrontProps { card: Card; lift: boolean; by: string | undefined; state: 'saving' | 'saved' | undefined }
+interface FrontProps { card: Card; lift: boolean; touch: Touch | undefined; state: 'saving' | 'saved' | undefined }
 /** The front of a card. Only drawn again when something on it changed. */
 class Front extends Component<FrontProps> {
   override shouldComponentUpdate(next: Readonly<FrontProps>) {
-    return next.card !== this.props.card || next.lift !== this.props.lift || next.by !== this.props.by || next.state !== this.props.state
+    return next.card !== this.props.card || next.lift !== this.props.lift || next.touch !== this.props.touch || next.state !== this.props.state
   }
   render() {
-    const { card: c, lift, by, state } = this.props
+    const { card: c, lift, touch, state } = this.props
     const meta = c.hasDescription || c.itemsTotal || c.comments || c.attachments
     return (
-      <a href={cardPath(c.id)} draggable={false} class={'card' + (lift ? ' lift' : '') + (by ? ' hot' : '')} data-card={c.id} data-board={c.boardId} data-title={c.title}
+      <a href={cardPath(c.id)} draggable={false} class={'card' + (lift ? ' lift' : '') + (touch ? ' ' + touch : '')} data-card={c.id} data-board={c.boardId} data-title={c.title}
         onPointerDown={cardDown} onClick={cardClick} onPointerEnter={cardNear} onPointerLeave={cardFar} onFocus={cardNear}>
-        {by && <span class="auto">{by}</span>}
         <Mark state={state} />
         <span class="title">{c.title}</span>
         {meta ? <span class="meta">

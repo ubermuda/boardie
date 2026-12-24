@@ -18,3 +18,8 @@ star is theirs. Don't change those without asking.
 - ★ Completed checklist items can be hidden. The count and the bar still include
   them, and the choice is remembered in that browser.
 - Only the checkbox ticks a checklist item. A click on its text edits it.
+- ★ A name that is taken gives an error, and the app never changes a name on its
+  own. This is for agents and scripts: making a key, renaming, and approving in
+  the browser, where the name can be changed on the spot.
+- ★ A card that an agent just changed is highlighted, without the agent's name.
+  The name is in the card's history and on comments.

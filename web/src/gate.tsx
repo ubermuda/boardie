@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'preact/hooks'
 import { ApiError, call } from './api'
 import { session } from './store'
-import { Networks } from './settings'
+import { about, Networks } from './settings'
+import type { Agent } from './types'
 import { Act, focus, saving, Wait } from './ui'
 
 const Art = () => (
@@ -123,10 +124,11 @@ function Reset() {
 /** An agent that asked to connect. */
 function Approve() {
   const id = new URLSearchParams(location.search).get('request') ?? ''
-  const [ask, setAsk] = useState<{ name: string; site: string } | null>(null), [name, setName] = useState('')
+  const [ask, setAsk] = useState<{ name: string; site: string } | null>(null), [name, setName] = useState(''), [others, setOthers] = useState<Agent[]>([])
   const { send, busy, alert } = useSend()
-  useEffect(() => { send(async () => { const { data } = await call<{ name: string; site: string }>('GET', '/approvals/' + encodeURIComponent(id)); setAsk(data); setName(data.name) }) }, [])
-  const answer = (approve: boolean) => send(async () => { location.assign((await call<{ url: string }>('POST', '/approvals/' + encodeURIComponent(id), { approve, name })).data.url) })
+  const same = others.find((a) => a.name.toLowerCase() === name.trim().replace(/\s+/g, ' ').toLowerCase())
+  useEffect(() => { call<Agent[]>('GET', '/agents').then((r) => setOthers(r.data), () => {}); send(async () => { const { data } = await call<{ name: string; site: string }>('GET', '/approvals/' + encodeURIComponent(id)); setAsk(data); setName(data.name) }) }, [])
+  const answer = async (approve: boolean) => approve && same ? document.getElementById('an')!.focus() : send(async () => { location.assign((await call<{ url: string }>('POST', '/approvals/' + encodeURIComponent(id), { approve, name })).data.url) })
   if (!ask) return alert ? <section><h1>This request has expired</h1><p>Go back to your agent and connect again.</p><a class="btn" data-plain href="/">Open your boards</a></section> : <Wait />
   return (
     <section>
@@ -135,7 +137,7 @@ function Approve() {
       <p>It will be able to view, change and delete anything on your boards. You can disconnect it at any time in settings.</p>
       <p class="hint">After this you go back to <strong>{ask.site}</strong>. Only connect it if you just asked for this.</p>
       <div><label class="l" for="an">Name</label><input class="field" id="an" maxLength={80} value={name} onInput={(e) => setName(e.currentTarget.value)} /><p class="hint" style="margin-top:6px">Shown next to every change it makes.</p></div>
-      {alert}
+      {same ? <div><p role="alert" class="alert">Another connection is already called “{same.name}”. Choose another name.</p><p class="hint">{about(same)}</p></div> : alert}
       <div class="acts even"><Act class="btn" disabled={busy} act={() => answer(true)}>Connect</Act><Act class="btn sec" disabled={busy} act={() => answer(false)}>Cancel</Act></div>
     </section>
   )

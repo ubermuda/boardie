@@ -205,7 +205,7 @@ func (a *app) logout() *cobra.Command {
 		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
 			return err
 		}
-		return a.say(ok, "You are signed out on this computer.")
+		return a.say(ok, "You are signed out on this computer. Its name stays in Settings, under \"Agents and scripts\", until you disconnect it there.")
 	})
 }
 

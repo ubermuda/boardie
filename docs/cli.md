@@ -30,7 +30,8 @@ kanban login https://kanban.example.com --with-key < key.txt
 ```
 
 The sign-in is kept in `~/.config/kanban/login.json`, which only you can read.
-`kanban logout` ends it.
+`kanban logout` ends it. The name stays taken until you disconnect it in Settings,
+so to sign in again under the same name, disconnect the old one first.
 
 A script can set these instead, and then nothing is saved:
 

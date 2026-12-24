@@ -205,12 +205,20 @@ Faces, radio buttons and the loading ring are always circles.
   goes away fades out over 200 ms, and then the space closes. Lists, checklist
   items, comments and rows do the same. Menus and messages, which need no space,
   fade in 140 to 180 ms.
+- ★ A card that moves is seen moving. It glides from its old place to its new one
+  in 380 ms, on top of the others, while the old gap closes and the new one
+  opens. Its highlight shows on arrival. Moves made with the keyboard or the
+  list dropdown glide too. A card that was dragged doesn't, because its move was
+  already seen.
+- Into and out of a collapsed list a card shrinks and grows. An end that is
+  scrolled out of view counts as the edge of its list, where the card fades. A
+  card that moves again on the way turns from where it is.
 - The highlight on a card that an agent changed fades in over 300 ms, stays for
   2.6 seconds after the last change, and fades out over 400 ms.
 - Motion never makes anyone wait: what appears can be used from the first frame,
   and what goes away can't be clicked any more.
-- No motion for a whole page, for more than four things at once, or for a card
-  that was just dropped. A list that scrolls only fades, so that what you read
+- No motion for a whole page, for more than four things at the same moment, or
+  for a card that was just dropped. At most eight cards glide at a time. A list that scrolls only fades, so that what you read
   stays where it is.
 - None of it for people who ask their device for less motion.
 

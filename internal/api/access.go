@@ -10,8 +10,8 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/go-chi/httprate"
 
-	"kanban/internal/access"
-	"kanban/internal/core"
+	"github.com/ubermuda/boardie/internal/access"
+	"github.com/ubermuda/boardie/internal/core"
 )
 
 // Session is what the web app needs to know before anything else.

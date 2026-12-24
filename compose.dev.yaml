@@ -1,27 +1,27 @@
 # For working on the app: just dev
-name: kanban-dev
+name: boardie-dev
 services:
   db:
     image: postgres:18-alpine
-    environment: { POSTGRES_USER: kanban, POSTGRES_PASSWORD: kanban, POSTGRES_DB: kanban }
+    environment: { POSTGRES_USER: boardie, POSTGRES_PASSWORD: boardie, POSTGRES_DB: boardie }
     ports: ["127.0.0.1:54329:5432"]
     volumes: ["db:/var/lib/postgresql"]
   app:
     image: golang:1.27.5
     working_dir: /src
-    command: go run ./cmd/kanban
+    command: go run ./cmd/boardie
     environment:
       CGO_ENABLED: "0"
       GOFLAGS: -buildvcs=false
-      KANBAN_URL: http://localhost:8090
-      KANBAN_DATABASE_URL: postgres://kanban:kanban@db/kanban?sslmode=disable
-      KANBAN_REQUESTS_PER_MINUTE: "100000"
-      KANBAN_ONLY_LOCAL: "true" # the port below is only open to this computer
+      BOARDIE_URL: http://localhost:8090
+      BOARDIE_DATABASE_URL: postgres://boardie:boardie@db/boardie?sslmode=disable
+      BOARDIE_REQUESTS_PER_MINUTE: "100000"
+      BOARDIE_ONLY_LOCAL: "true" # the port below is only open to this computer
     ports: ["127.0.0.1:8090:8080"]
     volumes: [".:/src", "gomod:/go/pkg/mod", "gocache:/root/.cache/go-build", "files:/data/files"]
     depends_on: [db]
 volumes:
   db:
   files:
-  gomod: { external: true, name: kanban-gomod }
-  gocache: { external: true, name: kanban-gocache }
+  gomod: { external: true, name: boardie-gomod }
+  gocache: { external: true, name: boardie-gocache }

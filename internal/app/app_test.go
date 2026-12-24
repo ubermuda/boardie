@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"kanban/internal/app"
-	"kanban/internal/config"
-	"kanban/internal/postgres/pgtest"
+	"github.com/ubermuda/boardie/internal/app"
+	"github.com/ubermuda/boardie/internal/config"
+	"github.com/ubermuda/boardie/internal/postgres/pgtest"
 )
 
 const (

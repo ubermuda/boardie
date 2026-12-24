@@ -13,7 +13,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 
-	"kanban/internal/core"
+	"github.com/ubermuda/boardie/internal/core"
 )
 
 // heartbeat keeps the connection open, lets the web app notice when it is

@@ -5,7 +5,7 @@ import (
 	"slices"
 	"time"
 
-	"kanban/internal/core"
+	"github.com/ubermuda/boardie/internal/core"
 )
 
 type Service struct {

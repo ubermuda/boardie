@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"kanban/internal/cli"
+	"github.com/ubermuda/boardie/internal/cli"
 )
 
 type output struct {
@@ -22,8 +22,8 @@ type output struct {
 	out, errs string
 }
 
-// kanban runs the command line tool.
-func kanban(in string, args ...string) output {
+// boardie runs the command line tool.
+func boardie(in string, args ...string) output {
 	var out, errs bytes.Buffer
 	code := cli.Run(context.Background(), "test", args, strings.NewReader(in), &out, &errs)
 	return output{code, out.String(), errs.String()}
@@ -31,17 +31,17 @@ func kanban(in string, args ...string) output {
 
 func worked(t *testing.T, in string, args ...string) string {
 	t.Helper()
-	o := kanban(in, args...)
+	o := boardie(in, args...)
 	if o.code != 0 {
-		t.Fatalf("kanban %q: %d %s", args, o.code, o.errs)
+		t.Fatalf("boardie %q: %d %s", args, o.code, o.errs)
 	}
 	return o.out
 }
 
 func refused(t *testing.T, code int, says string, args ...string) {
 	t.Helper()
-	if o := kanban("", args...); o.code != code || !strings.Contains(o.errs, says) {
-		t.Fatalf("kanban %q: %d %s, wanted %d %s", args, o.code, o.errs, code, says)
+	if o := boardie("", args...); o.code != code || !strings.Contains(o.errs, says) {
+		t.Fatalf("boardie %q: %d %s, wanted %d %s", args, o.code, o.errs, code, says)
 	}
 }
 
@@ -57,10 +57,10 @@ func made(t *testing.T, args ...string) string {
 func cliHome(t *testing.T) string {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
-	for _, k := range []string{"KANBAN_URL", "KANBAN_KEY", "KANBAN_BOARD"} {
+	for _, k := range []string{"BOARDIE_URL", "BOARDIE_KEY", "BOARDIE_BOARD"} {
 		t.Setenv(k, "")
 	}
-	return filepath.Join(dir, "kanban", "login.json")
+	return filepath.Join(dir, "boardie", "login.json")
 }
 
 func TestCommandLine(t *testing.T) {
@@ -69,9 +69,9 @@ func TestCommandLine(t *testing.T) {
 	script, _ := in.agent(you, "Script")
 	cliHome(t)
 	refused(t, 4, "Sign in first", "board", "list")
-	t.Setenv("KANBAN_URL", in.url)
+	t.Setenv("BOARDIE_URL", in.url)
 	refused(t, 4, "not signed in", "board", "list")
-	t.Setenv("KANBAN_KEY", script.key)
+	t.Setenv("BOARDIE_KEY", script.key)
 
 	worked(t, "", "board", "add", "Website", "--list", "To do", "--list", "Doing", "--list", "Done")
 	worked(t, "", "board", "add", "House", "--list", "Doing", "--list", "Paint")
@@ -143,8 +143,8 @@ func TestCommandLine(t *testing.T) {
 		t.Error(seen)
 	}
 
-	t.Setenv("KANBAN_KEY", "kb_wrong")
-	refused(t, 4, "Sign in with: kanban login", "board", "list")
+	t.Setenv("BOARDIE_KEY", "kb_wrong")
+	refused(t, 4, "Sign in with: boardie login", "board", "list")
 }
 
 var approveURL = regexp.MustCompile(`http\S+/oauth/authorize\S+`)
@@ -197,7 +197,7 @@ func TestCommandLineSignIn(t *testing.T) {
 	var all sync.WaitGroup
 	for range 8 {
 		all.Go(func() {
-			if o := kanban("", "board", "list"); o.code != 0 {
+			if o := boardie("", "board", "list"); o.code != 0 {
 				t.Error(o)
 			}
 		})
@@ -206,15 +206,15 @@ func TestCommandLineSignIn(t *testing.T) {
 	worked(t, "", "status")
 
 	// The sign-in is only for the address it was made for.
-	t.Setenv("KANBAN_URL", "http://127.0.0.1:1")
+	t.Setenv("BOARDIE_URL", "http://127.0.0.1:1")
 	refused(t, 4, "not signed in to http://127.0.0.1:1", "board", "list")
-	t.Setenv("KANBAN_URL", "")
+	t.Setenv("BOARDIE_URL", "")
 
 	now, _ := os.ReadFile(file)
 	worked(t, "", "logout")
 	refused(t, 4, "Sign in first", "status")
 	os.WriteFile(file, now, 0o600)
-	refused(t, 4, "Sign in with: kanban login", "status")
+	refused(t, 4, "Sign in with: boardie login", "status")
 }
 
 type safe struct {

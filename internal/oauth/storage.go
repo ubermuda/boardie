@@ -7,7 +7,7 @@ import (
 
 	"authelia.com/provider/oauth2"
 
-	"kanban/internal/core"
+	"github.com/ubermuda/boardie/internal/core"
 )
 
 // storage connects the OAuth library to our Store.

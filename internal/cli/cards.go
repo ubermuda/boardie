@@ -13,11 +13,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"kanban/internal/boards"
-	"kanban/internal/core"
+	"github.com/ubermuda/boardie/internal/boards"
+	"github.com/ubermuda/boardie/internal/core"
 )
 
-func defaultBoard() string { return os.Getenv("KANBAN_BOARD") }
+func defaultBoard() string { return os.Getenv("BOARDIE_BOARD") }
 
 // file is an attachment. The server's own type brings its image code along.
 type file struct {
@@ -33,7 +33,7 @@ type cardView struct {
 }
 
 func (a *app) cards() *cobra.Command {
-	show := a.onBoard(command("show <card>", "Show everything on a card", "kanban card show \"Fix login\"", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
+	show := a.onBoard(command("show <card>", "Show everything on a card", "boardie card show \"Fix login\"", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
 		c, err := a.findCard(ctx, args[0])
 		if err != nil {
 			return err
@@ -52,7 +52,7 @@ func (a *app) cards() *cobra.Command {
 
 	var list, description string
 	var at place
-	add := a.onBoard(command("add <title>", "Add a card", "kanban card add \"Fix login\" --list Doing\nkanban card add \"Fix login\" --list Doing --board Website --description - < notes.md", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
+	add := a.onBoard(command("add <title>", "Add a card", "boardie card add \"Fix login\" --list Doing\nboardie card add \"Fix login\" --list Doing --board Website --description - < notes.md", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
 		text, err := a.text(description)
 		if err != nil {
 			return err
@@ -79,7 +79,7 @@ func (a *app) cards() *cobra.Command {
 
 	var title, newText string
 	var edit *cobra.Command
-	edit = a.onBoard(command("edit <card>", "Change a card's title or description", "kanban card edit \"Fix login\" --title \"Fix login on Safari\"", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
+	edit = a.onBoard(command("edit <card>", "Change a card's title or description", "boardie card edit \"Fix login\" --title \"Fix login on Safari\"", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
 		body := some(obj{"title": title})
 		if edit.Flags().Changed("description") {
 			text, err := a.text(newText)
@@ -104,7 +104,7 @@ func (a *app) cards() *cobra.Command {
 
 	var toList string
 	var to place
-	move := a.onBoard(command("move <card>", "Move a card to a list, or within its list; it goes last without --first or --after", "kanban card move \"Fix login\" --list Done", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
+	move := a.onBoard(command("move <card>", "Move a card to a list, or within its list; it goes last without --first or --after", "boardie card move \"Fix login\" --list Done", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
 		if toList == "" && !to.first && to.after == "" {
 			return fail(exitUsage, "Say where, with --list, --first or --after.")
 		}
@@ -195,7 +195,7 @@ func size(n int64) string {
 
 func (a *app) checklists() *cobra.Command {
 	var texts []string
-	add := a.onBoard(command("add <card> <name>", "Add a checklist to a card", "kanban checklist add \"Fix login\" Steps --item Reproduce --item Fix", cobra.ExactArgs(2), func(ctx context.Context, args []string) error {
+	add := a.onBoard(command("add <card> <name>", "Add a checklist to a card", "boardie checklist add \"Fix login\" Steps --item Reproduce --item Fix", cobra.ExactArgs(2), func(ctx context.Context, args []string) error {
 		c, err := a.findCard(ctx, args[0])
 		if err != nil {
 			return err
@@ -244,7 +244,7 @@ func (a *app) items() *cobra.Command {
 }
 
 func (a *app) comments() *cobra.Command {
-	add := a.onBoard(command("add <card> <text>", "Comment on a card; the text is Markdown, or - to read it from the input", "kanban comment add \"Fix login\" \"It only happens on Safari.\"", cobra.ExactArgs(2), func(ctx context.Context, args []string) error {
+	add := a.onBoard(command("add <card> <text>", "Comment on a card; the text is Markdown, or - to read it from the input", "boardie comment add \"Fix login\" \"It only happens on Safari.\"", cobra.ExactArgs(2), func(ctx context.Context, args []string) error {
 		text, err := a.text(args[1])
 		if err != nil {
 			return err
@@ -352,7 +352,7 @@ func (a *app) history() *cobra.Command {
 }
 
 func (a *app) files() *cobra.Command {
-	add := a.onBoard(command("add <card> <path>", "Attach a file to a card", "kanban file add \"Fix login\" screenshot.png", cobra.ExactArgs(2), func(ctx context.Context, args []string) error {
+	add := a.onBoard(command("add <card> <path>", "Attach a file to a card", "boardie file add \"Fix login\" screenshot.png", cobra.ExactArgs(2), func(ctx context.Context, args []string) error {
 		f, err := os.Open(args[1])
 		if err != nil {
 			return err
@@ -390,7 +390,7 @@ func (a *app) files() *cobra.Command {
 		return a.say(v, "Attached %s\n%s", v.v.Name, v.v.ID)
 	}))
 	var to string
-	get := command("get <file-id>", "Save an attached file here, under its own name", "kanban file get 0198c0de-0000-7000-8000-000000000000 --output copy.png", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
+	get := command("get <file-id>", "Save an attached file here, under its own name", "boardie file get 0198c0de-0000-7000-8000-000000000000 --output copy.png", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
 		id, err := ids(args)
 		if err != nil {
 			return err

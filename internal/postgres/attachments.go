@@ -3,9 +3,9 @@ package postgres
 import (
 	"context"
 
-	"kanban/internal/attachments"
-	"kanban/internal/core"
-	"kanban/internal/postgres/db"
+	"github.com/ubermuda/boardie/internal/attachments"
+	"github.com/ubermuda/boardie/internal/core"
+	"github.com/ubermuda/boardie/internal/postgres/db"
 )
 
 var _ attachments.Store = (*DB)(nil)

@@ -88,7 +88,7 @@ function Connect({ asked, close, done, makeKey }: { asked: boolean; close: () =>
       {h.note && <p class="hint">{h.note}</p>}
       <details><summary><Down />Or use the command line</summary><div>
         <p>For agents that work in a shell. Install the command first, as <span class="mono">docs/cli.md</span> in the <a data-plain href="/source.tar.gz">source code</a> explains.</p>
-        <CodeStep key={'login'} s={{ say: 'Sign in. Your browser opens, and you approve it there.', code: 'kanban login ' + location.origin }} />
+        <CodeStep key={'login'} s={{ say: 'Sign in. Your browser opens, and you approve it there.', code: 'boardie login ' + location.origin }} />
         <CodeStep key={'skill' + id} s={skill(id, location.origin)} />
       </div></details>
       <div class="acts wraps">{done && <button class="btn sec" onClick={close}>Done</button>}<button class="link soft" onClick={makeKey}>For scripts, and agents that can’t sign in: create a key</button></div>
@@ -202,7 +202,7 @@ const Option = ({ on, off, pick, children }: { on: boolean; off?: boolean; pick:
 
 const why: Record<string, string> = {
   outside: 'This device isn’t on the local network, so it always has to sign in.',
-  proxy: 'This connection comes through a reverse proxy the app doesn’t know, so it always has to sign in. List the proxy in KANBAN_TRUSTED_PROXIES to change that.',
+  proxy: 'This connection comes through a reverse proxy the app doesn’t know, so it always has to sign in. List the proxy in BOARDIE_TRUSTED_PROXIES to change that.',
   hidden: 'Docker hides where this connection comes from, so it always has to sign in. The install guide explains what to do.',
   address: 'This isn’t the app’s own address, so it always has to sign in here.',
 }

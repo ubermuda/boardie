@@ -20,9 +20,9 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/klauspost/compress/gzhttp"
 
-	"kanban/internal/api"
-	"kanban/internal/boards"
-	"kanban/internal/core"
+	"github.com/ubermuda/boardie/internal/api"
+	"github.com/ubermuda/boardie/internal/boards"
+	"github.com/ubermuda/boardie/internal/core"
 )
 
 //go:embed all:dist
@@ -129,7 +129,7 @@ func (s *Site) page(w http.ResponseWriter, r *http.Request) {
 		name += " · "
 	}
 	page := strings.Replace(s.index, "<!--head-->", head.String(), 1)
-	page = title.ReplaceAllLiteralString(page, "<title>"+html.EscapeString(name)+"Kanban</title>")
+	page = title.ReplaceAllLiteralString(page, "<title>"+html.EscapeString(name)+"Boardie</title>")
 	// JSON for HTML has no < in it, so it can't end the script early.
 	page = bootTag.ReplaceAllStringFunc(page, func(t string) string {
 		m := bootTag.FindStringSubmatch(t)

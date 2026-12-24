@@ -6,9 +6,9 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"kanban/internal/attachments"
-	"kanban/internal/boards"
-	"kanban/internal/core"
+	"github.com/ubermuda/boardie/internal/attachments"
+	"github.com/ubermuda/boardie/internal/boards"
+	"github.com/ubermuda/boardie/internal/core"
 )
 
 type Placement struct {

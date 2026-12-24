@@ -22,8 +22,8 @@ import (
 	"github.com/pressly/goose/v3"
 	"github.com/pressly/goose/v3/lock"
 
-	"kanban/internal/core"
-	"kanban/internal/postgres/db"
+	"github.com/ubermuda/boardie/internal/core"
+	"github.com/ubermuda/boardie/internal/postgres/db"
 )
 
 //go:embed migrations/*.sql

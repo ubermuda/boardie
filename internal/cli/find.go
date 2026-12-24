@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"kanban/internal/boards"
-	"kanban/internal/core"
+	"github.com/ubermuda/boardie/internal/boards"
+	"github.com/ubermuda/boardie/internal/core"
 )
 
 // found is one thing that a name can mean.
@@ -69,7 +69,7 @@ func (a *app) findBoard(ctx context.Context, ref string) (found, error) {
 		return found{id: id, name: ref}, nil
 	}
 	if ref == "" {
-		return found{}, fail(exitUsage, "Say which board, with --board or KANBAN_BOARD.")
+		return found{}, fail(exitUsage, "Say which board, with --board or BOARDIE_BOARD.")
 	}
 	all, err := call[[]boards.BoardSummary](ctx, a, "GET", "/boards", nil)
 	if err != nil {

@@ -1,36 +1,36 @@
-# Kanban with its own database. Copy .env.example to .env first.
-name: kanban
+# Boardie with its own database. Copy .env.example to .env first.
+name: boardie
 services:
   app:
-    build: { context: ., args: { VERSION: "${KANBAN_VERSION:-1.0.0}" } }
-    image: kanban:${KANBAN_VERSION:-1.0.0}
+    build: { context: ., args: { VERSION: "${BOARDIE_VERSION:-1.0.0}" } }
+    image: boardie:${BOARDIE_VERSION:-1.0.0}
     restart: unless-stopped
     depends_on: { db: { condition: service_healthy } }
     environment:
-      KANBAN_URL: ${KANBAN_URL:?the address people open, such as https://kanban.example.com}
-      KANBAN_DATABASE_URL: postgres://kanban:${POSTGRES_PASSWORD:?choose a database password}@db/kanban?sslmode=disable
+      BOARDIE_URL: ${BOARDIE_URL:?the address people open, such as https://boardie.example.com}
+      BOARDIE_DATABASE_URL: postgres://boardie:${POSTGRES_PASSWORD:?choose a database password}@db/boardie?sslmode=disable
       # Everything below is optional, see docs/install.md
-      KANBAN_TRUSTED_PROXIES: ${KANBAN_TRUSTED_PROXIES:-}
-      KANBAN_ONLY_LOCAL: ${KANBAN_ONLY_LOCAL:-false}
-      KANBAN_MAX_UPLOAD_MB: ${KANBAN_MAX_UPLOAD_MB:-25}
-      KANBAN_REQUESTS_PER_MINUTE: ${KANBAN_REQUESTS_PER_MINUTE:-600}
-      KANBAN_SMTP_HOST: ${KANBAN_SMTP_HOST:-}
-      KANBAN_SMTP_PORT: ${KANBAN_SMTP_PORT:-587}
-      KANBAN_SMTP_USERNAME: ${KANBAN_SMTP_USERNAME:-}
-      KANBAN_SMTP_PASSWORD: ${KANBAN_SMTP_PASSWORD:-}
-      KANBAN_SMTP_FROM: ${KANBAN_SMTP_FROM:-}
-      KANBAN_OIDC_ISSUER: ${KANBAN_OIDC_ISSUER:-}
-      KANBAN_OIDC_CLIENT_ID: ${KANBAN_OIDC_CLIENT_ID:-}
-      KANBAN_OIDC_CLIENT_SECRET: ${KANBAN_OIDC_CLIENT_SECRET:-}
-      KANBAN_OIDC_NAME: ${KANBAN_OIDC_NAME:-OpenID Connect}
-    ports: ["${KANBAN_PORT:-8080}:8080"]
+      BOARDIE_TRUSTED_PROXIES: ${BOARDIE_TRUSTED_PROXIES:-}
+      BOARDIE_ONLY_LOCAL: ${BOARDIE_ONLY_LOCAL:-false}
+      BOARDIE_MAX_UPLOAD_MB: ${BOARDIE_MAX_UPLOAD_MB:-25}
+      BOARDIE_REQUESTS_PER_MINUTE: ${BOARDIE_REQUESTS_PER_MINUTE:-600}
+      BOARDIE_SMTP_HOST: ${BOARDIE_SMTP_HOST:-}
+      BOARDIE_SMTP_PORT: ${BOARDIE_SMTP_PORT:-587}
+      BOARDIE_SMTP_USERNAME: ${BOARDIE_SMTP_USERNAME:-}
+      BOARDIE_SMTP_PASSWORD: ${BOARDIE_SMTP_PASSWORD:-}
+      BOARDIE_SMTP_FROM: ${BOARDIE_SMTP_FROM:-}
+      BOARDIE_OIDC_ISSUER: ${BOARDIE_OIDC_ISSUER:-}
+      BOARDIE_OIDC_CLIENT_ID: ${BOARDIE_OIDC_CLIENT_ID:-}
+      BOARDIE_OIDC_CLIENT_SECRET: ${BOARDIE_OIDC_CLIENT_SECRET:-}
+      BOARDIE_OIDC_NAME: ${BOARDIE_OIDC_NAME:-OpenID Connect}
+    ports: ["${BOARDIE_PORT:-8080}:8080"]
     volumes: ["files:/data/files"]
   db:
     image: postgres:18-alpine
     restart: unless-stopped
-    environment: { POSTGRES_USER: kanban, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}", POSTGRES_DB: kanban }
+    environment: { POSTGRES_USER: boardie, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}", POSTGRES_DB: boardie }
     volumes: ["db:/var/lib/postgresql"]
-    healthcheck: { test: ["CMD-SHELL", "pg_isready -U kanban -d kanban"], interval: 5s, timeout: 3s, retries: 20 }
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U boardie -d boardie"], interval: 5s, timeout: 3s, retries: 20 }
 volumes:
   db:
   files:

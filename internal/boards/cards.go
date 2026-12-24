@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"kanban/internal/core"
+	"github.com/ubermuda/boardie/internal/core"
 )
 
 func (s *Service) Card(ctx context.Context, id core.ID) (v CardView, err error) {

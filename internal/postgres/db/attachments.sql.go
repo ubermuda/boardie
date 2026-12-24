@@ -9,7 +9,7 @@ import (
 	"context"
 	"time"
 
-	"kanban/internal/core"
+	"github.com/ubermuda/boardie/internal/core"
 )
 
 const attachment = `-- name: Attachment :one

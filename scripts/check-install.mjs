@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import { createHash, randomBytes } from 'node:crypto'
 import assert from 'node:assert/strict'
 const [, , step, state] = process.argv
-const base = process.env.KANBAN_URL
+const base = process.env.BOARDIE_URL
 const account = { email: 'sam@example.com', password: 'only-for-this-check' }
 let cookie = ''
 async function call(method, path, body) {

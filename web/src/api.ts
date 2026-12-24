@@ -33,7 +33,7 @@ export async function call<T = void>(method: string, path: string, body?: unknow
     } catch { /* not from our server */ }
     throw new ApiError(res.status, detail)
   }
-  return { data: (text ? JSON.parse(text) : undefined) as T, seq: Number(res.headers.get('Kanban-Seq') ?? 0) }
+  return { data: (text ? JSON.parse(text) : undefined) as T, seq: Number(res.headers.get('Boardie-Seq') ?? 0) }
 }
 
 export const get = async <T>(path: string) => (await call<T>('GET', path)).data

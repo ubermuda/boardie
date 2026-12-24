@@ -17,13 +17,13 @@ import (
 	"github.com/go-chi/httprate"
 	"github.com/klauspost/compress/gzhttp"
 
-	"kanban/internal/access"
-	"kanban/internal/attachments"
-	"kanban/internal/boards"
-	"kanban/internal/config"
-	"kanban/internal/core"
-	"kanban/internal/live"
-	"kanban/internal/oauth"
+	"github.com/ubermuda/boardie/internal/access"
+	"github.com/ubermuda/boardie/internal/attachments"
+	"github.com/ubermuda/boardie/internal/boards"
+	"github.com/ubermuda/boardie/internal/config"
+	"github.com/ubermuda/boardie/internal/core"
+	"github.com/ubermuda/boardie/internal/live"
+	"github.com/ubermuda/boardie/internal/oauth"
 )
 
 const Prefix = "/api/v1"
@@ -56,9 +56,9 @@ func New(d Deps) *Server {
 	m.Store = d.Sessions
 	m.HashTokenInStore = true
 	m.Lifetime = sessionTime
-	m.Cookie.Name = "kanban"
+	m.Cookie.Name = "boardie"
 	if d.Config.Base != nil && d.Config.Base.Scheme == "https" {
-		m.Cookie.Name = "__Host-kanban"
+		m.Cookie.Name = "__Host-boardie"
 		m.Cookie.Secure = true
 	}
 	m.ErrorFunc = func(w http.ResponseWriter, r *http.Request, err error) {
@@ -96,7 +96,7 @@ func OpenAPI(version string) ([]byte, error) {
 
 func (s *Server) register(r chi.Router) {
 	huma.DefaultArrayNullable = false
-	c := huma.DefaultConfig("Kanban API", s.Version)
+	c := huma.DefaultConfig("Boardie API", s.Version)
 	c.CreateHooks = nil // no $schema links in answers
 	c.DocsPath, c.SchemasPath = "", ""
 	c.OpenAPIPath = "/api/openapi"
@@ -205,7 +205,7 @@ var tooMany = httprate.WithLimitHandler(func(w http.ResponseWriter, r *http.Requ
 	writeError(w, http.StatusTooManyRequests, "Too many requests. Wait a moment and try again.")
 })
 
-const seqHeader = "Kanban-Seq"
+const seqHeader = "Boardie-Seq"
 
 // receipts tells the caller which event its change became, so the web app
 // knows when the live stream has caught up with it.

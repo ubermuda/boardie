@@ -27,7 +27,7 @@ beforeEach(() => {
     sent.push({ method: init.method!, path: path.replace('/api/v1', ''), body: init.body && JSON.parse(init.body as string) })
     const r = replies.shift() ?? {}
     if (r === 'unreachable') throw new TypeError('failed')
-    return new Response(r.body ? JSON.stringify(r.body) : null, { status: r.status ?? (r.body ? 200 : 204), headers: r.seq ? { 'Kanban-Seq': String(r.seq) } : {} })
+    return new Response(r.body ? JSON.stringify(r.body) : null, { status: r.status ?? (r.body ? 200 : 204), headers: r.seq ? { 'Boardie-Seq': String(r.seq) } : {} })
   })
   internals.keepBoard(view())
 })

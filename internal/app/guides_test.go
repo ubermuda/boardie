@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"kanban/internal/cli"
+	"github.com/ubermuda/boardie/internal/cli"
 )
 
 func read(t *testing.T, address string) string {
@@ -26,7 +26,7 @@ func read(t *testing.T, address string) string {
 }
 
 var (
-	inText = regexp.MustCompile("`(kanban [^`]+)`")
+	inText = regexp.MustCompile("`(boardie [^`]+)`")
 	word   = regexp.MustCompile(`"[^"]*"|\S+`)
 )
 
@@ -53,7 +53,7 @@ func TestCommandsInGuides(t *testing.T) {
 	for where, s := range texts {
 		var lines []string
 		for _, l := range strings.Split(s, "\n") {
-			if l = strings.TrimSpace(l); strings.HasPrefix(l, "kanban ") {
+			if l = strings.TrimSpace(l); strings.HasPrefix(l, "boardie ") {
 				lines = append(lines, l)
 			}
 		}

@@ -1,4 +1,4 @@
-// The command line tool, which is installed as kanban. The server is in cmd/kanban.
+// The command line tool, which is installed as boardie. The server is in cmd/boardie.
 package main
 
 import (
@@ -7,7 +7,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"kanban/internal/cli"
+	"github.com/ubermuda/boardie/internal/cli"
 )
 
 // version is set when building a release.

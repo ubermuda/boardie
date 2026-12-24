@@ -19,18 +19,20 @@ server() (
 	unformatted=$(docker run --rm -v "$PWD":/src -w /src golang:1.27.5 gofmt -l cmd internal)
 	[ -z "$unformatted" ] || { echo "Not formatted: $unformatted"; exit 1; }
 	docker run --rm -v "$PWD":/src -w /src sqlc/sqlc:1.32.0 diff
-	scripts/go run ./cmd/kanban openapi | cmp - web/openapi.json || { echo "web/openapi.json is out of date. Run: just generate"; exit 1; }
+	scripts/go run ./cmd/boardie openapi | cmp - web/openapi.json || { echo "web/openapi.json is out of date. Run: just generate"; exit 1; }
 	scripts/go vet ./...
 	scripts/go test ./internal/...
 	# On its own, so that nothing else slows it down.
 	scripts/go test -count=1 -v ./cmd/... | grep -E '_test.go|^(ok|FAIL|---|PASS)'
 )
 
-# The server has the web app in it, so that comes first.
+# The server has the web app in it, so that comes first. "part || ok=1" would
+# turn off set -e inside the part, and hide everything but its last step.
 ok=0
-web >"$log/web" 2>&1 || ok=1
-cat "$log/web"
-server >"$log/server" 2>&1 || ok=1
-cat "$log/server"
+for part in web server; do
+	$part >"$log/$part" 2>&1
+	[ $? = 0 ] || ok=1
+	cat "$log/$part"
+done
 [ $ok = 0 ] && echo "All good." || echo "Something failed, see above."
 exit $ok

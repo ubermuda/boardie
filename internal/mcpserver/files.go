@@ -10,8 +10,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"kanban/internal/attachments"
-	"kanban/internal/core"
+	"github.com/ubermuda/boardie/internal/attachments"
+	"github.com/ubermuda/boardie/internal/core"
 )
 
 func toFile(a attachments.Attachment) file {

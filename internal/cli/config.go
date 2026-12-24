@@ -16,7 +16,7 @@ import (
 	"golang.org/x/oauth2"
 )
 
-// saved is what "kanban login" keeps, readable only by the user.
+// saved is what "boardie login" keeps, readable only by the user.
 type saved struct {
 	URL      string        `json:"url"`
 	Key      string        `json:"key,omitempty"`
@@ -33,7 +33,7 @@ func configPath() (string, error) {
 		}
 		dir = filepath.Join(home, ".config")
 	}
-	return filepath.Join(dir, "kanban", "login.json"), nil
+	return filepath.Join(dir, "boardie", "login.json"), nil
 }
 
 func load() (saved, error) {
@@ -47,7 +47,7 @@ func load() (saved, error) {
 		return s, nil
 	}
 	if err == nil && json.Unmarshal(b, &s) != nil {
-		return saved{}, fail(exitSignIn, "%s can't be read. Sign in again with: kanban login", p)
+		return saved{}, fail(exitSignIn, "%s can't be read. Sign in again with: boardie login", p)
 	}
 	return s, err
 }
@@ -88,7 +88,7 @@ func locked(ctx context.Context, fn func() error) error {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	if _, err := l.TryLockContext(ctx, 50*time.Millisecond); err != nil {
-		return fail(exitFailed, "Another kanban command is taking too long to renew the sign-in. Try again.")
+		return fail(exitFailed, "Another boardie command is taking too long to renew the sign-in. Try again.")
 	}
 	defer l.Unlock()
 	return fn()
@@ -113,14 +113,14 @@ func fresh(ctx context.Context, s saved, h *http.Client) (saved, error) {
 			return err
 		}
 		if now.URL != s.URL || now.Token == nil {
-			return fail(exitSignIn, "You are not signed in any more. Sign in with: kanban login")
+			return fail(exitSignIn, "You are not signed in any more. Sign in with: boardie login")
 		}
 		if s = now; still() {
 			return nil
 		}
 		t, err := s.oauth().TokenSource(context.WithValue(ctx, oauth2.HTTPClient, h), &oauth2.Token{RefreshToken: s.Token.RefreshToken}).Token()
 		if refused := new(oauth2.RetrieveError); errors.As(err, &refused) && refused.ErrorCode == "invalid_grant" {
-			return fail(exitSignIn, "Your sign-in has ended. Sign in again with: kanban login")
+			return fail(exitSignIn, "Your sign-in has ended. Sign in again with: boardie login")
 		}
 		if err != nil {
 			return fail(exitFailed, "%s can't be reached, or didn't renew your sign-in: %v", s.URL, err)
@@ -142,7 +142,7 @@ func address(v string) (string, error) {
 	}
 	u, err := url.Parse(v)
 	if err != nil || u.Host == "" || u.User != nil || u.Scheme != "http" && u.Scheme != "https" {
-		return "", fail(exitUsage, "%q isn't an address. It looks like https://kanban.example.com", v)
+		return "", fail(exitUsage, "%q isn't an address. It looks like https://boardie.example.com", v)
 	}
 	return u.Scheme + "://" + u.Host, nil
 }

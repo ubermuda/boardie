@@ -7,33 +7,33 @@ do is marked "Automated" in a card's history.
 ## Agents, through MCP
 
 Settings, under "Agents and scripts", shows what to run for your agent, with your
-own address filled in. The address is `KANBAN_URL` followed by `/mcp`. Your
+own address filled in. The address is `BOARDIE_URL` followed by `/mcp`. Your
 browser opens to approve the agent, and disconnecting it in Settings ends its
 access at once.
 
 ### Claude Code
 
 ```sh
-claude mcp add --transport http --scope user kanban https://kanban.example.com/mcp
-claude mcp login kanban
+claude mcp add --transport http --scope user boardie https://boardie.example.com/mcp
+claude mcp login boardie
 ```
 
 ### Codex
 
 ```sh
-codex mcp add kanban --url https://kanban.example.com/mcp
+codex mcp add boardie --url https://boardie.example.com/mcp
 ```
 
 ### Gemini CLI
 
 ```sh
-gemini mcp add --transport http --scope user kanban https://kanban.example.com/mcp
+gemini mcp add --transport http --scope user boardie https://boardie.example.com/mcp
 ```
 
 Then type this inside Gemini:
 
 ```
-/mcp auth kanban
+/mcp auth boardie
 ```
 
 ### Grok Build (was Cursor)
@@ -43,8 +43,8 @@ In `~/.cursor/mcp.json`:
 ```json
 {
   "mcpServers": {
-    "kanban": {
-      "url": "https://kanban.example.com/mcp"
+    "boardie": {
+      "url": "https://boardie.example.com/mcp"
     }
   }
 }
@@ -53,8 +53,8 @@ In `~/.cursor/mcp.json`:
 ### OpenCode
 
 ```sh
-opencode mcp add kanban --url https://kanban.example.com/mcp
-opencode mcp auth kanban
+opencode mcp add boardie --url https://boardie.example.com/mcp
+opencode mcp auth boardie
 ```
 
 ### Pi
@@ -62,8 +62,8 @@ opencode mcp auth kanban
 Needs Pi 0.99 or newer.
 
 ```sh
-pi mcp add kanban --url https://kanban.example.com/mcp
-pi mcp login kanban
+pi mcp add boardie --url https://boardie.example.com/mcp
+pi mcp login boardie
 ```
 
 ### VS Code (Copilot)
@@ -73,9 +73,9 @@ In `~/.copilot/mcp-config.json`:
 ```json
 {
   "mcpServers": {
-    "kanban": {
+    "boardie": {
       "type": "http",
-      "url": "https://kanban.example.com/mcp",
+      "url": "https://boardie.example.com/mcp",
       "tools": [
         "*"
       ]
@@ -89,7 +89,7 @@ In `~/.copilot/mcp-config.json`:
 Tell it this:
 
 ```
-Read https://kanban.example.com/agents.md and connect to my Kanban.
+Read https://boardie.example.com/agents.md and connect to my Boardie.
 ```
 
 Or add the address as a remote MCP server (streamable HTTP). If the agent can't open
@@ -109,22 +109,22 @@ them, and need no sign-in:
 For Claude Code, save the skill like this:
 
 ```sh
-mkdir -p ~/.claude/skills/kanban
-curl -fsS https://kanban.example.com/skill.md -o ~/.claude/skills/kanban/SKILL.md
+mkdir -p ~/.claude/skills/boardie
+curl -fsS https://boardie.example.com/skill.md -o ~/.claude/skills/boardie/SKILL.md
 ```
 
 For VS Code:
 
 ```sh
-mkdir -p ~/.copilot/skills/kanban
-curl -fsS https://kanban.example.com/skill.md -o ~/.copilot/skills/kanban/SKILL.md
+mkdir -p ~/.copilot/skills/boardie
+curl -fsS https://boardie.example.com/skill.md -o ~/.copilot/skills/boardie/SKILL.md
 ```
 
 Codex, Gemini CLI, Grok Build, OpenCode and Pi all read this folder:
 
 ```sh
-mkdir -p ~/.agents/skills/kanban
-curl -fsS https://kanban.example.com/skill.md -o ~/.agents/skills/kanban/SKILL.md
+mkdir -p ~/.agents/skills/boardie
+curl -fsS https://boardie.example.com/skill.md -o ~/.agents/skills/boardie/SKILL.md
 ```
 
 ## Scripts, through the API
@@ -133,5 +133,5 @@ The reference is at `/api` in the app, and describes the live stream of
 changes as well.
 
 ```sh
-curl https://kanban.example.com/api/v1/boards -H "Authorization: Bearer $KEY"
+curl https://boardie.example.com/api/v1/boards -H "Authorization: Bearer $KEY"
 ```

@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"kanban/internal/core"
+	"github.com/ubermuda/boardie/internal/core"
 )
 
 // receiptWriter adds the sequence number just before the headers are sent.

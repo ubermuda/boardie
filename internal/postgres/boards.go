@@ -5,9 +5,9 @@ import (
 	"io/fs"
 	"time"
 
-	"kanban/internal/boards"
-	"kanban/internal/core"
-	"kanban/internal/postgres/db"
+	"github.com/ubermuda/boardie/internal/boards"
+	"github.com/ubermuda/boardie/internal/core"
+	"github.com/ubermuda/boardie/internal/postgres/db"
 )
 
 func subFS() (fs.FS, error) { return fs.Sub(migrations, "migrations") }

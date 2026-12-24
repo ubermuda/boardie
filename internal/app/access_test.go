@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"kanban/internal/config"
+	"github.com/ubermuda/boardie/internal/config"
 )
 
 type session struct {
@@ -330,7 +330,7 @@ func TestPasswords(t *testing.T) {
 	c.fails(422, "POST", "/api/v1/password/reset", map[string]any{"token": token, "password": "a fourth password"})
 	owner.want("signed-out", false)
 	c.ok("POST", "/api/v1/session", map[string]any{"email": email, "password": "a third password"}, nil)
-	if msg := c.fails(422, "POST", "/api/v1/password/forgot", map[string]any{"email": email}); !strings.Contains(msg, "kanban reset-password") {
+	if msg := c.fails(422, "POST", "/api/v1/password/forgot", map[string]any{"email": email}); !strings.Contains(msg, "boardie reset-password") {
 		t.Fatal(msg)
 	}
 }

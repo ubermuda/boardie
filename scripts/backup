@@ -8,6 +8,6 @@ to=${1:-backups/$(date +%Y-%m-%d-%H%M%S)}
 umask 077
 mkdir -p "$(dirname "$to")"
 mkdir "$to"
-docker compose exec -T db pg_dump -U kanban -Fc kanban >"$to/database.dump"
+docker compose exec -T db pg_dump -U boardie -Fc boardie >"$to/database.dump"
 docker compose cp app:/data/files - >"$to/files.tar"
 echo "Saved in $to"

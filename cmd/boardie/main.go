@@ -1,4 +1,4 @@
-// Kanban is a small, fast, self-hosted kanban board.
+// Boardie is a small, fast, self-hosted kanban board.
 package main
 
 import (
@@ -13,15 +13,15 @@ import (
 	"syscall"
 	"time"
 
-	"kanban/internal/api"
-	"kanban/internal/app"
-	"kanban/internal/config"
+	"github.com/ubermuda/boardie/internal/api"
+	"github.com/ubermuda/boardie/internal/app"
+	"github.com/ubermuda/boardie/internal/config"
 )
 
 // version is set when building a release.
 var version = "dev"
 
-const usage = `Usage: kanban [command]
+const usage = `Usage: boardie [command]
 
   serve            run the server (default)
   reset-password   print a link to choose a new password
@@ -29,7 +29,7 @@ const usage = `Usage: kanban [command]
   openapi          print the API description
   version          print the version
 
-Settings come from the environment. KANBAN_URL and KANBAN_DATABASE_URL are required.
+Settings come from the environment. BOARDIE_URL and BOARDIE_DATABASE_URL are required.
 `
 
 func main() {
@@ -59,7 +59,7 @@ func main() {
 		os.Exit(2)
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "kanban:", err)
+		fmt.Fprintln(os.Stderr, "boardie:", err)
 		os.Exit(1)
 	}
 }

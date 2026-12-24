@@ -20,28 +20,28 @@ import (
 	"golang.org/x/oauth2"
 	"golang.org/x/term"
 
-	"kanban/internal/boards"
+	"github.com/ubermuda/boardie/internal/boards"
 )
 
 func (a *app) login() *cobra.Command {
 	var name string
 	var withKey bool
 	c := command("login [address]", "Sign in, by approving it in your browser",
-		"kanban login https://kanban.example.com\nkanban login --name \"Backup script\"\nkanban login --with-key < key.txt", cobra.MaximumNArgs(1),
+		"boardie login https://boardie.example.com\nboardie login --name \"Backup script\"\nboardie login --with-key < key.txt", cobra.MaximumNArgs(1),
 		func(ctx context.Context, args []string) error {
 			old, err := load()
 			if err != nil {
 				old = saved{}
 			}
 			to := old.URL
-			if v := os.Getenv("KANBAN_URL"); v != "" {
+			if v := os.Getenv("BOARDIE_URL"); v != "" {
 				to = v
 			}
 			if len(args) > 0 {
 				to = args[0]
 			}
 			if to == "" {
-				return fail(exitUsage, "Say which address to sign in to. For example: kanban login https://kanban.example.com")
+				return fail(exitUsage, "Say which address to sign in to. For example: boardie login https://boardie.example.com")
 			}
 			if to, err = address(to); err != nil {
 				return err
@@ -67,7 +67,7 @@ func (a *app) login() *cobra.Command {
 			}
 			return a.say(ok, "You are signed in to %s.", s.URL)
 		})
-	c.Flags().StringVar(&name, "name", "Kanban CLI", "shown next to every change; you can still change it in the browser")
+	c.Flags().StringVar(&name, "name", "Boardie CLI", "shown next to every change; you can still change it in the browser")
 	c.Flags().BoolVar(&withKey, "with-key", false, "read a key from the input instead of opening a browser")
 	return c
 }
@@ -128,7 +128,7 @@ func (a *app) approve(ctx context.Context, s *saved, name string) error {
 	err = json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&known)
 	res.Body.Close()
 	if err != nil || known.ID == "" {
-		return fail(exitFailed, "%s didn't answer like Kanban does. Check the address.", s.URL)
+		return fail(exitFailed, "%s didn't answer like Boardie does. Check the address.", s.URL)
 	}
 	s.ClientID = known.ID
 
@@ -176,7 +176,7 @@ func (a *app) approve(ctx context.Context, s *saved, name string) error {
 		}
 		return nil
 	case <-ctx.Done():
-		return fail(exitSignIn, "Nobody approved it within 5 minutes. Without a browser on this computer, use a key: kanban login --with-key")
+		return fail(exitSignIn, "Nobody approved it within 5 minutes. Without a browser on this computer, use a key: boardie login --with-key")
 	}
 }
 

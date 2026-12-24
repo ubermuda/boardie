@@ -9,7 +9,7 @@ check:
 # Rebuild the files made from the database queries and the API
 generate:
     docker run --rm -v "$PWD":/src -w /src sqlc/sqlc:1.32.0 generate
-    scripts/go run ./cmd/kanban openapi > web/openapi.json
+    scripts/go run ./cmd/boardie openapi > web/openapi.json
 
 # Run Go tests, for example: just test ./internal/app -run TestAgents
 test *args="./...":
@@ -18,7 +18,7 @@ test *args="./...":
 # Build the web app into the server
 web:
     cd web && ([ -d node_modules ] || npm ci --no-audit --no-fund) && npm run -s build
-    git archive --prefix=kanban/ -o internal/web/dist/source.tar.gz HEAD
+    git archive --prefix=boardie/ -o internal/web/dist/source.tar.gz HEAD
 
 # Run the app with a database at http://localhost:8090
 dev: web
@@ -33,20 +33,20 @@ start-over: web
     docker compose -f compose.dev.yaml up -d
     @for i in $(seq 90); do curl -sf -o /dev/null http://localhost:8090/ && echo "Ready: http://localhost:8090" && exit; sleep 1; done; echo "It didn't start"; exit 1
 
-# Make one program for this computer in bin/kanban, with the web app inside
+# Make one program for this computer in bin/boardie, with the web app inside
 build version="dev": web
-    docker run --rm -v "$PWD":/src -w /src -v kanban-gomod:/go/pkg/mod -v kanban-gocache:/root/.cache/go-build -e CGO_ENABLED=0 \
+    docker run --rm -v "$PWD":/src -w /src -v boardie-gomod:/go/pkg/mod -v boardie-gocache:/root/.cache/go-build -e CGO_ENABLED=0 \
         -e GOOS={{ if os() == "macos" { "darwin" } else { os() } }} -e GOARCH={{ if arch() == "aarch64" { "arm64" } else { "amd64" } }} \
-        golang:1.27.5 go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version={{version}}" -o bin/kanban ./cmd/kanban
+        golang:1.27.5 go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version={{version}}" -o bin/boardie ./cmd/boardie
 
 # Build the command line tool for this computer and put it in ~/.local/bin
 install-cli to="~/.local/bin" version="dev":
-    docker run --rm -v "$PWD":/src -w /src -v kanban-gomod:/go/pkg/mod -v kanban-gocache:/root/.cache/go-build -e CGO_ENABLED=0 \
+    docker run --rm -v "$PWD":/src -w /src -v boardie-gomod:/go/pkg/mod -v boardie-gocache:/root/.cache/go-build -e CGO_ENABLED=0 \
         -e GOOS={{ if os() == "macos" { "darwin" } else { os() } }} -e GOARCH={{ if arch() == "aarch64" { "arm64" } else { "amd64" } }} \
-        golang:1.27.5 go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version={{version}}" -o bin/cli/kanban ./cmd/cli
+        golang:1.27.5 go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version={{version}}" -o bin/cli/boardie ./cmd/cli
     mkdir -p {{to}}
-    install -m 755 bin/cli/kanban {{to}}/kanban
-    @echo "Installed. Next: kanban login http://localhost:8090"
+    install -m 755 bin/cli/boardie {{to}}/boardie
+    @echo "Installed. Next: boardie login http://localhost:8090"
 
 # Try the install, backup and restore on a copy, takes about 30 seconds
 check-install:

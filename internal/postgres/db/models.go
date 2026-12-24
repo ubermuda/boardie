@@ -7,7 +7,7 @@ package db
 import (
 	"time"
 
-	"kanban/internal/core"
+	"github.com/ubermuda/boardie/internal/core"
 )
 
 type Account struct {

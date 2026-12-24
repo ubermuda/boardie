@@ -19,7 +19,7 @@ Create a key in Settings, under Agents and scripts, and send it with every reque
     curl -H "Authorization: Bearer YOUR_KEY" https://your-address/api/v1/boards
 
 - IDs are UUIDs. You can choose the ID of what you create.
-- Answers to changes carry a Kanban-Seq header: the sequence number of the event the change became.
+- Answers to changes carry a Boardie-Seq header: the sequence number of the event the change became.
 - Errors have a status and a detail that says what went wrong in plain words.
 - Past the request limit, calls answer 429 with a Retry-After header.`
 

@@ -3,8 +3,8 @@
 ## Install with Docker Compose
 
 1. `cp .env.example .env`, and fill in:
-   - `KANBAN_URL`: the exact address you will open, such as
-     `https://kanban.example.com`. It can't have a path.
+   - `BOARDIE_URL`: the exact address you will open, such as
+     `https://boardie.example.com`. It can't have a path.
    - `POSTGRES_PASSWORD`: any letters and digits, such as the output of
      `openssl rand -hex 24`. It is set the first time the database starts.
 2. `docker compose up -d --build`
@@ -15,15 +15,15 @@ It runs fine on a server with one core and 1 GB of memory.
 
 ### Your own PostgreSQL
 
-Remove the `db` service from `compose.yaml` and point `KANBAN_DATABASE_URL` at
+Remove the `db` service from `compose.yaml` and point `BOARDIE_DATABASE_URL` at
 your server. Versions 15 to 19 work. The user must own its database, because
 the app creates and updates its own tables when it starts.
 
 ### Without Docker
 
-`just build` makes one program for this computer's system in `./bin/kanban`,
-with the web app inside. It needs `KANBAN_URL`, `KANBAN_DATABASE_URL` and
-`KANBAN_FILES`, and PostgreSQL.
+`just build` makes one program for this computer's system in `./bin/boardie`,
+with the web app inside. It needs `BOARDIE_URL`, `BOARDIE_DATABASE_URL` and
+`BOARDIE_FILES`, and PostgreSQL.
 
 ## Behind a reverse proxy
 
@@ -33,10 +33,10 @@ port 8080, pass on the `Host` header, and add the visitor's address to
 answers, or live updates arrive late: in nginx, that is `proxy_buffering off`.
 nginx also needs `client_max_body_size 26m` for attachments.
 
-Then list the proxy's address in `KANBAN_TRUSTED_PROXIES`, as IPs or ranges:
+Then list the proxy's address in `BOARDIE_TRUSTED_PROXIES`, as IPs or ranges:
 
 ```sh
-KANBAN_TRUSTED_PROXIES=172.26.0.0/16
+BOARDIE_TRUSTED_PROXIES=172.26.0.0/16
 ```
 
 Only list proxies that you run. The app believes what they say about where a
@@ -48,16 +48,16 @@ Under Settings, you can let everyone on your local network in without a
 password. Anything the app isn't sure about has to sign in. Settings tells you
 when that applies to your own connection:
 
-- **"A reverse proxy the app doesn't know"**: list it in `KANBAN_TRUSTED_PROXIES`.
+- **"A reverse proxy the app doesn't know"**: list it in `BOARDIE_TRUSTED_PROXIES`.
 - **"Docker hides where this connection comes from"**: Docker Desktop makes all
   visitors look the same, and so does Docker on Linux for visits from the server
   itself. Run the app behind a reverse proxy that sees the real addresses, or
   keep signing in. On Linux, visits from other devices normally work as they are.
-- **"address"**: open the app at the address in `KANBAN_URL`, at an IP address
+- **"address"**: open the app at the address in `BOARDIE_URL`, at an IP address
   or at `localhost`.
 
   If nobody outside your network can reach the app at all, you can set
-  `KANBAN_ONLY_LOCAL=true` instead. Every visit that Docker hides then counts as
+  `BOARDIE_ONLY_LOCAL=true` instead. Every visit that Docker hides then counts as
   local, so never do this when the port is open to the internet.
 
 Agents and scripts always need a key or your approval, also at home.
@@ -72,28 +72,28 @@ command under "Forgotten password" below lets you add them too.
 
 | Name | Default | |
 | --- | --- | --- |
-| `KANBAN_URL` | required | The address you open |
-| `KANBAN_DATABASE_URL` | required | `postgres://user:password@host/name` |
-| `KANBAN_LISTEN` | `:8080` | Where the server listens |
-| `KANBAN_TRUSTED_PROXIES` | | Your reverse proxies, separated by commas |
-| `KANBAN_ONLY_LOCAL` | `false` | Count visits that Docker hides as local, see above |
-| `KANBAN_FILES` | `/data/files` | Folder for attachments, or an S3 bucket |
-| `KANBAN_MAX_UPLOAD_MB` | `25` | Largest attachment |
-| `KANBAN_REQUESTS_PER_MINUTE` | `600` | Limit for each agent, script or browser |
-| `KANBAN_SMTP_HOST`, `_PORT`, `_USERNAME`, `_PASSWORD`, `_FROM` | port `587` | To email a link when you forget your password |
-| `KANBAN_OIDC_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_NAME` | | To also sign in with OpenID Connect |
+| `BOARDIE_URL` | required | The address you open |
+| `BOARDIE_DATABASE_URL` | required | `postgres://user:password@host/name` |
+| `BOARDIE_LISTEN` | `:8080` | Where the server listens |
+| `BOARDIE_TRUSTED_PROXIES` | | Your reverse proxies, separated by commas |
+| `BOARDIE_ONLY_LOCAL` | `false` | Count visits that Docker hides as local, see above |
+| `BOARDIE_FILES` | `/data/files` | Folder for attachments, or an S3 bucket |
+| `BOARDIE_MAX_UPLOAD_MB` | `25` | Largest attachment |
+| `BOARDIE_REQUESTS_PER_MINUTE` | `600` | Limit for each agent, script or browser |
+| `BOARDIE_SMTP_HOST`, `_PORT`, `_USERNAME`, `_PASSWORD`, `_FROM` | port `587` | To email a link when you forget your password |
+| `BOARDIE_OIDC_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_NAME` | | To also sign in with OpenID Connect |
 
 **S3:** `s3://bucket?region=us-east-1`, with `AWS_ACCESS_KEY_ID` and
 `AWS_SECRET_ACCESS_KEY`. For other S3 services, add
 `&endpoint=https://s3.example.com&use_path_style=true`. Add these three to
 `environment` in `compose.yaml`.
 
-**OpenID Connect:** use `KANBAN_URL` followed by `/auth/oidc/callback` as the
+**OpenID Connect:** use `BOARDIE_URL` followed by `/auth/oidc/callback` as the
 redirect address at your provider. Sign in with your password once and link the
 provider under Settings. Only the linked person gets in.
 
 **Forgotten password:** without email, run
-`docker compose exec app kanban reset-password` for a link that works once.
+`docker compose exec app boardie reset-password` for a link that works once.
 
 ## Update
 

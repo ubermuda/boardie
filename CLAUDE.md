@@ -1,20 +1,17 @@
 # CLAUDE.md
 
-Kanban: a small, fast, self-hosted kanban board for one person and their agents.
-Go server, TypeScript web app, PostgreSQL, AGPL. "kanban" is a working name.
+Boardie: a small, fast, self-hosted kanban board for one person and their agents.
+Go server, TypeScript web app, PostgreSQL, AGPL.
 
-- **Product spec:** a private page
-- **Product decisions** made since the spec: `docs/product.md`.
+- **Product decisions:** `docs/product.md`.
 - **Design:** read `DESIGN.md` before changing anything people see, and add new
   design decisions there. What a feature does isn't design: it goes in
-  `docs/product.md`. The first prototype, whose "Soft" look was chosen:
-  a private page
+  `docs/product.md`.
 
 ## Git
 
-Work on a branch and merge it into `main` with `git merge --no-ff`. There is no
-remote yet: don't create one or push. The gate is `just check`; it must pass
-before a merge.
+Work on a branch and merge it into `main` with `git merge --no-ff`. The gate
+is `just check`; it must pass before a merge.
 
 ## Commands
 
@@ -23,7 +20,7 @@ Only Docker, Node and `just` are needed. Go runs in a container through
 
 After changing the Dockerfile, `compose.yaml`, a migration, or the backup
 scripts, also run `just check-install`. To try another PostgreSQL version:
-`KANBAN_TEST_POSTGRES=postgres:15-alpine just test`. The oldest and newest
+`BOARDIE_TEST_POSTGRES=postgres:15-alpine just test`. The oldest and newest
 supported versions are 15 and 19.
 
 ## How the server is built
@@ -52,5 +49,5 @@ one event are saved in one transaction. Live updates are those events.
   account for them.
 - Board and card titles never appear in pages served without signing in.
 - No end-to-end browser tests for now.
-- `cmd/kanban/speed_test.go` fails when an answer takes over 50 ms with 1,000
+- `cmd/boardie/speed_test.go` fails when an answer takes over 50 ms with 1,000
   cards, or the server uses over 100 MB. `web/size.mjs` guards the download size.

@@ -37,8 +37,8 @@ func TestLiveUpdates(t *testing.T) {
 	if took := time.Since(before); took > 200*time.Millisecond {
 		t.Errorf("the change took %s to arrive", took)
 	}
-	if e.event != "change" || e.id != h.Get("Kanban-Seq") || e.id == "" {
-		t.Fatalf("event %+v, answer said %q", e, h.Get("Kanban-Seq"))
+	if e.event != "change" || e.id != h.Get("Boardie-Seq") || e.id == "" {
+		t.Fatalf("event %+v, answer said %q", e, h.Get("Boardie-Seq"))
 	}
 	var v struct {
 		Type, CardID string

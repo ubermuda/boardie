@@ -1,4 +1,4 @@
-module kanban
+module github.com/ubermuda/boardie
 
 go 1.27.0
 

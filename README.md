@@ -103,15 +103,15 @@ Measured with a board of 1,000 cards on December 24, 2026:
 
 | | |
 | --- | --- |
-| Opening the board | 6.7 ms |
-| Opening a card | 2.3 ms |
-| Moving a card | 3.2 ms |
-| Memory of the server after that | 46 MB |
+| Opening the board | 10 ms |
+| Opening a card | 4 ms |
+| Moving a card | 5 ms |
+| Memory of the server after that | 47 MB |
 | Everything the browser downloads | 98 KB |
-| Memory after a new install | 35 MB, and 51 MB for PostgreSQL |
+| Memory after a new install | 29 MB, and 54 MB for PostgreSQL |
 
-The times are how long the server takes to answer, without the network. They are the
-median of 40 requests on a GitHub Actions machine (Ubuntu 24.04), from
+Everything ran on a GitHub Actions machine with Ubuntu 24.04. The times are how long the server takes to answer, without the network. They are the
+median of 40 requests, from
 [this test](cmd/boardie/speed_test.go). The download is compressed, and includes the font.
 
 The checks fail when an answer takes more than 50 ms, the server uses more than 100 MB,

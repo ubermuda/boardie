@@ -171,8 +171,9 @@ export function later<P extends object>(load: () => Promise<FunctionComponent<P>
   const fetchPart = () => loading ??= load().then((c) => { part = c }, (e) => { loading = null; throw e })
   const Later: FunctionComponent<P> = (props) => {
     const [, again] = useState(0)
-    useEffect(() => { if (!part) fetchPart().then(() => again(1), () => location.reload()) }, [])
     const Part = part
+    // Asks what was shown, not what is loaded: the part can arrive between the two, and the page would stay empty.
+    useEffect(() => { if (!Part) fetchPart().then(() => again(1), () => location.reload()) }, [])
     return Part ? <Part {...props} /> : null
   }
   return Object.assign(Later, { preload: () => { fetchPart().catch(() => {}) } })

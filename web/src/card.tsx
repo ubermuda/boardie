@@ -6,6 +6,7 @@ import {
 } from './actions'
 import { get } from './api'
 import { Markdown } from './markdown'
+import { pastIcon } from './past'
 import { back, boardPath } from './router'
 import { canEdit, loadCard, loadHistory, problem, run, session, shownBoard, shownCard, type ShownCard } from './store'
 import type { Attachment, Comment, HistoryEntry } from './types'
@@ -205,11 +206,12 @@ function HistoryLine({ card, h, fixed }: { card: string; h: HistoryEntry; fixed:
     if (text !== null) return set(null)
     try { set((await get<{ text: string }>(`/history/${h.id}/description`)).text) } catch { problem.value = 'The earlier version couldn’t be loaded. Try again.' }
   }
+  const Icon = pastIcon(h.text)
   return (
-    <div class="hl"><strong>{who(h.actor)}</strong> {h.text} {h.actor.automated && <><span class="auto">Automated</span> </>}<Time at={h.at} />
+    <div class="hl"><span class="hi"><Icon /></span><div><strong>{who(h.actor)}</strong> {h.text} {h.actor.automated && <><span class="auto">Automated</span> </>}<Time at={h.at} />
       {h.hasPrevious && <> <button class="link" aria-expanded={text !== null} onClick={show}>{text === null ? 'See earlier version' : 'Hide earlier version'}</button></>}
       {text !== null && <div class="preview"><p class="pre">{text || 'It was empty.'}</p>{!fixed && <button class="btn sm sec" onClick={() => { restoreDescription(card, h.id, text); set(null) }}>Restore this version</button>}</div>}
-    </div>
+    </div></div>
   )
 }
 

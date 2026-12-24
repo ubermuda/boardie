@@ -6,6 +6,9 @@ import { drag, dropped } from './drag'
 const inLine = '.card, .list:not(.new), .it, .cm, .parts > section, .wrap > .row, .rows > .row, .box'
 const alone = '.ft, .tile, .pop, .toast, dialog' // nothing around it has to make room
 const time = 180
+// A trial: a card only fades, at its full size and in its place. The space opens
+// first, and closes last. Without this line cards move like everything else.
+const card = { selector: '.card', open: 160, fadeIn: 320, after: 110, fadeOut: 200, before: 130 }
 const ghosts = new WeakSet<Node>()
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
 const px = (v: string) => parseFloat(v) || 0
@@ -21,12 +24,19 @@ const slide = (height: number) => ({ transform: [`translateY(${-height}px)`, 'no
 /** `was` is the height of a box this one takes over from. */
 function appear(el: HTMLElement, box: HTMLElement, was = 0) {
   if (el.matches('dialog')) return // has its own, in the styles
-  el.animate(el.matches('.box') && !was ? slide(el.offsetHeight) : { opacity: [0, 1] }, { duration: time, easing: 'ease-out' })
+  const plain = el.matches(card.selector), makesRoom = !scrolls(box)
+  if (plain) {
+    // A card that was never on screen only has a guessed height, and would jump.
+    const own = () => { el.style.contentVisibility = '' }
+    el.style.contentVisibility = 'visible'
+    el.animate({ opacity: [0, 1] }, { duration: card.fadeIn, delay: makesRoom ? card.after : 0, easing: 'ease-out', fill: 'backwards' }).finished.then(own, own)
+  }
+  else el.animate(el.matches('.box') && !was ? slide(el.offsetHeight) : { opacity: [0, 1] }, { duration: time, easing: 'ease-out' })
   if (!el.matches(inLine) || scrolls(box)) return
   const side = box.matches('.lists') ? 'Right' : 'Bottom'
   const s = getComputedStyle(el), now = px(s[`margin${side}`])
   const size = was ? el.offsetHeight : (side === 'Right' ? el.offsetWidth : el.offsetHeight) + px(s.marginTop) + px(getComputedStyle(box)[side === 'Right' ? 'columnGap' : 'rowGap'])
-  el.animate({ [`margin${side}`]: [(el.matches('.box') && !was ? 0 : now) - size + was + 'px', now + 'px'] }, { duration: time, easing: 'ease-out' })
+  el.animate({ [`margin${side}`]: [(el.matches('.box') && !was ? 0 : now) - size + was + 'px', now + 'px'] }, { duration: plain ? card.open : time, easing: 'ease-out' })
   // A row of a grid can't be less than nothing, so the gap has to come off what is below.
   const next = el.nextElementSibling, gap = px(getComputedStyle(box).rowGap)
   if (el.matches('.box') && !was && gap && next) { const m = px(getComputedStyle(next).marginTop); next.animate({ marginTop: [m - gap + 'px', m + 'px'] }, { duration: time, easing: 'ease-out' }) }
@@ -43,7 +53,7 @@ function vanish({ el, next, prev }: Gone, box: HTMLElement, heir?: HTMLElement) 
     el = picture
   }
   const here = (n: Node | null) => n instanceof HTMLElement && n.parentNode === box && !ghosts.has(n) ? n : null
-  const after = heir ?? here(next), before = here(prev), line = el.matches(inLine), flat = box.matches('.lists')
+  const after = heir ?? here(next), before = here(prev), line = el.matches(inLine), flat = box.matches('.lists'), plain = el.matches(card.selector)
   // Goes last, so that Preact finds its own elements where it left them.
   ghosts.add(el)
   el.inert = true
@@ -66,12 +76,12 @@ function vanish({ el, next, prev }: Gone, box: HTMLElement, heir?: HTMLElement) 
     if (mover && !heir && !scrolls(box)) {
       const side = `margin${after ? flat ? 'Left' : 'Top' : flat ? 'Right' : 'Bottom'}` as 'marginTop'
       const now = px(getComputedStyle(mover)[side])
-      mover.animate({ [side]: [now + size + 'px', now + 'px'] }, { duration: time, easing: 'ease-out' })
+      mover.animate({ [side]: [now + size + 'px', now + 'px'] }, { duration: plain ? card.open : time, delay: plain ? card.before : 0, easing: 'ease-out', fill: 'backwards' })
     }
   }
   const end = () => el.remove()
   const slides = el.matches('.box') && !heir, height = el.offsetHeight
-  el.animate(slides ? slide(height) : { opacity: [1, 0] }, { duration: slides ? time : time - 40, easing: slides ? 'ease-in' : 'ease-out', direction: slides ? 'reverse' : 'normal', fill: 'forwards' }).finished.then(end, end)
+  el.animate(slides ? slide(height) : { opacity: [1, 0] }, { duration: plain ? card.fadeOut : slides ? time : time - 40, easing: slides ? 'ease-in' : 'ease-out', direction: slides ? 'reverse' : 'normal', fill: 'forwards' }).finished.then(end, end)
   return height
 }
 

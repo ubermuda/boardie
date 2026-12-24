@@ -78,6 +78,8 @@ func (s *Server) Mount(r chi.Router) {
 		r.Use(s.Identify, s.limit, receipts, compressed)
 		s.register(r)
 	})
+	r.Get("/agents.md", s.guide(agentsGuide))
+	r.Get("/skill.md", s.guide(skillGuide))
 	r.Get("/api", s.docs)
 	r.Get("/api/", s.docs)
 	r.Handle("/api/*", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

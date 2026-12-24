@@ -420,18 +420,34 @@ func (s *Service) revoke(w http.ResponseWriter, r *http.Request) {
 	s.provider.WriteRevocationResponse(r.Context(), w, s.provider.NewRevocationRequest(r.Context(), r))
 }
 
+// CheckAPI is Check for the API. An agent that asked for access to /mcp only has
+// that; the command line tool asks for all of the app.
+func (s *Service) CheckAPI(ctx context.Context, token string) (core.Actor, error) {
+	a, req, err := s.check(ctx, token)
+	if err == nil && !slices.ContainsFunc(req.GetGrantedResource(), func(r string) bool { return strings.TrimRight(r, "/") == s.base }) {
+		return core.Actor{}, core.Unauthorized("This access is only for MCP.")
+	}
+	return a, err
+}
+
 // Check returns who an access token belongs to.
 func (s *Service) Check(ctx context.Context, token string) (core.Actor, error) {
+	a, _, err := s.check(ctx, token)
+	return a, err
+}
+
+func (s *Service) check(ctx context.Context, token string) (core.Actor, oauth2.AccessRequester, error) {
 	session := &oauth2.DefaultSession{}
-	use, _, err := s.provider.IntrospectToken(ctx, token, oauth2.AccessToken, session)
+	use, req, err := s.provider.IntrospectToken(ctx, token, oauth2.AccessToken, session)
 	if err != nil {
 		if e := oauth2.ErrorToRFC6749Error(err); e.CodeField >= 500 {
-			return core.Actor{}, err
+			return core.Actor{}, nil, err
 		}
-		return core.Actor{}, core.Unauthorized("This access has ended. Connect again.")
+		return core.Actor{}, nil, core.Unauthorized("This access has ended. Connect again.")
 	}
 	if use != oauth2.AccessToken {
-		return core.Actor{}, core.Unauthorized("Only access tokens work here.")
+		return core.Actor{}, nil, core.Unauthorized("Only access tokens work here.")
 	}
-	return s.access.CheckAgent(ctx, core.ID(session.Subject))
+	a, err := s.access.CheckAgent(ctx, core.ID(session.Subject))
+	return a, req, err
 }

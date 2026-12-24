@@ -86,11 +86,46 @@ In `~/.copilot/mcp-config.json`:
 
 ### Any other agent
 
-Add the address as a remote MCP server (streamable HTTP). If the agent can't open
+Tell it this:
+
+```
+Read https://kanban.example.com/agents.md and connect to my Kanban.
+```
+
+Or add the address as a remote MCP server (streamable HTTP). If the agent can't open
 a browser, create a key in Settings and send it as `Authorization: Bearer <key>`.
 
 An agent that runs elsewhere, such as Claude on the web, has to be able to reach
 the address from the internet over HTTPS.
+
+## Agents that work in a shell
+
+They can use the [command line](cli.md) instead of MCP. Two pages of the app help
+them, and need no sign-in:
+
+- `/agents.md` tells any agent what this app is and how to connect.
+- `/skill.md` is a small skill for the command line.
+
+For Claude Code, save the skill like this:
+
+```sh
+mkdir -p ~/.claude/skills/kanban
+curl -fsS https://kanban.example.com/skill.md -o ~/.claude/skills/kanban/SKILL.md
+```
+
+For VS Code:
+
+```sh
+mkdir -p ~/.copilot/skills/kanban
+curl -fsS https://kanban.example.com/skill.md -o ~/.copilot/skills/kanban/SKILL.md
+```
+
+Codex, Gemini CLI, Grok Build, OpenCode and Pi all read this folder:
+
+```sh
+mkdir -p ~/.agents/skills/kanban
+curl -fsS https://kanban.example.com/skill.md -o ~/.agents/skills/kanban/SKILL.md
+```
 
 ## Scripts, through the API
 

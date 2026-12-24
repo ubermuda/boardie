@@ -1,4 +1,4 @@
-// What moves behind the first run: lists that slide by at an angle. It is only
+// What moves behind setup and sign-in: lists that slide by at an angle. It is only
 // there to look at.
 import { Check, Clip, Speech, Text } from './ui'
 

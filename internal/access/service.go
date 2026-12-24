@@ -299,9 +299,13 @@ func taken(agents []Agent, name string) bool {
 	return false
 }
 
-// approveAgent connects an agent that was approved in the browser. A name
+// ApproveAgent connects an agent that was approved in the browser. A name
 // already in use gets a number.
-func (s *Service) approveAgent(ctx context.Context, name string, also func(ctx context.Context, g Agent) error) error {
+func (s *Service) ApproveAgent(ctx context.Context, name string, also func(ctx context.Context, g Agent) error) error {
+	name, err := cleanName(name)
+	if err != nil {
+		return err
+	}
 	return s.writeAgent(ctx, "agent.connected", func(ctx context.Context, a core.Actor) (core.Change, error) {
 		others, err := s.store.Agents(ctx, a.OwnerID)
 		if err != nil {
@@ -373,6 +377,12 @@ func (s *Service) writeAgent(ctx context.Context, event string, fn func(context.
 // CheckKey returns who a key belongs to.
 func (s *Service) CheckKey(ctx context.Context, key string) (core.Actor, error) {
 	owner, g, err := s.store.AgentByKey(ctx, hash(key))
+	return s.active(ctx, owner, g, err)
+}
+
+// CheckAgent returns the actor for an agent whose token was found to be good.
+func (s *Service) CheckAgent(ctx context.Context, id core.ID) (core.Actor, error) {
+	owner, g, err := s.store.Agent(ctx, id)
 	return s.active(ctx, owner, g, err)
 }
 

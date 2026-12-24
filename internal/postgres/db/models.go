@@ -112,6 +112,43 @@ type List struct {
 	ArchivedAt *time.Time
 }
 
+type OauthChallenge struct {
+	ClientID  string
+	Challenge string
+	ExpiresAt time.Time
+}
+
+type OauthClient struct {
+	ID        string
+	Metadata  []byte
+	Approved  bool
+	CreatedAt time.Time
+}
+
+type OauthDocument struct {
+	ID        string
+	Domain    string
+	Record    []byte
+	ExpiresAt time.Time
+}
+
+type OauthGrant struct {
+	Kind      string
+	Signature string
+	RequestID string
+	ClientID  string
+	AgentID   core.ID
+	Data      []byte
+	Active    bool
+	ExpiresAt time.Time
+}
+
+type OauthRequest struct {
+	ID        string
+	Query     string
+	ExpiresAt time.Time
+}
+
 type Secret struct {
 	Name  string
 	Value []byte

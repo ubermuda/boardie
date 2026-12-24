@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/testcontainers/testcontainers-go"
@@ -30,9 +32,18 @@ func start() {
 		image = "postgres:18-alpine"
 	}
 	ctx := context.Background()
-	c, err := tcpostgres.Run(ctx, image,
-		tcpostgres.WithUsername("postgres"), tcpostgres.WithPassword("test"), tcpostgres.BasicWaitStrategies(),
-		testcontainers.WithCmdArgs("-c", "fsync=off", "-c", "max_connections=300"))
+	run := func() (*tcpostgres.PostgresContainer, error) {
+		return tcpostgres.Run(ctx, image,
+			tcpostgres.WithUsername("postgres"), tcpostgres.WithPassword("test"), tcpostgres.BasicWaitStrategies(),
+			testcontainers.WithCmdArgs("-c", "fsync=off", "-c", "max_connections=300"))
+	}
+	c, err := run()
+	// Packages are tested at the same time and share a cleanup container. The
+	// library fails when it finds that one half started by another package.
+	for i := 0; i < 5 && err != nil && strings.Contains(err.Error(), "reaper"); i++ {
+		time.Sleep(300 * time.Millisecond)
+		c, err = run()
+	}
 	if err != nil {
 		failed = err
 		return

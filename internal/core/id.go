@@ -43,4 +43,11 @@ func (id *ID) Scan(src any) error {
 	return nil
 }
 
-func (id ID) Value() (driver.Value, error) { return string(id), nil }
+// Value refuses anything that isn't an ID, so a mistyped one gets a clear
+// answer wherever it came from.
+func (id ID) Value() (driver.Value, error) {
+	if _, err := ParseID(string(id)); err != nil {
+		return nil, err
+	}
+	return string(id), nil
+}

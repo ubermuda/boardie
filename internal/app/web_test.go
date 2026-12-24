@@ -37,6 +37,10 @@ func TestPages(t *testing.T) {
 		t.Errorf("unknown board: %d", status)
 	}
 
+	if status, _, _ := owner.send("GET", "/b/nonsense", nil); status != 404 {
+		t.Errorf("not an ID: %d", status)
+	}
+
 	stranger := in.from(outside)
 	_, _, plain := stranger.send("GET", unknown, nil)
 	for _, at := range []string{board, card} {

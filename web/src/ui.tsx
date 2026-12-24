@@ -106,18 +106,19 @@ export const who = (a: { name: string; automated: boolean }) => a.automated ? a.
 export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 
 /**
- * For a small form: closes it when it is left while still empty. It waits for
+ * For a small form: closes it when it is left while still empty, or untouched
+ * when that is given. It waits for
  * the mouse button to come up, because closing moves what is below, and the
  * click would land on something else.
  */
-export function useLeave<T extends HTMLElement>(close: () => void) {
-  const ref = useRef<T>(null), latest = useRef(close)
-  latest.current = close
+export function useLeave<T extends HTMLElement>(close: () => void, untouched?: () => boolean) {
+  const ref = useRef<T>(null), latest = useRef({ close, untouched })
+  latest.current = { close, untouched }
   useEffect(() => {
     const el = ref.current!
     let down = false, timer = 0
-    const filled = () => [...el.querySelectorAll<HTMLInputElement>('input, textarea')].some((i) => i.value.trim())
-    const check = () => { if (el.isConnected && !el.contains(document.activeElement) && !filled()) latest.current() }
+    const empty = () => ![...el.querySelectorAll<HTMLInputElement>('input, textarea')].some((i) => i.value.trim())
+    const check = () => { if (el.isConnected && !el.contains(document.activeElement) && (latest.current.untouched ?? empty)()) latest.current.close() }
     const press = () => { down = true }
     const release = () => { down = false; clearTimeout(timer); timer = window.setTimeout(check) }
     const out = (e: FocusEvent) => { if (!down && document.hasFocus() && !el.contains(e.relatedTarget as Node | null)) timer = window.setTimeout(check) }

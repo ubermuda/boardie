@@ -1,4 +1,5 @@
 import { signal } from '@preact/signals'
+import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import {
   archiveCard, attach, createChecklist, createComment, createItem, deleteAttachment, deleteChecklist, deleteComment, deleteItem, describeCard,
@@ -99,9 +100,13 @@ const hide = (id: string, on: boolean) => {
   localStorage.setItem('hideDone', JSON.stringify(hidden.value))
 }
 
+function Leave({ close, untouched, onKeyDown, children }: { close: () => void; untouched: () => boolean; onKeyDown: (e: KeyboardEvent) => void; children: ComponentChildren }) {
+  return <div ref={useLeave<HTMLDivElement>(close, untouched)} onKeyDown={onKeyDown}>{children}</div>
+}
+
 function DescriptionPart({ id, text }: { id: string; text: string }) {
   const [draft, setDraft] = useState<string | null>(null)
-  const from = useRef('')
+  const from = useRef(''), down = useRef([0, 0] as [number, number])
   const edit = () => { from.current = text; setDraft(text) }
   const save = () => {
     const v = draft!
@@ -113,9 +118,19 @@ function DescriptionPart({ id, text }: { id: string; text: string }) {
   }
   return (
     <section>
-      <div class="head slim"><h3 class="sect"><Text size={16} />Description</h3>{draft === null && <button class="btn sm sec" onClick={edit}>Edit</button>}</div>
-      {draft === null ? text ? <Markdown text={text} /> : <p class="soft">No description yet.</p> : (
-        <div onKeyDown={(e) => {
+      <div class="head slim"><h3 class="sect"><Text size={16} />Description</h3>{draft === null && <button class="btn sm sec unseen" onClick={edit}>Edit description</button>}</div>
+      {draft === null ? (
+        // The button above is the same thing for the keyboard and screen readers.
+        <div class={'desc' + (text ? '' : ' none')} onPointerDown={(e) => { down.current = [e.clientX, e.clientY] }}
+          onClick={(e) => {
+            // A drag selects text, and a link opens.
+            const [x, y] = down.current
+            if (!e.shiftKey && Math.hypot(e.clientX - x, e.clientY - y) < 5 && !(e.target as Element).closest('a')) edit()
+          }}>
+          {text ? <Markdown text={text} /> : 'Add a description'}
+        </div>
+      ) : (
+        <Leave close={() => setDraft(null)} untouched={() => draft === from.current} onKeyDown={(e: KeyboardEvent) => {
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save() }
           // Escape would close the card and lose what was written.
           if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (draft === from.current) setDraft(null) }
@@ -125,7 +140,7 @@ function DescriptionPart({ id, text }: { id: string; text: string }) {
           {text !== from.current && <p class="warn">The description changed while you were writing. Saving replaces it, and the other version stays in the history.</p>}
           {draft.trim() && <div class="preview"><p class="hint strong">Preview</p><Markdown text={draft} /></div>}
           <div class="acts"><button class="btn sm" onClick={save}>Save</button><button class="btn sm sec" onClick={() => setDraft(null)}>Cancel</button></div>
-        </div>
+        </Leave>
       )}
     </section>
   )

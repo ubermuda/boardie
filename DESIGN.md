@@ -220,7 +220,7 @@ Faces, radio buttons and the loading ring are always circles.
   wait behind "Connect an agent". With nothing connected they are open from the
   start.
 - ★ Buttons under a list have clearly more space above them than there is between
-  the rows, so that they read as a separate group.
+  the rows, and the same light line as between the rows, with even space around it.
 - Forms open in place, in a gray box under what they belong to, not in a
   dialog. A box that opens scrolls into view and has the focus. Escape closes it
   and the focus goes back to its button. A new key is the exception: it can't be

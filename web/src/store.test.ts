@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { archiveCard, createCard, moveCard, newId, renameCard, spot } from './actions'
-import { internals, online, problem, shownBoard, shownCard } from './store'
+import { aboutToMove, internals, online, problem, shownBoard, shownCard } from './store'
 import { shownToast } from './toast'
 import type { Card, Event } from './types'
 
@@ -126,5 +126,24 @@ describe('places', () => {
   })
   it('get ids that sort by time', () => {
     expect(newId()).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+  })
+})
+
+describe('a move', () => {
+  it('is told while the card is still in its old place, whoever makes it', async () => {
+    const told: string[][] = [], tell = aboutToMove.tell
+    aboutToMove.tell = (id, list) => { told.push([id, list, ...shown()[list]!]) }
+    try {
+      internals.apply({ ...event(5, card('x', 'l2', 'a1')), type: 'card.moved' } as Event)
+      expect(told).toEqual([['x', 'l1', 'x', 'y']])
+      expect(aboutToMove.listOf('x')).toBe('l2')
+      replies = [{ status: 422, body: { detail: 'No.' } }]
+      moveCard('b', 'y', 'l2', 0)
+      expect(told[1]).toEqual(['y', 'l1', 'y'])
+      await settle()
+      expect(told[2]).toEqual(['y', 'l2', 'y', 'z', 'x']) // it goes back
+      internals.apply(event(6, card('z', 'l2', 'a0', 'renamed')))
+      expect(told.length).toBe(3)
+    } finally { aboutToMove.tell = tell }
   })
 })

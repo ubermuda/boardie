@@ -139,8 +139,20 @@ function toCard(d: CardBase, e: Event) {
   }
 }
 
+/** The page listens here, to show a move. It is told while the card is still where it was. */
+export const aboutToMove = {
+  tell: (_card: string, _list: string) => {},
+  /** The list a card is in now. */
+  listOf: (id: string) => { const b = boardOf(id), all = b && shownBoard(b).peek()?.cards; if (all) for (const [list, c] of all) if (c.some((x) => x.id === id)) return list; return undefined },
+}
+/** The person's own moves, and taking them back when saving fails. */
+function tellMoves(edits: Edit[]) {
+  for (const e of edits) if (e.kind === 'card' && 'set' in e && 'position' in e.set) { const list = aboutToMove.listOf(e.id); if (list) aboutToMove.tell(e.id, list) }
+}
+
 function apply(e: Event) {
   if (e.seq <= seen) return
+  if (e.type === 'card.moved' && e.cardId) { const list = aboutToMove.listOf(e.cardId); if (list) aboutToMove.tell(e.cardId, list) }
   seen = e.seq
   recent.push(e)
   if (recent.length > 2000) recent = recent.slice(-1000)
@@ -290,9 +302,10 @@ export function canEdit(): boolean {
  */
 export function change(what: string, edits: Edit[], send: () => Promise<Answer<unknown>>, { aside, at }: { aside?: boolean; at?: string } = {}): Promise<boolean> {
   if (!canEdit()) return Promise.resolve(false)
+  tellMoves(edits)
   const op: Op = { edits, seq: 0 }
   ops.value = [...ops.value, op]
-  const drop = () => { ops.value = ops.value.filter((o) => o !== op) }
+  const drop = () => { tellMoves(edits); ops.value = ops.value.filter((o) => o !== op) }
   const saved = queue.then(async () => {
     for (let again = false; ; again = true) {
       try {

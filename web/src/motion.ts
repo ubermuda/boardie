@@ -2,6 +2,7 @@
 // the space around them. It watches the page instead of living in each
 // component, so what is on screen is always right and only looks softer.
 import { drag, dropped } from './drag'
+import { forget, pictures, takeOff } from './glide'
 
 const inLine = '.card, .list:not(.new), .it, .cm, .parts > section, .wrap > .row, .rows > .row, .box'
 const alone = '.ft, .tile, .pop, .toast, dialog' // nothing around it has to make room
@@ -94,18 +95,19 @@ const scrolls = (box: HTMLElement) => box.matches('.cards') && box.scrollHeight 
 const inside = (box: HTMLElement) => box.matches('.parts') ? 'section' : box.matches('.wrap, .rows') ? '.row, .box' : `${inLine}, ${alone}`
 
 function look(all: MutationRecord[]) {
-  if (calm.matches || document.hidden || drag.peek() || dropped()) return
+  if (calm.matches || document.hidden || drag.peek() || dropped()) return forget()
+  const glides = takeOff()
   const boxes = new Map<HTMLElement, { came: Set<HTMLElement>; went: Map<HTMLElement, Gone>; other: boolean }>()
   for (const m of all) {
     const box = m.target as HTMLElement
     if (!box.isConnected) continue
     let c = boxes.get(box)
     if (!c) boxes.set(box, c = { came: new Set(), went: new Map(), other: false })
-    for (const n of m.removedNodes) if (n instanceof HTMLElement && !ghosts.has(n) && !n.isConnected) {
+    for (const n of m.removedNodes) if (n instanceof HTMLElement && !ghosts.has(n) && !pictures.has(n) && !glides.has(n) && !n.isConnected) {
       if (n.matches('.wait, .none')) c.other = true
       c.went.set(n, { el: n, next: m.nextSibling, prev: m.previousSibling })
     }
-    for (const n of m.addedNodes) if (n instanceof HTMLElement && !ghosts.has(n) && n.parentNode === box && !m.removedNodes.length) c.came.add(n)
+    for (const n of m.addedNodes) if (n instanceof HTMLElement && !ghosts.has(n) && !pictures.has(n) && !glides.has(n) && n.parentNode === box && !m.removedNodes.length) c.came.add(n)
   }
   // An element that was only moved also counts as removed, once.
   const moved = new Set<Node>()

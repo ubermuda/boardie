@@ -96,7 +96,7 @@ function Connect({ asked, close, done, makeKey }: { asked: boolean; close: () =>
       {h.steps(location.origin).map((s) => <CodeStep key={id + s.code} s={s} />)}
       {h.note && <p class="hint">{h.note}</p>}
       <details><summary><Down />Or use the command line</summary><div>
-        <p>For agents that work in a shell. Install the command first, as <span class="mono">docs/cli.md</span> in the <a data-plain href="/source.tar.gz">source code</a> explains.</p>
+        <p>For agents that work in a shell. <a href="https://github.com/ubermuda/boardie/blob/main/docs/cli.md#install" target="_blank" rel="noopener">Install the command</a> first.</p>
         <CodeStep key={'login'} s={{ say: 'Sign in. Your browser opens, and you approve it there.', code: 'boardie login ' + location.origin }} />
         <CodeStep key={'skill' + id} s={skill(id, location.origin)} />
       </div></details>

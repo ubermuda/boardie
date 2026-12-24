@@ -18,9 +18,7 @@ GitHub then runs every check, and only when they pass it publishes, in this orde
 A tag such as `v0.2.0-beta.1` becomes a pre-release: it doesn't move `latest`, and
 installs aren't told about it.
 
-**The first time only:** GitHub keeps a new image private. Open the
-[package settings](https://github.com/users/ubermuda/packages/container/boardie/settings)
-and make it public, or nobody else can download it.
+Afterwards, put the new number in the download command in [the command line guide](cli.md#install).
 
 To try all of this without publishing anything, start the Release workflow by hand on
 the [Actions page](https://github.com/ubermuda/boardie/actions/workflows/release.yml).

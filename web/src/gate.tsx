@@ -10,10 +10,8 @@ import { Act, focus, saving, Wait } from './ui'
 
 export function Gate({ at }: { at: string }) {
   const s = session.value
-  const inner = at === 'reset' ? <Reset /> : at === 'approve' && s.signedIn ? <Approve /> : null
-  const first = s.state === 'setup' ? <SetUp /> : s.askLocal ? <AskLocal /> : null
-  if (!inner && first) return <div class="kb sides"><main class="gate">{first}</main><Drift /></div>
-  return <div class="kb"><main class="gate">{inner ?? <SignIn />}</main></div>
+  const page = at === 'reset' ? <Reset /> : at === 'approve' && s.signedIn ? <Approve /> : s.state === 'setup' ? <SetUp /> : s.askLocal ? <AskLocal /> : <SignIn />
+  return <div class="kb sides"><main class="gate">{page}</main><Drift /></div>
 }
 
 /** Where to go once signed in. Only addresses of this app count. */

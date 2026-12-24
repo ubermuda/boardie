@@ -211,8 +211,9 @@ Faces, radio buttons and the loading ring are always circles.
   stays where it is.
 - None of it for people who ask their device for less motion.
 
-## First-time setup
+## Setup and sign-in
 
+- ★ Setup and sign-in look the same. So do a new password and approving an agent.
 - ★ The page has two sides: the form on the left, and cards sliding at an angle on
   the right. The cards are lists like the app's own.
 - ★ They lean to the right by 8 degrees, and the contrast is soft. The background

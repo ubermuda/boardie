@@ -6,6 +6,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"kanban/internal/attachments"
 	"kanban/internal/boards"
 	"kanban/internal/core"
 )
@@ -245,10 +246,16 @@ func (s *Server) boardRoutes(api huma.API) {
 // CardView is the whole card, put together from the modules that own its parts.
 type CardView struct {
 	boards.CardView
+	Attachments []attachments.Attachment `json:"attachments"`
 }
 
 // Card reads a whole card.
 func (s *Server) Card(ctx context.Context, id core.ID) (CardView, error) {
-	v, err := s.Boards.Card(ctx, id)
-	return CardView{v}, err
+	c, err := s.Boards.Card(ctx, id)
+	if err != nil {
+		return CardView{}, err
+	}
+	// Read after the rest: the live stream repeats what changed in between.
+	files, err := s.Attachments.OnCard(ctx, id)
+	return CardView{c, files}, err
 }

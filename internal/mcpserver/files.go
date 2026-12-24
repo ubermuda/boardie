@@ -1,0 +1,85 @@
+package mcpserver
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"io"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"kanban/internal/attachments"
+	"kanban/internal/core"
+)
+
+func toFile(a attachments.Attachment) file {
+	return file{ID: a.ID, Name: a.Name, Type: a.Type, Size: a.Size}
+}
+
+func (s *Server) fileTools(srv *mcp.Server) {
+	type which struct {
+		AttachmentID core.ID `json:"attachmentId"`
+		Small        bool    `json:"small,omitempty" jsonschema:"get the small version of an image"`
+	}
+	no := false
+	mcp.AddTool(srv, &mcp.Tool{
+		Name: "get_attachment", Title: "Get an attachment", Description: "Shows what is in an attachment: an image, text, or the file itself.",
+		Annotations: &mcp.ToolAnnotations{Title: "Get an attachment", ReadOnlyHint: true, OpenWorldHint: &no, DestructiveHint: &no},
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in which) (*mcp.CallToolResult, any, error) {
+		c, err := s.content(ctx, in.AttachmentID, in.Small)
+		if err != nil {
+			return nil, nil, explain("get_attachment", err)
+		}
+		return &mcp.CallToolResult{Content: []mcp.Content{c}}, nil, nil
+	})
+	add(srv, changes, "attach_file", "Attach a file", "Attaches a file to a card. Give what is in it as text, or as base64 for anything else.",
+		func(ctx context.Context, in struct {
+			CardID core.ID `json:"cardId"`
+			Name   string  `json:"name" jsonschema:"file name with its extension"`
+			Text   string  `json:"text,omitempty"`
+			Base64 string  `json:"base64,omitempty"`
+		}) (file, error) {
+			data := []byte(in.Text)
+			if in.Base64 != "" {
+				if in.Text != "" {
+					return file{}, core.Invalid("Give text or base64, not both.")
+				}
+				var err error
+				if data, err = base64.StdEncoding.DecodeString(strings.Join(strings.Fields(in.Base64), "")); err != nil {
+					return file{}, core.Invalid("That isn’t valid base64.")
+				}
+			}
+			a, err := s.files.Add(ctx, in.CardID, nil, in.Name, bytes.NewReader(data))
+			return toFile(a), err
+		})
+	add(srv, destroys, "delete_attachment", "Remove an attachment", "Removes an attachment from its card, for good.",
+		func(ctx context.Context, in struct {
+			AttachmentID core.ID `json:"attachmentId"`
+		}) (done, error) {
+			err := s.files.Delete(ctx, in.AttachmentID)
+			return done{err == nil}, err
+		})
+}
+
+func (s *Server) content(ctx context.Context, id core.ID, small bool) (mcp.Content, error) {
+	a, r, err := s.files.Open(ctx, id, small)
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case small:
+		return &mcp.ImageContent{Data: data, MIMEType: "image/jpeg"}, nil
+	case attachments.IsPicture(a.Type):
+		return &mcp.ImageContent{Data: data, MIMEType: a.Type}, nil
+	case utf8.Valid(data) && !bytes.ContainsRune(data, 0):
+		return &mcp.TextContent{Text: string(data)}, nil
+	}
+	return &mcp.EmbeddedResource{Resource: &mcp.ResourceContents{URI: s.url + "/api/v1/attachments/" + string(id) + "/file", MIMEType: a.Type, Blob: data}}, nil
+}

@@ -60,6 +60,7 @@ type (
 		Description string      `json:"description,omitempty" jsonschema:"Markdown"`
 		Checklists  []checklist `json:"checklists,omitempty"`
 		Comments    []comment   `json:"comments,omitempty" jsonschema:"oldest first"`
+		Attachments []file      `json:"attachments,omitempty" jsonschema:"get_attachment shows what is in them"`
 		History     []past      `json:"history" jsonschema:"newest first, the latest 20"`
 	}
 	checklist struct {
@@ -77,6 +78,12 @@ type (
 		Author string    `json:"author"`
 		Text   string    `json:"text" jsonschema:"Markdown"`
 		At     time.Time `json:"at"`
+	}
+	file struct {
+		ID   core.ID `json:"id"`
+		Name string  `json:"name"`
+		Type string  `json:"type"`
+		Size int64   `json:"size" jsonschema:"in bytes"`
 	}
 	past struct {
 		ID      core.ID   `json:"id"`
@@ -210,7 +217,11 @@ func (s *Server) tools(srv *mcp.Server) {
 			for _, m := range v.Comments {
 				out.Comments = append(out.Comments, comment{ID: m.ID, Author: m.Author.Name, Text: m.Text, At: m.CreatedAt})
 			}
-			return out, nil
+			files, err := s.files.OnCard(ctx, c.ID)
+			for _, f := range files {
+				out.Attachments = append(out.Attachments, toFile(f))
+			}
+			return out, err
 		})
 	add(srv, reads, "get_card_history", "Get a card's history", "Shows who changed a card and when, newest first, 50 at a time.",
 		func(ctx context.Context, in struct {
@@ -418,6 +429,8 @@ func (s *Server) tools(srv *mcp.Server) {
 		func(ctx context.Context, in commentID) (done, error) {
 			return ok(s.boards.DeleteComment(ctx, in.CommentID))
 		})
+
+	s.fileTools(srv)
 
 	// Archive
 	type thing struct {

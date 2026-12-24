@@ -10,6 +10,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"kanban/internal/attachments"
 	"kanban/internal/boards"
 	"kanban/internal/core"
 )
@@ -25,12 +26,13 @@ Prefer archiving to deleting: the archive can be undone, deleting can't. Only th
 
 type Server struct {
 	boards *boards.Service
+	files  *attachments.Service
 	url    string
 }
 
 // New returns the MCP endpoint. Requests must already say who they come from.
-func New(b *boards.Service, url, version string) http.Handler {
-	s := &Server{boards: b, url: url}
+func New(b *boards.Service, f *attachments.Service, url, version string) http.Handler {
+	s := &Server{boards: b, files: f, url: url}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "kanban", Title: "Kanban", Version: version}, &mcp.ServerOptions{
 		Instructions: instructions, SupportedProtocolVersions: versions, Capabilities: &mcp.ServerCapabilities{}, PageSize: 200,
 	})
@@ -60,12 +62,17 @@ func add[In, Out any](srv *mcp.Server, k kind, name, title, description string, 
 	mcp.AddTool(srv, &mcp.Tool{Name: name, Title: title, Description: description, Annotations: a},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
 			out, err := fn(ctx, in)
-			if err != nil && core.KindOf(err) == 0 {
-				if !errors.Is(err, context.Canceled) {
-					slog.Error("an MCP tool failed", "tool", name, "error", err)
-				}
-				err = errors.New("something went wrong on the server, try again")
-			}
-			return nil, out, err
+			return nil, out, explain(name, err)
 		})
+}
+
+// explain hides what only the person who runs the server should see.
+func explain(tool string, err error) error {
+	if err == nil || core.KindOf(err) != 0 {
+		return err
+	}
+	if !errors.Is(err, context.Canceled) {
+		slog.Error("an MCP tool failed", "tool", tool, "error", err)
+	}
+	return errors.New("something went wrong on the server, try again")
 }

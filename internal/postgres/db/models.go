@@ -34,6 +34,17 @@ type Agent struct {
 	LastActiveAt *time.Time
 }
 
+type Attachment struct {
+	ID         core.ID
+	CardID     core.ID
+	Name       string
+	Size       int64
+	Type       string
+	HasPreview bool
+	FileKey    string
+	CreatedAt  time.Time
+}
+
 type Board struct {
 	ID         core.ID
 	OwnerID    core.ID

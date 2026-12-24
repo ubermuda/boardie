@@ -128,15 +128,20 @@ Faces, radio buttons and the loading ring are always circles.
 
 ## The bird
 
-- ★ Boardie's icon is a blue bird with an orange wing. It is in the browser tab, the
+- ★ Boardie's icon is a soft blue bird with a sand wing. It is in the browser tab, the
   bar at the top, the phone's home screen, and on the pages before the boards.
-- Its blue is `#284dd7`, or `#6f93fd` in the dark, and the wing `#fec065`. These are only
-  for the bird. The rest of the app keeps its own colors.
+- These colors are only for the bird. The rest of the app keeps its own.
+
+  | | Blue | Wing | Behind it |
+  |---|---|---|---|
+  | Light | `#5370ac` | `#ebc792` | `#e9eef7` |
+  | Dark | `#8fa5d3` | `#e0bb88` | `#161d2c` |
+
 - In the app it is `<Logo>`: 26 px in the bar, and 52 px above the title on the pages
   before the boards. It follows the theme picked in the app. The one in the tab follows
   the device, and has a bigger eye and gap so that it reads at 16 px.
-- Where the background isn't ours, such as a home screen, it sits on `#e8effe`,
-  or on `#0d1429` in a dark version, as in the README.
+- Where the background isn't ours, such as a home screen, it sits on the
+  last color. The home screen always has the light one.
 
 ## Icons
 

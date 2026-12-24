@@ -279,14 +279,14 @@ function show(keys: string[], state: 'saving' | 'saved' | null) {
   for (const k of keys) state ? m.set(k, state) : m.delete(k)
   states.value = m
 }
-export function track(keys: string[], work: Promise<boolean>) {
+export function track(keys: string[], work: Promise<boolean>, plain = false) {
   if (!keys.length) return
   for (const k of keys) { busy.set(k, (busy.get(k) ?? 0) + 1); clearTimeout(fading.get(k)) }
   show(keys, 'saving')
   work.then((ok) => {
     const last = keys.filter((k) => { const n = busy.get(k)! - 1; n ? busy.set(k, n) : busy.delete(k); return !n })
-    show(last, ok ? 'saved' : null)
-    if (ok) for (const k of last) fading.set(k, setTimeout(() => { fading.delete(k); show([k], null) }, 1400))
+    show(last, ok && !plain ? 'saved' : null)
+    if (ok && !plain) for (const k of last) fading.set(k, setTimeout(() => { fading.delete(k); show([k], null) }, 1400))
   })
 }
 let queue: Promise<unknown> = Promise.resolve()
@@ -299,9 +299,10 @@ export function canEdit(): boolean {
 /**
  * Shows edits at once and saves them. Changes are sent one after the other, so
  * they arrive in the order they were made, except slow ones sent `aside`.
- * `at` is one more place that shows how it goes. Returns whether saving worked.
+ * `at` is one more place that shows how it goes, and `plain` leaves out the tick at the
+ * end. Returns whether saving worked.
  */
-export function change(what: string, edits: Edit[], send: () => Promise<Answer<unknown>>, { aside, at }: { aside?: boolean; at?: string } = {}): Promise<boolean> {
+export function change(what: string, edits: Edit[], send: () => Promise<Answer<unknown>>, { aside, at, plain }: { aside?: boolean; at?: string; plain?: boolean } = {}): Promise<boolean> {
   if (!canEdit()) return Promise.resolve(false)
   tellMoves(edits)
   const op: Op = { edits, seq: 0 }
@@ -328,7 +329,7 @@ export function change(what: string, edits: Edit[], send: () => Promise<Answer<u
   if (!aside) queue = saved
   // The first edit is what the person changed. The others only follow from it.
   const e = edits[0]
-  track([...(e && !('gone' in e) ? [e.kind === 'description' ? 'description:' + e.id : e.id] : []), ...(at ? [at] : [])], saved)
+  track([...(e && !('gone' in e) ? [e.kind === 'description' ? 'description:' + e.id : e.id] : []), ...(at ? [at] : [])], saved, plain)
   return saved
 }
 

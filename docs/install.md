@@ -8,8 +8,8 @@
    - `POSTGRES_PASSWORD`: any letters and digits, such as the output of
      `openssl rand -hex 24`. It is set the first time the database starts.
 2. `docker compose up -d --build`
-3. Open the address and create the account straight away. Until you do, anyone
-   who can reach the app can.
+3. Open the address and set it up straight away. Until you do, anyone who can
+   reach the app can. On your local network you can go without an account.
 
 It runs fine on a server with one core and 1 GB of memory.
 
@@ -56,7 +56,17 @@ when that applies to your own connection:
 - **"address"**: open the app at the address in `KANBAN_URL`, at an IP address
   or at `localhost`.
 
+  If nobody outside your network can reach the app at all, you can set
+  `KANBAN_ONLY_LOCAL=true` instead. Every visit that Docker hides then counts as
+  local, so never do this when the port is open to the internet.
+
 Agents and scripts always need a key or your approval, also at home.
+
+**Without an account:** on a new install, setup offers this when it is sure that
+you are on the local network. Everyone on that network can then change anything,
+settings included, and nobody gets in from outside. You can add an email and
+password later under Settings. If the app stops recognising your network, the
+command under "Forgotten password" below lets you add them too.
 
 ## Settings
 
@@ -66,6 +76,7 @@ Agents and scripts always need a key or your approval, also at home.
 | `KANBAN_DATABASE_URL` | required | `postgres://user:password@host/name` |
 | `KANBAN_LISTEN` | `:8080` | Where the server listens |
 | `KANBAN_TRUSTED_PROXIES` | | Your reverse proxies, separated by commas |
+| `KANBAN_ONLY_LOCAL` | `false` | Count visits that Docker hides as local, see above |
 | `KANBAN_FILES` | `/data/files` | Folder for attachments, or an S3 bucket |
 | `KANBAN_MAX_UPLOAD_MB` | `25` | Largest attachment |
 | `KANBAN_REQUESTS_PER_MINUTE` | `600` | Limit for each agent, script or browser |

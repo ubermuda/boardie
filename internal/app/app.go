@@ -71,9 +71,13 @@ func New(ctx context.Context, c config.Config, version string) (*App, error) {
 	}
 	stopping, stop := context.WithCancel(context.Background())
 	a.stop = stop
+	var hidden netip.Addr
+	if !c.OnlyLocal {
+		hidden = gateway()
+	}
 	a.API = api.New(api.Deps{
 		Config: c, Version: version, Boards: a.Boards, Access: a.Access, OAuth: grants, Attachments: a.Files, Hub: a.Hub, Journal: d,
-		Network:  access.Network{Base: c.Base, Proxies: c.Proxies, Gateway: gateway()},
+		Network:  access.Network{Base: c.Base, Proxies: c.Proxies, Gateway: hidden},
 		Sessions: d.Sessions(), Ping: d.Ping, Stopping: stopping,
 	})
 	r := chi.NewRouter()

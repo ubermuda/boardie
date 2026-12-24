@@ -17,8 +17,8 @@ cp .env.example .env    # then set a database password in it
 docker compose up -d --build
 ```
 
-Open http://localhost:8080 and create the account. There is only one: after
-that, nobody else can sign up.
+Open http://localhost:8080 and set it up. There is one account: after
+that, nobody else can sign up. On your local network you can go without one.
 
 [docs/install.md](docs/install.md) has the rest: your own address, reverse
 proxies, all settings, updates, backups and how to restore them.

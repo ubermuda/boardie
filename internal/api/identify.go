@@ -20,8 +20,11 @@ const (
 // Visitor is who a request comes from.
 type Visitor struct {
 	Actor core.Actor // empty when nobody
-	// SignedIn is false for someone let in by the local network setting.
+	// SignedIn is false for someone let in by the local network setting, unless
+	// there is no way to sign in. Then everyone on that network is the owner.
 	SignedIn bool
+	// Local is known for browsers that aren't signed in.
+	Local bool
 	// Failed is why a key was refused.
 	Failed error
 	// Still checks that the visitor has not lost access since.
@@ -104,12 +107,12 @@ func (s *Server) browser(r *http.Request) (Visitor, error) {
 	}
 	a, err := s.Access.Account(ctx)
 	if core.KindOf(err) == core.KindNotFound {
-		return Visitor{}, nil
+		return Visitor{Local: true}, nil
 	}
 	if err != nil || a.LocalSignIn != access.Skip {
 		return Visitor{}, err
 	}
-	return Visitor{Actor: access.Person(a.OwnerID), Still: func(ctx context.Context) bool {
+	return Visitor{Actor: access.Person(a.OwnerID), SignedIn: !a.CanSignIn(), Local: true, Still: func(ctx context.Context) bool {
 		a, err := s.Access.Account(ctx)
 		return err == nil && a.LocalSignIn == access.Skip
 	}}, nil

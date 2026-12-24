@@ -54,10 +54,7 @@ func cleanEmail(e string) (string, error) {
 
 // CreateAccount makes the first account. After that, sign-up is closed.
 func (s *Service) CreateAccount(ctx context.Context, email, password string) (Account, error) {
-	closed := core.Conflict("This install already has an account. Sign in instead.")
-	if _, err := s.store.Account(ctx); err == nil {
-		return Account{}, closed
-	} else if core.KindOf(err) != core.KindNotFound {
+	if err := s.isNew(ctx); err != nil {
 		return Account{}, err
 	}
 	email, err := cleanEmail(email)
@@ -69,13 +66,59 @@ func (s *Service) CreateAccount(ctx context.Context, email, password string) (Ac
 		return Account{}, err
 	}
 	a := Account{OwnerID: core.NewID(), Email: email, PasswordHash: hash, LocalSignIn: NotChosen, CreatedAt: core.Now()}
-	if err := s.store.InsertAccount(ctx, a); err != nil {
-		if core.KindOf(err) == core.KindConflict {
-			return Account{}, closed
-		}
+	return a, s.insert(ctx, a)
+}
+
+// SkipAccount opens the install to the local network, without a way to sign
+// in. The caller makes sure that this comes from the local network.
+func (s *Service) SkipAccount(ctx context.Context) error {
+	if err := s.isNew(ctx); err != nil {
+		return err
+	}
+	return s.insert(ctx, Account{OwnerID: core.NewID(), LocalSignIn: Skip, CreatedAt: core.Now()})
+}
+
+var errSetUp = core.Conflict("This install is already set up. Open it again.")
+
+func (s *Service) isNew(ctx context.Context) error {
+	_, err := s.store.Account(ctx)
+	if err == nil {
+		return errSetUp
+	}
+	if core.KindOf(err) == core.KindNotFound {
+		return nil
+	}
+	return err
+}
+
+func (s *Service) insert(ctx context.Context, a Account) error {
+	err := s.store.InsertAccount(ctx, a)
+	if core.KindOf(err) == core.KindConflict {
+		return errSetUp
+	}
+	return err
+}
+
+// AddPassword gives an install without one an email and password.
+func (s *Service) AddPassword(ctx context.Context, email, password string) (Account, error) {
+	email, err := cleanEmail(email)
+	if err != nil {
 		return Account{}, err
 	}
-	return a, nil
+	hash, err := hashPassword(ctx, password)
+	if err != nil {
+		return Account{}, err
+	}
+	var out Account
+	err = s.update(ctx, func(_ context.Context, a *Account) error {
+		if a.PasswordHash != "" {
+			return core.Conflict("There is already an email and password. Sign in with them.")
+		}
+		a.Email, a.PasswordHash = email, hash
+		out = *a
+		return nil
+	})
+	return out, err
 }
 
 // CheckPassword returns the account when the email and password match it.
@@ -83,6 +126,9 @@ func (s *Service) CheckPassword(ctx context.Context, email, password string) (Ac
 	a, err := s.store.Account(ctx)
 	if err != nil {
 		return Account{}, err
+	}
+	if a.PasswordHash == "" {
+		return Account{}, core.Unauthorized("This install has no password yet.")
 	}
 	ok, err := checkPassword(ctx, password, a.PasswordHash)
 	if err != nil {
@@ -110,6 +156,9 @@ func (s *Service) update(ctx context.Context, fn func(ctx context.Context, a *Ac
 		if err := fn(ctx, &a); err != nil {
 			return err
 		}
+		if !a.CanSignIn() && a.LocalSignIn != Skip {
+			return core.Invalid("Nobody could get in any more. Add an email and password first.")
+		}
 		return s.store.UpdateAccount(ctx, a)
 	})
 }
@@ -130,21 +179,24 @@ func (s *Service) ChangePassword(ctx context.Context, current, next string) erro
 	if err != nil {
 		return err
 	}
+	if a.PasswordHash == "" {
+		return core.Invalid("There is no password yet.")
+	}
 	if ok, err := checkPassword(ctx, current, a.PasswordHash); err != nil {
 		return err
 	} else if !ok {
 		return core.Invalid("The current password isn’t right.")
 	}
-	return s.setPassword(ctx, next, func(Account) error { return nil })
+	return s.setPassword(ctx, next, func(*Account) error { return nil })
 }
 
-func (s *Service) setPassword(ctx context.Context, password string, allowed func(Account) error) error {
+func (s *Service) setPassword(ctx context.Context, password string, allowed func(*Account) error) error {
 	hash, err := hashPassword(ctx, password)
 	if err != nil {
 		return err
 	}
 	return s.update(ctx, func(ctx context.Context, a *Account) error {
-		if err := allowed(*a); err != nil {
+		if err := allowed(a); err != nil {
 			return err
 		}
 		a.PasswordHash, a.ResetHash, a.ResetUntil = hash, nil, nil
@@ -177,7 +229,7 @@ func (s *Service) SendReset(ctx context.Context, email string) error {
 	if err != nil {
 		return err
 	}
-	if !strings.EqualFold(strings.TrimSpace(email), a.Email) {
+	if a.Email == "" || !strings.EqualFold(strings.TrimSpace(email), a.Email) {
 		return nil
 	}
 	link, err := s.NewResetLink(ctx)
@@ -196,13 +248,17 @@ func (s *Service) SendReset(ctx context.Context, email string) error {
 	return nil
 }
 
-// ResetPassword sets a new password with the secret from a reset link.
-func (s *Service) ResetPassword(ctx context.Context, token, password string) error {
-	return s.setPassword(ctx, password, func(a Account) error {
+// ResetPassword sets a new password with the secret from a reset link. An
+// install without an email needs one too.
+func (s *Service) ResetPassword(ctx context.Context, token, email, password string) error {
+	return s.setPassword(ctx, password, func(a *Account) (err error) {
 		if a.ResetUntil == nil || core.Now().After(*a.ResetUntil) || subtle.ConstantTimeCompare(a.ResetHash, hash(token)) != 1 {
 			return core.Invalid("This link has expired or was already used. Ask for a new one.")
 		}
-		return nil
+		if a.Email == "" {
+			a.Email, err = cleanEmail(email)
+		}
+		return err
 	})
 }
 

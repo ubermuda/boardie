@@ -11,6 +11,7 @@ services:
       KANBAN_DATABASE_URL: postgres://kanban:${POSTGRES_PASSWORD:?choose a database password}@db/kanban?sslmode=disable
       # Everything below is optional, see docs/install.md
       KANBAN_TRUSTED_PROXIES: ${KANBAN_TRUSTED_PROXIES:-}
+      KANBAN_ONLY_LOCAL: ${KANBAN_ONLY_LOCAL:-false}
       KANBAN_MAX_UPLOAD_MB: ${KANBAN_MAX_UPLOAD_MB:-25}
       KANBAN_REQUESTS_PER_MINUTE: ${KANBAN_REQUESTS_PER_MINUTE:-600}
       KANBAN_SMTP_HOST: ${KANBAN_SMTP_HOST:-}

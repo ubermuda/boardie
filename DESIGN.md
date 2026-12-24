@@ -25,8 +25,10 @@ exist yet. What a feature does, or that it exists, goes in `docs/product.md`.
 ## The Soft look
 
 - ★ A pale background tinted by the board's color, with rounded lists and cards.
+- ★ Less round than it was at first. This is on trial since 2026-12-24, and one
+  commit, "Less round corners", so it is easy to undo.
 - ★ Figtree for all text. It comes with the app: nothing loads from elsewhere.
-- ★ A list's name sits in a pill in the list's color, never in a colored band
+- ★ A list's name sits in a small label in the list's color, never in a colored band
   across the full width of the list.
 - Color says something: which board, which list, the main action, a problem.
   Everything else is gray.
@@ -53,9 +55,19 @@ exist yet. What a feature does, or that it exists, goes in `docs/product.md`.
 | `--line` | Borders |
 | `--g`, `--lc` | The board's color, the list's color |
 
-Corners: 28 px for dialogs, 24 for lists and large panels, 16 for cards, 14 for
-fields, fully round for buttons and pills. What sits inside something has
-smaller corners than what is around it, except buttons.
+Corners are variables at the top of `web/src/style.css`. Always use those:
+
+| Variable | For | Size |
+|---|---|---|
+| `--r-dialog` | Dialogs | 14 px |
+| `--r-list` | Lists, menus, large panels, messages | 12 px |
+| `--r-card` | Cards, fields, boxes in a dialog | 8 px |
+| `--r-button` | Buttons, tabs, list names | 8 px |
+| `--r-small` | Menu items, color swatches, items | 6 px |
+| `--r-tiny` | Tags, keys, progress bars | 4 px |
+
+What sits inside something never has larger corners than what is around it.
+Faces, radio buttons and the loading ring are always circles.
 
 ## The bar
 

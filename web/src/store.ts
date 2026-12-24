@@ -79,7 +79,11 @@ function once(key: string, load: () => Promise<void>): Promise<void> {
 }
 
 export const loadBoard = (id: string, again = false) => boards.has(id) && !again ? Promise.resolve() : once('b' + id, async () => keepBoard(await get<BoardView>('/boards/' + id)))
-export const loadCard = (id: string, again = false) => cards.has(id) && !again ? Promise.resolve() : once('c' + id, async () => keepCard(await get<CardView>('/cards/' + id)))
+export const loadCard = (id: string, again = false) => cards.has(id) && !again ? Promise.resolve() : once('c' + id, async () => {
+  // A card made a moment ago may still be on its way to the server.
+  if (ops.value.some((o) => o.edits.some((e) => e.id === id && 'make' in e))) await queue
+  keepCard(await get<CardView>('/cards/' + id))
+})
 export const loadBoards = () => summaries && !summariesStale ? Promise.resolve() : once('all', async () => {
   summariesStale = false
   summaries = await get<BoardSummary[]>('/boards')
@@ -103,6 +107,8 @@ export function boardOf(card: string): string | undefined {
   const known = cards.get(card)?.card.boardId
   if (known) return known
   for (const [id, b] of boards) if (b.cards.has(card)) return id
+  // Just made, and not saved yet.
+  for (const o of ops.value) for (const e of o.edits) if (e.kind === 'card' && e.id === card && 'make' in e) return (e.make as Card).boardId
   return undefined
 }
 
@@ -240,6 +246,28 @@ if (typeof document !== 'undefined') {
 /* Changes by the person */
 
 export const problem = signal<string | null>(null)
+
+/**
+ * What is being saved, or just was, by the ID of the thing or by a name for a
+ * place on the screen. <State> shows it there.
+ */
+export const states = signal<ReadonlyMap<string, 'saving' | 'saved'>>(new Map())
+const busy = new Map<string, number>(), fading = new Map<string, ReturnType<typeof setTimeout>>()
+function show(keys: string[], state: 'saving' | 'saved' | null) {
+  const m = new Map(states.value)
+  for (const k of keys) state ? m.set(k, state) : m.delete(k)
+  states.value = m
+}
+function track(keys: string[], work: Promise<boolean>) {
+  if (!keys.length) return
+  for (const k of keys) { busy.set(k, (busy.get(k) ?? 0) + 1); clearTimeout(fading.get(k)) }
+  show(keys, 'saving')
+  work.then((ok) => {
+    const last = keys.filter((k) => { const n = busy.get(k)! - 1; n ? busy.set(k, n) : busy.delete(k); return !n })
+    show(last, ok ? 'saved' : null)
+    if (ok) for (const k of last) fading.set(k, setTimeout(() => { fading.delete(k); show([k], null) }, 1400))
+  })
+}
 let queue: Promise<unknown> = Promise.resolve()
 
 export function canEdit(): boolean {
@@ -250,9 +278,9 @@ export function canEdit(): boolean {
 /**
  * Shows edits at once and saves them. Changes are sent one after the other, so
  * they arrive in the order they were made, except slow ones sent `aside`.
- * Returns whether saving worked.
+ * `at` is one more place that shows how it goes. Returns whether saving worked.
  */
-export function change(what: string, edits: Edit[], send: () => Promise<Answer<unknown>>, aside = false): Promise<boolean> {
+export function change(what: string, edits: Edit[], send: () => Promise<Answer<unknown>>, { aside, at }: { aside?: boolean; at?: string } = {}): Promise<boolean> {
   if (!canEdit()) return Promise.resolve(false)
   const op: Op = { edits, seq: 0 }
   ops.value = [...ops.value, op]
@@ -276,12 +304,20 @@ export function change(what: string, edits: Edit[], send: () => Promise<Answer<u
     }
   })
   if (!aside) queue = saved
+  // The first edit is what the person changed. The others only follow from it.
+  const e = edits[0]
+  track([...(e && !('gone' in e) ? [e.kind === 'description' ? 'description:' + e.id : e.id] : []), ...(at ? [at] : [])], saved)
   return saved
 }
 
-/** For calls without anything to show first. */
-export async function run<T>(method: string, path: string, body?: unknown): Promise<T | undefined> {
+/** For calls without anything to show first. `at` is the place that shows how it goes. */
+export async function run<T>(method: string, path: string, body?: unknown, at?: string): Promise<T | undefined> {
   if (!canEdit()) return
+  const work = send<T>(method, path, body)
+  if (at) track([at], work.then((r) => r !== undefined))
+  return work
+}
+async function send<T>(method: string, path: string, body?: unknown): Promise<T | undefined> {
   try { return (await call<T>(method, path, body)).data ?? ({} as T) } catch (e) { problem.value = e instanceof ApiError ? e.message : 'The server can’t be reached. Try again.' }
 }
 

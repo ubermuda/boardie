@@ -1,10 +1,10 @@
-import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { BoardMenu, BoardScreen } from './board'
 import { BoardsScreen } from './boards'
 import { path } from './router'
 import { boardOf, loadCard, online, session, shownBoard } from './store'
 import { shownToast } from './toast'
-import { Ask, Dialog, later, Logo } from './ui'
+import { Ask, Dialog, later, Logo, State, Wait } from './ui'
 
 const CardDialog = later(() => import('./card').then((m) => m.CardDialog))
 const Archive = later(() => import('./archive').then((m) => m.ArchiveScreen))
@@ -44,7 +44,7 @@ export function App() {
 function FindCard({ id }: { id: string }) {
   const [missing, setMissing] = useState(false)
   useEffect(() => { loadCard(id).catch(() => setMissing(true)) }, [id])
-  return missing ? <main class="page"><div class="wrap"><h1>This card doesn’t exist</h1><p class="hint big">It may have been deleted. <a href="/">See your boards</a></p></div></main> : <main class="lists" />
+  return missing ? <main class="page"><div class="wrap"><h1>This card doesn’t exist</h1><p class="hint big">It may have been deleted. <a href="/">See your boards</a></p></div></main> : <main class="lists"><Wait /></main>
 }
 
 function Bar({ board, at }: { board: string | undefined; at: string }) {
@@ -61,7 +61,7 @@ function Bar({ board, at }: { board: string | undefined; at: string }) {
   return (
     <header class="top">
       <a href="/" aria-label="All boards" aria-current={here('')}><Logo /><span class="wide">Boards</span></a>
-      {board && <BoardMenu key={board} id={board} />}
+      {board && <><BoardMenu key={board} id={board} /><State id={board} /></>}
       <div class="gap" />
       <a href="/archive" aria-current={here('archive')} onPointerEnter={Archive.preload}>Archive</a>
       <button class="wide" onClick={() => setKeys(true)}>Shortcuts</button>
@@ -81,5 +81,8 @@ const Shortcuts = ({ close }: { close: () => void }) => (
 
 function Toast() {
   const t = shownToast.value
-  return <div role="status" aria-live="polite">{t && <div class="toast"><span>{t.text}</span>{t.undo && <button onClick={() => { shownToast.value = null; t.undo!() }}>Undo</button>}</div>}</div>
+  const el = useRef<HTMLDivElement>(null)
+  // As a popover it is also above an open card.
+  useLayoutEffect(() => { el.current?.hidePopover?.(); el.current?.showPopover?.() }, [t])
+  return <div role="status" aria-live="polite">{t && <div class="toast" popover="manual" ref={el}>{t.at && <State id={t.at} />}<span>{t.text}</span>{t.undo && <button onClick={() => { shownToast.value = null; t.undo!() }}>Undo</button>}</div>}</div>
 }

@@ -6,7 +6,7 @@ import { loadAgents, online, problem, run, session, shownAgents } from './store'
 import { setTheme, theme, type Theme } from './theme'
 import { toast } from './toast'
 import type { Agent, SignInSettings } from './types'
-import { Dialog, Edit, focus, question, when } from './ui'
+import { Act, Dialog, Edit, focus, question, saving, State, Wait, when } from './ui'
 
 const tabs = [['', 'Agents and scripts'], ['sign-in', 'Sign-in'], ['appearance', 'Appearance']] as const
 
@@ -36,6 +36,7 @@ function Agents() {
       <h2>Agents and scripts</h2>
       <p class="lead gapped">Connect AI agents and scripts to your boards. Each one can do anything you can do on a board, and its changes show under its name.</p>
       <button class="btn gapped" onClick={() => setOpen(true)}>Add agent or script</button>
+      {!all && <Wait />}
       {all?.length === 0 && <p class="none">Nothing is connected yet.</p>}
       {all?.map((a) => <AgentLine key={a.id} a={a} />)}
       {open && <AddAgent close={() => setOpen(false)} />}
@@ -47,10 +48,10 @@ const about = (a: Agent) => `${a.kind === 'key' ? `Uses a key ending in ${a.keyE
 
 function AgentLine({ a }: { a: Agent }) {
   const [editing, setEditing] = useState(false)
-  const cut = () => { question.value = { title: `Disconnect ${a.name}?`, text: 'It will lose access right away. Its past changes and comments will stay.', label: 'Disconnect', yes: () => run('DELETE', '/agents/' + a.id) } }
+  const cut = () => { question.value = { title: `Disconnect ${a.name}?`, text: 'It will lose access right away. Its past changes and comments will stay.', label: 'Disconnect', wait: true, yes: async () => { if (await run('DELETE', '/agents/' + a.id)) toast(`${a.name} is disconnected`) } } }
   return (
     <div class="row"><div class="grow">
-      {editing ? <Edit aria-label="Name" take={focus} maxLength={80} value={a.name} save={(name) => run('PATCH', '/agents/' + a.id, { name })} done={() => setEditing(false)} /> : <p class="strong">{a.name}</p>}
+      {editing ? <Edit aria-label="Name" take={focus} maxLength={80} value={a.name} save={(name) => run('PATCH', '/agents/' + a.id, { name }, a.id)} done={() => setEditing(false)} /> : <p class="strong">{a.name}<State id={a.id} /></p>}
       <p class="hint">{about(a)}</p></div>
       <button class="btn sm sec" onClick={() => setEditing(true)}>Rename</button><button class="btn sm sec bad" onClick={cut}>Disconnect</button>
     </div>
@@ -94,7 +95,7 @@ function AddAgent({ close }: { close: () => void }) {
       <form class="stack" onSubmit={make}>
         <div><label class="l" for="ag">Name</label><input class="field" id="ag" ref={focus} maxLength={80} value={name} onInput={(e) => setName(e.currentTarget.value)} /><p class="hint" style="margin-top:6px">Shown next to every change it makes. For example: Claude Code, or Backup script.</p></div>
         {alert}
-        <div class="acts"><button class="btn" type="submit" disabled={busy}>Create key</button><button class="btn sec" type="button" onClick={close}>Cancel</button></div>
+        <div class="acts"><button class="btn" type="submit" {...saving(busy)}>Create key</button><button class="btn sec" type="button" onClick={close}>Cancel</button></div>
       </form>
       <div class="more"><h3>No key needed for some agents</h3><p>If your agent can sign in by itself, give it this address. It will ask you to approve it here.</p><p class="addr">{location.origin}/mcp</p></div>
     </Dialog>
@@ -105,7 +106,7 @@ function AddAgent({ close }: { close: () => void }) {
 
 export const networks = [['ask', 'Ask me to sign in', 'Safest if other people use your network.'], ['skip', 'Skip sign-in', 'Anyone on your network can open the app and change anything in it.']] as const
 export function Networks({ value, pick }: { value: string; pick: (v: 'ask' | 'skip') => void }) {
-  return <>{networks.map(([id, label, text]) => <Option key={id} on={value === id} pick={() => pick(id)}><span class="strong">{label}</span><span class="hint">{text}</span></Option>)}</>
+  return <>{networks.map(([id, label, text]) => <Option key={id} on={value === id} pick={() => pick(id)}><span class="strong">{label}{value === id && <State id="networks" />}</span><span class="hint">{text}</span></Option>)}</>
 }
 const Option = ({ on, pick, children }: { on: boolean; pick: () => void; children: ComponentChildren }) => <button type="button" class="opt" aria-pressed={on} onClick={pick}><span class="dot" /><span>{children}</span></button>
 
@@ -125,14 +126,15 @@ function SignIn() {
     const result = new URLSearchParams(location.search).get('oidc')
     if (result) { problem.value = `Connecting ${session.value.oidcName} didn’t work. Try again.`; history.replaceState(history.state, '', location.pathname) }
   }, [])
-  if (!s) return null
+  if (!s) return <Wait />
   const pick = async (v: 'ask' | 'skip') => {
     const was = s
     set({ ...s, localSignIn: v })
-    if (!await run('PATCH', '/settings/sign-in', { localSignIn: v })) set(was)
+    if (!await run('PATCH', '/settings/sign-in', { localSignIn: v }, 'networks')) set(was)
   }
-  const link = async () => { const r = await run<{ url: string }>('POST', '/oidc/start', { link: true }); if (r) location.assign(r.url) }
+  const link = async () => { const r = await run<{ url: string }>('POST', '/oidc/start', { link: true }); if (r) location.assign(r.url); return r }
   const name = session.value.oidcName
+  const unlink = () => { question.value = { title: `Disconnect ${name}?`, text: `You won’t be able to sign in with ${name} until you connect it again.`, label: 'Disconnect', wait: true, yes: async () => { if (await run('DELETE', '/oidc')) { await load(); toast(`${name} is disconnected`) } } } }
   return (
     <>
       <h2>On your local network</h2>
@@ -141,8 +143,8 @@ function SignIn() {
       <h2>Ways to sign in</h2>
       <div class="row"><div class="grow"><p class="strong">Email and password</p><p class="hint">{s.email}</p></div><button class="btn sm sec" onClick={() => setChanging(true)}>Change password</button></div>
       {name && <div class="row"><div class="grow"><p class="strong">{name}</p><p class="hint">{s.oidcLinked ? 'Connected' : 'Not connected yet'}</p></div>
-        {s.oidcLinked ? <button class="btn sm sec" onClick={async () => { if (await run('DELETE', '/oidc')) load() }}>Disconnect</button> : <button class="btn sm sec" onClick={link}>Connect</button>}</div>}
-      <div class="row"><button class="btn sec" onClick={async () => { if (await run('DELETE', '/session')) location.assign('/') }}>Sign out</button></div>
+        {s.oidcLinked ? <button class="btn sm sec bad" onClick={unlink}>Disconnect</button> : <Act class="btn sm sec" act={link}>Connect</Act>}</div>}
+      <div class="row"><Act class="btn sec" act={async () => { const ok = await run('DELETE', '/session'); if (ok) location.assign('/'); return ok }}>Sign out</Act></div>
       {changing && <ChangePassword close={() => setChanging(false)} />}
     </>
   )
@@ -159,7 +161,7 @@ function ChangePassword({ close }: { close: () => void }) {
         <div><label class="l" for="pc">Current password</label><input class="field" id="pc" type="password" autocomplete="current-password" ref={focus} value={current} onInput={(e) => setCurrent(e.currentTarget.value)} /></div>
         <div><label class="l" for="pn">New password</label><input class="field" id="pn" type="password" autocomplete="new-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} /><p class="hint" style="margin-top:6px">At least 10 characters.</p></div>
         {alert}
-        <div class="acts"><button class="btn" type="submit" disabled={busy}>Change password</button><button class="btn sec" type="button" onClick={close}>Cancel</button></div>
+        <div class="acts"><button class="btn" type="submit" {...saving(busy)}>Change password</button><button class="btn sec" type="button" onClick={close}>Cancel</button></div>
       </form>
     </Dialog>
   )

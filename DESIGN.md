@@ -214,7 +214,11 @@ Faces, radio buttons and the loading ring are always circles.
 ## First-time setup
 
 - ★ The page has two sides: the form on the left, and cards sliding at an angle on
-  the right. On trial. The cards are lists like the app's own, on the board color.
+  the right. The cards are lists like the app's own.
+- ★ They lean to the right, and the contrast is soft. The background is a muted
+  blue, not the full board color.
+- ★ The line between the two sides is soft. The cards fade into the background of
+  the form.
 - Neighbouring columns go in opposite directions, at about 14 px a second, and the
   loop has no visible start. It is only there to look at: no clicks, no focus,
   nothing for screen readers.

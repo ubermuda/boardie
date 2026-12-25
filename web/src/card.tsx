@@ -1,4 +1,4 @@
-import { Archive } from 'lucide'
+import { Archive, ChevronRight } from 'lucide'
 import { signal } from '@preact/signals'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
@@ -16,7 +16,9 @@ import { toast } from './toast'
 import type { Attachment, Comment, HistoryEntry, Item } from './types'
 import { Act, Auto, Clip, Close, Dialog, Edit, Face, focus, icon, Person, plural, Plus, question, Speech, State, Text, Time, useLeave, Wait, who } from './ui'
 
-const Box = icon(Archive)
+const Box = icon(Archive), Side = icon(ChevronRight, 16, 2)
+// Whether the sidebar is only icons, remembered in this browser.
+const strip = signal(localStorage.getItem('stripCard') === 'y')
 const sure = (title: string, text: string, label: string, yes: () => void) => { question.value = { title, text, label, yes } }
 
 export function CardDialog({ id, board }: { id: string; board: string }) {
@@ -38,7 +40,7 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
   const restore = async () => { const ok = await run('POST', `/cards/${id}/restore`); if (ok) toast(`${c.title} is back`); return ok }
   const add = (files: Iterable<File>) => { if (!d || archived) return; show(false); added.current = '.ft'; for (const f of files) attach(id, f, session.value.maxUploadMb) }
   return (
-    <Dialog label={c.title} width={740} close={close} padded={false} tall drop={add} dropText={d && !archived ? 'Drop to attach' : ''}>
+    <Dialog label={c.title} width={820} close={close} padded={false} tall drop={add} dropText={d && !archived ? 'Drop to attach' : ''}>
       <div class="ct">
         <div class="tt"><span class="cid">{c.code}</span><Edit class="field title" multiline aria-label="Card title" maxLength={500} value={c.title} readOnly={archived} save={(t: string) => renameCard(id, t)} /></div>
         <span class="slot"><State id={'title:' + id} /></span>
@@ -46,22 +48,25 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
       </div>
       {archived && <div class="note"><span class="grow">This card is archived.</span><Act class="btn sm" act={restore}>Restore</Act></div>}
       {noList && <div class="note"><span class="grow">This card’s list is archived. Restore the list to change the card.</span><Act class="btn sm" act={() => run('POST', `/lists/${c.listId}/restore`)}>Restore list</Act></div>}
-      <div class="does">
-        <div class="tools" inert={archived}>
-          {b && !noList && <Choose label="List" value={c.listId} options={b.lists.map((l) => ({ id: l.id, name: l.name, dot: l.color }))} pick={(to) => moveCard(board, id, to, -1)} mark={<State id={'list:' + id} />} />}
-          <button class="btn sec" title="Add checklist" onClick={() => { show(false); added.current = '.kh'; createChecklist(id) }}><Plus /><Checklist /><span>Add checklist</span></button>
-          <label class="btn sec file" title="Attach a file"><Clip /><span>Attach a file</span><input type="file" multiple onChange={(e) => { add([...e.currentTarget.files ?? []]); e.currentTarget.value = '' }} /></label>
+      <div class={'two' + (strip.value ? ' strip' : '')}>
+        <div class="does">
+          <div class="tools" inert={archived}>
+            {b && !noList && <Choose label="List" value={c.listId} options={b.lists.map((l) => ({ id: l.id, name: l.name, dot: l.color }))} pick={(to) => moveCard(board, id, to, -1)} mark={<State id={'list:' + id} />} />}
+            <button class="btn sec" title="Add checklist" onClick={() => { show(false); added.current = '.kh'; createChecklist(id) }}><Checklist /><span>Add checklist</span></button>
+            <label class="btn sec file" title="Attach a file"><Clip /><span>Attach a file</span><input type="file" multiple onChange={(e) => { add([...e.currentTarget.files ?? []]); e.currentTarget.value = '' }} /></label>
+          </div>
+          <button class="btn sec" title="History" aria-pressed={history} onClick={() => show(!history)}><Clock /><span>History</span></button>
+          {!archived && <button class="btn sec" title="Archive card" onClick={() => {
+            question.value = { title: 'Archive this card?', text: 'It leaves the board. You can bring it back from the archive.', label: 'Archive', safe: true, yes: () => { close(); archiveCard(board, id) } }
+          }}><Box /><span>Archive card</span></button>}
+          <button class="btn sec fit" title={strip.value ? 'Expand' : 'Collapse'} aria-label={strip.value ? 'Expand the sidebar' : 'Collapse the sidebar'} onClick={() => { strip.value = !strip.value; localStorage.setItem('stripCard', strip.value ? 'y' : '') }}><Side /><span>Collapse</span></button>
         </div>
-        <button class="btn sec" title="History" aria-pressed={history} onClick={() => show(!history)}><Clock /><span>History</span></button>
-        {!archived && <button class="btn sec" title="Archive card" onClick={() => {
-          question.value = { title: 'Archive this card?', text: 'It leaves the board. You can bring it back from the archive.', label: 'Archive', safe: true, yes: () => { close(); archiveCard(board, id) } }
-        }}><Box /><span>Archive card</span></button>}
-      </div>
-      {/* It has the focus at first, so that the keys scroll it. */}
-      <div class="body" ref={body} tabIndex={-1} data-met>
-        {/* The card stays there behind its history, so unsaved text is kept. */}
-        <div class="parts" inert={archived} style={history ? 'display:none' : ''}>{d ? <Details d={d} /> : <Wait />}</div>
-        {history && d && <History d={d} archived={archived} back={() => show(false)} />}
+        {/* It has the focus at first, so that the keys scroll it. */}
+        <div class="body" ref={body} tabIndex={-1} data-met>
+          {/* The card stays there behind its history, so unsaved text is kept. */}
+          <div class="parts" inert={archived} style={history ? 'display:none' : ''}>{d ? <Details d={d} /> : <Wait />}</div>
+          {history && d && <History d={d} archived={archived} back={() => show(false)} />}
+        </div>
       </div>
     </Dialog>
   )

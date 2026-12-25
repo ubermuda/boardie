@@ -95,13 +95,13 @@ radio buttons, and the loading ring are always circles.
 - One filled button per form or dialog, for the main action. The rest are gray.
 - ★ Buttons next to each other, or doing the same kind of job, have the same
   height.
-- ★ Buttons in a card's main area are smaller than the ones for the whole card.
+- ★ Buttons in a card's main area are smaller than the ones in its sidebar.
 
 | Where | Height |
 |---|---|
 | Pages and dialogs | 44 px |
 | Small, in rows and in forms on the board | 36 px |
-| The row under a card's title | 36 px, or 40 px on a phone |
+| A card's sidebar | 40 px |
 | A card's main area | 32 px |
 
 - ★ A button that switches a view, like History, is highlighted while it is on.
@@ -173,7 +173,8 @@ radio buttons, and the loading ring are always circles.
 
 - ★ Section titles have an icon, and so do the lines of a history.
 - ★ "Add a list" and "New board" have an icon. It is a plus, as on every button
-  that starts something new. Attaching a file has the paperclip instead. The
+  that starts something new. Attaching a file has the paperclip instead, and
+  adding a checklist has the checklist, because in a strip of icons a plus says too little. The
   button that then saves a form has no icon.
 - ★ Every icon is from [Lucide](https://lucide.dev/icons). Only the bird is ours. Import
   the shape from `lucide` and wrap it in `icon()` from `web/src/ui.tsx`, which keeps the
@@ -225,19 +226,21 @@ radio buttons, and the loading ring are always circles.
   Only the icon is in the left margin.
 - ★ A second view, like a card's history, replaces the content of the dialog.
   Don't stack windows, except to ask a question. Unsaved text is kept behind it.
-- An open card is never taller than the window. The title and the row of buttons under it
-  stay, and the rest scrolls, with the same fade at its edges as a list. Only a phone held
-  sideways scrolls everything.
-- What can be done with a whole card is in that row, not in a sidebar: a column that is
-  empty below its buttons takes width from the text for nothing. On a phone the row has
-  only icons, next to the list.
+- An open card is never taller than the window. The title and the sidebar stay, and the
+  rest scrolls, with the same fade at its edges as a list. Only a phone held sideways
+  scrolls everything.
+- ★ The sidebar of a card collapses to a strip of icons, for more room for the text. The
+  owner chose it on 2026-12-25 over a row of buttons under the title. It slides, the icons
+  stay in their place, and the window keeps its size. The browser remembers it for all
+  cards. Collapsed, the names are in tooltips and the list is only its dot.
+- On a phone there is no sidebar. The list and the icons are in a row under the title.
 - What a button adds out of sight scrolls into view.
 - Where a file can be dropped, the whole window takes it, so a near miss doesn't
   make the browser open the file.
 
 ## Long text
 
-- A description is for reading: 16 px, with lines of about 80 characters and a line height
+- A description is for reading: 16 px, with lines of at most about 85 characters and a line height
   of 1.6. There is more space above a heading than below it, and a little between the
   items of a list. Comments are more compact.
 - The box to edit it grows with the text up to half the window. Save and Cancel are right
@@ -286,7 +289,7 @@ radio buttons, and the loading ring are always circles.
 - The keyboard never covers what is being written, nor the button that saves it: the app
   gets as tall as the keyboard leaves free (`web/src/keyboard.ts`). Held sideways only
   a strip is left, and the field is scrolled into that.
-- Below 680 px a sidebar goes under the content next to it, and words in the bar
+- Below 680 px words in the bar
   that aren't needed disappear.
 - Nothing depends on hovering, and hover styles are inside `@media (hover: hover)`: on
   a touch screen they stay on after a tap.

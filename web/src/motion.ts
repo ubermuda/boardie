@@ -105,7 +105,7 @@ function vanish({ el, next, prev }: Gone, box: HTMLElement, heir?: HTMLElement):
   if (line) Object.assign(el.style, { position: 'absolute', top: '0', left: '0', margin: '0', ...(!flat && { width: b.width - px(style.paddingLeft) - px(style.paddingRight) + 'px' }) })
   box.append(el)
   if (el.matches('.toast')) el.showPopover()
-  for (const x of [el, ...el.querySelectorAll('.cards')]) x.scrollTop = scrolled.get(x) ?? 0
+  for (const x of [el, ...el.querySelectorAll('.cards, .body')]) x.scrollTop = scrolled.get(x) ?? 0
   if (line) {
     const r = el.getBoundingClientRect()
     const x = flat && (a || p) ? a ? a.left : p!.right + gap : b.left + px(style.paddingLeft)

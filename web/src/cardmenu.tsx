@@ -38,7 +38,7 @@ export function Menu({ x, y, other, above, width, page, label, take, close, chil
   const ref = useRef<HTMLDivElement>(null), typed = useRef({ text: '', at: 0 })
   useLayoutEffect(() => {
     const el = ref.current!
-    if (width) el.style.minWidth = width + 'px'
+    if (width) el.style.minWidth = Math.max(190, width) + 'px'
     if (above !== undefined) el.style.maxHeight = Math.floor(Math.max(above, innerHeight - y)) - 9 + 'px'
     el.style.left = '' // the place of an earlier page would limit the width
     const w = el.offsetWidth, h = el.offsetHeight

@@ -31,8 +31,9 @@ boardie --help
 approve you. Every command explains itself with `--help`. There is a
 skill to save at {{.URL}}/skill.md.
 
-If the command is missing, ask the owner to install it. With Go it can be built
-from {{.URL}}/source.tar.gz:
+If the command is missing, ask the owner to install it. With Homebrew that is
+`brew install ubermuda/tap/boardie`. With Go it can be built from
+{{.URL}}/source.tar.gz:
 
 ```sh
 curl -fsS {{.URL}}/source.tar.gz | tar xz

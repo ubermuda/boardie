@@ -132,9 +132,18 @@ func (a *app) findList(ctx context.Context, ref string) (found, error) {
 	if id, ok := asID("list", ref); ok {
 		return found{id: id, name: ref}, nil
 	}
-	views, err := a.views(ctx)
+	all, err := a.allLists(ctx)
 	if err != nil {
 		return found{}, err
+	}
+	return pick("list", ref, all)
+}
+
+// allLists reads the lists of the chosen board, or of every board.
+func (a *app) allLists(ctx context.Context) ([]found, error) {
+	views, err := a.views(ctx)
+	if err != nil {
+		return nil, err
 	}
 	var all []found
 	for _, v := range views {
@@ -142,7 +151,7 @@ func (a *app) findList(ctx context.Context, ref string) (found, error) {
 			all = append(all, found{l.ID, "", l.Name, "on " + v.Board.Name, v.Board.ID})
 		}
 	}
-	return pick("list", ref, all)
+	return all, nil
 }
 
 func (a *app) findCard(ctx context.Context, ref string) (found, error) {

@@ -57,7 +57,7 @@ func (a *app) connect(ctx context.Context) (*client, error) {
 	if s.Token != nil {
 		c.bearer = s.Token.AccessToken
 	}
-	if c.bearer == "" {
+	if c.bearer == "" && !a.open {
 		return nil, fail(exitSignIn, "You are not signed in to %s. Sign in with: boardie login %s", s.URL, s.URL)
 	}
 	a.api = c
@@ -70,7 +70,9 @@ func (c *client) send(ctx context.Context, method, path string, body io.Reader, 
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.bearer)
+	if c.bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+c.bearer)
+	}
 	req.Header.Set("User-Agent", "boardie-cli/"+strings.Fields(c.version)[0])
 	if kind != "" {
 		req.Header.Set("Content-Type", kind)

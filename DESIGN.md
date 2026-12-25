@@ -389,6 +389,8 @@ radio buttons, and the loading ring are always circles.
   too busy.
 - The first page is a choice between equal boxes. Each has an icon in place of the radio
   button, because a click goes straight on, and none is marked or filled as the main one.
+- Boxes to choose from have a thin line of 1 px, here and in Settings. The owner wasn't sure
+  about 2 px.
 - Neighbouring columns go in opposite directions, at about 14 px a second, and the
   loop has no visible start. It is decoration, so it takes no clicks or focus, and
   screen readers skip it.

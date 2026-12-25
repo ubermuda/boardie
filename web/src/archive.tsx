@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks'
 import { get } from './api'
+import { Page } from './bar'
 import { archiveChanged, problem, run } from './store'
 import { toast } from './toast'
 import type { ArchivedItem } from './types'
@@ -32,7 +33,7 @@ export function ArchiveScreen() {
     question.value = { title: `Delete ${a.name}?`, text: a.type === 'card' ? 'This can’t be undone.' : `Everything on this ${a.type} goes too. This can’t be undone.`, label: 'Delete', wait: true, yes: async () => { if (await run('DELETE', `/${path[a.type]}/${a.id}`)) { gone(a); toast(`${a.name} is deleted`) } } }
   }
   return (
-    <main class="page"><div class="wrap thin">
+    <Page><div class="wrap thin">
       <h1>Archive</h1><p class="hint big gapped">Archived cards, lists and boards stay here until you restore or delete them.</p>
       <div class="tabs">{tabs.map(([id, label]) => <button key={id} class="tab" aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}</div>
       {!items && <Wait />}
@@ -44,6 +45,6 @@ export function ArchiveScreen() {
         </div>
       ))}
       {more && <Act class="btn sec" quiet act={() => load(items!.at(-1)!.archivedAt).catch(() => { problem.value = 'The archive couldn’t be loaded. Try again.' })}>Show older</Act>}
-    </div></main>
+    </div></Page>
   )
 }

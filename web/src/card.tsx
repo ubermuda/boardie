@@ -7,6 +7,7 @@ import {
   moveCard, renameCard, renameChecklist, restoreDescription, updateComment, updateItem,
 } from './actions'
 import { get } from './api'
+import { Bar } from './bar'
 import { Choose } from './choose'
 import { Markdown } from './markdown'
 import { Checklist, Clock, pastIcon } from './past'
@@ -67,6 +68,7 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
           <div class="parts" inert={archived} style={history ? 'display:none' : ''}>{d ? <Details d={d} /> : <Wait />}</div>
           {history && d && <History d={d} archived={archived} back={() => show(false)} />}
         </div>
+        <Bar />
       </div>
     </Dialog>
   )

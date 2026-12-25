@@ -1,4 +1,4 @@
-import { Bar } from './bar'
+import { Bar, Page } from './bar'
 import { Component, type JSX } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { signal, useComputed } from '@preact/signals'
@@ -34,10 +34,10 @@ export function BoardScreen({ id, card }: { id: string; card: boolean }) {
   }, [id, card])
   useLayoutEffect(() => { if (wantFocus) { cardEl(wantFocus)?.focus(); wantFocus = null } })
 
-  if (missing) return <main class="page"><div class="wrap"><h1>This board doesn’t exist</h1><p class="hint big">It may have been deleted. <a href="/">See your boards</a></p></div></main>
+  if (missing) return <Page><div class="wrap"><h1>This board doesn’t exist</h1><p class="hint big">It may have been deleted. <a href="/">See your boards</a></p></div></Page>
   if (!b) return <main class="lists"><Wait /></main>
   if (b.board.archivedAt) return (
-    <main class="page"><div class="wrap"><h1>{b.board.name} is archived</h1><p class="hint big gapped">Restore it to use it again.</p><Act class="btn" act={() => run('POST', `/boards/${id}/restore`)}>Restore</Act></div></main>
+    <Page><div class="wrap"><h1>{b.board.name} is archived</h1><p class="hint big gapped">Restore it to use it again.</p><Act class="btn" act={() => run('POST', `/boards/${id}/restore`)}>Restore</Act></div></Page>
   )
   return <Lists b={b} />
 }

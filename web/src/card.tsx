@@ -244,25 +244,29 @@ function Comments({ id, all }: { id: string; all: Comment[] }) {
     return () => { el.removeEventListener('focusin', used); view.disconnect(); size.disconnect() }
   }, [])
   const write = () => form.current!.querySelector('textarea')!.focus()
+  const shut = () => {
+    setOpen(false)
+    // The keys scroll the card again.
+    form.current!.closest<HTMLElement>('.body')!.focus({ preventScroll: true })
+  }
   const post = (e: Event) => {
     e.preventDefault()
     const t = text.trim()
     if (!t || !canEdit()) return
     set('')
-    setOpen(false)
+    shut()
     sent.current = Date.now()
-    // The keys scroll the card again.
-    form.current!.closest<HTMLElement>('.body')!.focus({ preventScroll: true })
     createComment(id, t).then((ok) => { if (!ok) { set((v) => v || t); setOpen(true) } })
   }
   return (
     <section>
       <div class="head slim"><h3 class="sect"><Speech size={16} />Comments</h3>{!seen && <button class="btn sm sec" onClick={write}>Write a comment</button>}</div>
       {all.map((m) => <CommentLine key={m.id} card={id} m={m} />)}
-      <form class={'addc' + (open ? ' open' : '')} ref={form} onSubmit={post}>
+      <form class={'addc' + (open ? ' open' : '')} ref={form} onSubmit={post} onKeyDown={(e) => { if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); shut() } }}>
         <textarea class="field" aria-label="Write a comment" placeholder="Write a comment" rows={open ? 3 : 1} value={text} onFocus={() => setOpen(true)} onInput={(e) => set(e.currentTarget.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) post(e) }} />
-        {open && <button class="btn sm post" type="submit">Post</button>}
+        {/* Always there, so that they stay right under the box while it opens and closes. */}
+        <div class="post"><div class="acts"><button class="btn sm" type="submit">Post</button><button class="btn sm sec" type="button" onClick={() => { set(''); shut() }}>Cancel</button></div></div>
       </form>
     </section>
   )

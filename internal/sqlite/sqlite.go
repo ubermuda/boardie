@@ -304,6 +304,20 @@ func (d *DB) Prune(ctx context.Context, olderThan time.Time) error {
 	return d.q(ctx).PruneEvents(ctx, olderThan)
 }
 
+// ending runs a change that can end somebody's access. When it changed
+// anything, those who listen are told to check, before any later event.
+func (d *DB) ending(ctx context.Context, fn func(*db.Queries) (int64, error)) error {
+	return d.InTx(ctx, func(ctx context.Context) error {
+		n, err := fn(d.q(ctx))
+		if err != nil || n == 0 {
+			return err
+		}
+		t := ctx.Value(txKey{}).(*tx)
+		t.notices = append(t.notices, notice{}) // no owner, see core.Feed
+		return nil
+	})
+}
+
 // Listen implements core.Feed. Everything that publishes events is in this
 // program, because a server claims the file for itself.
 func (d *DB) Listen(ctx context.Context, notify func(core.ID, int64)) error {
@@ -316,7 +330,7 @@ func (d *DB) Listen(ctx context.Context, notify func(core.ID, int64)) error {
 		delete(d.listeners, c)
 		d.mu.Unlock()
 	}()
-	// An empty owner means: catch up with everyone, events may have been missed.
+	// Something may have been missed while nobody listened.
 	notify("", 0)
 	for {
 		select {

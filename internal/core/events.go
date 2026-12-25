@@ -84,7 +84,9 @@ type Journal interface {
 }
 
 // Feed reports that an owner has events up to seq, from any server process.
-// It blocks until ctx ends.
+// An empty owner means: catch up with everyone, and check again who has access.
+// That comes after changes that can end access, and when something may have been
+// missed. It blocks until ctx ends.
 type Feed interface {
 	Listen(ctx context.Context, notify func(owner ID, seq int64)) error
 }

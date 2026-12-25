@@ -57,6 +57,7 @@ type Store interface {
 	// the error is not-found.
 	UseGrant(ctx context.Context, kind, signature string) error
 	// EndGrants makes all grants of an approval inactive, DeleteGrants removes them.
+	// Removing any makes the feed say that access has to be checked again.
 	EndGrants(ctx context.Context, kind, requestID string) error
 	DeleteGrants(ctx context.Context, kind, requestID string) error
 	// UseChallenge gives a conflict error when it was used before.

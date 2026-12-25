@@ -59,7 +59,8 @@ const (
 	ByApproval = "approved"
 )
 
-// Store is what this module needs from a database.
+// Store is what this module needs from a database. UpdateAccount and EndSessions
+// make the feed say that access has to be checked again.
 type Store interface {
 	// Account returns a core not-found error on a new install.
 	Account(ctx context.Context) (Account, error)

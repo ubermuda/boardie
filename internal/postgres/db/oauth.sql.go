@@ -41,7 +41,7 @@ func (q *Queries) DeleteOAuthDocument(ctx context.Context, id string) error {
 	return err
 }
 
-const deleteOAuthGrant = `-- name: DeleteOAuthGrant :exec
+const deleteOAuthGrant = `-- name: DeleteOAuthGrant :execrows
 DELETE FROM oauth_grants WHERE kind = $1 AND signature = $2
 `
 
@@ -50,12 +50,15 @@ type DeleteOAuthGrantParams struct {
 	Signature string
 }
 
-func (q *Queries) DeleteOAuthGrant(ctx context.Context, arg DeleteOAuthGrantParams) error {
-	_, err := q.db.Exec(ctx, deleteOAuthGrant, arg.Kind, arg.Signature)
-	return err
+func (q *Queries) DeleteOAuthGrant(ctx context.Context, arg DeleteOAuthGrantParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOAuthGrant, arg.Kind, arg.Signature)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-const deleteOAuthGrants = `-- name: DeleteOAuthGrants :exec
+const deleteOAuthGrants = `-- name: DeleteOAuthGrants :execrows
 DELETE FROM oauth_grants WHERE kind = $1 AND request_id = $2
 `
 
@@ -64,9 +67,12 @@ type DeleteOAuthGrantsParams struct {
 	RequestID string
 }
 
-func (q *Queries) DeleteOAuthGrants(ctx context.Context, arg DeleteOAuthGrantsParams) error {
-	_, err := q.db.Exec(ctx, deleteOAuthGrants, arg.Kind, arg.RequestID)
-	return err
+func (q *Queries) DeleteOAuthGrants(ctx context.Context, arg DeleteOAuthGrantsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOAuthGrants, arg.Kind, arg.RequestID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deleteOAuthRequest = `-- name: DeleteOAuthRequest :execrows

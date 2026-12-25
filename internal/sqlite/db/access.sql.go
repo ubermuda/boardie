@@ -134,22 +134,28 @@ func (q *Queries) DeleteAgent(ctx context.Context, arg DeleteAgentParams) (int64
 	return result.RowsAffected()
 }
 
-const deleteSession = `-- name: DeleteSession :exec
+const deleteSession = `-- name: DeleteSession :execrows
 DELETE FROM sessions WHERE token = ?1
 `
 
-func (q *Queries) DeleteSession(ctx context.Context, token string) error {
-	_, err := q.db.ExecContext(ctx, deleteSession, token)
-	return err
+func (q *Queries) DeleteSession(ctx context.Context, token string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteSession, token)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
-const endSessions = `-- name: EndSessions :exec
+const endSessions = `-- name: EndSessions :execrows
 DELETE FROM sessions
 `
 
-func (q *Queries) EndSessions(ctx context.Context) error {
-	_, err := q.db.ExecContext(ctx, endSessions)
-	return err
+func (q *Queries) EndSessions(ctx context.Context) (int64, error) {
+	result, err := q.db.ExecContext(ctx, endSessions)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const findSession = `-- name: FindSession :one

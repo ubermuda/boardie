@@ -127,6 +127,21 @@ radio buttons, and the loading ring are always circles.
   it again. After a key, the focus stays with what was used.
 - The rules are under "Pressed" in `web/src/style.css`. Add new kinds there.
 
+## Tooltips
+
+- ★ Tooltips are our own, never the browser's `title`. They show at once, by default above
+  the element and centered. There is no delay and no fade, also not between two of them.
+- Put the text in `data-tip`, and `web/src/tip.ts` does the rest. At the edge of the window
+  it moves sideways, and without room above it goes under the element.
+- In a column of icons, such as a collapsed sidebar, they are on the left, or they would
+  cover the next icon. Put `data-tips="left"` on the column.
+- They have the surface of a menu with a smaller shadow, and take no clicks.
+- One that only repeats what can be read there doesn't show, so a name that may be cut off
+  can always have one.
+- They also show for the focus of a keyboard. A click, scrolling, or Escape hides them.
+- A touch screen has none, so a tooltip is never the only place for something. A button
+  with only an icon still needs its label for screen readers.
+
 ## Loading and success
 
 - ★ Every action that uses the API has a loading state and a success state. They

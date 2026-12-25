@@ -14,7 +14,7 @@ export function Choose({ label, value, options, pick, take, mark }: { label: str
   const r = open && box.current!.getBoundingClientRect()
   return (
     <div class="choose" ref={box}>
-      <button type="button" class="btn sec" title={now?.name} aria-label={`${label}, ${now?.name ?? ''}`} aria-haspopup="menu" aria-expanded={!!open} ref={(el) => { button.current = el; if (take) focus(el) }}
+      <button type="button" class="btn sec" data-tip={now?.name} aria-label={`${label}, ${now?.name ?? ''}`} aria-haspopup="menu" aria-expanded={!!open} ref={(el) => { button.current = el; if (take) focus(el) }}
         onClick={(e) => setOpen({ keys: !e.detail })}
         onKeyDown={(e) => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setOpen({ keys: true }) } }}>{face(now)}{mark}<Down /></button>
       {r && <div class="veil" onClick={(e) => { if (e.target === e.currentTarget) close() }}>

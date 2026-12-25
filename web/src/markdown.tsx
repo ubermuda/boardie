@@ -13,6 +13,9 @@ const marked = new Marked({
 
 const clean = DOMPurify()
 clean.addHook('afterSanitizeAttributes', (el) => {
+  const title = el.getAttribute('title')
+  if (title) el.setAttribute('data-tip', title)
+  el.removeAttribute('title')
   if (el.tagName === 'A') { el.setAttribute('target', '_blank'); el.setAttribute('rel', 'noopener noreferrer') }
 })
 

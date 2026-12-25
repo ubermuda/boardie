@@ -110,7 +110,7 @@ export function when(at: string): string {
   if (d.getTime() >= today.getTime() - day) return `Yesterday, ${time}`
   return `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(d.getFullYear() !== today.getFullYear() && { year: 'numeric' }) })}, ${time}`
 }
-export const Time = ({ at }: { at: string }) => <time class="hint" dateTime={at} title={new Date(at).toLocaleString()}>{when(at)}</time>
+export const Time = ({ at }: { at: string }) => <time class="hint" dateTime={at} data-tip={new Date(at).toLocaleString()}>{when(at)}</time>
 
 const Robot = icon(Bot, 16, 1.8)
 /** Marks what an agent or script did. */
@@ -120,7 +120,7 @@ export const Face = ({ name, color, icon }: { name: string; color: string | unde
   const logo = logos[icon ?? ''], file = (logo ?? pictures[icon ?? ''])?.file
   return <span class={logo ? 'face auto logoed' : 'face auto'} data-f={color} aria-hidden="true">{logo?.colors ? <img src={logo.file} alt="" /> : file ? <i style={`--file:url("${file}")`} /> : name.slice(0, 1).toUpperCase()}</span>
 }
-export const Auto = () => <span class="bot" title="Automated"><Robot label="Automated" /></span>
+export const Auto = () => <span class="bot" data-tip="Automated"><Robot label="Automated" /></span>
 export const who = (a: { name: string; automated: boolean }) => a.automated ? a.name : 'You'
 export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 

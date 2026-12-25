@@ -49,17 +49,17 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
       {archived && <div class="note"><span class="grow">This card is archived.</span><Act class="btn sm" act={restore}>Restore</Act></div>}
       {noList && <div class="note"><span class="grow">This card’s list is archived. Restore the list to change the card.</span><Act class="btn sm" act={() => run('POST', `/lists/${c.listId}/restore`)}>Restore list</Act></div>}
       <div class={'two' + (strip.value ? ' strip' : '')}>
-        <div class="does">
+        <div class="does" data-tips={strip.value ? 'left' : undefined}>
           <div class="tools" inert={archived}>
             {b && !noList && <Choose label="List" value={c.listId} options={b.lists.map((l) => ({ id: l.id, name: l.name, dot: l.color }))} pick={(to) => moveCard(board, id, to, -1)} mark={<State id={'list:' + id} />} />}
-            <button class="btn sec" title="Add checklist" onClick={() => { show(false); added.current = '.kh'; createChecklist(id) }}><Checklist /><span>Add checklist</span></button>
-            <label class="btn sec file" title="Attach a file"><Clip /><span>Attach a file</span><input type="file" multiple onChange={(e) => { add([...e.currentTarget.files ?? []]); e.currentTarget.value = '' }} /></label>
+            <button class="btn sec" data-tip="Add checklist" onClick={() => { show(false); added.current = '.kh'; createChecklist(id) }}><Checklist /><span>Add checklist</span></button>
+            <label class="btn sec file" data-tip="Attach a file"><Clip /><span>Attach a file</span><input type="file" multiple onChange={(e) => { add([...e.currentTarget.files ?? []]); e.currentTarget.value = '' }} /></label>
           </div>
-          <button class="btn sec" title="History" aria-pressed={history} onClick={() => show(!history)}><Clock /><span>History</span></button>
-          {!archived && <button class="btn sec" title="Archive card" onClick={() => {
+          <button class="btn sec" data-tip="History" aria-pressed={history} onClick={() => show(!history)}><Clock /><span>History</span></button>
+          {!archived && <button class="btn sec" data-tip="Archive card" onClick={() => {
             question.value = { title: 'Archive this card?', text: 'It leaves the board. You can bring it back from the archive.', label: 'Archive', safe: true, yes: () => { close(); archiveCard(board, id) } }
           }}><Box /><span>Archive card</span></button>}
-          <button class="btn sec fit" title={strip.value ? 'Expand' : 'Collapse'} aria-label={strip.value ? 'Expand the sidebar' : 'Collapse the sidebar'} onClick={() => { strip.value = !strip.value; localStorage.setItem('stripCard', strip.value ? 'y' : '') }}><Side /><span>Collapse</span></button>
+          <button class="btn sec fit" data-tip={strip.value ? 'Expand' : 'Collapse'} aria-label={strip.value ? 'Expand the sidebar' : 'Collapse the sidebar'} onClick={() => { strip.value = !strip.value; localStorage.setItem('stripCard', strip.value ? 'y' : '') }}><Side /><span>Collapse</span></button>
         </div>
         {/* It has the focus at first, so that the keys scroll it. */}
         <div class="body" ref={body} tabIndex={-1} data-met>
@@ -196,7 +196,7 @@ function ItemLine({ card, i, off }: { card: string; i: Item; off: boolean }) {
         ? <div key="box" class="grow" onKeyDownCapture={(e) => { byKey.current = e.key === 'Enter' || e.key === 'Escape' }}><Edit aria-label="Checklist item" multiline maxLength={1000} take={start} value={i.text} save={(t) => updateItem(card, i.id, { text: t })} done={() => setEditing(false)} /></div>
         : <button key="text" class={'itx' + (i.done ? ' done' : '')} ref={text} aria-label={`Edit ${i.text}`} onClick={edit}>{i.text}</button>}
       <span class="slot"><State id={i.id} /></span>
-      <button key="remove" class="ico" aria-label={`Remove ${i.text}`} title="Remove" onClick={() => sure('Remove this item?', `“${i.text}” will be gone. This can’t be undone.`, 'Remove', () => deleteItem(card, i.id))}><Close size={12} /></button>
+      <button key="remove" class="ico" aria-label={`Remove ${i.text}`} data-tip="Remove" onClick={() => sure('Remove this item?', `“${i.text}” will be gone. This can’t be undone.`, 'Remove', () => deleteItem(card, i.id))}><Close size={12} /></button>
     </div>
   )
 }
@@ -292,7 +292,7 @@ function FileTile({ card, a }: { card: string; a: Attachment }) {
   return (
     <div class="ft">
       {sending ? <div class="pic">{picture}</div> : <a class="pic" data-plain href={`/api/v1/attachments/${a.id}/file`} target="_blank" rel="noopener" aria-label={`Open ${a.name}`}>{picture}</a>}
-      <div class="fd"><p title={a.name}>{a.name}</p><div><span class="hint">{sending ? 'Uploading…' : size(a.size)}<State id={a.id} /></span>{!sending && <button class="link" aria-label={`Remove ${a.name}`} onClick={() => sure('Remove this file?', `${a.name} will be deleted. This can’t be undone.`, 'Remove', () => deleteAttachment(card, a.id))}>Remove</button>}</div></div>
+      <div class="fd"><p data-tip={a.name}>{a.name}</p><div><span class="hint">{sending ? 'Uploading…' : size(a.size)}<State id={a.id} /></span>{!sending && <button class="link" aria-label={`Remove ${a.name}`} onClick={() => sure('Remove this file?', `${a.name} will be deleted. This can’t be undone.`, 'Remove', () => deleteAttachment(card, a.id))}>Remove</button>}</div></div>
     </div>
   )
 }

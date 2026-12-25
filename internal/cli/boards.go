@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strconv"
@@ -87,7 +88,7 @@ func (a *app) boards() *cobra.Command {
 			for _, c := range b.CardsPerList {
 				n += c
 			}
-			rows = append(rows, []string{codeOr(b.Code, b.ID), b.Name, count(n, "card")})
+			rows = append(rows, []string{b.Code, b.Name, count(n, "card")})
 		}
 		a.table(rows)
 		return nil
@@ -126,7 +127,7 @@ func (a *app) boards() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		c := codeOr(b.v.Code, b.v.ID)
+		c := b.v.Code
 		return a.say(b, "Added board %s\n%s  %s/b/%s", b.v.Name, c, a.api.url, c)
 	})
 	add.Flags().StringVar(&code, "code", "", "short code for its cards: HOME gives HOME-1, HOME-2 (default: made from the name)")
@@ -143,7 +144,7 @@ func (a *app) boards() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return a.say(v, "Changed board %s (%s)", v.v.Name, codeOr(v.v.Code, v.v.ID))
+		return a.say(v, "Changed board %s (%s)", v.v.Name, v.v.Code)
 	})
 	edit.Flags().StringVar(&name, "name", "", "the new name")
 	edit.Flags().StringVar(&newCode, "code", "", "the new code; links with the old one keep working")
@@ -154,7 +155,7 @@ func (a *app) boards() *cobra.Command {
 }
 
 func (a *app) showBoard(v boards.BoardView) {
-	code := codeOr(v.Board.Code, v.Board.ID)
+	code := v.Board.Code
 	a.line("%s%s\n%s  %s/b/%s", v.Board.Name, archivedMark(v.Board.ArchivedAt != nil), code, a.api.url, code)
 	for _, l := range v.Lists {
 		var cards []boards.Card
@@ -169,7 +170,7 @@ func (a *app) showBoard(v boards.BoardView) {
 		}
 		a.line("\n%s (%s)  %s", l.Name, n, l.ID)
 		for _, c := range cards {
-			a.line("  %s  %s%s", codeOr(c.Code, c.ID), c.Title, extras(c))
+			a.line("  %s  %s%s", c.Code, c.Title, extras(c))
 		}
 	}
 }
@@ -358,7 +359,8 @@ func (a *app) archive() *cobra.Command {
 			if i.Type != "board" {
 				where = "on " + i.BoardName
 			}
-			rows = append(rows, []string{codeOr(i.Code, i.ID), i.Type, i.Name, where, i.ArchivedAt.Local().Format("2006-01-02 15:04")})
+			// A list has no code.
+			rows = append(rows, []string{cmp.Or(i.Code, string(i.ID)), i.Type, i.Name, where, i.ArchivedAt.Local().Format("2006-01-02 15:04")})
 		}
 		a.table(rows)
 		return nil

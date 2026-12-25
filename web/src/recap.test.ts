@@ -158,6 +158,16 @@ it('tells after a while of nothing', async () => {
   expect(told()).toEqual(['commented'])
 })
 
+it('tells what happened while the computer slept', async () => {
+  const { told } = await open()
+  // The clock moves on, but no timer runs.
+  vi.setSystemTime(Date.now() + 6 * 3600_000)
+  happen(['commented'])
+  await moment()
+  expect(posts).toEqual([])
+  expect(told()).toEqual(['commented'])
+})
+
 it('counts what a hidden tab missed as away', async () => {
   const { told } = await open()
   page.hidden = true; blur(); fire('visibilitychange')

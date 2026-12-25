@@ -126,6 +126,8 @@ function hear(e: Event) {
   if (e.seen) return saw(e.seen)
   // What the person does isn't told, whichever device it was on.
   if (!e.actor.automated || !e.did?.length) return
+  // The computer may have slept, and this can come before the timer does.
+  if (present && !here()) leave()
   if (present && e.seq > since) {
     saw({ after: e.seq - 1, through: e.seq })
     batch = { after: batch?.after ?? e.seq - 1, through: e.seq }

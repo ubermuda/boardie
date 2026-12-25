@@ -69,7 +69,8 @@ a place out is a choice: say which and why in the pull request.
 - **Guides for agents**: `/agents.md` (`internal/api/agents.md`), the skill
   (`skills/boardie/SKILL.md`), and `docs/agents.md`.
 - **Live updates and what is told**: the event, the card history, and the message about
-  what changed while someone was away (`tell` in `internal/boards`).
+  what changed while someone was away (`tell` in `internal/boards`). What agents
+  do is told until a device of the person has seen it (`activity.seen`, PDR-014).
 - **Archive, restore, and delete**: what happens to it there.
 - **Existing installs**: a migration that keeps all data in both databases
   (`internal/postgres/migrations` and `internal/sqlite/migrations`), tried on an install

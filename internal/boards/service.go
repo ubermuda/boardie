@@ -28,6 +28,8 @@ type write struct {
 	title   string  // of the card
 	code    string  // of the card
 	list    core.ID // of the card, or the one that changes
+	comment core.ID
+	excerpt string // of what was written
 	did     []string
 	changes []core.Change
 }
@@ -83,7 +85,7 @@ func (s *Service) write(ctx context.Context, event string, fn func(ctx context.C
 		if len(w.changes) == 0 {
 			return nil
 		}
-		e := core.Event{Type: event, BoardID: w.board, CardID: w.card, ListID: w.list, Did: w.did, Changes: w.changes}
+		e := core.Event{Type: event, BoardID: w.board, CardID: w.card, ListID: w.list, Did: w.did, Comment: w.comment, Excerpt: w.excerpt, Changes: w.changes}
 		if w.card != "" {
 			e.Title, e.Code = w.title, w.code
 		}

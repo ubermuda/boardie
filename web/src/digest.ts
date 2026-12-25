@@ -13,7 +13,11 @@ export interface Sum {
   /** Where it moved to. */
   to?: Place | undefined
   kinds: Kind[]
+  /** What was written in comments, or what each small edit did, the latest first. */
+  notes: Note[]
 }
+/** `quote` is a part of what was written. */
+export interface Note { text?: string; quote?: string | undefined }
 
 const n_ = (n: number, one: string, more = one + 's') => `${n} ${n === 1 ? one : more}`
 
@@ -53,6 +57,28 @@ export function actorsOf(lines: Line[]): ActorRef[] {
   return [...all.values()]
 }
 
+/** What the card alone doesn't tell. `lines` has the latest first. */
+function notesOf(kind: Kind, lines: Line[]): Note[] {
+  const gone = new Set(lines.filter((l) => l.did.startsWith('deleted a comment')).map((l) => l.comment)), told = new Set<string>()
+  const once = (what: string) => !told.has(what) && !!told.add(what)
+  if (kind === 'comments') {
+    const written = lines.filter((l) => l.excerpt && l.comment && !gone.has(l.comment) && once(l.comment)).map((l) => ({ quote: l.excerpt }))
+    return written.length || !gone.size ? written : [{ text: 'deleted again' }]
+  }
+  if (kind !== 'small') return []
+  const about = lines.map((l) => l.did).filter((did) => /description$/.test(did))
+  return lines.flatMap((l): Note[] => {
+    if (/description$/.test(l.did)) return once('description') ? [{ text: described(about), quote: l.excerpt }] : []
+    // The oldest one has the name that the owner knows.
+    if (l.did.startsWith('renamed this card')) return once('name') ? [{ text: lines.findLast((x) => x.did.startsWith('renamed this card'))!.did.replace(' this card', '') }] : []
+    // One that was added and ticked is only told once.
+    const item = /^(?:(?:un)?ticked|added) (“.*”)/s.exec(l.did)?.[1]
+    if (item !== undefined) return once('item ' + item) ? [{ text: l.did }] : []
+    if (l.did.startsWith('edited a comment')) return !gone.has(l.comment) && once(l.comment ?? l.at) ? [{ text: l.did, quote: l.excerpt }] : []
+    return [{ text: l.did }]
+  })
+}
+
 /** What happened to one card, with the latest first. */
 function sum(id: string, lines: Line[]): Sum {
   const first = lines[0]!, find = (words: RegExp) => lines.find((l) => words.test(l.did))
@@ -78,7 +104,7 @@ function sum(id: string, lines: Line[]): Sum {
   for (const did of rest) facts.push({ text: did, like: did })
   const kinds: Kind[] = end ? [end.did.split(' ')[0] as Kind] : [...(moved ? ['moved' as const] : []), ...(added ? ['new' as const] : [])]
   if (!kinds.length) kinds.push(find(/^commented/) ? 'comments' : 'small')
-  return { id, title: first.title ?? '', code: first.code, gone: lines.some((l) => l.gone), at: first.at, actors: actorsOf(lines), facts, to, kinds }
+  return { id, title: first.title ?? '', code: first.code, gone: lines.some((l) => l.gone), at: first.at, actors: actorsOf(lines), facts, to, kinds, notes: notesOf(kinds[0]!, lines) }
 }
 
 /** One for each card, with the latest first, and what was done to the lists and the board. */

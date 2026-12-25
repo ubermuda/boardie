@@ -185,6 +185,7 @@ func (w *write) describe(ctx context.Context, c *Card, text, verb string) error 
 	}
 	c.HasDescription = text != ""
 	w.set("description", c.ID, Description{CardID: c.ID, Text: text})
+	w.excerpt = changedPart(was, text)
 	var previous *string
 	switch {
 	case was == "":
@@ -580,6 +581,7 @@ func (s *Service) CreateComment(ctx context.Context, card core.ID, chosen *core.
 			return err
 		}
 		c.Comments++
+		w.comment, w.excerpt = m.ID, excerpt(m.Text)
 		w.set("comment", m.ID, m)
 		w.setCard(c)
 		if err := s.store.UpdateCard(ctx, c); err != nil {
@@ -602,6 +604,7 @@ func (s *Service) UpdateComment(ctx context.Context, id core.ID, text string) (m
 			return err
 		}
 		m.Text, m.EditedAt = text, ptr(core.Now())
+		w.comment, w.excerpt = m.ID, excerpt(m.Text)
 		w.set("comment", m.ID, m)
 		if err := s.store.UpdateComment(ctx, m); err != nil {
 			return err
@@ -625,6 +628,7 @@ func (s *Service) DeleteComment(ctx context.Context, id core.ID) error {
 			return err
 		}
 		c.Comments--
+		w.comment = m.ID
 		w.gone("comment", id)
 		w.setCard(c)
 		if err := s.store.UpdateCard(ctx, c); err != nil {

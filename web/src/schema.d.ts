@@ -1253,8 +1253,12 @@ export interface components {
             client?: string;
             /** @description Code of that card at the time, such as HOME-42 */
             code?: string;
+            /** @description The comment it is about */
+            commentId?: string;
             /** @description What was done, in words that read after the name of the actor. Absent for what isn't worth telling, such as another place in the same list. */
             did?: string[];
+            /** @description The start of a new or edited comment, or of what is new in the description, as plain text */
+            excerpt?: string;
             /** @description The list it is about, or the one that the card is in from then on */
             listId?: string;
             /** @description With activity.seen: which events of the board count as seen from now on */

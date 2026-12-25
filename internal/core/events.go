@@ -21,6 +21,8 @@ type Event struct {
 	Code    string    `json:"code,omitempty" doc:"Code of that card at the time, such as HOME-42"`
 	ListID  ID        `json:"listId,omitempty" doc:"The list it is about, or the one that the card is in from then on"`
 	Did     []string  `json:"did,omitempty" doc:"What was done, in words that read after the name of the actor. Absent for what isn't worth telling, such as another place in the same list."`
+	Comment ID        `json:"commentId,omitempty" doc:"The comment it is about"`
+	Excerpt string    `json:"excerpt,omitempty" doc:"The start of a new or edited comment, or of what is new in the description, as plain text"`
 	Client  string    `json:"client,omitempty" doc:"What the caller sent as Boardie-Client, so a program can recognize its own changes"`
 	Seen    *Seen     `json:"seen,omitempty" doc:"With activity.seen: which events of the board count as seen from now on"`
 	Changes []Change  `json:"changes" doc:"New values of everything that changed. Apply them in order."`

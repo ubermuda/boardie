@@ -4,7 +4,7 @@ import { useState } from 'preact/hooks'
 import { ListTree, Rows3 } from 'lucide'
 import { Bar } from './bar'
 import { numberOf } from './codes'
-import { actorsOf, byKind, digest, span, type Fact, type Sum } from './digest'
+import { actorsOf, byKind, digest, span, type Fact, type Note, type Sum } from './digest'
 import { pastIcon } from './past'
 import { lines, type Line, type Place } from './recap'
 import { codeOf, shownBoard } from './store'
@@ -62,6 +62,17 @@ function BoardLine({ line }: { line: Line }) {
 const like: Record<string, string> = { moved: 'moved ', new: 'added this card', restored: 'restored ', archived: 'archived ', deleted: 'deleted ', comments: 'commented', small: 'renamed this card' }
 const boardText = (n: number) => plural(n, 'change') + ' to lists and the board'
 
+// More than this many aren't shown.
+const most = 3
+/** The start of each comment, or what each edit did. */
+function Notes({ notes }: { notes: Note[] }) {
+  const shown = notes.slice(0, notes.length > most ? most - 1 : most), more = notes.length - shown.length
+  return <>
+    {shown.map((n, i) => <span key={i} class="bit">{n.text && capital(n.text) + (n.quote ? ': ' : '')}{n.quote && <q>{n.quote}</q>}</span>)}
+    {more > 0 && <span class="bit">{more} more</span>}
+  </>
+}
+
 /** Together by what happened. Opening one closes the others, unless there are only a few. */
 function Kinds({ cards, board, lists, all }: { cards: Sum[]; board: Line[]; lists: string[]; all: boolean }) {
   const [flipped, flip] = useState<string[]>([])
@@ -69,7 +80,7 @@ function Kinds({ cards, board, lists, all }: { cards: Sum[]; board: Line[]; list
   return <>
     {byKind(cards, lists).map((g) => (
       <Part key={g.id} like={like[g.kind]!} text={g.text} place={g.place} {...part(g.id)}>
-        {g.cards.map((c) => <Row key={c.id} card={c}><Number card={c} /><b>{c.title}</b></Row>)}
+        {g.cards.map((c) => <Row key={c.id} card={c}><Number card={c} /><span class="about"><b>{c.title}</b><Notes notes={c.notes} /></span></Row>)}
       </Part>
     ))}
     {board.length > 0 && <Part like="changed the board" text={boardText(board.length)} {...part('board')}>{board.map((l) => <BoardLine key={l.did} line={l} />)}</Part>}

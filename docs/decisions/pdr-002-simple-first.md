@@ -1,0 +1,30 @@
+# PDR-002: Simple first, and what is left out
+
+- Status: Accepted
+- Date: 2026-12-23
+- Decided by: the owner
+
+## Why it came up
+
+Other board apps are too complex and hard to use, hard to host, and use too many resources.
+The reference is the original Trello.
+
+## Decision
+
+Boards have lists, and lists have cards. A card has a title, a description, checklists,
+comments, and files. The defaults are sensible, and options are there for those who look
+for them. A new card asks only for its title, and the rest is added in the card.
+
+These were left out on purpose:
+
+- Due dates, labels, and assignees.
+- Workspaces: boards don't need a level above them, not even for teams.
+- Automation and webhooks. Agents and scripts can do that through the API and MCP.
+- Mentions, notifications, and public links.
+
+These can come later: search, custom fields, saved filters, plugins, link previews, and
+importing from Trello.
+
+## What follows
+
+Something from the first list needs the owner's yes, also when it is easy to add.

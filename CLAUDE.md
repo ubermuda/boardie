@@ -3,9 +3,14 @@
 Boardie: a small, fast, self-hosted kanban board for one person and their agents.
 Go server, TypeScript web app, PostgreSQL or SQLite, AGPL.
 
-- Product decisions are in `docs/product.md`.
+- `docs/decisions` has a short record for each choice that the code can't explain. Look
+  through the list in its `README.md` before changing how something works. What the owner
+  decided needs their yes to change.
+- Write a new record, in the same pull request, when another option was seriously
+  considered, something is left out on purpose, or the reason isn't visible in the code.
+  Most features don't need one. The `README.md` there says how.
 - Read `DESIGN.md` before changing anything people see, and add new design decisions
-  there. What a feature does isn't design: it goes in `docs/product.md`.
+  there. What a feature does isn't design.
 
 ## Git
 
@@ -75,8 +80,8 @@ a place out is a choice: say which and why in the pull request.
   that connected over MCP before the update keeps working.
 - **Settings**: a new one goes in `internal/config`, both compose files, `.env.example`, and
   the table in `docs/install.md`.
-- **Docs**: `docs/product.md` for what was decided, `DESIGN.md` for how it looks, and
-  `README.md`, `docs/install.md`, and `docs/cli.md` where they mention it.
+- **Docs**: a record in `docs/decisions` if the reason isn't obvious, `DESIGN.md` for how
+  it looks, and `README.md`, `docs/install.md`, and `docs/cli.md` where they mention it.
 - **Tests and speed**: `internal/storetest` for the database, `internal/app` for the API,
   MCP, and command line, `web/src/*.test.ts`, and `cmd/boardie/speed_test.go` for
   anything that runs when a board or card opens or changes.

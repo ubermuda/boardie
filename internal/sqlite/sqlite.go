@@ -10,6 +10,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -34,6 +35,14 @@ var migrations embed.FS
 
 // Scheme starts the address of a SQLite database, such as sqlite:/data/db/boardie.db.
 const Scheme = "sqlite:"
+
+// SQLite's own lower only knows the letters of English.
+func init() {
+	sqlite.MustRegisterDeterministicScalarFunction("fold", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		s, _ := args[0].(string)
+		return strings.ToLower(s), nil
+	})
+}
 
 type DB struct {
 	path        string

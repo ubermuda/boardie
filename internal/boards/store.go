@@ -43,6 +43,12 @@ type Store interface {
 	// CardPositionAfter returns the lowest position above pos in a list, or "".
 	CardPositionAfter(ctx context.Context, list core.ID, pos string, except core.ID) (string, error)
 	LastCardPosition(ctx context.Context, list, except core.ID) (string, error)
+	// FindCards returns the cards that have every word, in small letters, in their
+	// title, description, comments or checklists. Nothing archived. board is optional.
+	FindCards(ctx context.Context, owner core.ID, board *core.ID, words []string, limit int) ([]FoundCard, error)
+	// Descriptions and ListComments are about the cards in a list that are not archived.
+	Descriptions(ctx context.Context, list core.ID) ([]Description, error)
+	ListComments(ctx context.Context, list core.ID) ([]Comment, error)
 	ExistingCards(ctx context.Context, ids []core.ID) ([]core.ID, error)
 
 	Checklists(ctx context.Context, card core.ID) ([]Checklist, error)

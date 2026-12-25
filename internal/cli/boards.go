@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -93,7 +94,8 @@ func (a *app) boards() *cobra.Command {
 		a.table(rows)
 		return nil
 	})
-	show := command("show [board]", "Show a board, with its lists and cards", "boardie board show Website", cobra.MaximumNArgs(1), func(ctx context.Context, args []string) error {
+	var only, with []string
+	show := command("show [board]", "Show a board, with its lists and cards", "boardie board show Website\nboardie board show Website --list \"To do\" --with descriptions,comments", cobra.MaximumNArgs(1), func(ctx context.Context, args []string) error {
 		ref := defaultBoard()
 		if len(args) > 0 {
 			ref = args[0]
@@ -102,13 +104,15 @@ func (a *app) boards() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		v, err := call[boards.BoardView](ctx, a, "GET", "/boards/"+string(b.id), nil)
+		v, err := call[boards.BoardView](ctx, a, "GET", "/boards/"+string(b.id)+"?"+url.Values{"list": only, "include": {strings.Join(with, ",")}}.Encode(), nil)
 		if err != nil || a.json {
 			return a.sayIf(err, v)
 		}
 		a.showBoard(v.v)
 		return nil
 	})
+	show.Flags().StringArrayVarP(&only, "list", "l", nil, "only this list, by name or ID; repeat for more")
+	show.Flags().StringSliceVar(&with, "with", nil, "also what is on the cards: descriptions, comments, or both with a comma in between")
 
 	var color, code string
 	var lists []string
@@ -171,8 +175,22 @@ func (a *app) showBoard(v boards.BoardView) {
 		a.line("\n%s (%s)  %s", l.Name, n, l.ID)
 		for _, c := range cards {
 			a.line("  %s  %s%s", c.Code, c.Title, extras(c))
+			for _, d := range v.Descriptions {
+				if d.CardID == c.ID {
+					a.line("    %s", strings.ReplaceAll(d.Text, "\n", "\n    "))
+				}
+			}
+			for _, m := range v.Comments {
+				if m.CardID == c.ID {
+					a.comment(m, "    ")
+				}
+			}
 		}
 	}
+}
+
+func (a *app) comment(m boards.Comment, indent string) {
+	a.line("%s%s  %s, %s\n%s  %s", indent, m.ID, m.Author.Name, when(m.CreatedAt), indent, strings.ReplaceAll(m.Text, "\n", "\n  "+indent))
 }
 
 func extras(c boards.Card) string {

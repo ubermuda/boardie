@@ -23,6 +23,7 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [ADR-007](adr-007-loose-mcp-answers.md) | MCP tools don't promise which fields they answer |
 | [ADR-008](adr-008-no-legacy-behavior.md) | No code for how earlier versions worked |
 | [ADR-009](adr-009-demo-in-front.md) | The public demo is a separate program |
+| [ADR-010](adr-010-batches.md) | A batch saves everything or nothing, and still is one event for each change |
 
 ## Product
 

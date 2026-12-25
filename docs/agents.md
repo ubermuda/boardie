@@ -16,6 +16,10 @@ access under its name in Settings. It works right away, without connecting again
 An agent can ask for it: `boardie login --read-only` does, and so does an MCP client that
 asks for the OAuth scope `read`. You still decide on the page that opens.
 
+It limits what an agent can do with its own key or approval. If you turned off sign-in on
+your local network, any program on that network can also open the app without a key, as you
+do in your browser, and change everything.
+
 ## Icons
 
 Boardie picks an icon for the apps it knows when they connect. To change it, click the
@@ -119,9 +123,9 @@ the address from the internet over HTTPS.
 
 They can use the [command line](cli.md) instead of MCP. `/agents.md` in the app tells
 any agent what this app is and how to connect, and needs no sign-in. With
-[`boardie watch`](cli.md#watch-for-changes), an agent can wait for your comments and answer
-them soon after you write them. Agents know this and may offer it. It needs an app that
-keeps running on your computer.
+[`boardie watch`](cli.md#watch-for-changes), an agent can wait for your comments, or
+for a card that you move to a list, and react soon after. Agents know this and may offer
+it. It needs an app that keeps running on your computer.
 
 There is also a [small skill](../skills/boardie/SKILL.md) for the command line. The
 commands below get the newest one. Settings and `/agents.md` have the address of the

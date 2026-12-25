@@ -61,12 +61,21 @@ func (s saved) save() error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(p), ".login-*") // made with 0600
+	b, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	return replace(p, append(b, '\n'))
+}
+
+// replace writes a file that only the user can read, in one step.
+func replace(p string, b []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(p), ".boardie-*") // made with 0600
 	if err != nil {
 		return err
 	}
 	defer os.Remove(f.Name())
-	err = json.NewEncoder(f).Encode(s)
+	_, err = f.Write(b)
 	if e := f.Close(); err == nil {
 		err = e
 	}

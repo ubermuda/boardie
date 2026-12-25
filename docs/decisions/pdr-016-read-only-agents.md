@@ -46,3 +46,7 @@ What PDR-003 said about the rest still holds:
 Refusing is the default. Over the API only a GET passes, and over MCP only a tool marked as
 reading, so a GET must never change anything. The modules refuse as well, and nothing that
 publishes an event gets past `core.Publish`. A test goes through every call and tool there is.
+
+The access belongs to a key or an approval, not to a program. Where sign-in is off on the
+local network ([PDR-013](pdr-013-no-sign-in-is-a-choice.md)), a program there can leave out
+its key and get in as the owner. The guide says so.

@@ -1267,6 +1267,8 @@ export interface components {
             did?: string[];
             /** @description The start of a new or edited comment, or of what is new in the description, as plain text */
             excerpt?: string;
+            /** @description With card.moved to another list: the one it was in. Absent when only its place in the list changed. */
+            from?: components["schemas"]["ListRef"];
             /** @description The list it is about, or the one that the card is in from then on */
             listId?: string;
             /** @description With activity.seen: which events of the board count as seen from now on */
@@ -1320,6 +1322,11 @@ export interface components {
             name: string;
             /** @description Sorts the lists of a board, compared byte by byte */
             position: string;
+        };
+        ListRef: {
+            id: string;
+            /** @description Its name at the time */
+            name: string;
         };
         "Move-cardRequest": {
             /** @description Put it right after this one, by ID. For cards, a code works too */
@@ -1540,6 +1547,7 @@ export type ForgotPasswordRequest = components['schemas']['Forgot-passwordReques
 export type HistoryEntry = components['schemas']['HistoryEntry'];
 export type Item = components['schemas']['Item'];
 export type List = components['schemas']['List'];
+export type ListRef = components['schemas']['ListRef'];
 export type MoveCardRequest = components['schemas']['Move-cardRequest'];
 export type Next = components['schemas']['Next'];
 export type Notice = components['schemas']['Notice'];

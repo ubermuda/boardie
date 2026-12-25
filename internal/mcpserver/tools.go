@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/modelcontextprotocol/go-sdk/mcp"
-
 	"github.com/ubermuda/boardie/internal/boards"
 	"github.com/ubermuda/boardie/internal/core"
 )
@@ -155,7 +153,7 @@ type place struct {
 
 func (p place) to() boards.Placement { return boards.Placement{After: p.After, First: p.First} }
 
-func (s *Server) tools(srv *mcp.Server) {
+func (s *Server) tools(srv *toolbox) {
 	type (
 		none    struct{}
 		boardID struct {

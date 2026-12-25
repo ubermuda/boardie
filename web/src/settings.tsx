@@ -1,4 +1,4 @@
-import { Contrast, Lock, RefreshCw, SquareTerminal } from 'lucide'
+import { Contrast, Eye, Lock, Pencil, RefreshCw, SquareTerminal } from 'lucide'
 import { Fragment, type ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ApiError, call, get } from './api'
@@ -58,6 +58,14 @@ function Box({ asked = true, close, leave, children }: { asked?: boolean; close?
 
 /* Agents and scripts */
 
+const kinds = [{ id: 'full', label: 'Full access', name: 'Full access', icon: icon(Pencil, 14) }, { id: 'read', label: 'Read-only', name: 'Read-only', icon: icon(Eye, 14) }] as const
+/** What a new agent or script may do. */
+export const Access = ({ reads, set }: { reads: boolean; set: (reads: boolean) => void }) => (
+  <div><p class="l">Access</p><Seg label="Access" options={kinds.map(({ id, label }) => ({ id, label }))} value={reads ? 'read' : 'full'} pick={(id) => set(id === 'read')} /><p class="hint under" aria-live="polite">{reads ? 'It can see everything on your boards, and change nothing.' : 'It can see, change, and delete anything on your boards.'}</p></div>
+)
+/** Where the name of an agent or script shows. */
+export const shownWhere = (reads: boolean) => reads ? 'Shown in your settings.' : 'Shown next to every change it makes.'
+
 function Agents() {
   const all = shownAgents.value
   // Undefined until something was opened or closed: with nothing connected, the steps are open.
@@ -77,7 +85,7 @@ function Agents() {
   if (!all) return <Wait />
   return (
     <>
-      <p class="soft">Connect AI agents and scripts to your boards. Each one can do anything you can do on a board, and its changes show under its name.</p>
+      <p class="soft">Connect AI agents and scripts to your boards. Each one can do anything you can do on a board, unless you make it read-only. Its changes show under its name.</p>
       {none && <p>Nothing is connected yet.</p>}
       <div class="acts wraps">
         <button class="btn" ref={connect} disabled={made} aria-expanded={box === 'connect'} onClick={() => show(box === 'connect' ? null : 'connect')}><Plus />Connect an agent</button>
@@ -148,6 +156,10 @@ function AgentLine({ a }: { a: Agent }) {
   const [sent, setSent] = useState('')
   const at = useRef(1e4), byKey = useRef(false), button = useRef<HTMLButtonElement>(null), left = useRef(false)
   useEffect(() => setSent(''), [a.name])
+  // So does another access.
+  const [reads, setReads] = useState(a.readOnly)
+  useEffect(() => setReads(a.readOnly), [a.readOnly])
+  const allow = async (id: string) => { if (!canEdit()) return; setReads(id === 'read'); if (!await run('PATCH', '/agents/' + a.id, { readOnly: id === 'read' }, a.id)) setReads(a.readOnly) }
   useEffect(() => { if (draft === null && byKey.current) { byKey.current = false; button.current?.focus() } }, [draft])
   const name = sent || a.name
   const start = (el: HTMLInputElement | null) => { if (el && !el.dataset.met && (!error || document.activeElement === document.body)) { focus(el); el.setSelectionRange(at.current, at.current) } }
@@ -177,7 +189,7 @@ function AgentLine({ a }: { a: Agent }) {
       {draft !== null ? <input class="nm" aria-label="Name" aria-invalid={!!error} ref={start} maxLength={80} autocomplete="off" value={draft} onInput={(e) => setDraft(e.currentTarget.value)} onBlur={save}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); byKey.current = true; save() } if (e.key === 'Escape') { e.preventDefault(); byKey.current = true; stop() } }} />
         : <><button class="nm" ref={button} data-tip="Click to rename" onClick={edit}>{name}</button><State id={a.id} /></>}
-      {error ? <p role="alert" class="alert">{error}</p> : <p class="hint">{about(a)}</p>}</div>
+      {error ? <p role="alert" class="alert">{error}</p> : <div class="hint has"><Choose plain label={`Access of ${name}`} value={reads ? 'read' : 'full'} options={[...kinds]} pick={allow} /><span>{about(a)}</span></div>}</div>
       <button class="btn sm sec" onClick={cut}>Disconnect</button>
     </div>
   )
@@ -196,11 +208,11 @@ function useForm() {
 }
 
 function AddKey({ close, leave, made }: { close: () => void; leave: () => void; made: () => void }) {
-  const [name, setName] = useState(''), [key, setKey] = useState('')
+  const [name, setName] = useState(''), [reads, setReads] = useState(false), [key, setKey] = useState('')
   const { send, busy, alert } = useForm()
   const make = async (e: Event) => {
     e.preventDefault()
-    const v = await send(() => call<{ key: string }>('POST', '/agents', { name }))
+    const v = await send(() => call<{ key: string }>('POST', '/agents', { name, readOnly: reads }))
     if (v) { setKey(v.data.key); made() }
   }
   // Escape doesn't close this one, because the key can't be shown again.
@@ -216,7 +228,8 @@ function AddKey({ close, leave, made }: { close: () => void; leave: () => void; 
     <Box key="form" close={close} leave={leave}>
       <h3>Create a key</h3>
       <form class="stack" onSubmit={make}>
-        <div><label class="l" for="ag">Name</label><input class="field" id="ag" ref={focus} maxLength={80} autocomplete="off" value={name} onInput={(e) => setName(e.currentTarget.value)} /><p class="hint under">Shown next to every change it makes. For example: Backup script.</p>{alert}</div>
+        <div><label class="l" for="ag">Name</label><input class="field" id="ag" ref={focus} maxLength={80} autocomplete="off" value={name} onInput={(e) => setName(e.currentTarget.value)} /><p class="hint under">{shownWhere(reads)} For example: Backup script.</p>{alert}</div>
+        <Access reads={reads} set={setReads} />
         <div class="acts"><button class="btn" type="submit" {...saving(busy)}>Create key</button><button class="btn sec" type="button" onClick={close}>Cancel</button></div>
       </form>
     </Box>

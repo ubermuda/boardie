@@ -71,6 +71,8 @@ func (s *Service) Meet(ctx context.Context, app string) error {
 	if err != nil || !a.Automated() || a.Icon != "" || icon == "" {
 		return err
 	}
+	// Boardie notes this itself, so an agent that can only read gets its icon too.
+	a.ReadOnly = false
 	return s.tx.InTx(ctx, func(ctx context.Context) error {
 		if err := s.journal.Lock(ctx, a.OwnerID); err != nil {
 			return err

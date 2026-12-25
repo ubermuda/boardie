@@ -20,6 +20,7 @@ import (
 type Session struct {
 	State       string `json:"state" enum:"setup,signed-out,open" doc:"setup: there is no account yet. open: the boards can be used."`
 	SignedIn    bool   `json:"signedIn" doc:"False when let in because sign-in is off on the local network"`
+	ReadOnly    bool   `json:"readOnly,omitempty" doc:"This agent or script can see everything on the boards, and change nothing"`
 	Version     string `json:"version" doc:"Such as 1.2.3, or 1.2.3+4 with 4 changes after that release. dev when that isn’t known."`
 	Released    bool   `json:"released" doc:"False when somebody built this version themselves"`
 	Commit      string `json:"commit,omitempty" doc:"The full hash of the commit it was built from, when that is known. Only when the boards can be used."`
@@ -40,7 +41,7 @@ type Session struct {
 
 func (s *Server) Session(ctx context.Context) (Session, error) {
 	v := visitor(ctx)
-	out := Session{State: "signed-out", SignedIn: v.SignedIn, Version: s.Version, Released: build.IsRelease(s.Version), CanEmail: s.Access.CanEmail(), MaxUploadMB: s.Config.MaxUploadMB}
+	out := Session{State: "signed-out", SignedIn: v.SignedIn, ReadOnly: v.Actor.ReadOnly, Version: s.Version, Released: build.IsRelease(s.Version), CanEmail: s.Access.CanEmail(), MaxUploadMB: s.Config.MaxUploadMB}
 	if s.Config.OIDC.Issuer != "" {
 		out.OIDCName = s.Config.OIDC.Name
 	}
@@ -231,27 +232,29 @@ func (s *Server) agentRoutes(api huma.API) {
 	add(api, operation("POST", "/agents", "add-agent", inAgents, "Add an agent or script", "Answers with its key."),
 		func(ctx context.Context, in *struct {
 			Body struct {
-				Name string `json:"name"`
+				Name     string `json:"name"`
+				ReadOnly bool   `json:"readOnly,omitempty" doc:"It can see everything on the boards, and change nothing"`
 			}
 		}) (v added, err error) {
 			if err := signedIn(ctx); err != nil {
 				return v, err
 			}
-			v.Agent, v.Key, err = s.Access.AddAgent(ctx, in.Body.Name)
+			v.Agent, v.Key, err = s.Access.AddAgent(ctx, in.Body.Name, in.Body.ReadOnly)
 			return v, err
 		})
-	add(api, operation("PATCH", "/agents/{id}", "rename-agent", inAgents, "Change an agent or script", "Changes its name, its icon, or both. Its past changes keep the old name."),
+	add(api, operation("PATCH", "/agents/{id}", "rename-agent", inAgents, "Change an agent or script", "Changes its name, its icon, or its access. What is left out stays as it is. Its past changes keep the old name."),
 		func(ctx context.Context, in *struct {
 			ByID
 			Body struct {
-				Name *string `json:"name,omitempty"`
-				Icon *string `json:"icon,omitempty" enum:"letter,claude,codex,gemini,grok,cursor,opencode,pi,copilot,robot,terminal,code,clock,server,database,home,mail,wrench,bug,rocket,sparkles" doc:"The icon isn't picked automatically any more once one is chosen"`
+				Name     *string `json:"name,omitempty"`
+				Icon     *string `json:"icon,omitempty" enum:"letter,claude,codex,gemini,grok,cursor,opencode,pi,copilot,robot,terminal,code,clock,server,database,home,mail,wrench,bug,rocket,sparkles" doc:"The icon isn't picked automatically any more once one is chosen"`
+				ReadOnly *bool   `json:"readOnly,omitempty" doc:"Whether it can only see the boards, or change them too. It holds from its next request"`
 			}
 		}) (access.Agent, error) {
 			if err := signedIn(ctx); err != nil {
 				return access.Agent{}, err
 			}
-			return s.Access.ChangeAgent(ctx, in.ID, in.Body.Name, in.Body.Icon)
+			return s.Access.ChangeAgent(ctx, in.ID, in.Body.Name, in.Body.Icon, in.Body.ReadOnly)
 		})
 	do(api, operation("DELETE", "/agents/{id}", "disconnect-agent", inAgents, "Disconnect an agent or script", "It loses access right away. Its past changes and comments stay."),
 		func(ctx context.Context, in *ByID) error {

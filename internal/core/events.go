@@ -110,8 +110,12 @@ func WithClient(ctx context.Context, name string) context.Context {
 	return context.WithValue(ctx, clientKey{}, name)
 }
 
-// Publish appends an event to the journal on behalf of the actor.
+// Publish appends an event to the journal on behalf of the actor, who has to be
+// allowed to change things.
 func Publish(ctx context.Context, j Journal, a Actor, e Event) error {
+	if err := a.MayChange(); err != nil {
+		return err
+	}
 	e.Actor = a.Ref()
 	e.Client, _ = ctx.Value(clientKey{}).(string)
 	if e.At.IsZero() {

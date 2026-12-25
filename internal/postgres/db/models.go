@@ -35,6 +35,7 @@ type Agent struct {
 	LastActiveAt *time.Time
 	Color        string
 	Icon         string
+	ReadOnly     bool
 }
 
 type Attachment struct {

@@ -6,7 +6,7 @@ import { signal } from '@preact/signals'
 import { Bot, ChevronDown, ChevronsRightLeft, Ellipsis, Settings, type IconNode, MessageSquare, Paperclip, Plus as PlusShape, SquareCheck, TextAlignStart, User, X } from 'lucide'
 import { states } from './store'
 
-type Svg = { size?: number; label?: string }
+export type Svg = { size?: number; label?: string }
 /** An icon from Lucide, with lines of the same thickness at every size. */
 export const icon = (shape: IconNode, usual = 16, line = 1.7) => ({ size = usual, label }: Svg) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width={line * 24 / size} stroke-linecap="round" stroke-linejoin="round" {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}>{shape.map(([tag, at]) => h(tag, at))}</svg>

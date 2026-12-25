@@ -74,6 +74,9 @@ func (s *Service) write(ctx context.Context, event string, fn func(ctx context.C
 	if err != nil {
 		return err
 	}
+	if err := actor.MayChange(); err != nil {
+		return err
+	}
 	return s.tx.InTx(ctx, func(ctx context.Context) error {
 		if err := s.journal.Lock(ctx, actor.OwnerID); err != nil {
 			return err
@@ -180,6 +183,9 @@ func (s *Service) Unseen(ctx context.Context, id core.ID) (v Activity, err error
 func (s *Service) See(ctx context.Context, id core.ID, seen core.Seen) error {
 	a, err := core.ActorFrom(ctx)
 	if err != nil {
+		return err
+	}
+	if err := a.MayChange(); err != nil {
 		return err
 	}
 	return s.tx.InTx(ctx, func(ctx context.Context) error {

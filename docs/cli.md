@@ -44,6 +44,16 @@ a key from Settings, "Agents and scripts":
 boardie login https://boardie.example.com --with-key < key.txt
 ```
 
+For a sign-in that can look at your boards and change nothing, add `--read-only`. The page
+in your browser then starts with that choice. With a key, choose it when you create the key.
+
+```sh
+boardie login https://boardie.example.com --read-only
+```
+
+`boardie status` says which access you have. A change that isn't allowed fails with exit
+code 1.
+
 The sign-in is kept in `~/.config/boardie/login.json`, which only you can read.
 `boardie logout` ends it. The name stays taken until you disconnect it in Settings,
 so to sign in again under the same name, disconnect the old one first.

@@ -673,6 +673,9 @@ func (s *Service) CheckCard(ctx context.Context, ref core.ID) (core.ID, error) {
 	if err != nil {
 		return "", err
 	}
+	if err := a.MayChange(); err != nil {
+		return "", err
+	}
 	w := &write{s: s, actor: a, owner: a.OwnerID}
 	c, err := w.activeCard(ctx, ref)
 	return c.ID, err

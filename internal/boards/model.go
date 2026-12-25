@@ -10,6 +10,7 @@ import (
 
 type Board struct {
 	ID         core.ID    `json:"id"`
+	Code       string     `json:"code" doc:"Short code, such as HOME. Works wherever the ID does"`
 	Name       string     `json:"name"`
 	Color      string     `json:"color" enum:"blue,coral,forest,plum,graphite"`
 	CreatedAt  time.Time  `json:"createdAt"`
@@ -35,6 +36,7 @@ type List struct {
 // Card is what the front of a card shows.
 type Card struct {
 	ID             core.ID    `json:"id"`
+	Code           string     `json:"code" doc:"Code of its board and its number there, such as HOME-42. Works wherever the ID does"`
 	BoardID        core.ID    `json:"boardId"`
 	ListID         core.ID    `json:"listId"`
 	Title          string     `json:"title"`
@@ -108,6 +110,7 @@ type CardView struct {
 type ArchivedItem struct {
 	Type       string    `json:"type" enum:"card,list,board"`
 	ID         core.ID   `json:"id"`
+	Code       string    `json:"code,omitempty" doc:"For cards and boards"`
 	Name       string    `json:"name"`
 	BoardID    core.ID   `json:"boardId"`
 	BoardName  string    `json:"boardName"`

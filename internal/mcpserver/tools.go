@@ -16,6 +16,7 @@ import (
 type (
 	board struct {
 		ID       core.ID `json:"id"`
+		Code     string  `json:"code" jsonschema:"works wherever the ID does"`
 		Name     string  `json:"name"`
 		Color    string  `json:"color"`
 		URL      string  `json:"url"`
@@ -28,6 +29,7 @@ type (
 	}
 	wholeBoard struct {
 		ID       core.ID `json:"id"`
+		Code     string  `json:"code" jsonschema:"works wherever the ID does"`
 		Name     string  `json:"name"`
 		Color    string  `json:"color"`
 		URL      string  `json:"url"`
@@ -44,6 +46,7 @@ type (
 	}
 	front struct {
 		ID             core.ID `json:"id"`
+		Code           string  `json:"code" jsonschema:"works wherever the ID does"`
 		Title          string  `json:"title"`
 		HasDescription bool    `json:"hasDescription,omitempty"`
 		Checklist      string  `json:"checklist,omitempty" jsonschema:"ticked items of all items, such as 2/5"`
@@ -52,6 +55,7 @@ type (
 	}
 	card struct {
 		ID          core.ID     `json:"id"`
+		Code        string      `json:"code" jsonschema:"works wherever the ID does"`
 		BoardID     core.ID     `json:"boardId"`
 		ListID      core.ID     `json:"listId"`
 		Title       string      `json:"title"`
@@ -97,6 +101,7 @@ type (
 	}
 	placedCard struct {
 		ID      core.ID `json:"id"`
+		Code    string  `json:"code" jsonschema:"works wherever the ID does"`
 		BoardID core.ID `json:"boardId"`
 		ListID  core.ID `json:"listId"`
 		Title   string  `json:"title"`
@@ -114,6 +119,7 @@ type (
 	archived struct {
 		Type       string    `json:"type"`
 		ID         core.ID   `json:"id"`
+		Code       string    `json:"code,omitempty"`
 		Name       string    `json:"name"`
 		Board      string    `json:"board"`
 		List       string    `json:"list,omitempty"`
@@ -122,7 +128,7 @@ type (
 )
 
 func (s *Server) board(b boards.Board) wholeBoard {
-	return wholeBoard{ID: b.ID, Name: b.Name, Color: b.Color, URL: s.url + "/b/" + string(b.ID), Archived: b.ArchivedAt != nil, Lists: []list{}}
+	return wholeBoard{ID: b.ID, Code: b.Code, Name: b.Name, Color: b.Color, URL: s.url + "/b/" + b.Code, Archived: b.ArchivedAt != nil, Lists: []list{}}
 }
 
 func toList(l boards.List) list {
@@ -130,7 +136,7 @@ func toList(l boards.List) list {
 }
 
 func (s *Server) placed(c boards.Card) placedCard {
-	return placedCard{ID: c.ID, BoardID: c.BoardID, ListID: c.ListID, Title: c.Title, URL: s.url + "/c/" + string(c.ID)}
+	return placedCard{ID: c.ID, Code: c.Code, BoardID: c.BoardID, ListID: c.ListID, Title: c.Title, URL: s.url + "/c/" + c.Code}
 }
 
 func pasts(all []boards.HistoryEntry, max int) []past {
@@ -143,7 +149,7 @@ func pasts(all []boards.HistoryEntry, max int) []past {
 
 // place says where something goes. Shared by the tools that need it.
 type place struct {
-	After *core.ID `json:"after,omitempty" jsonschema:"ID of the one it goes right after"`
+	After *core.ID `json:"after,omitempty" jsonschema:"ID of the one it goes right after, or its code for a card"`
 	First bool     `json:"first,omitempty" jsonschema:"put it first. Not together with after. Without either it goes last"`
 }
 
@@ -153,10 +159,10 @@ func (s *Server) tools(srv *mcp.Server) {
 	type (
 		none    struct{}
 		boardID struct {
-			BoardID core.ID `json:"boardId"`
+			BoardID core.ID `json:"boardId" jsonschema:"ID or code, such as HOME"`
 		}
 		cardID struct {
-			CardID core.ID `json:"cardId"`
+			CardID core.ID `json:"cardId" jsonschema:"ID or code, such as HOME-42"`
 		}
 	)
 	ok := func(err error) (done, error) { return done{err == nil}, err }
@@ -171,7 +177,7 @@ func (s *Server) tools(srv *mcp.Server) {
 				for _, c := range b.CardsPerList {
 					n += c
 				}
-				out.Boards = append(out.Boards, board{ID: b.ID, Name: b.Name, Color: b.Color, URL: s.url + "/b/" + string(b.ID), Lists: len(b.CardsPerList), Cards: n})
+				out.Boards = append(out.Boards, board{ID: b.ID, Code: b.Code, Name: b.Name, Color: b.Color, URL: s.url + "/b/" + b.Code, Lists: len(b.CardsPerList), Cards: n})
 			}
 			return out, err
 		})
@@ -187,7 +193,7 @@ func (s *Server) tools(srv *mcp.Server) {
 				out.Lists = append(out.Lists, toList(l))
 			}
 			for _, c := range v.Cards {
-				f := front{ID: c.ID, Title: c.Title, HasDescription: c.HasDescription, Comments: c.Comments, Attachments: c.Attachments}
+				f := front{ID: c.ID, Code: c.Code, Title: c.Title, HasDescription: c.HasDescription, Comments: c.Comments, Attachments: c.Attachments}
 				if c.ItemsTotal > 0 {
 					f.Checklist = progress(c)
 				}
@@ -203,7 +209,7 @@ func (s *Server) tools(srv *mcp.Server) {
 				return card{}, err
 			}
 			c := v.Card
-			out := card{ID: c.ID, BoardID: c.BoardID, ListID: c.ListID, Title: c.Title, URL: s.url + "/c/" + string(c.ID), Archived: c.ArchivedAt != nil,
+			out := card{ID: c.ID, Code: c.Code, BoardID: c.BoardID, ListID: c.ListID, Title: c.Title, URL: s.url + "/c/" + c.Code, Archived: c.ArchivedAt != nil,
 				Description: v.Description, History: pasts(v.History, 20)}
 			for _, k := range v.Checklists {
 				ck := checklist{ID: k.ID, Name: k.Name}
@@ -225,7 +231,7 @@ func (s *Server) tools(srv *mcp.Server) {
 		})
 	add(srv, reads, "get_card_history", "Get a card's history", "Shows who changed a card and when, newest first, 50 at a time.",
 		func(ctx context.Context, in struct {
-			CardID core.ID `json:"cardId"`
+			CardID core.ID `json:"cardId" jsonschema:"ID or code, such as HOME-42"`
 			Before core.ID `json:"before,omitempty" jsonschema:"only entries older than the one with this ID"`
 		}) (history, error) {
 			all, err := s.boards.History(ctx, in.CardID, in.Before)
@@ -247,7 +253,7 @@ func (s *Server) tools(srv *mcp.Server) {
 			all, err := s.boards.Archived(ctx, in.Type, in.Before, 50)
 			out := archive{Items: []archived{}}
 			for _, a := range all {
-				out.Items = append(out.Items, archived{a.Type, a.ID, a.Name, a.BoardName, a.ListName, a.ArchivedAt})
+				out.Items = append(out.Items, archived{a.Type, a.ID, a.Code, a.Name, a.BoardName, a.ListName, a.ArchivedAt})
 			}
 			return out, err
 		})
@@ -256,10 +262,11 @@ func (s *Server) tools(srv *mcp.Server) {
 	add(srv, changes, "create_board", "Create a board", "Creates a board. It starts with the lists To do, Doing and Done, unless you name others.",
 		func(ctx context.Context, in struct {
 			Name  string   `json:"name"`
+			Code  string   `json:"code,omitempty" jsonschema:"2 to 10 letters and digits, starting with a letter. Its cards are then HOME-1, HOME-2 and so on. Made from the name when left out"`
 			Color string   `json:"color,omitempty" jsonschema:"blue, plum, forest, coral or graphite"`
 			Lists []string `json:"lists,omitempty" jsonschema:"names of its lists"`
 		}) (wholeBoard, error) {
-			b, err := s.boards.CreateBoard(ctx, boards.NewBoard{Name: in.Name, Color: in.Color, Lists: in.Lists})
+			b, err := s.boards.CreateBoard(ctx, boards.NewBoard{Name: in.Name, Code: in.Code, Color: in.Color, Lists: in.Lists})
 			if err != nil {
 				return wholeBoard{}, err
 			}
@@ -270,19 +277,20 @@ func (s *Server) tools(srv *mcp.Server) {
 			}
 			return out, err
 		})
-	add(srv, repeats, "update_board", "Rename or recolor a board", "Changes a board's name or color.",
+	add(srv, repeats, "update_board", "Change a board", "Changes a board's name, color or code. Links with the old code keep working.",
 		func(ctx context.Context, in struct {
-			BoardID core.ID `json:"boardId"`
+			BoardID core.ID `json:"boardId" jsonschema:"ID or code, such as HOME"`
 			Name    *string `json:"name,omitempty"`
+			Code    *string `json:"code,omitempty" jsonschema:"2 to 10 letters and digits, starting with a letter"`
 			Color   *string `json:"color,omitempty" jsonschema:"blue, plum, forest, coral or graphite"`
 		}) (done, error) {
-			_, err := s.boards.UpdateBoard(ctx, in.BoardID, boards.BoardPatch{Name: in.Name, Color: in.Color})
+			_, err := s.boards.UpdateBoard(ctx, in.BoardID, boards.BoardPatch{Name: in.Name, Code: in.Code, Color: in.Color})
 			return ok(err)
 		})
 	add(srv, changes, "create_list", "Add a list", "Adds a list to a board.",
 		func(ctx context.Context, in struct {
 			place
-			BoardID   core.ID `json:"boardId"`
+			BoardID   core.ID `json:"boardId" jsonschema:"ID or code, such as HOME"`
 			Name      string  `json:"name"`
 			Color     string  `json:"color,omitempty" jsonschema:"none, sky, lime, amber, rose or lilac"`
 			CardLimit int     `json:"cardLimit,omitempty" jsonschema:"the list is highlighted when it has more cards than this"`
@@ -323,7 +331,7 @@ func (s *Server) tools(srv *mcp.Server) {
 		})
 	add(srv, repeats, "update_card", "Change a card", "Changes a card's title or description. The description from before stays in the history.",
 		func(ctx context.Context, in struct {
-			CardID      core.ID `json:"cardId"`
+			CardID      core.ID `json:"cardId" jsonschema:"ID or code, such as HOME-42"`
 			Title       *string `json:"title,omitempty"`
 			Description *string `json:"description,omitempty" jsonschema:"Markdown. Replaces the whole description"`
 		}) (placedCard, error) {
@@ -333,7 +341,7 @@ func (s *Server) tools(srv *mcp.Server) {
 	add(srv, repeats, "move_card", "Move a card", "Moves a card within its list, or to another list of the same board.",
 		func(ctx context.Context, in struct {
 			place
-			CardID core.ID `json:"cardId"`
+			CardID core.ID `json:"cardId" jsonschema:"ID or code, such as HOME-42"`
 			ListID core.ID `json:"listId" jsonschema:"list it goes to"`
 		}) (placedCard, error) {
 			c, err := s.boards.MoveCard(ctx, in.CardID, in.ListID, in.to())
@@ -348,7 +356,7 @@ func (s *Server) tools(srv *mcp.Server) {
 	// Checklists
 	add(srv, changes, "create_checklist", "Add a checklist", "Adds a checklist to a card, with its items.",
 		func(ctx context.Context, in struct {
-			CardID core.ID  `json:"cardId"`
+			CardID core.ID  `json:"cardId" jsonschema:"ID or code, such as HOME-42"`
 			Name   string   `json:"name,omitempty" jsonschema:"Checklist when left out"`
 			Items  []string `json:"items,omitempty"`
 		}) (checklist, error) {
@@ -408,7 +416,7 @@ func (s *Server) tools(srv *mcp.Server) {
 	// Comments
 	add(srv, changes, "add_comment", "Add a comment", "Adds a comment to a card.",
 		func(ctx context.Context, in struct {
-			CardID core.ID `json:"cardId"`
+			CardID core.ID `json:"cardId" jsonschema:"ID or code, such as HOME-42"`
 			Text   string  `json:"text" jsonschema:"Markdown"`
 		}) (comment, error) {
 			m, err := s.boards.CreateComment(ctx, in.CardID, nil, in.Text)
@@ -435,7 +443,7 @@ func (s *Server) tools(srv *mcp.Server) {
 	// Archive
 	type thing struct {
 		Type string  `json:"type" jsonschema:"card, list or board"`
-		ID   core.ID `json:"id"`
+		ID   core.ID `json:"id" jsonschema:"ID, or code for a card or board"`
 	}
 	choose := func(card, list, board func(context.Context, core.ID) error) func(context.Context, thing) (done, error) {
 		all := map[string]func(context.Context, core.ID) error{"card": card, "list": list, "board": board}

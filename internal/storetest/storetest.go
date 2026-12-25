@@ -4,6 +4,7 @@ package storetest
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -26,6 +27,7 @@ type DB interface {
 func Run(t *testing.T, open func(testing.TB) DB) {
 	for name, fn := range map[string]func(*testing.T, *fixture){
 		"boards":        testBoards,
+		"codes":         testCodes,
 		"card order":    testCardOrder,
 		"list order":    testListOrder,
 		"archive":       testArchive,
@@ -120,6 +122,72 @@ func (f *fixture) lists(t testing.TB, board core.ID) string {
 		out = append(out, l.Name)
 	}
 	return strings.Join(out, ", ")
+}
+
+func testCodes(t *testing.T, f *fixture) {
+	b := must(f.s.CreateBoard(f.ctx, boards.NewBoard{Name: "Home"}))(t)
+	equal(t, b.Code, "HOME")
+	equal(t, must(f.s.CreateBoard(f.ctx, boards.NewBoard{Name: "Home"}))(t).Code, "HOME2")
+	list := must(f.s.Board(f.ctx, b.ID))(t).Lists[0].ID
+	one, two := f.add(t, list, "one"), f.add(t, list, "two")
+	equal(t, one.Code+" "+two.Code, "HOME-1 HOME-2")
+
+	// The number of a deleted card is not used again.
+	ok(t, f.s.ArchiveCard(f.ctx, "home-2"))
+	equal(t, must(f.s.Card(f.ctx, "HOME-2"))(t).Card.ID, two.ID)
+	equal(t, must(f.s.Archived(f.ctx, "card", time.Time{}, 0))(t)[0].Code, "HOME-2")
+	ok(t, f.s.DeleteCard(f.ctx, "HOME-2"))
+	equal(t, f.add(t, list, "three").Code, "HOME-3")
+	fails(t, second(f.s.Card(f.ctx, "HOME-2")), core.KindNotFound)
+
+	// Cards made at the same moment.
+	const n = 40
+	var wg sync.WaitGroup
+	for range n {
+		wg.Go(func() { f.s.CreateCard(f.agent, list, boards.NewCard{Title: "x"}) })
+	}
+	wg.Wait()
+	got := map[string]bool{}
+	for _, c := range must(f.s.Board(f.ctx, "HOME"))(t).Cards {
+		got[c.Code] = true
+	}
+	equal(t, len(got), n+2)
+	for i := 4; i < n+4; i++ {
+		if c := fmt.Sprintf("HOME-%d", i); !got[c] {
+			t.Fatalf("no %s in %v", c, got)
+		}
+	}
+
+	// An earlier code still leads there, and is nobody else's.
+	code := func(s string) boards.BoardPatch { return boards.BoardPatch{Code: &s} }
+	equal(t, must(f.s.UpdateBoard(f.ctx, "HOME", code(" flat ")))(t).Code, "FLAT")
+	for _, ref := range []core.ID{"HOME-1", "flat-1", one.ID} {
+		equal(t, must(f.s.Card(f.ctx, ref))(t).Card.Code, "FLAT-1")
+	}
+	equal(t, must(f.s.Board(f.ctx, "home"))(t).Board.ID, b.ID)
+	for _, taken := range []string{"HOME", "FLAT"} {
+		fails(t, second(f.s.CreateBoard(f.ctx, boards.NewBoard{Name: "Other", Code: taken})), core.KindConflict)
+		fails(t, second(f.s.UpdateBoard(f.ctx, "HOME2", code(taken))), core.KindConflict)
+	}
+	equal(t, must(f.s.CreateBoard(f.ctx, boards.NewBoard{Name: "Home"}))(t).Code, "HOME3")
+	equal(t, must(f.s.UpdateBoard(f.ctx, "FLAT", code("HOME")))(t).Code, "HOME")
+	for _, bad := range []string{"", "H", "1ST", "ELEVENCHARS", "A-B", "É1"} {
+		fails(t, second(f.s.UpdateBoard(f.ctx, b.ID, code(bad))), core.KindInvalid)
+	}
+	for _, bad := range []core.ID{"HOME-0", "HOME-", "HOME-1-2", "x", "HOME-99999999999"} {
+		fails(t, second(f.s.Card(f.ctx, bad)), core.KindInvalid)
+	}
+
+	// Somebody else has their own codes.
+	them := core.WithActor(t.Context(), core.Actor{OwnerID: core.NewID(), Name: "x"})
+	fails(t, second(f.s.Card(them, "HOME-1")), core.KindNotFound)
+	equal(t, must(f.s.CreateBoard(them, boards.NewBoard{Name: "Home"}))(t).Code, "HOME")
+
+	// Deleting a board frees its codes.
+	ok(t, f.s.ArchiveBoard(f.ctx, "HOME"))
+	fails(t, second(f.s.CreateBoard(f.ctx, boards.NewBoard{Name: "Other", Code: "FLAT"})), core.KindConflict)
+	ok(t, f.s.DeleteBoard(f.ctx, "HOME"))
+	must(f.s.CreateBoard(f.ctx, boards.NewBoard{Name: "Other", Code: "FLAT"}))(t)
 }
 
 func testBoards(t *testing.T, f *fixture) {

@@ -28,7 +28,7 @@ ORDER BY seq DESC LIMIT $3;
 DELETE FROM events WHERE created_at < $1;
 
 -- name: Boards :many
-SELECT b.id, b.name, b.color, b.created_at,
+SELECT b.id, b.code, b.name, b.color, b.created_at,
        coalesce((SELECT array_agg(n.cards ORDER BY n.position)
                  FROM (SELECT l.position, (SELECT count(*) FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NULL) AS cards
                        FROM lists l WHERE l.board_id = b.id AND l.archived_at IS NULL) n), '{}')::int[] AS cards_per_list
@@ -37,13 +37,24 @@ WHERE b.owner_id = $1 AND b.archived_at IS NULL
 ORDER BY b.created_at, b.id;
 
 -- name: Board :one
-SELECT id, name, color, created_at, archived_at FROM boards WHERE owner_id = $1 AND id = $2;
+SELECT id, code, name, color, created_at, archived_at FROM boards WHERE owner_id = $1 AND id = $2;
+
+-- name: BoardByCode :one
+SELECT board_id FROM board_codes WHERE owner_id = $1 AND code = $2;
+
+-- name: Codes :many
+SELECT code FROM board_codes WHERE owner_id = $1;
+
+-- name: ClaimCode :one
+INSERT INTO board_codes (owner_id, code, board_id) VALUES ($1, $2, $3)
+ON CONFLICT (owner_id, code) DO UPDATE SET board_id = board_codes.board_id
+RETURNING board_id;
 
 -- name: InsertBoard :exec
-INSERT INTO boards (id, owner_id, name, color, created_at) VALUES ($1, $2, $3, $4, $5);
+INSERT INTO boards (id, owner_id, code, name, color, created_at) VALUES ($1, $2, $3, $4, $5, $6);
 
 -- name: UpdateBoard :exec
-UPDATE boards SET name = $2, color = $3, archived_at = $4 WHERE id = $1;
+UPDATE boards SET code = $2, name = $3, color = $4, archived_at = $5 WHERE id = $1;
 
 -- name: DeleteBoard :exec
 DELETE FROM boards WHERE id = $1;
@@ -64,20 +75,27 @@ UPDATE lists SET name = $2, color = $3, card_limit = $4, collapsed = $5, positio
 DELETE FROM lists WHERE id = $1;
 
 -- name: Cards :many
-SELECT c.id, c.board_id, c.list_id, c.title, (c.description <> '')::boolean AS has_description, c.position,
+SELECT c.id, (b.code || '-' || c.number)::text AS code, c.board_id, c.list_id, c.title, (c.description <> '')::boolean AS has_description, c.position,
        c.items_done, c.items_total, c.comment_count, c.attachment_count, c.created_at, c.archived_at
-FROM cards c JOIN lists l ON l.id = c.list_id
+FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id
 WHERE c.board_id = $1 AND c.archived_at IS NULL AND l.archived_at IS NULL
 ORDER BY c.position, c.id;
 
 -- name: Card :one
-SELECT c.id, c.board_id, c.list_id, c.title, (c.description <> '')::boolean AS has_description, c.position,
+SELECT c.id, (b.code || '-' || c.number)::text AS code, c.board_id, c.list_id, c.title, (c.description <> '')::boolean AS has_description, c.position,
        c.items_done, c.items_total, c.comment_count, c.attachment_count, c.created_at, c.archived_at
 FROM cards c JOIN boards b ON b.id = c.board_id
 WHERE b.owner_id = $1 AND c.id = $2;
 
--- name: InsertCard :exec
-INSERT INTO cards (id, board_id, list_id, title, description, position, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7);
+-- name: CardByCode :one
+SELECT c.id FROM board_codes k JOIN cards c ON c.board_id = k.board_id
+WHERE k.owner_id = $1 AND k.code = $2 AND c.number = $3;
+
+-- name: InsertCard :one
+WITH b AS (UPDATE boards SET last_card = last_card + 1 WHERE boards.id = sqlc.arg(board_id) RETURNING code, last_card),
+     c AS (INSERT INTO cards (id, board_id, list_id, title, description, position, created_at, number)
+           SELECT sqlc.arg(id), sqlc.arg(board_id), sqlc.arg(list_id), sqlc.arg(title), sqlc.arg(description), sqlc.arg(position), sqlc.arg(created_at), b.last_card FROM b)
+SELECT (code || '-' || last_card)::text AS code FROM b;
 
 -- name: UpdateCard :exec
 UPDATE cards SET list_id = $2, title = $3, position = $4, items_done = $5, items_total = $6,
@@ -166,17 +184,17 @@ FROM card_history h JOIN cards c ON c.id = h.card_id JOIN boards b ON b.id = c.b
 WHERE b.owner_id = $1 AND h.id = $2 AND h.previous_description IS NOT NULL;
 
 -- name: Archived :many
-SELECT kind::text, id::uuid, name::text, board_id::uuid, board_name::text, list_name::text, count::int, archived_at::timestamptz FROM (
-    SELECT 'card' AS kind, c.id, c.title AS name, b.id AS board_id, b.name AS board_name, l.name AS list_name, 0 AS count, c.archived_at
+SELECT kind::text, id::uuid, code::text, name::text, board_id::uuid, board_name::text, list_name::text, count::int, archived_at::timestamptz FROM (
+    SELECT 'card' AS kind, c.id, b.code || '-' || c.number AS code, c.title AS name, b.id AS board_id, b.name AS board_name, l.name AS list_name, 0 AS count, c.archived_at
     FROM cards c JOIN boards b ON b.id = c.board_id JOIN lists l ON l.id = c.list_id
     WHERE b.owner_id = $1 AND c.archived_at IS NOT NULL
     UNION ALL
-    SELECT 'list', l.id, l.name, b.id, b.name, '',
+    SELECT 'list', l.id, '', l.name, b.id, b.name, '',
            (SELECT count(*) FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NULL), l.archived_at
     FROM lists l JOIN boards b ON b.id = l.board_id
     WHERE b.owner_id = $1 AND l.archived_at IS NOT NULL
     UNION ALL
-    SELECT 'board', b.id, b.name, b.id, b.name, '',
+    SELECT 'board', b.id, b.code, b.name, b.id, b.name, '',
            (SELECT count(*) FROM lists l WHERE l.board_id = b.id AND l.archived_at IS NULL), b.archived_at
     FROM boards b
     WHERE b.owner_id = $1 AND b.archived_at IS NOT NULL

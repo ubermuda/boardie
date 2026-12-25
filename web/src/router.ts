@@ -8,6 +8,12 @@ export function go(to: string, replace = false) {
   path.value = to
 }
 
+/** Shows a better address for the same page. */
+export function rename(to: string) {
+  history.replaceState(history.state, '', to)
+  path.value = to
+}
+
 /** Goes back when that stays in the app, or to an address when it doesn't. */
 export function back(to: string) {
   if (history.state?.inApp) history.back()
@@ -24,6 +30,3 @@ if (typeof window !== 'undefined') {
     go(a.pathname)
   })
 }
-
-export const boardPath = (id: string) => '/b/' + id
-export const cardPath = (id: string) => '/c/' + id

@@ -45,8 +45,8 @@ type Store interface {
 
 // Cards is what this module needs from the boards.
 type Cards interface {
-	OwnsCard(ctx context.Context, id core.ID) error
-	CheckCard(ctx context.Context, id core.ID) error
+	OwnsCard(ctx context.Context, ref core.ID) (core.ID, error)
+	CheckCard(ctx context.Context, ref core.ID) (core.ID, error)
 	FileAttached(ctx context.Context, card core.ID, name string, change core.Change) error
 	FileRemoved(ctx context.Context, card core.ID, name string, change core.Change) error
 	ExistingCards(ctx context.Context, ids []core.ID) ([]core.ID, error)
@@ -71,10 +71,11 @@ const under = "attachments/"
 func previewKey(key string) string { return key + ".preview.jpg" }
 
 func (s *Service) OnCard(ctx context.Context, card core.ID) ([]Attachment, error) {
-	if err := s.cards.OwnsCard(ctx, card); err != nil {
+	id, err := s.cards.OwnsCard(ctx, card)
+	if err != nil {
 		return nil, err
 	}
-	return s.store.Attachments(ctx, card)
+	return s.store.Attachments(ctx, id)
 }
 
 // cleanName keeps the last part of a path, without anything that can't be
@@ -104,7 +105,7 @@ func (s *Service) Add(ctx context.Context, card core.ID, id *core.ID, name strin
 	if size > s.most {
 		return a, core.TooLarge("That file is over the %d MB limit.", s.most>>20)
 	}
-	if err = s.cards.CheckCard(ctx, card); err != nil {
+	if card, err = s.cards.CheckCard(ctx, card); err != nil {
 		return a, err
 	}
 	a = Attachment{CardID: card, Name: cleanName(name), Size: size, CreatedAt: core.Now(), Key: under + string(core.NewID())}
@@ -168,7 +169,7 @@ func (s *Service) find(ctx context.Context, id core.ID) (Attachment, error) {
 	if err != nil {
 		return a, err
 	}
-	if err := s.cards.OwnsCard(ctx, a.CardID); err != nil {
+	if _, err := s.cards.OwnsCard(ctx, a.CardID); err != nil {
 		if core.KindOf(err) == core.KindNotFound {
 			err = core.NotFound("That attachment doesn’t exist.")
 		}

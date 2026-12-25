@@ -34,7 +34,7 @@ func (d *DB) Boards(ctx context.Context, owner core.ID) ([]boards.BoardSummary, 
 		for i, c := range r.CardsPerList {
 			n[i] = int(c)
 		}
-		return boards.BoardSummary{Board: boards.Board{ID: r.ID, Name: r.Name, Color: r.Color, CreatedAt: r.CreatedAt}, CardsPerList: n}
+		return boards.BoardSummary{Board: boards.Board{ID: r.ID, Code: r.Code, Name: r.Name, Color: r.Color, CreatedAt: r.CreatedAt}, CardsPerList: n}
 	})
 }
 
@@ -43,12 +43,25 @@ func (d *DB) Board(ctx context.Context, owner, id core.ID) (boards.Board, error)
 	return boards.Board(r), translate(err, "board")
 }
 
+func (d *DB) BoardByCode(ctx context.Context, owner core.ID, code string) (core.ID, error) {
+	id, err := d.q(ctx).BoardByCode(ctx, db.BoardByCodeParams{OwnerID: owner, Code: code})
+	return id, translate(err, "board")
+}
+
+func (d *DB) ClaimCode(ctx context.Context, owner, board core.ID, code string) (core.ID, error) {
+	return d.q(ctx).ClaimCode(ctx, db.ClaimCodeParams{OwnerID: owner, Code: code, BoardID: board})
+}
+
+func (d *DB) Codes(ctx context.Context, owner core.ID) ([]string, error) {
+	return d.q(ctx).Codes(ctx, owner)
+}
+
 func (d *DB) InsertBoard(ctx context.Context, owner core.ID, b boards.Board) error {
-	return translate(d.q(ctx).InsertBoard(ctx, db.InsertBoardParams{ID: b.ID, OwnerID: owner, Name: b.Name, Color: b.Color, CreatedAt: b.CreatedAt}), "board")
+	return translate(d.q(ctx).InsertBoard(ctx, db.InsertBoardParams{ID: b.ID, OwnerID: owner, Code: b.Code, Name: b.Name, Color: b.Color, CreatedAt: b.CreatedAt}), "board")
 }
 
 func (d *DB) UpdateBoard(ctx context.Context, b boards.Board) error {
-	return d.q(ctx).UpdateBoard(ctx, db.UpdateBoardParams{ID: b.ID, Name: b.Name, Color: b.Color, ArchivedAt: b.ArchivedAt})
+	return d.q(ctx).UpdateBoard(ctx, db.UpdateBoardParams{ID: b.ID, Code: b.Code, Name: b.Name, Color: b.Color, ArchivedAt: b.ArchivedAt})
 }
 
 func (d *DB) DeleteBoard(ctx context.Context, id core.ID) error { return d.q(ctx).DeleteBoard(ctx, id) }
@@ -78,7 +91,7 @@ func (d *DB) UpdateList(ctx context.Context, l boards.List) error {
 func (d *DB) DeleteList(ctx context.Context, id core.ID) error { return d.q(ctx).DeleteList(ctx, id) }
 
 func card(r db.CardRow) boards.Card {
-	return boards.Card{ID: r.ID, BoardID: r.BoardID, ListID: r.ListID, Title: r.Title, Position: r.Position, HasDescription: r.HasDescription,
+	return boards.Card{ID: r.ID, Code: r.Code, BoardID: r.BoardID, ListID: r.ListID, Title: r.Title, Position: r.Position, HasDescription: r.HasDescription,
 		ItemsDone: int(r.ItemsDone), ItemsTotal: int(r.ItemsTotal), Comments: int(r.CommentCount), Attachments: int(r.AttachmentCount),
 		CreatedAt: r.CreatedAt, ArchivedAt: r.ArchivedAt}
 }
@@ -93,8 +106,14 @@ func (d *DB) Card(ctx context.Context, owner, id core.ID) (boards.Card, error) {
 	return card(r), translate(err, "card")
 }
 
-func (d *DB) InsertCard(ctx context.Context, c boards.Card, description string) error {
-	return translate(d.q(ctx).InsertCard(ctx, db.InsertCardParams{ID: c.ID, BoardID: c.BoardID, ListID: c.ListID, Title: c.Title, Description: description, Position: c.Position, CreatedAt: c.CreatedAt}), "card")
+func (d *DB) InsertCard(ctx context.Context, c boards.Card, description string) (string, error) {
+	code, err := d.q(ctx).InsertCard(ctx, db.InsertCardParams{ID: c.ID, BoardID: c.BoardID, ListID: c.ListID, Title: c.Title, Description: description, Position: c.Position, CreatedAt: c.CreatedAt})
+	return code, translate(err, "card")
+}
+
+func (d *DB) CardByCode(ctx context.Context, owner core.ID, board string, number int) (core.ID, error) {
+	id, err := d.q(ctx).CardByCode(ctx, db.CardByCodeParams{OwnerID: owner, Code: board, Number: int32(number)})
+	return id, translate(err, "card")
 }
 
 func (d *DB) UpdateCard(ctx context.Context, c boards.Card) error {
@@ -216,6 +235,6 @@ func (d *DB) PreviousDescription(ctx context.Context, owner, entry core.ID) (cor
 func (d *DB) Archived(ctx context.Context, owner core.ID, kind string, before time.Time, limit int) ([]boards.ArchivedItem, error) {
 	rows, err := d.q(ctx).Archived(ctx, db.ArchivedParams{OwnerID: owner, OnlyKind: kind, Before: before, Max: int32(limit)})
 	return each(rows, err, func(r db.ArchivedRow) boards.ArchivedItem {
-		return boards.ArchivedItem{Type: r.Kind, ID: r.ID, Name: r.Name, BoardID: r.BoardID, BoardName: r.BoardName, ListName: r.ListName, Count: int(r.Count), ArchivedAt: r.ArchivedAt}
+		return boards.ArchivedItem{Type: r.Kind, ID: r.ID, Code: r.Code, Name: r.Name, BoardID: r.BoardID, BoardName: r.BoardName, ListName: r.ListName, Count: int(r.Count), ArchivedAt: r.ArchivedAt}
 	})
 }

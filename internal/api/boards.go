@@ -12,7 +12,7 @@ import (
 )
 
 type Placement struct {
-	After *core.ID `json:"after,omitempty" format:"uuid" doc:"Put it right after this one"`
+	After *core.ID `json:"after,omitempty" doc:"Put it right after this one, by ID. For cards, a code works too"`
 	First bool     `json:"first,omitempty" doc:"Put it first. Without after or first, it goes last."`
 }
 
@@ -40,43 +40,45 @@ func (s *Server) boardRoutes(api huma.API) {
 			Body struct {
 				ChosenID
 				Name    string    `json:"name"`
+				Code    string    `json:"code,omitempty" doc:"2 to 10 letters and digits, starting with a letter. Made from the name when left out"`
 				Color   string    `json:"color,omitempty" enum:"blue,coral,forest,plum,graphite"`
 				Lists   []string  `json:"lists,omitempty" maxItems:"50" doc:"Names of its lists"`
 				ListIDs []core.ID `json:"listIds,omitempty" maxItems:"50" doc:"IDs for its lists, in the same order"`
 			}
 		}) (boards.Board, error) {
-			return b().CreateBoard(ctx, boards.NewBoard{ID: in.Body.ID, Name: in.Body.Name, Color: in.Body.Color, Lists: in.Body.Lists, ListIDs: in.Body.ListIDs})
+			return b().CreateBoard(ctx, boards.NewBoard{ID: in.Body.ID, Name: in.Body.Name, Code: in.Body.Code, Color: in.Body.Color, Lists: in.Body.Lists, ListIDs: in.Body.ListIDs})
 		})
 	add(api, operation("GET", "/boards/{id}", "get-board", inBoards, "Get a board", "The board with its lists and the front of its cards."),
-		func(ctx context.Context, in *ByID) (boards.BoardView, error) { return b().Board(ctx, in.ID) })
+		func(ctx context.Context, in *ByBoard) (boards.BoardView, error) { return b().Board(ctx, in.ID) })
 	add(api, operation("GET", "/boards/{id}/activity", "get-activity", inBoards, "See what was done on a board", "The latest 500 events at most, without the changes themselves. Events are kept for 7 days."),
 		func(ctx context.Context, in *struct {
-			ByID
+			ByBoard
 			After int64 `query:"after" minimum:"0" doc:"Only events after this sequence number"`
 		}) (boards.Activity, error) {
 			return b().Activity(ctx, in.ID, in.After)
 		})
-	add(api, operation("PATCH", "/boards/{id}", "update-board", inBoards, "Rename or recolor a board", ""),
+	add(api, operation("PATCH", "/boards/{id}", "update-board", inBoards, "Change a board", "Its name, color or code. After a new code, links with the old one keep working, and no other board can take it."),
 		func(ctx context.Context, in *struct {
-			ByID
+			ByBoard
 			Body struct {
 				Name  *string `json:"name,omitempty"`
+				Code  *string `json:"code,omitempty" doc:"2 to 10 letters and digits, starting with a letter"`
 				Color *string `json:"color,omitempty" enum:"blue,coral,forest,plum,graphite"`
 			}
 		}) (boards.Board, error) {
 			return b().UpdateBoard(ctx, in.ID, boards.BoardPatch(in.Body))
 		})
 	do(api, operation("POST", "/boards/{id}/archive", "archive-board", inArch, "Archive a board", ""),
-		func(ctx context.Context, in *ByID) error { return b().ArchiveBoard(ctx, in.ID) })
+		func(ctx context.Context, in *ByBoard) error { return b().ArchiveBoard(ctx, in.ID) })
 	do(api, operation("POST", "/boards/{id}/restore", "restore-board", inArch, "Restore a board", ""),
-		func(ctx context.Context, in *ByID) error { return b().RestoreBoard(ctx, in.ID) })
+		func(ctx context.Context, in *ByBoard) error { return b().RestoreBoard(ctx, in.ID) })
 	do(api, operation("DELETE", "/boards/{id}", "delete-board", inArch, "Delete an archived board", "Deletes everything on it, for good."),
-		func(ctx context.Context, in *ByID) error { return b().DeleteBoard(ctx, in.ID) })
+		func(ctx context.Context, in *ByBoard) error { return b().DeleteBoard(ctx, in.ID) })
 
 	// Lists
 	add(api, operation("POST", "/boards/{id}/lists", "create-list", inLists, "Add a list", ""),
 		func(ctx context.Context, in *struct {
-			ByID
+			ByBoard
 			Body struct {
 				ChosenID
 				Placement
@@ -129,10 +131,10 @@ func (s *Server) boardRoutes(api huma.API) {
 			return b().CreateCard(ctx, in.ID, boards.NewCard{ID: i.ID, Title: i.Title, Description: i.Description, Placement: i.to()})
 		})
 	add(api, operation("GET", "/cards/{id}", "get-card", inCards, "Get a card", "Everything on the card."),
-		func(ctx context.Context, in *ByID) (CardView, error) { return s.Card(ctx, in.ID) })
+		func(ctx context.Context, in *ByCard) (CardView, error) { return s.Card(ctx, in.ID) })
 	add(api, operation("PATCH", "/cards/{id}", "update-card", inCards, "Change a card", "Its title or description. The description from before is kept in the history."),
 		func(ctx context.Context, in *struct {
-			ByID
+			ByCard
 			Body struct {
 				Title       *string `json:"title,omitempty"`
 				Description *string `json:"description,omitempty" doc:"Markdown"`
@@ -142,7 +144,7 @@ func (s *Server) boardRoutes(api huma.API) {
 		})
 	add(api, operation("POST", "/cards/{id}/move", "move-card", inCards, "Move a card", "Within its list, or to another list of the same board."),
 		func(ctx context.Context, in *struct {
-			ByID
+			ByCard
 			Body struct {
 				Placement
 				ListID core.ID `json:"listId" format:"uuid"`
@@ -151,16 +153,16 @@ func (s *Server) boardRoutes(api huma.API) {
 			return b().MoveCard(ctx, in.ID, in.Body.ListID, in.Body.to())
 		})
 	do(api, operation("POST", "/cards/{id}/archive", "archive-card", inArch, "Archive a card", ""),
-		func(ctx context.Context, in *ByID) error { return b().ArchiveCard(ctx, in.ID) })
+		func(ctx context.Context, in *ByCard) error { return b().ArchiveCard(ctx, in.ID) })
 	do(api, operation("POST", "/cards/{id}/restore", "restore-card", inArch, "Restore a card", ""),
-		func(ctx context.Context, in *ByID) error { return b().RestoreCard(ctx, in.ID) })
+		func(ctx context.Context, in *ByCard) error { return b().RestoreCard(ctx, in.ID) })
 	do(api, operation("DELETE", "/cards/{id}", "delete-card", inArch, "Delete an archived card", "For good."),
-		func(ctx context.Context, in *ByID) error { return b().DeleteCard(ctx, in.ID) })
+		func(ctx context.Context, in *ByCard) error { return b().DeleteCard(ctx, in.ID) })
 
 	// History
 	add(api, operation("GET", "/cards/{id}/history", "get-card-history", inCards, "Get more of a card’s history", "Newest first, 50 at a time."),
 		func(ctx context.Context, in *struct {
-			ByID
+			ByCard
 			Before core.ID `query:"before" format:"uuid" doc:"Only entries older than this one"`
 		}) ([]boards.HistoryEntry, error) {
 			return b().History(ctx, in.ID, in.Before)
@@ -175,7 +177,7 @@ func (s *Server) boardRoutes(api huma.API) {
 	// Checklists
 	add(api, operation("POST", "/cards/{id}/checklists", "create-checklist", inCards, "Add a checklist", ""),
 		func(ctx context.Context, in *struct {
-			ByID
+			ByCard
 			Body struct {
 				ChosenID
 				Name string `json:"name"`
@@ -220,7 +222,7 @@ func (s *Server) boardRoutes(api huma.API) {
 	// Comments
 	add(api, operation("POST", "/cards/{id}/comments", "create-comment", inCards, "Add a comment", ""),
 		func(ctx context.Context, in *struct {
-			ByID
+			ByCard
 			Body struct {
 				ChosenID
 				Text string `json:"text" doc:"Markdown"`
@@ -257,12 +259,12 @@ type CardView struct {
 }
 
 // Card reads a whole card.
-func (s *Server) Card(ctx context.Context, id core.ID) (CardView, error) {
-	c, err := s.Boards.Card(ctx, id)
+func (s *Server) Card(ctx context.Context, ref core.ID) (CardView, error) {
+	c, err := s.Boards.Card(ctx, ref)
 	if err != nil {
 		return CardView{}, err
 	}
 	// Read after the rest: the live stream repeats what changed in between.
-	files, err := s.Attachments.OnCard(ctx, id)
+	files, err := s.Attachments.OnCard(ctx, c.Card.ID)
 	return CardView{c, files}, err
 }

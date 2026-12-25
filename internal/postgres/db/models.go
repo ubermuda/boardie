@@ -53,6 +53,14 @@ type Board struct {
 	Color      string
 	CreatedAt  time.Time
 	ArchivedAt *time.Time
+	Code       string
+	LastCard   int32
+}
+
+type BoardCode struct {
+	OwnerID core.ID
+	Code    string
+	BoardID core.ID
 }
 
 type Card struct {
@@ -68,6 +76,7 @@ type Card struct {
 	AttachmentCount int32
 	CreatedAt       time.Time
 	ArchivedAt      *time.Time
+	Number          int32
 }
 
 type CardHistory struct {

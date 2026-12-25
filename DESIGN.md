@@ -37,6 +37,9 @@ feature does, or that it exists, goes in `docs/product.md`.
 - ★ The focus outline is quiet: 2 px in a light tone of the accent. It sits on
   the edge of a field and just outside anything else, and has a contrast of at
   least 3 to 1.
+- The code of a card, such as `HOME-42`, is small and gray: under the title on the board,
+  and above it in the open card. Its line is there from the start, so a new card doesn't
+  change size when its number arrives.
 - Shadows are soft and tinted by the board. Only what floats has a strong one:
   a dialog, a menu, a message, a card being dragged.
 - Colors are variables at the top of `web/src/style.css`, each with a light and

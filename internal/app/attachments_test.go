@@ -24,6 +24,7 @@ import (
 
 type attachment struct {
 	ID, Name, Type string
+	CardID         string
 	Size           int64
 	HasPreview     bool
 }

@@ -85,13 +85,14 @@ func (d *DB) migrate(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	p, err := goose.NewProvider(goose.DialectPostgres, conn, dir, goose.WithSessionLocker(locker))
+	p, err := goose.NewProvider(goose.DialectPostgres, conn, dir, goose.WithSessionLocker(locker),
+		goose.WithGoMigrations(goose.NewGoMigration(8, &goose.GoFunc{RunTx: giveCodes}, nil)))
 	if err != nil {
 		return err
 	}
 	done, err := p.Up(ctx)
 	for _, r := range done {
-		slog.Info("database updated", "step", r.Source.Path)
+		slog.Info("database updated", "step", r.Source.Version)
 	}
 	return err
 }

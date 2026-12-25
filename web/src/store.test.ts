@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { archiveCard, createCard, moveCard, newId, renameCard, spot } from './actions'
-import { aboutToMove, internals, online, problem, shownBoard, shownCard } from './store'
+import { aboutToMove, boardID, boardPath, cardID, cardPath, internals, online, problem, shownBoard, shownCard } from './store'
 import { shownToast } from './toast'
 import type { Card, Event } from './types'
 
@@ -145,5 +145,33 @@ describe('a move', () => {
       internals.apply(event(6, card('z', 'l2', 'a0', 'renamed')))
       expect(told.length).toBe(3)
     } finally { aboutToMove.tell = tell }
+  })
+})
+
+describe('codes', () => {
+  const coded = (code: string) => { const v = view(); return { ...v, board: { ...v.board, code }, cards: v.cards.map((c, i) => ({ ...c, code: `${code}-${i + 1}` })) } }
+
+  it('lead to a board and its cards, in any case', () => {
+    internals.keepBoard(coded('HOME'))
+    expect([boardID('home'), cardID('Home-2'), cardID('HOME-9'), boardID('b'.repeat(36))]).toEqual(['b', 'y', undefined, 'b'.repeat(36)])
+    expect([boardPath('b'), cardPath('y')]).toEqual(['/b/HOME', '/c/HOME-2'])
+  })
+
+  it('change on every card with the board, and the old ones still lead there', () => {
+    internals.keepBoard(coded('HOME'))
+    const board = { ...view().board, code: 'FLAT' }
+    internals.apply({ ...event(2, undefined, 'b'), type: 'board.updated', cardId: undefined, changes: [{ kind: 'board', id: 'b', value: board }] } as unknown as Event)
+    expect([...shownBoard('b').value!.cards.values()].flat().map((c) => c.code)).toEqual(['FLAT-1', 'FLAT-2', 'FLAT-3'])
+    expect([boardID('HOME'), cardID('HOME-2'), cardID('FLAT-2')]).toEqual(['b', 'y', 'y'])
+  })
+
+  it('come with the answer for a new card', async () => {
+    internals.keepBoard(coded('HOME'))
+    createCard('b', 'l1', 'new')
+    const made = shownBoard('b').value!.cards.get('l1')!.at(-1)!
+    expect([made.code, cardPath(made.id)]).toEqual(['', '/c/' + made.id])
+    internals.apply(event(3, { ...made, code: 'HOME-4' }))
+    expect(cardPath(made.id)).toBe('/c/HOME-4')
+    await settle()
   })
 })

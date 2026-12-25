@@ -143,6 +143,31 @@ func TestCommandLine(t *testing.T) {
 		t.Error(seen)
 	}
 
+	// Codes, former codes and short links.
+	worked(t, "", "board", "add", "Garden", "--code", "grdn", "--list", "Beds")
+	if seen = worked(t, "", "card", "add", "Water it", "-l", "Beds", "-b", "GRDN"); !strings.Contains(seen, "GRDN-1  "+in.url+"/c/GRDN-1") {
+		t.Error(seen)
+	}
+	worked(t, "", "card", "add", "COVID-19", "-l", "Beds", "-b", "garden")
+	worked(t, "", "board", "edit", "GRDN", "--code", "YARD")
+	for _, ref := range []string{"yard-1", "GRDN-1", "Water it", in.url + "/c/YARD-1", in.url + "/c/grdn-1/"} {
+		if seen = worked(t, "", "card", "show", ref); !strings.Contains(seen, "YARD-1  ") || !strings.Contains(seen, "In Beds on Garden") {
+			t.Error(ref, seen)
+		}
+	}
+	worked(t, "", "card", "show", "COVID-19")
+	worked(t, "", "card", "move", "YARD-2", "--first")
+	worked(t, "", "card", "move", "YARD-2", "--after", "YARD-1")
+	for _, ref := range []string{"YARD", "grdn", in.url + "/b/YARD"} {
+		if seen = worked(t, "", "board", "show", ref); !strings.Contains(seen, "  YARD-1  Water it") {
+			t.Error(ref, seen)
+		}
+	}
+	worked(t, "", "board", "add", "Yard", "--code", "OTHER")
+	refused(t, 3, "OTHER  Yard", "board", "show", "yard") // one's code, the other's name
+	worked(t, "", "card", "archive", "YARD-1")
+	worked(t, "", "card", "restore", "yard-1")
+
 	t.Setenv("BOARDIE_KEY", "kb_wrong")
 	refused(t, 4, "Sign in with: boardie login", "board", "list")
 }

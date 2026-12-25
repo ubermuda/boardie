@@ -5,6 +5,7 @@
 import { computed, signal, type ReadonlySignal } from '@preact/signals'
 import { ApiError, call, get, Unreachable, type Answer } from './api'
 import { folded } from './folds'
+import { path } from './router'
 import type { Agent, Attachment, Board, BoardSummary, BoardView, Card, CardView, Checklist, Comment, Event, HistoryEntry, Item, List, Session } from './types'
 
 type Row = { id: string }
@@ -50,6 +51,37 @@ const cardBase = (v: CardView): CardBase => ({
   checklists: table(v.checklists), items: table(v.items), comments: table(v.comments), history: table(v.history), attachments: table((v as { attachments?: Attachment[] }).attachments ?? []),
 })
 
+/* Codes. Everything here goes by ID. A code in an address is looked up once. */
+
+const refs = new Map<string, string>() // a code from an address, or one a board had before → ID
+const isID = (ref: string) => ref.length > 20
+const know = (ref: string | undefined, id: string) => { if (ref && !isID(ref)) refs.set(ref.toUpperCase(), id) }
+const numberOf = (code: string) => code.slice(code.lastIndexOf('-') + 1)
+
+/** The ID of the board in an address, when that is known yet. */
+export function boardID(ref: string): string | undefined {
+  tick.value
+  if (isID(ref)) return ref
+  const code = ref.toUpperCase()
+  for (const [id, b] of boards) if (b.board.code === code) return id
+  return summaries?.find((b) => b.code === code)?.id ?? refs.get(code)
+}
+/** The ID of the card in an address, when that is known yet. */
+export function cardID(ref: string): string | undefined {
+  tick.value
+  if (isID(ref)) return ref
+  const code = ref.toUpperCase(), at = code.lastIndexOf('-'), n = code.slice(at + 1)
+  const board = boardID(code.slice(0, at))
+  for (const c of boards.get(board ?? '')?.cards.values() ?? []) if (c.code && numberOf(c.code) === n) return c.id
+  for (const [id, c] of cards) if (c.card.boardId === board && numberOf(c.card.code) === n) return id
+  return refs.get(code)
+}
+export const boardPath = (id: string) => '/b/' + (boards.get(id)?.board.code || summaries?.find((b) => b.id === id)?.code || id)
+export const cardPath = (id: string) => '/c/' + (cards.get(id)?.card.code || boards.get(boardOf(id) ?? '')?.cards.get(id)?.code || id)
+
+/** A new code for a board is also a new one for its cards. */
+const recoded = (c: Card, b: Board): Card => !c.code || c.code === b.code + '-' + numberOf(c.code) ? c : { ...c, code: b.code + '-' + numberOf(c.code) }
+
 function keepBoard(v: BoardView) {
   const b = boardBase(v)
   boards.set(v.board.id, b)
@@ -70,6 +102,9 @@ export function start(boot: Boot) {
   summaries = boot.boards ?? null
   if (boot.board) keepBoard(boot.board)
   if (boot.card) keepCard(boot.card)
+  const [, kind, ref] = path.value.split('/')
+  if (kind === 'b' && boot.board) know(ref, boot.board.board.id)
+  if (kind === 'c' && boot.card) know(ref, boot.card.card.id)
   if (boot.session.state === 'open') connect()
 }
 
@@ -80,11 +115,13 @@ function once(key: string, load: () => Promise<void>): Promise<void> {
   return p
 }
 
-export const loadBoard = (id: string, again = false) => boards.has(id) && !again ? Promise.resolve() : once('b' + id, async () => keepBoard(await get<BoardView>('/boards/' + id)))
+export const loadBoard = (id: string, again = false) => boards.has(id) && !again ? Promise.resolve() : once('b' + id, async () => { const v = await get<BoardView>('/boards/' + id); know(id, v.board.id); keepBoard(v) })
 export const loadCard = (id: string, again = false) => cards.has(id) && !again ? Promise.resolve() : once('c' + id, async () => {
   // A card made a moment ago may still be on its way to the server.
   if (ops.value.some((o) => o.edits.some((e) => e.id === id && 'make' in e))) await queue
-  keepCard(await get<CardView>('/cards/' + id))
+  const v = await get<CardView>('/cards/' + id)
+  know(id, v.card.id)
+  keepCard(v)
 })
 export const loadBoards = () => summaries && !summariesStale ? Promise.resolve() : once('all', async () => {
   summariesStale = false
@@ -122,7 +159,11 @@ function toBoard(b: BoardBase, e: Event) {
   if (e.seq <= b.seq) return
   b.seq = e.seq
   for (const c of e.changes) {
-    if (c.kind === 'board' && c.id === b.board.id && c.value) b.board = c.value as Board
+    if (c.kind === 'board' && c.id === b.board.id && c.value) {
+      know(b.board.code, c.id)
+      b.board = c.value as Board
+      for (const [id, x] of b.cards) b.cards.set(id, recoded(x, b.board))
+    }
     if (c.kind === 'list') put(b.lists, c.id, c.value)
     if (c.kind === 'card') put(b.cards, c.id, c.value)
   }
@@ -134,6 +175,7 @@ function toCard(d: CardBase, e: Event) {
   d.seq = e.seq
   for (const c of e.changes) {
     if (c.kind === 'card' && c.id === d.card.id && c.value) d.card = c.value as Card
+    if (c.kind === 'board' && c.id === d.card.boardId && c.value) d.card = recoded(d.card, c.value as Board)
     if (c.kind === 'description' && c.id === d.card.id) d.description = (c.value as { text: string }).text
     const part = parts[c.kind as keyof typeof parts]
     if (part) put(d[part] as Table<Row>, c.id, c.value)
@@ -160,6 +202,7 @@ function apply(e: Event) {
   if (e.boardId) {
     const b = boards.get(e.boardId)
     if (b) toBoard(b, e)
+    if (e.type === 'board.updated') for (const c of cards.values()) if (c.card.boardId === e.boardId) toCard(c, e)
     if (!b || e.type.startsWith('board.')) staleSummaries()
     if (e.type === 'board.deleted') { boards.delete(e.boardId); staleSummaries() }
   }
@@ -449,4 +492,4 @@ export function imagine(v: BoardView) {
 }
 
 /** For tests. */
-export const internals = { apply, keepBoard, keepCard, reset: () => { boards.clear(); cards.clear(); summaries = null; agents = null; recent = []; seen = 0; ops.value = []; queue = Promise.resolve(); online.value = true; problem.value = null } }
+export const internals = { apply, keepBoard, keepCard, reset: () => { boards.clear(); cards.clear(); refs.clear(); summaries = null; agents = null; recent = []; seen = 0; ops.value = []; queue = Promise.resolve(); online.value = true; problem.value = null } }

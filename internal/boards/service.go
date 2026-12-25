@@ -87,7 +87,7 @@ func (s *Service) write(ctx context.Context, event string, fn func(ctx context.C
 // activeBoard, activeList and activeCard load something to change it, and
 // refuse when it or what contains it is archived.
 func (w *write) activeBoard(ctx context.Context, id core.ID) (Board, error) {
-	b, err := w.s.store.Board(ctx, w.owner, id)
+	b, err := w.s.board(ctx, w.owner, id)
 	if err != nil {
 		return b, err
 	}
@@ -111,7 +111,7 @@ func (w *write) activeList(ctx context.Context, id core.ID) (List, error) {
 }
 
 func (w *write) activeCard(ctx context.Context, id core.ID) (Card, error) {
-	c, err := w.s.store.Card(ctx, w.owner, id)
+	c, err := w.s.card(ctx, w.owner, id)
 	if err != nil {
 		return c, err
 	}
@@ -139,16 +139,16 @@ func (s *Service) Board(ctx context.Context, id core.ID) (v BoardView, err error
 		return v, err
 	}
 	err = s.tx.InSnapshot(ctx, func(ctx context.Context) error {
-		if v.Board, err = s.store.Board(ctx, a.OwnerID, id); err != nil {
+		if v.Board, err = s.board(ctx, a.OwnerID, id); err != nil {
 			return err
 		}
 		if v.Seq, err = s.journal.LastSeq(ctx, a.OwnerID); err != nil {
 			return err
 		}
-		if v.Lists, err = s.store.Lists(ctx, id); err != nil {
+		if v.Lists, err = s.store.Lists(ctx, v.Board.ID); err != nil {
 			return err
 		}
-		v.Cards, err = s.store.Cards(ctx, id)
+		v.Cards, err = s.store.Cards(ctx, v.Board.ID)
 		return err
 	})
 	return v, err
@@ -168,13 +168,14 @@ func (s *Service) Activity(ctx context.Context, id core.ID, after int64) (v Acti
 		return v, err
 	}
 	err = s.tx.InSnapshot(ctx, func(ctx context.Context) error {
-		if _, err := s.store.Board(ctx, a.OwnerID, id); err != nil {
+		b, err := s.board(ctx, a.OwnerID, id)
+		if err != nil {
 			return err
 		}
 		if v.Seq, err = s.journal.LastSeq(ctx, a.OwnerID); err != nil {
 			return err
 		}
-		v.Events, err = s.journal.Told(ctx, a.OwnerID, id, after, activityPage)
+		v.Events, err = s.journal.Told(ctx, a.OwnerID, b.ID, after, activityPage)
 		return err
 	})
 	return v, err
@@ -183,6 +184,7 @@ func (s *Service) Activity(ctx context.Context, id core.ID, after int64) (v Acti
 type NewBoard struct {
 	ID    *core.ID
 	Name  string
+	Code  string   // made from the name when empty
 	Color string   // chosen in turn when empty
 	Lists []string // To do, Doing and Done when nil
 	// ListIDs are optional and match Lists.
@@ -215,9 +217,22 @@ func (s *Service) CreateBoard(ctx context.Context, n NewBoard) (b Board, err err
 		if err := oneOf("The color", n.Color, BoardColors); err != nil {
 			return err
 		}
-		b = Board{ID: id, Name: name, Color: n.Color, CreatedAt: core.Now()}
+		used, err := s.store.Codes(ctx, w.owner)
+		if err != nil {
+			return err
+		}
+		code := FreeCode(name, used)
+		if n.Code != "" {
+			if code, err = cleanCode(n.Code); err != nil {
+				return err
+			}
+		}
+		b = Board{ID: id, Code: code, Name: name, Color: n.Color, CreatedAt: core.Now()}
 		w.board = b.ID
 		if err := s.store.InsertBoard(ctx, w.owner, b); err != nil {
+			return err
+		}
+		if err := w.claim(ctx, b.ID, b.Code); err != nil {
 			return err
 		}
 		w.set("board", b.ID, b)
@@ -250,6 +265,7 @@ func (s *Service) CreateBoard(ctx context.Context, n NewBoard) (b Board, err err
 
 type BoardPatch struct {
 	Name  *string
+	Code  *string
 	Color *string
 }
 
@@ -264,6 +280,14 @@ func (s *Service) UpdateBoard(ctx context.Context, id core.ID, p BoardPatch) (b 
 				return err
 			}
 		}
+		if p.Code != nil {
+			if b.Code, err = cleanCode(*p.Code); err != nil {
+				return err
+			}
+			if err := w.claim(ctx, b.ID, b.Code); err != nil {
+				return err
+			}
+		}
 		if p.Color != nil {
 			if err := oneOf("The color", *p.Color, BoardColors); err != nil {
 				return err
@@ -275,6 +299,9 @@ func (s *Service) UpdateBoard(ctx context.Context, id core.ID, p BoardPatch) (b 
 		}
 		if b.Name != was.Name {
 			w.tell("renamed this board from “" + short(was.Name) + "”")
+		}
+		if b.Code != was.Code {
+			w.tell("changed the code of this board from " + was.Code + " to " + b.Code)
 		}
 		if b.Color != was.Color {
 			w.tell("changed the color of this board")
@@ -300,7 +327,7 @@ func (s *Service) ArchiveBoard(ctx context.Context, id core.ID) error {
 
 func (s *Service) RestoreBoard(ctx context.Context, id core.ID) error {
 	return s.write(ctx, "board.restored", func(ctx context.Context, w *write) error {
-		b, err := s.store.Board(ctx, w.owner, id)
+		b, err := s.board(ctx, w.owner, id)
 		if err != nil || b.ArchivedAt == nil {
 			return err
 		}
@@ -316,7 +343,7 @@ const archiveFirst = "Only archived items can be deleted. Archive it first."
 
 func (s *Service) DeleteBoard(ctx context.Context, id core.ID) error {
 	return s.write(ctx, "board.deleted", func(ctx context.Context, w *write) error {
-		b, err := s.store.Board(ctx, w.owner, id)
+		b, err := s.board(ctx, w.owner, id)
 		if err != nil {
 			return err
 		}
@@ -348,14 +375,15 @@ func (s *Service) CreateList(ctx context.Context, board core.ID, n NewList) (l L
 		n.Color = "none"
 	}
 	err = s.write(ctx, "list.created", func(ctx context.Context, w *write) error {
-		if _, err := w.activeBoard(ctx, board); err != nil {
+		b, err := w.activeBoard(ctx, board)
+		if err != nil {
 			return err
 		}
-		l = List{ID: id, BoardID: board}
+		l = List{ID: id, BoardID: b.ID}
 		if err := l.apply(ListPatch{Name: &n.Name, Color: &n.Color, CardLimit: &n.CardLimit}); err != nil {
 			return err
 		}
-		siblings, err := s.store.Lists(ctx, board)
+		siblings, err := s.store.Lists(ctx, b.ID)
 		if err != nil {
 			return err
 		}
@@ -497,11 +525,11 @@ func (s *Service) RestoreList(ctx context.Context, id core.ID) error {
 }
 
 func (w *write) homeBoard(ctx context.Context, id core.ID) error {
-	b, err := w.s.store.Board(ctx, w.owner, id)
+	b, err := w.s.board(ctx, w.owner, id)
 	if err != nil {
 		return err
 	}
-	w.board = id
+	w.board = b.ID
 	if b.ArchivedAt != nil {
 		return core.Conflict("Restore its board first.")
 	}

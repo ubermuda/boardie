@@ -2,7 +2,7 @@
 // shows at once, and what the server is asked to save.
 import { generateKeyBetween } from 'fractional-indexing'
 import { call } from './api'
-import { canEdit, change, imagine, problem, shownBoard, shownBoards, shownCard, type Edit } from './store'
+import { canEdit, change, imagine, loadBoard, problem, shownBoard, shownBoards, shownCard, type Edit } from './store'
 import { toast } from './toast'
 import type { Attachment, Board, Card, Item, List } from './types'
 
@@ -45,13 +45,20 @@ export const listColors = ['none', 'sky', 'lime', 'amber', 'rose', 'lilac'] as c
 export function createBoard(name: string): string {
   const id = newId(), listIds = [newId(), newId(), newId()], names = ['To do', 'Doing', 'Done']
   const color = boardColors[(shownBoards.peek()?.length ?? 0) % boardColors.length]!
-  const b: Board = { id, name, color, createdAt: now() }
+  const b: Board = { id, code: '', name, color, createdAt: now() }
   let last: string | null = null
   const undo = imagine({
     seq: 0, board: b, cards: [],
     lists: listIds.map((lid, i) => ({ id: lid, boardId: id, name: names[i]!, color: 'none', cardLimit: 0, collapsed: false, position: last = generateKeyBetween(last, null) })),
   })
   change('The board', [{ kind: 'board', id, make: { ...b, cardsPerList: [0, 0, 0] } }], () => call('POST', '/boards', { id, name, color, lists: names, listIds })).then((ok) => { if (!ok) undo() })
+  return id
+}
+
+/** Creates a board with a code the person chose, which has to be free. */
+export async function createBoardAs(name: string, code: string): Promise<string> {
+  const { id } = (await call<Board>('POST', '/boards', { name, code })).data
+  await loadBoard(id)
   return id
 }
 
@@ -100,7 +107,7 @@ export function archiveList(boardId: string, id: string) {
 
 export function createCard(boardId: string, listId: string, title: string) {
   const id = newId(), at = spot(cardsOf(boardId, listId), -1)
-  const c: Card = { id, boardId, listId, title, position: at.position, hasDescription: false, itemsDone: 0, itemsTotal: 0, comments: 0, attachments: 0, createdAt: now() }
+  const c: Card = { id, code: '', boardId, listId, title, position: at.position, hasDescription: false, itemsDone: 0, itemsTotal: 0, comments: 0, attachments: 0, createdAt: now() }
   return change('The card', [{ kind: 'card', id, make: c }], () => call('POST', `/lists/${listId}/cards`, { id, title }))
 }
 

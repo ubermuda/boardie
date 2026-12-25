@@ -26,7 +26,7 @@ to do those well:
 - It comes with a limited set of features. There is little to learn and nothing to
   switch off.
 - The interface is simple and nice.
-- The server sends a board of 1,000 cards in 14 ms (p95), and changes show at once.
+- The server sends a board of 1,000 cards in 13 ms (p95), and changes show at once.
 - A new install uses about 70 MB of memory with PostgreSQL, or 30 MB with SQLite, and
   runs fine on one core.
 - All you host is a single binary and a database: PostgreSQL, or a SQLite file.
@@ -40,6 +40,7 @@ to do those well:
 - A history of every change to a card
 - An archive for cards, lists, and boards
 - Live updates in every open window
+- A summary of what agents and scripts changed while you were away
 - An API, an MCP server, and a command line tool for agents and scripts
 - A phone layout, and light and dark themes
 
@@ -157,7 +158,14 @@ boardie login http://localhost:8080
 boardie card add "Fix the gate" --list "To do" --board Garden
 ```
 
-Install it with `brew install ubermuda/tap/boardie`, or
+`boardie watch` shows changes as they happen. An agent can use it to wait for your next
+comment and react to it:
+
+```sh
+boardie watch Garden --only comments --by people --once
+```
+
+Install the command line with `brew install ubermuda/tap/boardie`, or
 [download it](docs/cli.md#install) for macOS, Linux, or Windows.
 
 The skill teaches an agent to use the command line. Every install has a page at
@@ -168,8 +176,9 @@ Scripts can also use the API directly. Every install has the reference at `/api`
 ## Settings, backups, and updates
 
 Two settings are required: the address you open and, for PostgreSQL, a database password.
-Both are in `.env`. The [install guide](docs/install.md#settings) lists the rest, such as email,
-sign-in with OpenID Connect, and S3 for files.
+The [install guide](docs/install.md#settings) lists the rest, such as email, sign-in with
+OpenID Connect, and S3 for files. In a clone of the repository, these scripts make and
+restore backups:
 
 ```sh
 scripts/backup                       # saves the database and the files
@@ -183,16 +192,16 @@ a new version, which you install yourself.
 
 ## Speed and size
 
-Measured with a board of 1,000 cards on December 24, 2026:
+Measured with version 0.7.1 and a board of 1,000 cards:
 
 |  |  |
 | --- | --- |
-| Opening the board | 10 ms (p95: 14 ms) |
-| Opening a card | 4 ms (p95: 5 ms) |
-| Moving a card | 5 ms (p95: 6 ms) |
-| Memory of the server after that | 47 MB |
-| What the browser downloads to show a board | 58 KB |
-| Everything it can download | 103 KB |
+| Opening the board | 10 ms (p95: 13 ms) |
+| Opening a card | 3 ms (p95: 4 ms) |
+| Moving a card | 4 ms (p95: 6 ms) |
+| Memory of the server after that | 49 MB |
+| What the browser downloads to show a board | 66 KB |
+| Everything it can download | 116 KB |
 | Memory after a new install | 29 MB, and 41 MB for PostgreSQL. With SQLite, 30 MB in total |
 
 Everything ran on a GitHub Actions machine with Ubuntu 24.04. The times are how long the
@@ -200,8 +209,11 @@ server takes to answer, without the network: the median and the 95th percentile 
 requests, from [this test](cmd/boardie/speed_test.go). The download is compressed, and
 includes the font.
 
-The times are with PostgreSQL. SQLite takes about as long or less. The checks fail when an answer takes more than 50 ms, the server uses more than 100 MB,
-or the browser downloads more than 100 KB to show a board.
+The times are with PostgreSQL. SQLite takes about as long or less. The checks fail when
+an answer takes more than 50 ms, the server uses more than 100 MB, or the browser
+downloads more than 100 KB to show a board.
+
+The [benchmarks](docs/benchmarks.md) compare Boardie with four other board apps.
 
 ## Work on it
 

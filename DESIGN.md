@@ -236,6 +236,8 @@ radio buttons, and the loading ring are always circles.
 - Below 680 px a sidebar goes under the content next to it, and words in the bar
   that aren't needed disappear.
 - Nothing depends on hovering.
+- Held sideways, nothing is under the notch. Colors and scrolling still reach the edges.
+- A control that looks smaller than a finger takes taps around it too.
 - ★ The icon that collapses a list is `> <`. It shows when the pointer is over the list. It
   also shows when the keyboard is in the list, and always on touch screens. Its
   space is always there, so nothing shifts.

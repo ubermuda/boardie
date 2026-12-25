@@ -129,10 +129,10 @@ function FaceButton({ a, name }: { a: Agent; name: string }) {
   const pick = (icon: Agent['icon']) => { setOpen(false); button.current?.focus(); if (icon !== a.icon) run('PATCH', '/agents/' + a.id, { icon }, a.id) }
   // An app without a logo here shows its letter.
   const now = a.icon && (logos[a.icon] ?? pictures[a.icon]) ? a.icon : 'letter'
-  const Choice = ({ id, label }: { id: string; label: string }) => <button class="pick" aria-label={label} title={label} aria-pressed={id === now} onClick={() => pick(id as Agent['icon'])}><Face name={name} color={a.color} icon={id} /></button>
+  const Choice = ({ id, label }: { id: string; label: string }) => <button class="pick" aria-label={label} data-tip={label} aria-pressed={id === now} onClick={() => pick(id as Agent['icon'])}><Face name={name} color={a.color} icon={id} /></button>
   return (
     <div class="faces">
-      <button class="pick" ref={button} title="Change the icon" aria-label={`Icon of ${name}`} aria-expanded={open} onClick={() => setOpen(!open)}><Face name={name} color={a.color} icon={a.icon} /></button>
+      <button class="pick" ref={button} data-tip="Change the icon" aria-label={`Icon of ${name}`} aria-expanded={open} onClick={() => setOpen(!open)}><Face name={name} color={a.color} icon={a.icon} /></button>
       {open && <Pop close={() => setOpen(false)}>
         <p class="lab">Icon</p>
         <div class="grid" ref={intoView}><Choice id="letter" label="First letter" />{[logos, pictures].flatMap(Object.entries).map(([id, x]) => <Choice key={id} id={id} label={x.name} />)}</div>
@@ -175,7 +175,7 @@ function AgentLine({ a }: { a: Agent }) {
     <div class="row"><FaceButton a={a} name={name} /><div class="mid">
       {draft !== null ? <input class="nm" aria-label="Name" aria-invalid={!!error} ref={start} maxLength={80} autocomplete="off" value={draft} onInput={(e) => setDraft(e.currentTarget.value)} onBlur={save}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); byKey.current = true; save() } if (e.key === 'Escape') { e.preventDefault(); byKey.current = true; stop() } }} />
-        : <><button class="nm" ref={button} title="Click to rename" onClick={edit}>{name}</button><State id={a.id} /></>}
+        : <><button class="nm" ref={button} data-tip="Click to rename" onClick={edit}>{name}</button><State id={a.id} /></>}
       {error ? <p role="alert" class="alert">{error}</p> : <p class="hint">{about(a)}</p>}</div>
       <button class="btn sm sec" onClick={cut}>Disconnect</button>
     </div>

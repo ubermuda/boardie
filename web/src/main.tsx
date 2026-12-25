@@ -5,6 +5,7 @@ import { watchKeyboard } from './keyboard'
 import './motion'
 import { startRecap } from './recap'
 import { start, type Boot } from './store'
+import './tip'
 
 // The server puts what the page needs in it, so showing it takes no more calls.
 start(JSON.parse(document.getElementById('boot')!.textContent!) as Boot)

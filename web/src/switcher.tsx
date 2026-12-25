@@ -29,7 +29,7 @@ export function Switcher({ board }: { board: string | undefined }) {
   return (
     <>
       {/* It is still a link, so that all boards can be opened in a new tab. */}
-      <a class="home" href="/" ref={bird} role="button" aria-label="Boardie, switch boards" title="Switch boards" aria-haspopup="menu" aria-expanded={!!open}
+      <a class="home" href="/" ref={bird} role="button" aria-label="Boardie, switch boards" data-tip="Switch boards" aria-haspopup="menu" aria-expanded={!!open}
         onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); show(!e.detail) }}
         onKeyDown={(e) => { if (e.key === ' ') { e.preventDefault(); show(true) } }}><Logo />{!board && 'Boardie'}</a>
       {open && <Boards board={board} at={bird.current!} keys={open.keys} close={() => { setOpen(null); (from.current as HTMLElement | null)?.focus?.({ preventScroll: true }) }} leave={() => setOpen(null)} />}

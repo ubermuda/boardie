@@ -111,10 +111,10 @@ function Column({ list: l, cards, index, last, moving, gone }: { list: List; car
       <div class="lh" onPointerDown={down}>
         {isRenaming
           ? <Edit aria-label="List name" take={focus} value={l.name} save={(name) => updateList(l.id, { name })} done={() => { renaming.value = null }} />
-          : <button class="name" title="Rename" onClick={() => { if (!gone && !dropped() && canEdit()) renaming.value = l.id }}><Name text={l.name} /></button>}
+          : <button class="name" data-tip="Rename" onClick={() => { if (!gone && !dropped() && canEdit()) renaming.value = l.id }}><Name text={l.name} /></button>}
         <span class="num" aria-label={l.cardLimit ? `${plural(cards.length, 'card')}, limit ${l.cardLimit}` : plural(cards.length, 'card')}>{l.cardLimit ? `${cards.length} of ${l.cardLimit}` : cards.length}</span>
         <State id={l.id} />
-        {!gone && <button class="ico fold" aria-label={`Collapse ${l.name}`} title="Collapse" onClick={collapse}><Fold /></button>}
+        {!gone && <button class="ico fold" aria-label={`Collapse ${l.name}`} data-tip="Collapse" onClick={collapse}><Fold /></button>}
         {!gone && <button class="ico" aria-label={`Options for ${l.name}`} aria-expanded={menuOpen} onClick={() => { menu.value = menuOpen ? null : l.id }}><Dots /></button>}
       </div>
       {menuOpen && <ListMenu list={l} index={index} last={last} collapse={collapse} />}
@@ -238,7 +238,7 @@ export function BoardMenu({ id }: { id: string }) {
   if (!b) return null
   return (
     <div class="bm">
-      <button class="bn" title="Board settings" aria-expanded={open} onClick={() => setOpen(!open)}><span>{b.name}</span><Cog /></button>
+      <button class="bn" data-tip="Board settings" aria-expanded={open} onClick={() => setOpen(!open)}><span>{b.name}</span><Cog /></button>
       {open && <Pop close={() => setOpen(false)} style="left:0;width:272px">
         <label class="l" for="bname">Board name</label>
         <Edit id="bname" value={b.name} maxLength={200} save={(name) => updateBoard(id, { name })} />

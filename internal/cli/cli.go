@@ -62,6 +62,10 @@ type app struct {
 
 	json, yes bool
 	board     string
+	// open lets a command try without a sign-in. The server then decides, as it
+	// does for a browser. Only for commands that change nothing: a change would
+	// show under the owner's name.
+	open bool
 
 	api *client
 }

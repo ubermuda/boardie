@@ -162,7 +162,7 @@ boardie card add "Fix the gate" --list "To do" --board Garden
 comment and react to it:
 
 ```sh
-boardie watch Garden --only comments --by people --once
+boardie watch Garden --only comment.created --by people --once
 ```
 
 Install the command line with `brew install ubermuda/tap/boardie`, or

@@ -294,7 +294,8 @@ radio buttons, and the loading ring are always circles.
   anything. It opens upwards, and the line stays where it is.
 - Open it is 420 px wide and scrolls past 60% of the window. The changes are grouped by
   card, the latest on top, with three lines for each card and six cards before
-  "Show more". Lines have the icons of the card history.
+  "Show more". Lines have the icons of the card history. ★ The time is always on
+  its own line under the change. Everywhere else a time doesn't break over two lines.
 - A click on a group opens the card, and the message is still open afterwards.
 - All text starts at the same left edge, and the × is as far from the right edge. The
   row with the number has no box of its own: with a mouse, only the arrow and the × get

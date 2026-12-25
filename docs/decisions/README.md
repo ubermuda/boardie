@@ -9,35 +9,36 @@ record:
 How things look and respond is in [DESIGN.md](../../DESIGN.md). What a feature does is in
 the guides and the code, and doesn't need a record.
 
+Everything listed here holds today. What was replaced is in [the archive](archive/README.md).
+
 ## Architecture
 
-| | Decision | Status |
-|---|---|---|
-| [ADR-001](adr-001-postgresql-only.md) | PostgreSQL is the only database | Replaced by ADR-006 |
-| [ADR-002](adr-002-go-server.md) | The server is written in Go | Accepted |
-| [ADR-003](adr-003-one-implementation.md) | Each feature is written once, in a module | Accepted |
-| [ADR-004](adr-004-push-and-optimistic.md) | The server pushes, and changes show at once | Accepted |
-| [ADR-005](adr-005-skill-at-running-version.md) | The skill is a file in the repository, linked at the running version | Accepted |
-| [ADR-006](adr-006-sqlite-too.md) | SQLite next to PostgreSQL | Accepted |
-| [ADR-007](adr-007-loose-mcp-answers.md) | MCP tools don't promise which fields they answer | Accepted |
-| [ADR-008](adr-008-no-legacy-behavior.md) | No code for how earlier versions worked | Accepted |
+| | Decision |
+|---|---|
+| [ADR-002](adr-002-go-server.md) | The server is written in Go |
+| [ADR-003](adr-003-one-implementation.md) | Each feature is written once, in a module |
+| [ADR-004](adr-004-push-and-optimistic.md) | The server pushes, and changes show at once |
+| [ADR-005](adr-005-skill-at-running-version.md) | The skill is a file in the repository, linked at the running version |
+| [ADR-006](adr-006-sqlite-too.md) | SQLite next to PostgreSQL |
+| [ADR-007](adr-007-loose-mcp-answers.md) | MCP tools don't promise which fields they answer |
+| [ADR-008](adr-008-no-legacy-behavior.md) | No code for how earlier versions worked |
 
 ## Product
 
-| | Decision | Status |
-|---|---|---|
-| [PDR-001](pdr-001-one-person.md) | One person and their agents | Accepted |
-| [PDR-002](pdr-002-simple-first.md) | Simple first, and what is left out | Accepted |
-| [PDR-003](pdr-003-agents-can-do-everything.md) | Agents can do everything on boards | Accepted |
-| [PDR-004](pdr-004-agpl.md) | Open source under the AGPL | Accepted |
-| [PDR-005](pdr-005-no-account-at-home.md) | No account needed on a local network | Accepted |
-| [PDR-006](pdr-006-names-are-never-changed.md) | A taken name is an error | Accepted |
-| [PDR-007](pdr-007-never-updates-itself.md) | Boardie never updates itself | Accepted |
-| [PDR-008](pdr-008-changes-while-away.md) | A message tells what changed while away | Accepted |
-| [PDR-009](pdr-009-collapsed-per-device.md) | Each device remembers its collapsed lists | Accepted |
-| [PDR-010](pdr-010-short-codes.md) | Boards and cards have short codes | Accepted |
-| [PDR-011](pdr-011-agent-logos.md) | Agents show the logo of their app | Accepted |
-| [PDR-012](pdr-012-one-address.md) | A card's address is its board's address with the number added | Accepted |
+| | Decision |
+|---|---|
+| [PDR-001](pdr-001-one-person.md) | One person and their agents |
+| [PDR-002](pdr-002-simple-first.md) | Simple first, and what is left out |
+| [PDR-003](pdr-003-agents-can-do-everything.md) | Agents can do everything on boards |
+| [PDR-004](pdr-004-agpl.md) | Open source under the AGPL |
+| [PDR-005](pdr-005-no-account-at-home.md) | No account needed on a local network |
+| [PDR-006](pdr-006-names-are-never-changed.md) | A taken name is an error |
+| [PDR-007](pdr-007-never-updates-itself.md) | Boardie never updates itself |
+| [PDR-008](pdr-008-changes-while-away.md) | A message tells what changed while away |
+| [PDR-009](pdr-009-collapsed-per-device.md) | Each device remembers its collapsed lists |
+| [PDR-010](pdr-010-short-codes.md) | Boards and cards have short codes |
+| [PDR-011](pdr-011-agent-logos.md) | Agents show the logo of their app |
+| [PDR-012](pdr-012-one-address.md) | A card's address is its board's address with the number added |
 
 ## When to write one
 
@@ -54,5 +55,12 @@ isn't visible in the code. Most features don't need one.
    their yes to change. "Chosen while building" can change for a good reason.
 4. Add it to the table above, in the same pull request as the change.
 
-A record isn't rewritten when the decision changes. Write a new one, and set the status of
-the old one to "Replaced by" with a link. Correcting a mistake is fine.
+A record isn't rewritten when the decision changes. Correcting a mistake is fine. In the
+pull request that changes the decision:
+
+1. Write a new record, which says what it replaces and why.
+2. Set the status of the old one to "Replaced by" with a link, or to "Dropped" with the
+   reason when nothing replaces it.
+3. Move the old one to `archive`, from the list above to the list there, and fix the links.
+
+Numbers never change and aren't used again, so look in the archive too for the next one.

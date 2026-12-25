@@ -1,6 +1,6 @@
 # ADR-001: PostgreSQL is the only database
 
-- Status: Replaced by [ADR-006](adr-006-sqlite-too.md)
+- Status: Replaced by [ADR-006](../adr-006-sqlite-too.md)
 - Date: 2026-12-23
 - Decided by: the owner
 

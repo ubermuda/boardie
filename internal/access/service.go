@@ -69,8 +69,8 @@ func (s *Service) CreateAccount(ctx context.Context, email, password string) (Ac
 	return a, s.insert(ctx, a)
 }
 
-// SkipAccount opens the install to the local network, without a way to sign
-// in. The caller makes sure that this comes from the local network.
+// SkipAccount turns sign-in off on the local network, without a way to sign
+// in from a public one. The caller makes sure that this comes from the local network.
 func (s *Service) SkipAccount(ctx context.Context) error {
 	if err := s.isNew(ctx); err != nil {
 		return err
@@ -165,7 +165,7 @@ func (s *Service) update(ctx context.Context, fn func(ctx context.Context, a *Ac
 
 func (s *Service) SetLocalSignIn(ctx context.Context, v LocalSignIn) error {
 	if v != Ask && v != Skip {
-		return core.Invalid("Choose whether to ask for sign-in on the local network.")
+		return core.Invalid("Choose whether sign-in is on or off on the local network: ask or skip.")
 	}
 	return s.update(ctx, func(_ context.Context, a *Account) error {
 		a.LocalSignIn = v

@@ -21,8 +21,8 @@ type Config struct {
 	// is believed, as IPs or ranges.
 	TrustedProxies []string `env:"TRUSTED_PROXIES"`
 
-	// OnlyLocal promises that nobody outside the local network can reach the
-	// app, for when Docker hides where visitors come from.
+	// OnlyLocal counts visits as local when Docker hides where they come from,
+	// also when that is a public network.
 	OnlyLocal bool `env:"ONLY_LOCAL"`
 
 	// Files is where attachments go: a folder, or s3://bucket?region=...

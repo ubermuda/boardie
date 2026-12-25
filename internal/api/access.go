@@ -19,7 +19,7 @@ import (
 // Session is what the web app needs to know before anything else.
 type Session struct {
 	State       string `json:"state" enum:"setup,signed-out,open" doc:"setup: there is no account yet. open: the boards can be used."`
-	SignedIn    bool   `json:"signedIn" doc:"False when let in by the local network setting"`
+	SignedIn    bool   `json:"signedIn" doc:"False when let in because sign-in is off on the local network"`
 	Version     string `json:"version" doc:"Such as 1.2.3, or 1.2.3+4 with 4 changes after that release. dev when that isn’t known."`
 	Released    bool   `json:"released" doc:"False when somebody built this version themselves"`
 	Commit      string `json:"commit,omitempty" doc:"The full hash of the commit it was built from, when that is known. Only when the boards can be used."`
@@ -30,10 +30,10 @@ type Session struct {
 	// AskLocal is true until the person has chosen what happens locally.
 	AskLocal bool `json:"askLocal,omitempty" doc:"The local network setting has not been chosen yet"`
 	// CanSkip is true when setup can go without an account.
-	CanSkip bool `json:"canSkip,omitempty" doc:"The account can be skipped, because this is the local network"`
-	// Hidden never gives access. It only explains why CanSkip is false.
-	Hidden     bool `json:"hidden,omitempty" doc:"Setup can't skip the account, because Docker hides where this visit comes from"`
-	NoPassword bool `json:"noPassword,omitempty" doc:"The install has no email and password"`
+	CanSkip bool `json:"canSkip,omitempty" doc:"Setup can go without an account from here, because this visit counts as local"`
+	// NotLocal never gives access. It only explains why CanSkip is false.
+	NotLocal   string `json:"notLocal,omitempty" enum:"outside,proxy,hidden,address" doc:"During setup: why this visit doesn't count as local"`
+	NoPassword bool   `json:"noPassword,omitempty" doc:"The install has no email and password"`
 	// Update is a new version nobody has been told about yet.
 	Update *updates.Notice `json:"update,omitempty" doc:"A new version to tell the person about"`
 }
@@ -48,7 +48,7 @@ func (s *Server) Session(ctx context.Context) (Session, error) {
 	out.NoPassword, out.OIDCLinked = err == nil && a.PasswordHash == "", s.oidcLinked(a)
 	switch {
 	case core.KindOf(err) == core.KindNotFound:
-		out.State, out.CanSkip, out.Hidden = "setup", v.Local, v.NotLocal == access.HiddenAddress
+		out.State, out.CanSkip, out.NotLocal = "setup", v.Local, v.NotLocal
 	case err != nil:
 		return out, err
 	case v.Actor.OwnerID != "":
@@ -114,7 +114,7 @@ func (s *Server) accessRoutes(api huma.API) {
 			}
 			return s.startSession(ctx, a.OwnerID)
 		})
-	do(api, open(operation("POST", "/setup/skip", "skip-account", inSession, "Go without an account", "Works once, on a new install, from the local network. Everyone there can then do anything, and nobody else gets in.")),
+	do(api, open(operation("POST", "/setup/skip", "skip-account", inSession, "Go without an account", "Works once, on a new install, from the local network. Turns sign-in off there: anyone on that network can then do anything, settings included. Nobody gets in from a public network.")),
 		func(ctx context.Context, _ *none) error {
 			if !visitor(ctx).Local {
 				return core.Forbidden("This only works from the local network. Create an account instead.")
@@ -184,7 +184,7 @@ func (s *Server) accessRoutes(api huma.API) {
 			local, why := s.Network.Local(in.request)
 			return SignInSettings{Email: a.Email, LocalSignIn: a.LocalSignIn, Local: local, NotLocal: why, OIDCLinked: s.oidcLinked(a)}, err
 		})
-	do(api, operation("PATCH", "/settings/sign-in", "update-sign-in-settings", inSession, "Choose what happens on the local network", ""),
+	do(api, operation("PATCH", "/settings/sign-in", "update-sign-in-settings", inSession, "Turn sign-in on the local network on or off", "Visits from a public network always need sign-in. Without an account it can't be turned on, because nobody could sign in."),
 		func(ctx context.Context, in *struct {
 			Body struct {
 				LocalSignIn access.LocalSignIn `json:"localSignIn" enum:"ask,skip"`

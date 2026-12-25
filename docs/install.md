@@ -9,7 +9,8 @@
      `openssl rand -hex 24`. It is set the first time the database starts.
 2. `docker compose up -d`. It takes the latest published image, for Intel or ARM.
 3. Open the address and set it up straight away. Until you do, anyone who can
-   reach the app can. On your local network you can go without an account.
+   reach the app can. You can create an account, or go
+   [without sign-in on your local network](#no-sign-in-on-your-local-network).
 
 A new install uses about 70 MB of memory with PostgreSQL, or 30 MB with SQLite, and runs
 fine on one core.
@@ -31,8 +32,9 @@ one database to the other later.
 
 ### On a Mac, or only for one computer
 
-Docker Desktop hides where visits come from, so setup asks for an account. To go
-without one, keep the app to this computer and say that every visit is local, in `.env`:
+Docker Desktop hides where visits come from, so Boardie can't tell your local network from
+a public one. To go without sign-in, keep the app to this computer and count every visit
+as local, in `.env`:
 
 ```sh
 BOARDIE_URL=http://localhost:8080
@@ -42,8 +44,8 @@ BOARDIE_ONLY_LOCAL=true
 
 With the first number in `BOARDIE_PORT`, nothing else on your network can open the app. To
 use it from your phone too, leave that line out and put this computer's address in
-`BOARDIE_URL`. Then `BOARDIE_ONLY_LOCAL` is only safe while your router doesn't pass that
-port on from the internet.
+`BOARDIE_URL`. Everyone who can reach that port then gets in without signing in. If your
+router passes it on from the internet, that is everyone there too.
 
 ### Your own PostgreSQL
 
@@ -72,33 +74,37 @@ BOARDIE_TRUSTED_PROXIES=172.26.0.0/16
 ```
 
 Only list proxies that you run. The app believes what they say about where a
-visitor is, and that decides who can skip signing in.
+visitor is, and that decides which visits count as local.
 
-## Skipping sign-in at home
+## No sign-in on your local network
 
-Under Settings, you can let everyone on your local network in without a
-password. Anything the app isn't sure about has to sign in. Settings tells you
-when that applies to your own connection:
+You can turn sign-in off for your local network, during setup or later under Settings.
+Anyone on that network can then open the app and change everything on the boards. Boardie
+doesn't know who else is on it, so whether that suits you is your call. Visits from a
+public network always need sign-in.
+
+- **With an account**, you can sign in from any network. Changing who has access always
+  needs sign-in.
+- **Without an account**, nobody gets in from a public network, and anyone on the local
+  network can change the settings too. You can add an email and password later under
+  Settings. If the app stops recognising your network, the command under "Forgotten
+  password" below lets you add them too.
+
+Agents and scripts always need a key or your approval, on every network.
+
+A visit counts as local when it comes from a private address, such as `192.168.1.20`, or
+from the server itself. When the app can't tell, it doesn't count. Settings and setup say
+why:
 
 - "A reverse proxy the app doesn't know": list it in `BOARDIE_TRUSTED_PROXIES`.
 - "Docker hides where this connection comes from": Docker Desktop makes all visitors
   look the same, and so does Docker on Linux for visits from the server itself. Run
-  the app behind a reverse proxy that sees the real addresses, or keep signing in. On
-  Linux, visits from other devices normally work as they are.
-- "address": open the app at the address in `BOARDIE_URL`, at an IP address, or at
+  the app behind a reverse proxy that sees the real addresses, keep signing in, or set
+  `BOARDIE_ONLY_LOCAL=true`. Every visit that Docker hides then counts as local, also one
+  from a public network if the port can be reached from there. On Linux, visits from other
+  devices normally work as they are.
+- "This isn't the app's own address": open the app at the address in `BOARDIE_URL`, at an IP address, or at
   `localhost`.
-
-  If nobody outside your network can reach the app at all, you can set
-  `BOARDIE_ONLY_LOCAL=true` instead. Every visit that Docker hides then counts as
-  local, so never do this when the port is open to the internet.
-
-Agents and scripts always need a key or your approval, even at home.
-
-You can also use a new install without an account. Setup offers this when it is sure
-that you are on the local network. Everyone on that network can then change anything,
-settings included, and nobody gets in from outside. You can add an email and password
-later under Settings. If the app stops recognising your network, the command under
-"Forgotten password" below lets you add them too.
 
 ## Settings
 

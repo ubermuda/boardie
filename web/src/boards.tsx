@@ -1,3 +1,4 @@
+import { signal } from '@preact/signals'
 import { useEffect, useState } from 'preact/hooks'
 import { createBoard, createBoardAs } from './actions'
 import { ApiError } from './api'
@@ -6,9 +7,13 @@ import { go } from './router'
 import { boardPath, canEdit, loadBoard, shownBoards, watchBoards } from './store'
 import { focus, plural, Plus, saving, State, useLeave, Wait } from './ui'
 
+/** Whether the form for a new board is open. */
+export const newBoard = signal(false)
+
 export function BoardsScreen() {
   const all = shownBoards.value
-  const [making, setMaking] = useState(false)
+  const making = newBoard.value, setMaking = (on: boolean) => { newBoard.value = on }
+  useEffect(() => () => setMaking(false), [])
   useEffect(watchBoards, [])
   return (
     <main class="page"><div class="wrap">

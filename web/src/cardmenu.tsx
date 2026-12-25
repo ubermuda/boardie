@@ -32,8 +32,9 @@ export function cardContext(e: MouseEvent) {
 /** For a finger that held a card and let go. */
 export const held = (card: HTMLElement, x: number, y: number) => { cardMenu.value = { id: card.dataset.card!, x, y, keys: false, finger: true } }
 
+const items = 'button:enabled, a[href]'
 /** A menu that stays inside the window. `other` is where its right side goes when there is no room. */
-function Menu({ x, y, other, page, label, take, close, children }: { x: number; y: number; other?: number; page?: boolean; label: string; take: boolean | 'menu'; close: () => void; children: ComponentChildren }) {
+export function Menu({ x, y, other, page, label, take, close, children }: { x: number; y: number; other?: number; page?: boolean; label: string; take: boolean | 'menu'; close: () => void; children: ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const el = ref.current!
@@ -45,13 +46,14 @@ function Menu({ x, y, other, page, label, take, close, children }: { x: number; 
     if (el.offsetTop < y && y + h > innerHeight - 8) el.style.setProperty('--from', '0 8px')
     if (other !== undefined) el.style.setProperty('--from', el.offsetLeft < x ? '8px 0' : '-8px 0')
     // After a finger, a ring around the first item would look like a choice already made.
-    if (take) (take !== 'menu' && el.querySelector<HTMLElement>('button:enabled') || el).focus()
+    if (take) (take !== 'menu' && (el.querySelector<HTMLElement>('[data-first]') ?? el.querySelector<HTMLElement>(items)) || el).focus()
   }, [page])
   const key = (e: KeyboardEvent) => {
     e.stopPropagation()
-    const all = [...ref.current!.querySelectorAll<HTMLElement>('button:enabled')].filter((b) => b.closest('[role=menu]') === ref.current)
+    const all = [...ref.current!.querySelectorAll<HTMLElement>(items)].filter((b) => b.closest('[role=menu]') === ref.current)
     const i = all.indexOf(document.activeElement as HTMLElement)
     const to = { ArrowDown: i + 1, ArrowUp: i < 0 ? -1 : i - 1, Home: 0, End: -1 }[e.key]
+    if (e.key === ' ' && document.activeElement?.matches('a')) { e.preventDefault(); all[i]?.click() }
     if (to !== undefined) { e.preventDefault(); all.at(to % all.length)?.focus() }
     if (e.key === 'Escape' || e.key === 'Tab' || e.key === 'ArrowLeft' && other !== undefined) { e.preventDefault(); close() }
   }

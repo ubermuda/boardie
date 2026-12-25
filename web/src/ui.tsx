@@ -3,7 +3,7 @@ import type { ComponentChildren, FunctionComponent } from 'preact'
 import { h } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { signal } from '@preact/signals'
-import { Bot, ChevronDown, ChevronsRightLeft, Ellipsis, type IconNode, MessageSquare, Paperclip, Plus as PlusShape, SquareCheck, TextAlignStart, User, X } from 'lucide'
+import { Bot, ChevronDown, ChevronsRightLeft, Ellipsis, Settings, type IconNode, MessageSquare, Paperclip, Plus as PlusShape, SquareCheck, TextAlignStart, User, X } from 'lucide'
 import { states } from './store'
 
 type Svg = { size?: number; label?: string }
@@ -14,6 +14,8 @@ export const icon = (shape: IconNode, usual = 16, line = 1.7) => ({ size = usual
 export const Close = icon(X, 20, 2)
 export const Plus = icon(PlusShape, 16, 2.1)
 export const Down = icon(ChevronDown, 16, 2)
+/** Opens the settings of one thing, such as a board. */
+export const Cog = icon(Settings)
 export const Fold = icon(ChevronsRightLeft, 20, 1.7)
 export const Dots = icon(Ellipsis, 20, 2.6)
 /** The bird. Its blue is lighter in the dark, whichever way that was chosen. */

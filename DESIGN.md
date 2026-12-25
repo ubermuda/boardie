@@ -234,6 +234,8 @@ radio buttons, and the loading ring are always circles.
 - One finger scrolls, and holding for a moment picks something up.
 - Where a list or an open message has more out of sight, that edge fades over 32 px. A
   card that gets the focus stops outside the fade.
+- The keyboard never covers what is being written, nor the button that saves it: the app
+  gets as tall as the keyboard leaves free (`web/src/keyboard.ts`).
 - Below 680 px a sidebar goes under the content next to it, and words in the bar
   that aren't needed disappear.
 - Nothing depends on hovering.
@@ -322,7 +324,9 @@ radio buttons, and the loading ring are always circles.
   theme. Choices that need explaining are boxes with a radio button.
 - On a phone the menu is a row of tabs without icons, the content isn't
   indented, a row keeps its button on the same line, and Copy is under the
-  command.
+  command. Tabs that don't fit scroll sideways and fade at the edge. A line
+  of text beside a wide button goes under both. ★ The footer stays on one
+  line, version included: it drops words before it wraps.
 
 ## Setup and sign-in
 

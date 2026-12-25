@@ -14,17 +14,19 @@ import { Act, Down, Face, focus, icon, later, plural, Plus, question, saving, St
 const Markdown = later(() => import('./markdown').then((m) => m.Markdown))
 const parts = [['', 'Agents and scripts', icon(SquareTerminal, 18)], ['sign-in', 'Sign-in', icon(Lock, 18)], ['appearance', 'Appearance', icon(Contrast, 18)], ['updates', 'Updates', icon(RefreshCw, 18)]] as const
 
+const inView = (tab: HTMLElement | null) => tab?.scrollIntoView({ block: 'nearest', inline: 'center' })
+
 export function SettingsScreen({ tab }: { tab: string }) {
   const [id, title, Icon] = parts.find(([x]) => x === tab) ?? parts[0]
   const locked = id !== 'appearance' && id !== 'updates' && !session.value.signedIn
   return (
     <main class="page"><div class="wrap set">
       <h1>Settings</h1>
-      <nav class="tabs" aria-label="Settings">{parts.map(([x, label, I]) => <a key={x} class="tab" aria-current={id === x ? 'page' : undefined} href={'/settings' + (x && '/' + x)}><I />{label}</a>)}</nav>
+      <nav class="tabs" aria-label="Settings">{parts.map(([x, label, I]) => <a key={x} class="tab" ref={id === x ? inView : undefined} aria-current={id === x ? 'page' : undefined} href={'/settings' + (x && '/' + x)}><I />{label}</a>)}</nav>
       <section class="sheet" key={id} aria-labelledby="part">
         {locked ? <SignInFirst /> : <><div class="sect"><Icon /><h2 id="part">{title}</h2></div><div class="in">{id === 'updates' ? <News /> : id === 'appearance' ? <Appearance /> : id === 'sign-in' ? <SignIn /> : <Agents />}</div></>}
       </section>
-      <p class="foot"><a data-plain href="/api">API reference</a><a data-plain href="/source.tar.gz">Source code</a><Version /></p>
+      <p class="foot"><a data-plain href="/api">API<span class="room"> reference</span></a><a data-plain href="/source.tar.gz">Source code</a><Version /></p>
     </div></main>
   )
 }
@@ -34,7 +36,7 @@ export const repo = 'https://github.com/ubermuda/boardie'
 const spoken = (v: string) => v.replace(/\+(\d+)$/, (_, n) => ` + ${plural(+n, 'change')}`)
 function Version() {
   const { version, commit } = session.value
-  return <span>{version === 'dev' ? 'Built from source' : `Version ${spoken(version)}`}{commit && <> (<a href={`${repo}/commit/${commit}`} target="_blank" rel="noreferrer">{commit.slice(0, 7)}</a>)</>}</span>
+  return <span>{version === 'dev' ? 'Built from source' : <><span class={version.includes('+') ? 'room' : ''}>Version </span>{spoken(version)}</>}{commit && <> (<a href={`${repo}/commit/${commit}`} target="_blank" rel="noreferrer">{commit.slice(0, 7)}</a>)</>}</span>
 }
 
 const SignInFirst = () => (
@@ -235,7 +237,7 @@ function SignIn() {
   const unlink = () => { if (!s.email && s.localSignIn !== 'skip') { problem.value = `Nobody could get in without ${name}. Add an email and password first, or choose “Skip sign-in”.`; return } question.value = { title: `Disconnect ${name}?`, text: s.email ? `You won’t be able to sign in with ${name} until you connect it again. Every other browser is signed out.` : `There is no password, so Boardie will only open on your local network. ${s.local ? 'Browsers anywhere else are signed out.' : 'This browser isn’t on it, so it is signed out too.'}`, label: 'Disconnect', wait: true, yes: async () => { if (await run('DELETE', '/oidc')) { if (!s.email) return location.reload(); await load(); toast(`${name} is disconnected`) } } } }
   return (
     <div class="rows">
-      <div class="row"><div class="mid"><h3>Email and password</h3><p class="hint">{s.email || 'Not set up'}</p></div><button class="btn sm sec" ref={opener} aria-expanded={changing} onClick={() => setChanging(!changing)}>{s.email ? 'Change password' : <><Plus />Add</>}</button></div>
+      <div class="row split"><div class="mid"><h3>Email and password</h3><p class="hint">{s.email || 'Not set up'}</p></div><button class="btn sm sec" ref={opener} aria-expanded={changing} onClick={() => setChanging(!changing)}>{s.email ? 'Change password' : <><Plus />Add</>}</button></div>
       {changing && (s.email ? <ChangePassword close={close} leave={leave} /> : <AddPassword close={close} leave={leave} done={load} />)}
       {name && <div class="row"><div class="mid"><h3>{name}</h3><p class="hint">{s.oidcLinked ? 'Connected' : 'Not connected yet'}</p></div>
         {s.oidcLinked ? <button class="btn sm sec" onClick={unlink}>Disconnect</button> : <Act class="btn sm sec" act={link}>Connect</Act>}</div>}
@@ -296,7 +298,7 @@ function News() {
   const found = !checkedAt ? 'Click to see if there is a new version.' : !latest ? 'There is no release yet.' : u.newer ? `Version ${latest.version} is out.` : released ? 'You have the latest version.' : `The latest release is ${latest.version}.`
   return (
     <div class="rows">
-      <div class="row"><div class="mid"><h3>{version === 'dev' ? 'Built from source' : `Boardie ${spoken(version)}`}</h3><p class="hint" role="status">{found}{checkedAt && ` Checked ${when(checkedAt).replace(/^./, (c) => c.toLowerCase())}.`}</p></div><Act class="btn sm sec" act={check}>Check for updates</Act></div>
+      <div class="row split"><div class="mid"><h3>{version === 'dev' ? 'Built from source' : `Boardie ${spoken(version)}`}</h3><p class="hint" role="status">{found}{checkedAt && ` Checked ${when(checkedAt).replace(/^./, (c) => c.toLowerCase())}.`}</p></div><Act class="btn sm sec" act={check}>Check for updates</Act></div>
       {latest && (u.newer || version === 'dev') && <Box asked={false}>
         <div><h3>What’s new in {latest.version}</h3><p class="hint">{when(latest.publishedAt)}. <a href={latest.url} target="_blank" rel="noreferrer">See it on GitHub</a></p></div>
         {latest.notes && <Markdown text={latest.notes} />}

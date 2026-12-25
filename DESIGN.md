@@ -88,6 +88,8 @@ radio buttons, and the loading ring are always circles.
 - ★ Without a board name, "Boardie" is there instead. It looks the same as a board name.
 - ★ The board name has a cog, because it opens the settings of that board. Switching boards
   is what the bird does.
+- ★ The cog is dimmed until the pointer is on the name or the cog. It is also at full
+  strength with the keyboard on it and while its menu is open, and always on a touch screen.
 - Board name and its menu on the left, everything else on the right.
 
 ## Buttons

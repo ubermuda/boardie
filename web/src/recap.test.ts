@@ -128,6 +128,40 @@ it('tells what nobody has seen yet when the board opens', async () => {
   expect([...unseen]).toEqual([12])
 })
 
+it('lights up when more comes in, once for several in a row', async () => {
+  const { recap } = await open(), lit = () => recap.fresh.value && `${recap.fresh.value.touch} after ${recap.fresh.value.after}`
+  blur()
+  happen(['a']); happen(['b'])
+  await moment()
+  expect(lit()).toBe(null) // it only just appeared
+  await moment()
+  happen(['c'])
+  await moment()
+  expect(lit()).toBe('hot after 12')
+  await vi.advanceTimersByTimeAsync(500)
+  happen(['d'])
+  await vi.advanceTimersByTimeAsync(1500)
+  expect(lit()).toBe('hot after 12')
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(lit()).toBe('hot after 12')
+  await vi.advanceTimersByTimeAsync(700)
+  expect(lit()).toBe('cool after 12')
+  await vi.advanceTimersByTimeAsync(400)
+  expect(lit()).toBe(null)
+  // In the background it waits until somebody can see it.
+  page.hidden = true; fire('visibilitychange')
+  happen(['e'])
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(lit()).toBe('hot after 14')
+  page.hidden = false; fire('visibilitychange')
+  await vi.advanceTimersByTimeAsync(3100)
+  expect(lit()).toBe(null)
+  happen(['f'])
+  await moment()
+  await recap.dismiss()
+  expect(lit()).toBe(null)
+})
+
 it('leaves out what is seen while the page is loading', async () => {
   happen(['a'])
   const slow = answer

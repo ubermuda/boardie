@@ -7,7 +7,7 @@ const doing = { id: 'l2', name: 'Doing', color: 'amber' }, done = { id: 'l3', na
 let at = 0
 /** What was done, the first thing first. */
 const did = (...all: [card: string, did: string, place?: Place, actor?: string][]): Line[] =>
-  all.map(([card, did, place, name = 'Claude']) => ({ card: card || undefined, title: card, actor: { name, automated: true }, did, at: new Date(++at * 1000).toISOString(), gone: did.startsWith('deleted this'), place: place ?? (did.startsWith('moved') ? { id: '', name: did.split(' ').at(-1)!, color: 'none' } : undefined) })).reverse()
+  all.map(([card, did, place, name = 'Claude']) => ({ seq: ++at, card: card || undefined, title: card, actor: { name, automated: true }, did, at: new Date(++at * 1000).toISOString(), gone: did.startsWith('deleted this'), place: place ?? (did.startsWith('moved') ? { id: '', name: did.split(' ').at(-1)!, color: 'none' } : undefined) })).reverse()
 const say = (f: Fact) => f.text + (f.place ? ` [${f.place.name}]` : '')
 const facts = (...all: string[]) => digest(did(...all.map((d) => ['a', d] as [string, string]))).cards[0]!.facts.map(say)
 

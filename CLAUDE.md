@@ -70,9 +70,9 @@ a place out is a choice: say which and why in the pull request.
   (`internal/postgres/migrations` and `internal/sqlite/migrations`), tried on an install
   of the last release that has data in it. `scripts/backup` and `scripts/restore` have to
   include anything kept outside the database.
-- **Older clients**: a command line tool, key, link, or script from the last release
-  keeps working, and so does an agent that connected over MCP before the update. Add to
-  the API and MCP, and don't rename or remove.
+- **What it replaces**: the old way goes, also in the API, MCP, and command line (see
+  Rules). List what stops working in the pull request, for the release notes. An agent
+  that connected over MCP before the update keeps working.
 - **Settings**: a new one goes in `internal/config`, both compose files, `.env.example`, and
   the table in `docs/install.md`.
 - **Docs**: `docs/product.md` for what was decided, `DESIGN.md` for how it looks, and
@@ -83,6 +83,10 @@ a place out is a choice: say which and why in the pull request.
 
 ## Rules
 
+- Don't keep code only to support how an earlier version behaved: no redirects, no
+  fallbacks, no second way to do the same. Two things are not that and stay: database
+  migrations, because an update never loses data, and what keeps connected agents
+  working through an update.
 - Never poll. The server pushes, the web app listens.
 - Optimistic UI: a change shows at once, and is undone with a message if saving fails.
 - The first download of the web app stays under 100 KB compressed.

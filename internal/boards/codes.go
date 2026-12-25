@@ -25,6 +25,11 @@ var (
 	cardCode  = regexp.MustCompile(`^([A-Z][A-Z0-9]{1,9})-([1-9][0-9]{0,8})$`)
 )
 
+// IsBoardCode and IsCardCode tell what an address leads to: /b/HOME or /b/HOME-42.
+// The code of a board has no hyphen, so nothing can be both.
+func IsBoardCode(s string) bool { return boardCode.MatchString(strings.ToUpper(s)) }
+func IsCardCode(s string) bool  { return cardCode.MatchString(strings.ToUpper(s)) }
+
 func cleanCode(s string) (string, error) {
 	s = strings.ToUpper(strings.TrimSpace(s))
 	if !boardCode.MatchString(s) {
@@ -38,7 +43,7 @@ func (s *Service) boardID(ctx context.Context, owner, ref core.ID) (core.ID, err
 		return id, nil
 	}
 	code := strings.ToUpper(string(ref))
-	if !boardCode.MatchString(code) {
+	if !IsBoardCode(code) {
 		return "", core.Invalid("%q is not a valid ID or code.", ref)
 	}
 	return s.store.BoardByCode(ctx, owner, code)

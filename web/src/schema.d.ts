@@ -1228,6 +1228,8 @@ export interface components {
             changes: components["schemas"]["Change"][];
             /** @description What the caller sent as Boardie-Client, so a program can recognize its own changes */
             client?: string;
+            /** @description Code of that card at the time, such as HOME-42 */
+            code?: string;
             /** @description What was done, in words that read after the name of the actor. Absent for what isn't worth telling, such as another place in the same list. */
             did?: string[];
             /**

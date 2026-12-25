@@ -153,8 +153,8 @@ describe('codes', () => {
 
   it('lead to a board and its cards, in any case', () => {
     internals.keepBoard(coded('HOME'))
-    expect([boardID('home'), cardID('Home-2'), cardID('HOME-9'), boardID('b'.repeat(36))]).toEqual(['b', 'y', undefined, 'b'.repeat(36)])
-    expect([boardPath('b'), cardPath('y')]).toEqual(['/b/HOME', '/c/HOME-2'])
+    expect([boardID('home'), cardID('Home-2'), cardID('HOME-9'), boardID('HOME-2'), cardID('HOME'), boardID('b'.repeat(36)), cardID('b'.repeat(36))]).toEqual(['b', 'y', undefined, undefined, undefined, undefined, undefined])
+    expect([boardPath('b'), cardPath('y')]).toEqual(['/b/HOME', '/b/HOME-2'])
   })
 
   it('change on every card with the board, and the old ones still lead there', () => {
@@ -169,9 +169,9 @@ describe('codes', () => {
     internals.keepBoard(coded('HOME'))
     createCard('b', 'l1', 'new')
     const made = shownBoard('b').value!.cards.get('l1')!.at(-1)!
-    expect([made.code, cardPath(made.id)]).toEqual(['', '/c/' + made.id])
+    expect([made.code, cardPath(made.id)]).toEqual(['', '/b/' + made.id])
     internals.apply(event(3, { ...made, code: 'HOME-4' }))
-    expect(cardPath(made.id)).toBe('/c/HOME-4')
+    expect(cardPath(made.id)).toBe('/b/HOME-4')
     await settle()
   })
 })

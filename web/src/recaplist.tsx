@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks'
 import { pastIcon } from './past'
 import { lines, type Line } from './recap'
-import { cardPath } from './store'
+import { codeOf } from './store'
 import { Auto, plural, Time, who } from './ui'
 
 const cards = 6, each = 3
@@ -23,7 +23,9 @@ export function RecapList() {
           })}
           {did.length > each && <span class="hint">And {plural(did.length - each, 'more change')}</span>}
         </>
-        return id && !did.some((l) => l.gone) ? <a href={cardPath(id)} key={id}>{inside}</a> : <div key={id}>{inside}</div>
+        // An archived card isn't on the board, and then the event knows its code.
+        const code = codeOf(id) || did[0]!.code
+        return code && !did.some((l) => l.gone) ? <a href={'/b/' + code} key={id}>{inside}</a> : <div key={id}>{inside}</div>
       })}
       {hidden > 0 && <button onClick={() => setAll(true)}>Show {hidden} more</button>}
     </div>

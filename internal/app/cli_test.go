@@ -85,7 +85,7 @@ func TestCommandLine(t *testing.T) {
 	worked(t, "", "card", "edit", "Fix login", "--title", "Fix \x1b[31mlogin", "--description", "First")
 	worked(t, "", "card", "edit", card, "--description", "Later")
 	worked(t, "", "checklist", "add", card, "Steps", "--item", "Reproduce", "--item", "Fix")
-	comment := made(t, "comment", "add", in.url+"/c/"+card, "Only on Safari")
+	comment := made(t, "comment", "add", card, "Only on Safari")
 
 	pic := filepath.Join(t.TempDir(), "notes.txt")
 	os.WriteFile(pic, []byte("hello"), 0o600)
@@ -145,17 +145,19 @@ func TestCommandLine(t *testing.T) {
 
 	// Codes, former codes and short links.
 	worked(t, "", "board", "add", "Garden", "--code", "grdn", "--list", "Beds")
-	if seen = worked(t, "", "card", "add", "Water it", "-l", "Beds", "-b", "GRDN"); !strings.Contains(seen, "GRDN-1  "+in.url+"/c/GRDN-1") {
+	if seen = worked(t, "", "card", "add", "Water it", "-l", "Beds", "-b", "GRDN"); !strings.Contains(seen, "GRDN-1  "+in.url+"/b/GRDN-1") {
 		t.Error(seen)
 	}
 	worked(t, "", "card", "add", "COVID-19", "-l", "Beds", "-b", "garden")
 	worked(t, "", "board", "edit", "GRDN", "--code", "YARD")
-	for _, ref := range []string{"yard-1", "GRDN-1", "Water it", in.url + "/c/YARD-1", in.url + "/c/grdn-1/"} {
+	for _, ref := range []string{"yard-1", "GRDN-1", "Water it", in.url + "/b/YARD-1", in.url + "/b/grdn-1/"} {
 		if seen = worked(t, "", "card", "show", ref); !strings.Contains(seen, "YARD-1  ") || !strings.Contains(seen, "In Beds on Garden") {
 			t.Error(ref, seen)
 		}
 	}
 	worked(t, "", "card", "show", "COVID-19")
+	refused(t, 3, "no board called", "board", "show", in.url+"/b/YARD-1")
+	refused(t, 3, "no card called", "card", "show", in.url+"/b/YARD")
 	worked(t, "", "card", "move", "YARD-2", "--first")
 	worked(t, "", "card", "move", "YARD-2", "--after", "YARD-1")
 	for _, ref := range []string{"YARD", "grdn", in.url + "/b/YARD"} {

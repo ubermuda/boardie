@@ -11,7 +11,7 @@ export const over = signal<Over | null>(null)
 
 interface Hold extends Drag { board: string; x: number; y: number; ox: number; oy: number; touch: boolean; live: boolean }
 let held: Hold | null = null
-let timer = 0, frame = 0, justDropped = 0
+let timer = 0, frame = 0, justDropped = -80
 export const ghost: { el: HTMLElement | null } = { el: null }
 
 /** True right after a drop, when the browser also sends a click. */

@@ -136,7 +136,7 @@ func toList(l boards.List) list {
 }
 
 func (s *Server) placed(c boards.Card) placedCard {
-	return placedCard{ID: c.ID, Code: c.Code, BoardID: c.BoardID, ListID: c.ListID, Title: c.Title, URL: s.url + "/c/" + c.Code}
+	return placedCard{ID: c.ID, Code: c.Code, BoardID: c.BoardID, ListID: c.ListID, Title: c.Title, URL: s.url + "/b/" + c.Code}
 }
 
 func pasts(all []boards.HistoryEntry, max int) []past {
@@ -209,7 +209,7 @@ func (s *Server) tools(srv *mcp.Server) {
 				return card{}, err
 			}
 			c := v.Card
-			out := card{ID: c.ID, Code: c.Code, BoardID: c.BoardID, ListID: c.ListID, Title: c.Title, URL: s.url + "/c/" + c.Code, Archived: c.ArchivedAt != nil,
+			out := card{ID: c.ID, Code: c.Code, BoardID: c.BoardID, ListID: c.ListID, Title: c.Title, URL: s.url + "/b/" + c.Code, Archived: c.ArchivedAt != nil,
 				Description: v.Description, History: pasts(v.History, 20)}
 			for _, k := range v.Checklists {
 				ck := checklist{ID: k.ID, Name: k.Name}

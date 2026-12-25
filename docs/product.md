@@ -11,13 +11,16 @@ star is theirs. Don't change those without asking.
 - ★ A board opens in under 250 ms, and nothing polls.
 - ★ A new card asks only for its title. The rest is added in the card.
 - ★ A board has a short code that the owner chooses, such as `HOME`, and its cards are
-  `HOME-1`, `HOME-2`, and so on, counted for each board. The addresses are `/b/HOME` and
-  `/c/HOME-42`. The code is suggested from the board's name, has 2 to 10 letters and
-  digits, and starts with a letter. The number of a deleted card is not used again.
+  `HOME-1`, `HOME-2`, and so on, counted for each board. The code is suggested from the
+  board's name, has 2 to 10 letters and digits, and starts with a letter. The number of
+  a deleted card is not used again.
+- ★ A card's address is its board's address with the number added: `/b/HOME` and
+  `/b/HOME-42`. These are the only two. The code of a board has no hyphen, so an address
+  can't mean both. Addresses don't work with IDs.
 - When a code changes, the old one still leads to the board and its cards, and no other
   board can take it. Deleting the board for good frees its codes. Codes are unique for
   each owner.
-- A code works wherever an ID does: in addresses, the API, MCP, and the command line.
+- A code works wherever an ID does in the API, MCP, and the command line.
   Small letters work too. IDs keep working, and don't change when a code does.
 - A new card shows at once, and its number a moment later.
 - ★ Archiving asks first when it is done from inside a card. From the board, with

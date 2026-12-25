@@ -114,14 +114,14 @@ export function dismiss() {
   save()
 }
 
-export interface Line { card?: string | undefined; title?: string | undefined; actor: ActorRef; did: string; at: string; gone: boolean }
+export interface Line { card?: string | undefined; title?: string | undefined; code?: string | undefined; actor: ActorRef; did: string; at: string; gone: boolean }
 /** One line for each thing that was done, the newest first. The same thing done again only counts once. */
 export const lines = computed((): Line[] => {
   const all = new Map<string, Line>()
   for (const e of told.value.values()) for (const did of e.did!) {
     const k = [e.cardId, e.actor.name, did].join('\n')
     all.delete(k)
-    all.set(k, { card: e.cardId, title: e.title, actor: e.actor, did, at: e.at, gone: e.type === 'card.deleted' })
+    all.set(k, { card: e.cardId, title: e.title, code: e.code, actor: e.actor, did, at: e.at, gone: e.type === 'card.deleted' })
   }
   return [...all.values()].reverse()
 })

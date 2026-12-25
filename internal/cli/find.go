@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
 
@@ -21,13 +20,13 @@ type found struct {
 	board core.ID // for lists and cards found by name
 }
 
-// asID reads an ID, or a link to a board or card. What is in the link can be a
-// code, which works like an ID.
-func asID(ref, page string) (core.ID, bool) {
+// asID reads an ID, or a link to a board or card. A link has a code, which works
+// like an ID.
+func asID(kind, ref string) (core.ID, bool) {
 	if u, err := url.Parse(ref); err == nil && u.Host != "" {
-		_, ref, _ = strings.Cut(u.Path, "/"+page+"/")
-		ref = strings.TrimSuffix(ref, "/")
-		return core.ID(ref), ref != "" && !strings.Contains(ref, "/")
+		_, code, _ := strings.Cut(u.Path, "/b/")
+		code = strings.TrimSuffix(code, "/")
+		return core.ID(code), kind == "board" && boards.IsBoardCode(code) || kind == "card" && boards.IsCardCode(code)
 	}
 	id, err := core.ParseID(ref)
 	return id, err == nil
@@ -75,7 +74,7 @@ func (f found) String() string {
 }
 
 func (a *app) findBoard(ctx context.Context, ref string) (found, error) {
-	if id, ok := asID(ref, "b"); ok {
+	if id, ok := asID("board", ref); ok {
 		return found{id: id, name: ref}, nil
 	}
 	if ref == "" {
@@ -89,7 +88,7 @@ func (a *app) findBoard(ctx context.Context, ref string) (found, error) {
 	for _, b := range all.v {
 		out = append(out, found{id: b.ID, code: b.Code, name: b.Name})
 	}
-	if len(called(ref, out)) == 0 && boardCode.MatchString(ref) {
+	if len(called(ref, out)) == 0 && boards.IsBoardCode(ref) {
 		// A code it had before isn't in the list.
 		if v, err := call[boards.BoardView](ctx, a, "GET", "/boards/"+ref, nil); err == nil {
 			return found{id: v.v.Board.ID, name: v.v.Board.Name}, nil
@@ -97,11 +96,6 @@ func (a *app) findBoard(ctx context.Context, ref string) (found, error) {
 	}
 	return pick("board", ref, out)
 }
-
-var (
-	boardCode = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]{1,9}$`)
-	cardCode  = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]{1,9}-[1-9][0-9]*$`)
-)
 
 // codeOr is the short code. An older server has none, and then it is the ID.
 func codeOr(code string, id core.ID) string {
@@ -141,7 +135,7 @@ func (a *app) views(ctx context.Context) ([]boards.BoardView, error) {
 }
 
 func (a *app) findList(ctx context.Context, ref string) (found, error) {
-	if id, ok := asID(ref, "l"); ok {
+	if id, ok := asID("list", ref); ok {
 		return found{id: id, name: ref}, nil
 	}
 	views, err := a.views(ctx)
@@ -158,10 +152,10 @@ func (a *app) findList(ctx context.Context, ref string) (found, error) {
 }
 
 func (a *app) findCard(ctx context.Context, ref string) (found, error) {
-	if id, ok := asID(ref, "c"); ok {
+	if id, ok := asID("card", ref); ok {
 		return found{id: id, name: ref}, nil
 	}
-	if cardCode.MatchString(ref) {
+	if boards.IsCardCode(ref) {
 		// Otherwise it is a title that only looks like a code.
 		if v, err := call[boards.CardView](ctx, a, "GET", "/cards/"+ref, nil); err == nil {
 			return found{id: v.v.Card.ID, name: v.v.Card.Title, board: v.v.Card.BoardID}, nil
@@ -186,7 +180,7 @@ func (a *app) findCard(ctx context.Context, ref string) (found, error) {
 
 // findArchived looks in the archive, for what can be restored or deleted.
 func (a *app) findArchived(ctx context.Context, kind, ref string) (found, error) {
-	if id, ok := asID(ref, kind[:1]); ok {
+	if id, ok := asID(kind, ref); ok {
 		return found{id: id, name: ref}, nil
 	}
 	var all []found

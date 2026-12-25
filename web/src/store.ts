@@ -52,16 +52,19 @@ const cardBase = (v: CardView): CardBase => ({
   checklists: table(v.checklists), items: table(v.items), comments: table(v.comments), history: table(v.history), attachments: table((v as { attachments?: Attachment[] }).attachments ?? []),
 })
 
-/* Codes. Everything here goes by ID. A code in an address is looked up once. */
+/* Codes. Everything here goes by ID. A code in an address is looked up once: HOME for a
+   board, HOME-42 for a card. Something made here has its ID there until its code comes. */
 
 const refs = new Map<string, string>() // a code from an address, or one a board had before → ID
-const isID = (ref: string) => ref.length > 20
+export const isID = (ref: string) => ref.length > 20
+/** Tells the address of a card from that of a board. */
+export const isCard = (ref: string) => isID(ref) ? boardOf(ref) !== undefined : ref.includes('-')
 const know = (ref: string | undefined, id: string) => { if (ref && !isID(ref)) refs.set(ref.toUpperCase(), id) }
 
 /** The ID of the board in an address, when that is known yet. */
 export function boardID(ref: string): string | undefined {
   tick.value
-  if (isID(ref)) return ref
+  if (isID(ref)) return boards.has(ref) ? ref : undefined
   const code = ref.toUpperCase()
   for (const [id, b] of boards) if (b.board.code === code) return id
   return summaries?.find((b) => b.code === code)?.id ?? refs.get(code)
@@ -69,7 +72,7 @@ export function boardID(ref: string): string | undefined {
 /** The ID of the card in an address, when that is known yet. */
 export function cardID(ref: string): string | undefined {
   tick.value
-  if (isID(ref)) return ref
+  if (!isCard(ref) || isID(ref)) return isCard(ref) ? ref : undefined
   const code = ref.toUpperCase(), at = code.lastIndexOf('-'), n = code.slice(at + 1)
   const board = boardID(code.slice(0, at))
   for (const c of boards.get(board ?? '')?.cards.values() ?? []) if (c.code && numberOf(c.code) === n) return c.id
@@ -77,7 +80,9 @@ export function cardID(ref: string): string | undefined {
   return refs.get(code)
 }
 export const boardPath = (id: string) => '/b/' + (boards.get(id)?.board.code || summaries?.find((b) => b.id === id)?.code || id)
-export const cardPath = (id: string) => '/c/' + (cards.get(id)?.card.code || boards.get(boardOf(id) ?? '')?.cards.get(id)?.code || id)
+/** The code of a card, when that is known yet. */
+export const codeOf = (id: string) => cards.get(id)?.card.code || boards.get(boardOf(id) ?? '')?.cards.get(id)?.code
+export const cardPath = (id: string) => '/b/' + (codeOf(id) || id)
 
 /** A new code for a board is also a new one for its cards. */
 const recoded = (c: Card, b: Board): Card => !c.code || c.code === b.code + '-' + numberOf(c.code) ? c : { ...c, code: b.code + '-' + numberOf(c.code) }
@@ -103,8 +108,7 @@ export function start(boot: Boot) {
   if (boot.board) keepBoard(boot.board)
   if (boot.card) keepCard(boot.card)
   const [, kind, ref] = path.value.split('/')
-  if (kind === 'b' && boot.board) know(ref, boot.board.board.id)
-  if (kind === 'c' && boot.card) know(ref, boot.card.card.id)
+  if (kind === 'b') know(ref, (boot.card?.card ?? boot.board?.board)?.id ?? '')
   if (boot.session.state === 'open') connect()
 }
 

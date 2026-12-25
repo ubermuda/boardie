@@ -26,6 +26,7 @@ type write struct {
 	board   core.ID
 	card    core.ID
 	title   string // of the card
+	code    string // of the card
 	did     []string
 	changes []core.Change
 }
@@ -42,7 +43,7 @@ func (w *write) gone(kind string, id core.ID) {
 }
 
 func (w *write) setCard(c Card) {
-	w.title = c.Title
+	w.title, w.code = c.Title, c.Code
 	w.set("card", c.ID, c)
 }
 
@@ -78,7 +79,7 @@ func (s *Service) write(ctx context.Context, event string, fn func(ctx context.C
 		}
 		e := core.Event{Type: event, BoardID: w.board, CardID: w.card, Did: w.did, Changes: w.changes}
 		if w.card != "" {
-			e.Title = w.title
+			e.Title, e.Code = w.title, w.code
 		}
 		return core.Publish(ctx, s.journal, actor, e)
 	})
@@ -115,7 +116,7 @@ func (w *write) activeCard(ctx context.Context, id core.ID) (Card, error) {
 	if err != nil {
 		return c, err
 	}
-	w.card, w.title = c.ID, c.Title
+	w.card, w.title, w.code = c.ID, c.Title, c.Code
 	if c.ArchivedAt != nil {
 		return c, core.Conflict("This card is archived. Restore it first.")
 	}

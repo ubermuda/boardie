@@ -19,6 +19,11 @@ SELECT pg_notify('events', sqlc.arg(payload)::text);
 -- name: EventsSince :many
 SELECT payload FROM events WHERE owner_id = $1 AND seq > $2 ORDER BY seq LIMIT $3;
 
+-- name: EventsTold :many
+SELECT (payload - 'changes')::jsonb AS payload FROM events
+WHERE owner_id = $1 AND seq > $2 AND payload->>'boardId' = sqlc.arg(board)::text AND payload ? 'did'
+ORDER BY seq DESC LIMIT $3;
+
 -- name: PruneEvents :exec
 DELETE FROM events WHERE created_at < $1;
 

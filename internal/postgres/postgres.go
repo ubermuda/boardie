@@ -181,6 +181,22 @@ func (d *DB) Since(ctx context.Context, owner core.ID, seq int64, limit int) ([]
 	return nil, last <= seq, err
 }
 
+func (d *DB) Told(ctx context.Context, owner, board core.ID, seq int64, limit int) ([]core.Event, error) {
+	rows, err := d.q(ctx).EventsTold(ctx, db.EventsToldParams{OwnerID: owner, Seq: seq, Board: string(board), Limit: int32(limit)})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]core.Event, len(rows))
+	for i, r := range rows {
+		e := &out[len(rows)-1-i]
+		if err := json.Unmarshal(r, e); err != nil {
+			return nil, err
+		}
+		e.Changes = []core.Change{}
+	}
+	return out, nil
+}
+
 func (d *DB) Prune(ctx context.Context, olderThan time.Time) error {
 	return d.q(ctx).PruneEvents(ctx, olderThan)
 }

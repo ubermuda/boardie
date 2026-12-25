@@ -44,6 +44,17 @@ star is theirs. Don't change those without asking.
   the browser, where the name can be changed on the spot.
 - ★ A card that an agent just changed is highlighted, without the agent's name.
   The name is in the card's history and on comments.
+- ★ A message tells what changed on a board since it was last looked at. It starts to
+  gather when the window isn't in front any more, or after five minutes of nothing, and
+  appears with the first change. It keeps counting until someone is back, and stays until
+  it is closed, also when the page is opened again.
+- That message counts what the card history tells and changes to lists and the board. It
+  leaves out what isn't worth telling, such as another place in the same list or
+  collapsing one, and what was done in the same browser. The same thing done again to a
+  card is one change.
+- What was last seen is kept in each browser, so a phone and a computer each tell what
+  the other did. Events are kept for 7 days, and older changes are left out. Agents have
+  no tool for this, because they are not away.
 - ★ Settings shows how to connect each agent, picked from a dropdown, with the
   install's own address filled in. The list is in `web/src/harnesses.ts`.
 - ★ There is a command line tool for agents that work in a shell, and for scripts.

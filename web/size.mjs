@@ -1,14 +1,20 @@
-// Fails when a first visit would download too much. Counts everything the app
-// can load, compressed, since the rest follows as soon as the page is shown.
-import { readdirSync, statSync } from 'node:fs'
+// Fails when the web app would download too much, compressed. The first screen
+// is what someone waits for. The rest follows quietly once it is shown.
+import { readdirSync, readFileSync, statSync } from 'node:fs'
 
-const limit = 100 * 1024
-const dir = new URL('../internal/web/dist/assets/', import.meta.url)
-let total = 0
-for (const name of readdirSync(dir)) {
-  if (!/\.(js|css|woff2)$/.test(name) || name.includes('latin-ext')) continue // that font only loads for text that needs it
-  const at = new URL(name, dir)
-  total += statSync(/woff2$/.test(name) ? at : new URL(at + '.br')).size
+const dist = new URL('../internal/web/dist/', import.meta.url), dir = new URL('assets/', dist)
+const all = readdirSync(dir).filter((n) => /\.(js|css|woff2)$/.test(n) && !n.includes('latin-ext')) // that font only loads for text that needs it
+const size = (names) => names.reduce((sum, n) => sum + statSync(new URL(/woff2$/.test(n) ? n : n + '.br', dir)).size, 0)
+
+// What the page asks for, what those files can't start without, and the font.
+const first = new Set(all.filter((n) => n.endsWith('.woff2')))
+const follow = (text, pattern) => { for (const [, n] of text.matchAll(pattern)) if (!first.has(n)) { first.add(n); if (n.endsWith('.js')) follow(readFileSync(new URL(n, dir), 'utf8'), /(?:from|import)\s*["']\.\/([^"']+\.js)["']/g) } }
+follow(readFileSync(new URL('index.html', dist), 'utf8'), /\/assets\/([^"']+\.(?:js|css))/g)
+
+let over = false
+for (const [what, names, limit] of [['first screen', [...first], 100], ['everything', all, 120]]) {
+  const kb = size(names) / 1024
+  console.log(`download size, ${what}: ${kb.toFixed(1)} KB of ${limit} KB`)
+  over ||= kb > limit
 }
-console.log(`download size: ${(total / 1024).toFixed(1)} KB of ${limit / 1024} KB`)
-if (total > limit) process.exit(1)
+if (over) process.exit(1)

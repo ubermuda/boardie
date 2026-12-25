@@ -176,6 +176,7 @@ function apply(e: Event) {
   if (/\.(archived|restored|deleted)$/.test(e.type)) archiveChanged.value++
   if (ops.value.some((o) => o.seq && o.seq <= seen)) ops.value = ops.value.filter((o) => !o.seq || o.seq > seen)
   changed()
+  listener.event(e)
 }
 
 let staleTimer = 0
@@ -212,17 +213,30 @@ async function reset(seq: number) {
   const again = (load: Promise<void>, drop: () => void) => load.catch((e) => { if (e instanceof ApiError && e.status === 404) { drop(); changed() } })
   await Promise.allSettled([...b.map((id) => again(loadBoard(id, true), () => boards.delete(id))), ...c.map((id) => again(loadCard(id, true), () => cards.delete(id))), loadBoards(), ...(agents ? [loadAgents()] : [])])
   ops.value = ops.value.filter((o) => !o.seq || o.seq > seq)
+  listener.missed()
 }
 
 let source: EventSource | null = null
 let retry = 0, tries = 0, quiet = 0, hidden = 0, dropped = 0
 let waiting: (() => void)[] = []
+let heardAt = 0, connecting = false
+let arrivals: ((seq: number) => void)[] = []
+
+/** The number of the last event so far, once the stream is known to work. What was missed still has to arrive. */
+export const latest = () => new Promise<number>((go) => {
+  if (source && !connecting && Date.now() - heardAt < 20_000) return go(seen)
+  arrivals.push(go)
+  if (!connecting) { tries = 0; connect() }
+})
+/** Hears every event, and that some were missed for good. */
+export const listener = { event: (_e: Event) => {}, missed: () => {} }
 
 function alive() {
   clearTimeout(quiet); clearTimeout(dropped); dropped = 0
   // The server says something every 15 seconds. Longer silence means it's gone.
   quiet = window.setTimeout(lost, 35_000)
   tries = 0
+  heardAt = Date.now()
   if (!online.value) online.value = true
   for (const go of waiting.splice(0)) go()
 }
@@ -230,15 +244,22 @@ function alive() {
 function connect() {
   clearTimeout(retry)
   source?.close()
+  connecting = true
   source = new EventSource('/api/v1/events?after=' + seen)
-  source.addEventListener('ping', alive)
+  source.addEventListener('ping', (m) => {
+    alive()
+    const { seq } = JSON.parse(m.data)
+    if (seq === undefined) return
+    connecting = false
+    for (const go of arrivals.splice(0)) go(seq)
+  })
   source.addEventListener('change', (m) => { alive(); apply(JSON.parse(m.data)) })
   source.addEventListener('reset', (m) => { alive(); reset(JSON.parse(m.data).seq) })
   source.onerror = lost
 }
 
 function lost() {
-  source?.close(); source = null
+  source?.close(); source = null; connecting = false
   clearTimeout(quiet); clearTimeout(retry)
   // A restart of the server is over before anyone needs to know about it.
   if (!dropped) dropped = window.setTimeout(() => { online.value = false }, 1500)
@@ -258,7 +279,7 @@ if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
     clearTimeout(hidden)
     // Browsers allow few connections, so tabs nobody looks at give theirs back.
-    if (document.hidden) hidden = window.setTimeout(() => { source?.close(); source = null; clearTimeout(quiet); clearTimeout(retry); clearTimeout(dropped); dropped = 0 }, 60_000)
+    if (document.hidden) hidden = window.setTimeout(() => { source?.close(); source = null; connecting = false; clearTimeout(quiet); clearTimeout(retry); clearTimeout(dropped); dropped = 0 }, 60_000)
     else if (!source && session.value.state === 'open') { tries = 0; connect() }
   })
   window.addEventListener('online', () => { if (!source && session.value.state === 'open') { tries = 0; connect() } })

@@ -207,7 +207,11 @@ var tooMany = httprate.WithLimitHandler(func(w http.ResponseWriter, r *http.Requ
 	writeError(w, http.StatusTooManyRequests, "Too many requests. Wait a moment and try again.")
 })
 
-const seqHeader = "Boardie-Seq"
+const (
+	seqHeader = "Boardie-Seq"
+	// A program that names itself recognizes its own changes in the live stream.
+	clientHeader = "Boardie-Client"
+)
 
 // receipts tells the caller which event its change became, so the web app
 // knows when the live stream has caught up with it.
@@ -218,6 +222,9 @@ func receipts(next http.Handler) http.Handler {
 			return
 		}
 		ctx, receipt := core.WithReceipt(r.Context())
+		if name := r.Header.Get(clientHeader); len(name) <= 64 {
+			ctx = core.WithClient(ctx, name)
+		}
 		next.ServeHTTP(&receiptWriter{ResponseWriter: w, receipt: receipt}, r.WithContext(ctx))
 	})
 }

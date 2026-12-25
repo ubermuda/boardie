@@ -8,6 +8,9 @@ export class ApiError extends Error {
 /** The server couldn't be reached, so nobody knows whether the call worked. */
 export class Unreachable extends Error {}
 
+/** Which browser this is, so a recap can leave out what was done here. */
+export const caller = { id: '' }
+
 export interface Answer<T> { data: T; seq: number }
 
 export async function call<T = void>(method: string, path: string, body?: unknown): Promise<Answer<T>> {
@@ -17,7 +20,7 @@ export async function call<T = void>(method: string, path: string, body?: unknow
     res = await fetch('/api/v1' + path, {
       method, credentials: 'same-origin',
       ...(body !== undefined && { body: form ? body : JSON.stringify(body) }),
-      headers: body !== undefined && !form ? { 'Content-Type': 'application/json' } : {},
+      headers: { ...(caller.id && { 'Boardie-Client': caller.id }), ...(body !== undefined && !form && { 'Content-Type': 'application/json' }) },
     })
   } catch {
     throw new Unreachable()

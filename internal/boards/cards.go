@@ -281,7 +281,7 @@ func (s *Service) RestoreCard(ctx context.Context, id core.ID) error {
 		if err != nil || c.ArchivedAt == nil {
 			return err
 		}
-		w.card = c.ID
+		w.card, w.title = c.ID, c.Title
 		if err := w.homeBoard(ctx, c.BoardID); err != nil {
 			return err
 		}
@@ -325,8 +325,9 @@ func (s *Service) DeleteCard(ctx context.Context, id core.ID) error {
 		if c.ArchivedAt == nil {
 			return core.Conflict(archiveFirst)
 		}
-		w.board, w.card = c.BoardID, c.ID
+		w.board, w.card, w.title = c.BoardID, c.ID, c.Title
 		w.gone("card", c.ID)
+		w.tell("deleted this card")
 		return s.store.DeleteCard(ctx, c.ID)
 	})
 }

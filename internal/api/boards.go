@@ -49,6 +49,13 @@ func (s *Server) boardRoutes(api huma.API) {
 		})
 	add(api, operation("GET", "/boards/{id}", "get-board", inBoards, "Get a board", "The board with its lists and the front of its cards."),
 		func(ctx context.Context, in *ByID) (boards.BoardView, error) { return b().Board(ctx, in.ID) })
+	add(api, operation("GET", "/boards/{id}/activity", "get-activity", inBoards, "See what was done on a board", "The latest 500 events at most, without the changes themselves. Events are kept for 7 days."),
+		func(ctx context.Context, in *struct {
+			ByID
+			After int64 `query:"after" minimum:"0" doc:"Only events after this sequence number"`
+		}) (boards.Activity, error) {
+			return b().Activity(ctx, in.ID, in.After)
+		})
 	add(api, operation("PATCH", "/boards/{id}", "update-board", inBoards, "Rename or recolor a board", ""),
 		func(ctx context.Context, in *struct {
 			ByID

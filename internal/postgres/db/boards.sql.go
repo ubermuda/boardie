@@ -482,6 +482,44 @@ func (q *Queries) EventsSince(ctx context.Context, arg EventsSinceParams) ([][]b
 	return items, nil
 }
 
+const eventsTold = `-- name: EventsTold :many
+SELECT (payload - 'changes')::jsonb AS payload FROM events
+WHERE owner_id = $1 AND seq > $2 AND payload->>'boardId' = $4::text AND payload ? 'did'
+ORDER BY seq DESC LIMIT $3
+`
+
+type EventsToldParams struct {
+	OwnerID core.ID
+	Seq     int64
+	Limit   int32
+	Board   string
+}
+
+func (q *Queries) EventsTold(ctx context.Context, arg EventsToldParams) ([][]byte, error) {
+	rows, err := q.db.Query(ctx, eventsTold,
+		arg.OwnerID,
+		arg.Seq,
+		arg.Limit,
+		arg.Board,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items [][]byte
+	for rows.Next() {
+		var payload []byte
+		if err := rows.Scan(&payload); err != nil {
+			return nil, err
+		}
+		items = append(items, payload)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const existingCards = `-- name: ExistingCards :many
 SELECT id FROM cards WHERE id = ANY($1::uuid[])
 `

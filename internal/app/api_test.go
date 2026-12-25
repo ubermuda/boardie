@@ -48,6 +48,22 @@ func TestLiveUpdates(t *testing.T) {
 	if err := json.Unmarshal([]byte(e.data), &v); err != nil || v.Type != "card.created" || v.CardID != card.ID || v.Actor.Name != "Claude Code" {
 		t.Fatalf("event %s", e.data)
 	}
+	// A program recognizes its own changes by the name it sends.
+	agent.head = map[string]string{"Boardie-Client": "mine"}
+	h = agent.ok("PATCH", "/api/v1/cards/"+card.ID, map[string]any{"title": "Later"}, nil)
+	next(t, stream)
+	var a struct {
+		Seq    int64
+		Events []struct {
+			Title, Client string
+			Did           []string
+		}
+	}
+	owner.ok("GET", "/api/v1/boards/"+b.Board.ID+"/activity?after="+strconv.FormatInt(b.Seq, 10), nil, &a)
+	if len(a.Events) != 2 || strconv.FormatInt(a.Seq, 10) != h.Get("Boardie-Seq") || a.Events[0].Client != "" || a.Events[1].Client != "mine" || a.Events[1].Title != "Later" || a.Events[1].Did[0] != "renamed this card from “Now”" {
+		t.Fatalf("activity: %+v", a)
+	}
+	e.id = h.Get("Boardie-Seq")
 	// Other boards are left out, and reconnecting misses nothing.
 	owner.ok("PATCH", "/api/v1/boards/"+other.Board.ID, map[string]any{"name": "Elsewhere"}, nil)
 	owner.ok("POST", "/api/v1/cards/"+card.ID+"/archive", nil, nil)

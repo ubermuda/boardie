@@ -278,6 +278,17 @@ radio buttons, and the loading ring are always circles.
 - On a phone it is as wide as the screen, less the margins.
 - An open dialog covers it, because it is never urgent.
 
+## What changed while away
+
+- ★ It is a message in the bottom right corner that opens up, with the look of the new
+  version message and above it when both show.
+- Closed it is one line with the number of changes. The number goes up without moving
+  anything. It opens upwards, and the line stays where it is.
+- Open it is 420 px wide and scrolls past 60% of the window. The changes are grouped by
+  card, the latest on top, with three lines for each card and six cards before
+  "Show more". Lines have the icons of the card history.
+- A click on a group opens the card, and the message is still open afterwards.
+
 ## Settings
 
 - ★ A menu on the left with an icon for each section, and one section at a time

@@ -24,7 +24,7 @@ const eventsDoc = `Follow every change as it happens, as [server-sent events](ht
 
 - ` + "`change`" + `: something changed. The data is an Event and the ID is its sequence number.
 - ` + "`reset`" + `: events after the one you gave are no longer kept. Load what you need again and continue from the ` + "`seq`" + ` in the data.
-- ` + "`ping`" + `: sent every 15 seconds when it is quiet.
+- ` + "`ping`" + `: sent every 15 seconds when it is quiet. The first one comes at once, and its ` + "`seq`" + ` is the last event from before you connected.
 
 To miss nothing, load a board or card first, then pass its ` + "`seq`" + ` as ` + "`after`" + `. When reconnecting, pass the last ID you saw, as ` + "`after`" + ` or in the Last-Event-ID header. Events are kept for 7 days.`
 
@@ -74,8 +74,13 @@ func (s *Server) stream(ctx context.Context, w http.ResponseWriter, a core.Actor
 		return err == nil
 	}
 	still, checked := visitor(ctx).Still, time.Now()
-	// Something to read at once tells the other side it is connected.
-	if !send("event: ping\ndata: {}\n\n") || out.Flush() != nil {
+	now, err := s.Journal.LastSeq(ctx, a.OwnerID)
+	if err != nil {
+		return
+	}
+	// Something to read at once tells the other side it is connected, and which
+	// of the events that follow are from before that.
+	if !send("event: ping\ndata: {\"seq\":%d}\n\n", now) || out.Flush() != nil {
 		return
 	}
 	for {

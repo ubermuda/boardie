@@ -20,6 +20,7 @@ Create a key in Settings, under Agents and scripts, and send it with every reque
 
 - IDs are UUIDs. You can choose the ID of what you create.
 - Answers to changes carry a Boardie-Seq header: the sequence number of the event the change became.
+- Send any name of up to 64 characters as Boardie-Client, and events caused by your changes repeat it as client.
 - Errors have a status and a detail that says what went wrong in plain words.
 - Past the request limit, calls answer 429 with a Retry-After header.`
 

@@ -80,7 +80,7 @@ export const boardPath = (id: string) => '/b/' + (boards.get(id)?.board.code || 
 export const cardPath = (id: string) => '/c/' + (cards.get(id)?.card.code || boards.get(boardOf(id) ?? '')?.cards.get(id)?.code || id)
 
 /** A new code for a board is also a new one for its cards. */
-const recoded = (c: Card, b: Board): Card => c.code === b.code + '-' + numberOf(c.code) ? c : { ...c, code: b.code + '-' + numberOf(c.code) }
+const recoded = (c: Card, b: Board): Card => !c.code || c.code === b.code + '-' + numberOf(c.code) ? c : { ...c, code: b.code + '-' + numberOf(c.code) }
 
 function keepBoard(v: BoardView) {
   const b = boardBase(v)

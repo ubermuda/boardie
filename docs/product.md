@@ -94,6 +94,9 @@ star is theirs. Don't change those without asking.
   served by the app. `/agents.md` and Settings link to it as it was in the running
   version, so it never names commands that version doesn't have. A test checks every
   command in it and in the guides.
+- An agent keeps working through an update of the server. It reads the descriptions of the
+  tools only when it connects, so they don't promise which fields an answer has, and a tool
+  isn't renamed or removed.
 - An agent approved for MCP can't use the API with the same approval. The command
   line asks for all of the app.
 - ★ Settings shows the real version, with the commit it was built from, and has a

@@ -66,7 +66,8 @@ a place out is a choice: say which and why in the pull request.
   tried on an install of the last release that has data in it. `scripts/backup` and
   `scripts/restore` have to include anything kept outside the database.
 - **Older clients**: a command line tool, key, link, or script from the last release
-  keeps working. Add to the API, and don't rename or remove.
+  keeps working, and so does an agent that connected over MCP before the update. Add to
+  the API and MCP, and don't rename or remove.
 - **Settings**: a new one goes in `internal/config`, `compose.yaml`, `.env.example`, and
   the table in `docs/install.md`.
 - **Docs**: `docs/product.md` for what was decided, `DESIGN.md` for how it looks, and

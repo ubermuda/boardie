@@ -53,9 +53,26 @@ func (s *Server) boardRoutes(api huma.API) {
 	add(api, operation("GET", "/boards/{id}/activity", "get-activity", inBoards, "See what was done on a board", "The latest 500 events at most, without the changes themselves. Events are kept for 7 days."),
 		func(ctx context.Context, in *struct {
 			ByBoard
-			After int64 `query:"after" minimum:"0" doc:"Only events after this sequence number"`
-		}) (boards.Activity, error) {
+			After  int64 `query:"after" minimum:"0" doc:"Only events after this sequence number"`
+			Unseen bool  `query:"unseen" doc:"Only what agents and scripts did that the person hasn't seen yet. Can't be used together with after"`
+		}) (v boards.Activity, err error) {
+			switch {
+			case in.Unseen && in.After > 0:
+				return v, core.Invalid("Use either unseen or after.")
+			case in.Unseen:
+				return b().Unseen(ctx, in.ID)
+			}
 			return b().Activity(ctx, in.ID, in.After)
+		})
+	do(api, operation("POST", "/boards/{id}/activity/seen", "see-activity", inBoards, "Mark what was done on a board as seen", "The web app does this for what happens while the board is in front, and when the message about it is closed. Only a person can do this."),
+		func(ctx context.Context, in *struct {
+			ByBoard
+			Body core.Seen
+		}) error {
+			if err := person(ctx); err != nil {
+				return err
+			}
+			return b().See(ctx, in.ID, in.Body)
 		})
 	add(api, operation("PATCH", "/boards/{id}", "update-board", inBoards, "Change a board", "Its name, color or code. After a new code, links with the old one keep working, and no other board can take it."),
 		func(ctx context.Context, in *struct {

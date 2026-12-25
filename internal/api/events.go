@@ -125,6 +125,10 @@ func (s *Server) stream(ctx context.Context, w http.ResponseWriter, a core.Actor
 					continue
 				}
 			}
+			// Only the devices of the person need to know what was seen.
+			if e.Seen != nil && a.Automated() {
+				continue
+			}
 			if board != "" && e.BoardID != board {
 				continue
 			}

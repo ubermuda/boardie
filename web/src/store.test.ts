@@ -112,6 +112,12 @@ describe('live events', () => {
     expect(shownCard('x').value).toMatchObject({ card: { title: 'renamed' }, description: 'words' })
     expect(problem.value).toBeNull()
   })
+  it('add a comment after the older ones', () => {
+    const said = (id: string, createdAt: string) => ({ id, cardId: 'x', text: id, author: { name: '', automated: false }, createdAt })
+    internals.keepCard({ seq: 1, card: card('x', 'l1', 'a0'), description: '', checklists: [], items: [], comments: [said('second', '2026-01-02T00:00:00Z'), said('first', '2026-01-01T00:00:00Z')], history: [], attachments: [] } as unknown as Parameters<typeof internals.keepCard>[0])
+    internals.apply({ ...event(2, card('x', 'l1', 'a0')), changes: [{ kind: 'comment', id: 'third', value: said('third', '2026-01-03T00:00:00Z') }] } as unknown as Event)
+    expect(shownCard('x').value!.comments.map((c) => c.id)).toEqual(['first', 'second', 'third'])
+  })
 })
 
 describe('places', () => {

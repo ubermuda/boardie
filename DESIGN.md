@@ -269,6 +269,8 @@ radio buttons, and the loading ring are always circles.
 
 - ★ Comments need real design, not a plain list. Each has a round face, the name
   and time, and the text in a bubble.
+- ★ The oldest comment is first. The box to write one is under the newest, and stays in
+  view while it is used. When it is out of sight, a button next to the title goes to it.
 - A person's face is an icon in the main color. An agent's is the logo of its app, a
   picture, or its initial.
 - ★ A logo has no ring around it. It is as its company draws it, in its own colors or in

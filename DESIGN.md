@@ -215,6 +215,8 @@ radio buttons, and the loading ring are always circles.
   forms, and any form with text in it stays. Use `useLeave`: it waits for the mouse
   button to come up, so that nothing moves under a click.
 - After adding, the form stays open and focused for the next one.
+- ★ The comment box is different: it closes once the comment is sent. If sending fails, it
+  opens again with the text.
 - ★ The comment box starts one line high and grows to about three when used. The
   same goes for other boxes for longer text that are always there.
 - Enter saves a single line. Cmd or Ctrl with Enter saves longer text. Escape

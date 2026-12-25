@@ -229,13 +229,13 @@ function NewItem({ add, close }: { add: (t: string) => Promise<boolean>; close: 
 function Comments({ id, all }: { id: string; all: Comment[] }) {
   const [text, set] = useState(''), [open, setOpen] = useState(false)
   const form = useLeave<HTMLFormElement>(() => setOpen(false))
-  const [seen, setSeen] = useState(true)
-  // The box is under the comments. While it is used, it stays in view when it or what is above it grows.
+  const [seen, setSeen] = useState(true), sent = useRef(0)
+  // The box is under the comments. While it is used, and while it closes after sending, it stays in view when it or what is above it grows.
   useEffect(() => {
     const el = form.current!
     let near = false
     const view = new IntersectionObserver((all) => { near = all.at(-1)!.isIntersecting; setSeen(near) })
-    const size = new ResizeObserver(() => { if (near && el.contains(document.activeElement)) el.scrollIntoView({ block: 'nearest' }) })
+    const size = new ResizeObserver(() => { if (near && (el.contains(document.activeElement) || Date.now() - sent.current < 600)) el.scrollIntoView({ block: 'nearest' }) })
     // The focus brings it into view, and Safari only tells the observer after the box has grown.
     const used = () => { near = true }
     el.addEventListener('focusin', used)
@@ -249,7 +249,10 @@ function Comments({ id, all }: { id: string; all: Comment[] }) {
     const t = text.trim()
     if (!t || !canEdit()) return
     set('')
-    write()
+    setOpen(false)
+    sent.current = Date.now()
+    // The keys scroll the card again.
+    form.current!.closest<HTMLElement>('.body')!.focus({ preventScroll: true })
     createComment(id, t).then((ok) => { if (!ok) { set((v) => v || t); setOpen(true) } })
   }
   return (

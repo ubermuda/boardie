@@ -321,7 +321,9 @@ radio buttons, and the loading ring are always circles.
   theme. Choices that need explaining are boxes with a radio button.
 - On a phone the menu is a row of tabs without icons, the content isn't
   indented, a row keeps its button on the same line, and Copy is under the
-  command.
+  command. Tabs that don't fit scroll sideways and fade at the edge. A line
+  of text beside a wide button goes under both. ★ The footer stays on one
+  line, version included: it drops words before it wraps.
 
 ## Setup and sign-in
 

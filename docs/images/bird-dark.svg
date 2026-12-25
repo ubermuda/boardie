@@ -1,36 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1254 1254">
 <style>
-.upper,.jaw{transform-origin:994px 391px;animation:chirp 3s ease-in-out infinite}
-.upper{--open:-16deg;--rest:-8deg;--middle:-14deg;--last:-17deg}
-.jaw{--open:23deg;--rest:12deg;--middle:20deg;--last:24deg}
-@keyframes chirp{
-0%,8%,45%,100%{transform:rotate(0deg)}
-12%{transform:rotate(var(--open))}
-18%,30%{transform:rotate(var(--rest))}
-24%{transform:rotate(var(--middle))}
-36%{transform:rotate(var(--last))}
-}
-.note{opacity:0;animation:sing 3s linear infinite}
-.second{animation-delay:.36s}
-.third{animation-delay:.72s}
-@keyframes sing{
-0%,10%{opacity:0;transform:translate(1164px,350px) scale(.35) rotate(-12deg)}
-14%{opacity:1}
-19%{transform:translate(1151px,226px) scale(.98) rotate(8deg)}
-26%{opacity:1;transform:translate(1025px,119px) scale(1) rotate(-8deg)}
-32%,100%{opacity:0;transform:translate(880px,82px) scale(.75) rotate(-17deg)}
-}
+circle{transform-origin:834px 375px;animation:wink 11s ease-in-out infinite}
+.lid{opacity:0;animation:smile 11s ease-in-out infinite}
+@keyframes wink{0%,27%,32.2%,100%{transform:none}28.6%,30.6%{transform:scaleY(0)}}
+@keyframes smile{0%,27.7%,31.5%,100%{opacity:0}28.6%,30.6%{opacity:1}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
 </style>
 <rect width="1254" height="1254" rx="288" fill="#161d2c"/>
-<path fill="#93a9d6" d="M487 484C492 322 609 189 761 189C859 189 943 243 983 322Q992 350 988 410L992 524C992 592 998 678 986 744C950 945 765 1072 582 1072C462 1072 357 1007 307 898C484 994 710 912 746 737C763 655 727 579 637 535C592 513 540 496 487 484Z"/>
-<circle fill="#161d2c" cx="834" cy="375" r="50"/>
-<path fill="#536894" d="M121 556C121 460 216 394 313 442C414 493 480 528 580 563C655 589 692 632 692 691C692 787 570 888 433 888C259 888 121 689 121 556Z"/>
-<path class="upper" fill="#93a9d6" d="M944 306L983 322L1089 365C1114 375 1108 400 1086 399L1003 393Q988 393 978 412L939 407Z"/>
-<path class="jaw" fill="#93a9d6" d="M940 378L1084 380Q1113 391 1092 407L1033 447Q991 475 992 524L932 490Z"/>
-<g fill="#93a9d6" transform="translate(187 59) scale(.82)">
-<g class="note first" opacity="0"><g transform="scale(2)"><ellipse cx="-15" cy="29" rx="24" ry="17" transform="rotate(-22 -15 29)"/><path d="M-7 29V-40Q-7-51 4-46L34-31Q46-23 38-7L9-21V29Z"/></g></g>
-<g class="note second" opacity="0"><g transform="scale(1.74)"><ellipse cx="-15" cy="29" rx="24" ry="17" transform="rotate(-22 -15 29)"/><path d="M-7 29V-40Q-7-51 4-46L34-31Q46-23 38-7L9-21V29Z"/></g></g>
-<g class="note third" opacity="0"><g transform="scale(1.94)"><ellipse cx="-15" cy="29" rx="24" ry="17" transform="rotate(-22 -15 29)"/><path d="M-7 29V-40Q-7-51 4-46L34-31Q46-23 38-7L9-21V29Z"/></g></g>
-</g>
+<path fill="#93a9d6" d="M487.9 483.6C490.3 336.1 605.2 189.4 762.1 189.4C860.5 189.4 933.4 237.9 983.6 321.6C999.6 328.5 1081.3 360.9 1087.6 364.4C1096.7 369.4 1104.4 375.9 1104.4 387.1C1104.4 396.8 1099.2 402 1093.1 407.1C1085.6 413.5 1044.7 438.3 1031.9 447.9C1007.1 466.5 992.4 488.6 992.4 520.1C992.4 560.1 993.4 599.9 993.4 640.1C993.4 726.6 981.9 805.6 935.1 880.4C864.3 993.7 715.3 1071.4 582.9 1071.4C467.4 1071.4 354.6 1008.3 309.4 899.6C362.6 925.4 399.2 939.1 460.1 939.1C601.6 939.1 750.6 848.2 750.6 699.9C750.6 551 596.1 512.5 487.9 483.6Z"/>
+<path fill="#536894" d="M247.1 425.6C273.2 425.6 294.5 432.8 317.6 444.4C375.1 473.1 418.1 499.4 480.4 525.9C521.2 543.2 575.9 559.4 609.4 574.9C655.2 596.1 691.9 637.8 691.9 690.1C691.9 804.3 548.2 887.4 434.9 887.4C257.2 887.4 121.6 690.5 121.6 556.9C121.6 484 177.3 425.6 247.1 425.6Z"/>
+<circle fill="#161d2c" cx="834" cy="374.6" r="50.2"/>
+<path class="lid" fill="none" stroke="#161d2c" stroke-width="34" stroke-linecap="round" d="M779 390Q834 336 889 390"/>
 </svg>

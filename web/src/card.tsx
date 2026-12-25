@@ -236,9 +236,12 @@ function Comments({ id, all }: { id: string; all: Comment[] }) {
     let near = false
     const view = new IntersectionObserver((all) => { near = all.at(-1)!.isIntersecting; setSeen(near) })
     const size = new ResizeObserver(() => { if (near && el.contains(document.activeElement)) el.scrollIntoView({ block: 'nearest' }) })
+    // The focus brings it into view, and Safari only tells the observer after the box has grown.
+    const used = () => { near = true }
+    el.addEventListener('focusin', used)
     view.observe(el)
     size.observe(el.parentElement!)
-    return () => { view.disconnect(); size.disconnect() }
+    return () => { el.removeEventListener('focusin', used); view.disconnect(); size.disconnect() }
   }, [])
   const write = () => form.current!.querySelector('textarea')!.focus()
   const post = (e: Event) => {

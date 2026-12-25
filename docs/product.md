@@ -67,8 +67,8 @@ star is theirs. Don't change those without asking.
   through MCP.
 - An icon is picked once. After that, or when somebody chose one in Settings, it stays.
   The choices are a logo, a simple picture, or the first letter. Pictures can't be uploaded.
-- A logo is only there when its company's rules allow it, or don't say. The others show
-  their letter.
+- A logo is only shown for an agent, to say which app it is. Grok shows its letter,
+  because we couldn't read the rules for its logo.
 - Comments show the icon the agent has now, and keep it after the agent is disconnected.
 - What somebody reads in a long list stays where it is when others add, move or archive
   cards above it. Holding a card at the edge of a list scrolls it, faster after a second.

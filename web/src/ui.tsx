@@ -116,7 +116,7 @@ const Robot = icon(Bot, 16, 1.8)
 /** An agent's face: its logo or picture, or its first letter when it has none. */
 export const Face = ({ name, color, icon }: { name: string; color: string | undefined; icon: string | undefined }) => {
   const logo = logos[icon ?? ''], file = (logo ?? pictures[icon ?? ''])?.file
-  return <span class={logo ? 'face auto logoed' : 'face auto'} data-f={color} aria-hidden="true">{file ? <i style={`--file:url("${file}")`} /> : name.slice(0, 1).toUpperCase()}</span>
+  return <span class={logo ? 'face auto logoed' : 'face auto'} data-f={color} aria-hidden="true">{logo?.colors ? <img src={logo.file} alt="" /> : file ? <i style={`--file:url("${file}")`} /> : name.slice(0, 1).toUpperCase()}</span>
 }
 export const Auto = () => <span class="bot" title="Automated"><Robot label="Automated" /></span>
 export const who = (a: { name: string; automated: boolean }) => a.automated ? a.name : 'You'

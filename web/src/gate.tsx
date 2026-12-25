@@ -6,7 +6,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { ApiError, call } from './api'
 import { Drift } from './drift'
 import { session } from './store'
-import { about, fromPublic, HiddenVisits, Networks, why } from './settings'
+import { about, Networks } from './settings'
 import type { Agent, SignInSettings } from './types'
 import { Act, focus, icon, Logo, saving, Wait } from './ui'
 
@@ -106,17 +106,15 @@ function NewAccount({ back }: { back: () => void }) {
 }
 
 function AskLocal() {
-  const [value, pick] = useState<'ask' | 'skip'>('ask'), [hidden, setHidden] = useState(false), [count, setCount] = useState(false)
+  const [value, pick] = useState<'ask' | 'skip'>('ask'), [hidden, setHidden] = useState(false)
   const { send, alert } = useSend()
   useEffect(() => { call<SignInSettings>('GET', '/settings/sign-in').then((r) => setHidden(r.data.notLocal === 'hidden'), () => {}) }, [])
   return (
     <section>
-      <Logo size={52} /><div><h1>Sign in on your local network?</h1><p class="hint big">Choose what happens when you open the app from your local network. You can change this later.</p></div>
-      <Networks value={value} pick={pick} />
-      {hidden && value === 'skip' && <HiddenVisits on={count} set={setCount} />}
-      <p class="hint">{fromPublic(value === 'skip' && count)}{hidden && value === 'skip' && !count && <><br />{why.hidden}</>}</p>
+      <Logo size={52} /><div><h1>Sign in on your local network?</h1><p class="hint big">You can change this later in settings.</p></div>
+      <div class="opts ways"><Networks value={value} pick={pick} hidden={hidden} /></div>
       {alert}
-      <Act class="btn" act={async () => { const ok = await send(() => call('PATCH', '/settings/sign-in', { localSignIn: value, hiddenIsLocal: value === 'skip' && count })); if (ok) next(); return ok }}>Open your boards</Act>
+      <Act class="btn" act={async () => { const ok = await send(() => call('PATCH', '/settings/sign-in', { localSignIn: value, hiddenIsLocal: value === 'skip' && hidden })); if (ok) next(); return ok }}>Open your boards</Act>
     </section>
   )
 }

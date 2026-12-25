@@ -12,8 +12,9 @@ sign-in then took a change in `.env` and a restart, so on a Mac it wasn't much o
 ## Decision
 
 Setup offers it there too. It says that every visit Docker hides then counts as local, and
-that this includes people on a public network if they can reach the app. The choice is
-saved with the account, and Settings has a switch for it.
+that this includes people on a public network if they can reach the app. With an account, the
+option "No sign-in" says so itself. The choice is saved with the account, and Settings has
+a switch for it.
 
 It is off until somebody turns it on. An update never does.
 

@@ -223,19 +223,20 @@ function AddKey({ close, leave, made }: { close: () => void; leave: () => void; 
 
 /* Sign-in */
 
-export const networks = [['ask', 'Ask me to sign in', 'As on any other network.'], ['skip', 'No sign-in', 'Anyone on your local network can open the app and change everything on the boards.']] as const
-export function Networks({ value, pick, only }: { value: string; pick: (v: 'ask' | 'skip') => void; only?: boolean }) {
-  return <>{networks.map(([id, label, text]) => <Option key={id} on={value === id} off={!!only && value !== id} pick={() => pick(id)}><span class="strong">{label}{value === id && <State id="networks" />}</span><span class="hint">{text}</span></Option>)}</>
+const networks = [['ask', 'Ask me to sign in', 'As on any other network.'], ['skip', 'No sign-in', 'Anyone on your local network can open the app and change everything on the boards.']] as const
+/** With `hidden`, no sign-in also counts visits as local that Docker hides, and says so. */
+export function Networks({ value, pick, only, hidden }: { value: string; pick: (v: 'ask' | 'skip') => void; only?: boolean; hidden?: boolean }) {
+  return <>{networks.map(([id, label, text]) => <Option key={id} on={value === id} off={!!only && value !== id} pick={() => pick(id)}><span class="strong">{label}{value === id && <State id="networks" />}</span><span class="hint">{hidden && id === 'skip' ? 'Anyone who can reach the app gets in, even from a public network, because Docker hides where visits come from.' : text}</span></Option>)}</>
 }
 const Option = ({ on, off, pick, children }: { on: boolean; off?: boolean; pick: () => void; children: ComponentChildren }) => <button type="button" class="opt" aria-pressed={on} disabled={off} onClick={pick}><span class="dot" /><span>{children}</span></button>
 
-export const fromPublic = (hiddenIsLocal: boolean) => hiddenIsLocal ? 'Visits from a public network need sign-in, unless Docker hides where they come from.' : 'Visits from a public network always need sign-in.'
+const fromPublic = (hiddenIsLocal: boolean) => hiddenIsLocal ? 'Visits from a public network need sign-in, unless Docker hides where they come from.' : 'Visits from a public network always need sign-in.'
 /** For visits whose address Docker hides, once local ones don’t have to sign in. */
-export const HiddenVisits = ({ on, off, set }: { on: boolean; off?: boolean; set: (on: boolean) => void }) => (
+const HiddenVisits = ({ on, off, set }: { on: boolean; off?: boolean; set: (on: boolean) => void }) => (
   <div class="also hid"><div class="mid"><h3 id="hid">Count visits that Docker hides as local <State id="hidden-visits" /></h3><p class="hint">Docker hides where some visits come from. On a Mac it hides all of them. With this on, those get in without sign-in too. That includes visits from a public network, if the app can be reached from there.</p></div><button type="button" class="switch" role="switch" aria-checked={on} aria-labelledby="hid" disabled={off} onClick={() => set(!on)}><span /></button></div>
 )
 
-export const why: Record<string, string> = {
+const why: Record<string, string> = {
   outside: 'This connection comes from a public network, so it always has to sign in.',
   proxy: 'This connection comes through a reverse proxy the app doesn’t know, so it always has to sign in. List the proxy in BOARDIE_TRUSTED_PROXIES to change that.',
   hidden: 'Docker hides where this connection comes from, so it doesn’t count as local and has to sign in.',

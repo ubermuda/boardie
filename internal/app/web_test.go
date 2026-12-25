@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -47,6 +48,15 @@ func TestPages(t *testing.T) {
 			t.Errorf("%s: %d", f, status)
 		}
 	}
+	// Pictures are sent compressed, and a browser only draws what says it is one.
+	stranger.head = map[string]string{"Accept-Encoding": "br"}
+	files, _ := filepath.Glob("../web/dist/assets/*.svg")
+	for _, f := range files {
+		if _, h, _ := stranger.send("GET", "/assets/"+filepath.Base(f), nil); h.Get("Content-Type") != "image/svg+xml" {
+			t.Errorf("%s is sent as %q", f, h.Get("Content-Type"))
+		}
+	}
+	stranger.head = nil
 	_, _, plain := stranger.send("GET", unknown, nil)
 	for _, at := range []string{board, card} {
 		status, _, body := stranger.send("GET", at, nil)

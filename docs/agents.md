@@ -4,6 +4,11 @@ Everything you can do on your boards, agents and scripts can do too, including
 deleting. Only sign-in settings, looking for updates, and managing agents and scripts
 need you. What they do is marked with a robot in a card's history.
 
+## Icons
+
+Boardie picks an icon for the apps it knows when they connect. To change it, click the
+round face of the agent in Settings.
+
 ## Agents, through MCP
 
 Settings, under "Agents and scripts", shows what to run for your agent, with your

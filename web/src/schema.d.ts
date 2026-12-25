@@ -43,8 +43,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Rename an agent or script
-         * @description Its past changes keep the old name.
+         * Change an agent or script
+         * @description Changes its name, its icon, or both. Its past changes keep the old name.
          */
         patch: operations["rename-agent"];
         trace?: never;
@@ -905,6 +905,8 @@ export interface components {
             automated: boolean;
             /** @description Its color. Not in card history */
             color?: string;
+            /** @description Its icon, if it has one. Not in card history */
+            icon?: string;
             /** @description Name of the person, agent or script */
             name: string;
         };
@@ -924,6 +926,11 @@ export interface components {
             color: "blue" | "amber" | "green" | "rose" | "violet" | "teal" | "orange" | "lime";
             /** Format: date-time */
             createdAt: string;
+            /**
+             * @description Picked from the app it says it is, until somebody chooses one. Left out when there is none
+             * @enum {string}
+             */
+            icon?: "letter" | "claude" | "codex" | "gemini" | "grok" | "cursor" | "opencode" | "pi" | "copilot" | "robot" | "terminal" | "code" | "clock" | "server" | "database" | "home" | "mail" | "wrench" | "bug" | "rocket" | "sparkles";
             id: string;
             /** @description Last characters of its key */
             keyEnding?: string;
@@ -1306,7 +1313,12 @@ export interface components {
             version: string;
         };
         "Rename-agentRequest": {
-            name: string;
+            /**
+             * @description The icon isn't picked automatically any more once one is chosen
+             * @enum {string}
+             */
+            icon?: "letter" | "claude" | "codex" | "gemini" | "grok" | "cursor" | "opencode" | "pi" | "copilot" | "robot" | "terminal" | "code" | "clock" | "server" | "database" | "home" | "mail" | "wrench" | "bug" | "rocket" | "sparkles";
+            name?: string;
         };
         "Reset-passwordRequest": {
             /** @description Needed when the install has none */

@@ -1,3 +1,4 @@
+import { logos, pictures } from './faces'
 import type { ComponentChildren, FunctionComponent } from 'preact'
 import { h } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
@@ -112,7 +113,11 @@ export const Time = ({ at }: { at: string }) => <time class="hint" dateTime={at}
 const Robot = icon(Bot, 16, 1.8)
 /** Marks what an agent or script did. */
 /** An agent's or script's round face, in its own color. */
-export const Face = ({ name, color }: { name: string; color: string | undefined }) => <span class="face auto" data-f={color} aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>
+/** An agent's face: its logo or picture, or its first letter when it has none. */
+export const Face = ({ name, color, icon }: { name: string; color: string | undefined; icon: string | undefined }) => {
+  const logo = logos[icon ?? ''], file = (logo ?? pictures[icon ?? ''])?.file
+  return <span class={logo ? 'face auto logoed' : 'face auto'} data-f={color} aria-hidden="true">{file ? <i style={`--file:url("${file}")`} /> : name.slice(0, 1).toUpperCase()}</span>
+}
 export const Auto = () => <span class="bot" title="Automated"><Robot label="Automated" /></span>
 export const who = (a: { name: string; automated: boolean }) => a.automated ? a.name : 'You'
 export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`

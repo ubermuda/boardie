@@ -289,19 +289,24 @@ func (s *Service) Asking(ctx context.Context, id string) (v Asking, err error) {
 	default:
 		v.Site = to.Host
 	}
-	switch c := a.GetClient().(type) {
-	case *oauth2.DefaultRegisteredClient:
-		v.Name = c.ClientName
-	case *cimd.Client:
-		v.Name = c.ClientName
-	}
-	if v.Name = strings.Join(strings.Fields(v.Name), " "); v.Name == "" {
+	if v.Name = strings.Join(strings.Fields(nameOf(a.GetClient())), " "); v.Name == "" {
 		v.Name = "Agent"
 	}
 	if r := []rune(v.Name); len(r) > 80 {
 		v.Name = string(r[:80])
 	}
 	return v, nil
+}
+
+// nameOf is what an agent calls itself.
+func nameOf(c oauth2.Client) string {
+	switch c := c.(type) {
+	case *oauth2.DefaultRegisteredClient:
+		return c.ClientName
+	case *cimd.Client:
+		return c.ClientName
+	}
+	return ""
 }
 
 func (s *Service) waiting(ctx context.Context, id string) (oauth2.AuthorizeRequester, error) {
@@ -336,7 +341,7 @@ func (s *Service) Answer(ctx context.Context, id string, approve bool, name stri
 		s.provider.WriteAuthorizeError(ctx, &to, a, oauth2.ErrAccessDenied)
 		return to.url()
 	}
-	err = s.access.ApproveAgent(ctx, name, func(ctx context.Context, g access.Agent) error {
+	err = s.access.ApproveAgent(ctx, name, nameOf(a.GetClient()), func(ctx context.Context, g access.Agent) error {
 		if err := s.store.EndRequest(ctx, id); err != nil {
 			return err
 		}

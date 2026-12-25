@@ -25,9 +25,11 @@ type mcpClient struct {
 }
 
 // mcp connects like an agent does.
-func (c *client) mcp(version string) *mcpClient {
+func (c *client) mcp(version string) *mcpClient { return c.mcpAs("test", version) }
+
+func (c *client) mcpAs(app, version string) *mcpClient {
 	c.in.t.Helper()
-	m := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	m := mcp.NewClient(&mcp.Implementation{Name: app, Version: "1"}, nil)
 	s, err := m.Connect(context.Background(), &mcp.StreamableClientTransport{
 		Endpoint: c.in.url + "/mcp", HTTPClient: &http.Client{Transport: withHeaders{c}}, DisableStandaloneSSE: true, MaxRetries: -1,
 	}, &mcp.ClientSessionOptions{ProtocolVersion: version})
@@ -217,4 +219,75 @@ func TestMCPNeedsAnAgent(t *testing.T) {
 	owner.head = nil
 	owner.ok("DELETE", "/api/v1/agents/"+id, nil, nil)
 	agent.fails(401, "POST", "/mcp", ping)
+}
+
+// TestAgentIcons checks that an icon is picked once, and never over a choice.
+func TestAgentIcons(t *testing.T) {
+	in := start(t)
+	owner := in.setUp()
+	icon := func(id string) string {
+		t.Helper()
+		var all []struct{ ID, Icon string }
+		owner.ok("GET", "/api/v1/agents", nil, &all)
+		for _, a := range all {
+			if a.ID == id {
+				return a.Icon
+			}
+		}
+		t.Fatal("no such agent")
+		return ""
+	}
+	want := func(id, icon2 string) {
+		t.Helper()
+		if got := icon(id); got != icon2 {
+			t.Fatalf("got %q, want %q", got, icon2)
+		}
+	}
+	var b struct{ Lists []thing }
+	var c, said struct {
+		ID     string
+		Author struct{ Icon string }
+	}
+	owner.ok("POST", "/api/v1/boards", obj{"name": "Icons"}, &c)
+	owner.ok("GET", "/api/v1/boards/"+c.ID, nil, &b)
+	owner.ok("POST", "/api/v1/lists/"+b.Lists[0].ID+"/cards", obj{"title": "x"}, &c)
+
+	for _, version := range []string{"2026-07-28", "2025-11-25"} {
+		agent, id := in.agent(owner, "Helper "+version)
+		agent.ok("POST", "/api/v1/cards/"+c.ID+"/comments", obj{"text": "Before"}, &said)
+		want(id, "")
+		agent.mcpAs("something", version).call("list_boards", obj{}, nil)
+		want(id, "")
+		stream := owner.follow("")
+		agent.mcpAs("claude-code", version).call("list_boards", obj{}, nil)
+		want(id, "claude")
+		if e := next(t, stream); !strings.Contains(e.data, `"icon":"claude"`) {
+			t.Fatalf("%+v", e)
+		}
+		// What it said before has it too.
+		var card struct {
+			Comments []struct{ Author struct{ Icon string } }
+		}
+		owner.ok("GET", "/api/v1/cards/"+c.ID, nil, &card)
+		for _, m := range card.Comments {
+			if m.Author.Icon != "claude" {
+				t.Fatalf("%+v", card)
+			}
+		}
+		agent.mcpAs("codex-mcp-client", version).call("list_boards", obj{}, nil)
+		want(id, "claude")
+	}
+
+	agent, id := in.agent(owner, "Codex")
+	want(id, "codex")
+	owner.ok("PATCH", "/api/v1/agents/"+id, obj{"icon": "letter"}, nil)
+	agent.mcpAs("codex-mcp-client", "2026-07-28").call("list_boards", obj{}, nil)
+	want(id, "letter")
+	owner.ok("PATCH", "/api/v1/agents/"+id, obj{"name": "Nightly", "icon": "clock"}, nil)
+	agent.ok("POST", "/api/v1/cards/"+c.ID+"/comments", obj{"text": "Hi"}, &said)
+	if want(id, "clock"); said.Author.Icon != "clock" {
+		t.Fatalf("%+v", said)
+	}
+	owner.fails(422, "PATCH", "/api/v1/agents/"+id, obj{"icon": "https://example.com/x.png"})
+	agent.fails(403, "PATCH", "/api/v1/agents/"+id, obj{"icon": "bug"})
 }

@@ -8,7 +8,8 @@ import { canEdit, loadAgents, online, problem, run, session, shownAgents, track 
 import { setTheme, theme, type Theme } from './theme'
 import { toast } from './toast'
 import type { Agent, SignInSettings, Updates } from './types'
-import { Act, Down, Face, focus, icon, later, plural, Plus, question, saving, State, useLeave, Wait, when } from './ui'
+import { logos, pictures } from './faces'
+import { Act, Down, Face, focus, icon, later, plural, Plus, Pop, question, saving, State, useLeave, Wait, when } from './ui'
 
 // The sign-in page uses parts of this file, and doesn't need this one.
 const Markdown = later(() => import('./markdown').then((m) => m.Markdown))
@@ -120,6 +121,25 @@ function Code({ text, first }: { text: string; first?: boolean }) {
 
 export const about = (a: Agent) => `${a.kind === 'key' ? `Uses a key ending in ${a.keyEnding}` : 'Approved in the browser'}. ${a.lastActiveAt ? 'Last active: ' + when(a.lastActiveAt).replace(/^./, (c) => c.toLowerCase()) : 'Not used yet'}`
 
+const intoView = (el: HTMLElement | null) => el?.parentElement!.scrollIntoView({ block: 'nearest' })
+
+function FaceButton({ a, name }: { a: Agent; name: string }) {
+  const [open, setOpen] = useState(false), button = useRef<HTMLButtonElement>(null)
+  const pick = (icon: Agent['icon']) => { setOpen(false); button.current?.focus(); if (icon !== a.icon) run('PATCH', '/agents/' + a.id, { icon }, a.id) }
+  // An app without a logo here shows its letter.
+  const now = a.icon && (logos[a.icon] ?? pictures[a.icon]) ? a.icon : 'letter'
+  const Choice = ({ id, label }: { id: string; label: string }) => <button class="pick" aria-label={label} title={label} aria-pressed={id === now} onClick={() => pick(id as Agent['icon'])}><Face name={name} color={a.color} icon={id} /></button>
+  return (
+    <div class="faces">
+      <button class="pick" ref={button} title="Change the icon" aria-label={`Icon of ${name}`} aria-expanded={open} onClick={() => setOpen(!open)}><Face name={name} color={a.color} icon={a.icon} /></button>
+      {open && <Pop close={() => setOpen(false)}>
+        <p class="lab">Icon</p>
+        <div class="grid" ref={intoView}><Choice id="letter" label="First letter" />{[logos, pictures].flatMap(Object.entries).map(([id, x]) => <Choice key={id} id={id} label={x.name} />)}</div>
+      </Pop>}
+    </div>
+  )
+}
+
 function AgentLine({ a }: { a: Agent }) {
   const [draft, setDraft] = useState<string | null>(null), [error, setError] = useState('')
   // The new name shows at once, until the server's answer is here.
@@ -151,7 +171,7 @@ function AgentLine({ a }: { a: Agent }) {
   }
   const cut = () => { question.value = { title: `Disconnect ${name}?`, text: 'It will lose access right away. Its past changes and comments will stay.', label: 'Disconnect', wait: true, yes: async () => { if (await run('DELETE', '/agents/' + a.id)) toast(`${name} is disconnected`) } } }
   return (
-    <div class="row"><Face name={name} color={a.color} /><div class="mid">
+    <div class="row"><FaceButton a={a} name={name} /><div class="mid">
       {draft !== null ? <input class="nm" aria-label="Name" aria-invalid={!!error} ref={start} maxLength={80} autocomplete="off" value={draft} onInput={(e) => setDraft(e.currentTarget.value)} onBlur={save}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); byKey.current = true; save() } if (e.key === 'Escape') { e.preventDefault(); byKey.current = true; stop() } }} />
         : <><button class="nm" ref={button} title="Click to rename" onClick={edit}>{name}</button><State id={a.id} /></>}

@@ -217,7 +217,12 @@ radio buttons, and the loading ring are always circles.
 
 - ★ Comments need real design, not a plain list. Each has a round face, the name
   and time, and the text in a bubble.
-- A person's face is an icon in the main color. An agent's is its initial.
+- A person's face is an icon in the main color. An agent's is the logo of its app, a
+  picture, or its initial.
+- A logo is as its company draws it, in black or white on a plain circle, with the
+  agent's color only as a ring. A picture is drawn in the agent's color. Both are files,
+  listed in `web/src/faces.ts`, so only the ones on screen are downloaded.
+- In Settings, a click on an agent's face opens the choices.
 - ★ Each agent has its own color, the same every time. There are eight soft ones, all
   equally light, so none stands out. The face is in line with the name.
 - ★ A robot icon marks what an agent or script did, in comments and in the history. Its

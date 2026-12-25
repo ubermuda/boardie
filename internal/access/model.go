@@ -41,6 +41,7 @@ type Agent struct {
 	ID           core.ID    `json:"id"`
 	Name         string     `json:"name"`
 	Color        string     `json:"color" enum:"blue,amber,green,rose,violet,teal,orange,lime" doc:"Chosen when it connects, and stays the same"`
+	Icon         string     `json:"icon,omitempty" enum:"letter,claude,codex,gemini,grok,cursor,opencode,pi,copilot,robot,terminal,code,clock,server,database,home,mail,wrench,bug,rocket,sparkles" doc:"Picked from the app it says it is, until somebody chooses one. Left out when there is none"`
 	Kind         string     `json:"kind" enum:"key,approved" doc:"How it connects: with a key, or approved in the browser"`
 	KeyEnding    string     `json:"keyEnding,omitempty" doc:"Last characters of its key"`
 	CreatedAt    time.Time  `json:"createdAt"`
@@ -70,6 +71,8 @@ type Store interface {
 	AgentByKey(ctx context.Context, keyHash []byte) (owner core.ID, a Agent, err error)
 	InsertAgent(ctx context.Context, owner core.ID, a Agent, keyHash []byte) error
 	RenameAgent(ctx context.Context, id core.ID, name string) error
+	// SetAgentIcon also changes it on the comments of the agent.
+	SetAgentIcon(ctx context.Context, id core.ID, icon string) error
 	DeleteAgent(ctx context.Context, owner, id core.ID) error
 	TouchAgent(ctx context.Context, id core.ID, at time.Time) error
 

@@ -11,12 +11,14 @@ type Actor struct {
 	Name    string
 	// Color is the agent's. It never changes.
 	Color string
+	// Icon is empty when none was chosen or found yet.
+	Icon string
 }
 
 func (a Actor) Automated() bool { return a.AgentID != "" }
 
 func (a Actor) Ref() ActorRef {
-	r := ActorRef{Name: a.Name, Automated: a.Automated(), Color: a.Color}
+	r := ActorRef{Name: a.Name, Automated: a.Automated(), Color: a.Color, Icon: a.Icon}
 	if a.Automated() {
 		r.AgentID = &a.AgentID
 	}
@@ -30,6 +32,7 @@ type ActorRef struct {
 	Automated bool   `json:"automated" doc:"True for agents and scripts"`
 	AgentID   *ID    `json:"agentId,omitempty" doc:"The agent or script, which may be disconnected by now. Not in card history"`
 	Color     string `json:"color,omitempty" doc:"Its color. Not in card history"`
+	Icon      string `json:"icon,omitempty" doc:"Its icon, if it has one. Not in card history"`
 }
 
 type actorKey struct{}

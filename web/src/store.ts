@@ -212,6 +212,8 @@ function apply(e: Event) {
     if (e.type === 'card.deleted') cards.delete(e.cardId)
     if (e.actor.automated) touch(e.cardId)
   }
+  // Comments show the icon the agent has now.
+  for (const c of e.changes) if (c.kind === 'agent' && c.value) for (const d of cards.values()) for (const [id, m] of d.comments) if (m.author.agentId === c.id) d.comments.set(id, { ...m, author: { ...m.author, icon: (c.value as Agent).icon } })
   if (agents) for (const c of e.changes) if (c.kind === 'agent') {
     agents = agents.filter((a) => a.id !== c.id)
     if (c.value) agents = [...agents, c.value as Agent].sort((a, b) => a.createdAt < b.createdAt ? -1 : 1)

@@ -343,7 +343,7 @@ func (s *Service) AddAgent(ctx context.Context, name string) (Agent, string, err
 	raw := make([]byte, 30)
 	rand.Read(raw)
 	key := keyPrefix + base64.RawURLEncoding.EncodeToString(raw)
-	g := Agent{ID: core.NewID(), Name: name, Kind: ByKey, KeyEnding: key[len(key)-4:], CreatedAt: core.Now()}
+	g := Agent{ID: core.NewID(), Name: name, Icon: iconOfName(name), Kind: ByKey, KeyEnding: key[len(key)-4:], CreatedAt: core.Now()}
 	err = s.writeAgent(ctx, "agent.connected", func(ctx context.Context, a core.Actor) (core.Change, error) {
 		others, err := s.store.Agents(ctx, a.OwnerID)
 		if err != nil {
@@ -380,8 +380,9 @@ func nameTaken() error {
 	return core.Conflict("That name is taken. Choose another one.")
 }
 
-// ApproveAgent connects an agent that was approved in the browser.
-func (s *Service) ApproveAgent(ctx context.Context, name string, also func(ctx context.Context, g Agent) error) error {
+// ApproveAgent connects an agent that was approved in the browser. The app is
+// what the agent calls itself, and the name what the person made of it.
+func (s *Service) ApproveAgent(ctx context.Context, name, app string, also func(ctx context.Context, g Agent) error) error {
 	name, err := cleanName(name)
 	if err != nil {
 		return err
@@ -394,7 +395,7 @@ func (s *Service) ApproveAgent(ctx context.Context, name string, also func(ctx c
 		if taken(others, name) {
 			return core.Change{}, nameTaken()
 		}
-		g := Agent{ID: core.NewID(), Name: name, Color: nextColor(others), Kind: ByApproval, CreatedAt: core.Now()}
+		g := Agent{ID: core.NewID(), Name: name, Color: nextColor(others), Icon: iconOf(app), Kind: ByApproval, CreatedAt: core.Now()}
 		if err := s.store.InsertAgent(ctx, a.OwnerID, g, nil); err != nil {
 			return core.Change{}, err
 		}
@@ -402,12 +403,19 @@ func (s *Service) ApproveAgent(ctx context.Context, name string, also func(ctx c
 	})
 }
 
-// RenameAgent changes the name shown next to future changes.
-func (s *Service) RenameAgent(ctx context.Context, id core.ID, name string) (g Agent, err error) {
-	if name, err = cleanName(name); err != nil {
-		return g, err
+// ChangeAgent changes the name shown next to future changes, the icon, or both.
+func (s *Service) ChangeAgent(ctx context.Context, id core.ID, name, icon *string) (g Agent, err error) {
+	if name != nil {
+		clean, err := cleanName(*name)
+		if err != nil {
+			return g, err
+		}
+		name = &clean
 	}
-	err = s.writeAgent(ctx, "agent.renamed", func(ctx context.Context, a core.Actor) (core.Change, error) {
+	if icon != nil && !slices.Contains(Icons, *icon) {
+		return g, core.Invalid("There is no such icon.")
+	}
+	err = s.writeAgent(ctx, "agent.changed", func(ctx context.Context, a core.Actor) (core.Change, error) {
 		others, err := s.store.Agents(ctx, a.OwnerID)
 		if err != nil {
 			return core.Change{}, err
@@ -417,11 +425,22 @@ func (s *Service) RenameAgent(ctx context.Context, id core.ID, name string) (g A
 			return core.Change{}, core.NotFound("That agent or script isn’t connected.")
 		}
 		g = others[i]
-		if taken(slices.Delete(others, i, i+1), name) {
-			return core.Change{}, nameTaken()
+		if name != nil {
+			if taken(slices.Delete(others, i, i+1), *name) {
+				return core.Change{}, nameTaken()
+			}
+			g.Name = *name
+			if err := s.store.RenameAgent(ctx, id, g.Name); err != nil {
+				return core.Change{}, err
+			}
 		}
-		g.Name = name
-		return core.Set("agent", g.ID, g), s.store.RenameAgent(ctx, id, name)
+		if icon != nil {
+			g.Icon = *icon
+			if err := s.store.SetAgentIcon(ctx, id, g.Icon); err != nil {
+				return core.Change{}, err
+			}
+		}
+		return core.Set("agent", g.ID, g), nil
 	})
 	return g, err
 }
@@ -478,5 +497,5 @@ func (s *Service) active(ctx context.Context, owner core.ID, g Agent, err error)
 			return core.Actor{}, err
 		}
 	}
-	return core.Actor{OwnerID: owner, AgentID: g.ID, Name: g.Name, Color: g.Color}, nil
+	return core.Actor{OwnerID: owner, AgentID: g.ID, Name: g.Name, Color: g.Color, Icon: g.Icon}, nil
 }

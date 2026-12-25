@@ -215,6 +215,8 @@ func (s *Site) asset(w http.ResponseWriter, r *http.Request) {
 				h.Set("Content-Type", "text/javascript; charset=utf-8")
 			case ".css":
 				h.Set("Content-Type", "text/css; charset=utf-8")
+			case ".svg":
+				h.Set("Content-Type", "image/svg+xml")
 			}
 			h.Set("Content-Encoding", enc.name)
 			w.Write(b)

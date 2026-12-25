@@ -61,6 +61,15 @@ star is theirs. Don't change those without asking.
   the browser, where the name can be changed on the spot.
 - ★ A card that an agent just changed is highlighted, without the agent's name.
   The name is in the card's history and on comments.
+- ★ An agent can have an icon, and Boardie picks the logo of the ones it knows. It goes by
+  what the app calls itself when it connects, or by the name of a key when that is
+  exactly the name of an app. An agent from before gets its icon the next time it connects
+  through MCP.
+- An icon is picked once. After that, or when somebody chose one in Settings, it stays.
+  The choices are a logo, a simple picture, or the first letter. Pictures can't be uploaded.
+- A logo is only there when its company's rules allow it, or don't say. The others show
+  their letter.
+- Comments show the icon the agent has now, and keep it after the agent is disconnected.
 - What somebody reads in a long list stays where it is when others add, move or archive
   cards above it. Holding a card at the edge of a list scrolls it, faster after a second.
 - ★ A message tells what changed on a board since it was last looked at. It starts to

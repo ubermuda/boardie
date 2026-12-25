@@ -3,6 +3,7 @@
 package mcpserver
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/ubermuda/boardie/internal/access"
 	"github.com/ubermuda/boardie/internal/attachments"
 	"github.com/ubermuda/boardie/internal/boards"
 	"github.com/ubermuda/boardie/internal/core"
@@ -31,17 +33,43 @@ type Server struct {
 }
 
 // New returns the MCP endpoint. Requests must already say who they come from.
-func New(b *boards.Service, f *attachments.Service, url, version string) http.Handler {
+func New(b *boards.Service, f *attachments.Service, a *access.Service, url, version string) http.Handler {
 	s := &Server{boards: b, files: f, url: url}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "boardie", Title: "Boardie", Version: version}, &mcp.ServerOptions{
 		Instructions: instructions, SupportedProtocolVersions: versions, Capabilities: &mcp.ServerCapabilities{}, PageSize: 200,
 	})
 	s.tools(srv)
+	srv.AddReceivingMiddleware(meet(a))
 	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{
 		// Each request stands on its own, so restarts go unnoticed. Whoever
 		// calls needs a key, so requests through a local proxy are fine.
 		Stateless: true, JSONResponse: true, DisableLocalhostProtection: true, PropagateRequestCancellation: true,
 	})
+}
+
+// meet tells which app an agent is. The older protocol says so only when it
+// connects, and the newer one with every request.
+func meet(a *access.Service) mcp.Middleware {
+	return func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if app := clientOf(req); app != nil {
+				if err := a.Meet(ctx, cmp.Or(app.Title, app.Name)+" "+app.Name); err != nil {
+					slog.Warn("an agent’s icon couldn’t be picked", "error", err)
+				}
+			}
+			return next(ctx, method, req)
+		}
+	}
+}
+
+func clientOf(req mcp.Request) *mcp.Implementation {
+	if r, ok := req.(*mcp.ServerRequest[*mcp.InitializeParams]); ok && r.Params != nil {
+		return r.Params.ClientInfo
+	}
+	if r, ok := req.(interface{ ClientInfo() *mcp.Implementation }); ok {
+		return r.ClientInfo()
+	}
+	return nil
 }
 
 type kind int

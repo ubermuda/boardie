@@ -230,17 +230,18 @@ func (s *Server) agentRoutes(api huma.API) {
 			v.Agent, v.Key, err = s.Access.AddAgent(ctx, in.Body.Name)
 			return v, err
 		})
-	add(api, operation("PATCH", "/agents/{id}", "rename-agent", inAgents, "Rename an agent or script", "Its past changes keep the old name."),
+	add(api, operation("PATCH", "/agents/{id}", "rename-agent", inAgents, "Change an agent or script", "Changes its name, its icon, or both. Its past changes keep the old name."),
 		func(ctx context.Context, in *struct {
 			ByID
 			Body struct {
-				Name string `json:"name"`
+				Name *string `json:"name,omitempty"`
+				Icon *string `json:"icon,omitempty" enum:"letter,claude,codex,gemini,grok,cursor,opencode,pi,copilot,robot,terminal,code,clock,server,database,home,mail,wrench,bug,rocket,sparkles" doc:"The icon isn't picked automatically any more once one is chosen"`
 			}
 		}) (access.Agent, error) {
 			if err := signedIn(ctx); err != nil {
 				return access.Agent{}, err
 			}
-			return s.Access.RenameAgent(ctx, in.ID, in.Body.Name)
+			return s.Access.ChangeAgent(ctx, in.ID, in.Body.Name, in.Body.Icon)
 		})
 	do(api, operation("DELETE", "/agents/{id}", "disconnect-agent", inAgents, "Disconnect an agent or script", "It loses access right away. Its past changes and comments stay."),
 		func(ctx context.Context, in *ByID) error {

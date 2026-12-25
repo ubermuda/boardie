@@ -1,20 +1,21 @@
 // The pages in front of the boards: first run, signing in, a new password, and
-// approving an agent.
-import { DoorOpen, Link, SquareTerminal, UserRound } from 'lucide'
+// approving an agent or the command line tool.
+import { Check, DoorOpen, Link, SquareTerminal, UserRound, X } from 'lucide'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { ApiError, call } from './api'
 import { Drift } from './drift'
+import { fromCli } from './router'
 import { session } from './store'
 import { about, Networks } from './settings'
 import type { Agent, SignInSettings } from './types'
 import { Act, focus, icon, Logo, saving, Wait } from './ui'
 
-const Terminal = icon(SquareTerminal, 28, 1.9), Joined = icon(Link, 20), Account = icon(UserRound, 20), Open = icon(DoorOpen, 20)
+const Terminal = icon(SquareTerminal, 28, 1.9), Joined = icon(Link, 20), Done = icon(Check, 20, 2.6), Failed = icon(X, 20, 2.6), Account = icon(UserRound, 20), Open = icon(DoorOpen, 20)
 
 export function Gate({ at }: { at: string }) {
   const s = session.value
-  const page = at === 'reset' ? <Reset /> : at === 'approve' && s.signedIn ? <Approve /> : s.state === 'setup' ? <SetUp /> : s.askLocal ? <AskLocal /> : <SignIn />
+  const page = at === 'sign-in' && fromCli ? <Connected /> : at === 'reset' ? <Reset /> : at === 'approve' && s.signedIn ? <Approve /> : s.state === 'setup' ? <SetUp /> : s.askLocal ? <AskLocal /> : <SignIn />
   return <div class="kb sides"><main class="gate">{page}</main><Drift /></div>
 }
 
@@ -206,6 +207,18 @@ function Approve() {
       <div><label class="l" for="an">Name</label><input class="field" id="an" maxLength={80} value={name} onInput={(e) => setName(e.currentTarget.value)} /><p class="hint" style="margin-top:6px">Shown next to every change it makes.</p></div>
       {same ? <div><p role="alert" class="alert">Another connection is already called “{same.name}”. Choose another name.</p><p class="hint">{about(same)}</p></div> : alert}
       <div class="acts even"><Act class="btn" disabled={busy} act={() => answer(true)}>Connect</Act><Act class="btn sec" disabled={busy} act={() => answer(false)}>Cancel</Act></div>
+    </section>
+  )
+}
+
+/** Where the command line tool sends the browser after the approval. */
+function Connected() {
+  const failed = fromCli === 'failed'
+  return (
+    <section>
+      <div class="pair" aria-hidden="true"><i><Terminal /></i><span class={failed ? 'bad' : 'good'}>{failed ? <Failed /> : <Done />}</span><Logo size={52} /></div>
+      <div><h1>{failed ? 'Not connected' : 'You’re connected'}</h1><p class="hint big">{failed ? <>To try again, run <code>boardie login</code> in your terminal.</> : 'You can close this page and go back to your terminal.'}</p></div>
+      <a class={failed ? 'btn sec' : 'btn'} data-plain href="/">Open your boards</a>
     </section>
   )
 }

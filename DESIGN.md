@@ -460,6 +460,9 @@ radio buttons, and the loading ring are always circles.
 ## Setup and sign-in
 
 - ★ Setup and sign-in look the same. So do a new password and approving an agent.
+- What the browser shows after approving the command line tool looks the same too. A green
+  tick takes the place of the link between the two pictures, or a red cross when it wasn't
+  connected. Under it are a title, one line, and one button.
 - ★ The page has two sides: the form on the left, and cards sliding at an angle on
   the right. The cards are lists like the app's own.
 - ★ They lean to the right by 8 degrees, and the contrast is soft. The background

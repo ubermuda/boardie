@@ -391,8 +391,14 @@ radio buttons, and the loading ring are always circles.
 - ★ Switching between them fades from one to the other, in 180 ms, while the message slides
   to its new height.
 - ★ By what happened, a line reads like a sentence with the number first, such as "6 cards
-  moved to Done". It opens to only the cards, each with its number in front of the title.
+  moved to Done". It opens to the cards, each with its number in front of the title.
   Opening one closes the others. With up to six cards everything starts open.
+- ★ Where the card alone doesn't tell what changed, by what happened also shows a preview
+  under its title: the start of a new comment, or what each small edit did, such as the
+  item that was ticked or the new part of the description. It is plain text of at most two
+  lines. A card shows up to three, the latest first, or two and how many more there are.
+  What was written is dark, and the words around it are gray. A comment that was edited
+  shows its new text, and one that was deleted isn't shown.
 - ★ By card, each card has one summary, whoever did it. The most important thing is on its
   own line, and the rest in a gray one below. The order is fixed: archived or deleted,
   moved, added, comments, checklists, files, description, name. Cards with only small

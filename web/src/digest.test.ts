@@ -53,3 +53,19 @@ it('says when it was', () => {
   const now = new Date(2026, 5, 10, 14, 30).getTime(), on = (day: number, hour: number) => span(new Date(2026, 5, day, hour).toISOString(), now)
   expect([on(10, 14), on(10, 9), on(9, 23), on(8, 23)]).toEqual(['Last hour', 'Earlier today', 'Yesterday', 'Earlier'])
 })
+
+it('says what was written and edited', () => {
+  const notes = (...all: [did: string, comment?: string, excerpt?: string][]) => digest(all.map(([d, comment, excerpt]) => ({ ...did(['a', d])[0]!, comment, excerpt })).reverse()).cards[0]!.notes
+  expect(notes(['commented', '1', 'One'], ['commented', '2', 'Two'], ['edited a comment by Claude', '1', 'One and a half'])).toEqual([{ quote: 'One and a half' }, { quote: 'Two' }])
+  // What is gone isn't shown.
+  expect(notes(['commented', '1', 'One'], ['commented', '2', 'Two'], ['deleted a comment by Claude', '1'])).toEqual([{ quote: 'Two' }])
+  expect(notes(['commented', '1', 'One'], ['deleted a comment by Claude', '1'])).toEqual([{ text: 'deleted again' }])
+  expect(notes(['edited a comment by Rota', '1', 'One'], ['deleted a comment by Rota', '1'])).toEqual([{ text: 'deleted a comment by Rota' }])
+  // From before events had it.
+  expect(notes(['commented'])).toEqual([])
+  expect(notes(['ticked “x”'], ['unticked “x”'], ['renamed this card from “a”'], ['renamed this card from “b”'], ['added a description', , 'Every day'], ['changed the description', , 'Twice a day'])).toEqual([
+    { text: 'description added', quote: 'Twice a day' }, { text: 'renamed from “a”' }, { text: 'unticked “x”' },
+  ])
+  expect(notes(['added “x” to Steps'], ['added “y” to Steps'], ['ticked “x”'])).toEqual([{ text: 'ticked “x”' }, { text: 'added “y” to Steps' }])
+  expect(notes(['moved this card to Done'], ['commented', '1', 'One'])).toEqual([])
+})

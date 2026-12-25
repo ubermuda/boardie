@@ -583,6 +583,19 @@ func testSeen(t *testing.T, f *fixture) {
 	ok(t, f.s.See(f.ctx, b.Board.ID, core.Seen{Through: before}))
 	unseen()
 	equal(t, len(must(f.s.Unseen(f.ctx, other.Board.ID))(t).Events), 1)
+
+	card := must(f.s.CreateCard(f.agent, list, boards.NewCard{Title: "d"}))(t).ID
+	m := must(f.s.CreateComment(f.agent, card, nil, "**Done** by\n\nnoon"))(t).ID
+	must(f.s.UpdateComment(f.agent, m, "Done by one"))(t)
+	ok(t, f.s.DeleteComment(f.agent, m))
+	for _, text := range []string{"Water it", "Water it\n\nTwice a day", "Water it"} {
+		must(f.s.UpdateCard(f.agent, card, boards.CardPatch{Description: &text}))(t)
+	}
+	es = unseen("d", "d", "d", "d", "d", "d", "d")
+	for i, want := range []string{"", "Done by noon", "Done by one", "", "Water it", "Twice a day", ""} {
+		equal(t, es[i].Excerpt, want)
+		equal(t, es[i].Comment == m, i >= 1 && i <= 3)
+	}
 	if err := f.s.See(f.ctx, core.NewID(), core.Seen{Through: 1}); core.KindOf(err) != core.KindNotFound {
 		t.Fatal(err)
 	}

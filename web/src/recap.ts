@@ -111,7 +111,7 @@ export async function dismiss() {
 
 /** A list. Its ID is empty when that isn't known. */
 export interface Place { id: string; name: string; color: string }
-export interface Line { card?: string | undefined; title?: string | undefined; code?: string | undefined; actor: ActorRef; did: string; at: string; gone: boolean; place?: Place | undefined }
+export interface Line { card?: string | undefined; title?: string | undefined; code?: string | undefined; actor: ActorRef; did: string; at: string; gone: boolean; place?: Place | undefined; comment?: string | undefined; excerpt?: string | undefined }
 /** The list that something was done to, or that the card was in from then on, with the name that the server wrote. */
 function placeOf(e: Event, did: string): Place | undefined {
   const name = /^(?:moved this card to|(?:added|moved|archived|restored|deleted) the list|changed the (?:color|card limit) of the list) (.+)$/s.exec(did)?.[1] ?? ''
@@ -123,7 +123,7 @@ export const lines = computed((): Line[] => {
   for (const e of told.value.values()) for (const did of e.did!) {
     const k = [e.cardId, e.actor.name, did, /^(commented|(edited|deleted) a comment)/.test(did) && e.seq].join('\n')
     all.delete(k)
-    all.set(k, { card: e.cardId, title: e.title, code: e.code, actor: e.actor, did, at: e.at, gone: e.type === 'card.deleted', place: placeOf(e, did) })
+    all.set(k, { card: e.cardId, title: e.title, code: e.code, actor: e.actor, did, at: e.at, gone: e.type === 'card.deleted', place: placeOf(e, did), comment: e.commentId, excerpt: /comment|description/.test(did) ? e.excerpt : undefined })
   }
   return [...all.values()].reverse()
 })

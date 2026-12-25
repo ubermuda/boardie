@@ -88,6 +88,8 @@ radio buttons, and the loading ring are always circles.
 - ★ Without a board name, "Boardie" is there instead. It looks the same as a board name.
 - ★ The board name has a cog, because it opens the settings of that board. Switching boards
   is what the bird does.
+- ★ The cog is dimmed until the pointer is on the name or the cog. It is also at full
+  strength with the keyboard on it and while its menu is open, and always on a touch screen.
 - Board name and its menu on the left, everything else on the right.
 
 ## Buttons
@@ -244,6 +246,8 @@ radio buttons, and the loading ring are always circles.
 - An open card is never taller than the window. The title and the sidebar stay, and the
   rest scrolls, with the same fade at its edges as a list. Only a phone held sideways
   scrolls everything.
+- The title of an open card is as tall as its text, without a scrollbar. Only one taller than
+  a quarter of the window scrolls, so that the description keeps its room.
 - ★ The sidebar of a card collapses to a strip of icons, for more room for the text. The
   owner chose it on 2026-12-25 over a row of buttons under the title. It slides, the icons
   stay in their place, and the window keeps its size. The browser remembers it for all

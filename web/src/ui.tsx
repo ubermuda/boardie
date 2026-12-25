@@ -79,7 +79,14 @@ export function Edit({ value, save, done, multiline, take: outer, ...rest }: { t
   const [draft, set] = useState<string | null>(null)
   const el = useRef<HTMLInputElement & HTMLTextAreaElement>(null)
   const drop = useRef(false)
-  const fit = () => { const t = el.current; if (multiline && t) { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px' } }
+  const fit = () => {
+    const t = el.current
+    if (!multiline || !t) return
+    // Measured without a scrollbar, which would take width from the text. The height includes the border.
+    Object.assign(t.style, { height: 'auto', overflowY: 'hidden' })
+    t.style.height = t.scrollHeight + t.offsetHeight - t.clientHeight + 'px'
+    t.style.overflowY = ''
+  }
   useLayoutEffect(fit, [draft, value])
   useEffect(() => { if (!multiline) return; addEventListener('resize', fit); return () => removeEventListener('resize', fit) }, [])
   const Tag = (multiline ? 'textarea' : 'input') as unknown as FunctionComponent<Record<string, unknown>>

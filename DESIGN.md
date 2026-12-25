@@ -267,12 +267,19 @@ radio buttons, and the loading ring are always circles.
 
 - ★ What expands and collapses slides open and closed. What just appears on the board or
   disappears from it, such as a new card, fades in and out.
-- ★ Elements fade in and out, and so does the highlight. A new card only fades in,
-  at its full size and in its place.
+- What a button opens slides out from under it in 180 ms, while what is below makes room,
+  and slides back when it closes. That is so for forms, boxes in the settings, an earlier
+  description, and completed checklist items. A form that takes the place of its button
+  grows out of it. New ones go in `folds` in `web/src/motion.ts`.
+- Menus slide 8 px out of where they were opened, while they fade in.
+- What takes the place of something else, such as the history of a card or a text that
+  becomes a field, just changes. So do errors, and more lines at the end of a list.
+- ★ The highlight fades in and out. A new card only fades in, at its full size and in its
+  place.
 - The space for it opens first, in 160 ms, and then it fades in over 320 ms. What goes
   away fades out over 200 ms, and then the space closes. Lists, checklist items,
-  comments, and rows do the same. Menus and the messages at the bottom, which need no
-  space, fade in 140 to 180 ms.
+  comments, and rows do the same. The messages at the bottom, which need no space, fade in
+  over 180 ms.
 - ★ A card that moves is seen moving. It glides from its old place to its new one
   in 380 ms, on top of the others, while the old gap closes and the new one
   opens. Its highlight shows on arrival. Moves made with the keyboard or the

@@ -1,5 +1,5 @@
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/icon-dark.svg"><img src="docs/images/icon.svg" alt="" width="88"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/bird-dark.svg"><img src="docs/images/bird.svg" alt="" width="88"></picture>
 </p>
 
 <h1 align="center">Boardie</h1>

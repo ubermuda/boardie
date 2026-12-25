@@ -9,9 +9,17 @@ import { fromCli } from './router'
 import { session } from './store'
 import { about, Networks } from './settings'
 import type { Agent, SignInSettings } from './types'
-import { Act, focus, icon, Logo, saving, Wait } from './ui'
+import { Act, bird, focus, icon, Logo, saving, Wait } from './ui'
 
 const Terminal = icon(SquareTerminal, 28, 1.9), Joined = icon(Link, 20), Done = icon(Check, 20, 2.6), Failed = icon(X, 20, 2.6), Account = icon(UserRound, 20), Open = icon(DoorOpen, 20)
+
+/** The bird above a title, which winks now and then. Its eye is a real hole, because what is behind it moves. */
+const Bird = () => (
+  <svg class="logo winks" width="52" height="52" viewBox={bird.box} aria-hidden="true">
+    <mask id="eye" maskUnits="userSpaceOnUse" x="108" y="125" width="1010" height="1010"><path fill="#fff" d="M108 125h1010v1010H108z" /><circle fill="#000" cx="834" cy="374.6" r="50.2" /><path fill="none" stroke="#000" stroke-width="34" stroke-linecap="round" opacity="0" d="M779 390Q834 336 889 390" /></mask>
+    <path mask="url(#eye)" d={bird.body} /><path d={bird.wing} />
+  </svg>
+)
 
 export function Gate({ at }: { at: string }) {
   const s = session.value
@@ -49,7 +57,7 @@ function SetUp() {
   }
   return (
     <section>
-      <Logo size={52} /><div><h1>Set up your boards</h1><p class="hint big">Choose how you get in. You can change this later in settings.</p></div>
+      <Bird /><div><h1>Set up your boards</h1><p class="hint big">Choose how you get in. You can change this later in settings.</p></div>
       <div class="opts ways">
         <button type="button" class="opt" disabled={busy} onClick={() => go('account')}><Account /><span><span class="strong">Create an account</span><span class="hint">Sign in with an email and password, from any network. Sign-in can be turned off for your local network.</span></span></button>
         <button type="button" class="opt" {...saving(busy)} onClick={without}><Open /><span><span class="strong">Go without an account</span><span class="hint">No sign-in on your local network: anyone on it can open the app and change everything.{session.value.notLocal !== 'hidden' && ' Nobody gets in from a public network.'}</span></span></button>
@@ -72,7 +80,7 @@ function CountHidden({ back }: { back: () => void }) {
   const { send, alert } = useSend()
   return (
     <section>
-      <Logo size={52} /><h1>Go without an account</h1>
+      <Bird /><h1>Go without an account</h1>
       <p>Docker hides where visits come from, so Boardie can’t tell your local network from a public one. Without an account, it counts every visit that Docker hides as local.</p>
       <p>Anyone who can reach the app then gets in and can change everything. That includes people on a public network, if it can be reached from there.</p>
       {alert}
@@ -83,7 +91,7 @@ function CountHidden({ back }: { back: () => void }) {
 }
 
 function NotYet({ back }: { back: () => void }) {
-  return <section class="needs"><Logo size={52} /><h1>Go without an account</h1>{needs[session.value.notLocal ?? 'outside']}<button class="btn sec" type="button" ref={focus} onClick={back}>Back</button></section>
+  return <section class="needs"><Bird /><h1>Go without an account</h1>{needs[session.value.notLocal ?? 'outside']}<button class="btn sec" type="button" ref={focus} onClick={back}>Back</button></section>
 }
 
 function NewAccount({ back }: { back: () => void }) {
@@ -96,7 +104,7 @@ function NewAccount({ back }: { back: () => void }) {
       if (password.length < 10) return setError('Use at least 10 characters for the password.')
       if (await send(() => call('POST', '/setup', { email, password }))) session.value = { ...session.value, state: 'open', signedIn: true, askLocal: true }
     }}>
-      <Logo size={52} /><div><h1>Set up your boards</h1><p class="hint big">Create the one account for this install. After this, nobody else can sign up.</p></div>
+      <Bird /><div><h1>Set up your boards</h1><p class="hint big">Create the one account for this install. After this, nobody else can sign up.</p></div>
       <div><label class="l" for="se">Email</label><input class="field" id="se" type="email" autocomplete="username" ref={focus} value={email} onInput={(e) => setEmail(e.currentTarget.value)} /></div>
       <div><label class="l" for="sp">Password</label><input class="field" id="sp" type="password" autocomplete="new-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} /><p class="hint" style="margin-top:6px">At least 10 characters.</p></div>
       {alert}
@@ -112,7 +120,7 @@ function AskLocal() {
   useEffect(() => { call<SignInSettings>('GET', '/settings/sign-in').then((r) => setHidden(r.data.notLocal === 'hidden'), () => {}) }, [])
   return (
     <section>
-      <Logo size={52} /><div><h1>Sign in on your local network?</h1><p class="hint big">You can change this later in settings.</p></div>
+      <Bird /><div><h1>Sign in on your local network?</h1><p class="hint big">You can change this later in settings.</p></div>
       <div class="opts ways"><Networks value={value} pick={pick} hidden={hidden} /></div>
       {alert}
       <Act class="btn" act={async () => { const ok = await send(() => call('PATCH', '/settings/sign-in', { localSignIn: value, hiddenIsLocal: value === 'skip' && hidden })); if (ok) next(); return ok }}>Open your boards</Act>
@@ -131,7 +139,7 @@ function SignIn() {
   const provider = (kind: string) => s.oidcLinked && <Act class={kind} act={() => start(async () => { location.assign((await call<{ url: string }>('POST', '/oidc/start', { next: new URLSearchParams(location.search).get('next') ?? undefined })).data.url) })}>Continue with {s.oidcName}</Act>
   if (s.noPassword && (s.oidcLinked || s.state === 'open')) return (
     <section>
-      <Logo size={52} /><h1>{s.oidcLinked ? 'Sign in' : 'Choose a password first'}</h1>
+      <Bird /><h1>{s.oidcLinked ? 'Sign in' : 'Choose a password first'}</h1>
       {alert || other}
       {provider('btn')}
       <p class={s.oidcLinked ? 'hint' : ''}>{s.oidcLinked ? `If ${s.oidcName} doesn’t work any more` : 'What you signed in with before isn’t set up any more. To sign in again'}, run this on the server for a link to choose a password:</p>
@@ -140,7 +148,7 @@ function SignIn() {
   )
   if (s.noPassword) return (
     <section>
-      <Logo size={52} /><h1>Open this from your local network</h1>
+      <Bird /><h1>Open this from your local network</h1>
       <p>This install has no account, so nobody can sign in from a public network. On your local network it opens without sign-in, and there you can add an email and password in settings.</p>
       {alert}
       <p class="hint">If you are on that network and still see this, run this on the server for a link to choose a password:</p>
@@ -150,7 +158,7 @@ function SignIn() {
   const address = <div><label class="l" for="ie">Email</label><input class="field" id="ie" type="email" autocomplete="username" ref={focus} value={email} onInput={(e) => setEmail(e.currentTarget.value)} /></div>
   if (forgot) return (
     <form onSubmit={async (e) => { e.preventDefault(); if (await send(() => call('POST', '/password/forgot', { email }))) setSent(true) }}>
-      <Logo size={52} /><h1>Choose a new password</h1>
+      <Bird /><h1>Choose a new password</h1>
       {!s.canEmail ? <><p>This install can’t send email. Run this on the server to get a link:</p><p class="addr">boardie reset-password</p><p class="hint">With Docker Compose: docker compose exec app boardie reset-password</p></>
         : sent ? <p>If that’s the address of the account, a link is on its way. It works once, for one hour.</p>
         : <>{address}{alert}<button class="btn" type="submit" {...saving(busy)}>Email me a link</button></>}
@@ -163,7 +171,7 @@ function SignIn() {
       if (!email.includes('@') || !password) return setError('Enter your email and password.')
       if (await send(() => call('POST', '/session', { email, password }))) next()
     }}>
-      <Logo size={52} /><h1>Sign in</h1>
+      <Bird /><h1>Sign in</h1>
       {address}
       <div><label class="l" for="ip">Password</label><input class="field" id="ip" type="password" autocomplete="current-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} /></div>
       {alert || other}
@@ -177,10 +185,10 @@ function SignIn() {
 function Reset() {
   const [token] = useState(() => location.hash.slice(1)), [email, setEmail] = useState(''), [password, setPassword] = useState(''), [done, setDone] = useState(false)
   const { send, busy, alert } = useSend()
-  if (done || !token) return <section><Logo size={52} /><h1>{done ? 'Password changed' : 'This link is incomplete'}</h1><p>{done ? 'Sign in with your new password.' : 'Open the whole link, or ask for a new one.'}</p><a class="btn" data-plain href="/sign-in">Sign in</a></section>
+  if (done || !token) return <section><Bird /><h1>{done ? 'Password changed' : 'This link is incomplete'}</h1><p>{done ? 'Sign in with your new password.' : 'Open the whole link, or ask for a new one.'}</p><a class="btn" data-plain href="/sign-in">Sign in</a></section>
   return (
     <form onSubmit={async (e) => { e.preventDefault(); if (await send(() => call('POST', '/password/reset', { token, password, ...(session.value.noPassword && { email }) }))) { history.replaceState(null, '', '/reset'); setDone(true) } }}>
-      <Logo size={52} /><h1>Choose a new password</h1>
+      <Bird /><h1>Choose a new password</h1>
       {session.value.noPassword && <div><label class="l" for="re">Email</label><input class="field" id="re" type="email" autocomplete="username" value={email} onInput={(e) => setEmail(e.currentTarget.value)} /></div>}
       <div><label class="l" for="rp">New password</label><input class="field" id="rp" type="password" autocomplete="new-password" ref={focus} value={password} onInput={(e) => setPassword(e.currentTarget.value)} /><p class="hint" style="margin-top:6px">At least 10 characters. You’ll be signed out everywhere.</p></div>
       {alert}
@@ -197,7 +205,7 @@ function Approve() {
   const same = others.find((a) => a.name.toLowerCase() === name.trim().replace(/\s+/g, ' ').toLowerCase())
   useEffect(() => { call<Agent[]>('GET', '/agents').then((r) => setOthers(r.data), () => {}); send(async () => { const { data } = await call<{ name: string; site: string }>('GET', '/approvals/' + encodeURIComponent(id)); setAsk(data); setName(data.name) }) }, [])
   const answer = async (approve: boolean) => approve && same ? document.getElementById('an')!.focus() : send(async () => { location.assign((await call<{ url: string }>('POST', '/approvals/' + encodeURIComponent(id), { approve, name })).data.url) })
-  if (!ask) return alert ? <section><Logo size={52} /><h1>This request has expired</h1><p>Go back to your agent and connect again.</p><a class="btn" data-plain href="/">Open your boards</a></section> : <Wait />
+  if (!ask) return alert ? <section><Bird /><h1>This request has expired</h1><p>Go back to your agent and connect again.</p><a class="btn" data-plain href="/">Open your boards</a></section> : <Wait />
   return (
     <section>
       <div class="pair" aria-hidden="true"><i><Terminal /></i><Joined /><Logo size={52} /></div>
@@ -216,7 +224,7 @@ function Connected() {
   const failed = fromCli === 'failed'
   return (
     <section>
-      <div class="pair" aria-hidden="true"><i><Terminal /></i><span class={failed ? 'bad' : 'good'}>{failed ? <Failed /> : <Done />}</span><Logo size={52} /></div>
+      <div class="pair" aria-hidden="true"><i><Terminal /></i><span class={failed ? 'bad' : 'good'}>{failed ? <Failed /> : <Done />}</span><Logo size={52} flaps={!failed} /></div>
       <div><h1>{failed ? 'Not connected' : 'You’re connected'}</h1><p class="hint big">{failed ? <>To try again, run <code>boardie login</code> in your terminal.</> : 'You can close this page and go back to your terminal.'}</p></div>
       <a class={failed ? 'btn sec' : 'btn'} data-plain href="/">Open your boards</a>
     </section>

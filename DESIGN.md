@@ -185,6 +185,12 @@ radio buttons, and the loading ring are always circles.
   the device, and has a bigger eye and gap so that it reads at 16 px.
 - Where the background isn't ours, such as a home screen, it sits on the
   last color. The home screen always has the light one.
+- ★ It moves in three places. On setup and sign-in it winks now and then. When "You're
+  connected" opens, it flaps its wing once. In the README it sings. Everywhere else it is
+  still, also in the bar and the browser tab, where it is too small for it.
+- The first wink comes 3 seconds after the page opens, and then there is one every 11
+  seconds. The flapping takes 1.2 seconds. With less motion it doesn't move at all.
+- Next to another picture, as when approving an agent, it doesn't wink.
 
 ## Icons
 

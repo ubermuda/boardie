@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { signal, useComputed } from '@preact/signals'
 import { archiveBoard, archiveCard, archiveList, boardColors, createCard, createList, listColors, moveCard, moveList, renameCard, updateBoard, updateList } from './actions'
 import { cardContext, CardMenu, cardMenu, menuAt } from './cardmenu'
+import { numberOf } from './codes'
 import { cancel, drag, dropped, ghost, missed, over, press } from './drag'
 import { fold, settle } from './folds'
 import { Cards, Name, Panel, Row } from './lists'
@@ -159,14 +160,14 @@ class Front extends Component<FrontProps> {
   }
   render() {
     const { card: c, lift, edit, touch, state } = this.props
-    // The code of a new card comes a moment later. Its line is there already.
+    // The number of a new card comes a moment later. Its line is there already.
     const meta = (
       <span class="meta">
-        <span class="cid">{c.code}</span>
         {c.hasDescription && <span><Text label="Has a description" /></span>}
         {c.itemsTotal > 0 && <span><Check label="Checklist" />{c.itemsDone}/{c.itemsTotal}</span>}
         {c.comments > 0 && <span><Speech label="Comments" />{c.comments}</span>}
         {c.attachments > 0 && <span><Clip label="Attachments" />{c.attachments}</span>}
+        <span class="cid">{c.code && '#' + numberOf(c.code)}</span>
       </span>
     )
     // Enter and Escape give the focus back to the card.

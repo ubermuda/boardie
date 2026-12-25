@@ -79,6 +79,17 @@ type credentials struct {
 	}
 }
 
+// slow slows an operation down for each address.
+func (s *Server) slow(op huma.Operation, l *httprate.RateLimiter) huma.Operation {
+	op.Middlewares = append(op.Middlewares, func(ctx huma.Context, next func(huma.Context)) {
+		r, w := humachi.Unwrap(ctx)
+		if !l.RespondOnLimit(w, r, s.clientKey(r)) {
+			next(ctx)
+		}
+	})
+	return op
+}
+
 func (s *Server) accessRoutes(api huma.API) {
 	open := func(op huma.Operation) huma.Operation {
 		op.Metadata = public
@@ -89,15 +100,7 @@ func (s *Server) accessRoutes(api huma.API) {
 	guesses := httprate.NewRateLimiter(10, time.Minute, httprate.WithLimitHandler(func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusTooManyRequests, "Too many attempts. Wait a minute and try again.")
 	}))
-	slow := func(op huma.Operation) huma.Operation {
-		op.Middlewares = append(op.Middlewares, func(ctx huma.Context, next func(huma.Context)) {
-			r, w := humachi.Unwrap(ctx)
-			if !guesses.RespondOnLimit(w, r, s.clientKey(r)) {
-				next(ctx)
-			}
-		})
-		return op
-	}
+	slow := func(op huma.Operation) huma.Operation { return s.slow(op, guesses) }
 
 	add(api, open(operation("GET", "/session", "get-session", inSession, "See whether you are signed in", "")),
 		func(ctx context.Context, _ *none) (Session, error) { return s.Session(ctx) })

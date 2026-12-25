@@ -12,6 +12,7 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/httprate"
 	"golang.org/x/oauth2"
 
 	"github.com/ubermuda/boardie/internal/access"
@@ -60,7 +61,10 @@ func (s *Server) oidcRoutes(api huma.API, open func(huma.Operation) huma.Operati
 	type start struct {
 		URL string `json:"url" doc:"Send the browser here"`
 	}
-	add(api, open(operation("POST", "/oidc/start", "start-oidc", inSession, "Sign in with OpenID Connect", "")),
+	tries := httprate.NewRateLimiter(30, time.Minute, httprate.WithLimitHandler(func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusTooManyRequests, "Too many attempts. Wait a minute and try again.")
+	}))
+	add(api, s.slow(open(operation("POST", "/oidc/start", "start-oidc", inSession, "Sign in with OpenID Connect", "")), tries),
 		func(ctx context.Context, in *struct {
 			Body struct {
 				Link bool   `json:"link,omitempty" doc:"Link it to the account instead of signing in"`

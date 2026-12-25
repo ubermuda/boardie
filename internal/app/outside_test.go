@@ -198,6 +198,12 @@ func TestOpenIDConnectWithoutAPassword(t *testing.T) {
 	}
 	far.want("open", true)
 
+	// When the local network has to sign in too, disconnecting would lock everybody out.
+	far.ok("PATCH", "/api/v1/settings/sign-in", obj{"localSignIn": "ask"}, nil)
+	far.fails(422, "DELETE", "/api/v1/oidc", nil)
+	far.want("open", true)
+	far.ok("PATCH", "/api/v1/settings/sign-in", obj{"localSignIn": "skip"}, nil)
+
 	// Disconnecting closes it again to everywhere else, also for who does it.
 	far.ok("DELETE", "/api/v1/oidc", nil, nil)
 	far.want("signed-out", false)
@@ -252,6 +258,12 @@ func TestProviderProblems(t *testing.T) {
 	c.ok("POST", "/api/v1/oidc/start", obj{}, nil)
 	p.stop()
 	says(c, "doesn’t answer")
+
+	// Every try asks the provider, so nobody can make many.
+	for range 30 {
+		c.send("POST", "/api/v1/oidc/start", obj{})
+	}
+	c.fails(429, "POST", "/api/v1/oidc/start", obj{})
 }
 
 // mailbox is a small mail server. It returns its port and what it receives.

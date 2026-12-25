@@ -1,5 +1,6 @@
-// Turns out/results.jsonl into the tables of docs/benchmarks.md.
+// Turns out/results.jsonl into the tables and graphs of docs/benchmarks.md.
 import { readFileSync } from 'node:fs'
+import { graph } from './graphs.mjs'
 import { images } from './images.mjs'
 
 const all = readFileSync('out/results.jsonl', 'utf8').trim().split('\n').map((l) => JSON.parse(l))
@@ -42,4 +43,11 @@ const [open, change, api] = [
 table('Opening a board', open, flat((r, [s, k]) => r.browser[s][k]))
 table('Changing a board in the browser', change, flat((r, [s, k, v]) => r.browser[s][k].map((x) => x[v])))
 table('API', api, flat((r, [s, k]) => r.api[s][k]))
+const bars = (title, get, text) => ({ title, rows: names.map((name) => { const value = get(all.filter((r) => r.name === name)); return { name, label: labels[name], value, text: text(value) } }) })
+const timed = (title, get) => bars(title, (runs) => mid(runs.flatMap(get)), ms)
+graph('memory', [bars('Memory of a new install', (runs) => mid(runs.map((r) => r.idle.total)), mb)])
+graph('download', [bars('Download of a first visit, 50 cards', (runs) => mid(runs.map((r) => r.browser.small.download)), kb)])
+graph('open', [timed('Open a board again, 50 cards', (r) => r.browser.small.again), timed('Open a board again, 1,000 cards', (r) => r.browser.large.again)])
+graph('change', [timed('Add a card, 1,000 cards', (r) => r.browser.large.add.map((x) => x.shown)), timed('Move a card, 1,000 cards', (r) => r.browser.large.move.map((x) => x.saved))])
+graph('api', [timed('Add a card, 1,000 cards', (r) => r.api.large.add), timed('Move a card, 1,000 cards', (r) => r.api.large.move)])
 console.log('\nRuns:', names.map((n) => `${n} ${all.filter((r) => r.name === n).length}`).join(', '))

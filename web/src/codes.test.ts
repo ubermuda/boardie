@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { goodCode, suggestCode } from './codes'
+import { goodCode, numberOf, suggestCode } from './codes'
 
 // The same names as in internal/boards/codes_test.go.
 test('suggests what the server would', () => {
@@ -11,4 +11,8 @@ test('suggests what the server would', () => {
 test('knows a good code', () => {
   for (const c of ['AB', 'brdie', ' HOME ', 'A123456789']) expect(goodCode(c), c).toBe(true)
   for (const c of ['', 'A', '1A', 'A-B', 'ELEVENCHARS']) expect(goodCode(c), c).toBe(false)
+})
+
+test('reads the number of a card', () => {
+  expect([numberOf('HOME-42'), numberOf('R2-7')]).toEqual(['42', '7'])
 })

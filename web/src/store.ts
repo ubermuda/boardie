@@ -4,6 +4,7 @@
 // and disappears by itself when saving it fails.
 import { computed, signal, type ReadonlySignal } from '@preact/signals'
 import { ApiError, call, get, Unreachable, type Answer } from './api'
+import { numberOf } from './codes'
 import { folded } from './folds'
 import { path } from './router'
 import type { Agent, Attachment, Board, BoardSummary, BoardView, Card, CardView, Checklist, Comment, Event, HistoryEntry, Item, List, Session } from './types'
@@ -56,7 +57,6 @@ const cardBase = (v: CardView): CardBase => ({
 const refs = new Map<string, string>() // a code from an address, or one a board had before → ID
 const isID = (ref: string) => ref.length > 20
 const know = (ref: string | undefined, id: string) => { if (ref && !isID(ref)) refs.set(ref.toUpperCase(), id) }
-const numberOf = (code: string) => code.slice(code.lastIndexOf('-') + 1)
 
 /** The ID of the board in an address, when that is known yet. */
 export function boardID(ref: string): string | undefined {

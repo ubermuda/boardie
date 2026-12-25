@@ -1,6 +1,9 @@
 /** Codes such as HOME are 2 to 10 letters and digits, and start with a letter. */
 export const goodCode = (code: string) => /^[A-Z][A-Z0-9]{1,9}$/i.test(code.trim())
 
+/** The number in the code of a card: 42 of HOME-42. */
+export const numberOf = (code: string) => code.slice(code.lastIndexOf('-') + 1)
+
 /**
  * Suggests a code for a new board: the first letter of each word, or all of one
  * short word. The server does the same when none is given, in

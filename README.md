@@ -29,6 +29,7 @@ to do those well:
 ## Features
 
 - Boards, lists, and cards, with drag and drop and keyboard shortcuts
+- Short codes and links for boards and cards, such as `HOME-42`
 - List colors, card limits, and collapsible lists
 - Markdown descriptions, checklists, comments, and file attachments
 - A history of every change to a card

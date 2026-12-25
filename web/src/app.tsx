@@ -44,7 +44,7 @@ export function App() {
       {ref && !board ? <Find key={ref} id={card ?? ref} card={isCard(ref)} /> : board ? <BoardScreen key={board} id={board} card={!!card} /> : kind === 'archive' ? <Archive /> : kind === 'settings' ? <Settings tab={id ?? ''} /> : <BoardsScreen />}
       {card && board && <CardDialog key={card} id={card} board={board} />}
       <Ask />
-      <div class="newsat"><Recap /><News /></div>
+      <div class="newsat"><Recap board={board} /><News /></div>
       <Toast />
     </div>
   )
@@ -90,7 +90,7 @@ const Shortcuts = ({ close }: { close: () => void }) => (
 )
 
 /** What happened on the board while nobody was looking. */
-function Recap() {
+function Recap({ board }: { board: string | undefined }) {
   const n = lines.value.length
   const [open, setOpen] = useState(false)
   useEffect(() => { if (!n) setOpen(false) }, [!n])
@@ -98,7 +98,7 @@ function Recap() {
     <section class="news recap" aria-label="While you were away">
       <button class="sum" aria-expanded={open} onClick={() => setOpen(!open)}><b role="status">{plural(n, 'change')} while you were away</b><Down /></button>
       <button class="ico" onClick={dismiss}><Close size={14} label="Dismiss" /></button>
-      {open && <RecapList />}
+      {open && board && <RecapList board={board} />}
     </section>
   )}</div>
 }

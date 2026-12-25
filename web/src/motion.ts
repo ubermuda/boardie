@@ -7,7 +7,7 @@ import { forget, pictures, takeOff } from './glide'
 const inLine = '.card, .list:not(.new), .it, .cm, .parts > section, .wrap > .row, .rows > .row'
 const alone = '.ft, .tile, .pop, .veil, .sub, .toast, .news, dialog' // nothing around it has to make room
 // What a button opens and closes. It slides out from under the button, and back.
-const folds = '.box, .newb, .newi, .draft, .list.new, .preview, .post, .also'
+const folds = '.box, .newb, .newi, .draft, .list.new, .preview, .post, .also, .which'
 // Buttons that make way for what they open.
 const openers = '.addi, .addl, .add'
 const time = 180
@@ -44,7 +44,7 @@ function unroll(news: HTMLElement, list: HTMLElement, less: HTMLElement[], close
   if (whole) list.className = ''
   for (const x of less) x.style.display = 'none'
   const small = size()
-  if (whole) list.className = 'told'
+  if (whole) list.className = 'away'
   for (const x of less) x.style.display = ''
   // The text keeps its lines while the message gets wider.
   Object.assign(news.style, { overflow: 'clip', alignContent: 'end' })
@@ -193,14 +193,13 @@ function look(all: MutationRecord[]) {
   for (const [box, { came, went, other }] of boxes) {
     if (other) continue
     if (box.matches('.recap')) {
-      const opened = [...came].find((el) => el.matches('.told')), closed = [...went.keys()].find((el) => el.matches('.told'))
-      if (opened) for (const x of box.querySelectorAll('.told[inert]')) x.remove()
-      if (closed && !opened) { ghosts.add(closed); closed.inert = true; box.append(closed); closed.scrollTop = scrolled.get(closed) ?? 0 }
+      const opened = [...came].find((el) => el.matches('.away')), closed = [...went.keys()].find((el) => el.matches('.away'))
+      if (opened) for (const x of box.querySelectorAll('.away[inert]')) x.remove()
+      if (closed && !opened) { ghosts.add(closed); closed.inert = true; box.append(closed); const told = closed.querySelector('.told')!; told.scrollTop = scrolled.get(told) ?? 0 }
       const list = opened ?? closed
       if (list) unroll(box, list, [list], !opened)
       continue
     }
-    if (box.matches('.told')) { if (came.size && box.parentElement) unroll(box.parentElement, box, [...came], false); continue }
     const fits = (el: HTMLElement) => el.isConnected ? el.matches(`${inLine}, ${alone}, ${folds}`) : el.matches(inside(box))
     const a = [...came].filter((el) => !moved.has(el) && fits(el)), g = [...went.values()].filter((x) => fits(x.el))
     // Many at once is a new page or a filter, not something that happened.

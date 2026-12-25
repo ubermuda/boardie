@@ -33,6 +33,7 @@ type Agent struct {
 	CreatedAt    time.Time
 	LastActiveAt *time.Time
 	Color        string
+	Icon         string
 }
 
 type Attachment struct {
@@ -115,6 +116,7 @@ type Comment struct {
 	EditedAt        *time.Time
 	AuthorAgent     *core.ID
 	AuthorColor     string
+	AuthorIcon      string
 }
 
 type Event struct {

@@ -229,7 +229,7 @@ function CommentLine({ card, m }: { card: string; m: Comment }) {
   const name = who(m.author)
   return (
     <article class="cm">
-      {m.author.automated ? <Face name={name} color={m.author.color} /> : <span class="face" aria-hidden="true"><Person /></span>}
+      {m.author.automated ? <Face name={name} color={m.author.color} icon={m.author.icon} /> : <span class="face" aria-hidden="true"><Person /></span>}
       <div>
         <div class="cmh"><strong>{name}</strong>{m.author.automated && <Auto />}<Time at={m.createdAt} />{m.editedAt && <span class="hint">Edited</span>}<State id={m.id} /></div>
         {draft === null

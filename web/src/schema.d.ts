@@ -193,6 +193,26 @@ export interface paths {
         patch: operations["update-board"];
         trace?: never;
     };
+    "/api/v1/boards/{id}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * See what was done on a board
+         * @description The latest 500 events at most, without the changes themselves. Events are kept for 7 days.
+         */
+        get: operations["get-activity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/boards/{id}/archive": {
         parameters: {
             query?: never;
@@ -466,7 +486,7 @@ export interface paths {
          *
          *     - `change`: something changed. The data is an Event and the ID is its sequence number.
          *     - `reset`: events after the one you gave are no longer kept. Load what you need again and continue from the `seq` in the data.
-         *     - `ping`: sent every 15 seconds when it is quiet.
+         *     - `ping`: sent every 15 seconds when it is quiet. The first one comes at once, and its `seq` is the last event from before you connected.
          *
          *     To miss nothing, load a board or card first, then pass its `seq` as `after`. When reconnecting, pass the last ID you saw, as `after` or in the Last-Event-ID header. Events are kept for 7 days.
          */
@@ -866,6 +886,15 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        Activity: {
+            /** @description In order, without their changes */
+            events: components["schemas"]["Event"][];
+            /**
+             * Format: int64
+             * @description Last event included. Follow the event stream from here.
+             */
+            seq: number;
+        };
         ActorRef: {
             /** @description True for agents and scripts */
             automated: boolean;
@@ -1174,11 +1203,17 @@ export interface components {
             cardId?: string;
             /** @description New values of everything that changed. Apply them in order. */
             changes: components["schemas"]["Change"][];
+            /** @description What the caller sent as Boardie-Client, so a program can recognize its own changes */
+            client?: string;
+            /** @description What was done, in words that read after the name of the actor. Absent for what isn't worth telling, such as another place in the same list. */
+            did?: string[];
             /**
              * Format: int64
              * @description Increases by one with every event. Pass the last one you saw as after to continue from there.
              */
             seq: number;
+            /** @description Title of the card, when it is about one */
+            title?: string;
             /** @description What happened, for example card.moved */
             type: string;
         };
@@ -1381,6 +1416,7 @@ export interface components {
     headers: never;
     pathItems: never;
 }
+export type Activity = components['schemas']['Activity'];
 export type ActorRef = components['schemas']['ActorRef'];
 export type AddAgentRequest = components['schemas']['Add-agentRequest'];
 export type Added = components['schemas']['Added'];
@@ -1897,6 +1933,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Board"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-activity": {
+        parameters: {
+            query?: {
+                /** @description Only events after this sequence number */
+                after?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Activity"];
                 };
             };
             /** @description Error */

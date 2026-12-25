@@ -37,6 +37,7 @@ func Run(t *testing.T, open func(testing.TB) DB) {
 		"owners":        testOwners,
 		"rollback":      testRollback,
 		"events":        testEvents,
+		"activity":      testActivity,
 		"live":          testLive,
 		"concurrency":   testConcurrency,
 		"validation":    testValidation,
@@ -425,6 +426,46 @@ func testEvents(t *testing.T, f *fixture) {
 	_, complete, err = f.db.Since(f.ctx, f.owner, e.Seq, 10)
 	ok(t, err)
 	equal(t, complete, true)
+}
+
+func testActivity(t *testing.T, f *fixture) {
+	b := f.board(t)
+	todo, doing := b.Lists[0].ID, b.Lists[1].ID
+	other := f.board(t)
+	f.add(t, other.Lists[0].ID, "elsewhere")
+	start := must(f.db.LastSeq(f.ctx, f.owner))(t)
+
+	ctx := core.WithClient(f.agent, "me")
+	c := must(f.s.CreateCard(ctx, todo, boards.NewCard{Title: "a"}))(t)
+	must(f.s.MoveCard(f.agent, c.ID, todo, boards.Placement{First: true}))(t) // the same list isn't worth telling
+	must(f.s.MoveCard(f.agent, c.ID, doing, boards.Placement{}))(t)
+	title, text, yes, name := "b", "text", true, "Now"
+	must(f.s.UpdateCard(f.agent, c.ID, boards.CardPatch{Title: &title, Description: &text}))(t)
+	must(f.s.UpdateList(f.agent, doing, boards.ListPatch{Collapsed: &yes}))(t) // nor is this
+	must(f.s.UpdateList(f.agent, doing, boards.ListPatch{Name: &name}))(t)
+	ok(t, f.s.ArchiveCard(f.agent, c.ID))
+	ok(t, f.s.DeleteCard(f.agent, c.ID))
+	ok(t, f.s.ArchiveList(f.agent, todo))
+	ok(t, f.s.DeleteList(f.agent, todo))
+
+	v := must(f.s.Activity(f.ctx, b.Board.ID, start))(t)
+	equal(t, v.Seq, must(f.db.LastSeq(f.ctx, f.owner))(t))
+	var got []string
+	for _, e := range v.Events {
+		got = append(got, strings.TrimSpace(e.Title+" "+strings.Join(e.Did, ", ")))
+		equal(t, len(e.Changes), 0)
+	}
+	equal(t, strings.Join(got, "\n"), strings.Join([]string{
+		"a added this card", "a moved this card to Doing", "b renamed this card from “a”, added a description",
+		"renamed the list Doing to Now", "b archived this card", "b deleted this card",
+		"archived the list To do", "deleted the list To do",
+	}, "\n"))
+	equal(t, v.Events[0].Client, "me")
+	equal(t, v.Events[1].Client, "")
+	equal(t, len(must(f.s.Activity(f.ctx, b.Board.ID, v.Seq))(t).Events), 0)
+	if _, err := f.s.Activity(f.ctx, core.NewID(), 0); core.KindOf(err) != core.KindNotFound {
+		t.Fatal(err)
+	}
 }
 
 func testLive(t *testing.T, f *fixture) {

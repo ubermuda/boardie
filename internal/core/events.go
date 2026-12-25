@@ -17,6 +17,9 @@ type Event struct {
 	Actor   ActorRef  `json:"actor"`
 	BoardID ID        `json:"boardId,omitempty"`
 	CardID  ID        `json:"cardId,omitempty"`
+	Title   string    `json:"title,omitempty" doc:"Title of the card, when it is about one"`
+	Did     []string  `json:"did,omitempty" doc:"What was done, in words that read after the name of the actor. Absent for what isn't worth telling, such as another place in the same list."`
+	Client  string    `json:"client,omitempty" doc:"What the caller sent as Boardie-Client, so a program can recognize its own changes"`
 	Changes []Change  `json:"changes" doc:"New values of everything that changed. Apply them in order."`
 }
 
@@ -53,6 +56,9 @@ type Journal interface {
 	LastSeq(ctx context.Context, owner ID) (int64, error)
 	// Since returns events after seq. ok is false when some have been pruned.
 	Since(ctx context.Context, owner ID, seq int64, limit int) (events []Event, ok bool, err error)
+	// Told returns the newest events of a board after seq that say what was
+	// done, in order and without their changes.
+	Told(ctx context.Context, owner, board ID, seq int64, limit int) ([]Event, error)
 	Prune(ctx context.Context, olderThan time.Time) error
 }
 
@@ -74,9 +80,17 @@ func WithReceipt(ctx context.Context) (context.Context, *Receipt) {
 	return context.WithValue(ctx, receiptKey{}, r), r
 }
 
+type clientKey struct{}
+
+// WithClient remembers which program is making the changes.
+func WithClient(ctx context.Context, name string) context.Context {
+	return context.WithValue(ctx, clientKey{}, name)
+}
+
 // Publish appends an event to the journal on behalf of the actor.
 func Publish(ctx context.Context, j Journal, a Actor, e Event) error {
 	e.Actor = a.Ref()
+	e.Client, _ = ctx.Value(clientKey{}).(string)
 	if e.At.IsZero() {
 		e.At = Now()
 	}

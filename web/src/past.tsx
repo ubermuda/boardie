@@ -12,7 +12,7 @@ const kinds: [RegExp, typeof Text][] = [
   [/^moved /, Move],
   [/^archived /, Box],
   [/^restored /, Back],
-  [/^added this card/, Plus],
+  [/^added (this card|the list)/, Plus],
   [/^renamed this card/, Rename],
   [/^(added a|changed the) description/, Text],
   [/^ticked /, Check],

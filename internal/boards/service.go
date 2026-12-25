@@ -25,8 +25,13 @@ type write struct {
 	owner   core.ID
 	board   core.ID
 	card    core.ID
+	title   string // of the card
+	did     []string
 	changes []core.Change
 }
+
+// tell adds what was done, in words that read after the actor's name.
+func (w *write) tell(text string) { w.did = append(w.did, text) }
 
 func (w *write) set(kind string, id core.ID, v any) {
 	w.changes = append(w.changes, core.Set(kind, id, v))
@@ -36,7 +41,10 @@ func (w *write) gone(kind string, id core.ID) {
 	w.changes = append(w.changes, core.Gone(kind, id))
 }
 
-func (w *write) setCard(c Card) { w.set("card", c.ID, c) }
+func (w *write) setCard(c Card) {
+	w.title = c.Title
+	w.set("card", c.ID, c)
+}
 
 // history records a line in the card's history. previous is the description
 // from before the change, when there was one.
@@ -46,6 +54,7 @@ func (w *write) history(ctx context.Context, card core.ID, text string, previous
 		return err
 	}
 	w.set("history", h.ID, h)
+	w.tell(text)
 	return nil
 }
 
@@ -67,7 +76,11 @@ func (s *Service) write(ctx context.Context, event string, fn func(ctx context.C
 		if len(w.changes) == 0 {
 			return nil
 		}
-		return core.Publish(ctx, s.journal, actor, core.Event{Type: event, BoardID: w.board, CardID: w.card, Changes: w.changes})
+		e := core.Event{Type: event, BoardID: w.board, CardID: w.card, Did: w.did, Changes: w.changes}
+		if w.card != "" {
+			e.Title = w.title
+		}
+		return core.Publish(ctx, s.journal, actor, e)
 	})
 }
 
@@ -102,7 +115,7 @@ func (w *write) activeCard(ctx context.Context, id core.ID) (Card, error) {
 	if err != nil {
 		return c, err
 	}
-	w.card = c.ID
+	w.card, w.title = c.ID, c.Title
 	if c.ArchivedAt != nil {
 		return c, core.Conflict("This card is archived. Restore it first.")
 	}
@@ -136,6 +149,32 @@ func (s *Service) Board(ctx context.Context, id core.ID) (v BoardView, err error
 			return err
 		}
 		v.Cards, err = s.store.Cards(ctx, id)
+		return err
+	})
+	return v, err
+}
+
+// Activity is what was done on a board, up to and including Seq.
+type Activity struct {
+	Seq    int64        `json:"seq" doc:"Last event included. Follow the event stream from here."`
+	Events []core.Event `json:"events" doc:"In order, without their changes"`
+}
+
+const activityPage = 500
+
+func (s *Service) Activity(ctx context.Context, id core.ID, after int64) (v Activity, err error) {
+	a, err := core.ActorFrom(ctx)
+	if err != nil {
+		return v, err
+	}
+	err = s.tx.InSnapshot(ctx, func(ctx context.Context) error {
+		if _, err := s.store.Board(ctx, a.OwnerID, id); err != nil {
+			return err
+		}
+		if v.Seq, err = s.journal.LastSeq(ctx, a.OwnerID); err != nil {
+			return err
+		}
+		v.Events, err = s.journal.Told(ctx, a.OwnerID, id, after, activityPage)
 		return err
 	})
 	return v, err
@@ -234,6 +273,12 @@ func (s *Service) UpdateBoard(ctx context.Context, id core.ID, p BoardPatch) (b 
 		if b == was {
 			return nil
 		}
+		if b.Name != was.Name {
+			w.tell("renamed this board from “" + short(was.Name) + "”")
+		}
+		if b.Color != was.Color {
+			w.tell("changed the color of this board")
+		}
 		w.set("board", b.ID, b)
 		return s.store.UpdateBoard(ctx, b)
 	})
@@ -247,6 +292,7 @@ func (s *Service) ArchiveBoard(ctx context.Context, id core.ID) error {
 			return err
 		}
 		b.ArchivedAt = ptr(core.Now())
+		w.tell("archived this board")
 		w.set("board", b.ID, b)
 		return s.store.UpdateBoard(ctx, b)
 	})
@@ -260,6 +306,7 @@ func (s *Service) RestoreBoard(ctx context.Context, id core.ID) error {
 		}
 		w.board = b.ID
 		b.ArchivedAt = nil
+		w.tell("restored this board")
 		w.set("board", b.ID, b)
 		return s.store.UpdateBoard(ctx, b)
 	})
@@ -316,6 +363,7 @@ func (s *Service) CreateList(ctx context.Context, board core.ID, n NewList) (l L
 			return err
 		}
 		w.set("list", l.ID, l)
+		w.tell("added the list " + short(l.Name))
 		return s.store.InsertList(ctx, l)
 	})
 	return l, err
@@ -361,6 +409,15 @@ func (s *Service) UpdateList(ctx context.Context, id core.ID, p ListPatch) (l Li
 		if err := l.apply(p); err != nil || l == was {
 			return err
 		}
+		if l.Name != was.Name {
+			w.tell("renamed the list " + short(was.Name) + " to " + short(l.Name))
+		}
+		if l.Color != was.Color {
+			w.tell("changed the color of the list " + short(l.Name))
+		}
+		if l.CardLimit != was.CardLimit {
+			w.tell("changed the card limit of the list " + short(l.Name))
+		}
 		w.set("list", l.ID, l)
 		return s.store.UpdateList(ctx, l)
 	})
@@ -383,6 +440,7 @@ func (s *Service) MoveList(ctx context.Context, id core.ID, to Placement) (l Lis
 		if l.Position, err = place(siblings, to); err != nil {
 			return err
 		}
+		w.tell("moved the list " + short(l.Name))
 		w.set("list", l.ID, l)
 		return s.store.UpdateList(ctx, l)
 	})
@@ -396,6 +454,7 @@ func (s *Service) ArchiveList(ctx context.Context, id core.ID) error {
 			return err
 		}
 		l.ArchivedAt = ptr(core.Now())
+		w.tell("archived the list " + short(l.Name))
 		w.set("list", l.ID, l)
 		return s.store.UpdateList(ctx, l)
 	})
@@ -419,6 +478,7 @@ func (s *Service) RestoreList(ctx context.Context, id core.ID) error {
 			return err
 		}
 		l.ArchivedAt = nil
+		w.tell("restored the list " + short(l.Name))
 		if err := s.store.UpdateList(ctx, l); err != nil {
 			return err
 		}
@@ -459,6 +519,7 @@ func (s *Service) DeleteList(ctx context.Context, id core.ID) error {
 		}
 		w.board = l.BoardID
 		w.gone("list", l.ID)
+		w.tell("deleted the list " + short(l.Name))
 		return s.store.DeleteList(ctx, l.ID)
 	})
 }

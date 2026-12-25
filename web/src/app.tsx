@@ -1,19 +1,21 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { BoardMenu, BoardScreen } from './board'
 import { BoardsScreen } from './boards'
+import { dismiss, lines, watch } from './recap'
 import { path } from './router'
 import { boardOf, loadCard, online, run, session, shownBoard } from './store'
 import { shownToast } from './toast'
-import { Ask, Close, Dialog, later, Logo, State, Wait } from './ui'
+import { Ask, Close, Dialog, Down, later, Logo, plural, State, Wait } from './ui'
 
 const CardDialog = later(() => import('./card').then((m) => m.CardDialog))
 const Archive = later(() => import('./archive').then((m) => m.ArchiveScreen))
 const Settings = later(() => import('./settings').then((m) => m.SettingsScreen))
+const RecapList = later(() => import('./recaplist').then((m) => m.RecapList))
 const Gate = later(() => import('./gate').then((m) => m.Gate))
 
 /** Gets the rest of the app while nothing else is going on. */
 export function preload() {
-  const go = () => { for (const part of [CardDialog, Archive, Settings]) part.preload() }
+  const go = () => { for (const part of [CardDialog, Archive, Settings, RecapList]) part.preload() }
   'requestIdleCallback' in window ? requestIdleCallback(go) : setTimeout(go, 300)
 }
 
@@ -28,6 +30,7 @@ export function App() {
     document.documentElement.dataset.c = shown?.color ?? 'blue'
     document.title = shown && !closed ? `${shown.name} · Boardie` : 'Boardie'
   }, [shown?.color, shown?.name, closed])
+  useEffect(() => watch(closed ? undefined : board), [closed, board])
   if (closed) return <><Gate at={kind ?? ''} /><Toast /></>
   return (
     <div class="kb">
@@ -36,7 +39,7 @@ export function App() {
       {card && !board ? <FindCard id={card} /> : board ? <BoardScreen key={board} id={board} card={!!card} /> : kind === 'archive' ? <Archive /> : kind === 'settings' ? <Settings tab={id ?? ''} /> : <BoardsScreen />}
       {card && board && <CardDialog key={card} id={card} board={board} />}
       <Ask />
-      <News />
+      <div class="newsat"><Recap /><News /></div>
       <Toast />
     </div>
   )
@@ -81,12 +84,26 @@ const Shortcuts = ({ close }: { close: () => void }) => (
   </Dialog>
 )
 
+/** What happened on the board while nobody was looking. */
+function Recap() {
+  const n = lines.value.length
+  const [open, setOpen] = useState(false)
+  useEffect(() => { if (!n) setOpen(false) }, [!n])
+  return <div>{n > 0 && (
+    <section class="news recap" aria-label="While you were away">
+      <button class="sum" aria-expanded={open} onClick={() => setOpen(!open)}><b role="status">{plural(n, 'change')} while you were away</b><Down /></button>
+      <button class="ico" onClick={dismiss}><Close size={14} label="Dismiss" /></button>
+      {open && <RecapList />}
+    </section>
+  )}</div>
+}
+
 /** Says once that there is a new version. Reading about it counts as seen. */
 function News() {
   const { update } = session.value, there = path.value === '/settings/updates'
   const seen = () => { run('POST', '/updates/dismiss', { version: update!.version }); session.value = { ...session.value, update: undefined } }
   useEffect(() => { if (update && there) seen() }, [update, there])
-  return <div role="status" class="newsat">{update && !there && <div class="news"><p><b>Boardie {update.version} is out</b><a href="/settings/updates">See what’s new</a></p><button class="ico" onClick={seen}><Close size={14} label="Dismiss" /></button></div>}</div>
+  return <div role="status">{update && !there && <div class="news"><p><b>Boardie {update.version} is out</b><a href="/settings/updates">See what’s new</a></p><button class="ico" onClick={seen}><Close size={14} label="Dismiss" /></button></div>}</div>
 }
 
 function Toast() {

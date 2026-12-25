@@ -315,9 +315,13 @@ radio buttons, and the loading ring are always circles.
   "Show more". Lines have the icons of the card history. ★ The time is always on
   its own line under the change. Everywhere else a time doesn't break over two lines.
 - A click on a group opens the card, and the message is still open afterwards.
-- All text starts at the same left edge, and the × is as far from the right edge. The
-  row with the number has no box of its own: with a mouse, only the arrow and the × get
-  a background.
+- ★ What happened is indented under the name of its card, by 14 px, so that the names
+  stand out.
+- ★ The number of the card is at the right end of the line with its name, small and gray
+  like on the board.
+- The names start at the same left edge as the line at the bottom, and the × is as far
+  from the right edge. The row with the count has no box of its own: with a mouse, only
+  the arrow and the × get a background.
 
 ## Settings
 

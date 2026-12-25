@@ -1,4 +1,5 @@
 import { useState } from 'preact/hooks'
+import { numberOf } from './codes'
 import { pastIcon } from './past'
 import { lines, type Line } from './recap'
 import { codeOf } from './store'
@@ -15,16 +16,16 @@ export function RecapList() {
   return (
     <div class="told">
       {shown.map(([id, did]) => {
+        // An archived card isn't on the board, and then the event knows its code.
+        const code = codeOf(id) || did[0]!.code
         const inside = <>
-          <b>{id ? did[0]!.title : 'Lists and board'}</b>
+          <span class="on"><b>{id ? did[0]!.title : 'Lists and board'}</b>{code && <span class="cid">#{numberOf(code)}</span>}</span>
           {did.slice(0, each).map((l) => {
             const Icon = pastIcon(l.did)
             return <span class="did" key={l.did + l.actor.name}><Icon /><span>{who(l.actor)}{l.actor.automated && <> <Auto /></>} {l.did} <Time at={l.at} /></span></span>
           })}
           {did.length > each && <span class="hint">And {plural(did.length - each, 'more change')}</span>}
         </>
-        // An archived card isn't on the board, and then the event knows its code.
-        const code = codeOf(id) || did[0]!.code
         return code && !did.some((l) => l.gone) ? <a href={'/b/' + code} key={id}>{inside}</a> : <div key={id}>{inside}</div>
       })}
       {hidden > 0 && <button onClick={() => setAll(true)}>Show {hidden} more</button>}

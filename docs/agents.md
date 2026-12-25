@@ -106,7 +106,9 @@ the address from the internet over HTTPS.
 ## Agents that work in a shell
 
 They can use the [command line](cli.md) instead of MCP. `/agents.md` in the app tells
-any agent what this app is and how to connect, and needs no sign-in.
+any agent what this app is and how to connect, and needs no sign-in. With
+[`boardie watch`](cli.md#watch-for-changes), an agent can wait for your comments and react
+to them.
 
 There is also a [small skill](../skills/boardie/SKILL.md) for the command line. The
 commands below get the newest one. Settings and `/agents.md` have the address of the

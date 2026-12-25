@@ -86,3 +86,43 @@ boardie card delete "Fix login" --yes
 - The exit code is 0 when it worked, 1 when it failed, 2 when the command was not
   right, 3 when nothing or more than one thing has that name or ID, and 4 when you
   are not signed in.
+
+## Watch for changes
+
+```sh
+# everything that happens on a board, as it happens
+boardie watch Website
+
+# only comments written by people, one JSON object per line
+boardie watch Website --only comments --by people --json
+
+# stop after the first one, so that an agent can react to it
+boardie watch Website --only comments --by people --once --json
+```
+
+Without a board, it watches all of them. `--only` takes `boards`, `lists`, `cards`,
+`checklists`, `comments`, and `files`, and more than one with commas in between. `--by`
+takes `people` or `agents`, which includes scripts.
+
+It keeps running, and connects again by itself after Boardie was down or the computer
+slept. Nothing that happened in between is missed. It only stops for good when the board
+is gone or the key no longer works, with the exit codes above.
+
+Every change has a number: the first thing on its line, or `seq` with `--json`. To
+continue where you stopped, give the last one you saw:
+
+```sh
+boardie watch Website --only comments --by people --once --json --since 812
+```
+
+An agent that waits for comments runs this again after each one, with the `seq` it got
+last. For the first time, `boardie board show Website --json` has a `seq` to start from.
+
+Changes are kept for 7 days. If some of those after `--since` are gone, the first line is
+`{"type":"reset","seq":1650}`, whatever the filters say, and `--once` stops after it. Look
+at the board again for what you missed, and continue from that number.
+
+With `--json`, each line is an event as the [API](agents.md) sends it. In it are `type`,
+such as `comment.created`, `comment.updated`, or `comment.deleted`, `actor`, the `code` and
+`title` of the card, and the new values in `changes`, such as the whole comment.
+Messages about the connection go to the error output.

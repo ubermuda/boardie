@@ -102,7 +102,7 @@ func (a *app) root() *cobra.Command {
 	root.CompletionOptions.HiddenDefaultCmd = true
 	root.PersistentFlags().BoolVar(&a.json, "json", false, "print the API's answer as JSON")
 	root.AddCommand(
-		a.boards(), a.lists(), a.cards(), a.checklists(), a.items(), a.comments(), a.files(), a.history(), a.archive(),
+		a.boards(), a.lists(), a.cards(), a.checklists(), a.items(), a.comments(), a.files(), a.history(), a.archive(), a.watch(),
 		a.login(), a.logout(), a.status(),
 	)
 	usage := root.UsageTemplate()

@@ -20,7 +20,7 @@ export function preload() {
 export function App() {
   const [, kind, id] = path.value.split('/')
   const s = session.value
-  const closed = s.state !== 'open' || s.askLocal || kind === 'reset' || kind === 'approve'
+  const closed = s.state !== 'open' || s.askLocal || kind === 'sign-in' && !s.signedIn || kind === 'reset' || kind === 'approve'
   const card = kind === 'c' && id ? id : null
   const board = kind === 'b' ? id : card ? boardOf(card) : undefined
   const shown = board ? shownBoard(board).value?.board : undefined

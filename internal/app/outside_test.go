@@ -29,6 +29,11 @@ type provider struct {
 	wrong     string // a claim to get wrong
 	challenge string
 	nonce     string
+	stop      func()
+}
+
+func (p *provider) set(c *config.Config) {
+	c.OIDC = config.OIDC{Issuer: p.url, ClientID: "boardie", ClientSecret: "s", Name: "Home login"}
 }
 
 func startProvider(t *testing.T) *provider {
@@ -69,7 +74,7 @@ func startProvider(t *testing.T) *provider {
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	p.url = srv.URL
+	p.url, p.stop = srv.URL, srv.Close
 	return p
 }
 
@@ -88,11 +93,11 @@ func (p *provider) visit(c *client, link bool) string {
 	return h.Get("Location")
 }
 
+const connected = "/settings/sign-in?oidc=connected"
+
 func TestOpenIDConnect(t *testing.T) {
 	p := startProvider(t)
-	in := start(t, func(c *config.Config) {
-		c.OIDC = config.OIDC{Issuer: p.url, ClientID: "boardie", ClientSecret: "s", Name: "Home login"}
-	})
+	in := start(t, p.set)
 	owner := in.setUp()
 
 	// It has to be linked first, by someone who is signed in.
@@ -100,7 +105,7 @@ func TestOpenIDConnect(t *testing.T) {
 		t.Fatal(to)
 	}
 	in.from(outside).fails(401, "POST", "/api/v1/oidc/start", obj{"link": true})
-	if to := p.visit(owner, true); to != "/settings/sign-in" {
+	if to := p.visit(owner, true); to != connected {
 		t.Fatal(to)
 	}
 	c := in.from(outside)
@@ -132,10 +137,117 @@ func TestOpenIDConnect(t *testing.T) {
 	}
 	c.want("signed-out", false)
 
+	// Disconnecting signs out the others, and this browser stays.
+	other := in.from(outside)
+	p.visit(other, false)
+	other.want("open", true)
+	if !other.session().OIDCLinked {
+		t.Fatal("it is linked")
+	}
 	owner.ok("DELETE", "/api/v1/oidc", nil, nil)
+	owner.want("open", true)
+	other.want("signed-out", false)
+	if owner.session().OIDCLinked {
+		t.Fatal("it is not linked any more")
+	}
 	if to := p.visit(in.from(outside), false); to != "/sign-in?oidc=not-linked" {
 		t.Fatal(to)
 	}
+}
+
+// With the setting to skip it, signing in on the local network still works.
+func TestOpenIDConnectNearby(t *testing.T) {
+	p := startProvider(t)
+	in := start(t, p.set)
+	owner := in.setUp()
+	p.visit(owner, true)
+	owner.ok("PATCH", "/api/v1/settings/sign-in", obj{"localSignIn": "skip"}, nil)
+	near := in.from(home)
+	near.want("open", false)
+	if to := p.visit(near, false); to != "/" {
+		t.Fatal(to)
+	}
+	near.want("open", true)
+	near.ok("GET", "/api/v1/settings/sign-in", nil, nil)
+}
+
+func TestOpenIDConnectWithoutAPassword(t *testing.T) {
+	p := startProvider(t)
+	in := start(t, p.set)
+	near, phone, far := in.from(home), in.from("192.168.1.30"), in.from(outside)
+	near.ok("POST", "/api/v1/setup/skip", nil, nil)
+	if s := far.session(); s.OIDCLinked || !s.NoPassword {
+		t.Fatalf("session: %+v", s)
+	}
+
+	// Whoever connects it stays in. From then on, the others have to sign in for the settings.
+	if to := p.visit(near, true); to != connected {
+		t.Fatal(to)
+	}
+	near.want("open", true)
+	near.ok("GET", "/api/v1/settings/sign-in", nil, nil)
+	phone.want("open", false)
+	phone.fails(401, "GET", "/api/v1/settings/sign-in", nil)
+	phone.fails(401, "POST", "/api/v1/oidc/start", obj{"link": true})
+	if to := p.visit(far, false); to != "/" || !far.session().OIDCLinked {
+		t.Fatal(to)
+	}
+	far.want("open", true)
+
+	// Disconnecting closes it again to everywhere else, also for who does it.
+	far.ok("DELETE", "/api/v1/oidc", nil, nil)
+	far.want("signed-out", false)
+	far.fails(401, "GET", "/api/v1/boards", nil)
+	near.want("open", true)
+	phone.want("open", true)
+}
+
+func TestAnotherProvider(t *testing.T) {
+	p, q := startProvider(t), startProvider(t)
+	var database string
+	in := start(t, p.set, func(c *config.Config) { database = c.Database })
+	owner := in.setUp()
+	p.visit(owner, true)
+
+	in = start(t, q.set, func(c *config.Config) { c.Database = database })
+	owner = in.from(outside)
+	if owner.session().OIDCLinked {
+		t.Fatal("it is linked to the other one")
+	}
+	if to := q.visit(owner, false); to != "/sign-in?oidc=not-linked" { // with the same subject
+		t.Fatal(to)
+	}
+	owner.ok("POST", "/api/v1/session", obj{"email": email, "password": password}, nil)
+	var s struct{ OIDCLinked bool }
+	if owner.ok("GET", "/api/v1/settings/sign-in", nil, &s); s.OIDCLinked {
+		t.Fatal("settings say that it is connected")
+	}
+	if to := q.visit(owner, true); to != connected {
+		t.Fatal(to)
+	}
+	if owner.ok("GET", "/api/v1/settings/sign-in", nil, &s); !s.OIDCLinked {
+		t.Fatal("settings say that it isn't connected")
+	}
+}
+
+func TestProviderProblems(t *testing.T) {
+	p := startProvider(t)
+	in := start(t, p.set, func(c *config.Config) { c.OIDC.Issuer += "/" })
+	c := in.from(outside)
+	says := func(c *client, want string) {
+		t.Helper()
+		if status, _, b := c.send("POST", "/api/v1/oidc/start", obj{}); status != 422 || !strings.Contains(string(b), want) {
+			t.Fatalf("%d %s", status, b)
+		}
+	}
+	says(c, "isn’t exactly the one")
+
+	// It is noticed when the provider goes away later.
+	in = start(t, p.set)
+	c = in.from(outside)
+	c.ok("POST", "/api/v1/oidc/start", obj{}, nil)
+	p.stop()
+	says(c, "doesn’t answer")
 }
 
 // mailbox is a small mail server. It returns its port and what it receives.

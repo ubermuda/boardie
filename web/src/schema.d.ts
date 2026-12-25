@@ -639,7 +639,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Unlink OpenID Connect */
+        /**
+         * Unlink OpenID Connect
+         * @description Signs out every other browser. Without a password it signs out this one too, and the install only opens on the local network.
+         */
         delete: operations["unlink-oidc"];
         options?: never;
         head?: never;
@@ -1278,6 +1281,8 @@ export interface components {
             maxUploadMb: number;
             /** @description The install has no email and password */
             noPassword?: boolean;
+            /** @description That provider is linked, so it can be used to sign in */
+            oidcLinked?: boolean;
             /** @description Name of the OpenID Connect provider, when one is set up */
             oidcName?: string;
             /** @description False when somebody built this version themselves */

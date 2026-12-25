@@ -24,6 +24,7 @@ type Session struct {
 	Released    bool   `json:"released" doc:"False when somebody built this version themselves"`
 	Commit      string `json:"commit,omitempty" doc:"The full hash of the commit it was built from, when that is known. Only when the boards can be used."`
 	OIDCName    string `json:"oidcName,omitempty" doc:"Name of the OpenID Connect provider, when one is set up"`
+	OIDCLinked  bool   `json:"oidcLinked,omitempty" doc:"That provider is linked, so it can be used to sign in"`
 	CanEmail    bool   `json:"canEmail" doc:"Password resets can be sent by email"`
 	MaxUploadMB int64  `json:"maxUploadMb"`
 	// AskLocal is true until the person has chosen what happens locally.
@@ -42,7 +43,7 @@ func (s *Server) Session(ctx context.Context) (Session, error) {
 		out.OIDCName = s.Config.OIDC.Name
 	}
 	a, err := s.Access.Account(ctx)
-	out.NoPassword = err == nil && a.PasswordHash == ""
+	out.NoPassword, out.OIDCLinked = err == nil && a.PasswordHash == "", s.oidcLinked(a)
 	switch {
 	case core.KindOf(err) == core.KindNotFound:
 		out.State, out.CanSkip = "setup", v.Local
@@ -176,7 +177,7 @@ func (s *Server) accessRoutes(api huma.API) {
 			}
 			a, err := s.Access.Account(ctx)
 			local, why := s.Network.Local(in.request)
-			return SignInSettings{Email: a.Email, LocalSignIn: a.LocalSignIn, Local: local, NotLocal: why, OIDCLinked: a.OIDCSubject != ""}, err
+			return SignInSettings{Email: a.Email, LocalSignIn: a.LocalSignIn, Local: local, NotLocal: why, OIDCLinked: s.oidcLinked(a)}, err
 		})
 	do(api, operation("PATCH", "/settings/sign-in", "update-sign-in-settings", inSession, "Choose what happens on the local network", ""),
 		func(ctx context.Context, in *struct {

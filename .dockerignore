@@ -9,3 +9,4 @@ internal/web/dist/*
 backups
 bin
 dist
+benchmark/out

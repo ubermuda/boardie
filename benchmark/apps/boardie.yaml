@@ -1,0 +1,18 @@
+# compose.yaml in this repository, with its defaults.
+services:
+  app:
+    image: ghcr.io/ubermuda/boardie:${BOARDIE_VERSION:-0.3.0}
+    cpuset: "0,1"
+    mem_limit: 1g
+    environment:
+      BOARDIE_URL: http://localhost:8099
+      BOARDIE_DATABASE_URL: postgres://boardie:boardie@db/boardie?sslmode=disable
+    ports: ["127.0.0.1:8099:8080"]
+    volumes: ["files:/data/files"]
+  db:
+    image: postgres:18-alpine
+    cpuset: "0,1"
+    mem_limit: 1g
+    environment: { POSTGRES_USER: boardie, POSTGRES_PASSWORD: boardie, POSTGRES_DB: boardie }
+    volumes: ["db:/var/lib/postgresql"]
+volumes: { files: , db: }

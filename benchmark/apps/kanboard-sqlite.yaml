@@ -1,0 +1,11 @@
+# https://github.com/kanboard/kanboard/blob/v1.2.60/docker-compose.sqlite.yml
+services:
+  app:
+    image: kanboard/kanboard:v1.2.60
+    cpuset: "0,1"
+    mem_limit: 1g
+    environment:
+      API_AUTHENTICATION_TOKEN: only-for-this-benchmark
+    ports: ["127.0.0.1:8099:80"]
+    volumes: ["data:/var/www/app/data", "plugins:/var/www/app/plugins", "certs:/etc/nginx/ssl"]
+volumes: { data: , plugins: , certs: }

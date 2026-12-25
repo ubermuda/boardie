@@ -134,4 +134,8 @@ The reference is at `/api` in the app. It also describes the live stream of chan
 
 ```sh
 curl https://boardie.example.com/api/v1/boards -H "Authorization: Bearer $KEY"
+curl https://boardie.example.com/api/v1/cards/HOME-42 -H "Authorization: Bearer $KEY"
 ```
+
+A board or card can be given by its code, such as `HOME` or `HOME-42`, wherever its ID
+goes. Keep the ID in a script that has to last, because a code can be changed.

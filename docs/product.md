@@ -10,6 +10,16 @@ star is theirs. Don't change those without asking.
   them. The reference is the original Trello, because other tools do too much.
 - ★ A board opens in under 250 ms, and nothing polls.
 - ★ A new card asks only for its title. The rest is added in the card.
+- ★ A board has a short code that the owner chooses, such as `HOME`, and its cards are
+  `HOME-1`, `HOME-2`, and so on, counted for each board. The addresses are `/b/HOME` and
+  `/c/HOME-42`. The code is suggested from the board's name, has 2 to 10 letters and
+  digits, and starts with a letter. The number of a deleted card is not used again.
+- When a code changes, the old one still leads to the board and its cards, and no other
+  board can take it. Deleting the board for good frees its codes. Codes are unique for
+  each owner.
+- A code works wherever an ID does: in addresses, the API, MCP, and the command line.
+  Small letters work too. IDs keep working, and don't change when a code does.
+- A new card shows at once, and its number a moment later.
 - ★ Archiving asks first when it is done from inside a card. From the board, with
   the A key, it happens at once and shows a message with Undo.
 - ★ Archiving a board asks first. So does archiving a list. Both also show a message

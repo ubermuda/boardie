@@ -162,7 +162,7 @@ class Front extends Component<FrontProps> {
     // The code of a new card comes a moment later. Its line is there already.
     const meta = (
       <span class="meta">
-        <span class="code">{c.code}</span>
+        <span class="cid">{c.code}</span>
         {c.hasDescription && <span><Text label="Has a description" /></span>}
         {c.itemsTotal > 0 && <span><Check label="Checklist" />{c.itemsDone}/{c.itemsTotal}</span>}
         {c.comments > 0 && <span><Speech label="Comments" />{c.comments}</span>}

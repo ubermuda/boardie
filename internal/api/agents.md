@@ -2,6 +2,8 @@
 
 Boardie is a kanban board app, at {{.URL}}. Boards have lists, and lists have cards.
 A card has a title, a description in Markdown, checklists, comments and files.
+A board has a short code, such as HOME, and its cards are HOME-1, HOME-2 and so on.
+Codes work wherever an ID does, and in links: {{.URL}}/c/HOME-42.
 You can do everything the owner can do on boards. Your changes show under your
 own name, so use your own connection, not another agent's.
 
@@ -24,6 +26,7 @@ Check that it is there with `boardie --version`. Then:
 boardie login {{.URL}}
 boardie board list
 boardie card add "Fix login" --list Doing
+boardie card show HOME-42
 boardie --help
 ```
 

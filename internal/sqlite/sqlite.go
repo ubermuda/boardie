@@ -242,7 +242,7 @@ func (d *DB) Append(ctx context.Context, owner core.ID, e core.Event) (core.Even
 	if err != nil {
 		return e, err
 	}
-	if err := q.InsertEvent(ctx, db.InsertEventParams{OwnerID: owner, Seq: seq, Payload: string(payload), CreatedAt: e.At}); err != nil {
+	if err := q.InsertEvent(ctx, db.InsertEventParams{OwnerID: owner, Seq: seq, Payload: string(payload), CreatedAt: e.At, Seen: !e.Unseen()}); err != nil {
 		return e, err
 	}
 	t.notices = append(t.notices, notice{owner, seq})
@@ -272,6 +272,23 @@ func (d *DB) Told(ctx context.Context, owner, board core.ID, seq int64, limit in
 	if err != nil {
 		return nil, err
 	}
+	return told(rows)
+}
+
+func (d *DB) Unseen(ctx context.Context, owner, board core.ID, limit int) ([]core.Event, error) {
+	rows, err := d.q(ctx).EventsUnseen(ctx, db.EventsUnseenParams{OwnerID: owner, Board: string(board), Max: int64(limit)})
+	if err != nil {
+		return nil, err
+	}
+	return told(rows)
+}
+
+func (d *DB) See(ctx context.Context, owner, board core.ID, s core.Seen) (int64, error) {
+	return d.q(ctx).SeeEvents(ctx, db.SeeEventsParams{OwnerID: owner, After: s.After, Through: s.Through, Board: string(board)})
+}
+
+// told reads events that come newest first, and puts them in order.
+func told(rows []string) ([]core.Event, error) {
 	out := make([]core.Event, len(rows))
 	for i, r := range rows {
 		e := &out[len(rows)-1-i]

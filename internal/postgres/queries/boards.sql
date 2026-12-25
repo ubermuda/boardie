@@ -11,7 +11,7 @@ RETURNING seq;
 SELECT coalesce(max(seq), 0)::bigint FROM streams WHERE owner_id = $1;
 
 -- name: InsertEvent :exec
-INSERT INTO events (owner_id, seq, payload, created_at) VALUES ($1, $2, $3, $4);
+INSERT INTO events (owner_id, seq, payload, created_at, seen) VALUES ($1, $2, $3, $4, $5);
 
 -- name: NotifyEvent :exec
 SELECT pg_notify('events', sqlc.arg(payload)::text);
@@ -23,6 +23,15 @@ SELECT payload FROM events WHERE owner_id = $1 AND seq > $2 ORDER BY seq LIMIT $
 SELECT (payload - 'changes')::jsonb AS payload FROM events
 WHERE owner_id = $1 AND seq > $2 AND payload->>'boardId' = sqlc.arg(board)::text AND payload ? 'did'
 ORDER BY seq DESC LIMIT $3;
+
+-- name: EventsUnseen :many
+SELECT (payload - 'changes')::jsonb AS payload FROM events
+WHERE owner_id = $1 AND NOT seen AND payload->>'boardId' = sqlc.arg(board)::text
+ORDER BY seq DESC LIMIT $2;
+
+-- name: SeeEvents :execrows
+UPDATE events SET seen = true
+WHERE owner_id = $1 AND NOT seen AND seq > sqlc.arg(after) AND seq <= sqlc.arg(through) AND payload->>'boardId' = sqlc.arg(board)::text;
 
 -- name: PruneEvents :exec
 DELETE FROM events WHERE created_at < $1;

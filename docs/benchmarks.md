@@ -10,11 +10,11 @@ These tests were written by the makers of Boardie. The scripts are in
 
 ## In short
 
-- **Large boards:** Boardie opens a board of 1,000 cards in 254 ms. Vikunja takes about
-  0.7 s, Kanboard about 2 s, WeKan 2.5 s, and Planka 2.9 s. Vikunja loads only the first 25
+- **Large boards:** Boardie opens a board of 1,000 cards in 163 ms. Vikunja takes about
+  0.5 s, Kanboard 1.5 s, WeKan 2.2 s, and Planka 2.5 s. Vikunja loads only the first 25
   cards of each list, and WeKan also loads a board this large in parts.
-- **Small boards:** with 50 cards, Kanboard with SQLite is the fastest: 115 ms, and 141 ms
-  for Boardie.
+- **Small boards:** Boardie opens a board of 50 cards in 77 ms. Kanboard with SQLite is
+  next, with 141 ms.
 - **Download:** a first visit to Boardie downloads 114 KB. The others send between 454 KB
   and 2.9 MB.
 - **Memory:** a new Boardie 0.3.0 with PostgreSQL uses 80 MB. Kanboard uses less, both
@@ -86,22 +86,29 @@ uses slightly more than Vikunja with PostgreSQL.
 
 | | First visit, 50 cards | Again, 50 cards | First visit, 1,000 cards | Again, 1,000 cards |
 | --- | ---: | ---: | ---: | ---: |
-| Boardie, PostgreSQL | 159 ms (185 ms) | 141 ms (166 ms) | 254 ms (315 ms) | 254 ms (316 ms) |
-| Boardie, SQLite (next release) | 153 ms (202 ms) | 153 ms (192 ms) | 246 ms (333 ms) | 238 ms (334 ms) |
-| Planka, PostgreSQL | 1.1 s (1.3 s) | 534 ms (706 ms) | 3.7 s (4.7 s) | 2.9 s (3.4 s) |
-| WeKan, FerretDB | 2.4 s (3.2 s) | 1.8 s (2.6 s) | 3.3 s (3.9 s) | 2.5 s (3.1 s) |
-| Kanboard, SQLite | 142 ms (182 ms) | 115 ms (173 ms) | 1.8 s (2.4 s) | 1.8 s (1.9 s) |
-| Kanboard, PostgreSQL | 213 ms (260 ms) | 175 ms (210 ms) | 2.0 s (2.4 s) | 2.0 s (2.3 s) |
-| Vikunja, SQLite | 431 ms (724 ms) | 576 ms (990 ms) | 541 ms (703 ms) | 710 ms (820 ms) |
-| Vikunja, PostgreSQL | 454 ms (587 ms) | 592 ms (699 ms) | 550 ms (666 ms) | 684 ms (870 ms) |
+| Boardie, PostgreSQL | 97 ms (118 ms) | 77 ms (88 ms) | 167 ms (197 ms) | 163 ms (199 ms) |
+| Boardie, SQLite (next release) | 96 ms (115 ms) | 75 ms (97 ms) | 165 ms (202 ms) | 158 ms (205 ms) |
+| Planka, PostgreSQL | 852 ms (1.0 s) | 477 ms (962 ms) | 2.8 s (3.0 s) | 2.5 s (2.9 s) |
+| WeKan, FerretDB | 2.2 s (2.7 s) | 1.8 s (2.4 s) | 2.4 s (2.7 s) | 2.2 s (2.8 s) |
+| Kanboard, SQLite | 152 ms (180 ms) | 141 ms (177 ms) | 1.5 s (1.7 s) | 1.5 s (1.6 s) |
+| Kanboard, PostgreSQL | 138 ms (201 ms) | 159 ms (215 ms) | 1.6 s (1.7 s) | 1.6 s (1.7 s) |
+| Vikunja, SQLite | 351 ms (384 ms) | 456 ms (560 ms) | 415 ms (467 ms) | 495 ms (544 ms) |
+| Vikunja, PostgreSQL | 354 ms (410 ms) | 460 ms (591 ms) | 630 ms (679 ms) | 511 ms (560 ms) |
 
 From going to the address until the first five cards of all five lists are drawn in Chrome.
 "First visit" is with an empty cache, and "again" with the files already there. Browser and
 server are on the same computer. Over a slower network, the size of the download adds to
 the first visit.
 
-Vikunja is slower the second time because its service worker is running by then. Without the
-service worker, opening the small board again took 536 ms instead of 713 ms in a separate test.
+Vikunja is slower the second time because its service worker is running by then. In a separate
+test, opening the small board again without it took a quarter less time.
+
+An earlier version of this page had Kanboard ahead on small boards, with 115 ms and 141 ms for
+Boardie. That was the test. Boardie sends a header (`Cross-Origin-Opener-Policy`) that keeps
+other sites from holding on to its window, and because of it Chrome started a new process for
+each visit. Kanboard got to use the same process again. Playwright, which drove Chrome, also
+makes the first page in a new process slower. Now a visit to any app starts at another site, as
+from a new tab, and Playwright isn't used to measure it. All apps were measured again.
 
 ### Changing a board in the browser
 
@@ -145,7 +152,8 @@ which wants the card's current revision first. Both are counted.
   15 GB of memory, Linux 6.18, and Docker 29.10.
 - **Limits:** the app and its database share two cores, and each container can use 1 GB of
   memory. The browser and the test use the other two cores.
-- **Browser:** Chrome 159, with a window of 1600 by 1000 pixels.
+- **Browser:** Chrome 159, with a window of 1600 by 1000 pixels and no graphics card. Playwright
+  moves and adds the cards. The boards are opened in a separate Chrome without it.
 - **Boards:** the same two in every app, with 50 and 1,000 cards in five lists. Every card has
   a title of 41 characters and a description of two sentences.
 - **Runs:** three for each app, one app at a time, each starting with another app. Every run
@@ -154,9 +162,10 @@ which wants the card's current revision first. Both are counted.
 - **Settings:** the defaults of each project's own Docker Compose file or documentation,
   apart from addresses, passwords, and the limits above. Kanboard and Vikunja work with
   SQLite and with PostgreSQL, so both were measured.
-- **Differences between runs:** the median time to open a board differed by less than 50%
-  between the runs of most apps, and by up to 72% for Vikunja with SQLite. Other work on the
-  same host is the likely reason. Don't read much into small differences.
+- **Differences between runs:** the median time to open a board differed by up to 16%
+  between the runs of most apps, and by up to 42% for the first visit to Kanboard's small
+  board. Other work on the same host is the likely reason. Don't read much into small
+  differences.
 
 | App | Version | Database |
 | --- | --- | --- |
@@ -193,5 +202,5 @@ node report.mjs                       # the tables on this page
 
 Each app has two files in `benchmark/apps`: its Docker Compose file, and how to sign in, make
 a board, and add and move cards. `BOARDIE_VERSION=0.3.0` picks the version of Boardie, and
-`CHROME` the path to Chrome. The test uses ports 8098 and 8099, and leaves Docker volumes
+`CHROME` the path to Chrome. The test uses ports 8097 to 8099, and leaves Docker volumes
 behind whose names start with `kept-`, so that a second run doesn't have to fill the boards again.

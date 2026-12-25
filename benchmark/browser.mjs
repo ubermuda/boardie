@@ -1,10 +1,12 @@
-// Opens boards in Chrome and moves and adds cards there with the mouse and keyboard.
+// Signs in to the apps, and moves and adds cards with the mouse and keyboard.
 import net from 'node:net'
 import { chromium } from 'playwright-core'
 import { base, sleep } from './lib.mjs'
 
+export const chromePath = process.env.CHROME ?? '/usr/bin/google-chrome'
+
 /** Runs in the page. Notes the moment when a board shows, or when a card with a title does. */
-function watcher({ list, card }) {
+export function watcher({ list, card }) {
   const now = () => performance.timeOrigin + performance.now()
   // Two frames later, what was found has been drawn.
   const drawn = (what) => requestAnimationFrame(() => requestAnimationFrame(() => window.tell(what, now())))
@@ -81,7 +83,7 @@ export class Browser {
   static async open(app, first, session) {
     const b = new Browser()
     b.app = app
-    b.chrome = await chromium.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome', args: ['--no-sandbox', ...session ? ['--host-resolver-rules=MAP localhost:8099 127.0.0.1:8098'] : []] })
+    b.chrome = await chromium.launch({ executablePath: chromePath, args: ['--no-sandbox', ...session ? ['--host-resolver-rules=MAP localhost:8099 127.0.0.1:8098'] : []] })
     b.page = await (await b.chrome.newContext({ viewport: { width: 1600, height: 1000 }, locale: 'en-US', storageState: session })).newPage()
     b.page.setDefaultTimeout(20_000)
     b.cdp = await b.page.context().newCDPSession(b.page)
@@ -106,7 +108,7 @@ export class Browser {
     throw new Error(`the ${what} didn't show`)
   }
 
-  /** Opens a board and gives back the ms until its cards show. */
+  /** Opens a board and waits until its cards show. How long that takes is measured in open.mjs. */
   async show(board, cold = false) {
     await this.page.goto('about:blank')
     if (cold) {
@@ -116,9 +118,8 @@ export class Browser {
     await sleep(300)
     this.told = {}
     await this.page.goto(base + board.path, { waitUntil: 'commit' })
-    const shown = await this.heard('board') - this.told.opened
+    await this.heard('board')
     await sleep(cold ? 1000 : 300) // for what the app still does in the background
-    return shown
   }
 
   at(type) { return this.page.evaluate((t) => Number(sessionStorage.getItem(t)), type) }

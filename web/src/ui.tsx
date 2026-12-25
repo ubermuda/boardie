@@ -30,7 +30,7 @@ export const Clip = icon(Paperclip)
 export const focus = (el: HTMLElement | null) => { if (el && !el.dataset.met) { el.dataset.met = 'y'; el.focus({ preventScroll: true }); el.scrollIntoView?.({ block: 'nearest' }) } }
 
 /** The browser's own dialog: it keeps the focus inside and gives it back. */
-export function Dialog({ label, width, close, children, center, padded = true, alert, drop, dropText }: { label: string; width: number; close: () => void; children: ComponentChildren; center?: boolean; padded?: boolean; alert?: boolean; drop?: (files: File[]) => void; dropText?: string }) {
+export function Dialog({ label, width, close, children, center, padded = true, tall, alert, drop, dropText }: { label: string; width: number; close: () => void; children: ComponentChildren; center?: boolean; padded?: boolean; /** Its `.body` scrolls, and the rest stays. */ tall?: boolean; alert?: boolean; drop?: (files: File[]) => void; dropText?: string }) {
   const ref = useRef<HTMLDialogElement>(null)
   const from = useRef(document.activeElement)
   useLayoutEffect(() => { const d = ref.current!, start = d.querySelector<HTMLElement>('[data-met]'); d.showModal(); (start ?? d).focus({ preventScroll: true }); return () => { d.close(); (from.current as HTMLElement | null)?.focus?.({ preventScroll: true }) } }, [])
@@ -56,7 +56,7 @@ export function Dialog({ label, width, close, children, center, padded = true, a
       }}
       onPointerDown={(e) => { pressed.current = e.target === e.currentTarget }}
       onClick={(e) => { if (e.target === e.currentTarget && pressed.current) close() }}>
-      <div class={'dlg' + (padded ? ' pad' : '')} style={`max-width:${width}px`}>{children}{over && <div class="drop"><span>{dropText}</span></div>}</div>
+      <div class={'dlg' + (padded ? ' pad' : '') + (tall ? ' tall' : '')} style={`max-width:${width}px`}>{children}{over && <div class="drop"><span>{dropText}</span></div>}</div>
     </dialog>
   )
 }

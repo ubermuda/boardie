@@ -95,13 +95,13 @@ radio buttons, and the loading ring are always circles.
 - One filled button per form or dialog, for the main action. The rest are gray.
 - ★ Buttons next to each other, or doing the same kind of job, have the same
   height.
-- ★ Buttons in a card's main area are smaller than the ones in its sidebar.
+- ★ Buttons in a card's main area are smaller than the ones for the whole card.
 
 | Where | Height |
 |---|---|
 | Pages and dialogs | 44 px |
 | Small, in rows and in forms on the board | 36 px |
-| A card's sidebar | 40 px |
+| The row under a card's title | 36 px, or 40 px on a phone |
 | A card's main area | 32 px |
 
 - ★ A button that switches a view, like History, is highlighted while it is on.
@@ -225,8 +225,23 @@ radio buttons, and the loading ring are always circles.
   Only the icon is in the left margin.
 - ★ A second view, like a card's history, replaces the content of the dialog.
   Don't stack windows, except to ask a question. Unsaved text is kept behind it.
+- An open card is never taller than the window. The title and the row of buttons under it
+  stay, and the rest scrolls, with the same fade at its edges as a list. Only a phone held
+  sideways scrolls everything.
+- What can be done with a whole card is in that row, not in a sidebar: a column that is
+  empty below its buttons takes width from the text for nothing. On a phone the row has
+  only icons, next to the list.
+- What a button adds out of sight scrolls into view.
 - Where a file can be dropped, the whole window takes it, so a near miss doesn't
   make the browser open the file.
+
+## Long text
+
+- A description is for reading: 16 px, with lines of about 80 characters and a line height
+  of 1.6. There is more space above a heading than below it, and a little between the
+  items of a list. Comments are more compact.
+- The box to edit it grows with the text up to half the window. Save and Cancel are right
+  under it, above the preview.
 
 ## Comments
 
@@ -259,7 +274,7 @@ radio buttons, and the loading ring are always circles.
 - One finger scrolls, and holding for a moment picks something up. Letting go of a card
   without having moved it opens its menu, where the finger was. There is no room for a second menu next to that
   one, so the lists to move to take its place.
-- Where a list or an open message has more out of sight, that edge fades over 32 px. A
+- Where a list, an open card, or an open message has more out of sight, that edge fades over 32 px. A
   card that gets the focus stops outside the fade.
 - ★ The scrollbar of a list only shows while the pointer is over the list. It takes no
   room: it lies on top of the right edge of the cards.

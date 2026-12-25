@@ -1,3 +1,4 @@
+import { Archive } from 'lucide'
 import { signal } from '@preact/signals'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
@@ -13,13 +14,21 @@ import { back } from './router'
 import { boardPath, canEdit, loadCard, loadHistory, problem, run, session, shownBoard, shownCard, type ShownCard } from './store'
 import { toast } from './toast'
 import type { Attachment, Comment, HistoryEntry, Item } from './types'
-import { Act, Auto, Clip, Close, Dialog, Edit, Face, focus, Person, plural, Plus, question, Speech, State, Text, Time, useLeave, Wait, who } from './ui'
+import { Act, Auto, Clip, Close, Dialog, Edit, Face, focus, icon, Person, plural, Plus, question, Speech, State, Text, Time, useLeave, Wait, who } from './ui'
 
+const Box = icon(Archive)
 const sure = (title: string, text: string, label: string, yes: () => void) => { question.value = { title, text, label, yes } }
 
 export function CardDialog({ id, board }: { id: string; board: string }) {
   const b = shownBoard(board).value, d = shownCard(id).value
   const [missing, setMissing] = useState(false), [history, setHistory] = useState(false)
+  // The history starts at its top, and the card comes back where it was.
+  const body = useRef<HTMLDivElement>(null), top = useRef(0)
+  const show = (on: boolean) => { if (on && !history) top.current = body.current!.scrollTop; setHistory(on) }
+  useLayoutEffect(() => { body.current?.scrollTo(0, history ? 0 : top.current) }, [history])
+  // What was just added can be out of sight, because the buttons always show.
+  const added = useRef(''), parts = (d?.checklists.length ?? 0) + (d?.attachments.length ?? 0)
+  useEffect(() => { if (added.current) [...body.current!.querySelectorAll(added.current)].at(-1)?.scrollIntoView({ block: 'center' }); added.current = '' }, [parts])
   useEffect(() => { loadCard(id).catch(() => setMissing(true)) }, [id])
   let front = d?.card
   if (!front && b) for (const cards of b.cards.values()) front ??= cards.find((c) => c.id === id)
@@ -27,9 +36,9 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
   if (!front) return missing ? <Dialog label="Card" width={420} close={close}><h2>This card doesn’t exist</h2><p>It may have been deleted.</p><button class="btn sec" onClick={close}>Close</button></Dialog> : null
   const c = front, archived = !!c.archivedAt, noList = !archived && !!b && !b.lists.some((l) => l.id === c.listId)
   const restore = async () => { const ok = await run('POST', `/cards/${id}/restore`); if (ok) toast(`${c.title} is back`); return ok }
-  const add = (files: Iterable<File>) => { if (!d || archived) return; setHistory(false); for (const f of files) attach(id, f, session.value.maxUploadMb) }
+  const add = (files: Iterable<File>) => { if (!d || archived) return; show(false); added.current = '.ft'; for (const f of files) attach(id, f, session.value.maxUploadMb) }
   return (
-    <Dialog label={c.title} width={820} close={close} padded={false} drop={add} dropText={d && !archived ? 'Drop to attach' : ''}>
+    <Dialog label={c.title} width={740} close={close} padded={false} tall drop={add} dropText={d && !archived ? 'Drop to attach' : ''}>
       <div class="ct">
         <div class="tt"><span class="cid">{c.code}</span><Edit class="field title" multiline aria-label="Card title" maxLength={500} value={c.title} readOnly={archived} save={(t: string) => renameCard(id, t)} /></div>
         <span class="slot"><State id={'title:' + id} /></span>
@@ -37,21 +46,22 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
       </div>
       {archived && <div class="note"><span class="grow">This card is archived.</span><Act class="btn sm" act={restore}>Restore</Act></div>}
       {noList && <div class="note"><span class="grow">This card’s list is archived. Restore the list to change the card.</span><Act class="btn sm" act={() => run('POST', `/lists/${c.listId}/restore`)}>Restore list</Act></div>}
-      <div class="two">
+      <div class="does">
+        <div class="tools" inert={archived}>
+          {b && !noList && <Choose label="List" value={c.listId} options={b.lists.map((l) => ({ id: l.id, name: l.name, dot: l.color }))} pick={(to) => moveCard(board, id, to, -1)} mark={<State id={'list:' + id} />} />}
+          <button class="btn sec" title="Add checklist" onClick={() => { show(false); added.current = '.kh'; createChecklist(id) }}><Plus /><Checklist /><span>Add checklist</span></button>
+          <label class="btn sec file" title="Attach a file"><Clip /><span>Attach a file</span><input type="file" multiple onChange={(e) => { add([...e.currentTarget.files ?? []]); e.currentTarget.value = '' }} /></label>
+        </div>
+        <button class="btn sec" title="History" aria-pressed={history} onClick={() => show(!history)}><Clock /><span>History</span></button>
+        {!archived && <button class="btn sec" title="Archive card" onClick={() => {
+          question.value = { title: 'Archive this card?', text: 'It leaves the board. You can bring it back from the archive.', label: 'Archive', safe: true, yes: () => { close(); archiveCard(board, id) } }
+        }}><Box /><span>Archive card</span></button>}
+      </div>
+      {/* It has the focus at first, so that the keys scroll it. */}
+      <div class="body" ref={body} tabIndex={-1} data-met>
         {/* The card stays there behind its history, so unsaved text is kept. */}
         <div class="parts" inert={archived} style={history ? 'display:none' : ''}>{d ? <Details d={d} /> : <Wait />}</div>
-        {history && d && <History d={d} archived={archived} back={() => setHistory(false)} />}
-        <aside>
-          <div class="tools" inert={archived}>
-          {b && !noList && <Choose label="List" value={c.listId} options={b.lists.map((l) => ({ id: l.id, name: l.name, dot: l.color }))} pick={(to) => moveCard(board, id, to, -1)} mark={<State id={'list:' + id} />} />}
-          <button class="btn sec" onClick={() => { setHistory(false); createChecklist(id) }}><Plus />Add checklist</button>
-          <label class="btn sec file"><Clip />Attach a file<input type="file" multiple onChange={(e) => { add([...e.currentTarget.files ?? []]); e.currentTarget.value = '' }} /></label>
-          </div>
-          <button class="btn sec" aria-pressed={history} onClick={() => setHistory(!history)}>History</button>
-          {!archived && <button class="btn sec" onClick={() => {
-            question.value = { title: 'Archive this card?', text: 'It leaves the board. You can bring it back from the archive.', label: 'Archive', safe: true, yes: () => { close(); archiveCard(board, id) } }
-          }}>Archive card</button>}
-        </aside>
+        {history && d && <History d={d} archived={archived} back={() => show(false)} />}
       </div>
     </Dialog>
   )
@@ -81,12 +91,10 @@ function Details({ d }: { d: ShownCard }) {
 }
 
 function History({ d, archived, back }: { d: ShownCard; archived: boolean; back: () => void }) {
-  const id = d.card.id, top = useRef<HTMLDivElement>(null)
-  // On a phone the button is far below.
-  useEffect(() => { top.current!.scrollIntoView({ block: 'nearest' }) }, [])
+  const id = d.card.id
   return (
     <section class="past">
-      <div class="head slim" ref={top}><h3 class="sect"><Clock size={16} />History<State id={'description:' + id} /></h3><button class="btn sm sec" onClick={back}>Back to the card</button></div>
+      <div class="head slim"><h3 class="sect"><Clock size={16} />History<State id={'description:' + id} /></h3><button class="btn sm sec" onClick={back}>Back to the card</button></div>
       {d.history.map((h) => <HistoryLine key={h.id} card={id} h={h} fixed={archived} />)}
       {d.moreHistory && <Act class="link" quiet act={() => loadHistory(id).catch(() => { problem.value = 'The older history couldn’t be loaded. Try again.' })}>Show older</Act>}
     </section>
@@ -135,11 +143,12 @@ function DescriptionPart({ id, text }: { id: string; text: string }) {
           // Escape would close the card and lose what was written.
           if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (draft === from.current) setDraft(null) }
         }}>
-          <textarea class="field" aria-label="Description" rows={7} ref={focus} value={draft} onInput={(e) => setDraft(e.currentTarget.value)} />
+          <textarea class="field long" aria-label="Description" rows={7} ref={focus} value={draft} onInput={(e) => setDraft(e.currentTarget.value)} />
           <p class="hint" style="margin:6px 0 10px">Markdown works: **bold**, `code`, # headings and - lists.</p>
           {text !== from.current && <p class="warn">The description changed while you were writing. Saving replaces it, and the other version stays in the history.</p>}
-          {draft.trim() && <div class="preview"><p class="hint strong">Preview</p><Markdown text={draft} /></div>}
+          {/* Above the preview, which can be long. */}
           <div class="acts"><button class="btn sm" onClick={save}>Save</button><button class="btn sm sec" onClick={() => setDraft(null)}>Cancel</button></div>
+          {draft.trim() && <div class="preview" style="margin-top:14px"><p class="hint strong">Preview</p><Markdown text={draft} /></div>}
         </Leave>
       )}
     </section>

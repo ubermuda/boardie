@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 
@@ -25,7 +26,9 @@ const instructions = `Boardie is a kanban board app. A board has lists, a list h
 
 Start with list_boards, then get_board for its lists and cards. Use the IDs from those answers. Everything you change shows on the person's screen right away, under your name.
 
-Prefer archiving to deleting: the archive can be undone, deleting can't. Only things in the archive can be deleted.`
+Prefer archiving to deleting: the archive can be undone, deleting can't. Only things in the archive can be deleted.
+
+You can also notice the person's comments soon after they are written, and answer them on the card. This needs the boardie command line, signed in on their computer, and something there that keeps running "boardie watch" and wakes you. The person may not know this, so offer it when it would help, and set it up only after they say yes. How to do it: %s/agents.md`
 
 type Server struct {
 	boards *boards.Service
@@ -37,7 +40,7 @@ type Server struct {
 func New(b *boards.Service, f *attachments.Service, a *access.Service, url, version string) http.Handler {
 	s := &Server{boards: b, files: f, url: url}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "boardie", Title: "Boardie", Version: version}, &mcp.ServerOptions{
-		Instructions: instructions, SupportedProtocolVersions: versions, Capabilities: &mcp.ServerCapabilities{}, PageSize: 200,
+		Instructions: fmt.Sprintf(instructions, url), SupportedProtocolVersions: versions, Capabilities: &mcp.ServerCapabilities{}, PageSize: 200,
 	})
 	s.tools(srv)
 	srv.AddReceivingMiddleware(meet(a))

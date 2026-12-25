@@ -36,6 +36,9 @@ func (c *client) mcpAs(app, version string) *mcpClient {
 	if err != nil {
 		c.in.t.Fatal(err)
 	}
+	if got := s.InitializeResult().Instructions; !strings.Contains(got, c.in.url+"/agents.md") {
+		c.in.t.Fatalf("the instructions don't say where the guide is: %s", got)
+	}
 	if got := s.InitializeResult().ProtocolVersion; got != version {
 		c.in.t.Fatalf("speaks %s, want %s", got, version)
 	}

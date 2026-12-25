@@ -1,3 +1,4 @@
+import { Bar } from './bar'
 import { Component, type JSX } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { signal, useComputed } from '@preact/signals'
@@ -117,7 +118,7 @@ function Column({ list: l, cards, index, last, moving, gone }: { list: List; car
         {!gone && <button class="ico" aria-label={`Options for ${l.name}`} aria-expanded={menuOpen} onClick={() => { menu.value = menuOpen ? null : l.id }}><Dots /></button>}
       </div>
       {menuOpen && <ListMenu list={l} index={index} last={last} collapse={collapse} />}
-      <Cards>{items}{isAdding && <AddCard list={l} gone={!!gone} />}</Cards>
+      <Cards>{items}{isAdding && <AddCard list={l} gone={!!gone} />}</Cards><Bar />
       {!isAdding && <button class="item add" onClick={() => { adding.value = l.id }}><Plus />Add a card</button>}
     </Panel>
   )

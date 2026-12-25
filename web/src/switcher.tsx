@@ -1,4 +1,5 @@
 // The bird in the bar. A click on it, or B, opens a menu to go to another board.
+import { Bar } from './bar'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { LayoutGrid } from 'lucide'
 import { newBoard } from './boards'
@@ -47,7 +48,7 @@ function Boards({ board, at, keys, close, leave }: { board: string | undefined; 
         {all.length > 0 && <><div class="some">{all.map((b) => {
           const early = () => { loadBoard(b.id).catch(() => {}) }
           return <a key={b.id} class="item" role="menuitem" href={boardPath(b.id)} data-first={b.id === next ? '' : undefined} aria-current={b.id === board ? 'page' : undefined} onClick={leave} onPointerEnter={early} onFocus={early}><span class="dot" data-c={b.color} /><span class="cut">{b.name}</span></a>
-        })}</div><hr /></>}
+        })}</div><hr /><Bar /></>}
         <button class="item" role="menuitem" onClick={() => { leave(); if (canEdit()) { newBoard.value = true; go('/') } }}><Plus />New board</button>
         <a class="item" role="menuitem" href="/" onClick={leave}><All />All boards</a>
       </Menu>

@@ -256,9 +256,13 @@ radio buttons, and the loading ring are always circles.
   one, so the lists to move to take its place.
 - Where a list or an open message has more out of sight, that edge fades over 32 px. A
   card that gets the focus stops outside the fade.
-- Scrollbars have no track, only a gray handle that suits light and dark. Everything
-  inside the page has thin ones. They don't fade with the edge. Many people only see them
-  while scrolling, but with a mouse on a Mac they always show, so test it like that.
+- ★ The scrollbar of a list only shows while the pointer is over the list. It takes no
+  room: it lies on top of the right edge of the cards.
+- It is a gray handle without a track that fades in and out, gets darker under the
+  pointer, and can be dragged (`web/src/bar.tsx`). The list of changes and the menu of
+  boards have the same one. On a touch screen the browser shows its own.
+- What else scrolls has the browser's scrollbar, thin inside the page, without a track.
+  With a mouse on a Mac it always shows and takes room, so test it like that.
 - The keyboard never covers what is being written, nor the button that saves it: the app
   gets as tall as the keyboard leaves free (`web/src/keyboard.ts`). Held sideways only
   a strip is left, and the field is scrolled into that.

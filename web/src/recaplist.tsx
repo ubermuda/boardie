@@ -1,4 +1,5 @@
 import { useState } from 'preact/hooks'
+import { Bar } from './bar'
 import { numberOf } from './codes'
 import { pastIcon } from './past'
 import { lines, type Line } from './recap'
@@ -13,7 +14,7 @@ export function RecapList() {
   const groups = new Map<string, Line[]>()
   for (const l of lines.value) { const g = groups.get(l.card ?? ''); g ? g.push(l) : groups.set(l.card ?? '', [l]) }
   const shown = [...groups].slice(0, all ? undefined : cards), hidden = groups.size - shown.length
-  return (
+  return <>
     <div class="told">
       {shown.map(([id, did]) => {
         // An archived card isn't on the board, and then the event knows its code.
@@ -30,5 +31,6 @@ export function RecapList() {
       })}
       {hidden > 0 && <button onClick={() => setAll(true)}>Show {hidden} more</button>}
     </div>
-  )
+    <Bar />
+  </>
 }

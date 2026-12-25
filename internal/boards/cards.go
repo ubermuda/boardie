@@ -14,25 +14,25 @@ func (s *Service) Card(ctx context.Context, id core.ID) (v CardView, err error) 
 		return v, err
 	}
 	err = s.tx.InSnapshot(ctx, func(ctx context.Context) error {
-		if v.Card, err = s.store.Card(ctx, a.OwnerID, id); err != nil {
+		if v.Card, err = s.card(ctx, a.OwnerID, id); err != nil {
 			return err
 		}
 		if v.Seq, err = s.journal.LastSeq(ctx, a.OwnerID); err != nil {
 			return err
 		}
-		if v.Description, err = s.store.Description(ctx, id); err != nil {
+		if v.Description, err = s.store.Description(ctx, v.Card.ID); err != nil {
 			return err
 		}
-		if v.Checklists, err = s.store.Checklists(ctx, id); err != nil {
+		if v.Checklists, err = s.store.Checklists(ctx, v.Card.ID); err != nil {
 			return err
 		}
-		if v.Items, err = s.store.Items(ctx, id); err != nil {
+		if v.Items, err = s.store.Items(ctx, v.Card.ID); err != nil {
 			return err
 		}
-		if v.Comments, err = s.store.Comments(ctx, id); err != nil {
+		if v.Comments, err = s.store.Comments(ctx, v.Card.ID); err != nil {
 			return err
 		}
-		v.History, err = s.store.History(ctx, id, "", HistoryPage)
+		v.History, err = s.store.History(ctx, v.Card.ID, "", HistoryPage)
 		return err
 	})
 	return v, err
@@ -44,10 +44,11 @@ func (s *Service) History(ctx context.Context, card, before core.ID) ([]HistoryE
 	if err != nil {
 		return nil, err
 	}
-	if _, err := s.store.Card(ctx, a.OwnerID, card); err != nil {
+	c, err := s.card(ctx, a.OwnerID, card)
+	if err != nil {
 		return nil, err
 	}
-	return s.store.History(ctx, card, before, HistoryPage)
+	return s.store.History(ctx, c.ID, before, HistoryPage)
 }
 
 // PreviousDescription returns the description kept with a history entry.
@@ -89,7 +90,7 @@ func (s *Service) CreateCard(ctx context.Context, list core.ID, n NewCard) (c Ca
 			return err
 		}
 		w.card = c.ID
-		if err := s.store.InsertCard(ctx, c, n.Description); err != nil {
+		if c.Code, err = s.store.InsertCard(ctx, c, n.Description); err != nil {
 			return err
 		}
 		w.setCard(c)
@@ -108,7 +109,7 @@ func (s *Service) cardPosition(ctx context.Context, owner, list, card core.ID, p
 	var err error
 	switch {
 	case p.After != nil:
-		prev, err := s.store.Card(ctx, owner, *p.After)
+		prev, err := s.card(ctx, owner, *p.After)
 		if err != nil && core.KindOf(err) != core.KindNotFound {
 			return "", err
 		}
@@ -152,7 +153,7 @@ func (s *Service) UpdateCard(ctx context.Context, id core.ID, p CardPatch) (c Ca
 				if err := s.store.UpdateCard(ctx, c); err != nil {
 					return err
 				}
-				if err := w.history(ctx, id, "renamed this card from “"+short(was)+"”", nil); err != nil {
+				if err := w.history(ctx, c.ID, "renamed this card from “"+short(was)+"”", nil); err != nil {
 					return err
 				}
 			}
@@ -238,10 +239,17 @@ func (s *Service) MoveCard(ctx context.Context, id, list core.ID, to Placement) 
 		if l.BoardID != board {
 			return core.Invalid("Cards can only move to a list on the same board.")
 		}
-		if to.After != nil && *to.After == id {
-			return nil
+		if to.After != nil {
+			after, err := s.cardID(ctx, w.owner, *to.After)
+			if err != nil {
+				return err
+			}
+			if after == c.ID {
+				return nil
+			}
+			to.After = &after
 		}
-		if c.Position, err = s.cardPosition(ctx, w.owner, list, id, to); err != nil {
+		if c.Position, err = s.cardPosition(ctx, w.owner, list, c.ID, to); err != nil {
 			return err
 		}
 		moved := c.ListID != list
@@ -251,7 +259,7 @@ func (s *Service) MoveCard(ctx context.Context, id, list core.ID, to Placement) 
 		}
 		w.setCard(c)
 		if moved {
-			return w.history(ctx, id, "moved this card to "+l.Name, nil)
+			return w.history(ctx, c.ID, "moved this card to "+l.Name, nil)
 		}
 		return nil
 	})
@@ -269,7 +277,7 @@ func (s *Service) ArchiveCard(ctx context.Context, id core.ID) error {
 		if err := s.store.UpdateCard(ctx, c); err != nil {
 			return err
 		}
-		return w.history(ctx, id, "archived this card", nil)
+		return w.history(ctx, c.ID, "archived this card", nil)
 	})
 }
 
@@ -277,7 +285,7 @@ func (s *Service) ArchiveCard(ctx context.Context, id core.ID) error {
 // from the board, the card goes to the first list.
 func (s *Service) RestoreCard(ctx context.Context, id core.ID) error {
 	return s.write(ctx, "card.restored", func(ctx context.Context, w *write) error {
-		c, err := s.store.Card(ctx, w.owner, id)
+		c, err := s.card(ctx, w.owner, id)
 		if err != nil || c.ArchivedAt == nil {
 			return err
 		}
@@ -304,7 +312,7 @@ func (s *Service) RestoreCard(ctx context.Context, id core.ID) error {
 			}
 			c.ListID = lists[0].ID
 		}
-		if c.Position, err = s.cardPosition(ctx, w.owner, c.ListID, id, Placement{}); err != nil {
+		if c.Position, err = s.cardPosition(ctx, w.owner, c.ListID, c.ID, Placement{}); err != nil {
 			return err
 		}
 		c.ArchivedAt = nil
@@ -312,13 +320,13 @@ func (s *Service) RestoreCard(ctx context.Context, id core.ID) error {
 		if err := s.store.UpdateCard(ctx, c); err != nil {
 			return err
 		}
-		return w.history(ctx, id, "restored this card", nil)
+		return w.history(ctx, c.ID, "restored this card", nil)
 	})
 }
 
 func (s *Service) DeleteCard(ctx context.Context, id core.ID) error {
 	return s.write(ctx, "card.deleted", func(ctx context.Context, w *write) error {
-		c, err := s.store.Card(ctx, w.owner, id)
+		c, err := s.card(ctx, w.owner, id)
 		if err != nil {
 			return err
 		}
@@ -363,10 +371,11 @@ func (s *Service) CreateChecklist(ctx context.Context, card core.ID, chosen *cor
 		return k, err
 	}
 	err = s.write(ctx, "checklist.created", func(ctx context.Context, w *write) error {
-		if _, err := w.activeCard(ctx, card); err != nil {
+		c, err := w.activeCard(ctx, card)
+		if err != nil {
 			return err
 		}
-		all, err := s.store.Checklists(ctx, card)
+		all, err := s.store.Checklists(ctx, c.ID)
 		if err != nil {
 			return err
 		}
@@ -374,7 +383,7 @@ func (s *Service) CreateChecklist(ctx context.Context, card core.ID, chosen *cor
 		if len(all) > 0 {
 			last = all[len(all)-1].Position
 		}
-		k = Checklist{ID: id, CardID: card, Name: name}
+		k = Checklist{ID: id, CardID: c.ID, Name: name}
 		if k.Position, err = between(last, ""); err != nil {
 			return err
 		}
@@ -382,7 +391,7 @@ func (s *Service) CreateChecklist(ctx context.Context, card core.ID, chosen *cor
 			return err
 		}
 		w.set("checklist", k.ID, k)
-		return w.history(ctx, card, "added the checklist "+short(k.Name), nil)
+		return w.history(ctx, c.ID, "added the checklist "+short(k.Name), nil)
 	})
 	return k, err
 }
@@ -566,7 +575,7 @@ func (s *Service) CreateComment(ctx context.Context, card core.ID, chosen *core.
 		if err != nil {
 			return err
 		}
-		m = Comment{ID: id, CardID: card, Author: w.actor.Ref(), Text: text, CreatedAt: core.Now()}
+		m = Comment{ID: id, CardID: c.ID, Author: w.actor.Ref(), Text: text, CreatedAt: core.Now()}
 		if err := s.store.InsertComment(ctx, m); err != nil {
 			return err
 		}
@@ -576,7 +585,7 @@ func (s *Service) CreateComment(ctx context.Context, card core.ID, chosen *core.
 		if err := s.store.UpdateCard(ctx, c); err != nil {
 			return err
 		}
-		return w.history(ctx, card, "commented", nil)
+		return w.history(ctx, c.ID, "commented", nil)
 	})
 	return m, err
 }
@@ -650,29 +659,29 @@ func (s *Service) file(ctx context.Context, event string, card core.ID, delta in
 		if err := s.store.UpdateCard(ctx, c); err != nil {
 			return err
 		}
-		return w.history(ctx, card, text, nil)
+		return w.history(ctx, c.ID, text, nil)
 	})
 }
 
-// CheckCard fails unless the actor can change the card.
-func (s *Service) CheckCard(ctx context.Context, id core.ID) error {
+// CheckCard returns the ID of a card, and fails unless the actor can change it.
+func (s *Service) CheckCard(ctx context.Context, ref core.ID) (core.ID, error) {
 	a, err := core.ActorFrom(ctx)
 	if err != nil {
-		return err
+		return "", err
 	}
 	w := &write{s: s, actor: a, owner: a.OwnerID}
-	_, err = w.activeCard(ctx, id)
-	return err
+	c, err := w.activeCard(ctx, ref)
+	return c.ID, err
 }
 
-// OwnsCard fails unless the actor can see the card.
-func (s *Service) OwnsCard(ctx context.Context, id core.ID) error {
+// OwnsCard returns the ID of a card, and fails unless the actor can see it.
+func (s *Service) OwnsCard(ctx context.Context, ref core.ID) (core.ID, error) {
 	a, err := core.ActorFrom(ctx)
 	if err != nil {
-		return err
+		return "", err
 	}
-	_, err = s.store.Card(ctx, a.OwnerID, id)
-	return err
+	c, err := s.card(ctx, a.OwnerID, ref)
+	return c.ID, err
 }
 
 // ExistingCards returns which of the given cards have not been deleted.

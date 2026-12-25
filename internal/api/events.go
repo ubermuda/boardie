@@ -38,11 +38,16 @@ func (s *Server) eventRoutes(api huma.API) {
 	huma.Register(api, op, func(ctx context.Context, in *struct {
 		After       int64   `query:"after" default:"-1" minimum:"-1" doc:"Sequence number to continue after. Without it, only new events are sent."`
 		LastEventID string  `header:"Last-Event-ID"`
-		Board       core.ID `query:"board" format:"uuid" doc:"Only events of this board"`
+		Board       core.ID `query:"board" doc:"Only events of this board, by ID or code"`
 	}) (*huma.StreamResponse, error) {
 		a, err := core.ActorFrom(ctx)
 		if err != nil {
 			return nil, answer(err)
+		}
+		if in.Board != "" {
+			if in.Board, err = s.Boards.BoardID(ctx, in.Board); err != nil {
+				return nil, answer(err)
+			}
 		}
 		var after int64
 		if _, err := fmt.Sscan(in.LastEventID, &after); err != nil {

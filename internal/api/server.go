@@ -130,6 +130,12 @@ type (
 	ByID       struct {
 		ID core.ID `path:"id" format:"uuid"`
 	}
+	ByBoard struct {
+		ID core.ID `path:"id" doc:"ID or code of the board" example:"HOME"`
+	}
+	ByCard struct {
+		ID core.ID `path:"id" doc:"ID or code of the card" example:"HOME-42"`
+	}
 )
 
 // add registers a call and turns the errors of the modules into answers.

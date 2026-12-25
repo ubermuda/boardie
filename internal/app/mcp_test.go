@@ -158,9 +158,26 @@ func TestMCP(t *testing.T) {
 			m.call("archive", obj{"type": "card", "id": first.ID}, nil)
 			m.call("delete", obj{"type": "card", "id": first.ID}, nil)
 			m.fails("doesn’t exist", "get_card", obj{"cardId": first.ID})
-			if _, text := m.try("get_card", obj{"cardId": "first"}); text != `"first" is not a valid ID.` {
+			if _, text := m.try("get_card", obj{"cardId": "first"}); text != `"first" is not a valid ID or code.` {
 				t.Fatalf("%q", text)
 			}
+			// Codes.
+			var c struct{ ID, Code, URL string }
+			m.call("create_board", obj{"name": "Garden", "code": "grdn"}, &c)
+			m.call("update_board", obj{"boardId": "GRDN", "code": "YARD"}, nil)
+			var y struct {
+				Code  string
+				Lists []thing
+			}
+			m.call("get_board", obj{"boardId": "grdn"}, &y)
+			m.call("create_card", obj{"listId": y.Lists[0].ID, "title": "Water it"}, &c)
+			if y.Code != "YARD" || c.Code != "YARD-1" || c.URL != in.url+"/c/YARD-1" {
+				t.Fatalf("%+v %+v", y, c)
+			}
+			m.call("add_comment", obj{"cardId": "yard-1", "text": "Done"}, nil)
+			m.call("archive", obj{"type": "card", "id": "GRDN-1"}, nil)
+			m.fails("has the code YARD", "create_board", obj{"name": "Other", "code": "YARD"})
+			m.fails("still leads there", "create_board", obj{"name": "Other", "code": "GRDN"})
 			m.fails("not both", "create_list", obj{"boardId": b.ID, "name": "Both", "first": true, "after": list.ID})
 			m.fails("not both", "move_card", obj{"cardId": second.ID, "listId": list.ID, "first": true, "after": third.ID})
 			m.fails("a name", "attach_file", obj{"cardId": second.ID, "name": " ", "text": "hello"})

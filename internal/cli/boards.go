@@ -14,7 +14,7 @@ import (
 )
 
 func (a *app) onBoard(c *cobra.Command) *cobra.Command {
-	c.Flags().StringVarP(&a.board, "board", "b", "", "the board, by name, ID or link (default: BOARDIE_BOARD, or look on all)")
+	c.Flags().StringVarP(&a.board, "board", "b", "", "the board, by code, name, ID or link (default: BOARDIE_BOARD, or look on all)")
 	pre := c.RunE
 	c.RunE = func(c *cobra.Command, args []string) error {
 		if a.board == "" {
@@ -87,7 +87,7 @@ func (a *app) boards() *cobra.Command {
 			for _, c := range b.CardsPerList {
 				n += c
 			}
-			rows = append(rows, []string{string(b.ID), b.Name, count(n, "card")})
+			rows = append(rows, []string{codeOr(b.Code, b.ID), b.Name, count(n, "card")})
 		}
 		a.table(rows)
 		return nil
@@ -109,12 +109,15 @@ func (a *app) boards() *cobra.Command {
 		return nil
 	})
 
-	var color string
+	var color, code string
 	var lists []string
-	add := command("add <name>", "Add a board", `boardie board add Website --list "To do" --list Doing --list Done`, cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
+	add := command("add <name>", "Add a board", `boardie board add Website --code WEB --list "To do" --list Doing --list Done`, cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
 		body := obj{"name": args[0]}
 		if color != "" {
 			body["color"] = color
+		}
+		if code != "" {
+			body["code"] = code
 		}
 		if len(lists) > 0 {
 			body["lists"] = lists
@@ -123,32 +126,36 @@ func (a *app) boards() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return a.say(b, "Added board %s\n%s  %s/b/%s", b.v.Name, b.v.ID, a.api.url, b.v.ID)
+		c := codeOr(b.v.Code, b.v.ID)
+		return a.say(b, "Added board %s\n%s  %s/b/%s", b.v.Name, c, a.api.url, c)
 	})
+	add.Flags().StringVar(&code, "code", "", "short code for its cards: HOME gives HOME-1, HOME-2 (default: made from the name)")
 	add.Flags().StringVar(&color, "color", "", "blue, coral, forest, plum or graphite")
 	add.Flags().StringArrayVar(&lists, "list", nil, "name of a list to start with; repeat for more")
 
-	var name, newColor string
-	edit := command("edit <board>", "Rename or recolor a board", "boardie board edit Website --name \"New website\"", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
+	var name, newCode, newColor string
+	edit := command("edit <board>", "Change a board's name, code or color", "boardie board edit Website --name \"New website\"", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
 		b, err := a.findBoard(ctx, args[0])
 		if err != nil {
 			return err
 		}
-		v, err := call[boards.Board](ctx, a, "PATCH", "/boards/"+string(b.id), some(obj{"name": name, "color": newColor}))
+		v, err := call[boards.Board](ctx, a, "PATCH", "/boards/"+string(b.id), some(obj{"name": name, "code": newCode, "color": newColor}))
 		if err != nil {
 			return err
 		}
-		return a.say(v, "Changed board %s", v.v.Name)
+		return a.say(v, "Changed board %s (%s)", v.v.Name, codeOr(v.v.Code, v.v.ID))
 	})
 	edit.Flags().StringVar(&name, "name", "", "the new name")
+	edit.Flags().StringVar(&newCode, "code", "", "the new code; links with the old one keep working")
 	edit.Flags().StringVar(&newColor, "color", "", "blue, coral, forest, plum or graphite")
-	edit.MarkFlagsOneRequired("name", "color")
+	edit.MarkFlagsOneRequired("name", "code", "color")
 
 	return group("board", "List, show, add and change boards", append([]*cobra.Command{list, show, add, edit}, a.archiving("board", "/boards/", a.findBoard)...)...)
 }
 
 func (a *app) showBoard(v boards.BoardView) {
-	a.line("%s%s\n%s  %s/b/%s", v.Board.Name, archivedMark(v.Board.ArchivedAt != nil), v.Board.ID, a.api.url, v.Board.ID)
+	code := codeOr(v.Board.Code, v.Board.ID)
+	a.line("%s%s\n%s  %s/b/%s", v.Board.Name, archivedMark(v.Board.ArchivedAt != nil), code, a.api.url, code)
 	for _, l := range v.Lists {
 		var cards []boards.Card
 		for _, c := range v.Cards {
@@ -162,7 +169,7 @@ func (a *app) showBoard(v boards.BoardView) {
 		}
 		a.line("\n%s (%s)  %s", l.Name, n, l.ID)
 		for _, c := range cards {
-			a.line("  %s  %s%s", c.ID, c.Title, extras(c))
+			a.line("  %s  %s%s", codeOr(c.Code, c.ID), c.Title, extras(c))
 		}
 	}
 }
@@ -351,7 +358,7 @@ func (a *app) archive() *cobra.Command {
 			if i.Type != "board" {
 				where = "on " + i.BoardName
 			}
-			rows = append(rows, []string{string(i.ID), i.Type, i.Name, where, i.ArchivedAt.Local().Format("2006-01-02 15:04")})
+			rows = append(rows, []string{codeOr(i.Code, i.ID), i.Type, i.Name, where, i.ArchivedAt.Local().Format("2006-01-02 15:04")})
 		}
 		a.table(rows)
 		return nil

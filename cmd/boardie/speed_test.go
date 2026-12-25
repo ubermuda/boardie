@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -86,7 +87,7 @@ func TestSpeedAndMemory(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 
-	type thing struct{ ID string }
+	type thing struct{ ID, Code string }
 	send("POST", "/api/v1/setup", map[string]any{"email": "sam@example.com", "password": "correct horse battery"}, nil)
 	var b struct {
 		Board thing
@@ -105,31 +106,62 @@ func TestSpeedAndMemory(t *testing.T) {
 		t.Fatalf("%d cards", len(b.Cards))
 	}
 
+	report := func(what string, all []time.Duration) {
+		t.Helper()
+		slices.Sort(all)
+		median, p95 := all[len(all)/2], all[len(all)*95/100]
+		t.Logf("%-36s median %5.1f ms, 95%% within %5.1f ms", what, ms(median), ms(p95))
+		if median > mostTime {
+			t.Errorf("%s takes %.0f ms, more than %.0f", what, ms(median), ms(mostTime))
+		}
+	}
 	measure := func(what string, fn func(i int)) {
 		t.Helper()
-		all := make([]time.Duration, 40)
+		all := make([]time.Duration, 200)
 		for i := range all {
 			at := time.Now()
 			fn(i)
 			all[i] = time.Since(at)
 		}
-		slices.Sort(all)
-		median, slow := all[20], all[37]
-		t.Logf("%-32s median %5.1f ms, slowest but two %5.1f ms", what, ms(median), ms(slow))
-		if median > mostTime {
-			t.Errorf("%s takes %.0f ms, more than %.0f", what, ms(median), ms(mostTime))
-		}
+		report(what, all)
 	}
 	measure("opening a board of 1,000 cards", func(int) { send("GET", board, nil, nil) })
-	measure("its page", func(int) { send("GET", "/b/"+made.ID, nil, nil) })
+	measure("the same, by its code", func(int) { send("GET", "/api/v1/boards/"+made.Code, nil, nil) })
+	measure("its page", func(int) { send("GET", "/b/"+made.Code, nil, nil) })
 	measure("the list of boards", func(int) { send("GET", "/api/v1/boards", nil, nil) })
 	measure("opening a card", func(i int) { send("GET", "/api/v1/cards/"+b.Cards[i].ID, nil, nil) })
+	measure("opening a card by its code", func(i int) { send("GET", "/api/v1/cards/"+b.Cards[i].Code, nil, nil) })
 	measure("moving a card", func(i int) {
-		send("POST", "/api/v1/cards/"+b.Cards[i*7].ID+"/move", map[string]any{"listId": b.Lists[i%5].ID, "first": true}, nil)
+		send("POST", "/api/v1/cards/"+b.Cards[i*3].ID+"/move", map[string]any{"listId": b.Lists[i%5].ID, "first": true}, nil)
 	})
 	measure("adding a card", func(i int) {
 		send("POST", "/api/v1/lists/"+b.Lists[i%5].ID+"/cards", map[string]any{"title": "One more"}, nil)
 	})
+
+	const agents, each = 8, 25
+	all := make([]time.Duration, agents*each)
+	var wg sync.WaitGroup
+	for a := range agents {
+		wg.Go(func() {
+			for i := range each {
+				at := time.Now()
+				send("POST", "/api/v1/lists/"+b.Lists[a%5].ID+"/cards", map[string]any{"title": "At the same time"}, nil)
+				all[a*each+i] = time.Since(at)
+			}
+		})
+	}
+	wg.Wait()
+	report("adding a card, 8 agents at once", all)
+	send("GET", board, nil, &b)
+	codes := map[string]bool{}
+	for _, c := range b.Cards {
+		codes[c.Code] = true
+	}
+	for i := range b.Cards {
+		if c := fmt.Sprintf("%s-%d", made.Code, i+1); !codes[c] {
+			t.Fatalf("there is no %s", c)
+		}
+	}
 
 	// Idle, right after all that work.
 	time.Sleep(time.Second)

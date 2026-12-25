@@ -188,7 +188,10 @@ radio buttons, and the loading ring are always circles.
 - ★ It winks now and then on setup and sign-in, and flaps its wing once when "You're
   connected" opens. Everywhere else in the app it is still, also in the bar and the browser
   tab, where it is too small for it.
-- In the README it winks too. The owner found it singing, with notes, weird.
+- ★ In the README it tweets: it lifts its head, opens its beak five times in quick
+  succession, and big notes fly out past the square. Then it lowers its head, flutters its
+  wing in eight very quick beats, and rests for four seconds. The open beak shows the
+  background, not a mouth.
 - The first wink comes 3 seconds after the page opens, and then there is one every 11
   seconds. The flapping takes 1.2 seconds. With less motion it doesn't move at all.
 - Next to another picture, as when approving an agent, it doesn't wink.

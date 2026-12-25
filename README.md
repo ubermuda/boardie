@@ -177,7 +177,8 @@ just check    # everything that must pass before a merge
 
 The server is written in Go and the web app in TypeScript with Preact.
 [CLAUDE.md](CLAUDE.md) explains how the code is organized, [DESIGN.md](DESIGN.md) how
-things look and behave, and [docs/product.md](docs/product.md) what was decided and why.
+things look and behave, and [docs/decisions](docs/decisions/README.md) what was decided
+and why.
 
 Bug reports and pull requests are welcome. For anything big, open an
 [issue](https://github.com/ubermuda/boardie/issues) first. GitHub runs the checks on

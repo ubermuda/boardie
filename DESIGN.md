@@ -11,13 +11,17 @@ reason, and this file changes with it.
 
 Only design goes here: looks, layout, wording, and how things respond to being used. A
 rule belongs here if it would also help on a screen that doesn't exist yet. What a
-feature does, or that it exists, goes in `docs/product.md`.
+feature does isn't design. If the reason for it isn't obvious, it gets a record in
+`docs/decisions`.
 
 ## Principles
 
 - ★ Instant: a change shows at once. Saving happens behind the scenes.
 - Never lose what someone typed. If saving fails, the text comes back. A form with
   text in it doesn't close by itself.
+- What somebody else changes never interrupts what a person is doing. A list stays open
+  while a card is being written in it, and an open card keeps its unsaved text when its
+  list is archived.
 - Stay quiet until needed. Forms, options, and history wait behind a click.
 - Everything works with a mouse, a finger, and a keyboard, in light and dark.
 
@@ -202,6 +206,8 @@ radio buttons, and the loading ring are always circles.
 
 - ★ Destructive actions ask first, in the app's own dialog and never the
   browser's. Use `question` in `web/src/ui.tsx`.
+- The A key on the board is the one exception: it archives a card at once, and a message
+  offers Undo. Archiving a card from inside it, a list, or a board asks first.
 - The dialog names the thing, and says what goes with it and whether it can be undone.
   The focus starts on Cancel.
 - The button repeats the verb. It is red when there is no way back, and blue

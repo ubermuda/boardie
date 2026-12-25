@@ -1,0 +1,58 @@
+# Decisions
+
+Why Boardie is the way it is, for choices that the code can't explain. Each has a short
+record:
+
+- An **ADR** (architecture decision record) is about how it is built.
+- A **PDR** (product decision record) is about what it does, and what it leaves out.
+
+How things look and respond is in [DESIGN.md](../../DESIGN.md). What a feature does is in
+the guides and the code, and doesn't need a record.
+
+## Architecture
+
+| | Decision | Status |
+|---|---|---|
+| [ADR-001](adr-001-postgresql-only.md) | PostgreSQL is the only database | Replaced by ADR-006 |
+| [ADR-002](adr-002-go-server.md) | The server is written in Go | Accepted |
+| [ADR-003](adr-003-one-implementation.md) | Each feature is written once, in a module | Accepted |
+| [ADR-004](adr-004-push-and-optimistic.md) | The server pushes, and changes show at once | Accepted |
+| [ADR-005](adr-005-skill-at-running-version.md) | The skill is a file in the repository, linked at the running version | Accepted |
+| [ADR-006](adr-006-sqlite-too.md) | SQLite next to PostgreSQL | Accepted |
+| [ADR-007](adr-007-loose-mcp-answers.md) | MCP tools don't promise which fields they answer | Accepted |
+| [ADR-008](adr-008-no-legacy-behavior.md) | No code for how earlier versions worked | Accepted |
+
+## Product
+
+| | Decision | Status |
+|---|---|---|
+| [PDR-001](pdr-001-one-person.md) | One person and their agents | Accepted |
+| [PDR-002](pdr-002-simple-first.md) | Simple first, and what is left out | Accepted |
+| [PDR-003](pdr-003-agents-can-do-everything.md) | Agents can do everything on boards | Accepted |
+| [PDR-004](pdr-004-agpl.md) | Open source under the AGPL | Accepted |
+| [PDR-005](pdr-005-no-account-at-home.md) | No account needed on a local network | Accepted |
+| [PDR-006](pdr-006-names-are-never-changed.md) | A taken name is an error | Accepted |
+| [PDR-007](pdr-007-never-updates-itself.md) | Boardie never updates itself | Accepted |
+| [PDR-008](pdr-008-changes-while-away.md) | A message tells what changed while away | Accepted |
+| [PDR-009](pdr-009-collapsed-per-device.md) | Each device remembers its collapsed lists | Accepted |
+| [PDR-010](pdr-010-short-codes.md) | Boards and cards have short codes | Accepted |
+| [PDR-011](pdr-011-agent-logos.md) | Agents show the logo of their app | Accepted |
+| [PDR-012](pdr-012-one-address.md) | A card's address is its board's address with the number added | Accepted |
+
+## When to write one
+
+Write a record when someone could later undo the choice without knowing why it was made:
+another option was seriously considered, something was left out on purpose, or the reason
+isn't visible in the code. Most features don't need one.
+
+## How to write one
+
+1. Copy [template.md](template.md) to `adr-` or `pdr-`, the next number, and a few words.
+2. Keep it under a page. Give the real reason. If nobody gave one, say so instead of
+   making one up.
+3. Say who decided. "The owner" is for what the owner asked for or confirmed, and needs
+   their yes to change. "Chosen while building" can change for a good reason.
+4. Add it to the table above, in the same pull request as the change.
+
+A record isn't rewritten when the decision changes. Write a new one, and set the status of
+the old one to "Replaced by" with a link. Correcting a mistake is fine.

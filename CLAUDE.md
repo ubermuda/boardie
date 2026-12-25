@@ -3,10 +3,9 @@
 Boardie: a small, fast, self-hosted kanban board for one person and their agents.
 Go server, TypeScript web app, PostgreSQL, AGPL.
 
-- **Product decisions:** `docs/product.md`.
-- **Design:** read `DESIGN.md` before changing anything people see, and add new
-  design decisions there. What a feature does isn't design: it goes in
-  `docs/product.md`.
+- Product decisions are in `docs/product.md`.
+- Read `DESIGN.md` before changing anything people see, and add new design decisions
+  there. What a feature does isn't design: it goes in `docs/product.md`.
 
 ## Git
 
@@ -20,8 +19,8 @@ when, and with which number: never create a version tag on your own.
 
 ## Commands
 
-Only Docker, Node and `just` are needed. Go runs in a container through
-`scripts/go`. `just` lists every command.
+Only Docker, Node, and `just` are needed. Go runs in a container through `scripts/go`.
+`just` lists every command.
 
 After changing the Dockerfile, `compose.yaml`, a migration, or the backup
 scripts, also run `just check-install`. To try another PostgreSQL version:
@@ -30,10 +29,10 @@ supported versions are 15 and 19.
 
 ## How the server is built
 
-- `internal/core`: IDs, errors, actors, events and the interfaces modules share.
-- `internal/boards`, `attachments`, `access`, `live`, `updates`: the modules. Each holds
-  its own rules and defines the store it needs. They don't import the database,
-  the API or MCP, and use each other only through public functions and events.
+- `internal/core`: IDs, errors, actors, events, and the interfaces modules share.
+- `internal/boards`, `attachments`, `access`, `live`, `updates`: the modules. Each
+  holds its own rules and defines the store it needs. They don't import the database,
+  the API, or MCP, and use each other only through public functions and events.
 - `internal/postgres`: the only place with SQL. Edit `migrations/` and
   `queries/`, then run `just generate`.
 - `internal/storetest`: what any database must pass.
@@ -41,8 +40,8 @@ supported versions are 15 and 19.
   feature goes in the module first, then gets one API operation and one MCP tool.
 - `internal/web`: serves the built web app from `web/`.
 
-Every change goes through a module's `write`: the change, its card history and
-one event are saved in one transaction. Live updates are those events.
+Every change goes through a module's `write`: the change, its card history, and one
+event are saved in one transaction. Live updates are those events.
 
 ## Rules
 
@@ -52,8 +51,8 @@ one event are saved in one transaction. Live updates are those events.
 - Nothing loads from other servers, and no usage data is sent. The one request to the
   outside is the check for updates (`internal/updates`): only when asked for or turned
   on, and it says nothing about the install.
-- The interface says "agents and scripts" and "key", never identity, token or
-  account for them.
+- The interface says "agents and scripts" and "key", never identity, token, or account
+  for them.
 - Board and card titles never appear in pages served without signing in.
 - No end-to-end browser tests for now.
 - `cmd/boardie/speed_test.go` fails when an answer takes over 50 ms with 1,000

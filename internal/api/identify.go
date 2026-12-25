@@ -25,6 +25,8 @@ type Visitor struct {
 	SignedIn bool
 	// Local is known for browsers that aren't signed in.
 	Local bool
+	// NotLocal is why Local is false, for browsers that aren't signed in.
+	NotLocal string
 	// Failed is why a key was refused.
 	Failed error
 	// Still checks that the visitor has not lost access since.
@@ -107,8 +109,8 @@ func (s *Server) browser(r *http.Request) (Visitor, error) {
 			return err == nil && s.sessions.GetString(ctx, sessionOwner) == owner
 		}}, nil
 	}
-	if local, _ := s.Network.Local(r); !local {
-		return Visitor{}, nil
+	if local, reason := s.Network.Local(r); !local {
+		return Visitor{NotLocal: reason}, nil
 	}
 	a, err := s.Access.Account(ctx)
 	if core.KindOf(err) == core.KindNotFound {

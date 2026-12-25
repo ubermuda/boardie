@@ -1312,6 +1312,8 @@ export interface components {
             canSkip?: boolean;
             /** @description The full hash of the commit it was built from, when that is known. Only when the boards can be used. */
             commit?: string;
+            /** @description Setup can't skip the account, because Docker hides where this visit comes from */
+            hidden?: boolean;
             /** Format: int64 */
             maxUploadMb: number;
             /** @description The install has no email and password */

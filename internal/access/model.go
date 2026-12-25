@@ -16,6 +16,9 @@ type Account struct {
 	Email        string
 	PasswordHash string
 	LocalSignIn  LocalSignIn
+	// HiddenIsLocal counts visits as local when Docker hides where they come
+	// from. Some of those can come from a public network.
+	HiddenIsLocal bool
 	// OIDCIssuer and OIDCSubject identify the linked OpenID Connect sign-in.
 	OIDCIssuer  string
 	OIDCSubject string

@@ -2,11 +2,11 @@
 SELECT * FROM account;
 
 -- name: InsertAccount :exec
-INSERT INTO account (owner_id, email, password_hash, local_sign_in, oidc_issuer, oidc_subject, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7);
+INSERT INTO account (owner_id, email, password_hash, local_sign_in, oidc_issuer, oidc_subject, created_at, hidden_is_local)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
 
 -- name: UpdateAccount :exec
-UPDATE account SET email = $1, password_hash = $2, local_sign_in = $3, oidc_issuer = $4, oidc_subject = $5, reset_hash = $6, reset_until = $7;
+UPDATE account SET email = $1, password_hash = $2, local_sign_in = $3, oidc_issuer = $4, oidc_subject = $5, reset_hash = $6, reset_until = $7, hidden_is_local = $8;
 
 -- name: Secret :one
 INSERT INTO secrets (name, value) VALUES ($1, $2)

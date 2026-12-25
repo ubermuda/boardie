@@ -38,7 +38,7 @@ func fill(t *testing.T, d database.DB) {
 		table  string
 		values []any
 	}{
-		{"account (only_one, owner_id, email, password_hash, local_sign_in, oidc_issuer, oidc_subject, reset_hash, reset_until, created_at)", []any{true, owner, text, "h", "ask", "", "", bin, at, at}},
+		{"account (only_one, owner_id, email, password_hash, local_sign_in, oidc_issuer, oidc_subject, reset_hash, reset_until, created_at, hidden_is_local)", []any{true, owner, text, "h", "ask", "", "", bin, at, at, true}},
 		{"secrets (name, value)", []any{"key", bin}},
 		{"sessions (token, data, expires)", []any{"token", bin, at}},
 		{"agents (id, owner_id, name, kind, key_hash, key_ending, created_at, last_active_at, color, icon)", []any{agent, owner, text, "key", bin, "abcd", at, nil, "rose", "claude"}},

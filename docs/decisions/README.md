@@ -39,6 +39,7 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [PDR-012](pdr-012-one-address.md) | A card's address is its board's address with the number added |
 | [PDR-013](pdr-013-no-sign-in-is-a-choice.md) | No sign-in on the local network is the owner's choice |
 | [PDR-014](pdr-014-seen-per-account.md) | A message tells what changed while away, and what was seen is kept for the account |
+| [PDR-015](pdr-015-hidden-visits.md) | The owner can count visits that Docker hides as local |
 
 ## When to write one
 

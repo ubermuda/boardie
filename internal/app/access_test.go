@@ -249,6 +249,84 @@ func TestSetupWithHiddenAddress(t *testing.T) {
 	}
 }
 
+// The owner can count visits that Docker hides as local. Nobody else gets in with that.
+func TestHiddenVisitsAsLocal(t *testing.T) {
+	const docker = "172.30.0.1"
+	begin := func(t *testing.T) *install {
+		in := start(t)
+		in.app.API.Network.Gateway = netip.MustParseAddr(docker)
+		return in
+	}
+	yes, no := obj{"hiddenIsLocal": true}, obj{"hiddenIsLocal": false}
+	// strangers are never let in: a public network, also with made-up addresses,
+	// a name that points here, and a proxy that doesn't say.
+	strangers := func(in *install) []*client {
+		rebound := in.from(docker)
+		rebound.host = "evil.example"
+		return []*client{in.from(outside), in.from(docker + ", " + outside), in.from(home + ", " + outside), rebound, in.from("")}
+	}
+	elsewhere := func(in *install) *client {
+		c := in.from(docker)
+		c.head = map[string]string{"Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example"}
+		return c
+	}
+
+	t.Run("without an account", func(t *testing.T) {
+		in := begin(t)
+		hidden := in.from(docker)
+		for _, body := range []any{nil, obj{}, no} {
+			hidden.fails(403, "POST", "/api/v1/setup/skip", body) // it has to be asked for
+		}
+		for _, c := range append(strangers(in), elsewhere(in)) {
+			c.fails(403, "POST", "/api/v1/setup/skip", yes)
+		}
+		hidden.ok("POST", "/api/v1/setup/skip", yes, nil)
+		hidden.want("open", true)
+		in.from(home).want("open", true)
+		for _, c := range strangers(in) {
+			c.want("signed-out", false)
+			c.fails(401, "GET", "/api/v1/boards", nil)
+		}
+		elsewhere(in).fails(403, "POST", "/api/v1/boards", obj{"name": "x"})
+		// Turning it off could lock everybody out, until there is a way to sign in.
+		hidden.fails(422, "PATCH", "/api/v1/settings/sign-in", no)
+		hidden.ok("PUT", "/api/v1/password", obj{"email": email, "password": password}, nil)
+		hidden.ok("PATCH", "/api/v1/settings/sign-in", no, nil)
+		in.from(docker).want("signed-out", false)
+		in.from(home).want("open", false)
+	})
+
+	t.Run("set up from the local network", func(t *testing.T) {
+		in := begin(t)
+		in.from(home).ok("POST", "/api/v1/setup/skip", nil, nil)
+		in.from(docker).want("signed-out", false) // nobody chose it
+		in.from(home).ok("PATCH", "/api/v1/settings/sign-in", yes, nil)
+		in.from(docker).want("open", true)
+	})
+
+	t.Run("with an account", func(t *testing.T) {
+		in := begin(t)
+		owner, hidden := in.setUp(), in.from(docker)
+		owner.ok("PATCH", "/api/v1/settings/sign-in", yes, nil)
+		hidden.want("signed-out", false) // local, and that still has to sign in
+		owner.ok("PATCH", "/api/v1/settings/sign-in", obj{"localSignIn": "skip"}, nil)
+		var s struct {
+			LocalSignIn   string
+			HiddenIsLocal bool
+		}
+		if owner.ok("GET", "/api/v1/settings/sign-in", nil, &s); s.LocalSignIn != "skip" || !s.HiddenIsLocal {
+			t.Fatalf("one changed the other: %+v", s)
+		}
+		hidden.want("open", false)
+		hidden.fails(401, "PATCH", "/api/v1/settings/sign-in", no)
+		for _, c := range strangers(in) {
+			c.want("signed-out", false)
+		}
+		owner.ok("PATCH", "/api/v1/settings/sign-in", no, nil)
+		hidden.want("signed-out", false)
+	})
+}
+
 // The command on the server helps when the network isn't recognised any more.
 func TestResetWithoutAnAccount(t *testing.T) {
 	in := start(t)

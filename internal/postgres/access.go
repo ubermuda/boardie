@@ -18,21 +18,21 @@ var _ access.Store = (*DB)(nil)
 func (d *DB) Account(ctx context.Context) (access.Account, error) {
 	r, err := d.q(ctx).Account(ctx)
 	return access.Account{
-		OwnerID: r.OwnerID, Email: r.Email, PasswordHash: r.PasswordHash, LocalSignIn: access.LocalSignIn(r.LocalSignIn),
+		OwnerID: r.OwnerID, Email: r.Email, PasswordHash: r.PasswordHash, LocalSignIn: access.LocalSignIn(r.LocalSignIn), HiddenIsLocal: r.HiddenIsLocal,
 		OIDCIssuer: r.OidcIssuer, OIDCSubject: r.OidcSubject, ResetHash: r.ResetHash, ResetUntil: r.ResetUntil, CreatedAt: r.CreatedAt,
 	}, translate(err, "account")
 }
 
 func (d *DB) InsertAccount(ctx context.Context, a access.Account) error {
 	return translate(d.q(ctx).InsertAccount(ctx, db.InsertAccountParams{
-		OwnerID: a.OwnerID, Email: a.Email, PasswordHash: a.PasswordHash, LocalSignIn: string(a.LocalSignIn),
+		OwnerID: a.OwnerID, Email: a.Email, PasswordHash: a.PasswordHash, LocalSignIn: string(a.LocalSignIn), HiddenIsLocal: a.HiddenIsLocal,
 		OidcIssuer: a.OIDCIssuer, OidcSubject: a.OIDCSubject, CreatedAt: a.CreatedAt,
 	}), "account")
 }
 
 func (d *DB) UpdateAccount(ctx context.Context, a access.Account) error {
 	return d.q(ctx).UpdateAccount(ctx, db.UpdateAccountParams{
-		Email: a.Email, PasswordHash: a.PasswordHash, LocalSignIn: string(a.LocalSignIn),
+		Email: a.Email, PasswordHash: a.PasswordHash, LocalSignIn: string(a.LocalSignIn), HiddenIsLocal: a.HiddenIsLocal,
 		OidcIssuer: a.OIDCIssuer, OidcSubject: a.OIDCSubject, ResetHash: a.ResetHash, ResetUntil: a.ResetUntil,
 	})
 }

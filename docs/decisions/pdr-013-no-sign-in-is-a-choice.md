@@ -1,6 +1,7 @@
 # PDR-013: No sign-in on the local network is the owner's choice
 
-- Status: Accepted. Replaces [PDR-005](archive/pdr-005-no-account-at-home.md).
+- Status: Accepted. Replaces [PDR-005](archive/pdr-005-no-account-at-home.md). What happens
+  when Docker hides where a visit comes from is now in [PDR-015](pdr-015-hidden-visits.md).
 - Date: 2026-12-25
 - Decided by: the owner. The wording and the page were chosen while building.
 

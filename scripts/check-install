@@ -22,6 +22,15 @@ for file in compose.yaml compose.sqlite.yaml; do
 	docker compose up -d --wait --quiet-pull
 	node scripts/check-install.mjs fill "$tmp/$file.json"
 	scripts/backup "$tmp/$file"
+	# A copy that was cut off is refused, and the boards stay as they are.
+	for part in database.dump boardie.db files.tar; do
+		[ -f "$tmp/$file/$part" ] || continue
+		cp -R "$tmp/$file" "$tmp/cut"
+		head -c $(($(wc -c <"$tmp/$file/$part") * 2 / 3)) "$tmp/$file/$part" >"$tmp/cut/$part"
+		if scripts/restore "$tmp/cut" --yes; then echo "A cut-off $part was restored" >&2; exit 1; fi
+		node scripts/check-install.mjs kept "$tmp/$file.json"
+		rm -r "$tmp/cut"
+	done
 	docker compose down -v 2>/dev/null
 	docker compose up -d --wait 2>/dev/null
 	node scripts/check-install.mjs empty "$tmp/$file.json"

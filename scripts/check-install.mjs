@@ -40,6 +40,6 @@ if (step === 'fill') {
   const s = JSON.parse(fs.readFileSync(state, 'utf8'))
   await call('POST', '/api/v1/session', account)
   assert.deepEqual(await everything(s), s.all)
-  await attach(s.card, 'after.txt', 'The folder can still be written to')
+  if (step === 'same') await attach(s.card, 'after.txt', 'The folder can still be written to')
 }
 console.log(`${step}: ok`)

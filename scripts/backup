@@ -14,4 +14,5 @@ else
 	docker compose exec -T app boardie backup >"$to/boardie.db"
 fi
 docker compose cp app:/data/files - >"$to/files.tar"
+scripts/check-backup "$to" || { echo "Make a new backup, and don't rely on this one." >&2; exit 1; }
 echo "Saved in $to"

@@ -6,16 +6,17 @@ cd "$(dirname "$0")/.."
 from=${1:?give the folder of a backup}
 if docker compose config --services | grep -qx db; then kind=PostgreSQL database=$from/database.dump; else kind=SQLite database=$from/boardie.db; fi
 [ -s "$database" ] && [ -s "$from/files.tar" ] || { echo "There is no complete $kind backup in $from"; exit 1; }
+if [ $kind = PostgreSQL ]; then docker compose up -d --wait db; fi
+scripts/check-backup "$from" || { echo "Nothing was replaced." >&2; exit 1; }
 if [ "${2:-}" != --yes ]; then
 	printf 'This replaces every board in this install. Type yes to go on: '
 	read -r answer
 	[ "$answer" = yes ] || exit 1
 fi
 if [ $kind = PostgreSQL ]; then
-	docker compose up -d --wait db
 	docker compose stop app
 	# The dump is read completely before anything is replaced, in one transaction.
-	docker compose exec -T db sh -c 'cat >/tmp/restore.dump && pg_restore -l /tmp/restore.dump >/dev/null &&
+	docker compose exec -T db sh -c 'cat >/tmp/restore.dump && pg_restore -f /dev/null /tmp/restore.dump &&
 		psql -q -v ON_ERROR_STOP=1 -U boardie -d postgres -c "DROP DATABASE IF EXISTS boardie WITH (FORCE)" -c "CREATE DATABASE boardie" &&
 		pg_restore -U boardie -d boardie --no-owner --exit-on-error --single-transaction /tmp/restore.dump; s=$?; rm -f /tmp/restore.dump; exit $s' <"$database"
 else

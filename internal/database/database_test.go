@@ -226,8 +226,10 @@ func TestBackup(t *testing.T) {
 	}
 	release()
 
-	if err := sqlite.Restore(t.Context(), address, bytes.NewReader(saved.Bytes()[:saved.Len()/2])); err == nil {
-		t.Fatal("restored half a backup")
+	for _, missing := range []int{1, 100, 4096, 5000, saved.Len() / 2, saved.Len()} {
+		if err := sqlite.Restore(t.Context(), address, bytes.NewReader(saved.Bytes()[:saved.Len()-missing])); err == nil {
+			t.Fatalf("restored a backup without its last %d bytes", missing)
+		}
 	}
 	if got, _ := everything(t, dbtest.Open(t, address)); !slices.Equal(got, want) {
 		t.Fatal("a failed restore changed the database")

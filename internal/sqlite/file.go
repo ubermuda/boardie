@@ -119,6 +119,16 @@ func check(ctx context.Context, path string) error {
 		return err
 	}
 	defer c.Close()
+	// When less than a page is missing at the end, SQLite reads zeros there and says nothing.
+	var size int64
+	if err := c.QueryRowContext(ctx, "SELECT page_count * page_size FROM pragma_page_count, pragma_page_size").Scan(&size); err != nil {
+		return err
+	}
+	if info, err := os.Stat(path); err != nil {
+		return err
+	} else if info.Size() < size {
+		return errors.New("the end is missing")
+	}
 	var result string
 	if err := c.QueryRowContext(ctx, "PRAGMA quick_check(1)").Scan(&result); err != nil {
 		return err

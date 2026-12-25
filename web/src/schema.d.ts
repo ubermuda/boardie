@@ -1255,6 +1255,8 @@ export interface components {
             code?: string;
             /** @description What was done, in words that read after the name of the actor. Absent for what isn't worth telling, such as another place in the same list. */
             did?: string[];
+            /** @description The list it is about, or the one that the card is in from then on */
+            listId?: string;
             /** @description With activity.seen: which events of the board count as seen from now on */
             seen?: components["schemas"]["Seen"];
             /**

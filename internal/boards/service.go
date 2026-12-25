@@ -25,14 +25,20 @@ type write struct {
 	owner   core.ID
 	board   core.ID
 	card    core.ID
-	title   string // of the card
-	code    string // of the card
+	title   string  // of the card
+	code    string  // of the card
+	list    core.ID // of the card, or the one that changes
 	did     []string
 	changes []core.Change
 }
 
 // tell adds what was done, in words that read after the actor's name.
 func (w *write) tell(text string) { w.did = append(w.did, text) }
+
+func (w *write) setList(l List) {
+	w.list = l.ID
+	w.set("list", l.ID, l)
+}
 
 func (w *write) set(kind string, id core.ID, v any) {
 	w.changes = append(w.changes, core.Set(kind, id, v))
@@ -43,7 +49,7 @@ func (w *write) gone(kind string, id core.ID) {
 }
 
 func (w *write) setCard(c Card) {
-	w.title, w.code = c.Title, c.Code
+	w.title, w.code, w.list = c.Title, c.Code, c.ListID
 	w.set("card", c.ID, c)
 }
 
@@ -77,7 +83,7 @@ func (s *Service) write(ctx context.Context, event string, fn func(ctx context.C
 		if len(w.changes) == 0 {
 			return nil
 		}
-		e := core.Event{Type: event, BoardID: w.board, CardID: w.card, Did: w.did, Changes: w.changes}
+		e := core.Event{Type: event, BoardID: w.board, CardID: w.card, ListID: w.list, Did: w.did, Changes: w.changes}
 		if w.card != "" {
 			e.Title, e.Code = w.title, w.code
 		}
@@ -116,7 +122,7 @@ func (w *write) activeCard(ctx context.Context, id core.ID) (Card, error) {
 	if err != nil {
 		return c, err
 	}
-	w.card, w.title, w.code = c.ID, c.Title, c.Code
+	w.card, w.title, w.code, w.list = c.ID, c.Title, c.Code, c.ListID
 	if c.ArchivedAt != nil {
 		return c, core.Conflict("This card is archived. Restore it first.")
 	}
@@ -426,7 +432,7 @@ func (s *Service) CreateList(ctx context.Context, board core.ID, n NewList) (l L
 		if l.Position, err = place(siblings, n.Placement); err != nil {
 			return err
 		}
-		w.set("list", l.ID, l)
+		w.setList(l)
 		w.tell("added the list " + short(l.Name))
 		return s.store.InsertList(ctx, l)
 	})
@@ -482,7 +488,7 @@ func (s *Service) UpdateList(ctx context.Context, id core.ID, p ListPatch) (l Li
 		if l.CardLimit != was.CardLimit {
 			w.tell("changed the card limit of the list " + short(l.Name))
 		}
-		w.set("list", l.ID, l)
+		w.setList(l)
 		return s.store.UpdateList(ctx, l)
 	})
 	return l, err
@@ -505,7 +511,7 @@ func (s *Service) MoveList(ctx context.Context, id core.ID, to Placement) (l Lis
 			return err
 		}
 		w.tell("moved the list " + short(l.Name))
-		w.set("list", l.ID, l)
+		w.setList(l)
 		return s.store.UpdateList(ctx, l)
 	})
 	return l, err
@@ -519,7 +525,7 @@ func (s *Service) ArchiveList(ctx context.Context, id core.ID) error {
 		}
 		l.ArchivedAt = ptr(core.Now())
 		w.tell("archived the list " + short(l.Name))
-		w.set("list", l.ID, l)
+		w.setList(l)
 		return s.store.UpdateList(ctx, l)
 	})
 }
@@ -546,7 +552,7 @@ func (s *Service) RestoreList(ctx context.Context, id core.ID) error {
 		if err := s.store.UpdateList(ctx, l); err != nil {
 			return err
 		}
-		w.set("list", l.ID, l)
+		w.setList(l)
 		cards, err := s.store.Cards(ctx, l.BoardID)
 		if err != nil {
 			return err
@@ -582,6 +588,7 @@ func (s *Service) DeleteList(ctx context.Context, id core.ID) error {
 			return core.Conflict(archiveFirst)
 		}
 		w.board = l.BoardID
+		w.list = l.ID
 		w.gone("list", l.ID)
 		w.tell("deleted the list " + short(l.Name))
 		return s.store.DeleteList(ctx, l.ID)

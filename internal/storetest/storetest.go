@@ -529,6 +529,9 @@ func testActivity(t *testing.T, f *fixture) {
 			equal(t, e.Code, c.Code)
 		}
 	}
+	for i, want := range []core.ID{todo, doing, doing, doing, doing, doing, todo, todo} {
+		equal(t, v.Events[i].ListID, want)
+	}
 	equal(t, strings.Join(got, "\n"), strings.Join([]string{
 		"a added this card", "a moved this card to Doing", "b renamed this card from “a”, added a description",
 		"renamed the list Doing to Now", "b archived this card", "b deleted this card",

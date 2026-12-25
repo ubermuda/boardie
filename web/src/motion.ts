@@ -59,6 +59,30 @@ function unroll(news: HTMLElement, list: HTMLElement, less: HTMLElement[], close
   news.animate({ width: [from.width, to.width], height: [from.height, to.height] }, { id: 'unroll', duration: 220, easing: 'ease-out' }).finished.then(end, end)
 }
 
+/** One view of the changes fades into the other, while the message gets as tall as the new one needs. */
+function change(told: HTMLElement, from: HTMLElement, to: HTMLElement) {
+  const around = told.parentElement!, running = told.getAnimations().find((a) => a.id === 'change')
+  const top = scrolled.get(told) ?? 0
+  let was = told.offsetHeight
+  if (running) running.cancel()
+  else { to.replaceWith(from); was = told.offsetHeight; from.replaceWith(to) }
+  for (const x of around.querySelectorAll('.told[inert]')) x.remove()
+  told.scrollTop = 0
+  // What goes lies over the new one, scrolled as it was.
+  const old = document.createElement('div')
+  old.className = 'told'
+  old.inert = true
+  old.append(from)
+  ghosts.add(old).add(from)
+  Object.assign(old.style, { position: 'absolute', inset: `${told.offsetTop}px 0 0` })
+  around.append(old)
+  old.scrollTop = top
+  const end = () => old.remove()
+  old.animate({ opacity: [1, 0] }, { duration: 120, easing: 'ease-out', fill: 'forwards' }).finished.then(end, end)
+  to.animate({ opacity: [0, 1] }, { duration: time, delay: 60, easing: 'ease-out', fill: 'backwards' })
+  told.animate({ height: [was + 'px', told.offsetHeight + 'px'] }, { id: 'change', duration: 220, easing: 'ease-out' })
+}
+
 /** `was` is the height of what this takes over from. Another box fades into it. */
 function appear(el: HTMLElement, box: HTMLElement, was = 0, fades = false) {
   if (el.matches('dialog, .pop, .veil, .sub')) return // these have their own, in the styles
@@ -123,10 +147,14 @@ function vanish({ el, next, prev }: Gone, box: HTMLElement, heir?: HTMLElement):
       let lost = 0
       if (fold && side === 'marginTop') {
         mover.style.marginTop = now + size + 'px'
-        lost = Math.max(0, a!.top + size - mover.getBoundingClientRect().top)
+        // From the top of the box, because a message in the corner grows upwards.
+        lost = Math.max(0, a!.top - b.top + size - (mover.getBoundingClientRect().top - box.getBoundingClientRect().top))
         mover.style.marginTop = ''
       }
       mover.animate({ [side]: [now + size + lost + 'px', now + 'px'] }, { duration: plain ? calmly.open : time, delay: plain ? calmly.before : 0, easing: 'ease-out', fill: 'backwards' })
+      // Without what left, there may have been less to scroll for a moment.
+      const scroller = box.closest('.told, .body')
+      if (scroller) scroller.scrollTop = scrolled.get(scroller) ?? 0
     }
   }
   const end = () => el.remove()
@@ -198,6 +226,11 @@ function look(all: MutationRecord[]) {
       if (closed && !opened) { ghosts.add(closed); closed.inert = true; box.append(closed); const told = closed.querySelector('.told')!; told.scrollTop = scrolled.get(told) ?? 0 }
       const list = opened ?? closed
       if (list) unroll(box, list, [list], !opened)
+      continue
+    }
+    if (box.matches('.told')) {
+      const [to] = came, [from] = went.keys()
+      if (to && from) change(box, from, to)
       continue
     }
     const fits = (el: HTMLElement) => el.isConnected ? el.matches(`${inLine}, ${alone}, ${folds}`) : el.matches(inside(box))

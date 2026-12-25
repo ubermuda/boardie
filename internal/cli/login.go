@@ -152,9 +152,10 @@ func (a *app) approve(ctx context.Context, s *saved, name string) error {
 			res.err = fail(exitFailed, "Signing in didn't work: %v", res.err)
 		}
 		// Boardie has the page that says how it went, so it looks like the one before it.
-		page := "/connected"
+		// A server without that page shows the boards at this address.
+		page := "/sign-in?cli=connected"
 		if res.err != nil {
-			page += "?failed"
+			page = "/sign-in?cli=failed"
 		}
 		http.Redirect(w, r, s.URL+page, http.StatusSeeOther)
 		select {

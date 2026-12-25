@@ -5,6 +5,7 @@ import type { ComponentChildren } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { ApiError, call } from './api'
 import { Drift } from './drift'
+import { fromCli } from './router'
 import { session } from './store'
 import { about, Networks } from './settings'
 import type { Agent, SignInSettings } from './types'
@@ -14,7 +15,7 @@ const Terminal = icon(SquareTerminal, 28, 1.9), Joined = icon(Link, 20), Done = 
 
 export function Gate({ at }: { at: string }) {
   const s = session.value
-  const page = at === 'connected' ? <Connected /> : at === 'reset' ? <Reset /> : at === 'approve' && s.signedIn ? <Approve /> : s.state === 'setup' ? <SetUp /> : s.askLocal ? <AskLocal /> : <SignIn />
+  const page = at === 'sign-in' && fromCli ? <Connected /> : at === 'reset' ? <Reset /> : at === 'approve' && s.signedIn ? <Approve /> : s.state === 'setup' ? <SetUp /> : s.askLocal ? <AskLocal /> : <SignIn />
   return <div class="kb sides"><main class="gate">{page}</main><Drift /></div>
 }
 
@@ -212,7 +213,7 @@ function Approve() {
 
 /** Where the command line tool sends the browser after the approval. */
 function Connected() {
-  const failed = new URLSearchParams(location.search).has('failed')
+  const failed = fromCli === 'failed'
   return (
     <section>
       <div class="pair" aria-hidden="true"><i><Terminal /></i><span class={failed ? 'bad' : 'good'}>{failed ? <Failed /> : <Done />}</span><Logo size={52} /></div>

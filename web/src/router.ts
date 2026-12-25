@@ -2,6 +2,9 @@ import { signal } from '@preact/signals'
 
 export const path = signal(typeof location === 'undefined' ? '/' : location.pathname)
 
+/** How signing in went in the command line tool, which ends at /sign-in. */
+export const fromCli = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('cli')
+
 export function go(to: string, replace = false) {
   if (to === path.value) return
   history[replace ? 'replaceState' : 'pushState']({ inApp: true }, '', to)

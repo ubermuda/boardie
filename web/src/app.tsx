@@ -3,7 +3,7 @@ import { Page } from './bar'
 import { BoardMenu, BoardScreen } from './board'
 import { BoardsScreen } from './boards'
 import { dismiss, fresh, lines, watch } from './recap'
-import { path, rename } from './router'
+import { fromCli, path, rename } from './router'
 import { boardID, boardOf, boardPath, cardID, cardPath, isCard, isID, loadBoard, loadCard, online, run, session, shownBoard } from './store'
 import { Switcher } from './switcher'
 import { shownToast } from './toast'
@@ -24,7 +24,7 @@ export function preload() {
 export function App() {
   const [, kind, id] = path.value.split('/')
   const s = session.value
-  const closed = s.state !== 'open' || s.askLocal || kind === 'sign-in' && !s.signedIn || kind === 'reset' || kind === 'approve' || kind === 'connected'
+  const closed = s.state !== 'open' || s.askLocal || kind === 'sign-in' && (!s.signedIn || !!fromCli) || kind === 'reset' || kind === 'approve'
   // An address has the short code. From here on it is the ID.
   const ref = kind === 'b' && id || '', card = cardID(ref)
   const board = card ? boardOf(card) : boardID(ref)

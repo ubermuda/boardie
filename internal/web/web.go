@@ -67,7 +67,7 @@ func New(a *api.Server) *Site {
 	return s
 }
 
-var pages = []string{"/", "/b/{code}", "/archive", "/settings", "/settings/{tab}", "/setup", "/sign-in", "/reset", "/approve", "/connected"}
+var pages = []string{"/", "/b/{code}", "/archive", "/settings", "/settings/{tab}", "/setup", "/sign-in", "/reset", "/approve"}
 
 // Mount adds the pages and files of the web app to a router.
 func (s *Site) Mount(r chi.Router) {
@@ -185,7 +185,7 @@ func (s *Site) load(ctx context.Context, at, code string) (b boot, name string, 
 // parts names the pieces of the app a page needs, besides the main one.
 func parts(b boot, at string) []string {
 	switch {
-	case b.Session.State != "open" || b.Session.AskLocal || at == "/reset" || at == "/approve" || at == "/connected":
+	case b.Session.State != "open" || b.Session.AskLocal || at == "/reset" || at == "/approve":
 		return []string{"gate", "settings"}
 	case b.Card != nil:
 		return []string{"card"}

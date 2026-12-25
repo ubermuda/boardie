@@ -39,7 +39,7 @@ export function ArchiveScreen() {
       {items?.length === 0 && <p class="none">Nothing archived here.</p>}
       {items?.map((a) => (
         <div class="row" key={a.id}>
-          <div class="grow">{a.type === 'card' ? <a class="strong" href={'/c/' + (a.code || a.id)}>{a.name}</a> : <p class="strong">{a.name}</p>}<p class="hint">{from(a)}</p></div>
+          <div class="grow">{a.type === 'card' ? <a class="strong" href={'/b/' + a.code}>{a.name}</a> : <p class="strong">{a.name}</p>}<p class="hint">{from(a)}</p></div>
           <Act class="btn sm sec" act={() => restore(a)}>Restore</Act><button class="btn sm sec bad" onClick={() => remove(a)}>Delete</button>
         </div>
       ))}

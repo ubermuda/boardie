@@ -3,7 +3,7 @@ import { BoardMenu, BoardScreen } from './board'
 import { BoardsScreen } from './boards'
 import { dismiss, lines, watch } from './recap'
 import { path, rename } from './router'
-import { boardID, boardOf, boardPath, cardID, cardPath, loadBoard, loadCard, online, run, session, shownBoard } from './store'
+import { boardID, boardOf, boardPath, cardID, cardPath, isCard, isID, loadBoard, loadCard, online, run, session, shownBoard } from './store'
 import { shownToast } from './toast'
 import { Ask, Close, Dialog, Down, later, Logo, plural, State, Wait } from './ui'
 
@@ -23,12 +23,12 @@ export function App() {
   const [, kind, id] = path.value.split('/')
   const s = session.value
   const closed = s.state !== 'open' || s.askLocal || kind === 'sign-in' && !s.signedIn || kind === 'reset' || kind === 'approve'
-  // An address has the short code, or the ID. From here on it is the ID.
-  const card = kind === 'c' && id && cardID(id) || null
-  const board = kind === 'b' && id ? boardID(id) : card ? boardOf(card) : undefined
+  // An address has the short code. From here on it is the ID.
+  const ref = kind === 'b' && id || '', card = cardID(ref)
+  const board = card ? boardOf(card) : boardID(ref)
   const at = closed ? undefined : card && board ? cardPath(card) : board ? boardPath(board) : undefined
   // The code of something new comes a moment later, and an old one is replaced.
-  useLayoutEffect(() => { if (at && at !== path.peek()) rename(at) }, [at, id])
+  useLayoutEffect(() => { if (at && at !== path.peek()) rename(at) }, [at, ref])
   const shown = board ? shownBoard(board).value?.board : undefined
   useLayoutEffect(() => {
     document.documentElement.dataset.c = shown?.color ?? 'blue'
@@ -40,7 +40,7 @@ export function App() {
     <div class="kb">
       {!online.value && <div role="status" class="lost">Connection lost. Editing is paused, and your unsaved text is still here.</div>}
       <Bar board={board} at={kind ?? ''} />
-      {(kind === 'c' || kind === 'b') && id && !board ? <Find key={id} id={card ?? id} card={kind === 'c'} /> : board ? <BoardScreen key={board} id={board} card={!!card} /> : kind === 'archive' ? <Archive /> : kind === 'settings' ? <Settings tab={id ?? ''} /> : <BoardsScreen />}
+      {ref && !board ? <Find key={ref} id={card ?? ref} card={isCard(ref)} /> : board ? <BoardScreen key={board} id={board} card={!!card} /> : kind === 'archive' ? <Archive /> : kind === 'settings' ? <Settings tab={id ?? ''} /> : <BoardsScreen />}
       {card && board && <CardDialog key={card} id={card} board={board} />}
       <Ask />
       <div class="newsat"><Recap /><News /></div>
@@ -50,8 +50,8 @@ export function App() {
 }
 
 function Find({ id, card }: { id: string; card: boolean }) {
-  const [missing, setMissing] = useState(false)
-  useEffect(() => { (card ? loadCard : loadBoard)(id).catch(() => setMissing(true)) }, [id])
+  const [missing, setMissing] = useState(isID(id) && !card)
+  useEffect(() => { if (!missing) (card ? loadCard : loadBoard)(id).catch(() => setMissing(true)) }, [id])
   return missing ? <main class="page"><div class="wrap"><h1>This {card ? 'card' : 'board'} doesn’t exist</h1><p class="hint big">It may have been deleted. <a href="/">See your boards</a></p></div></main> : <main class="lists"><Wait /></main>
 }
 

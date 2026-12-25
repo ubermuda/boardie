@@ -524,6 +524,9 @@ func testActivity(t *testing.T, f *fixture) {
 	for _, e := range v.Events {
 		got = append(got, strings.TrimSpace(e.Title+" "+strings.Join(e.Did, ", ")))
 		equal(t, len(e.Changes), 0)
+		if e.CardID != "" {
+			equal(t, e.Code, c.Code)
+		}
 	}
 	equal(t, strings.Join(got, "\n"), strings.Join([]string{
 		"a added this card", "a moved this card to Doing", "b renamed this card from “a”, added a description",

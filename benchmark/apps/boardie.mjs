@@ -8,7 +8,7 @@ export async function signIn() { auth = { Cookie: (await send('POST', '/api/v1/s
 export async function createBoard(name) {
   const { data } = await send('POST', '/api/v1/boards', { name, lists }, auth)
   const b = (await send('GET', `/api/v1/boards/${data.id}`, undefined, auth)).data
-  return { path: `/b/${data.id}`, id: data.id, lists: b.lists.map((l) => l.id) }
+  return { path: `/b/${data.code}`, id: data.id, lists: b.lists.map((l) => l.id) }
 }
 export const addCard = async (b, list, title, description) => (await send('POST', `/api/v1/lists/${b.lists[list]}/cards`, { title, description }, auth)).data.id
 export const moveCard = (b, card, list) => send('POST', `/api/v1/cards/${card}/move`, { listId: b.lists[list], first: true }, auth)

@@ -178,7 +178,7 @@ class Front extends Component<FrontProps> {
       </a>
     )
     return (
-      <a href={'/c/' + (c.code || c.id)} draggable={false} class={'card' + (lift ? ' lift' : '') + (touch ? ' ' + touch : '')} data-card={c.id} data-board={c.boardId} data-title={c.title}
+      <a href={'/b/' + (c.code || c.id)} draggable={false} class={'card' + (lift ? ' lift' : '') + (touch ? ' ' + touch : '')} data-card={c.id} data-board={c.boardId} data-title={c.title}
         onPointerDown={cardDown} onClick={cardClick} onPointerEnter={cardNear} onPointerLeave={cardFar} onFocus={cardNear} onContextMenu={cardContext}>
         <Mark state={state} />
         <span class="title">{c.title}</span>

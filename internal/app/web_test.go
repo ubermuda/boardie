@@ -13,9 +13,12 @@ func TestPages(t *testing.T) {
 	owner := in.setUp()
 	b := owner.board("Secret </script> plans")
 	owner.ok("POST", "/api/v1/lists/"+b.Lists[0].ID+"/cards", map[string]any{"title": "Hidden & card"}, nil)
-	var v struct{ Cards []struct{ ID string } }
+	var v struct {
+		Board struct{ Code string }
+		Cards []struct{ ID, Code string }
+	}
 	owner.ok("GET", "/api/v1/boards/"+b.Board.ID, nil, &v)
-	board, card, unknown := "/b/"+b.Board.ID, "/c/"+v.Cards[0].ID, "/b/01a00000-0000-7000-8000-000000000000"
+	board, card, unknown := "/b/"+v.Board.Code, "/b/"+v.Cards[0].Code, "/b/NOPE"
 
 	status, head, body := owner.send("GET", board, nil)
 	page := string(body)
@@ -34,12 +37,11 @@ func TestPages(t *testing.T) {
 	if status, _, body := owner.send("GET", card, nil); status != 200 || !strings.Contains(string(body), "<title>Hidden &amp; card · Boardie</title>") {
 		t.Errorf("card page: %d", status)
 	}
-	if status, _, _ := owner.send("GET", unknown, nil); status != 404 {
-		t.Errorf("unknown board: %d", status)
-	}
-
-	if status, _, _ := owner.send("GET", "/b/nonsense", nil); status != 404 {
-		t.Errorf("not an ID: %d", status)
+	// These are the only addresses: codes, and all under /b/.
+	for _, at := range []string{unknown, card + "9", "/b/not-a-code", "/b/" + b.Board.ID, "/b/" + v.Cards[0].ID, "/c/" + v.Cards[0].Code, "/c/" + v.Cards[0].ID} {
+		if status, _, body := owner.send("GET", at, nil); status != 404 || strings.Contains(string(body), "Hidden") {
+			t.Errorf("%s: %d", at, status)
+		}
 	}
 
 	stranger := in.from(outside)

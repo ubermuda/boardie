@@ -67,7 +67,7 @@ func New(a *api.Server) *Site {
 	return s
 }
 
-var pages = []string{"/", "/b/{id}", "/c/{id}", "/archive", "/settings", "/settings/{tab}", "/setup", "/sign-in", "/reset", "/approve"}
+var pages = []string{"/", "/b/{code}", "/archive", "/settings", "/settings/{tab}", "/setup", "/sign-in", "/reset", "/approve"}
 
 // Mount adds the pages and files of the web app to a router.
 func (s *Site) Mount(r chi.Router) {
@@ -102,7 +102,7 @@ func (s *Site) page(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "The web app isn’t built. Run: just build", http.StatusNotImplemented)
 		return
 	}
-	b, name, err := s.load(r.Context(), r.URL.Path, core.ID(chi.URLParam(r, "id")))
+	b, name, err := s.load(r.Context(), r.URL.Path, chi.URLParam(r, "code"))
 	status := http.StatusOK
 	switch core.KindOf(err) {
 	case core.KindNotFound, core.KindInvalid:
@@ -144,7 +144,7 @@ func (s *Site) page(w http.ResponseWriter, r *http.Request) {
 
 // load reads what a page shows, and its title. Someone not signed in gets
 // neither, and can't tell whether a board or card exists.
-func (s *Site) load(ctx context.Context, at string, id core.ID) (b boot, name string, err error) {
+func (s *Site) load(ctx context.Context, at, code string) (b boot, name string, err error) {
 	if b.Session, err = s.api.Session(ctx); err != nil || b.Session.State != "open" {
 		return b, "", err
 	}
@@ -159,14 +159,14 @@ func (s *Site) load(ctx context.Context, at string, id core.ID) (b boot, name st
 	switch {
 	case at == "/":
 		b.Boards, err = s.api.Boards.Boards(ctx)
-	case strings.HasPrefix(at, "/b/"):
-		v, err := s.api.Boards.Board(ctx, id)
+	case boards.IsBoardCode(code):
+		v, err := s.api.Boards.Board(ctx, core.ID(code))
 		if err != nil {
 			return b, "", err
 		}
 		b.Board, name = &v, v.Board.Name
-	case strings.HasPrefix(at, "/c/"):
-		c, err := s.api.Card(ctx, id)
+	case boards.IsCardCode(code):
+		c, err := s.api.Card(ctx, core.ID(code))
 		if err != nil {
 			return b, "", err
 		}
@@ -176,6 +176,8 @@ func (s *Site) load(ctx context.Context, at string, id core.ID) (b boot, name st
 			return b, "", err
 		}
 		b.Board = &v
+	case strings.HasPrefix(at, "/b/"):
+		return b, "", core.NotFound("There is nothing at this address.")
 	}
 	return b, name, err
 }

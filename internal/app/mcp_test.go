@@ -173,7 +173,7 @@ func TestMCP(t *testing.T) {
 			}
 			m.call("get_board", obj{"boardId": "grdn"}, &y)
 			m.call("create_card", obj{"listId": y.Lists[0].ID, "title": "Water it"}, &c)
-			if y.Code != "YARD" || c.Code != "YARD-1" || c.URL != in.url+"/c/YARD-1" {
+			if y.Code != "YARD" || c.Code != "YARD-1" || c.URL != in.url+"/b/YARD-1" {
 				t.Fatalf("%+v %+v", y, c)
 			}
 			m.call("add_comment", obj{"cardId": "yard-1", "text": "Done"}, nil)

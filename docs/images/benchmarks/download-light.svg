@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 232" width="480" height="232">
+<style>text { font: 13px -apple-system, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; fill: #59636e } .title { font-size: 14px; font-weight: 600; fill: #1f2328 } .name { text-anchor: end } .us { font-weight: 600; fill: #1f2328 }</style>
+<text x="0" y="18" class="title">Download of a first visit, 50 cards</text>
+<text x="150" y="50" class="name us">Boardie, SQLite</text><path d="M160 38h7.3a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-7.3z" fill="#5370ac"/><text x="178.3" y="50" class="us">125 KB</text>
+<text x="150" y="75" class="name us">Boardie, PostgreSQL</text><path d="M160 63h7.3a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-7.3z" fill="#5370ac"/><text x="178.3" y="75" class="us">125 KB</text>
+<text x="150" y="100" class="name">Kanboard, PostgreSQL</text><path d="M160 88h37.1a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-37.1z" fill="#a3abb8"/><text x="208.1" y="100" class="">454 KB</text>
+<text x="150" y="125" class="name">Kanboard, SQLite</text><path d="M160 113h37.1a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-37.1z" fill="#a3abb8"/><text x="208.1" y="125" class="">454 KB</text>
+<text x="150" y="150" class="name">Vikunja, PostgreSQL</text><path d="M160 138h85.2a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-85.2z" fill="#a3abb8"/><text x="256.2" y="150" class="">986 KB</text>
+<text x="150" y="175" class="name">Vikunja, SQLite</text><path d="M160 163h85.3a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-85.3z" fill="#a3abb8"/><text x="256.3" y="175" class="">987 KB</text>
+<text x="150" y="200" class="name">Planka, PostgreSQL</text><path d="M160 188h239.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-239.0z" fill="#a3abb8"/><text x="410.0" y="200" class="">2.7 MB</text>
+<text x="150" y="225" class="name">WeKan, FerretDB</text><path d="M160 213h254.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-254.0z" fill="#a3abb8"/><text x="425.0" y="225" class="">2.9 MB</text>
+<path d="M159.5 33V232" stroke="#d1d9e0"/>
+</svg>

@@ -1,7 +1,7 @@
 # compose.sqlite.yaml in this repository, with its defaults.
 services:
   app:
-    image: ghcr.io/ubermuda/boardie:${BOARDIE_VERSION:-0.4.0}
+    image: ghcr.io/ubermuda/boardie:${BOARDIE_VERSION:-0.7.1}
     cpuset: "0,1"
     mem_limit: 1g
     environment:

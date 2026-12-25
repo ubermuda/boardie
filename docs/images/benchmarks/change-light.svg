@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 482" width="480" height="482">
+<style>text { font: 13px -apple-system, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; fill: #59636e } .title { font-size: 14px; font-weight: 600; fill: #1f2328 } .name { text-anchor: end } .us { font-weight: 600; fill: #1f2328 }</style>
+<text x="0" y="18" class="title">Add a card, 1,000 cards</text>
+<text x="150" y="50" class="name us">Boardie, PostgreSQL</text><path d="M160 38h8.9a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-8.9z" fill="#5370ac"/><text x="179.9" y="50" class="us">43 ms</text>
+<text x="150" y="75" class="name us">Boardie, SQLite</text><path d="M160 63h9.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-9.0z" fill="#5370ac"/><text x="180.0" y="75" class="us">43 ms</text>
+<text x="150" y="100" class="name">Vikunja, SQLite</text><path d="M160 88h13.7a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-13.7z" fill="#a3abb8"/><text x="184.7" y="100" class="">59 ms</text>
+<text x="150" y="125" class="name">Vikunja, PostgreSQL</text><path d="M160 113h14.7a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-14.7z" fill="#a3abb8"/><text x="185.7" y="125" class="">62 ms</text>
+<text x="150" y="150" class="name">Planka, PostgreSQL</text><path d="M160 138h30.7a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-30.7z" fill="#a3abb8"/><text x="201.7" y="150" class="">116 ms</text>
+<text x="150" y="175" class="name">WeKan, FerretDB</text><path d="M160 163h154.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-154.0z" fill="#a3abb8"/><text x="325.0" y="175" class="">527 ms</text>
+<text x="150" y="200" class="name">Kanboard, SQLite</text><path d="M160 188h166.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-166.8z" fill="#a3abb8"/><text x="337.8" y="200" class="">570 ms</text>
+<text x="150" y="225" class="name">Kanboard, PostgreSQL</text><path d="M160 213h254.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-254.0z" fill="#a3abb8"/><text x="425.0" y="225" class="">861 ms</text>
+<path d="M159.5 33V232" stroke="#d1d9e0"/>
+<text x="0" y="268" class="title">Move a card, 1,000 cards</text>
+<text x="150" y="300" class="name us">Boardie, SQLite</text><path d="M160 288h2.8a2.7966589636128627 2.7966589636128627 0 0 1 2.7966589636128627 2.7966589636128627v8.406682072774274a2.7966589636128627 2.7966589636128627 0 0 1 -2.7966589636128627 2.7966589636128627h-2.8z" fill="#5370ac"/><text x="172.6" y="300" class="us">17 ms</text>
+<text x="150" y="325" class="name us">Boardie, PostgreSQL</text><path d="M160 313h3.0a3.0040633714105938 3.0040633714105938 0 0 1 3.0040633714105938 3.0040633714105938v7.9918732571788125a3.0040633714105938 3.0040633714105938 0 0 1 -3.0040633714105938 3.0040633714105938h-3.0z" fill="#5370ac"/><text x="173.0" y="325" class="us">18 ms</text>
+<text x="150" y="350" class="name">Vikunja, SQLite</text><path d="M160 338h7.2a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-7.2z" fill="#a3abb8"/><text x="178.2" y="350" class="">34 ms</text>
+<text x="150" y="375" class="name">Vikunja, PostgreSQL</text><path d="M160 363h9.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-9.4z" fill="#a3abb8"/><text x="180.4" y="375" class="">40 ms</text>
+<text x="150" y="400" class="name">Kanboard, SQLite</text><path d="M160 388h51.3a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-51.3z" fill="#a3abb8"/><text x="222.3" y="400" class="">166 ms</text>
+<text x="150" y="425" class="name">Kanboard, PostgreSQL</text><path d="M160 413h118.5a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-118.5z" fill="#a3abb8"/><text x="289.5" y="425" class="">367 ms</text>
+<text x="150" y="450" class="name">WeKan, FerretDB</text><path d="M160 438h219.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-219.4z" fill="#a3abb8"/><text x="390.4" y="450" class="">669 ms</text>
+<text x="150" y="475" class="name">Planka, PostgreSQL</text><path d="M160 463h254.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-254.0z" fill="#a3abb8"/><text x="425.0" y="475" class="">773 ms</text>
+<path d="M159.5 283V482" stroke="#d1d9e0"/>
+</svg>

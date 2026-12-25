@@ -41,6 +41,7 @@ export function BoardScreen({ id, card }: { id: string; card: boolean }) {
 
 function Lists({ b }: { b: ShownBoard }) {
   const d = drag.value
+  const small = useComputed(() => drag.value?.kind === 'card' && (over.value?.index ?? 0) < 0).value
   const hole = useComputed(() => drag.value?.kind === 'list' ? over.value?.index ?? -1 : -1).value
   const out: JSX.Element[] = []
   let at = 0
@@ -66,13 +67,14 @@ function Lists({ b }: { b: ShownBoard }) {
   return (
     <>
       <Row lists={lists}>{out}<AddList board={b.board.id} /></Row>
-      {d && <div class="ghost" ref={(el) => { ghost.el = el }} style={`width:${d.w}px`}>{d.title}</div>}
+      {d && <div class={'ghost' + (small ? ' small' : '')} ref={(el) => { ghost.el = el }} style={`width:${d.w}px`}>{d.title}</div>}
     </>
   )
 }
 
 function Column({ list: l, cards, index, last, moving, gone }: { list: List; cards: Card[]; index: number; last: boolean; moving: boolean; gone?: boolean }) {
   const hole = useComputed(() => over.value?.list === l.id ? over.value.index : -1).value
+  const aim = useComputed(() => drag.value?.kind === 'card' && over.value?.list === l.id).value
   const lifted = useComputed(() => drag.value?.kind === 'card' && cards.some((c) => c.id === drag.value!.id) ? drag.value.id : '').value
   const isRenaming = useComputed(() => renaming.value === l.id).value
   const menuOpen = useComputed(() => menu.value === l.id).value
@@ -84,7 +86,7 @@ function Column({ list: l, cards, index, last, moving, gone }: { list: List; car
   const collapse = () => { menu.value = null; if (isAdding) adding.value = null; if (dropped() || l.collapsed !== shut) return; updateList(l.id, { collapsed: !shut }); requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-list="${l.id}"] :is(.fold, .open)`)?.focus({ preventScroll: true })) }
 
   if (shut) return (
-    <Panel shut data-lc={l.color} data-list={l.id} data-title={l.name} data-shut="y" style={moving ? 'display:none' : ''}>
+    <Panel shut data-lc={l.color} data-list={l.id} data-title={l.name} data-shut="y" data-aim={aim ? 'y' : undefined} style={moving ? 'display:none' : ''}>
       <button class="open" onPointerDown={down} onClick={collapse} aria-label={`Expand ${l.name}`}><span>{cards.length}</span><span class="side"><Name text={l.name} /></span></button><State id={l.id} />
     </Panel>
   )

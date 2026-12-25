@@ -105,11 +105,12 @@ export function createCard(boardId: string, listId: string, title: string) {
 }
 
 /** Moves a card to an index in a list, counted without the card itself. -1 is the end. */
-export function moveCard(boardId: string, id: string, listId: string, index: number) {
+/** `unseen` is for a drop on a collapsed list, which then shows how it goes. */
+export function moveCard(boardId: string, id: string, listId: string, index: number, unseen = false) {
   const from = board(boardId)?.cards
   if (from?.get(listId)?.findIndex((c) => c.id === id) === index && index >= 0) return
   const at = spot(cardsOf(boardId, listId, id), index)
-  change('Moving the card', [{ kind: 'card', id, set: { listId, position: at.position } }], () => call('POST', `/cards/${id}/move`, { listId, ...at.body }), { at: 'list:' + id })
+  change('Moving the card', [{ kind: 'card', id, set: { listId, position: at.position } }], () => call('POST', `/cards/${id}/move`, { listId, ...at.body }), { at: unseen ? listId : 'list:' + id })
 }
 
 export function archiveCard(boardId: string, id: string) {

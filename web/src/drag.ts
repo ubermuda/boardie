@@ -48,7 +48,7 @@ function lift() {
 function step() {
   const d = held
   if (!d?.live) return
-  if (ghost.el) ghost.el.style.transform = `translate(${d.x - d.ox}px,${d.y - d.oy}px) rotate(2deg)`
+  if (ghost.el) { ghost.el.style.translate = `${d.x - d.ox}px ${d.y - d.oy}px`; ghost.el.style.transformOrigin = `${d.ox}px ${d.oy}px` }
   scroll(d)
   const o = where(d), p = over.peek()
   if (o && (!p || o.list !== p.list || o.index !== p.index)) over.value = o
@@ -111,8 +111,14 @@ function up() {
   if (!d?.live) return end()
   justDropped = performance.now()
   // One render: the card leaves the hand and lands in the same frame.
-  if (o) { if (d.kind === 'card') moveCard(d.board, d.id, o.list!, o.index); else moveList(d.board, d.id, o.index) }
+  if (o) { if (d.kind === 'card') { moveCard(d.board, d.id, o.list!, o.index, o.index < 0); if (o.index < 0) landed(o.list!) } else moveList(d.board, d.id, o.index) }
   end()
+}
+
+/** A collapsed list can't show the card that went in, so its number does. */
+function landed(list: string) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  requestAnimationFrame(() => document.querySelector(`[data-list="${list}"][data-shut] .open > span`)?.animate({ scale: [1, 1.5, 1] }, { duration: 380, easing: 'ease-out' }))
 }
 
 export function cancel() { end() }

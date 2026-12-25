@@ -41,6 +41,7 @@ type Service struct {
 	access   *access.Service
 	base     string
 	provider oauth2.Provider
+	config   *oauth2.Config
 }
 
 func New(ctx context.Context, store Store, tx core.Transactor, a *access.Service, base string) (*Service, error) {
@@ -79,7 +80,8 @@ func New(ctx context.Context, store Store, tx core.Transactor, a *access.Service
 	if err != nil {
 		return nil, err
 	}
-	c.ClientIDMetadataDocumentResolver = resolver
+	c.ClientIDMetadataDocumentResolver = lookup{resolver}
+	s.config = c
 	s.provider = compose.Compose(c, s.store, compose.NewOAuth2HMACStrategy(c),
 		compose.OAuth2AuthorizeExplicitFactory, compose.OAuth2RefreshTokenGrantFactory, compose.OAuth2PKCEFactory,
 		compose.OAuth2TokenIntrospectionFactory, compose.OAuth2TokenRevocationFactory)
@@ -400,7 +402,7 @@ func (s *Service) token(w http.ResponseWriter, r *http.Request) {
 	)
 	// All or nothing, so that a crash halfway doesn't cost the agent its
 	// access. Refusals are kept too: a code or token used twice ends them all.
-	err := s.tx.InTx(r.Context(), func(ctx context.Context) error {
+	err := s.tx.InTx(s.lookedUp(r), func(ctx context.Context) error {
 		if req, bad = s.provider.NewAccessRequest(ctx, r, &oauth2.DefaultSession{}); bad == nil {
 			res, bad = s.provider.NewAccessResponse(ctx, req)
 		}

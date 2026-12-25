@@ -29,7 +29,12 @@ import (
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-type DB struct{ pool *pgxpool.Pool }
+type DB struct {
+	pool *pgxpool.Pool
+	// Changes wait here for their turn, not in the database, where each would
+	// hold a connection that opening a board needs.
+	turn chan struct{}
+}
 
 // Open connects and brings the database up to date.
 func Open(ctx context.Context, url string) (*DB, error) {
@@ -37,11 +42,18 @@ func Open(ctx context.Context, url string) (*DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the database URL: %w", err)
 	}
+	// Each connection takes a few MB in the database. Anything in the URL wins.
+	if !strings.Contains(url, "pool_max_conns") {
+		cfg.MaxConns = 5
+	}
+	if !strings.Contains(url, "pool_max_conn_idle_time") {
+		cfg.MaxConnIdleTime = time.Minute
+	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
-	d := &DB{pool: pool}
+	d := &DB{pool: pool, turn: make(chan struct{}, 1)}
 	if err := d.wait(ctx); err != nil {
 		pool.Close()
 		return nil, fmt.Errorf("the database doesn’t answer: %w", err)
@@ -120,6 +132,14 @@ func (d *DB) InSnapshot(ctx context.Context, fn func(context.Context) error) err
 func (d *DB) in(ctx context.Context, o pgx.TxOptions, fn func(context.Context) error) error {
 	if _, ok := ctx.Value(txKey{}).(pgx.Tx); ok {
 		return fn(ctx)
+	}
+	if o.AccessMode != pgx.ReadOnly {
+		select {
+		case d.turn <- struct{}{}:
+			defer func() { <-d.turn }()
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 	return pgx.BeginTxFunc(ctx, d.pool, o, func(tx pgx.Tx) error {
 		return fn(context.WithValue(ctx, txKey{}, tx))

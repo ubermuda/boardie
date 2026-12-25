@@ -42,6 +42,8 @@ func Gone(kind string, id ID) Change { return Change{Kind: kind, ID: id} }
 
 // Transactor runs work as one unit. Calls nest: an inner call joins the outer one.
 type Transactor interface {
+	// InTx runs changes. Others wait until it ends, so fn uses only the
+	// database: no network, no files.
 	InTx(ctx context.Context, fn func(ctx context.Context) error) error
 	// InSnapshot runs reads that all see the same moment.
 	InSnapshot(ctx context.Context, fn func(ctx context.Context) error) error

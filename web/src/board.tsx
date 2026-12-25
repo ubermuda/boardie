@@ -2,7 +2,7 @@ import { Component, type JSX } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { signal, useComputed } from '@preact/signals'
 import { archiveBoard, archiveCard, archiveList, boardColors, createCard, createList, listColors, moveCard, moveList, renameCard, updateBoard, updateList } from './actions'
-import { cardContext, CardMenu, cardMenu, menuAt } from './cardmenu'
+import { cardContext, CardMenu, cardMenu, held, menuAt } from './cardmenu'
 import { numberOf } from './codes'
 import { cancel, drag, dropped, ghost, missed, over, press } from './drag'
 import { fold, settle } from './folds'
@@ -142,7 +142,7 @@ function ListMenu({ list: l, index, last, collapse }: { list: List; index: numbe
   )
 }
 
-const cardDown = (e: PointerEvent) => press(e, 'card', (e.currentTarget as HTMLElement).dataset.board!)
+const cardDown = (e: PointerEvent) => press(e, 'card', (e.currentTarget as HTMLElement).dataset.board!, held)
 const cardClick = (e: MouseEvent) => { if (dropped()) e.preventDefault() }
 let soon: ReturnType<typeof setTimeout>
 const cardNear = (e: Event) => {

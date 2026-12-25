@@ -245,7 +245,9 @@ radio buttons, and the loading ring are always circles.
 
 ## Phones
 
-- One finger scrolls, and holding for a moment picks something up.
+- One finger scrolls, and holding for a moment picks something up. Letting go of a card
+  without having moved it opens its menu, where the finger was. There is no room for a second menu next to that
+  one, so the lists to move to take its place.
 - Where a list or an open message has more out of sight, that edge fades over 32 px. A
   card that gets the focus stops outside the fade.
 - Scrollbars have no track, only a gray handle that suits light and dark. Everything

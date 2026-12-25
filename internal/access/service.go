@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
-	"fmt"
 	"log/slog"
 	"net/mail"
 	"slices"
@@ -250,8 +249,13 @@ func (s *Service) SendReset(ctx context.Context, email string) error {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 		defer cancel()
-		text := fmt.Sprintf("Open this link to choose a new password for %s:\n\n%s\n\nIt works once, for one hour. If you didn’t ask for it, you can ignore this email.\n", s.baseURL, link)
-		if err := s.mailer.Send(ctx, a.Email, "Choose a new password", text); err != nil {
+		if err := s.mailer.Send(ctx, a.Email, core.Email{
+			Subject: "Choose a new password",
+			Text:    "Somebody asked for a new password for your account.",
+			Button:  "Choose a password",
+			Link:    link,
+			Note:    "The link works once, for one hour. If you didn’t ask for it, you can ignore this email.",
+		}); err != nil {
 			slog.Error("sending the password reset email failed", "error", err)
 		}
 	}()

@@ -19,6 +19,14 @@ export const dropped = () => performance.now() - justDropped < 80
 
 export const holding = () => !!held
 
+// Phones give a tap that lands just beside a button to that button. That is
+// too easy next to a collapsed list, where there is a lot of empty board. Screen
+// readers click without touching anything, and that counts.
+let touched: { at: number; on: EventTarget | null } = { at: -Infinity, on: null }
+globalThis.document?.addEventListener('pointerdown', (e) => { touched = { at: e.timeStamp, on: e.pointerType === 'touch' ? e.target : null } }, true)
+/** True for a click on something that wasn't what the finger touched. */
+export const missed = (e: MouseEvent) => !!touched.on && e.timeStamp - touched.at < 1000 && !(e.currentTarget as Element).contains(touched.on as Node)
+
 export function press(e: PointerEvent, kind: Drag['kind'], board: string) {
   // On a Mac, a click with Control is a right click.
   if (e.button || e.ctrlKey || held) return

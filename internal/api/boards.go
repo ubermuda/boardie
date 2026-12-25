@@ -88,14 +88,14 @@ func (s *Server) boardRoutes(api huma.API) {
 			i := in.Body
 			return b().CreateList(ctx, in.ID, boards.NewList{ID: i.ID, Name: i.Name, Color: i.Color, CardLimit: i.CardLimit, Placement: i.to()})
 		})
-	add(api, operation("PATCH", "/lists/{id}", "update-list", inLists, "Change a list", "Its name, color, card limit, or whether it is collapsed."),
+	add(api, operation("PATCH", "/lists/{id}", "update-list", inLists, "Change a list", "Its name, color, card limit, or whether it starts collapsed."),
 		func(ctx context.Context, in *struct {
 			ByID
 			Body struct {
 				Name      *string `json:"name,omitempty"`
 				Color     *string `json:"color,omitempty" enum:"none,sky,lime,amber,rose,lilac"`
 				CardLimit *int    `json:"cardLimit,omitempty" minimum:"0" doc:"0 removes the limit"`
-				Collapsed *bool   `json:"collapsed,omitempty"`
+				Collapsed *bool   `json:"collapsed,omitempty" doc:"For browsers that haven't shown the list yet. The others remember their own."`
 			}
 		}) (boards.List, error) {
 			return b().UpdateList(ctx, in.ID, boards.ListPatch(in.Body))

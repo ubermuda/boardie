@@ -4,6 +4,7 @@
 // and disappears by itself when saving it fails.
 import { computed, signal, type ReadonlySignal } from '@preact/signals'
 import { ApiError, call, get, Unreachable, type Answer } from './api'
+import { folded } from './folds'
 import type { Agent, Attachment, Board, BoardSummary, BoardView, Card, CardView, Checklist, Comment, Event, HistoryEntry, Item, List, Session } from './types'
 
 type Row = { id: string }
@@ -300,14 +301,14 @@ function show(keys: string[], state: 'saving' | 'saved' | null) {
   for (const k of keys) state ? m.set(k, state) : m.delete(k)
   states.value = m
 }
-export function track(keys: string[], work: Promise<boolean>, plain = false) {
+export function track(keys: string[], work: Promise<boolean>) {
   if (!keys.length) return
   for (const k of keys) { busy.set(k, (busy.get(k) ?? 0) + 1); clearTimeout(fading.get(k)) }
   show(keys, 'saving')
   work.then((ok) => {
     const last = keys.filter((k) => { const n = busy.get(k)! - 1; n ? busy.set(k, n) : busy.delete(k); return !n })
-    show(last, ok && !plain ? 'saved' : null)
-    if (ok && !plain) for (const k of last) fading.set(k, setTimeout(() => { fading.delete(k); show([k], null) }, 1400))
+    show(last, ok ? 'saved' : null)
+    if (ok) for (const k of last) fading.set(k, setTimeout(() => { fading.delete(k); show([k], null) }, 1400))
   })
 }
 let queue: Promise<unknown> = Promise.resolve()
@@ -320,10 +321,9 @@ export function canEdit(): boolean {
 /**
  * Shows edits at once and saves them. Changes are sent one after the other, so
  * they arrive in the order they were made, except slow ones sent `aside`.
- * `at` is one more place that shows how it goes, and `plain` leaves out the tick at the
- * end. Returns whether saving worked.
+ * `at` is one more place that shows how it goes. Returns whether saving worked.
  */
-export function change(what: string, edits: Edit[], send: () => Promise<Answer<unknown>>, { aside, at, plain }: { aside?: boolean; at?: string; plain?: boolean } = {}): Promise<boolean> {
+export function change(what: string, edits: Edit[], send: () => Promise<Answer<unknown>>, { aside, at }: { aside?: boolean; at?: string } = {}): Promise<boolean> {
   if (!canEdit()) return Promise.resolve(false)
   tellMoves(edits)
   const op: Op = { edits, seq: 0 }
@@ -350,7 +350,7 @@ export function change(what: string, edits: Edit[], send: () => Promise<Answer<u
   if (!aside) queue = saved
   // The first edit is what the person changed. The others only follow from it.
   const e = edits[0]
-  track([...(e && !('gone' in e) ? [e.kind === 'description' ? 'description:' + e.id : e.id] : []), ...(at ? [at] : [])], saved, plain)
+  track([...(e && !('gone' in e) ? [e.kind === 'description' ? 'description:' + e.id : e.id] : []), ...(at ? [at] : [])], saved)
   return saved
 }
 
@@ -404,7 +404,7 @@ function one<T extends Row>(row: T, kind: string, pending: Op[]): T {
 export const shownBoard = cached((id): ShownBoard | null => {
   const b = boards.get(id), pending = ops.value
   if (!b) return null
-  const lists = [...layer(b.lists, 'list', pending, (l) => l.boardId === id).values()].filter((l) => !l.archivedAt).sort(byPosition)
+  const lists = [...layer(b.lists, 'list', pending, (l) => l.boardId === id).values()].filter((l) => !l.archivedAt).map(folded).sort(byPosition)
   const by = new Map<string, Card[]>(lists.map((l) => [l.id, []]))
   for (const c of layer(b.cards, 'card', pending, (c) => c.boardId === id).values()) if (!c.archivedAt) by.get(c.listId)?.push(c)
   for (const l of by.values()) l.sort(byPosition)

@@ -72,8 +72,8 @@ export function createList(boardId: string, name: string) {
   return change('The list', [{ kind: 'list', id, make: l }], () => call('POST', `/boards/${boardId}/lists`, { id, name }))
 }
 
-export const updateList = (id: string, set: Partial<Pick<List, 'name' | 'color' | 'cardLimit' | 'collapsed'>>) =>
-  change('The list', [{ kind: 'list', id, set }], () => call('PATCH', '/lists/' + id, set), { plain: 'collapsed' in set })
+export const updateList = (id: string, set: Partial<Pick<List, 'name' | 'color' | 'cardLimit'>>) =>
+  change('The list', [{ kind: 'list', id, set }], () => call('PATCH', '/lists/' + id, set))
 
 export function moveList(boardId: string, id: string, index: number) {
   const b = board(boardId)

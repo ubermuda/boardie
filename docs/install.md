@@ -25,7 +25,8 @@ COMPOSE_FILE=compose.sqlite.yaml
 ```
 
 Keep the SQLite file on a disk of the server itself, not on a network share, and run only
-one Boardie server with it. You can [move your boards](#move-to-the-other-database) from
+one Boardie server with it. A second one waits 20 seconds for the first to stop, and then
+gives up. You can [move your boards](#move-to-the-other-database) from
 one database to the other later.
 
 ### On a Mac, or only for one computer
@@ -195,7 +196,9 @@ stopped.
 ## Move to the other database
 
 This copies everything: boards, history, the account, agents, and their keys. The
-attachments stay where they are. The old database isn't changed, so you can go back.
+attachments stay where they are. The old database keeps everything, so you can go back.
+If it is from an older version, its tables are brought up to date first, as when you
+update the app.
 
 From PostgreSQL to SQLite:
 

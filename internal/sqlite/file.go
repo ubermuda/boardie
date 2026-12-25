@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/gofrs/flock"
 )
@@ -20,12 +22,36 @@ func lock(path string) (unlock func() error, err error) {
 	l := flock.New(path+".lock", flock.SetPermissions(0o600))
 	ok, err := l.TryLock()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("marking the database as in use: %w", err)
 	}
 	if !ok {
 		return nil, errInUse
 	}
 	return l.Unlock, nil
+}
+
+// Claim keeps other servers off the database until release is called, or this
+// program ends. One that is just stopping gets some time for that.
+func Claim(ctx context.Context, address string, patience time.Duration) (release func() error, err error) {
+	path, err := prepare(address)
+	if err != nil {
+		return nil, err
+	}
+	for end, told := time.Now().Add(patience), false; ; {
+		release, err = lock(path)
+		if !errors.Is(err, errInUse) || time.Now().After(end) {
+			return release, err
+		}
+		if !told {
+			told = true
+			slog.Info("waiting for the other server on this database to stop")
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
 }
 
 // Dump and Load are for copying everything to or from another database.

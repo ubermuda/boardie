@@ -79,10 +79,12 @@ func startProvider(t *testing.T) *provider {
 }
 
 // visit goes to the provider and back, and returns where the browser ends up.
-func (p *provider) visit(c *client, link bool) string {
+func (p *provider) visit(c *client, link bool) string { return p.visitThen(c, link, "") }
+
+func (p *provider) visitThen(c *client, link bool, next string) string {
 	c.in.t.Helper()
 	var v struct{ URL string }
-	c.ok("POST", "/api/v1/oidc/start", obj{"link": link}, &v)
+	c.ok("POST", "/api/v1/oidc/start", obj{"link": link, "next": next}, &v)
 	u, _ := url.Parse(v.URL)
 	q := u.Query()
 	p.nonce, p.challenge = q.Get("nonce"), q.Get("code_challenge")
@@ -164,8 +166,10 @@ func TestOpenIDConnectNearby(t *testing.T) {
 	owner.ok("PATCH", "/api/v1/settings/sign-in", obj{"localSignIn": "skip"}, nil)
 	near := in.from(home)
 	near.want("open", false)
-	if to := p.visit(near, false); to != "/" {
-		t.Fatal(to)
+	for next, want := range map[string]string{"": "/", "/settings/sign-in": "/settings/sign-in", "//evil.example": "/", "/\\evil.example": "/", "/\t/evil.example": "/", "https://evil.example": "/"} {
+		if to := p.visitThen(near, false, next); to != want {
+			t.Fatalf("after signing in for %q: %s", next, to)
+		}
 	}
 	near.want("open", true)
 	near.ok("GET", "/api/v1/settings/sign-in", nil, nil)

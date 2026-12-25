@@ -95,8 +95,16 @@ services other than Amazon's, add
 ### OpenID Connect
 
 Use `BOARDIE_URL` followed by `/auth/oidc/callback` as the redirect address at your
-provider. Sign in with your password once and link the provider under Settings. Only
-the linked person gets in.
+provider. `BOARDIE_OIDC_ISSUER` has to be exactly the address that the provider gives
+for itself, down to a slash at the end. It is the `issuer` on the page at that address
+followed by `/.well-known/openid-configuration`.
+
+Then connect the provider under Settings, Sign-in. Only the person who connected it
+gets in. After a change to another provider, connect the new one there.
+
+You can also connect it without having a password. From then on you need the provider
+to change who has access, also on your local network. If you disconnect it again, the
+app only opens on your local network.
 
 ### Forgotten password
 

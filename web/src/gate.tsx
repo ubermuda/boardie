@@ -97,7 +97,7 @@ function SignIn() {
     const e = new URLSearchParams(location.search).get('oidc')
     if (e) setError(e === 'not-linked' ? `This ${s.oidcName} account isn’t the one connected here.${s.noPassword ? '' : ' To use it, sign in with your password and connect it in settings.'}` : `Signing in with ${s.oidcName} didn’t work. Try again.`)
   }, [])
-  const provider = (kind: string) => s.oidcLinked && <Act class={kind} act={() => start(async () => { location.assign((await call<{ url: string }>('POST', '/oidc/start', {})).data.url) })}>Continue with {s.oidcName}</Act>
+  const provider = (kind: string) => s.oidcLinked && <Act class={kind} act={() => start(async () => { location.assign((await call<{ url: string }>('POST', '/oidc/start', { next: new URLSearchParams(location.search).get('next') ?? undefined })).data.url) })}>Continue with {s.oidcName}</Act>
   if (s.noPassword && (s.oidcLinked || s.state === 'open')) return (
     <section>
       <Logo size={52} /><h1>{s.oidcLinked ? 'Sign in' : 'Choose a password first'}</h1>

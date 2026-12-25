@@ -1319,6 +1319,8 @@ export interface components {
         "Start-oidcRequest": {
             /** @description Link it to the account instead of signing in */
             link?: boolean;
+            /** @description The page of the app to open after signing in, such as /settings */
+            next?: string;
         };
         "Update-boardRequest": {
             /** @enum {string} */

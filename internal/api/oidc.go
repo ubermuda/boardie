@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -62,7 +63,8 @@ func (s *Server) oidcRoutes(api huma.API, open func(huma.Operation) huma.Operati
 	add(api, open(operation("POST", "/oidc/start", "start-oidc", inSession, "Sign in with OpenID Connect", "")),
 		func(ctx context.Context, in *struct {
 			Body struct {
-				Link bool `json:"link,omitempty" doc:"Link it to the account instead of signing in"`
+				Link bool   `json:"link,omitempty" doc:"Link it to the account instead of signing in"`
+				Next string `json:"next,omitempty" maxLength:"1000" doc:"The page of the app to open after signing in, such as /settings"`
 			}
 		}) (v start, err error) {
 			if s.Config.OIDC.Issuer == "" {
@@ -87,6 +89,7 @@ func (s *Server) oidcRoutes(api huma.API, open func(huma.Operation) huma.Operati
 			s.sessions.Put(ctx, "oidc.nonce", nonce)
 			s.sessions.Put(ctx, "oidc.verifier", verifier)
 			s.sessions.Put(ctx, "oidc.link", in.Body.Link)
+			s.sessions.Put(ctx, "oidc.next", in.Body.Next)
 			v.URL = s.oauth2(p).AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier))
 			return v, nil
 		})
@@ -109,7 +112,7 @@ func (s *Server) oidcRoutes(api huma.API, open func(huma.Operation) huma.Operati
 // MountOIDC adds the address the provider sends the browser back to.
 func (s *Server) MountOIDC(r chi.Router) {
 	r.With(s.Identify).Get(oidcCallback, func(w http.ResponseWriter, r *http.Request) {
-		link := s.sessions.GetBool(r.Context(), "oidc.link")
+		link, next := s.sessions.GetBool(r.Context(), "oidc.link"), s.sessions.PopString(r.Context(), "oidc.next")
 		err := s.finishOIDC(r, link)
 		to := "/"
 		if link {
@@ -119,6 +122,8 @@ func (s *Server) MountOIDC(r chi.Router) {
 			}
 		} else if err != nil {
 			to = "/sign-in"
+		} else if strings.HasPrefix(next, "/") && !strings.HasPrefix(next, "//") && !strings.ContainsAny(next, "\\\t\r\n") {
+			to = next // only pages of this app
 		}
 		if err != nil {
 			problem := "failed"

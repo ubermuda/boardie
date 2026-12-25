@@ -105,12 +105,19 @@ radio buttons, and the loading ring are always circles.
 - Pressing darkens a little and shrinks by 1 to 3%. A card only changes color,
   because dragging measures its size. A link inside something clickable doesn't
   press what is around it.
+- In a menu every item has an icon, and what can't be done now is dimmed instead of left
+  out, so that the others keep their place. The arrow keys go through it, and closing it
+  gives the focus back.
+- After a click nothing stays focused where it can't be seen, or a stray Space would press
+  it again. After a key, the focus stays with what was used.
 - The rules are under "Pressed" in `web/src/style.css`. Add new kinds there.
 
 ## Loading and success
 
 - ★ Every action that uses the API has a loading state and a success state. They
   are small cues on the thing that was used.
+- ★ On a card in a list they are in the bottom right corner. They fit in the margin, so
+  they never cover the text or the counts.
 - ★ Nobody waits for them: the change itself shows right away.
 - The loading state is a small ring. It only appears after a quarter of a
   second, so a fast answer doesn't flicker.

@@ -100,31 +100,32 @@ the address from the internet over HTTPS.
 
 ## Agents that work in a shell
 
-They can use the [command line](cli.md) instead of MCP. Two pages of the app help
-them, and need no sign-in:
+They can use the [command line](cli.md) instead of MCP. `/agents.md` in the app tells
+any agent what this app is and how to connect, and needs no sign-in.
 
-- `/agents.md` tells any agent what this app is and how to connect.
-- `/skill.md` is a small skill for the command line.
+There is also a [small skill](../skills/boardie/SKILL.md) for the command line. The
+commands below get the newest one. Settings and `/agents.md` have the address of the
+one for your version.
 
 For Claude Code, save the skill like this:
 
 ```sh
 mkdir -p ~/.claude/skills/boardie
-curl -fsS https://boardie.example.com/skill.md -o ~/.claude/skills/boardie/SKILL.md
+curl -fsS https://raw.githubusercontent.com/ubermuda/boardie/main/skills/boardie/SKILL.md -o ~/.claude/skills/boardie/SKILL.md
 ```
 
 For VS Code:
 
 ```sh
 mkdir -p ~/.copilot/skills/boardie
-curl -fsS https://boardie.example.com/skill.md -o ~/.copilot/skills/boardie/SKILL.md
+curl -fsS https://raw.githubusercontent.com/ubermuda/boardie/main/skills/boardie/SKILL.md -o ~/.copilot/skills/boardie/SKILL.md
 ```
 
 Codex, Gemini CLI, Grok Build, OpenCode and Pi all read this folder:
 
 ```sh
 mkdir -p ~/.agents/skills/boardie
-curl -fsS https://boardie.example.com/skill.md -o ~/.agents/skills/boardie/SKILL.md
+curl -fsS https://raw.githubusercontent.com/ubermuda/boardie/main/skills/boardie/SKILL.md -o ~/.agents/skills/boardie/SKILL.md
 ```
 
 ## Scripts, through the API

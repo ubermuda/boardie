@@ -36,14 +36,12 @@ func TestCommandsInGuides(t *testing.T) {
 	owner := in.setUp()
 	owner.ok("POST", "/api/v1/boards", obj{"name": "Secret plans"}, nil)
 	texts := map[string]string{"the help": cli.Examples()}
-	for _, p := range []string{"/agents.md", "/skill.md"} {
-		s := read(t, in.url+p)
-		if !strings.Contains(s, in.url) || strings.Contains(s, "{{") || strings.Contains(s, "Secret") || strings.Contains(s, email) {
-			t.Errorf("%s is wrong:\n%s", p, s)
-		}
-		texts[p] = s
+	s := read(t, in.url+"/agents.md")
+	if !strings.Contains(s, in.url) || !strings.Contains(s, "/skills/boardie/SKILL.md\n") || strings.Contains(s, "{{") || strings.Contains(s, "Secret") || strings.Contains(s, email) {
+		t.Errorf("/agents.md is wrong:\n%s", s)
 	}
-	for _, p := range []string{"docs/cli.md", "docs/agents.md"} {
+	texts["/agents.md"] = s
+	for _, p := range []string{"skills/boardie/SKILL.md", "docs/cli.md", "docs/agents.md"} {
 		b, err := os.ReadFile("../../" + p)
 		if err != nil {
 			t.Fatal(err)

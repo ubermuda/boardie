@@ -8,7 +8,7 @@ import { canEdit, loadAgents, online, problem, run, session, shownAgents, track 
 import { setTheme, theme, type Theme } from './theme'
 import { toast } from './toast'
 import type { Agent, SignInSettings, Updates } from './types'
-import { Act, Down, focus, icon, later, plural, Plus, question, saving, State, useLeave, Wait, when } from './ui'
+import { Act, Down, Face, focus, icon, later, plural, Plus, question, saving, State, useLeave, Wait, when } from './ui'
 
 // The sign-in page uses parts of this file, and doesn't need this one.
 const Markdown = later(() => import('./markdown').then((m) => m.Markdown))
@@ -151,7 +151,7 @@ function AgentLine({ a }: { a: Agent }) {
   }
   const cut = () => { question.value = { title: `Disconnect ${name}?`, text: 'It will lose access right away. Its past changes and comments will stay.', label: 'Disconnect', wait: true, yes: async () => { if (await run('DELETE', '/agents/' + a.id)) toast(`${name} is disconnected`) } } }
   return (
-    <div class="row"><span class="face auto" aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span><div class="mid">
+    <div class="row"><Face name={name} color={a.color} /><div class="mid">
       {draft !== null ? <input class="nm" aria-label="Name" aria-invalid={!!error} ref={start} maxLength={80} autocomplete="off" value={draft} onInput={(e) => setDraft(e.currentTarget.value)} onBlur={save}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); byKey.current = true; save() } if (e.key === 'Escape') { e.preventDefault(); byKey.current = true; stop() } }} />
         : <><button class="nm" ref={button} title="Click to rename" onClick={edit}>{name}</button><State id={a.id} /></>}

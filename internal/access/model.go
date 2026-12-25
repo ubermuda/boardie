@@ -40,11 +40,15 @@ const (
 type Agent struct {
 	ID           core.ID    `json:"id"`
 	Name         string     `json:"name"`
+	Color        string     `json:"color" enum:"blue,amber,green,rose,violet,teal,orange,lime" doc:"Chosen when it connects, and stays the same"`
 	Kind         string     `json:"kind" enum:"key,approved" doc:"How it connects: with a key, or approved in the browser"`
 	KeyEnding    string     `json:"keyEnding,omitempty" doc:"Last characters of its key"`
 	CreatedAt    time.Time  `json:"createdAt"`
 	LastActiveAt *time.Time `json:"lastActiveAt,omitempty"`
 }
+
+// Colors are what agents can have. The web app has a light and a dark version of each.
+var Colors = []string{"blue", "amber", "green", "rose", "violet", "teal", "orange", "lime"}
 
 const (
 	ByKey      = "key"

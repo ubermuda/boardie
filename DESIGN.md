@@ -284,7 +284,7 @@ radio buttons, and the loading ring are always circles.
 - The other messages stay at the bottom in the middle, with the same look. When one of
   them shows on a window under 1,400 px, this one moves up to make room.
 - On a phone it is as wide as the screen, less the margins.
-- An open dialog covers it, because it is never urgent.
+- An open dialog covers it, because it is never urgent. So does the keyboard of a phone.
 
 ## What changed while away
 

@@ -24,7 +24,7 @@ var versions = []string{"2026-07-28", "2025-11-25"}
 
 const instructions = `Boardie is a kanban board app. A board has lists, a list has cards, and a card can have a Markdown description, checklists, comments and attachments.
 
-Start with list_boards, then get_board for its lists and cards. Use the IDs from those answers. Everything you change shows on the person's screen right away, under your name. The person may have given you read-only access: then the tools that change something are refused, and only they can change that.
+Start with list_boards, then get_board, which can read a single list, or find_cards. Give boards and cards by code, such as HOME-42, and lists by ID or name. To change several cards, or to comment on a card and move it, use update_cards once. Everything you change shows on the person's screen right away, under your name. The person may have given you read-only access: then the tools that change something are refused, and only they can change that.
 
 Prefer archiving to deleting: the archive can be undone, deleting can't. Only things in the archive can be deleted.
 

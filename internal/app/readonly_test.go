@@ -47,7 +47,7 @@ func TestReadOnlyAccess(t *testing.T) {
 	owner.ok("GET", "/api/v1/boards/"+b.Board.ID, nil, &before)
 
 	stream := reader.follow("")
-	for _, path := range []string{"/boards", "/boards/" + b.Board.ID, "/boards/" + b.Board.ID + "/activity", "/cards/" + card.ID, "/cards/" + card.ID + "/history", "/archive"} {
+	for _, path := range []string{"/boards", "/boards/" + b.Board.ID, "/boards/" + b.Board.ID + "/activity", "/cards/" + card.ID, "/cards/" + card.ID + "/history", "/cards?text=write", "/archive"} {
 		reader.ok("GET", "/api/v1"+path, nil, nil)
 	}
 	if status, _, got := reader.send("GET", "/api/v1/attachments/"+file.ID+"/file", nil); status != 200 || string(got) != "some text" {
@@ -86,6 +86,7 @@ func TestReadOnlyAccess(t *testing.T) {
 		m.call("list_boards", obj{}, nil)
 		m.call("get_board", obj{"boardId": b.Board.ID}, nil)
 		m.call("get_card", obj{"cardId": card.ID}, nil)
+		m.call("find_cards", obj{"text": "write"}, nil)
 		if _, text := m.try("get_attachment", obj{"attachmentId": file.ID}); text != "some text" {
 			t.Fatal(text)
 		}

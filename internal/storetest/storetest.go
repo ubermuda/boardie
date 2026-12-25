@@ -46,6 +46,9 @@ func Run(t *testing.T, open func(testing.TB) DB) {
 		"concurrency":   testConcurrency,
 		"busy":          testBusy,
 		"validation":    testValidation,
+		"part":          testPart,
+		"find":          testFind,
+		"batch":         testBatch,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -744,4 +747,150 @@ func testValidation(t *testing.T, f *fixture) {
 		}
 	}
 	must(f.s.CreateCard(f.ctx, list, boards.NewCard{Title: strings.Repeat("é", 500)}))(t)
+}
+
+func testPart(t *testing.T, f *fixture) {
+	b := f.board(t)
+	todo, doing := b.Lists[0].ID, b.Lists[1].ID
+	one := must(f.s.CreateCard(f.ctx, "to DO", boards.NewCard{Board: b.Board.ID, Title: "one", Description: "First"}))(t)
+	two, three, old := f.add(t, todo, "two"), f.add(t, doing, "three"), f.add(t, todo, "old")
+	for _, c := range []boards.Card{two, three, old, two} {
+		must(f.s.CreateComment(f.ctx, c.ID, nil, "On "+c.Title))(t)
+	}
+	ok(t, f.s.ArchiveCard(f.ctx, old.ID))
+
+	v := must(f.s.BoardPart(f.ctx, b.Board.ID, boards.Part{Lists: []string{" to  do ", string(todo)}, Descriptions: true, Comments: true}))(t)
+	equal(t, len(v.Lists), 1)
+	equal(t, len(v.Cards), 2)
+	equal(t, len(v.Descriptions), 1)
+	equal(t, v.Descriptions[0], boards.Description{CardID: one.ID, Text: "First"})
+	equal(t, len(v.Comments), 2)
+	equal(t, v.Comments[0].Text+" "+string(v.Comments[0].CardID), "On two "+string(two.ID))
+	all := must(f.s.BoardPart(f.ctx, b.Board.ID, boards.Part{Comments: true}))(t)
+	equal(t, fmt.Sprint(len(all.Lists), len(all.Cards), len(all.Descriptions), len(all.Comments)), "3 3 0 3")
+	equal(t, must(f.s.Card(f.ctx, three.ID))(t).ListName, "Doing")
+
+	_, err := f.s.BoardPart(f.ctx, b.Board.ID, boards.Part{Lists: []string{"Later"}})
+	fails(t, err, core.KindNotFound)
+	if !strings.Contains(err.Error(), "“To do”, “Doing”, “Done”") {
+		t.Fatal(err)
+	}
+	must(f.s.CreateList(f.ctx, b.Board.ID, boards.NewList{Name: "doing"}))(t)
+	_, err = f.s.MoveCard(f.ctx, one.ID, "Doing", boards.Placement{})
+	fails(t, err, core.KindConflict)
+	equal(t, must(f.s.MoveCard(f.ctx, one.ID, "done", boards.Placement{}))(t).ListID, b.Lists[2].ID)
+	other := must(f.s.CreateBoard(f.ctx, boards.NewBoard{Name: "Other"}))(t)
+	fails(t, second(f.s.BoardPart(f.ctx, other.ID, boards.Part{Lists: []string{string(todo)}})), core.KindNotFound)
+	fails(t, second(f.s.CreateCard(f.ctx, todo, boards.NewCard{Board: other.ID, Title: "x"})), core.KindInvalid)
+	fails(t, second(f.s.CreateCard(f.ctx, "To do", boards.NewCard{Title: "x"})), core.KindInvalid)
+}
+
+func testFind(t *testing.T, f *fixture) {
+	b := f.board(t)
+	todo := b.Lists[0].ID
+	find := func(board core.ID, text string) string {
+		t.Helper()
+		var out []string
+		for _, c := range must(f.s.FindCards(f.ctx, board, text))(t).Cards {
+			out = append(out, c.Title)
+		}
+		return strings.Join(out, ", ")
+	}
+	a := must(f.s.CreateCard(f.ctx, todo, boards.NewCard{Title: "Élan login", Description: "100% on_Safari"}))(t)
+	c := f.add(t, todo, "Other")
+	must(f.s.CreateComment(f.ctx, c.ID, nil, "Same as the LOGIN one"))(t)
+	k := must(f.s.CreateChecklist(f.ctx, c.ID, nil, "Steps"))(t)
+	must(f.s.CreateItem(f.ctx, k.ID, nil, "Ask Zoé"))(t)
+
+	equal(t, find("", "login"), "Élan login, Other") // the title counts more than being newer
+	equal(t, find("", "élan SAFARI"), "Élan login")
+	equal(t, find("", "zoé login"), "Other")
+	equal(t, find("", "% _"), "Élan login")
+	equal(t, find("", "nothing"), "")
+	equal(t, find(core.ID(b.Board.Code), "login"), "Élan login, Other")
+	got := must(f.s.FindCards(f.ctx, "", "élan"))(t).Cards[0]
+	equal(t, got.ListName+" "+got.BoardName+" "+got.Code, "To do Work "+a.Code)
+	other := must(f.s.CreateBoard(f.ctx, boards.NewBoard{Name: "Else"}))(t)
+	equal(t, find(other.ID, "login"), "")
+	stranger := core.WithActor(t.Context(), core.Actor{OwnerID: core.NewID(), Name: "x"})
+	equal(t, len(must(f.s.FindCards(stranger, "", "login"))(t).Cards), 0)
+	fails(t, second(f.s.FindCards(f.ctx, "", " ")), core.KindInvalid)
+	fails(t, second(f.s.FindCards(f.ctx, "", "a b c d e f g h i j k")), core.KindInvalid)
+
+	ok(t, f.s.ArchiveCard(f.ctx, c.ID))
+	equal(t, find("", "login"), "Élan login")
+	for i := range 25 {
+		f.add(t, todo, fmt.Sprint("login ", i))
+	}
+	many := must(f.s.FindCards(f.ctx, "", "login"))(t)
+	equal(t, fmt.Sprint(len(many.Cards), many.More), "25 true")
+	ok(t, f.s.ArchiveList(f.ctx, todo))
+	equal(t, find("", "login"), "")
+}
+
+func testBatch(t *testing.T, f *fixture) {
+	b := f.board(t)
+	todo, done := b.Lists[0].ID, b.Lists[2].ID
+	one := must(f.s.CreateCard(f.ctx, todo, boards.NewCard{Title: "one", Description: "Fix it. Then test it."}))(t)
+	two, three := f.add(t, todo, "two"), f.add(t, todo, "three")
+	seq := must(f.db.LastSeq(f.ctx, f.owner))(t)
+	text := func(s string) *string { return &s }
+
+	out := must(f.s.UpdateCards(f.agent, []boards.CardChange{
+		{Card: core.ID(one.Code), List: "Done", Comment: text("Released"), CardPatch: boards.CardPatch{Replace: []boards.Replacement{{Old: "Fix it", New: "Fixed"}, {Old: " Then test it.", New: ""}}}},
+		{Card: two.ID, List: done, To: boards.Placement{First: true}},
+		{Card: three.ID, CardPatch: boards.CardPatch{Title: text("3")}},
+		{Card: one.ID, Comment: text("Again")},
+	}))(t)
+	equal(t, len(out), 3)
+	equal(t, fmt.Sprintf("%s %d %d, %s %s", out[0].ListName, len(out[0].Comments), out[0].Card.Comments, out[2].ListName, out[2].Card.Title), "Done 2 2, To do 3")
+	equal(t, f.titles(t, b.Board.ID, done), "two one")
+	v := must(f.s.Card(f.ctx, one.ID))(t)
+	equal(t, v.Description, "Fixed.")
+	if !v.History[len(v.History)-2].HasPrevious {
+		t.Fatalf("the earlier description is gone: %+v", v.History)
+	}
+	// What follows the board sees one change after the other.
+	events, _, err := f.db.Since(f.ctx, f.owner, seq, 100)
+	ok(t, err)
+	var types []string
+	for _, e := range events {
+		types = append(types, e.Type+" "+e.Code)
+		if len(e.Did) == 0 || e.CardID == "" || e.ListID == "" {
+			t.Fatalf("%+v", e)
+		}
+	}
+	o, w, h := one.Code, two.Code, three.Code
+	equal(t, strings.Join(types, ", "), "card.updated "+o+", card.moved "+o+", comment.created "+o+", card.moved "+w+", card.updated "+h+", comment.created "+o)
+
+	// All or nothing.
+	seq = must(f.db.LastSeq(f.ctx, f.owner))(t)
+	for _, bad := range []boards.CardChange{
+		{Card: three.ID, CardPatch: boards.CardPatch{Replace: []boards.Replacement{{Old: "gone", New: "x"}}}},
+		{Card: three.ID, List: "Nowhere"},
+		{Card: "WORK-99", Comment: text("x")},
+		{Card: three.ID, Comment: text(" ")},
+		{Card: three.ID},
+	} {
+		_, err := f.s.UpdateCards(f.ctx, []boards.CardChange{{Card: two.ID, List: todo, Comment: text("No")}, bad})
+		if err == nil || !strings.HasPrefix(err.Error(), string(bad.Card)+": ") || !strings.HasSuffix(err.Error(), " No card was changed.") {
+			t.Fatalf("%v", err)
+		}
+	}
+	equal(t, must(f.db.LastSeq(f.ctx, f.owner))(t), seq)
+	equal(t, f.titles(t, b.Board.ID, done), "two one")
+	fails(t, second(f.s.UpdateCards(f.ctx, nil)), core.KindInvalid)
+	fails(t, second(f.s.UpdateCards(f.ctx, make([]boards.CardChange, 101))), core.KindInvalid)
+
+	// A piece of a description that isn't there exactly once.
+	must(f.s.UpdateCard(f.ctx, one.ID, boards.CardPatch{Description: text("a a b")}))(t)
+	replace := func(old string) error {
+		return second(f.s.UpdateCard(f.ctx, one.ID, boards.CardPatch{Replace: []boards.Replacement{{Old: old, New: "c"}}}))
+	}
+	fails(t, replace("a"), core.KindConflict)
+	fails(t, replace("d"), core.KindConflict)
+	fails(t, replace(""), core.KindInvalid)
+	ok(t, replace("b"))
+	equal(t, must(f.s.Card(f.ctx, one.ID))(t).Description, "a a c")
+	fails(t, second(f.s.UpdateCard(f.ctx, one.ID, boards.CardPatch{Description: text("x"), Replace: []boards.Replacement{{Old: "c", New: "d"}}})), core.KindInvalid)
 }

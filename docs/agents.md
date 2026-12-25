@@ -1,8 +1,9 @@
 # Agents and scripts
 
 Everything you can do on your boards, agents and scripts can do too, including
-deleting, unless you make them [read-only](#read-only-access). Only sign-in settings, looking for updates, and managing agents and scripts
-need you. What they do is marked with a robot in a card's history.
+deleting, unless you make them [read-only](#read-only-access). Only sign-in settings,
+looking for updates, and managing agents and scripts need you. What they do is marked with
+a robot in a card's history.
 
 ## Read-only access
 
@@ -161,5 +162,14 @@ curl https://boardie.example.com/api/v1/boards -H "Authorization: Bearer $KEY"
 curl https://boardie.example.com/api/v1/cards/HOME-42 -H "Authorization: Bearer $KEY"
 ```
 
+Change several cards in one request with `PATCH /cards`. Either everything is saved or
+nothing. A change can edit a card, move it, comment on it, or do all three:
+
+```sh
+curl -X PATCH https://boardie.example.com/api/v1/cards -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"cards": [{"cardId": "HOME-42", "listId": "Done", "comment": "Released."}, {"cardId": "HOME-43", "listId": "Done"}]}'
+```
+
 A board or card can be given by its code, such as `HOME` or `HOME-42`, wherever its ID
-goes. Keep the ID in a script that has to last, because a code can be changed.
+goes, and the list that a card moves to by its name. Keep the ID in a script that has to
+last, because codes and names can be changed.

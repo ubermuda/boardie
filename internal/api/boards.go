@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -20,6 +21,16 @@ func (p Placement) to() boards.Placement { return boards.Placement{After: p.Afte
 
 type ChosenID struct {
 	ID *core.ID `json:"id,omitempty" format:"uuid" doc:"Choose the ID yourself, so you know it before the answer arrives"`
+}
+
+type CardChange struct {
+	Placement
+	CardID      core.ID              `json:"cardId" doc:"ID or code"`
+	Title       *string              `json:"title,omitempty"`
+	Description *string              `json:"description,omitempty" doc:"Markdown"`
+	Replace     []boards.Replacement `json:"replace,omitempty" maxItems:"50" doc:"Change only these pieces of the description"`
+	ListID      core.ID              `json:"listId,omitempty" doc:"Move it to this list of the same board, by ID or name. With only after or first, it moves within its list"`
+	Comment     *string              `json:"comment,omitempty" doc:"Markdown. Added after the rest"`
 }
 
 const (
@@ -48,8 +59,14 @@ func (s *Server) boardRoutes(api huma.API) {
 		}) (boards.Board, error) {
 			return b().CreateBoard(ctx, boards.NewBoard{ID: in.Body.ID, Name: in.Body.Name, Code: in.Body.Code, Color: in.Body.Color, Lists: in.Body.Lists, ListIDs: in.Body.ListIDs})
 		})
-	add(api, operation("GET", "/boards/{id}", "get-board", inBoards, "Get a board", "The board with its lists and the front of its cards."),
-		func(ctx context.Context, in *ByBoard) (boards.BoardView, error) { return b().Board(ctx, in.ID) })
+	add(api, operation("GET", "/boards/{id}", "get-board", inBoards, "Get a board", "The board with its lists and the front of its cards. It can also be only some of the lists, and with what is on their cards."),
+		func(ctx context.Context, in *struct {
+			ByBoard
+			List    []string `query:"list,explode" doc:"Only this list, by ID or name. Repeat it for more"`
+			Include []string `query:"include" enum:"descriptions,comments" doc:"Also the descriptions of the cards, the comments on them, or both with a comma in between"`
+		}) (boards.BoardView, error) {
+			return b().BoardPart(ctx, in.ID, boards.Part{Lists: in.List, Descriptions: slices.Contains(in.Include, "descriptions"), Comments: slices.Contains(in.Include, "comments")})
+		})
 	add(api, operation("GET", "/boards/{id}/activity", "get-activity", inBoards, "See what was done on a board", "The latest 500 events at most, without the changes themselves. Events are kept for 7 days."),
 		func(ctx context.Context, in *struct {
 			ByBoard
@@ -147,14 +164,35 @@ func (s *Server) boardRoutes(api huma.API) {
 			i := in.Body
 			return b().CreateCard(ctx, in.ID, boards.NewCard{ID: i.ID, Title: i.Title, Description: i.Description, Placement: i.to()})
 		})
+	add(api, operation("GET", "/cards", "find-cards", inCards, "Find cards", "Cards that have every word somewhere: in the title, the description, a comment, or a checklist. At most 25, and nothing from the archive."),
+		func(ctx context.Context, in *struct {
+			Text  string  `query:"text" required:"true" doc:"Words, or parts of words. Capitals don’t matter"`
+			Board core.ID `query:"board" doc:"Only on this board, by ID or code"`
+		}) (boards.Found, error) {
+			return b().FindCards(ctx, in.Board, in.Text)
+		})
+	add(api, operation("PATCH", "/cards", "update-cards", inCards, "Change several cards", "Changes, moves, and comments on up to 100 cards, in the order given. Either everything is saved or nothing: when one change fails, the message says which card it was. A card can also be changed, moved, and commented on at once this way."),
+		func(ctx context.Context, in *struct {
+			Body struct {
+				Cards []CardChange `json:"cards" minItems:"1" maxItems:"100"`
+			}
+		}) ([]boards.ChangedCard, error) {
+			var all []boards.CardChange
+			for _, c := range in.Body.Cards {
+				all = append(all, boards.CardChange{Card: c.CardID, CardPatch: boards.CardPatch{Title: c.Title, Description: c.Description, Replace: c.Replace},
+					List: c.ListID, To: c.to(), Comment: c.Comment})
+			}
+			return b().UpdateCards(ctx, all)
+		})
 	add(api, operation("GET", "/cards/{id}", "get-card", inCards, "Get a card", "Everything on the card."),
 		func(ctx context.Context, in *ByCard) (CardView, error) { return s.Card(ctx, in.ID) })
 	add(api, operation("PATCH", "/cards/{id}", "update-card", inCards, "Change a card", "Its title or description. The description from before is kept in the history."),
 		func(ctx context.Context, in *struct {
 			ByCard
 			Body struct {
-				Title       *string `json:"title,omitempty"`
-				Description *string `json:"description,omitempty" doc:"Markdown"`
+				Title       *string              `json:"title,omitempty"`
+				Description *string              `json:"description,omitempty" doc:"Markdown"`
+				Replace     []boards.Replacement `json:"replace,omitempty" maxItems:"50" doc:"Change only these pieces of the description, instead of all of it"`
 			}
 		}) (boards.Card, error) {
 			return b().UpdateCard(ctx, in.ID, boards.CardPatch(in.Body))
@@ -164,7 +202,7 @@ func (s *Server) boardRoutes(api huma.API) {
 			ByCard
 			Body struct {
 				Placement
-				ListID core.ID `json:"listId" format:"uuid"`
+				ListID core.ID `json:"listId" minLength:"1" doc:"ID or name of the list"`
 			}
 		}) (boards.Card, error) {
 			return b().MoveCard(ctx, in.ID, in.Body.ListID, in.Body.to())

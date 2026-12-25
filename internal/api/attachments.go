@@ -32,7 +32,7 @@ func (s *Server) attachmentRoutes(api huma.API) {
 		File huma.FormFile `form:"file" required:"true"`
 	}
 	add(api, upload, func(ctx context.Context, in *struct {
-		ByID
+		ByCard
 		RawBody huma.MultipartFormFiles[form]
 	}) (attachments.Attachment, error) {
 		defer in.RawBody.Form.RemoveAll()

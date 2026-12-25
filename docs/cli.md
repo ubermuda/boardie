@@ -62,7 +62,7 @@ key in `BOARDIE_KEY` to tell them apart.
 ## Use
 
 ```sh
-boardie board add Website --list "To do" --list Doing --list Done
+boardie board add Website --code WEB --list "To do" --list Doing --list Done
 boardie board show Website
 boardie card add "Fix login" --list Doing --board Website
 boardie card add "Fix login" --list Doing --description - < notes.md
@@ -70,14 +70,16 @@ boardie card move "Fix login" --list Done
 boardie checklist add "Fix login" Steps --item Reproduce --item Fix
 boardie comment add "Fix login" "It only happens on Safari."
 boardie file add "Fix login" screenshot.png
+boardie card show WEB-42
 boardie card archive "Fix login"
 boardie card delete "Fix login" --yes
 ```
 
 `boardie --help` lists everything, and every command has its own `--help`.
 
-- Boards, lists, and cards can be given by name, ID, or link. A name that fits more
-  than one is an error, which lists the IDs.
+- Boards, lists, and cards can be given by name, ID, or link, and boards and cards also
+  by code, such as `WEB` and `WEB-42`. A name that fits more than one is an error, which
+  lists what to use instead.
 - Deleting is for good and asks first. Without a terminal to ask on, it needs `--yes`.
   Boards, lists, and cards have to be archived first.
 - `--json` prints what the API answered.

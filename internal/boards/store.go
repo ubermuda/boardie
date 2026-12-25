@@ -13,6 +13,12 @@ import (
 type Store interface {
 	Boards(ctx context.Context, owner core.ID) ([]BoardSummary, error)
 	Board(ctx context.Context, owner, id core.ID) (Board, error)
+	// BoardByCode takes the code a board has, and those it had before.
+	BoardByCode(ctx context.Context, owner core.ID, code string) (core.ID, error)
+	// ClaimCode gives a code to a board, unless another one has or had it, and
+	// returns the board it belongs to.
+	ClaimCode(ctx context.Context, owner, board core.ID, code string) (core.ID, error)
+	Codes(ctx context.Context, owner core.ID) ([]string, error)
 	InsertBoard(ctx context.Context, owner core.ID, b Board) error
 	UpdateBoard(ctx context.Context, b Board) error
 	DeleteBoard(ctx context.Context, id core.ID) error
@@ -26,7 +32,10 @@ type Store interface {
 	// Cards returns the cards of a board that are not archived, nor in an archived list.
 	Cards(ctx context.Context, board core.ID) ([]Card, error)
 	Card(ctx context.Context, owner, id core.ID) (Card, error)
-	InsertCard(ctx context.Context, c Card, description string) error
+	// CardByCode finds a card by its number and a code its board has or had.
+	CardByCode(ctx context.Context, owner core.ID, board string, number int) (core.ID, error)
+	// InsertCard gives the card the next number of its board, and returns its code.
+	InsertCard(ctx context.Context, c Card, description string) (code string, err error)
 	UpdateCard(ctx context.Context, c Card) error
 	DeleteCard(ctx context.Context, id core.ID) error
 	Description(ctx context.Context, card core.ID) (string, error)

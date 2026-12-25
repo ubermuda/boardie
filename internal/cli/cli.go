@@ -41,7 +41,8 @@ const about = `Work with your Boardie boards from the command line.
 Sign in once with "boardie login". Without a browser, set BOARDIE_URL and
 BOARDIE_KEY instead; a key comes from Settings, under "Agents and scripts".
 
-Boards, lists and cards can be given by name, ID or link. Everything else has an
+Boards, lists and cards can be given by name, ID or link, and boards and cards
+also by code, such as HOME or HOME-42. Everything else has an
 ID, which "boardie card show" prints. A text given as "-" is read from the input.`
 
 const codes = `

@@ -36,7 +36,7 @@ func (s *Server) fileTools(srv *mcp.Server) {
 	})
 	add(srv, changes, "attach_file", "Attach a file", "Attaches a file to a card. Give what is in it as text, or as base64 for anything else.",
 		func(ctx context.Context, in struct {
-			CardID core.ID `json:"cardId"`
+			CardID core.ID `json:"cardId" jsonschema:"ID or code, such as HOME-42"`
 			Name   string  `json:"name" jsonschema:"file name with its extension"`
 			Text   string  `json:"text,omitempty"`
 			Base64 string  `json:"base64,omitempty"`

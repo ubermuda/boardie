@@ -13,17 +13,17 @@ import (
 )
 
 const archived = `-- name: Archived :many
-SELECT kind::text, id::uuid, name::text, board_id::uuid, board_name::text, list_name::text, count::int, archived_at::timestamptz FROM (
-    SELECT 'card' AS kind, c.id, c.title AS name, b.id AS board_id, b.name AS board_name, l.name AS list_name, 0 AS count, c.archived_at
+SELECT kind::text, id::uuid, code::text, name::text, board_id::uuid, board_name::text, list_name::text, count::int, archived_at::timestamptz FROM (
+    SELECT 'card' AS kind, c.id, b.code || '-' || c.number AS code, c.title AS name, b.id AS board_id, b.name AS board_name, l.name AS list_name, 0 AS count, c.archived_at
     FROM cards c JOIN boards b ON b.id = c.board_id JOIN lists l ON l.id = c.list_id
     WHERE b.owner_id = $1 AND c.archived_at IS NOT NULL
     UNION ALL
-    SELECT 'list', l.id, l.name, b.id, b.name, '',
+    SELECT 'list', l.id, '', l.name, b.id, b.name, '',
            (SELECT count(*) FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NULL), l.archived_at
     FROM lists l JOIN boards b ON b.id = l.board_id
     WHERE b.owner_id = $1 AND l.archived_at IS NOT NULL
     UNION ALL
-    SELECT 'board', b.id, b.name, b.id, b.name, '',
+    SELECT 'board', b.id, b.code, b.name, b.id, b.name, '',
            (SELECT count(*) FROM lists l WHERE l.board_id = b.id AND l.archived_at IS NULL), b.archived_at
     FROM boards b
     WHERE b.owner_id = $1 AND b.archived_at IS NOT NULL
@@ -42,6 +42,7 @@ type ArchivedParams struct {
 type ArchivedRow struct {
 	Kind       string
 	ID         core.ID
+	Code       string
 	Name       string
 	BoardID    core.ID
 	BoardName  string
@@ -67,6 +68,7 @@ func (q *Queries) Archived(ctx context.Context, arg ArchivedParams) ([]ArchivedR
 		if err := rows.Scan(
 			&i.Kind,
 			&i.ID,
+			&i.Code,
 			&i.Name,
 			&i.BoardID,
 			&i.BoardName,
@@ -85,7 +87,7 @@ func (q *Queries) Archived(ctx context.Context, arg ArchivedParams) ([]ArchivedR
 }
 
 const board = `-- name: Board :one
-SELECT id, name, color, created_at, archived_at FROM boards WHERE owner_id = $1 AND id = $2
+SELECT id, code, name, color, created_at, archived_at FROM boards WHERE owner_id = $1 AND id = $2
 `
 
 type BoardParams struct {
@@ -95,6 +97,7 @@ type BoardParams struct {
 
 type BoardRow struct {
 	ID         core.ID
+	Code       string
 	Name       string
 	Color      string
 	CreatedAt  time.Time
@@ -106,6 +109,7 @@ func (q *Queries) Board(ctx context.Context, arg BoardParams) (BoardRow, error) 
 	var i BoardRow
 	err := row.Scan(
 		&i.ID,
+		&i.Code,
 		&i.Name,
 		&i.Color,
 		&i.CreatedAt,
@@ -114,8 +118,24 @@ func (q *Queries) Board(ctx context.Context, arg BoardParams) (BoardRow, error) 
 	return i, err
 }
 
+const boardByCode = `-- name: BoardByCode :one
+SELECT board_id FROM board_codes WHERE owner_id = $1 AND code = $2
+`
+
+type BoardByCodeParams struct {
+	OwnerID core.ID
+	Code    string
+}
+
+func (q *Queries) BoardByCode(ctx context.Context, arg BoardByCodeParams) (core.ID, error) {
+	row := q.db.QueryRow(ctx, boardByCode, arg.OwnerID, arg.Code)
+	var board_id core.ID
+	err := row.Scan(&board_id)
+	return board_id, err
+}
+
 const boards = `-- name: Boards :many
-SELECT b.id, b.name, b.color, b.created_at,
+SELECT b.id, b.code, b.name, b.color, b.created_at,
        coalesce((SELECT array_agg(n.cards ORDER BY n.position)
                  FROM (SELECT l.position, (SELECT count(*) FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NULL) AS cards
                        FROM lists l WHERE l.board_id = b.id AND l.archived_at IS NULL) n), '{}')::int[] AS cards_per_list
@@ -126,6 +146,7 @@ ORDER BY b.created_at, b.id
 
 type BoardsRow struct {
 	ID           core.ID
+	Code         string
 	Name         string
 	Color        string
 	CreatedAt    time.Time
@@ -143,6 +164,7 @@ func (q *Queries) Boards(ctx context.Context, ownerID core.ID) ([]BoardsRow, err
 		var i BoardsRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.Code,
 			&i.Name,
 			&i.Color,
 			&i.CreatedAt,
@@ -159,7 +181,7 @@ func (q *Queries) Boards(ctx context.Context, ownerID core.ID) ([]BoardsRow, err
 }
 
 const card = `-- name: Card :one
-SELECT c.id, c.board_id, c.list_id, c.title, (c.description <> '')::boolean AS has_description, c.position,
+SELECT c.id, (b.code || '-' || c.number)::text AS code, c.board_id, c.list_id, c.title, (c.description <> '')::boolean AS has_description, c.position,
        c.items_done, c.items_total, c.comment_count, c.attachment_count, c.created_at, c.archived_at
 FROM cards c JOIN boards b ON b.id = c.board_id
 WHERE b.owner_id = $1 AND c.id = $2
@@ -172,6 +194,7 @@ type CardParams struct {
 
 type CardRow struct {
 	ID              core.ID
+	Code            string
 	BoardID         core.ID
 	ListID          core.ID
 	Title           string
@@ -190,6 +213,7 @@ func (q *Queries) Card(ctx context.Context, arg CardParams) (CardRow, error) {
 	var i CardRow
 	err := row.Scan(
 		&i.ID,
+		&i.Code,
 		&i.BoardID,
 		&i.ListID,
 		&i.Title,
@@ -203,6 +227,24 @@ func (q *Queries) Card(ctx context.Context, arg CardParams) (CardRow, error) {
 		&i.ArchivedAt,
 	)
 	return i, err
+}
+
+const cardByCode = `-- name: CardByCode :one
+SELECT c.id FROM board_codes k JOIN cards c ON c.board_id = k.board_id
+WHERE k.owner_id = $1 AND k.code = $2 AND c.number = $3
+`
+
+type CardByCodeParams struct {
+	OwnerID core.ID
+	Code    string
+	Number  int32
+}
+
+func (q *Queries) CardByCode(ctx context.Context, arg CardByCodeParams) (core.ID, error) {
+	row := q.db.QueryRow(ctx, cardByCode, arg.OwnerID, arg.Code, arg.Number)
+	var id core.ID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const cardPositionAfter = `-- name: CardPositionAfter :one
@@ -224,15 +266,16 @@ func (q *Queries) CardPositionAfter(ctx context.Context, arg CardPositionAfterPa
 }
 
 const cards = `-- name: Cards :many
-SELECT c.id, c.board_id, c.list_id, c.title, (c.description <> '')::boolean AS has_description, c.position,
+SELECT c.id, (b.code || '-' || c.number)::text AS code, c.board_id, c.list_id, c.title, (c.description <> '')::boolean AS has_description, c.position,
        c.items_done, c.items_total, c.comment_count, c.attachment_count, c.created_at, c.archived_at
-FROM cards c JOIN lists l ON l.id = c.list_id
+FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id
 WHERE c.board_id = $1 AND c.archived_at IS NULL AND l.archived_at IS NULL
 ORDER BY c.position, c.id
 `
 
 type CardsRow struct {
 	ID              core.ID
+	Code            string
 	BoardID         core.ID
 	ListID          core.ID
 	Title           string
@@ -257,6 +300,7 @@ func (q *Queries) Cards(ctx context.Context, boardID core.ID) ([]CardsRow, error
 		var i CardsRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.Code,
 			&i.BoardID,
 			&i.ListID,
 			&i.Title,
@@ -323,6 +367,49 @@ func (q *Queries) Checklists(ctx context.Context, cardID core.ID) ([]Checklist, 
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const claimCode = `-- name: ClaimCode :one
+INSERT INTO board_codes (owner_id, code, board_id) VALUES ($1, $2, $3)
+ON CONFLICT (owner_id, code) DO UPDATE SET board_id = board_codes.board_id
+RETURNING board_id
+`
+
+type ClaimCodeParams struct {
+	OwnerID core.ID
+	Code    string
+	BoardID core.ID
+}
+
+func (q *Queries) ClaimCode(ctx context.Context, arg ClaimCodeParams) (core.ID, error) {
+	row := q.db.QueryRow(ctx, claimCode, arg.OwnerID, arg.Code, arg.BoardID)
+	var board_id core.ID
+	err := row.Scan(&board_id)
+	return board_id, err
+}
+
+const codes = `-- name: Codes :many
+SELECT code FROM board_codes WHERE owner_id = $1
+`
+
+func (q *Queries) Codes(ctx context.Context, ownerID core.ID) ([]string, error) {
+	rows, err := q.db.Query(ctx, codes, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var code string
+		if err := rows.Scan(&code); err != nil {
+			return nil, err
+		}
+		items = append(items, code)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -600,12 +687,13 @@ func (q *Queries) History(ctx context.Context, arg HistoryParams) ([]HistoryRow,
 }
 
 const insertBoard = `-- name: InsertBoard :exec
-INSERT INTO boards (id, owner_id, name, color, created_at) VALUES ($1, $2, $3, $4, $5)
+INSERT INTO boards (id, owner_id, code, name, color, created_at) VALUES ($1, $2, $3, $4, $5, $6)
 `
 
 type InsertBoardParams struct {
 	ID        core.ID
 	OwnerID   core.ID
+	Code      string
 	Name      string
 	Color     string
 	CreatedAt time.Time
@@ -615,6 +703,7 @@ func (q *Queries) InsertBoard(ctx context.Context, arg InsertBoardParams) error 
 	_, err := q.db.Exec(ctx, insertBoard,
 		arg.ID,
 		arg.OwnerID,
+		arg.Code,
 		arg.Name,
 		arg.Color,
 		arg.CreatedAt,
@@ -622,13 +711,16 @@ func (q *Queries) InsertBoard(ctx context.Context, arg InsertBoardParams) error 
 	return err
 }
 
-const insertCard = `-- name: InsertCard :exec
-INSERT INTO cards (id, board_id, list_id, title, description, position, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)
+const insertCard = `-- name: InsertCard :one
+WITH b AS (UPDATE boards SET last_card = last_card + 1 WHERE boards.id = $1 RETURNING code, last_card),
+     c AS (INSERT INTO cards (id, board_id, list_id, title, description, position, created_at, number)
+           SELECT $2, $1, $3, $4, $5, $6, $7, b.last_card FROM b)
+SELECT (code || '-' || last_card)::text AS code FROM b
 `
 
 type InsertCardParams struct {
-	ID          core.ID
 	BoardID     core.ID
+	ID          core.ID
 	ListID      core.ID
 	Title       string
 	Description string
@@ -636,17 +728,19 @@ type InsertCardParams struct {
 	CreatedAt   time.Time
 }
 
-func (q *Queries) InsertCard(ctx context.Context, arg InsertCardParams) error {
-	_, err := q.db.Exec(ctx, insertCard,
-		arg.ID,
+func (q *Queries) InsertCard(ctx context.Context, arg InsertCardParams) (string, error) {
+	row := q.db.QueryRow(ctx, insertCard,
 		arg.BoardID,
+		arg.ID,
 		arg.ListID,
 		arg.Title,
 		arg.Description,
 		arg.Position,
 		arg.CreatedAt,
 	)
-	return err
+	var code string
+	err := row.Scan(&code)
+	return code, err
 }
 
 const insertChecklist = `-- name: InsertChecklist :exec
@@ -1018,11 +1112,12 @@ func (q *Queries) SetDescription(ctx context.Context, arg SetDescriptionParams) 
 }
 
 const updateBoard = `-- name: UpdateBoard :exec
-UPDATE boards SET name = $2, color = $3, archived_at = $4 WHERE id = $1
+UPDATE boards SET code = $2, name = $3, color = $4, archived_at = $5 WHERE id = $1
 `
 
 type UpdateBoardParams struct {
 	ID         core.ID
+	Code       string
 	Name       string
 	Color      string
 	ArchivedAt *time.Time
@@ -1031,6 +1126,7 @@ type UpdateBoardParams struct {
 func (q *Queries) UpdateBoard(ctx context.Context, arg UpdateBoardParams) error {
 	_, err := q.db.Exec(ctx, updateBoard,
 		arg.ID,
+		arg.Code,
 		arg.Name,
 		arg.Color,
 		arg.ArchivedAt,

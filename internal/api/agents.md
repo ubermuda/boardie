@@ -53,7 +53,7 @@ Ask the owner for a key from {{.URL}}/settings, and send it with every request:
 curl {{.URL}}/api/v1/boards -H "Authorization: Bearer $BOARDIE_KEY"
 ```
 
-## Answer comments soon after they are written
+## Notice comments and moved cards soon
 
 With `boardie watch` you can notice a comment by the owner within seconds, and answer it
 on the card. They may not know that this is possible, so offer it when it would help, for
@@ -61,19 +61,29 @@ example when they ask you something in a comment. Set it up only after they say 
 
 It needs two things, also if you are connected over MCP:
 
-- The command line from above, signed in.
+- The command line from above, signed in. Watching also works without that where the
+  board opens in a browser without signing in, with its address in `BOARDIE_URL`.
 - Something that keeps running on the owner's computer and wakes you when a command ends,
   such as a background command in your app. It stops when the computer sleeps or your app
   is closed. Tell the owner so, and how to stop it.
 
 ```sh
-boardie watch HOME --only comments --by people --once --json
+boardie watch HOME --only comment.created --by people --once --json --remember ~/.boardie-home-comments
 ```
 
-This ends when there is a comment, and prints it. Answer it, then run the command again
-with `--since` and the `seq` it printed, so that you miss nothing in between. It also ends
-when a comment was edited or deleted: `type` says which. If `type` is `reset`, older
-changes are gone: read the board again, and continue from that `seq`.
+This ends when there is a new comment, and prints it. Answer it, then run the same command
+again: it continues after what it showed last, so you miss nothing in between. If `type` is
+`reset`, older changes are gone: read the board again before you continue.
+
+It can also tell you when the owner moves cards. This ends when a card came into one list
+or left another, and nothing more happened to it for 60 seconds:
+
+```sh
+boardie watch HOME --into "To do" --out-of Waiting --by people --quiet 60 --once --json --remember ~/.boardie-home-lists
+```
+
+The changes are in `events`. A card that was moved away and straight back isn't in there.
+Use another `--remember` file for each command. `boardie watch --help` explains the rest.
 
 ## Good manners
 

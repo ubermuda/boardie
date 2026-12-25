@@ -96,33 +96,88 @@ boardie watch Website
 # only comments written by people, one JSON object per line
 boardie watch Website --only comments --by people --json
 
-# stop after the first one, so that an agent can react to it
-boardie watch Website --only comments --by people --once --json
+# cards that come into one list, or leave another
+boardie watch Website --into "To do" --out-of Blocked
+
+# stop after the next new comment, so that an agent can react to it
+boardie watch Website --only comment.created --by people --once --json
 ```
 
-Without a board, it watches all of them. `--only` takes `boards`, `lists`, `cards`,
-`checklists`, `comments`, and `files`, and more than one with commas in between. `--by`
-takes `people` or `agents`, which includes scripts.
+Without a board, it watches all of them.
+
+| Option | Shows |
+|---|---|
+| `--only` | changes to `boards`, `lists`, `cards`, `checklists`, `comments`, or `files`, or one exact type, such as `comment.created` |
+| `--into` | a card that is added to this list, moved there from another one, or restored there |
+| `--out-of` | a card that is moved from this list to another one, or archived |
+| `--by` | only what `people` did, or `agents`, which includes scripts |
+
+`--only` takes more than one with commas in between. `--into` and `--out-of` can be
+repeated. These three add up: a change is shown when one of them fits. `--by` applies to
+all of them. A list that is archived or restored with its cards doesn't count as cards
+that leave or come in.
 
 It keeps running, and connects again by itself after Boardie was down or the computer
-slept. Nothing that happened in between is missed. It only stops for good when the board
-is gone or the key no longer works, with the exit codes above.
+slept. Nothing that happened in between is missed. It only stops for good when the board,
+or a list given to `--into` or `--out-of`, is gone, or when the key no longer works, with
+the exit codes above.
 
-Every change has a number: the first thing on its line, or `seq` with `--json`. To
-continue where you stopped, give the last one you saw:
+### Wait until it is quiet
+
+Someone who adds a card often types its description next, or moves it again. `--quiet 60`
+waits until nothing happened for 60 seconds, then shows everything as one result:
 
 ```sh
-boardie watch Website --only comments --by people --once --json --since 812
+boardie watch Website --into "To do" --quiet 60 --once --json
 ```
 
-An agent that waits for comments runs this again after each one, with the `seq` it got
-last. For the first time, `boardie board show Website --json` has a `seq` to start from.
+- More changes to the same cards make it wait longer. Other changes on the board don't.
+- `--into` and `--out-of` leave out moves that came to nothing: a card that was moved away
+  and straight back, or that only passed through the list.
+- With `--json`, the result is one line: `{"type":"changes","seq":812,"events":[…]}`.
+- What happened while nothing was watching comes as one result too.
 
-Changes are kept for 7 days. If some of those after `--since` are gone, the first line is
+### Continue where it stopped
+
+Every change has a number: the first thing on its line, or `seq` with `--json`.
+`--remember` keeps the last one in a file, and the same command continues from there the
+next time:
+
+```sh
+boardie watch Website --only comment.created --by people --once --json --remember ~/.website-comments
+```
+
+A script or agent runs this again after each result, and misses nothing. The first time,
+it starts with new changes. Use another file for each thing you watch.
+
+To keep the number yourself, give the last one you saw to `--since`:
+
+```sh
+boardie watch Website --only comment.created --by people --once --json --since 812
+```
+
+`boardie board show Website --json` has a `seq` to start from, too.
+
+Changes are kept for 7 days. If some that you haven't seen are gone, you get the line
 `{"type":"reset","seq":1650}`, whatever the filters say, and `--once` stops after it. Look
 at the board again for what you missed, and continue from that number.
 
+### What is in a change
+
 With `--json`, each line is an event as the [API](agents.md) sends it. In it are `type`,
 such as `comment.created`, `comment.updated`, or `comment.deleted`, `actor`, the `code` and
-`title` of the card, and the new values in `changes`, such as the whole comment.
-Messages about the connection go to the error output.
+`title` of the card, and the new values in `changes`, such as the whole comment. A card
+that moved to another list has the list it is in now in `listId`, and the one it came from
+in `from`, with its `id` and `name`. Messages about the connection go to the error output.
+
+### Without signing in
+
+Where the board opens in your browser without signing in, `boardie watch` works without it
+too, and gets in under the same rules. Say where the app is:
+
+```sh
+export BOARDIE_URL=http://localhost:8080
+boardie watch Website
+```
+
+The other commands always need a sign-in, so that changes show under the right name.

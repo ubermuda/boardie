@@ -235,7 +235,8 @@ radio buttons, and the loading ring are always circles.
   gets as tall as the keyboard leaves free (`web/src/keyboard.ts`).
 - Below 680 px a sidebar goes under the content next to it, and words in the bar
   that aren't needed disappear.
-- Nothing depends on hovering.
+- Nothing depends on hovering, and hover styles are inside `@media (hover: hover)`: on
+  a touch screen they stay on after a tap.
 - Held sideways, nothing is under the notch. Colors and scrolling still reach the edges.
 - A control that looks smaller than a finger takes taps around it too.
 - ★ The icon that collapses a list is `> <`. It shows when the pointer is over the list. It
@@ -295,6 +296,9 @@ radio buttons, and the loading ring are always circles.
   card, the latest on top, with three lines for each card and six cards before
   "Show more". Lines have the icons of the card history.
 - A click on a group opens the card, and the message is still open afterwards.
+- All text starts at the same left edge, and the × is as far from the right edge. The
+  row with the number has no box of its own: with a mouse, only the arrow and the × get
+  a background.
 
 ## Settings
 

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/url"
@@ -66,7 +67,8 @@ func pick(kind, ref string, all []found) (found, error) {
 }
 
 func (f found) String() string {
-	s := codeOr(f.code, f.id) + "  " + f.name
+	// A list has no code.
+	s := cmp.Or(f.code, string(f.id)) + "  " + f.name
 	if f.where != "" {
 		s += " (" + f.where + ")"
 	}
@@ -95,14 +97,6 @@ func (a *app) findBoard(ctx context.Context, ref string) (found, error) {
 		}
 	}
 	return pick("board", ref, out)
-}
-
-// codeOr is the short code. An older server has none, and then it is the ID.
-func codeOr(code string, id core.ID) string {
-	if code != "" {
-		return code
-	}
-	return string(id)
 }
 
 // views reads the chosen board, or every board when none is chosen.

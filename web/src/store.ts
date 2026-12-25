@@ -49,7 +49,7 @@ let summariesStale = false
 const boardBase = (v: BoardView): BoardBase => ({ seq: v.seq, board: v.board, lists: table(v.lists), cards: table(v.cards) })
 const cardBase = (v: CardView): CardBase => ({
   seq: v.seq, card: v.card, description: v.description, moreHistory: v.history.length >= 50,
-  checklists: table(v.checklists), items: table(v.items), comments: table(v.comments), history: table(v.history), attachments: table((v as { attachments?: Attachment[] }).attachments ?? []),
+  checklists: table(v.checklists), items: table(v.items), comments: table(v.comments), history: table(v.history), attachments: table(v.attachments),
 })
 
 /* Codes. Everything here goes by ID. A code in an address is looked up once: HOME for a

@@ -72,7 +72,7 @@ func TestSeveralCards(t *testing.T) {
 		t.Fatalf("%+v", out)
 	}
 	for _, code := range []string{"HOME-2", "HOME-3"} {
-		if e := next(t, stream); !strings.Contains(e.data, `"card.moved"`) || !strings.Contains(e.data, `"code":"`+code+`"`) {
+		if e := next(t, stream); !strings.Contains(e.data, `"card.moved"`) || !strings.Contains(e.data, `"code":"`+code+`"`) || !strings.Contains(e.data, `"from":{"id":`) {
 			t.Fatalf("%+v", e)
 		}
 	}

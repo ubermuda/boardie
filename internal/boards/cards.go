@@ -312,6 +312,13 @@ func (s *Service) MoveCard(ctx context.Context, id, list core.ID, to Placement) 
 			return err
 		}
 		moved := c.ListID != l.ID
+		if moved {
+			was, err := s.store.List(ctx, w.owner, c.ListID)
+			if err != nil {
+				return err
+			}
+			w.from = &core.ListRef{ID: was.ID, Name: was.Name}
+		}
 		c.ListID = l.ID
 		if err := s.store.UpdateCard(ctx, c); err != nil {
 			return err

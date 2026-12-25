@@ -10,15 +10,15 @@ These tests were written by the makers of Boardie. The scripts are in
 
 ## In short
 
-- **Large boards:** Boardie opens a board of 1,000 cards in 171 ms. Vikunja takes about
+- **Large boards:** Boardie opens a board of 1,000 cards in 201 ms. Vikunja takes about
   0.5 s, Kanboard 1.5 s, WeKan 2.2 s, and Planka 2.5 s. Vikunja loads only the first 25
   cards of each list, and WeKan also loads a board this large in parts.
-- **Small boards:** Boardie opens a board of 50 cards in 86 ms. Kanboard with SQLite is
+- **Small boards:** Boardie opens a board of 50 cards in 89 ms. Kanboard with SQLite is
   next, with 141 ms.
-- **Download:** a first visit to Boardie downloads 116 KB. The others send between 454 KB
+- **Download:** a first visit to Boardie downloads 125 KB. The others send between 454 KB
   and 2.9 MB.
-- **Memory:** a new Boardie with SQLite uses 38 MB, and Kanboard with SQLite 42 MB. With
-  PostgreSQL, Boardie uses 82 MB and Kanboard less, 77 MB. Vikunja uses 73 MB with SQLite.
+- **Memory:** a new Boardie with SQLite uses 39 MB, and Kanboard with SQLite 42 MB. With
+  PostgreSQL, Boardie uses 71 MB and Kanboard 77 MB. Vikunja uses 73 MB with SQLite.
 - **Images:** Boardie with SQLite is the smallest install, with 19 MB to download. Kanboard
   with SQLite is 33 MB. Boardie with PostgreSQL is 142 MB, of which 123 MB is PostgreSQL.
 
@@ -35,14 +35,16 @@ no use to you.
 ## Results
 
 Times are the median, with the 95th percentile in brackets. Everything else is the median
-of three runs.
+of three runs. In the graphs, shorter is better.
 
 ### Memory
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/benchmarks/memory-dark.svg"><img src="images/benchmarks/memory-light.svg" alt="Memory of a new install, by app. The numbers are in the table below." width="600"></picture>
+
 | | New install | App | Database | In use | `docker stats`, new install | `docker stats`, in use |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Boardie, PostgreSQL | 82 MB | 37 MB | 46 MB | 96 MB | 45 MB | 58 MB |
-| Boardie, SQLite | 38 MB | 38 MB | in the app | 53 MB | 9.9 MB | 25 MB |
+| Boardie, PostgreSQL | 71 MB | 35 MB | 36 MB | 88 MB | 35 MB | 54 MB |
+| Boardie, SQLite | 39 MB | 39 MB | in the app | 53 MB | 9.9 MB | 24 MB |
 | Planka, PostgreSQL | 221 MB | 192 MB | 29 MB | 256 MB | 237 MB | 262 MB |
 | WeKan, FerretDB | 286 MB | 219 MB | 67 MB | 498 MB | 262 MB | 431 MB |
 | Kanboard, SQLite | 42 MB | 42 MB | in the app | 56 MB | 23 MB | 41 MB |
@@ -59,10 +61,12 @@ the files that Linux keeps there to read them faster. That part changes from run
 
 ### Install and start
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/benchmarks/download-dark.svg"><img src="images/benchmarks/download-light.svg" alt="Download of a first visit to a board of 50 cards, by app. The numbers are in the table below." width="600"></picture>
+
 | | Images | First start | Start with data | First visit, 50 cards | First visit, 1,000 cards |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Boardie, PostgreSQL | 142 MB | 299 ms | 211 ms | 116 KB | 144 KB |
-| Boardie, SQLite | 19 MB | 214 ms | 187 ms | 116 KB | 143 KB |
+| Boardie, PostgreSQL | 142 MB | 345 ms | 235 ms | 125 KB | 153 KB |
+| Boardie, SQLite | 19 MB | 210 ms | 203 ms | 125 KB | 153 KB |
 | Planka, PostgreSQL | 252 MB | 3.7 s | 3.4 s | 2.7 MB | 3.3 MB |
 | WeKan, FerretDB | 365 MB | 4.8 s | 3.7 s | 2.9 MB | 2.8 MB |
 | Kanboard, SQLite | 33 MB | 756 ms | 363 ms | 454 KB | 670 KB |
@@ -80,10 +84,12 @@ the files that Linux keeps there to read them faster. That part changes from run
 
 ### Opening a board
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/benchmarks/open-dark.svg"><img src="images/benchmarks/open-light.svg" alt="Time to open boards of 50 and 1,000 cards again, by app. The numbers are in the table below." width="600"></picture>
+
 | | First visit, 50 cards | Again, 50 cards | First visit, 1,000 cards | Again, 1,000 cards |
 | --- | ---: | ---: | ---: | ---: |
-| Boardie, PostgreSQL | 97 ms (124 ms) | 86 ms (107 ms) | 195 ms (230 ms) | 171 ms (198 ms) |
-| Boardie, SQLite | 100 ms (148 ms) | 85 ms (111 ms) | 203 ms (253 ms) | 173 ms (226 ms) |
+| Boardie, PostgreSQL | 108 ms (136 ms) | 89 ms (110 ms) | 219 ms (285 ms) | 201 ms (251 ms) |
+| Boardie, SQLite | 101 ms (123 ms) | 89 ms (106 ms) | 215 ms (282 ms) | 199 ms (238 ms) |
 | Planka, PostgreSQL | 852 ms (1.0 s) | 477 ms (962 ms) | 2.8 s (3.0 s) | 2.5 s (2.9 s) |
 | WeKan, FerretDB | 2.2 s (2.7 s) | 1.8 s (2.4 s) | 2.4 s (2.7 s) | 2.2 s (2.8 s) |
 | Kanboard, SQLite | 152 ms (180 ms) | 141 ms (177 ms) | 1.5 s (1.7 s) | 1.5 s (1.6 s) |
@@ -108,10 +114,12 @@ from a new tab, and Playwright isn't used to measure it. All apps were measured 
 
 ### Changing a board in the browser
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/benchmarks/change-dark.svg"><img src="images/benchmarks/change-light.svg" alt="Time to add and to move a card on a board of 1,000 cards, by app. The numbers are in the table below." width="600"></picture>
+
 | | Add, 50 cards | Add, 1,000 cards | Move, 50 cards | Move, 1,000 cards |
 | --- | ---: | ---: | ---: | ---: |
-| Boardie, PostgreSQL | 39 ms (48 ms) | 42 ms (49 ms) | 10 ms (18 ms) | 15 ms (22 ms) |
-| Boardie, SQLite | 42 ms (48 ms) | 42 ms (48 ms) | 8 ms (11 ms) | 14 ms (19 ms) |
+| Boardie, PostgreSQL | 43 ms (48 ms) | 43 ms (51 ms) | 12 ms (21 ms) | 18 ms (26 ms) |
+| Boardie, SQLite | 42 ms (48 ms) | 43 ms (56 ms) | 8 ms (12 ms) | 17 ms (25 ms) |
 | Planka, PostgreSQL | 44 ms (48 ms) | 116 ms (162 ms) | 406 ms (434 ms) | 773 ms (887 ms) |
 | WeKan, FerretDB | 269 ms (315 ms) | 527 ms (675 ms) | 387 ms (466 ms) | 669 ms (861 ms) |
 | Kanboard, SQLite | 163 ms (195 ms) | 570 ms (1.4 s) | 29 ms (33 ms) | 166 ms (234 ms) |
@@ -127,9 +135,11 @@ from a new tab, and Playwright isn't used to measure it. All apps were measured 
 
 ### API
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/benchmarks/api-dark.svg"><img src="images/benchmarks/api-light.svg" alt="Time to add and to move a card through the API on a board of 1,000 cards, by app. The numbers are in the table below." width="600"></picture>
+
 | | Add, 50 cards | Move, 50 cards | Add, 1,000 cards | Move, 1,000 cards |
 | --- | ---: | ---: | ---: | ---: |
-| Boardie, PostgreSQL | 6 ms (8 ms) | 6 ms (9 ms) | 6 ms (8 ms) | 7 ms (9 ms) |
+| Boardie, PostgreSQL | 7 ms (9 ms) | 7 ms (9 ms) | 7 ms (9 ms) | 7 ms (9 ms) |
 | Boardie, SQLite | 4 ms (5 ms) | 4 ms (5 ms) | 4 ms (5 ms) | 4 ms (5 ms) |
 | Planka, PostgreSQL | 23 ms (31 ms) | 32 ms (44 ms) | 32 ms (39 ms) | 39 ms (51 ms) |
 | WeKan, FerretDB | 140 ms (212 ms) | 424 ms (751 ms) | 191 ms (266 ms) | 383 ms (452 ms) |
@@ -159,14 +169,14 @@ which wants the card's current revision first. Both are counted.
 - **Settings:** the defaults of each project's own Docker Compose file or documentation,
   apart from addresses, passwords, and the limits above. Boardie, Kanboard, and Vikunja
   work with SQLite and with PostgreSQL, so both were measured.
-- **Differences between runs:** the median time to open a board differed by up to 21%
+- **Differences between runs:** the median time to open a board differed by up to 27%
   between the runs of most apps, and by up to 42% for the first visit to Kanboard's small
   board. Other work on the same host is the likely reason. Don't read much into small
   differences.
 
 | App | Version | Database |
 | --- | --- | --- |
-| Boardie | 0.4.0 | SQLite, or PostgreSQL 18 |
+| Boardie | 0.7.1 | SQLite, or PostgreSQL 18 |
 | Planka | 2.3.1, Community | PostgreSQL 16 |
 | WeKan | 13.90 | FerretDB 1.143.0 with SQLite |
 | Kanboard | 1.2.60 | SQLite, or PostgreSQL 18 |
@@ -179,9 +189,6 @@ servers and the network can't be made the same.
 Not measured: many people at the same time, attachments, search, phones, and how fast a
 change shows in another window.
 
-The memory in the [README](../README.md) is lower because it is measured in another way, on
-another computer.
-
 ## Repeat it
 
 You need Linux on Intel, Docker, Node 22 or later, and Chrome. It runs as root, because it
@@ -193,10 +200,10 @@ cd benchmark && npm ci && mkdir -p out
 curl -fLo out/ferretdb https://github.com/wekan/FerretDB/releases/download/v1.143.0/ferretdb-amd64
 chmod +x out/ferretdb
 taskset -c 2,3 node run.mjs           # or name the apps: node run.mjs boardie planka
-node report.mjs                       # the tables on this page
+node report.mjs                       # the tables and graphs on this page
 ```
 
 Each app has two files in `benchmark/apps`: its Docker Compose file, and how to sign in, make
-a board, and add and move cards. `BOARDIE_VERSION=0.4.0` picks the version of Boardie, and
+a board, and add and move cards. `BOARDIE_VERSION=0.7.1` picks the version of Boardie, and
 `CHROME` the path to Chrome. The test uses ports 8097 to 8099, and leaves Docker volumes
 behind whose names start with `kept-`, so that a second run doesn't have to fill the boards again.

@@ -1,7 +1,7 @@
 # compose.yaml in this repository, with its defaults.
 services:
   app:
-    image: ghcr.io/ubermuda/boardie:${BOARDIE_VERSION:-0.4.0}
+    image: ghcr.io/ubermuda/boardie:${BOARDIE_VERSION:-0.7.1}
     cpuset: "0,1"
     mem_limit: 1g
     environment:
@@ -11,6 +11,7 @@ services:
     volumes: ["files:/data/files"]
   db:
     image: postgres:18-alpine
+    command: ["postgres", "-c", "shared_buffers=16MB", "-c", "max_connections=20", "-c", "io_method=sync"]
     cpuset: "0,1"
     mem_limit: 1g
     environment: { POSTGRES_USER: boardie, POSTGRES_PASSWORD: boardie, POSTGRES_DB: boardie }

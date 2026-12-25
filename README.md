@@ -27,7 +27,7 @@ to do those well:
   switch off.
 - The interface is simple and nice.
 - The server sends a board of 1,000 cards in 13 ms (p95), and changes show at once.
-- A new install uses about 70 MB of memory with PostgreSQL, or 30 MB with SQLite, and
+- A new install uses 71 MB of memory with PostgreSQL, or 39 MB with SQLite, and
   runs fine on one core.
 - All you host is a single binary and a database: PostgreSQL, or a SQLite file.
 
@@ -199,12 +199,15 @@ Measured with version 0.7.1 and a board of 1,000 cards:
 | Opening the board | 10 ms (p95: 13 ms) |
 | Opening a card | 3 ms (p95: 4 ms) |
 | Moving a card | 4 ms (p95: 6 ms) |
-| Memory of the server after that | 49 MB |
 | What the browser downloads to show a board | 66 KB |
 | Everything it can download | 116 KB |
-| Memory after a new install | 29 MB, and 41 MB for PostgreSQL. With SQLite, 30 MB in total |
+| Memory of a new install | 71 MB with PostgreSQL, 39 MB with SQLite |
+| Memory in use | 88 MB with PostgreSQL, 53 MB with SQLite |
 
-Everything ran on a GitHub Actions machine with Ubuntu 24.04. The times are how long the
+The memory is of the server and its database together, and comes from the
+[benchmarks](docs/benchmarks.md), which compare Boardie with four other board apps.
+
+The rest ran on a GitHub Actions machine with Ubuntu 24.04. The times are how long the
 server takes to answer, without the network: the median and the 95th percentile of 40
 requests, from [this test](cmd/boardie/speed_test.go). The download is compressed, and
 includes the font.
@@ -212,8 +215,6 @@ includes the font.
 The times are with PostgreSQL. SQLite takes about as long or less. The checks fail when
 an answer takes more than 50 ms, the server uses more than 100 MB, or the browser
 downloads more than 100 KB to show a board.
-
-The [benchmarks](docs/benchmarks.md) compare Boardie with four other board apps.
 
 ## Work on it
 

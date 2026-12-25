@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 232" width="480" height="232">
+<style>text { font: 13px -apple-system, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; fill: #9198a1 } .title { font-size: 14px; font-weight: 600; fill: #f0f6fc } .name { text-anchor: end } .us { font-weight: 600; fill: #f0f6fc }</style>
+<text x="0" y="18" class="title">Memory of a new install</text>
+<text x="150" y="50" class="name us">Boardie, SQLite</text><path d="M160 38h30.9a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-30.9z" fill="#8fa8dc"/><text x="201.9" y="50" class="us">39 MB</text>
+<text x="150" y="75" class="name">Kanboard, SQLite</text><path d="M160 63h33.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-33.8z" fill="#565e6c"/><text x="204.8" y="75" class="">42 MB</text>
+<text x="150" y="100" class="name us">Boardie, PostgreSQL</text><path d="M160 88h59.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-59.8z" fill="#8fa8dc"/><text x="230.8" y="100" class="us">71 MB</text>
+<text x="150" y="125" class="name">Vikunja, SQLite</text><path d="M160 113h61.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-61.8z" fill="#565e6c"/><text x="232.8" y="125" class="">73 MB</text>
+<text x="150" y="150" class="name">Kanboard, PostgreSQL</text><path d="M160 138h65.1a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-65.1z" fill="#565e6c"/><text x="236.1" y="150" class="">77 MB</text>
+<text x="150" y="175" class="name">Vikunja, PostgreSQL</text><path d="M160 163h106.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-106.0z" fill="#565e6c"/><text x="277.0" y="175" class="">122 MB</text>
+<text x="150" y="200" class="name">Planka, PostgreSQL</text><path d="M160 188h195.3a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-195.3z" fill="#565e6c"/><text x="366.3" y="200" class="">221 MB</text>
+<text x="150" y="225" class="name">WeKan, FerretDB</text><path d="M160 213h254.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-254.0z" fill="#565e6c"/><text x="425.0" y="225" class="">286 MB</text>
+<path d="M159.5 33V232" stroke="#3d444d"/>
+</svg>

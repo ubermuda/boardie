@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # The program of the demo, on top of the published Boardie image.
-ARG BOARDIE=0.7.1
+ARG BOARDIE=0.7.2
 FROM golang:1.27.5 AS demo
 WORKDIR /src
 COPY go.mod go.sum ./

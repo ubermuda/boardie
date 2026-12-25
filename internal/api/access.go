@@ -62,11 +62,12 @@ func (s *Server) Session(ctx context.Context) (Session, error) {
 
 // SignInSettings is the Sign-in part of the settings.
 type SignInSettings struct {
-	Email       string             `json:"email"`
-	LocalSignIn access.LocalSignIn `json:"localSignIn" enum:"unset,ask,skip"`
-	Local       bool               `json:"local" doc:"This connection counts as local"`
-	NotLocal    string             `json:"notLocal,omitempty" enum:"outside,proxy,hidden,address" doc:"Why it doesn’t"`
-	OIDCLinked  bool               `json:"oidcLinked"`
+	Email         string             `json:"email"`
+	LocalSignIn   access.LocalSignIn `json:"localSignIn" enum:"unset,ask,skip"`
+	Local         bool               `json:"local" doc:"This connection counts as local"`
+	NotLocal      string             `json:"notLocal,omitempty" enum:"outside,proxy,hidden,address" doc:"Why it doesn’t"`
+	HiddenIsLocal bool               `json:"hiddenIsLocal" doc:"Visits count as local when Docker hides where they come from"`
+	OIDCLinked    bool               `json:"oidcLinked"`
 }
 
 const (
@@ -114,12 +115,17 @@ func (s *Server) accessRoutes(api huma.API) {
 			}
 			return s.startSession(ctx, a.OwnerID)
 		})
-	do(api, open(operation("POST", "/setup/skip", "skip-account", inSession, "Go without an account", "Works once, on a new install, from the local network. Turns sign-in off there: anyone on that network can then do anything, settings included. Nobody gets in from a public network.")),
-		func(ctx context.Context, _ *none) error {
-			if !visitor(ctx).Local {
+	do(api, open(operation("POST", "/setup/skip", "skip-account", inSession, "Go without an account", "Works once, on a new install, from the local network. Turns sign-in off there: anyone on that network can then do anything, settings included. Nobody gets in from a public network. When Docker hides where this visit comes from, it only works with hiddenIsLocal.")),
+		func(ctx context.Context, in *struct {
+			Body *struct {
+				HiddenIsLocal bool `json:"hiddenIsLocal,omitempty" doc:"Count every visit as local when Docker hides where it comes from. If the app can be reached from a public network, those visitors can get in too"`
+			}
+		}) error {
+			v, hidden := visitor(ctx), in.Body != nil && in.Body.HiddenIsLocal
+			if !v.Local && !(hidden && v.NotLocal == access.HiddenAddress) {
 				return core.Forbidden("This only works from the local network. Create an account instead.")
 			}
-			return s.Access.SkipAccount(ctx)
+			return s.Access.SkipAccount(ctx, hidden)
 		})
 	do(api, slow(operation("PUT", "/password", "add-password", inSession, "Add an email and password", "For an install that was set up without an account.")),
 		func(ctx context.Context, in *credentials) error {
@@ -182,18 +188,22 @@ func (s *Server) accessRoutes(api huma.API) {
 			}
 			a, err := s.Access.Account(ctx)
 			local, why := s.Network.Local(in.request)
-			return SignInSettings{Email: a.Email, LocalSignIn: a.LocalSignIn, Local: local, NotLocal: why, OIDCLinked: s.oidcLinked(a)}, err
+			if why == access.HiddenAddress && a.HiddenIsLocal {
+				local, why = true, ""
+			}
+			return SignInSettings{Email: a.Email, LocalSignIn: a.LocalSignIn, HiddenIsLocal: a.HiddenIsLocal, Local: local, NotLocal: why, OIDCLinked: s.oidcLinked(a)}, err
 		})
-	do(api, operation("PATCH", "/settings/sign-in", "update-sign-in-settings", inSession, "Turn sign-in on the local network on or off", "Visits from a public network always need sign-in. Without an account it can't be turned on, because nobody could sign in."),
+	do(api, operation("PATCH", "/settings/sign-in", "update-sign-in-settings", inSession, "Turn sign-in on the local network on or off", "Visits from a public network always need sign-in, unless hiddenIsLocal is on and Docker hides them. Without an account it can't be turned on, because nobody could sign in. What is left out stays as it is."),
 		func(ctx context.Context, in *struct {
 			Body struct {
-				LocalSignIn access.LocalSignIn `json:"localSignIn" enum:"ask,skip"`
+				LocalSignIn   *access.LocalSignIn `json:"localSignIn,omitempty" enum:"ask,skip"`
+				HiddenIsLocal *bool               `json:"hiddenIsLocal,omitempty" doc:"Count every visit as local when Docker hides where it comes from. If the app can be reached from a public network, those visitors count as local too"`
 			}
 		}) error {
 			if err := signedIn(ctx); err != nil {
 				return err
 			}
-			return s.Access.SetLocalSignIn(ctx, in.Body.LocalSignIn)
+			return s.Access.SetSignIn(ctx, in.Body.LocalSignIn, in.Body.HiddenIsLocal)
 		})
 	s.oidcRoutes(api, open)
 }

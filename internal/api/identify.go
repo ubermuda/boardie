@@ -109,19 +109,21 @@ func (s *Server) browser(r *http.Request) (Visitor, error) {
 			return err == nil && s.sessions.GetString(ctx, sessionOwner) == owner
 		}}, nil
 	}
-	if local, reason := s.Network.Local(r); !local {
+	local, reason := s.Network.Local(r)
+	if !local && reason != access.HiddenAddress {
 		return Visitor{NotLocal: reason}, nil
 	}
 	a, err := s.Access.Account(ctx)
 	if core.KindOf(err) == core.KindNotFound {
-		return Visitor{Local: true}, nil
+		return Visitor{Local: local, NotLocal: reason}, nil
 	}
-	if err != nil || a.LocalSignIn != access.Skip {
-		return Visitor{}, err
+	in := func(a access.Account) bool { return a.LocalSignIn == access.Skip && (local || a.HiddenIsLocal) }
+	if err != nil || !in(a) {
+		return Visitor{NotLocal: reason}, err
 	}
 	return Visitor{Actor: access.Person(a.OwnerID), SignedIn: !a.CanSignIn(), Local: true, Still: func(ctx context.Context) bool {
 		a, err := s.Access.Account(ctx)
-		return err == nil && a.LocalSignIn == access.Skip
+		return err == nil && in(a)
 	}}, nil
 }
 

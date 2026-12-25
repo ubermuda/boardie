@@ -33,19 +33,20 @@ one database to the other later.
 ### On a Mac, or only for one computer
 
 Docker Desktop hides where visits come from, so Boardie can't tell your local network from
-a public one. To go without sign-in, keep the app to this computer and count every visit
-as local, in `.env`:
+a public one. You can still go without sign-in: setup and Settings let you count every
+visit that Docker hides as local. Everyone who can reach the app then gets in. If your
+router passes the port on from the internet, that is everyone there too.
+
+To keep the app to this computer, set this in `.env`:
 
 ```sh
 BOARDIE_URL=http://localhost:8080
 BOARDIE_PORT=127.0.0.1:8080
-BOARDIE_ONLY_LOCAL=true
 ```
 
 With the first number in `BOARDIE_PORT`, nothing else on your network can open the app. To
 use it from your phone too, leave that line out and put this computer's address in
-`BOARDIE_URL`. Everyone who can reach that port then gets in without signing in. If your
-router passes it on from the internet, that is everyone there too.
+`BOARDIE_URL`.
 
 ### Your own PostgreSQL
 
@@ -81,7 +82,8 @@ visitor is, and that decides which visits count as local.
 You can turn sign-in off for your local network, during setup or later under Settings.
 Anyone on that network can then open the app and change everything on the boards. Boardie
 doesn't know who else is on it, so whether that suits you is your call. Visits from a
-public network always need sign-in.
+public network always need sign-in, unless you count [visits that Docker
+hides](#on-a-mac-or-only-for-one-computer) as local.
 
 - **With an account**, you can sign in from any network. Changing who has access always
   needs sign-in.
@@ -99,10 +101,10 @@ why:
 - "A reverse proxy the app doesn't know": list it in `BOARDIE_TRUSTED_PROXIES`.
 - "Docker hides where this connection comes from": Docker Desktop makes all visitors
   look the same, and so does Docker on Linux for visits from the server itself. Run
-  the app behind a reverse proxy that sees the real addresses, keep signing in, or set
-  `BOARDIE_ONLY_LOCAL=true`. Every visit that Docker hides then counts as local, also one
-  from a public network if the port can be reached from there. On Linux, visits from other
-  devices normally work as they are.
+  the app behind a reverse proxy that sees the real addresses, keep signing in, or turn on
+  "Count visits that Docker hides as local". That includes visits from a public network if
+  the port can be reached from there. On Linux, visits from other devices normally work as
+  they are. `BOARDIE_ONLY_LOCAL=true` in `.env` does the same without asking in the app.
 - "This isn't the app's own address": open the app at the address in `BOARDIE_URL`, at an IP address, or at
   `localhost`.
 

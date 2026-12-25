@@ -71,11 +71,11 @@ func (s *Service) CreateAccount(ctx context.Context, email, password string) (Ac
 
 // SkipAccount turns sign-in off on the local network, without a way to sign
 // in from a public one. The caller makes sure that this comes from the local network.
-func (s *Service) SkipAccount(ctx context.Context) error {
+func (s *Service) SkipAccount(ctx context.Context, hiddenIsLocal bool) error {
 	if err := s.isNew(ctx); err != nil {
 		return err
 	}
-	return s.insert(ctx, Account{OwnerID: core.NewID(), LocalSignIn: Skip, CreatedAt: core.Now()})
+	return s.insert(ctx, Account{OwnerID: core.NewID(), LocalSignIn: Skip, HiddenIsLocal: hiddenIsLocal, CreatedAt: core.Now()})
 }
 
 var errSetUp = core.Conflict("This install is already set up. Open it again.")
@@ -163,12 +163,22 @@ func (s *Service) update(ctx context.Context, fn func(ctx context.Context, a *Ac
 	})
 }
 
-func (s *Service) SetLocalSignIn(ctx context.Context, v LocalSignIn) error {
-	if v != Ask && v != Skip {
+// SetSignIn changes what happens on the local network, and which visits count
+// as local. What is nil stays as it is.
+func (s *Service) SetSignIn(ctx context.Context, v *LocalSignIn, hiddenIsLocal *bool) error {
+	if v != nil && *v != Ask && *v != Skip {
 		return core.Invalid("Choose whether sign-in is on or off on the local network: ask or skip.")
 	}
 	return s.update(ctx, func(_ context.Context, a *Account) error {
-		a.LocalSignIn = v
+		if v != nil {
+			a.LocalSignIn = *v
+		}
+		if hiddenIsLocal != nil {
+			if a.HiddenIsLocal && !*hiddenIsLocal && !a.CanSignIn() {
+				return core.Invalid("You might not get in any more. Add an email and password first.")
+			}
+			a.HiddenIsLocal = *hiddenIsLocal
+		}
 		return nil
 	})
 }

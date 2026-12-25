@@ -84,9 +84,6 @@ func (n Network) Local(r *http.Request) (local bool, reason string) {
 	if !known {
 		return false, UnlistedProxy
 	}
-	if n.Gateway.IsValid() && a == n.Gateway {
-		return false, HiddenAddress
-	}
 	if !a.IsPrivate() && !a.IsLoopback() && !a.IsLinkLocalUnicast() {
 		return false, Outside
 	}
@@ -94,6 +91,11 @@ func (n Network) Local(r *http.Request) (local bool, reason string) {
 	// request gives that away.
 	if !n.ownHost(r.Host) {
 		return false, OtherAddress
+	}
+	// Last, because the owner can choose to count these as local. Nothing else
+	// may be wrong with them then.
+	if n.Gateway.IsValid() && a == n.Gateway {
+		return false, HiddenAddress
 	}
 	return true, ""
 }

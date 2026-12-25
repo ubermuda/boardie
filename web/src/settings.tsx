@@ -229,10 +229,16 @@ export function Networks({ value, pick, only }: { value: string; pick: (v: 'ask'
 }
 const Option = ({ on, off, pick, children }: { on: boolean; off?: boolean; pick: () => void; children: ComponentChildren }) => <button type="button" class="opt" aria-pressed={on} disabled={off} onClick={pick}><span class="dot" /><span>{children}</span></button>
 
+export const fromPublic = (hiddenIsLocal: boolean) => hiddenIsLocal ? 'Visits from a public network need sign-in, unless Docker hides where they come from.' : 'Visits from a public network always need sign-in.'
+/** For visits whose address Docker hides, once local ones don’t have to sign in. */
+export const HiddenVisits = ({ on, off, set }: { on: boolean; off?: boolean; set: (on: boolean) => void }) => (
+  <div class="also hid"><div class="mid"><h3 id="hid">Count visits that Docker hides as local <State id="hidden-visits" /></h3><p class="hint">Docker hides where some visits come from. On a Mac it hides all of them. With this on, those get in without sign-in too. That includes visits from a public network, if the app can be reached from there.</p></div><button type="button" class="switch" role="switch" aria-checked={on} aria-labelledby="hid" disabled={off} onClick={() => set(!on)}><span /></button></div>
+)
+
 const why: Record<string, string> = {
   outside: 'This connection comes from a public network, so it always has to sign in.',
   proxy: 'This connection comes through a reverse proxy the app doesn’t know, so it always has to sign in. List the proxy in BOARDIE_TRUSTED_PROXIES to change that.',
-  hidden: 'Docker hides where this connection comes from, so it always has to sign in. The install guide explains what to do.',
+  hidden: 'Docker hides where this connection comes from, so it doesn’t count as local.',
   address: 'This isn’t the app’s own address, so it always has to sign in here.',
 }
 
@@ -252,6 +258,11 @@ function SignIn() {
     set({ ...s, localSignIn: v })
     if (!await run('PATCH', '/settings/sign-in', { localSignIn: v }, 'networks')) set(was)
   }
+  const hide = async (on: boolean) => {
+    set({ ...s, hiddenIsLocal: on })
+    if (!await run('PATCH', '/settings/sign-in', { hiddenIsLocal: on }, 'hidden-visits')) return set(s)
+    load() // whether this connection counts as local
+  }
   const link = async () => { const r = await run<{ url: string }>('POST', '/oidc/start', { link: true }); if (r) location.assign(r.url); return r }
   const name = session.value.oidcName, closed = !s.email && !s.oidcLinked
   const unlink = () => { if (!s.email && s.localSignIn !== 'skip') { problem.value = `Nobody could get in without ${name}. Add an email and password first, or choose “No sign-in”.`; return } question.value = { title: `Disconnect ${name}?`, text: s.email ? `You won’t be able to sign in with ${name} until you connect it again. Every other browser is signed out.` : `There is no password, so Boardie will only open on your local network. ${s.local ? 'Browsers on a public network are signed out.' : 'This browser isn’t on it, so it is signed out too.'}`, label: 'Disconnect', wait: true, yes: async () => { if (await run('DELETE', '/oidc')) { if (!s.email) return location.reload(); await load(); toast(`${name} is disconnected`) } } } }
@@ -261,8 +272,9 @@ function SignIn() {
       {changing && (s.email ? <ChangePassword close={close} leave={leave} /> : <AddPassword close={close} leave={leave} done={load} />)}
       {name && <div class="row"><div class="mid"><h3>{name}</h3><p class="hint">{s.oidcLinked ? 'Connected' : 'Not connected yet'}</p></div>
         {s.oidcLinked ? <button class="btn sm sec" onClick={unlink}>Disconnect</button> : <Act class="btn sm sec" act={link}>Connect</Act>}</div>}
-      <div class="row"><div class="mid"><h3>On your local network</h3><p class="hint">{closed ? 'There is no account, so anyone on it can change these settings too, and nobody gets in from a public network. To change that, add an email and password.' : 'Visits from a public network always need sign-in.'}{!s.local && s.notLocal && <><br />{why[s.notLocal]}</>}</p>
-        <div class="opts"><Networks value={s.localSignIn === 'unset' ? 'ask' : s.localSignIn} pick={pick} only={closed} /></div></div></div>
+      <div class="row"><div class="mid"><h3>On your local network</h3><p class="hint">{!closed ? fromPublic(s.localSignIn === 'skip' && s.hiddenIsLocal) : `There is no account, so anyone ${s.hiddenIsLocal ? 'who gets in' : 'on it'} can change these settings too${s.hiddenIsLocal ? '' : ', and nobody gets in from a public network'}. To change that, add an email and password.`}{!s.local && s.notLocal && <><br />{why[s.notLocal]}</>}</p>
+        <div class="opts"><Networks value={s.localSignIn === 'unset' ? 'ask' : s.localSignIn} pick={pick} only={closed} /></div>
+        {s.localSignIn === 'skip' && (s.hiddenIsLocal || s.notLocal === 'hidden') && <HiddenVisits on={s.hiddenIsLocal} off={closed && s.hiddenIsLocal} set={hide} />}</div></div>
       {!closed && <div class="row"><div class="mid"><h3>This browser</h3><p class="hint">You’re signed in.</p></div><Act class="btn sm sec" act={async () => { const ok = await run('DELETE', '/session'); if (ok) location.assign('/'); return ok }}>Sign out</Act></div>}
     </div>
   )

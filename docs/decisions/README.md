@@ -39,6 +39,7 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [PDR-011](pdr-011-agent-logos.md) | Agents show the logo of their app |
 | [PDR-012](pdr-012-one-address.md) | A card's address is its board's address with the number added |
 | [PDR-013](pdr-013-no-sign-in-is-a-choice.md) | No sign-in on the local network is the owner's choice |
+| [PDR-015](pdr-015-hidden-visits.md) | The owner can count visits that Docker hides as local |
 
 ## When to write one
 

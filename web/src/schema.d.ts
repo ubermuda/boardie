@@ -788,7 +788,7 @@ export interface paths {
         head?: never;
         /**
          * Turn sign-in on the local network on or off
-         * @description Visits from a public network always need sign-in. Without an account it can't be turned on, because nobody could sign in.
+         * @description Visits from a public network always need sign-in, unless hiddenIsLocal is on and Docker hides them. Without an account it can't be turned on, because nobody could sign in. What is left out stays as it is.
          */
         patch: operations["update-sign-in-settings"];
         trace?: never;
@@ -824,7 +824,7 @@ export interface paths {
         put?: never;
         /**
          * Go without an account
-         * @description Works once, on a new install, from the local network. Turns sign-in off there: anyone on that network can then do anything, settings included. Nobody gets in from a public network.
+         * @description Works once, on a new install, from the local network. Turns sign-in off there: anyone on that network can then do anything, settings included. Nobody gets in from a public network. When Docker hides where this visit comes from, it only works with hiddenIsLocal.
          */
         post: operations["skip-account"];
         delete?: never;
@@ -1369,6 +1369,8 @@ export interface components {
         };
         SignInSettings: {
             email: string;
+            /** @description Visits count as local when Docker hides where they come from */
+            hiddenIsLocal: boolean;
             /** @description This connection counts as local */
             local: boolean;
             /** @enum {string} */
@@ -1379,6 +1381,10 @@ export interface components {
              */
             notLocal?: "outside" | "proxy" | "hidden" | "address";
             oidcLinked: boolean;
+        };
+        "Skip-accountRequest": {
+            /** @description Count every visit as local when Docker hides where it comes from. If the app can be reached from a public network, those visitors can get in too */
+            hiddenIsLocal?: boolean;
         };
         Start: {
             /** @description Send the browser here */
@@ -1426,8 +1432,10 @@ export interface components {
             name?: string;
         };
         "Update-sign-in-settingsRequest": {
+            /** @description Count every visit as local when Docker hides where it comes from. If the app can be reached from a public network, those visitors count as local too */
+            hiddenIsLocal?: boolean;
             /** @enum {string} */
-            localSignIn: "ask" | "skip";
+            localSignIn?: "ask" | "skip";
         };
         "Update-updatesRequest": {
             daily: boolean;
@@ -1495,6 +1503,7 @@ export type RenameAgentRequest = components['schemas']['Rename-agentRequest'];
 export type ResetPasswordRequest = components['schemas']['Reset-passwordRequest'];
 export type Session = components['schemas']['Session'];
 export type SignInSettings = components['schemas']['SignInSettings'];
+export type SkipAccountRequest = components['schemas']['Skip-accountRequest'];
 export type Start = components['schemas']['Start'];
 export type StartOidcRequest = components['schemas']['Start-oidcRequest'];
 export type UpdateBoardRequest = components['schemas']['Update-boardRequest'];
@@ -3344,7 +3353,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["Skip-accountRequest"];
+            };
+        };
         responses: {
             /** @description No Content */
             204: {

@@ -6,8 +6,8 @@ import { useEffect, useState } from 'preact/hooks'
 import { ApiError, call } from './api'
 import { Drift } from './drift'
 import { session } from './store'
-import { about, Networks } from './settings'
-import type { Agent } from './types'
+import { about, fromPublic, HiddenVisits, Networks } from './settings'
+import type { Agent, SignInSettings } from './types'
 import { Act, focus, icon, Logo, saving, Wait } from './ui'
 
 const Terminal = icon(SquareTerminal, 28, 1.9), Joined = icon(Link, 20), Account = icon(UserRound, 20), Open = icon(DoorOpen, 20)
@@ -41,7 +41,7 @@ function SetUp() {
   const [at, go] = useState<'choose' | 'account' | 'without'>('choose'), back = () => go('choose')
   const { send, busy, alert } = useSend()
   if (at === 'account') return <NewAccount back={back} />
-  if (at === 'without') return <NotYet back={back} />
+  if (at === 'without') return session.value.notLocal === 'hidden' ? <CountHidden back={back} /> : <NotYet back={back} />
   const without = async () => {
     if (!session.value.canSkip) return go('without')
     if (await send(() => call('POST', '/setup/skip'))) next()
@@ -51,7 +51,7 @@ function SetUp() {
       <Logo size={52} /><div><h1>Set up your boards</h1><p class="hint big">Choose how you get in. You can change this later in settings.</p></div>
       <div class="opts ways">
         <button type="button" class="opt" disabled={busy} onClick={() => go('account')}><Account /><span><span class="strong">Create an account</span><span class="hint">Sign in with an email and password, from any network. Sign-in can be turned off for your local network.</span></span></button>
-        <button type="button" class="opt" {...saving(busy)} onClick={without}><Open /><span><span class="strong">Go without an account</span><span class="hint">No sign-in on your local network: anyone on it can open the app and change everything. Nobody gets in from a public network.</span></span></button>
+        <button type="button" class="opt" {...saving(busy)} onClick={without}><Open /><span><span class="strong">Go without an account</span><span class="hint">No sign-in on your local network: anyone on it can open the app and change everything.{session.value.notLocal !== 'hidden' && ' Nobody gets in from a public network.'}</span></span></button>
       </div>
       {alert}
     </section>
@@ -61,10 +61,24 @@ function SetUp() {
 const how = <>in <code>.env</code>, run <code>docker compose up -d</code>, and reload this page.</>
 /** What going without an account needs first, when this visit doesn’t count as local. */
 const needs: Record<string, ComponentChildren> = {
-  hidden: <><p>Docker hides where visits come from, so Boardie can’t tell your local network from a public one.</p><p>To count every visit that Docker hides as local, set <code>BOARDIE_ONLY_LOCAL=true</code> {how}</p><p class="hint">That includes visits from a public network, if the app can be reached from there.</p></>,
   proxy: <><p>This visit comes through a reverse proxy that Boardie doesn’t know, so it can’t tell your local network from a public one.</p><p>List the proxy’s address in <code>BOARDIE_TRUSTED_PROXIES</code> {how}</p></>,
   address: <p>Without an account, the app only opens at its own address. Open the one in <code>BOARDIE_URL</code>, an IP address, or <code>localhost</code>.</p>,
   outside: <p>This visit comes from a public network, and without an account nobody gets in from there. Open this page from your local network to choose this.</p>,
+}
+
+/** Boardie can’t tell who is local here, so it says what that means and leaves it to the owner. */
+function CountHidden({ back }: { back: () => void }) {
+  const { send, alert } = useSend()
+  return (
+    <section>
+      <Logo size={52} /><h1>Go without an account</h1>
+      <p>Docker hides where visits come from, so Boardie can’t tell your local network from a public one. Without an account, it counts every visit that Docker hides as local.</p>
+      <p>Anyone who can reach the app then gets in and can change everything. That includes people on a public network, if it can be reached from there.</p>
+      {alert}
+      <Act class="btn" act={async () => { const ok = await send(() => call('POST', '/setup/skip', { hiddenIsLocal: true })); if (ok) next(); return ok }}>Open your boards</Act>
+      <button class="btn sec" type="button" onClick={back}>Back</button>
+    </section>
+  )
 }
 
 function NotYet({ back }: { back: () => void }) {
@@ -92,15 +106,17 @@ function NewAccount({ back }: { back: () => void }) {
 }
 
 function AskLocal() {
-  const [value, pick] = useState<'ask' | 'skip'>('ask')
+  const [value, pick] = useState<'ask' | 'skip'>('ask'), [hidden, setHidden] = useState(false), [count, setCount] = useState(false)
   const { send, alert } = useSend()
+  useEffect(() => { call<SignInSettings>('GET', '/settings/sign-in').then((r) => setHidden(r.data.notLocal === 'hidden'), () => {}) }, [])
   return (
     <section>
       <Logo size={52} /><div><h1>Sign in on your local network?</h1><p class="hint big">Choose what happens when you open the app from your local network. You can change this later.</p></div>
       <Networks value={value} pick={pick} />
-      <p class="hint">Visits from a public network always need sign-in.</p>
+      {hidden && value === 'skip' && <HiddenVisits on={count} set={setCount} />}
+      <p class="hint">{fromPublic(value === 'skip' && count)}</p>
       {alert}
-      <Act class="btn" act={async () => { const ok = await send(() => call('PATCH', '/settings/sign-in', { localSignIn: value })); if (ok) next(); return ok }}>Open your boards</Act>
+      <Act class="btn" act={async () => { const ok = await send(() => call('PATCH', '/settings/sign-in', { localSignIn: value, hiddenIsLocal: value === 'skip' && count })); if (ok) next(); return ok }}>Open your boards</Act>
     </section>
   )
 }

@@ -13,7 +13,7 @@ import (
 )
 
 const account = `-- name: Account :one
-SELECT only_one, owner_id, email, password_hash, local_sign_in, oidc_issuer, oidc_subject, reset_hash, reset_until, created_at FROM account
+SELECT only_one, owner_id, email, password_hash, local_sign_in, oidc_issuer, oidc_subject, reset_hash, reset_until, created_at, hidden_is_local FROM account
 `
 
 func (q *Queries) Account(ctx context.Context) (Account, error) {
@@ -30,6 +30,7 @@ func (q *Queries) Account(ctx context.Context) (Account, error) {
 		&i.ResetHash,
 		&i.ResetUntil,
 		&i.CreatedAt,
+		&i.HiddenIsLocal,
 	)
 	return i, err
 }
@@ -168,18 +169,19 @@ func (q *Queries) FindSession(ctx context.Context, arg FindSessionParams) ([]byt
 }
 
 const insertAccount = `-- name: InsertAccount :exec
-INSERT INTO account (owner_id, email, password_hash, local_sign_in, oidc_issuer, oidc_subject, created_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+INSERT INTO account (owner_id, email, password_hash, local_sign_in, oidc_issuer, oidc_subject, created_at, hidden_is_local)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
 `
 
 type InsertAccountParams struct {
-	OwnerID      core.ID
-	Email        string
-	PasswordHash string
-	LocalSignIn  string
-	OidcIssuer   string
-	OidcSubject  string
-	CreatedAt    time.Time
+	OwnerID       core.ID
+	Email         string
+	PasswordHash  string
+	LocalSignIn   string
+	OidcIssuer    string
+	OidcSubject   string
+	CreatedAt     time.Time
+	HiddenIsLocal bool
 }
 
 func (q *Queries) InsertAccount(ctx context.Context, arg InsertAccountParams) error {
@@ -191,6 +193,7 @@ func (q *Queries) InsertAccount(ctx context.Context, arg InsertAccountParams) er
 		arg.OidcIssuer,
 		arg.OidcSubject,
 		arg.CreatedAt,
+		arg.HiddenIsLocal,
 	)
 	return err
 }
@@ -326,17 +329,18 @@ func (q *Queries) TouchAgent(ctx context.Context, arg TouchAgentParams) error {
 }
 
 const updateAccount = `-- name: UpdateAccount :exec
-UPDATE account SET email = ?1, password_hash = ?2, local_sign_in = ?3, oidc_issuer = ?4, oidc_subject = ?5, reset_hash = ?6, reset_until = ?7
+UPDATE account SET email = ?1, password_hash = ?2, local_sign_in = ?3, oidc_issuer = ?4, oidc_subject = ?5, reset_hash = ?6, reset_until = ?7, hidden_is_local = ?8
 `
 
 type UpdateAccountParams struct {
-	Email        string
-	PasswordHash string
-	LocalSignIn  string
-	OidcIssuer   string
-	OidcSubject  string
-	ResetHash    []byte
-	ResetUntil   *time.Time
+	Email         string
+	PasswordHash  string
+	LocalSignIn   string
+	OidcIssuer    string
+	OidcSubject   string
+	ResetHash     []byte
+	ResetUntil    *time.Time
+	HiddenIsLocal bool
 }
 
 func (q *Queries) UpdateAccount(ctx context.Context, arg UpdateAccountParams) error {
@@ -348,6 +352,7 @@ func (q *Queries) UpdateAccount(ctx context.Context, arg UpdateAccountParams) er
 		arg.OidcSubject,
 		arg.ResetHash,
 		arg.ResetUntil,
+		arg.HiddenIsLocal,
 	)
 	return err
 }

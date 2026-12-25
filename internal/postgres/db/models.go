@@ -11,16 +11,17 @@ import (
 )
 
 type Account struct {
-	OnlyOne      bool
-	OwnerID      core.ID
-	Email        string
-	PasswordHash string
-	LocalSignIn  string
-	OidcIssuer   string
-	OidcSubject  string
-	ResetHash    []byte
-	ResetUntil   *time.Time
-	CreatedAt    time.Time
+	OnlyOne       bool
+	OwnerID       core.ID
+	Email         string
+	PasswordHash  string
+	LocalSignIn   string
+	OidcIssuer    string
+	OidcSubject   string
+	ResetHash     []byte
+	ResetUntil    *time.Time
+	CreatedAt     time.Time
+	HiddenIsLocal bool
 }
 
 type Agent struct {

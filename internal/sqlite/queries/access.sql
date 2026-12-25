@@ -20,10 +20,10 @@ SELECT data FROM sessions WHERE token = sqlc.arg(token) AND expires > sqlc.arg(n
 INSERT INTO sessions (token, data, expires) VALUES (?1, ?2, ?3)
 ON CONFLICT (token) DO UPDATE SET data = excluded.data, expires = excluded.expires;
 
--- name: DeleteSession :exec
+-- name: DeleteSession :execrows
 DELETE FROM sessions WHERE token = ?1;
 
--- name: EndSessions :exec
+-- name: EndSessions :execrows
 DELETE FROM sessions;
 
 -- name: PruneSessions :exec

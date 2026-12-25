@@ -408,14 +408,7 @@ func TestAgents(t *testing.T) {
 	stream := claude.follow("")
 	other, _ := in.agent(owner, "Backup script")
 	owner.ok("DELETE", "/api/v1/agents/"+id, nil, nil)
-	select {
-	case e, ok := <-stream:
-		if ok {
-			t.Fatalf("got %+v", e)
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("the stream stayed open")
-	}
+	ends(t, stream)
 	claude.fails(401, "GET", "/api/v1/boards", nil)
 	other.ok("GET", "/api/v1/boards", nil, nil)
 	owner.ok("GET", "/api/v1/cards/"+made.ID, nil, &card)

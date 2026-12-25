@@ -31,13 +31,17 @@ func (d *DB) InsertAccount(ctx context.Context, a access.Account) error {
 }
 
 func (d *DB) UpdateAccount(ctx context.Context, a access.Account) error {
-	return d.q(ctx).UpdateAccount(ctx, db.UpdateAccountParams{
-		Email: a.Email, PasswordHash: a.PasswordHash, LocalSignIn: string(a.LocalSignIn), HiddenIsLocal: a.HiddenIsLocal,
-		OidcIssuer: a.OIDCIssuer, OidcSubject: a.OIDCSubject, ResetHash: a.ResetHash, ResetUntil: a.ResetUntil,
+	return d.ending(ctx, func(q *db.Queries) (int64, error) {
+		return 1, q.UpdateAccount(ctx, db.UpdateAccountParams{
+			Email: a.Email, PasswordHash: a.PasswordHash, LocalSignIn: string(a.LocalSignIn), HiddenIsLocal: a.HiddenIsLocal,
+			OidcIssuer: a.OIDCIssuer, OidcSubject: a.OIDCSubject, ResetHash: a.ResetHash, ResetUntil: a.ResetUntil,
+		})
 	})
 }
 
-func (d *DB) EndSessions(ctx context.Context) error { return d.q(ctx).EndSessions(ctx) }
+func (d *DB) EndSessions(ctx context.Context) error {
+	return d.ending(ctx, func(q *db.Queries) (int64, error) { return q.EndSessions(ctx) })
+}
 
 func (d *DB) Secret(ctx context.Context, name string, fresh []byte) ([]byte, error) {
 	return d.q(ctx).Secret(ctx, db.SecretParams{Name: name, Value: fresh})
@@ -111,7 +115,7 @@ func (s Sessions) CommitCtx(ctx context.Context, token string, b []byte, expires
 }
 
 func (s Sessions) DeleteCtx(ctx context.Context, token string) error {
-	return s.d.q(ctx).DeleteSession(ctx, token)
+	return s.d.ending(ctx, func(q *db.Queries) (int64, error) { return q.DeleteSession(ctx, token) })
 }
 
 func (s Sessions) Find(token string) ([]byte, bool, error) {

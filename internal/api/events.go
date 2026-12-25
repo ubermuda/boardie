@@ -16,8 +16,9 @@ import (
 	"github.com/ubermuda/boardie/internal/core"
 )
 
-// heartbeat keeps the connection open, lets the web app notice when it is
-// gone, and is when access is checked again.
+// heartbeat keeps the connection open, and lets the web app notice when it is
+// gone. Access is checked again then too, because a session or token can expire
+// without anything happening. When access is taken away, that is noticed at once.
 const heartbeat = 15 * time.Second
 
 const eventsDoc = `Follow every change as it happens, as [server-sent events](https://developer.mozilla.org/docs/Web/API/Server-sent_events).
@@ -26,7 +27,7 @@ const eventsDoc = `Follow every change as it happens, as [server-sent events](ht
 - ` + "`reset`" + `: events after the one you gave are no longer kept. Load what you need again and continue from the ` + "`seq`" + ` in the data.
 - ` + "`ping`" + `: sent every 15 seconds when it is quiet. The first one comes at once, and its ` + "`seq`" + ` is the last event from before you connected.
 
-To miss nothing, load a board or card first, then pass its ` + "`seq`" + ` as ` + "`after`" + `. When reconnecting, pass the last ID you saw, as ` + "`after`" + ` or in the Last-Event-ID header. Events are kept for 7 days.`
+To miss nothing, load a board or card first, then pass its ` + "`seq`" + ` as ` + "`after`" + `. When reconnecting, pass the last ID you saw, as ` + "`after`" + ` or in the Last-Event-ID header. Events are kept for 7 days. The stream ends as soon as you lose access.`
 
 func (s *Server) eventRoutes(api huma.API) {
 	op := operation("GET", "/events", "follow-events", "Live updates", "Follow changes", eventsDoc)
@@ -78,7 +79,16 @@ func (s *Server) stream(ctx context.Context, w http.ResponseWriter, a core.Actor
 		_, err := fmt.Fprintf(w, format, args...)
 		return err == nil
 	}
-	still, checked := visitor(ctx).Still, time.Now()
+	var access context.Context
+	var checked time.Time
+	check := func() bool {
+		access, checked = s.Hub.Access(), time.Now()
+		return visitor(ctx).Still(ctx)
+	}
+	// It may have ended since the request came in.
+	if !check() {
+		return
+	}
 	now, err := s.Journal.LastSeq(ctx, a.OwnerID)
 	if err != nil {
 		return
@@ -90,20 +100,19 @@ func (s *Server) stream(ctx context.Context, w http.ResponseWriter, a core.Actor
 	}
 	for {
 		wait, cancel := context.WithTimeout(ctx, heartbeat)
+		unhook := context.AfterFunc(access, cancel)
 		events, ok, err := s.Hub.Next(wait, a.OwnerID, after)
+		unhook()
 		cancel()
 		if ctx.Err() != nil {
 			return
 		}
 		// Also when there is always something new to send.
-		if time.Since(checked) >= heartbeat {
-			if !still(ctx) {
-				return
-			}
-			checked = time.Now()
+		if (access.Err() != nil || time.Since(checked) >= heartbeat) && !check() {
+			return
 		}
 		switch {
-		case errors.Is(err, context.DeadlineExceeded):
+		case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
 			if !send("event: ping\ndata: {}\n\n") {
 				return
 			}
@@ -118,7 +127,7 @@ func (s *Server) stream(ctx context.Context, w http.ResponseWriter, a core.Actor
 			after = e.Seq
 			if strings.HasPrefix(e.Type, "agent.") {
 				// This may have been about the reader itself.
-				if !still(ctx) {
+				if !check() {
 					return
 				}
 				if a.Automated() {

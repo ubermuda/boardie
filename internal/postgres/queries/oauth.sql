@@ -42,7 +42,7 @@ SELECT * FROM oauth_grants WHERE kind = $1 AND signature = $2;
 -- name: UpdateOAuthGrant :execrows
 UPDATE oauth_grants SET data = $3 WHERE kind = $1 AND signature = $2;
 
--- name: DeleteOAuthGrant :exec
+-- name: DeleteOAuthGrant :execrows
 DELETE FROM oauth_grants WHERE kind = $1 AND signature = $2;
 
 -- name: UseOAuthGrant :execrows
@@ -52,7 +52,7 @@ UPDATE oauth_grants SET active = false WHERE kind = $1 AND signature = $2 AND ac
 -- name: EndOAuthGrants :exec
 UPDATE oauth_grants SET active = false WHERE kind = $1 AND request_id = $2;
 
--- name: DeleteOAuthGrants :exec
+-- name: DeleteOAuthGrants :execrows
 DELETE FROM oauth_grants WHERE kind = $1 AND request_id = $2;
 
 -- name: UseOAuthChallenge :execrows

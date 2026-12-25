@@ -65,7 +65,9 @@ func (d *DB) UpdateGrant(ctx context.Context, kind, signature string, data []byt
 }
 
 func (d *DB) DeleteGrant(ctx context.Context, kind, signature string) error {
-	return d.q(ctx).DeleteOAuthGrant(ctx, db.DeleteOAuthGrantParams{Kind: kind, Signature: signature})
+	return d.ending(ctx, func(q *db.Queries) (int64, error) {
+		return q.DeleteOAuthGrant(ctx, db.DeleteOAuthGrantParams{Kind: kind, Signature: signature})
+	})
 }
 
 func (d *DB) UseGrant(ctx context.Context, kind, signature string) error {
@@ -77,7 +79,9 @@ func (d *DB) EndGrants(ctx context.Context, kind, requestID string) error {
 }
 
 func (d *DB) DeleteGrants(ctx context.Context, kind, requestID string) error {
-	return d.q(ctx).DeleteOAuthGrants(ctx, db.DeleteOAuthGrantsParams{Kind: kind, RequestID: requestID})
+	return d.ending(ctx, func(q *db.Queries) (int64, error) {
+		return q.DeleteOAuthGrants(ctx, db.DeleteOAuthGrantsParams{Kind: kind, RequestID: requestID})
+	})
 }
 
 func (d *DB) UseChallenge(ctx context.Context, clientID, challenge string, until time.Time) error {

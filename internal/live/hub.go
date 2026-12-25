@@ -23,6 +23,8 @@ type Hub struct {
 	mu       sync.Mutex
 	topics   map[core.ID]*topic
 	handlers []func(ctx context.Context, owner core.ID, e core.Event)
+	access   context.Context // see Access
+	doubt    context.CancelFunc
 }
 
 type topic struct {
@@ -33,7 +35,18 @@ type topic struct {
 }
 
 func NewHub(j core.Journal, f core.Feed) *Hub {
-	return &Hub{journal: j, feed: f, topics: map[core.ID]*topic{}}
+	h := &Hub{journal: j, feed: f, topics: map[core.ID]*topic{}}
+	h.access, h.doubt = context.WithCancel(context.Background())
+	return h
+}
+
+// Access returns a context that ends as soon as somebody may have lost access.
+// Whoever passes events on takes it first, then checks that the reader still has
+// access, and does both again when it ends.
+func (h *Hub) Access() context.Context {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.access
 }
 
 // On calls fn for each event, one at a time. Call it before Run. An event may
@@ -59,6 +72,8 @@ func (h *Hub) Run(ctx context.Context) {
 func (h *Hub) notify(ctx context.Context, owner core.ID, seq int64) {
 	if owner == "" {
 		h.mu.Lock()
+		h.doubt()
+		h.access, h.doubt = context.WithCancel(context.Background())
 		all := make(map[core.ID]*topic, len(h.topics))
 		for id, t := range h.topics {
 			all[id] = t

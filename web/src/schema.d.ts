@@ -511,7 +511,7 @@ export interface paths {
          *     - `reset`: events after the one you gave are no longer kept. Load what you need again and continue from the `seq` in the data.
          *     - `ping`: sent every 15 seconds when it is quiet. The first one comes at once, and its `seq` is the last event from before you connected.
          *
-         *     To miss nothing, load a board or card first, then pass its `seq` as `after`. When reconnecting, pass the last ID you saw, as `after` or in the Last-Event-ID header. Events are kept for 7 days.
+         *     To miss nothing, load a board or card first, then pass its `seq` as `after`. When reconnecting, pass the last ID you saw, as `after` or in the Last-Event-ID header. Events are kept for 7 days. The stream ends as soon as you lose access.
          */
         get: operations["follow-events"];
         put?: never;

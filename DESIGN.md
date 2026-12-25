@@ -397,6 +397,10 @@ radio buttons, and the loading ring are always circles.
   them shows on a window under 1,400 px, this one moves up to make room.
 - On a phone it is as wide as the screen, less the margins.
 - An open dialog covers it, because it is never urgent. So does the keyboard of a phone.
+- ★ After an update, a page that is still open suggests a reload. It says so in the same
+  message, which takes the place of the one about a new version.
+- It never reloads by itself. The button first waits until everything is saved, and asks when
+  there is text on the page that isn't.
 
 ## What changed while away
 

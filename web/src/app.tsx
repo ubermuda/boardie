@@ -4,10 +4,10 @@ import { BoardMenu, BoardScreen } from './board'
 import { BoardsScreen } from './boards'
 import { dismiss, fresh, lines, watch } from './recap'
 import { fromCli, path, rename } from './router'
-import { boardID, boardOf, boardPath, cardID, cardPath, isCard, isID, loadBoard, loadCard, online, run, session, shownBoard } from './store'
+import { boardID, boardOf, boardPath, cardID, cardPath, installed, isCard, isID, loadBoard, loadCard, online, run, session, settled, shownBoard } from './store'
 import { Switcher } from './switcher'
 import { shownToast } from './toast'
-import { Ask, Close, Dialog, Down, later, plural, State, Wait } from './ui'
+import { Act, Ask, Close, Dialog, Down, later, plural, question, State, Wait } from './ui'
 
 const CardDialog = later(() => import('./card').then((m) => m.CardDialog))
 const Archive = later(() => import('./archive').then((m) => m.ArchiveScreen))
@@ -104,11 +104,21 @@ function Recap({ board }: { board: string | undefined }) {
   )}</div>
 }
 
-/** Says once that there is a new version. Reading about it counts as seen. */
+/** Loads the page again, but never throws away text without asking. */
+async function reload() {
+  await settled()
+  const typed = [...document.querySelectorAll<HTMLInputElement>('input, textarea')].some((i) => /^(text|email|password)/.test(i.type) && !i.readOnly && i.value.trim() && i.value !== i.defaultValue)
+  if (typed) question.value = { title: 'Reload this page?', text: 'You have text here that isn’t saved. It will be lost.', label: 'Reload', yes: () => location.reload() }
+  else location.reload()
+}
+
+/** Says that the server runs another version than this page, or once that there is a new one. Reading about that counts as seen. */
 function News() {
   const { update } = session.value, there = path.value === '/settings/updates'
   const seen = () => { run('POST', '/updates/dismiss', { version: update!.version }); session.value = { ...session.value, update: undefined } }
   useEffect(() => { if (update && there) seen() }, [update, there])
+  const other = installed.value
+  if (other) return <div role="status"><div class="news"><p><b>{other.version ? `Boardie ${other.version}` : 'Another version'} is installed</b><Act class="link" act={reload}>Reload this page</Act></p><button class="ico" onClick={() => { installed.value = null }}><Close size={14} label="Dismiss" /></button></div></div>
   return <div role="status">{update && !there && <div class="news"><p><b>Boardie {update.version} is out</b><a href="/settings/updates">See what’s new</a></p><button class="ico" onClick={seen}><Close size={14} label="Dismiss" /></button></div>}</div>
 }
 

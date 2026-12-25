@@ -84,7 +84,9 @@ volumes:
 ```
 
 Open http://localhost:8080 and set it up. The first account is the only one, and on your
-local network you can skip it.
+local network you can skip it. On a Mac, Docker hides where visits come from, so setup
+asks for an account. To go without one, see
+[On a Mac, or only for one computer](docs/install.md#on-a-mac-or-only-for-one-computer).
 
 To open it from other devices, or behind a reverse proxy, read
 [the install guide](docs/install.md).
@@ -144,7 +146,8 @@ Measured with a board of 1,000 cards on December 24, 2026:
 | Opening a card | 4 ms (p95: 5 ms) |
 | Moving a card | 5 ms (p95: 6 ms) |
 | Memory of the server after that | 47 MB |
-| Everything the browser downloads | 98 KB |
+| What the browser downloads to show a board | 58 KB |
+| Everything it can download | 103 KB |
 | Memory after a new install | 29 MB, and 54 MB for PostgreSQL |
 
 Everything ran on a GitHub Actions machine with Ubuntu 24.04. The times are how long the
@@ -153,7 +156,7 @@ requests, from [this test](cmd/boardie/speed_test.go). The download is compresse
 includes the font.
 
 The checks fail when an answer takes more than 50 ms, the server uses more than 100 MB,
-or the download is more than 100 KB.
+or the browser downloads more than 100 KB to show a board.
 
 ## Work on it
 

@@ -150,6 +150,31 @@ func (d *DB) LastCardPosition(ctx context.Context, list, except core.ID) (string
 	return d.q(ctx).LastCardPosition(ctx, db.LastCardPositionParams{ListID: list, ID: except})
 }
 
+func (d *DB) FindCards(ctx context.Context, owner core.ID, board *core.ID, words []string, limit int) ([]boards.FoundCard, error) {
+	all, err := json.Marshal(words)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := d.q(ctx).FindCards(ctx, db.FindCardsParams{OwnerID: owner, Board: board, Words: string(all), Max: int64(limit)})
+	return each(rows, err, func(r db.FindCardsRow) boards.FoundCard {
+		c := boards.Card{ID: r.ID, Code: r.Code, BoardID: r.BoardID, ListID: r.ListID, Title: r.Title, Position: r.Position, HasDescription: r.HasDescription,
+			ItemsDone: int(r.ItemsDone), ItemsTotal: int(r.ItemsTotal), Comments: int(r.CommentCount), Attachments: int(r.AttachmentCount), CreatedAt: r.CreatedAt}
+		return boards.FoundCard{Card: c, ListName: r.ListName, BoardName: r.BoardName}
+	})
+}
+
+func (d *DB) Descriptions(ctx context.Context, list core.ID) ([]boards.Description, error) {
+	rows, err := d.q(ctx).Descriptions(ctx, list)
+	return each(rows, err, func(r db.DescriptionsRow) boards.Description {
+		return boards.Description{CardID: r.ID, Text: r.Description}
+	})
+}
+
+func (d *DB) ListComments(ctx context.Context, list core.ID) ([]boards.Comment, error) {
+	rows, err := d.q(ctx).ListComments(ctx, list)
+	return each(rows, err, comment)
+}
+
 func (d *DB) ExistingCards(ctx context.Context, ids []core.ID) ([]core.ID, error) {
 	return d.q(ctx).ExistingCards(ctx, ids)
 }

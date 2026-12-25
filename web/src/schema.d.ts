@@ -177,7 +177,7 @@ export interface paths {
         };
         /**
          * Get a board
-         * @description The board with its lists and the front of its cards.
+         * @description The board with its lists and the front of its cards. It can also be only some of the lists, and with what is on their cards.
          */
         get: operations["get-board"];
         put?: never;
@@ -285,6 +285,30 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find cards
+         * @description Cards that have every word somewhere: in the title, the description, a comment, or a checklist. At most 25, and nothing from the archive.
+         */
+        get: operations["find-cards"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change several cards
+         * @description Changes, moves, and comments on up to 100 cards, in the order given. Either everything is saved or nothing: when one change fails, the message says which card it was. A card can also be changed, moved, and commented on at once this way.
+         */
+        patch: operations["update-cards"];
         trace?: never;
     };
     "/api/v1/cards/{id}": {
@@ -1041,6 +1065,10 @@ export interface components {
         BoardView: {
             board: components["schemas"]["Board"];
             cards: components["schemas"]["Card"][];
+            /** @description On all these cards, oldest first, when asked for */
+            comments?: components["schemas"]["Comment"][];
+            /** @description Of the cards that have one, when asked for */
+            descriptions?: components["schemas"]["Description"][];
             lists: components["schemas"]["List"][];
             /**
              * Format: int64
@@ -1074,6 +1102,23 @@ export interface components {
             position: string;
             title: string;
         };
+        CardChange: {
+            /** @description Put it right after this one, by ID. For cards, a code works too */
+            after?: string;
+            /** @description ID or code */
+            cardId: string;
+            /** @description Markdown. Added after the rest */
+            comment?: string;
+            /** @description Markdown */
+            description?: string;
+            /** @description Put it first. Without after or first, it goes last. */
+            first?: boolean;
+            /** @description Move it to this list of the same board, by ID or name. With only after or first, it moves within its list */
+            listId?: string;
+            /** @description Change only these pieces of the description */
+            replace?: components["schemas"]["Replacement"][];
+            title?: string;
+        };
         CardView: {
             attachments: components["schemas"]["Attachment"][];
             card: components["schemas"]["Card"];
@@ -1084,6 +1129,8 @@ export interface components {
             /** @description Newest first, at most 50. Older entries have their own address. */
             history: components["schemas"]["HistoryEntry"][];
             items: components["schemas"]["Item"][];
+            /** @description Name of the list it is in */
+            listName: string;
             /**
              * Format: int64
              * @description Last event included. Follow the event stream from here.
@@ -1100,6 +1147,12 @@ export interface components {
         "Change-passwordRequest": {
             current: string;
             password: string;
+        };
+        ChangedCard: {
+            card: components["schemas"]["Card"];
+            /** @description Those that were added */
+            comments?: components["schemas"]["Comment"][];
+            listName: string;
         };
         Checklist: {
             cardId: string;
@@ -1278,6 +1331,40 @@ export interface components {
         "Forgot-passwordRequest": {
             email: string;
         };
+        Found: {
+            /** @description Those with all words in the title first, then the newest first */
+            cards: components["schemas"]["FoundCard"][];
+            /** @description True when there are others, which more words can bring up */
+            more: boolean;
+        };
+        FoundCard: {
+            /** Format: date-time */
+            archivedAt?: string;
+            /** Format: int64 */
+            attachments: number;
+            boardId: string;
+            boardName: string;
+            /** @description Code of its board and its number there, such as HOME-42. Works wherever the ID does */
+            code: string;
+            /** Format: int64 */
+            comments: number;
+            /** Format: date-time */
+            createdAt: string;
+            hasDescription: boolean;
+            id: string;
+            /**
+             * Format: int64
+             * @description Ticked checklist items
+             */
+            itemsDone: number;
+            /** Format: int64 */
+            itemsTotal: number;
+            listId: string;
+            listName: string;
+            /** @description Sorts the cards of a list, compared byte by byte */
+            position: string;
+            title: string;
+        };
         HistoryEntry: {
             actor: components["schemas"]["ActorRef"];
             /** Format: date-time */
@@ -1325,7 +1412,7 @@ export interface components {
             after?: string;
             /** @description Put it first. Without after or first, it goes last. */
             first?: boolean;
-            /** Format: uuid */
+            /** @description ID or name of the list */
             listId: string;
         };
         Next: {
@@ -1359,6 +1446,12 @@ export interface components {
              */
             icon?: "letter" | "claude" | "codex" | "gemini" | "grok" | "cursor" | "opencode" | "pi" | "copilot" | "robot" | "terminal" | "code" | "clock" | "server" | "database" | "home" | "mail" | "wrench" | "bug" | "rocket" | "sparkles";
             name?: string;
+        };
+        Replacement: {
+            /** @description What to put there. Empty takes it out */
+            new: string;
+            /** @description Exact text that is in the description once */
+            old: string;
         };
         "Reset-passwordRequest": {
             /** @description Needed when the install has none */
@@ -1447,7 +1540,12 @@ export interface components {
         "Update-cardRequest": {
             /** @description Markdown */
             description?: string;
+            /** @description Change only these pieces of the description, instead of all of it */
+            replace?: components["schemas"]["Replacement"][];
             title?: string;
+        };
+        "Update-cardsRequest": {
+            cards: components["schemas"]["CardChange"][];
         };
         "Update-checklistRequest": {
             name: string;
@@ -1514,9 +1612,11 @@ export type Board = components['schemas']['Board'];
 export type BoardSummary = components['schemas']['BoardSummary'];
 export type BoardView = components['schemas']['BoardView'];
 export type Card = components['schemas']['Card'];
+export type CardChange = components['schemas']['CardChange'];
 export type CardView = components['schemas']['CardView'];
 export type Change = components['schemas']['Change'];
 export type ChangePasswordRequest = components['schemas']['Change-passwordRequest'];
+export type ChangedCard = components['schemas']['ChangedCard'];
 export type Checklist = components['schemas']['Checklist'];
 export type Comment = components['schemas']['Comment'];
 export type CreateBoardRequest = components['schemas']['Create-boardRequest'];
@@ -1532,6 +1632,8 @@ export type ErrorDetail = components['schemas']['ErrorDetail'];
 export type ErrorModel = components['schemas']['ErrorModel'];
 export type Event = components['schemas']['Event'];
 export type ForgotPasswordRequest = components['schemas']['Forgot-passwordRequest'];
+export type Found = components['schemas']['Found'];
+export type FoundCard = components['schemas']['FoundCard'];
 export type HistoryEntry = components['schemas']['HistoryEntry'];
 export type Item = components['schemas']['Item'];
 export type List = components['schemas']['List'];
@@ -1542,6 +1644,7 @@ export type Notice = components['schemas']['Notice'];
 export type Placement = components['schemas']['Placement'];
 export type Release = components['schemas']['Release'];
 export type RenameAgentRequest = components['schemas']['Rename-agentRequest'];
+export type Replacement = components['schemas']['Replacement'];
 export type ResetPasswordRequest = components['schemas']['Reset-passwordRequest'];
 export type Seen = components['schemas']['Seen'];
 export type Session = components['schemas']['Session'];
@@ -1551,6 +1654,7 @@ export type Start = components['schemas']['Start'];
 export type StartOidcRequest = components['schemas']['Start-oidcRequest'];
 export type UpdateBoardRequest = components['schemas']['Update-boardRequest'];
 export type UpdateCardRequest = components['schemas']['Update-cardRequest'];
+export type UpdateCardsRequest = components['schemas']['Update-cardsRequest'];
 export type UpdateChecklistRequest = components['schemas']['Update-checklistRequest'];
 export type UpdateCommentRequest = components['schemas']['Update-commentRequest'];
 export type UpdateItemRequest = components['schemas']['Update-itemRequest'];
@@ -1941,7 +2045,12 @@ export interface operations {
     };
     "get-board": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Also the descriptions of the cards, the comments on them, or both with a comma in between */
+                include?: ("descriptions" | "comments")[];
+                /** @description Only this list, by ID or name. Repeat it for more */
+                list?: string[];
+            };
             header?: never;
             path: {
                 /** @description ID or code of the board */
@@ -2192,6 +2301,73 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "find-cards": {
+        parameters: {
+            query: {
+                /** @description Only on this board, by ID or code */
+                board?: string;
+                /** @description Words, or parts of words. Capitals don’t matter */
+                text: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Found"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Update-cardsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangedCard"][];
+                };
             };
             /** @description Error */
             default: {

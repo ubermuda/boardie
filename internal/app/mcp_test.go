@@ -137,13 +137,15 @@ func TestMCP(t *testing.T) {
 				Description string
 				Checklists  []struct{ Items []struct{ Done bool } }
 				Comments    []struct{ Author, Text string }
+				List        string
 				History     []struct {
 					ID, Who               string
 					HasEarlierDescription bool
 				}
 			}
 			m.call("get_card", obj{"cardId": first.ID}, &card)
-			if card.Description != "Second" || !card.Checklists[0].Items[0].Done || card.Comments[0].Author != "Claude Code" || card.History[0].Who != "Claude Code" {
+			m.call("get_card_history", obj{"cardId": first.ID}, &card)
+			if card.Description != "Second" || card.List != "Ideas" || !card.Checklists[0].Items[0].Done || card.Comments[0].Author != "Claude Code" || card.History[0].Who != "Claude Code" {
 				t.Fatalf("%+v", card)
 			}
 			var before struct{ Text string }

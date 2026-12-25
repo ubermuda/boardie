@@ -329,6 +329,9 @@ radio buttons, and the loading ring are always circles.
   and slides back when it closes. That is so for forms, boxes in the settings, an earlier
   description, and completed checklist items. A form that takes the place of its button
   grows out of it. New ones go in `folds` in `web/src/motion.ts`.
+- ★ In a switch of a few short choices, the background of the chosen one slides to the next
+  in 180 ms. Every such switch is `Seg` in `web/src/ui.tsx`.
+- ★ Another theme fades in over 250 ms, on the whole page at once.
 - Menus slide 8 px out of where they were opened, while they fade in.
 - What takes the place of something else, such as the history of a card or a text that
   becomes a field, just changes. So do errors, and more lines at the end of a list.
@@ -357,8 +360,8 @@ radio buttons, and the loading ring are always circles.
   2.6 seconds after the last change, and fades out over 400 ms.
 - Motion never makes anyone wait: what appears can be used from the first frame,
   and what goes away can't be clicked any more.
-- No motion for a whole page, for more than four things at the same moment, or
-  for a card that was just dropped. At most eight cards glide at a time. A list that scrolls only fades, so that what you read
+- No motion for a whole page except the theme, for more than four things at the same
+  moment, or for a card that was just dropped. At most eight cards glide at a time. A list that scrolls only fades, so that what you read
   stays where it is.
 - None of it for people who ask their device for less motion.
 
@@ -385,6 +388,8 @@ radio buttons, and the loading ring are always circles.
 - Open it is 420 px wide and scrolls when it gets taller than 62% of the window.
 - ★ There are two views, and a switch in the top right corner: by what happened, which is
   the first one shown, and by card. The browser remembers the choice.
+- ★ Switching between them fades from one to the other, in 180 ms, while the message slides
+  to its new height.
 - ★ By what happened, a line reads like a sentence with the number first, such as "6 cards
   moved to Done". It opens to only the cards, each with its number in front of the title.
   Opening one closes the others. With up to six cards everything starts open.

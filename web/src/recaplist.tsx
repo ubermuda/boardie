@@ -9,7 +9,7 @@ import { pastIcon } from './past'
 import { lines, type Line, type Place } from './recap'
 import { codeOf, shownBoard } from './store'
 import type { ActorRef } from './types'
-import { Auto, Down, Face, icon, plural } from './ui'
+import { Auto, Down, Face, icon, plural, Seg } from './ui'
 
 const Tree = icon(ListTree), Rows = icon(Rows3)
 // Up to this many cards nothing is folded away.
@@ -111,10 +111,7 @@ export function RecapList({ board }: { board: string }) {
     <div class="away">
       <div class="by">
         <Stack actors={actors} most={6} /><span class="names">{several ? actors.length + ' authors' : actors[0]?.name}</span>{!several && <Auto />}
-        <div class="seg" role="group" aria-label="Show the changes">
-          <button aria-pressed={!byCard.value} aria-label="By what happened" data-tip="By what happened" onClick={() => show(false)}><Tree /></button>
-          <button aria-pressed={byCard.value} aria-label="By card" data-tip="By card" onClick={() => show(true)}><Rows /></button>
-        </div>
+        <Seg label="Show the changes" value={byCard.value ? 'card' : 'kind'} pick={(id) => show(id === 'card')} options={[{ id: 'kind', label: 'By what happened', icon: Tree }, { id: 'card', label: 'By card', icon: Rows }]} />
       </div>
       <div class="told">{byCard.value ? <div key="cards"><Cards cards={cards} board={rest} several={several} all={all} /></div> : <div key="kinds"><Kinds cards={cards} board={rest} lists={lists.map((l) => l.id)} all={all} /></div>}</div>
       <Bar />

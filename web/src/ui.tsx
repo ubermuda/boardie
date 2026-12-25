@@ -128,6 +128,26 @@ export const Face = ({ name, color, icon }: { name: string; color: string | unde
   return <span class={logo ? 'face auto logoed' : 'face auto'} data-f={color} aria-hidden="true">{logo?.colors ? <img src={logo.file} alt="" /> : file ? <i style={`--file:url("${file}")`} /> : name.slice(0, 1).toUpperCase()}</span>
 }
 export const Auto = () => <span class="bot" data-tip="Automated"><Robot label="Automated" /></span>
+/** Two or three short choices. The marker slides to the one that is picked. */
+export function Seg<T extends string>({ label, options, value, pick, class: c = '' }: { label: string; options: { id: T; label: string; icon?: FunctionComponent<Svg> }[]; value: T; pick: (id: T) => void; class?: string }) {
+  const marker = useRef<HTMLElement>(null), from = useRef<DOMRect | null>(null)
+  useLayoutEffect(() => {
+    const was = from.current, el = marker.current
+    from.current = null
+    if (!was || !el || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const now = el.getBoundingClientRect()
+    el.animate({ left: [was.left - now.left + 'px', '0px'], width: [was.width + 'px', now.width + 'px'] }, { duration: 180, easing: 'ease-out' })
+  }, [value])
+  return (
+    <div class={'seg ' + c} role="group" aria-label={label}>
+      {options.map((o) => (
+        <button key={o.id} type="button" aria-pressed={o.id === value} {...(o.icon && { 'aria-label': o.label, 'data-tip': o.label })} onClick={() => { if (o.id === value) return; from.current = marker.current?.getBoundingClientRect() ?? null; pick(o.id) }}>
+          {o.id === value && <i ref={marker} />}<span>{o.icon ? <o.icon /> : o.label}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
 export const who = (a: { name: string; automated: boolean }) => a.automated ? a.name : 'You'
 export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 

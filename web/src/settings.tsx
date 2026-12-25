@@ -10,7 +10,7 @@ import { setTheme, theme, type Theme } from './theme'
 import { toast } from './toast'
 import type { Agent, SignInSettings, Updates } from './types'
 import { logos, pictures } from './faces'
-import { Act, Down, Face, focus, icon, later, plural, Plus, Pop, question, saving, State, useLeave, Wait, when } from './ui'
+import { Act, Down, Face, focus, icon, later, plural, Plus, Pop, question, saving, State, useLeave, Wait, when, Seg } from './ui'
 
 // The sign-in page uses parts of this file, and doesn't need this one.
 const Markdown = later(() => import('./markdown').then((m) => m.Markdown))
@@ -316,8 +316,8 @@ function ChangePassword({ close, leave }: { close: () => void; leave: () => void
 
 /* Appearance */
 
-const themes: [Theme, string][] = [['system', 'Match my device'], ['light', 'Light'], ['dark', 'Dark']]
-const Appearance = () => <div class="seg" role="group" aria-label="Theme">{themes.map(([id, label]) => <button key={id} aria-pressed={theme.value === id} onClick={() => setTheme(id)}>{label}</button>)}</div>
+const themes: { id: Theme; label: string }[] = [{ id: 'system', label: 'Match my device' }, { id: 'light', label: 'Light' }, { id: 'dark', label: 'Dark' }]
+const Appearance = () => <Seg class="themes" label="Theme" options={themes} value={theme.value} pick={setTheme} />
 
 /* Updates */
 

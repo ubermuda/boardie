@@ -14,7 +14,7 @@ import (
 
 type Config struct {
 	URL      string `env:"URL,required"`          // address people open, such as https://boardie.example.com
-	Database string `env:"DATABASE_URL,required"` // postgres://user:password@host/name
+	Database string `env:"DATABASE_URL,required"` // postgres://user:password@host/name or sqlite:/path/to/file
 	Listen   string `env:"LISTEN" envDefault:":8080"`
 
 	// TrustedProxies are the addresses of reverse proxies whose X-Forwarded-For

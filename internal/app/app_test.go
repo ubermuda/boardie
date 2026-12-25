@@ -15,7 +15,7 @@ import (
 
 	"github.com/ubermuda/boardie/internal/app"
 	"github.com/ubermuda/boardie/internal/config"
-	"github.com/ubermuda/boardie/internal/postgres/pgtest"
+	"github.com/ubermuda/boardie/internal/database/dbtest"
 )
 
 const (
@@ -35,7 +35,7 @@ func start(t *testing.T, change ...func(*config.Config)) *install {
 	var handler http.Handler
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.ServeHTTP(w, r) }))
 	c := config.Config{
-		URL: "http://" + srv.Listener.Addr().String(), Database: pgtest.URL(t), Files: t.TempDir(), MaxUploadMB: 1, RequestsLimit: 100000,
+		URL: "http://" + srv.Listener.Addr().String(), Database: dbtest.URL(t), Files: t.TempDir(), MaxUploadMB: 1, RequestsLimit: 100000,
 		// Tests come from 127.0.0.1 and say where they come from with this header.
 		TrustedProxies: []string{"127.0.0.1"},
 	}

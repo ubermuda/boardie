@@ -1,5 +1,5 @@
 #!/bin/bash
-# Everything that must pass before a merge. Takes about 40 seconds.
+# Everything that must pass before a merge. Takes about a minute.
 cd "$(dirname "$0")/.." || exit 1
 log=$(mktemp -d) && trap 'rm -rf "$log"' EXIT
 
@@ -22,8 +22,13 @@ server() (
 	scripts/go run ./cmd/boardie openapi | cmp - web/openapi.json || { echo "web/openapi.json is out of date. Run: just generate"; exit 1; }
 	scripts/go vet ./...
 	scripts/go test ./internal/...
+	# The parts that don't already test both databases themselves.
+	BOARDIE_TEST_DATABASE=sqlite scripts/go test ./internal/app
 	# On its own, so that nothing else slows it down.
-	scripts/go test -count=1 -v ./cmd/... | grep -E '_test.go|^(ok|FAIL|---|PASS)'
+	for d in postgres sqlite; do
+		echo "Speed with $d:"
+		BOARDIE_TEST_DATABASE=$d scripts/go test -count=1 -v ./cmd/... | grep -E '_test.go|^(ok|FAIL|---|PASS)'
+	done
 )
 
 # The server has the web app in it, so that comes first. "part || ok=1" would

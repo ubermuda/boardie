@@ -1,18 +1,45 @@
 #!/bin/sh
-# Tries the install, backup and restore as the guide describes them, on a copy
-# of its own at port 8097, and removes it afterwards.
+# Tries the install, backup, and restore as the guide describes them, with both
+# databases, and moving from one to the other. It uses a copy of its own at
+# port 8097, and removes it afterwards.
 set -eu
 cd "$(dirname "$0")/.."
 export BOARDIE_VERSION=check COMPOSE_PROJECT_NAME=boardie-check BOARDIE_PORT=8097 BOARDIE_URL=http://localhost:8097 POSTGRES_PASSWORD=only-for-this-check
 tmp=$(mktemp -d)
-trap 'docker compose down -v >/dev/null 2>&1; rm -rf "$tmp"' EXIT
-docker compose up -d --build --wait --quiet-pull 2>&1 | tail -3
-node scripts/check-install.mjs fill "$tmp/state.json"
-scripts/backup "$tmp/backup"
-docker compose down -v 2>/dev/null
+clean() { docker compose -f compose.yaml down -v --remove-orphans; docker compose -f compose.sqlite.yaml down -v; }
+trap 'clean >/dev/null 2>&1; rm -rf "$tmp"' EXIT
+docker compose build -q app
+
+for file in compose.yaml compose.sqlite.yaml; do
+	export COMPOSE_FILE=$file
+	echo "With $file:"
+	docker compose up -d --wait --quiet-pull 2>&1 | tail -3
+	node scripts/check-install.mjs fill "$tmp/$file.json"
+	scripts/backup "$tmp/$file"
+	docker compose down -v 2>/dev/null
+	docker compose up -d --wait 2>/dev/null
+	node scripts/check-install.mjs empty "$tmp/$file.json"
+	scripts/restore "$tmp/$file" --yes
+	node scripts/check-install.mjs same "$tmp/$file.json"
+	docker stats --no-stream --format 'Memory: {{.Name}} {{.MemUsage}}' $(docker compose ps -q)
+	docker compose down -v 2>/dev/null
+done
+
+echo "Moving from PostgreSQL to SQLite and back:"
+export COMPOSE_FILE=compose.yaml
+postgres="postgres://boardie:$POSTGRES_PASSWORD@db/boardie?sslmode=disable"
 docker compose up -d --wait 2>/dev/null
-node scripts/check-install.mjs empty "$tmp/state.json"
-scripts/restore "$tmp/backup" --yes
-node scripts/check-install.mjs same "$tmp/state.json"
-docker stats --no-stream --format 'Memory: {{.Name}} {{.MemUsage}}' boardie-check-app-1 boardie-check-db-1
-echo "Install, backup and restore work."
+scripts/restore "$tmp/compose.yaml" --yes
+docker compose stop app
+export COMPOSE_FILE=compose.sqlite.yaml
+docker compose run --rm app copy "$postgres"
+docker compose up -d --wait --remove-orphans
+node scripts/check-install.mjs same "$tmp/compose.yaml.json"
+scripts/restore "$tmp/compose.sqlite.yaml" --yes
+docker compose stop app
+docker volume rm boardie-check_db
+export COMPOSE_FILE=compose.yaml
+docker compose run --rm -v boardie-check_data:/data/db app copy sqlite:/data/db/boardie.db
+docker compose up -d --wait
+node scripts/check-install.mjs same "$tmp/compose.sqlite.yaml.json"
+echo "Install, backup, restore, and moving work."

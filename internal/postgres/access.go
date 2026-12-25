@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/alexedwards/scs/v2"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/ubermuda/boardie/internal/access"
@@ -90,7 +91,7 @@ func (d *DB) TouchAgent(ctx context.Context, id core.ID, at time.Time) error {
 // Sessions keeps browser sessions, in the form the scs library expects.
 type Sessions struct{ d *DB }
 
-func (d *DB) Sessions() Sessions { return Sessions{d} }
+func (d *DB) Sessions() scs.CtxStore { return Sessions{d} }
 
 func (s Sessions) FindCtx(ctx context.Context, token string) ([]byte, bool, error) {
 	b, err := s.d.q(ctx).FindSession(ctx, token)

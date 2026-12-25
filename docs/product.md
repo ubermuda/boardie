@@ -111,3 +111,9 @@ star is theirs. Don't change those without asking.
   stays quiet and tries again an hour later.
 - Anyone who can use the boards can look for updates, also without signing in at home,
   because it doesn't change who has access. Agents and scripts can't.
+- ★ Everything can be kept in PostgreSQL or in SQLite. SQLite is for whoever wants one
+  container, less memory, and no database password. PostgreSQL stays the default.
+- Every feature works the same with both, and both pass the same tests. A command moves
+  everything from one to the other, in either direction.
+- With SQLite only one server can run, on a local disk. A saved change survives a power
+  cut with both.

@@ -1,0 +1,227 @@
+package database_test
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ubermuda/boardie/internal/core"
+	"github.com/ubermuda/boardie/internal/database"
+	"github.com/ubermuda/boardie/internal/database/dbtest"
+	"github.com/ubermuda/boardie/internal/postgres/pgtest"
+	"github.com/ubermuda/boardie/internal/sqlite"
+)
+
+// fill puts one row in every table, by hand, so that a new column that isn't
+// here fails the test.
+func fill(t *testing.T, d database.DB) {
+	t.Helper()
+	tx, err := d.Load(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	id := make([]string, 9)
+	for i := range id {
+		id[i] = string(core.NewID())
+	}
+	at := time.Date(2026, 12, 24, 23, 59, 59, 123456000, time.UTC)
+	text := "Größe 🐦 \"x\" \\ \n%_'"
+	bin := []byte{0, 1, 255, 0}
+	js := `{"a": [1, "é", null]}`
+	owner, board, list, card, checklist, agent := id[0], id[1], id[2], id[3], id[4], id[5]
+	for _, r := range []struct {
+		table  string
+		values []any
+	}{
+		{"account (only_one, owner_id, email, password_hash, local_sign_in, oidc_issuer, oidc_subject, reset_hash, reset_until, created_at)", []any{true, owner, text, "h", "ask", "", "", bin, at, at}},
+		{"secrets (name, value)", []any{"key", bin}},
+		{"sessions (token, data, expires)", []any{"token", bin, at}},
+		{"agents (id, owner_id, name, kind, key_hash, key_ending, created_at, last_active_at, color, icon)", []any{agent, owner, text, "key", bin, "abcd", at, nil, "rose", "claude"}},
+		{"boards (id, owner_id, name, color, created_at, archived_at, code, last_card)", []any{board, owner, text, "blue", at, nil, "ABC", 42}},
+		{"board_codes (owner_id, code, board_id)", []any{owner, "ABC", board}},
+		{"lists (id, board_id, name, color, card_limit, collapsed, position, archived_at)", []any{list, board, text, "", 5, true, "a0", at}},
+		{"cards (id, board_id, list_id, title, description, position, items_done, items_total, comment_count, attachment_count, created_at, archived_at, number)", []any{card, board, list, text, text, "a0", 1, 2, 3, 4, at, at, 42}},
+		{"checklists (id, card_id, name, position)", []any{checklist, card, text, "a0"}},
+		{"checklist_items (id, checklist_id, card_id, text, done, position)", []any{id[6], checklist, card, text, false, "a1"}},
+		{"comments (id, card_id, author_name, author_automated, text, created_at, edited_at, author_agent, author_color, author_icon)", []any{id[7], card, text, true, text, at, at, agent, "rose", "claude"}},
+		{"card_history (id, card_id, actor_name, actor_automated, text, at, previous_description)", []any{id[8], card, text, false, text, at, text}},
+		{"attachments (id, card_id, name, size, type, has_preview, file_key, created_at)", []any{id[6], card, text, int64(5_000_000_000), "image/png", true, "file", at}},
+		{"streams (owner_id, seq)", []any{owner, 7}},
+		{"events (owner_id, seq, payload, created_at)", []any{owner, 7, js, at}},
+		{"oauth_clients (id, metadata, approved, created_at)", []any{"client", js, true, at}},
+		{"oauth_documents (id, domain, record, expires_at)", []any{"doc", "example.com", js, at}},
+		{"oauth_requests (id, query, expires_at)", []any{"request", text, at}},
+		{"oauth_challenges (client_id, challenge, expires_at)", []any{"client", "c", at}},
+		{"oauth_grants (kind, signature, request_id, client_id, agent_id, data, active, expires_at)", []any{"code", "s", "r", "client", agent, js, false, at}},
+	} {
+		marks := make([]string, len(r.values))
+		for i := range marks {
+			marks[i] = fmt.Sprintf("$%d", i+1)
+		}
+		if _, err := tx.ExecContext(t.Context(), "INSERT INTO "+r.table+" VALUES ("+strings.Join(marks, ", ")+")", r.values...); err != nil {
+			t.Fatalf("%s: %v", r.table, err)
+		}
+	}
+	if _, err := tx.ExecContext(t.Context(), "UPDATE updates SET daily = $1, checked_at = $2, latest = $3, dismissed = $4", true, at, js, "1.2.3"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// everything returns the rows of all tables as text that is the same for both
+// databases, and the names of the tables with their columns.
+func everything(t *testing.T, d database.DB) (rows, columns []string) {
+	t.Helper()
+	tx, err := d.Dump(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	names := query(t, tx, tableNames(d))
+	for _, n := range names {
+		table := n[0].(string)
+		in, err := tx.QueryContext(t.Context(), "SELECT * FROM "+table)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cols, _ := in.Columns()
+		in.Close()
+		slices.Sort(cols)
+		columns = append(columns, table+": "+strings.Join(cols, ", "))
+		for _, r := range query(t, tx, "SELECT "+strings.Join(cols, ", ")+" FROM "+table) {
+			line := table
+			for _, v := range r {
+				switch x := v.(type) {
+				case time.Time:
+					v = x.UTC().Format(time.RFC3339Nano)
+				case []byte:
+					v = string(x)
+				}
+				line += fmt.Sprintf(" | %+q", fmt.Sprint(v))
+			}
+			rows = append(rows, line)
+		}
+	}
+	slices.Sort(rows)
+	return rows, columns
+}
+
+func tableNames(d database.DB) string {
+	if _, ok := d.(*sqlite.DB); ok {
+		return "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'goose%' AND name NOT LIKE 'sqlite%' ORDER BY name"
+	}
+	return "SELECT table_name::text FROM information_schema.tables WHERE table_schema = 'public' AND table_name NOT LIKE 'goose%' ORDER BY table_name COLLATE \"C\""
+}
+
+func query(t *testing.T, tx *sql.Tx, q string) [][]any {
+	t.Helper()
+	in, err := tx.QueryContext(t.Context(), q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	cols, err := in.ColumnTypes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out [][]any
+	for in.Next() {
+		row, targets := make([]any, len(cols)), make([]any, len(cols))
+		for i := range row {
+			targets[i] = &row[i]
+		}
+		if err := in.Scan(targets...); err != nil {
+			t.Fatal(err)
+		}
+		for i, v := range row {
+			if n, ok := v.(int64); ok && cols[i].DatabaseTypeName() == "BOOLEAN" {
+				row[i] = n != 0
+			}
+		}
+		out = append(out, row)
+	}
+	if err := in.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestCopy(t *testing.T) {
+	first := dbtest.Open(t, pgtest.URL(t))
+	fill(t, first)
+	want, wantColumns := everything(t, first)
+	tables := map[string]bool{}
+	for _, r := range want {
+		tables[strings.Fields(r)[0]] = true
+	}
+	if len(tables) != len(wantColumns) {
+		t.Fatalf("rows in %d of %d tables, add the new table to fill", len(tables), len(wantColumns))
+	}
+	from := first
+	for _, to := range []database.DB{dbtest.Open(t, dbtest.SQLite(t)), dbtest.Open(t, dbtest.SQLite(t)), dbtest.Open(t, pgtest.URL(t)), dbtest.Open(t, pgtest.URL(t))} {
+		n, err := database.Copy(t.Context(), from, to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, columns := everything(t, to)
+		if !slices.Equal(columns, wantColumns) {
+			t.Fatalf("the tables differ:\n%s\n\n%s", strings.Join(columns, "\n"), strings.Join(wantColumns, "\n"))
+		}
+		if n != len(want) || !slices.Equal(got, want) {
+			t.Fatalf("copied %d rows:\n%s\n\nwant %d:\n%s", n, strings.Join(got, "\n"), len(want), strings.Join(want, "\n"))
+		}
+		if _, err := database.Copy(t.Context(), from, to); err == nil {
+			t.Fatal("copied over a database that is in use")
+		}
+		from = to
+	}
+}
+
+func TestBackup(t *testing.T) {
+	address := dbtest.SQLite(t)
+	d, err := sqlite.Open(t.Context(), address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fill(t, d)
+	want, _ := everything(t, d)
+	var saved bytes.Buffer
+	if err := d.Backup(t.Context(), &saved); err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+
+	other := dbtest.SQLite(t)
+	used := dbtest.Open(t, other)
+	ctx, stop := context.WithCancel(t.Context())
+	listening, done := make(chan bool, 1), make(chan error, 1)
+	go func() { done <- used.Listen(ctx, func(core.ID, int64) { listening <- true }) }()
+	<-listening
+	if err := sqlite.Restore(t.Context(), other, bytes.NewReader(saved.Bytes())); err == nil {
+		t.Fatal("replaced the database of a running server")
+	}
+	stop()
+	<-done
+	used.Close()
+
+	if err := sqlite.Restore(t.Context(), address, bytes.NewReader(saved.Bytes()[:saved.Len()/2])); err == nil {
+		t.Fatal("restored half a backup")
+	}
+	if got, _ := everything(t, dbtest.Open(t, address)); !slices.Equal(got, want) {
+		t.Fatal("a failed restore changed the database")
+	}
+	if err := sqlite.Restore(t.Context(), other, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := everything(t, dbtest.Open(t, other)); !slices.Equal(got, want) {
+		t.Fatalf("restored:\n%s\n\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}

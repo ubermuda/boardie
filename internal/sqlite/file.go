@@ -1,0 +1,127 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/gofrs/flock"
+)
+
+var errInUse = errors.New("another Boardie server uses this database")
+
+// lock marks the file as in use by a server.
+func lock(path string) (unlock func() error, err error) {
+	l := flock.New(path+".lock", flock.SetPermissions(0o600))
+	ok, err := l.TryLock()
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, errInUse
+	}
+	return l.Unlock, nil
+}
+
+// Dump and Load are for copying everything to or from another database.
+
+func (d *DB) Dump(ctx context.Context) (*sql.Tx, error) { return d.read.BeginTx(ctx, nil) }
+
+func (d *DB) Load(ctx context.Context) (*sql.Tx, error) { return d.write.BeginTx(ctx, nil) }
+
+// Backup writes a copy of the database as it is at one moment. The server can
+// keep running.
+func (d *DB) Backup(ctx context.Context, w io.Writer) error {
+	f, err := os.CreateTemp(filepath.Dir(d.path), "backup-*.tmp")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	defer f.Close()
+	// It accepts a file that exists as long as it is empty.
+	if _, err := d.write.ExecContext(ctx, "VACUUM INTO ?", f.Name()); err != nil {
+		return fmt.Errorf("copying the database: %w", err)
+	}
+	_, err = io.Copy(w, f)
+	return err
+}
+
+// Restore replaces the database with a copy that Backup made. The copy is read
+// and checked completely before anything is replaced.
+func Restore(ctx context.Context, address string, r io.Reader) error {
+	path, err := prepare(address)
+	if err != nil {
+		return err
+	}
+	unlock, err := lock(path)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	f, err := os.CreateTemp(filepath.Dir(path), "restore-*.tmp")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name()) // does nothing once it has its new name
+	defer f.Close()
+	if _, err := io.Copy(f, r); err != nil {
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		return err
+	}
+	if err := check(ctx, f.Name()); err != nil {
+		return fmt.Errorf("this isn't a complete backup, so nothing was replaced: %w", err)
+	}
+	// What these hold belongs to the old file, and would damage the new one.
+	for _, end := range []string{"-wal", "-shm"} {
+		if err := os.Remove(path + end); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return os.Rename(f.Name(), path)
+}
+
+func check(ctx context.Context, path string) error {
+	c, err := sql.Open("sqlite", fileURL(path)+"?mode=ro&immutable=1")
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	var result string
+	if err := c.QueryRowContext(ctx, "PRAGMA quick_check(1)").Scan(&result); err != nil {
+		return err
+	}
+	if result != "ok" {
+		return errors.New(result)
+	}
+	var boards int
+	return c.QueryRowContext(ctx, "SELECT count(*) FROM boards").Scan(&boards)
+}
+
+// prepare makes the folder and the file when they aren't there yet. Only the
+// user that runs the server may read them. SQLite gives the files beside the
+// database the same permissions.
+func prepare(address string) (string, error) {
+	path := strings.TrimPrefix(address, Scheme)
+	if path == "" || strings.HasPrefix(path, "//") || strings.Contains(path, "?") {
+		return "", fmt.Errorf("the address of a SQLite database is a file, such as %s/data/db/boardie.db", Scheme)
+	}
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return "", fmt.Errorf("the folder for the database: %w", err)
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return "", fmt.Errorf("the database: %w", err)
+	}
+	return path, f.Close()
+}

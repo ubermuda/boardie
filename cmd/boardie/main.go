@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -17,12 +18,17 @@ import (
 	"github.com/ubermuda/boardie/internal/app"
 	"github.com/ubermuda/boardie/internal/build"
 	"github.com/ubermuda/boardie/internal/config"
+	"github.com/ubermuda/boardie/internal/database"
+	"github.com/ubermuda/boardie/internal/sqlite"
 )
 
 const usage = `Usage: boardie [command]
 
   serve            run the server (default)
   reset-password   print a link to choose a new password
+  copy <address>   fill an empty database with everything from another one
+  backup           write a copy of a SQLite database to standard output
+  restore          replace a SQLite database with a copy from standard input
   health           check that a running server answers
   openapi          print the API description
   version          print the version
@@ -43,6 +49,12 @@ func main() {
 		err = serve(ctx)
 	case "reset-password":
 		err = resetPassword(ctx)
+	case "copy":
+		err = copyFrom(ctx, os.Args[2:])
+	case "backup":
+		err = backup(ctx)
+	case "restore":
+		err = restore(ctx)
 	case "health":
 		err = health(ctx)
 	case "openapi":
@@ -107,6 +119,61 @@ func resetPassword(ctx context.Context) error {
 	}
 	fmt.Printf("Open this link to choose a new password. It works once, for one hour.\n\n%s\n", link)
 	return nil
+}
+
+func copyFrom(ctx context.Context, args []string) error {
+	if len(args) != 1 {
+		return errors.New("give the address of the database to copy from, such as postgres://user:password@host/name or sqlite:/path/to/file")
+	}
+	c, err := config.Load()
+	if err != nil {
+		return err
+	}
+	from, err := database.Open(ctx, args[0])
+	if err != nil {
+		return fmt.Errorf("the database to copy from: %w", err)
+	}
+	defer from.Close()
+	to, err := database.Open(ctx, c.Database)
+	if err != nil {
+		return fmt.Errorf("the database to copy to: %w", err)
+	}
+	defer to.Close()
+	n, err := database.Copy(ctx, from, to)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Copied everything, %d rows. The other database is still there.\n", n)
+	return nil
+}
+
+var errNotSQLite = errors.New("this is only for SQLite, use pg_dump and pg_restore for PostgreSQL")
+
+func backup(ctx context.Context) error {
+	c, err := config.Load()
+	if err != nil {
+		return err
+	}
+	if !strings.HasPrefix(c.Database, sqlite.Scheme) {
+		return errNotSQLite
+	}
+	d, err := sqlite.Open(ctx, c.Database)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.Backup(ctx, os.Stdout)
+}
+
+func restore(ctx context.Context) error {
+	c, err := config.Load()
+	if err != nil {
+		return err
+	}
+	if !strings.HasPrefix(c.Database, sqlite.Scheme) {
+		return errNotSQLite
+	}
+	return sqlite.Restore(ctx, c.Database, os.Stdin)
 }
 
 func health(ctx context.Context) error {

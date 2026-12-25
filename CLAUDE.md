@@ -37,11 +37,43 @@ supported versions are 15 and 19.
   `queries/`, then run `just generate`.
 - `internal/storetest`: what any database must pass.
 - `internal/api`, `internal/mcpserver`: thin layers over the modules. A new
-  feature goes in the module first, then gets one API operation and one MCP tool.
+  feature goes in the module first, then gets one API operation and one MCP tool. The
+  other places are listed below.
 - `internal/web`: serves the built web app from `web/`.
 
 Every change goes through a module's `write`: the change, its card history, and one
 event are saved in one transaction. Live updates are those events.
+
+## Where a new feature has to go
+
+Go through this list for every feature. Not everything belongs everywhere, but leaving
+a place out is a choice: say which and why in the pull request.
+
+- **Web** (`web/src`): computer and phone, where there is no hover or right click. Also
+  the keyboard and its list of shortcuts (`app.tsx`), light and dark, and the loading,
+  success, and offline states in `DESIGN.md`.
+- **API** (`internal/api`): the descriptions there become the reference at `/api`. Run
+  `just generate` and `npm run types` in `web/`.
+- **MCP** (`internal/mcpserver`): the tool, what it answers, and the descriptions that
+  agents read.
+- **Command line** (`internal/cli`): the command, its help, and `--json`.
+- **Guides for agents**: `/agents.md` (`internal/api/agents.md`), the skill
+  (`skills/boardie/SKILL.md`), and `docs/agents.md`.
+- **Live updates and what is told**: the event, the card history, and the message about
+  what changed while someone was away (`tell` in `internal/boards`).
+- **Archive, restore, and delete**: what happens to it there.
+- **Existing installs**: a migration that keeps all data (`internal/postgres/migrations`),
+  tried on an install of the last release that has data in it. `scripts/backup` and
+  `scripts/restore` have to include anything kept outside the database.
+- **Older clients**: a command line tool, key, link, or script from the last release
+  keeps working. Add to the API, and don't rename or remove.
+- **Settings**: a new one goes in `internal/config`, `compose.yaml`, `.env.example`, and
+  the table in `docs/install.md`.
+- **Docs**: `docs/product.md` for what was decided, `DESIGN.md` for how it looks, and
+  `README.md`, `docs/install.md`, and `docs/cli.md` where they mention it.
+- **Tests and speed**: `internal/storetest` for the database, `internal/app` for the API,
+  MCP, and command line, `web/src/*.test.ts`, and `cmd/boardie/speed_test.go` for
+  anything that runs when a board or card opens or changes.
 
 ## Rules
 

@@ -1,6 +1,6 @@
 # ADR-006: SQLite next to PostgreSQL
 
-- Status: Accepted. Replaces [ADR-001](adr-001-postgresql-only.md).
+- Status: Accepted. Replaces [ADR-001](archive/adr-001-postgresql-only.md).
 - Date: 2026-12-24
 - Decided by: the owner, after seeing the measurements
 

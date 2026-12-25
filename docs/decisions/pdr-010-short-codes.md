@@ -1,6 +1,6 @@
 # PDR-010: Boards and cards have short codes
 
-- Status: Accepted. The addresses were changed by [PDR-012](pdr-012-one-address.md).
+- Status: Accepted. The addresses are in [PDR-012](pdr-012-one-address.md).
 - Date: 2026-12-24
 - Decided by: the owner. The details were chosen while building.
 

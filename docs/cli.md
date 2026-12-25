@@ -1,7 +1,7 @@
 # The command line
 
-`boardie` does from a shell what you can do on your boards in the app. It suits
-scripts, and agents that work in a shell. It only calls the [API](agents.md).
+`boardie` does from a shell what you can do on your boards in the app. It is for
+scripts and for agents that work in a shell, and it only calls the [API](agents.md).
 
 ## Install
 
@@ -11,7 +11,7 @@ With [Homebrew](https://brew.sh), on macOS and Linux:
 brew install ubermuda/tap/boardie
 ```
 
-`brew upgrade boardie` updates it. A new release is there within a few hours at most.
+`brew upgrade boardie` updates it. A new release is there within a few hours.
 
 Without Homebrew, this puts it in `~/.local/bin`, which has to be on your `PATH`:
 
@@ -26,9 +26,10 @@ boardie --version
 On Windows, take the zip from the [releases](https://github.com/ubermuda/boardie/releases)
 and put `boardie.exe` in a folder on your `PATH`. The same page has `checksums.txt`.
 
-To build it from the source code instead, use `just install-cli`, which needs Docker, or
-`go build -o ~/.local/bin/boardie ./cmd/cli`. It is one program with nothing else to install. The server's program is called `boardie` too, but
-that one normally stays in its container.
+To build it from the source code instead, use `just install-cli`, which needs Docker,
+or `go build -o ~/.local/bin/boardie ./cmd/cli`. The result is one program with
+nothing else to install. The server's program is called `boardie` too, but it normally
+stays in its container.
 
 ## Sign in
 
@@ -75,10 +76,10 @@ boardie card delete "Fix login" --yes
 
 `boardie --help` lists everything, and every command has its own `--help`.
 
-- Boards, lists and cards can be given by name, ID or link. A name that fits more
+- Boards, lists, and cards can be given by name, ID, or link. A name that fits more
   than one is an error, which lists the IDs.
-- Deleting is for good and asks first. Without a terminal to ask on, it needs
-  `--yes`. Boards, lists and cards have to be archived before.
+- Deleting is for good and asks first. Without a terminal to ask on, it needs `--yes`.
+  Boards, lists, and cards have to be archived first.
 - `--json` prints what the API answered.
 - The exit code is 0 when it worked, 1 when it failed, 2 when the command was not
   right, 3 when nothing or more than one thing has that name or ID, and 4 when you

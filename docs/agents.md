@@ -1,8 +1,8 @@
 # Agents and scripts
 
 Everything you can do on your boards, agents and scripts can do too, including
-deleting. Only sign-in settings, looking for updates, and managing agents and scripts, need you. What they
-do is marked with a robot in a card's history.
+deleting. Only sign-in settings, looking for updates, and managing agents and scripts
+need you. What they do is marked with a robot in a card's history.
 
 ## Agents, through MCP
 
@@ -121,7 +121,7 @@ mkdir -p ~/.copilot/skills/boardie
 curl -fsS https://raw.githubusercontent.com/ubermuda/boardie/main/skills/boardie/SKILL.md -o ~/.copilot/skills/boardie/SKILL.md
 ```
 
-Codex, Gemini CLI, Grok Build, OpenCode and Pi all read this folder:
+Codex, Gemini CLI, Grok Build, OpenCode, and Pi all read this folder:
 
 ```sh
 mkdir -p ~/.agents/skills/boardie
@@ -130,8 +130,7 @@ curl -fsS https://raw.githubusercontent.com/ubermuda/boardie/main/skills/boardie
 
 ## Scripts, through the API
 
-The reference is at `/api` in the app, and describes the live stream of
-changes as well.
+The reference is at `/api` in the app. It also describes the live stream of changes.
 
 ```sh
 curl https://boardie.example.com/api/v1/boards -H "Authorization: Bearer $KEY"

@@ -1,0 +1,32 @@
+# Boardie with SQLite: one container, and everything in one file. To use it, put
+# COMPOSE_FILE=compose.sqlite.yaml in .env. See docs/install.md.
+name: boardie
+services:
+  app:
+    # Set BOARDIE_VERSION to stay on one version. With --build it is built here instead.
+    image: ghcr.io/ubermuda/boardie:${BOARDIE_VERSION:-latest}
+    build: { context: ., args: { COMMIT: "${BOARDIE_COMMIT:-}" } }
+    restart: unless-stopped
+    environment:
+      BOARDIE_URL: ${BOARDIE_URL:?the address people open, such as https://boardie.example.com}
+      BOARDIE_DATABASE_URL: sqlite:/data/db/boardie.db
+      # Everything below is optional, see docs/install.md
+      BOARDIE_TRUSTED_PROXIES: ${BOARDIE_TRUSTED_PROXIES:-}
+      BOARDIE_ONLY_LOCAL: ${BOARDIE_ONLY_LOCAL:-false}
+      BOARDIE_MAX_UPLOAD_MB: ${BOARDIE_MAX_UPLOAD_MB:-25}
+      BOARDIE_REQUESTS_PER_MINUTE: ${BOARDIE_REQUESTS_PER_MINUTE:-600}
+      BOARDIE_SMTP_HOST: ${BOARDIE_SMTP_HOST:-}
+      BOARDIE_SMTP_PORT: ${BOARDIE_SMTP_PORT:-587}
+      BOARDIE_SMTP_USERNAME: ${BOARDIE_SMTP_USERNAME:-}
+      BOARDIE_SMTP_PASSWORD: ${BOARDIE_SMTP_PASSWORD:-}
+      BOARDIE_SMTP_FROM: ${BOARDIE_SMTP_FROM:-}
+      BOARDIE_OIDC_ISSUER: ${BOARDIE_OIDC_ISSUER:-}
+      BOARDIE_OIDC_CLIENT_ID: ${BOARDIE_OIDC_CLIENT_ID:-}
+      BOARDIE_OIDC_CLIENT_SECRET: ${BOARDIE_OIDC_CLIENT_SECRET:-}
+      BOARDIE_OIDC_NAME: ${BOARDIE_OIDC_NAME:-OpenID Connect}
+      BOARDIE_RELEASES_URL: ${BOARDIE_RELEASES_URL:-https://api.github.com/repos/ubermuda/boardie/releases/latest}
+    ports: ["${BOARDIE_PORT:-8080}:8080"]
+    volumes: ["data:/data/db", "files:/data/files"]
+volumes:
+  data:
+  files:

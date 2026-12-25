@@ -20,11 +20,11 @@ import (
 	"github.com/ubermuda/boardie/internal/build"
 	"github.com/ubermuda/boardie/internal/config"
 	"github.com/ubermuda/boardie/internal/core"
+	"github.com/ubermuda/boardie/internal/database"
 	"github.com/ubermuda/boardie/internal/live"
 	"github.com/ubermuda/boardie/internal/mail"
 	"github.com/ubermuda/boardie/internal/mcpserver"
 	"github.com/ubermuda/boardie/internal/oauth"
-	"github.com/ubermuda/boardie/internal/postgres"
 	"github.com/ubermuda/boardie/internal/updates"
 	"github.com/ubermuda/boardie/internal/web"
 )
@@ -33,7 +33,7 @@ const keepEvents = 7 * 24 * time.Hour
 
 type App struct {
 	Config  config.Config
-	DB      *postgres.DB
+	DB      database.DB
 	Boards  *boards.Service
 	Access  *access.Service
 	Files   *attachments.Service
@@ -47,7 +47,7 @@ type App struct {
 
 // New connects to the database, brings it up to date, and builds the server.
 func New(ctx context.Context, c config.Config, version string) (*App, error) {
-	d, err := postgres.Open(ctx, c.Database)
+	d, err := database.Open(ctx, c.Database)
 	if err != nil {
 		return nil, err
 	}

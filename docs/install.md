@@ -11,8 +11,22 @@
 3. Open the address and set it up straight away. Until you do, anyone who can
    reach the app can. On your local network you can go without an account.
 
-A new install uses about 70 MB of memory, PostgreSQL included, and runs fine on one
-core.
+A new install uses about 70 MB of memory with PostgreSQL, or 30 MB with SQLite, and runs
+fine on one core.
+
+### PostgreSQL or SQLite
+
+Boardie does the same with both. `compose.yaml` runs PostgreSQL in a second container.
+SQLite keeps everything in one file and needs no second container and no password, so it
+suits a small server. To use it, add this to `.env` before the first start:
+
+```sh
+COMPOSE_FILE=compose.sqlite.yaml
+```
+
+Keep the SQLite file on a disk of the server itself, not on a network share, and run only
+one Boardie server with it. You can [move your boards](#move-to-the-other-database) from
+one database to the other later.
 
 ### On a Mac, or only for one computer
 
@@ -39,8 +53,8 @@ the app creates and updates its own tables when it starts.
 ### Without Docker
 
 `just build` makes one program for this computer's system in `./bin/boardie`, with the
-web app inside. It needs `BOARDIE_URL`, `BOARDIE_DATABASE_URL`, `BOARDIE_FILES`, and
-PostgreSQL.
+web app inside. It needs `BOARDIE_URL`, `BOARDIE_DATABASE_URL`, and `BOARDIE_FILES`. With
+`BOARDIE_DATABASE_URL=sqlite:/path/to/boardie.db` it needs no other program.
 
 ## Behind a reverse proxy
 
@@ -90,7 +104,7 @@ later under Settings. If the app stops recognising your network, the command und
 | Name | Default | |
 | --- | --- | --- |
 | `BOARDIE_URL` | required | The address you open |
-| `BOARDIE_DATABASE_URL` | required | `postgres://user:password@host/name` |
+| `BOARDIE_DATABASE_URL` | required | `postgres://user:password@host/name`, or `sqlite:/path/to/boardie.db`. The compose files set it |
 | `BOARDIE_LISTEN` | `:8080` | Where the server listens |
 | `BOARDIE_TRUSTED_PROXIES` | | Your reverse proxies, separated by commas |
 | `BOARDIE_ONLY_LOCAL` | `false` | Count visits that Docker hides as local, see above |
@@ -163,13 +177,49 @@ scripts/restore backups/<folder>
 
 A backup is two files, the database and the attachments. The app keeps running while
 it is made. Keep copies on another machine, together with your `.env`. Copying the
-database's volume while it runs doesn't make a usable backup.
+database's volume or the SQLite file while the app runs doesn't make a usable backup.
 
 Restoring replaces everything in the install. To move to a new server, copy
 this folder with your `.env` and the backup there, then run `scripts/restore`.
-Backups contain everything on your boards, so keep them private.
+Backups contain everything on your boards, so keep them private. A backup goes back into
+the kind of database it came from.
 
-These scripts cover the setup in `compose.yaml`. With your own PostgreSQL, use
-its `pg_dump` and `pg_restore`; with S3, use your provider's copies.
+These scripts cover the setups in `compose.yaml` and `compose.sqlite.yaml`. With your own
+PostgreSQL, use its `pg_dump` and `pg_restore`; with S3, use your provider's copies.
+Without Docker, `boardie backup >boardie.db` writes a copy of the SQLite database, also
+while the server runs. `boardie restore <boardie.db` puts it back, once the server is
+stopped.
 
 `scripts/check-install` tries all this on a copy that it removes afterwards.
+
+## Move to the other database
+
+This copies everything: boards, history, the account, agents, and their keys. The
+attachments stay where they are. The old database isn't changed, so you can go back.
+
+From PostgreSQL to SQLite:
+
+1. Update to the latest version, and run `scripts/backup`.
+2. `docker compose stop app`
+3. Add `COMPOSE_FILE=compose.sqlite.yaml` to `.env`.
+4. Copy, with the database password from `.env`:
+
+   ```sh
+   docker compose run --rm app copy 'postgres://boardie:PASSWORD@db/boardie?sslmode=disable'
+   ```
+
+5. `docker compose up -d --remove-orphans`. This also removes the PostgreSQL container.
+6. Look at your boards. When all is well, delete the old data with
+   `docker volume rm boardie_db`.
+
+From SQLite to PostgreSQL, do the same with these differences: in step 3, remove that line
+and set `POSTGRES_PASSWORD`. In step 4, run:
+
+```sh
+docker compose run --rm -v boardie_data:/data/db app copy sqlite:/data/db/boardie.db
+```
+
+The old data is then in the volume `boardie_data`.
+
+`copy` works between any two databases. It reads the one you name, writes to the one in
+`BOARDIE_DATABASE_URL`, and refuses if that one already has boards or an account.

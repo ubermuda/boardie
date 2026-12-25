@@ -1,11 +1,11 @@
 // Package postgres is the PostgreSQL side of the data layer. It implements the
-// store, transaction and event interfaces the modules define. Supporting
-// another database means writing a package like this one that passes the same
-// tests, in internal/storetest.
+// store, transaction and event interfaces the modules define. The sqlite
+// package does the same, and both pass the tests in internal/storetest.
 package postgres
 
 import (
 	"context"
+	"database/sql"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -248,4 +248,14 @@ func (d *DB) Listen(ctx context.Context, notify func(core.ID, int64)) error {
 		}
 		notify(core.ID(owner), seq)
 	}
+}
+
+// Dump and Load are for copying everything to or from another database.
+
+func (d *DB) Dump(ctx context.Context) (*sql.Tx, error) {
+	return stdlib.OpenDBFromPool(d.pool).BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+}
+
+func (d *DB) Load(ctx context.Context) (*sql.Tx, error) {
+	return stdlib.OpenDBFromPool(d.pool).BeginTx(ctx, nil)
 }

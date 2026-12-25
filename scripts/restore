@@ -4,18 +4,26 @@
 set -eu
 cd "$(dirname "$0")/.."
 from=${1:?give the folder of a backup}
-[ -s "$from/database.dump" ] && [ -s "$from/files.tar" ] || { echo "There is no complete backup in $from"; exit 1; }
+if docker compose config --services | grep -qx db; then kind=PostgreSQL database=$from/database.dump; else kind=SQLite database=$from/boardie.db; fi
+[ -s "$database" ] && [ -s "$from/files.tar" ] || { echo "There is no complete $kind backup in $from"; exit 1; }
 if [ "${2:-}" != --yes ]; then
 	printf 'This replaces every board in this install. Type yes to go on: '
 	read -r answer
 	[ "$answer" = yes ] || exit 1
 fi
-docker compose up -d --wait db
-docker compose stop app
-# The dump is read completely before anything is replaced, in one transaction.
-docker compose exec -T db sh -c 'cat >/tmp/restore.dump && pg_restore -l /tmp/restore.dump >/dev/null &&
-	psql -q -v ON_ERROR_STOP=1 -U boardie -d postgres -c "DROP DATABASE IF EXISTS boardie WITH (FORCE)" -c "CREATE DATABASE boardie" &&
-	pg_restore -U boardie -d boardie --no-owner --exit-on-error --single-transaction /tmp/restore.dump; s=$?; rm -f /tmp/restore.dump; exit $s' <"$from/database.dump"
+if [ $kind = PostgreSQL ]; then
+	docker compose up -d --wait db
+	docker compose stop app
+	# The dump is read completely before anything is replaced, in one transaction.
+	docker compose exec -T db sh -c 'cat >/tmp/restore.dump && pg_restore -l /tmp/restore.dump >/dev/null &&
+		psql -q -v ON_ERROR_STOP=1 -U boardie -d postgres -c "DROP DATABASE IF EXISTS boardie WITH (FORCE)" -c "CREATE DATABASE boardie" &&
+		pg_restore -U boardie -d boardie --no-owner --exit-on-error --single-transaction /tmp/restore.dump; s=$?; rm -f /tmp/restore.dump; exit $s' <"$database"
+else
+	docker compose create app
+	docker compose stop app
+	# This also checks the whole copy before it replaces anything.
+	docker compose run --rm -T app restore <"$database"
+fi
 docker compose create app
 docker compose cp -a - app:/data <"$from/files.tar"
 docker compose up -d --wait

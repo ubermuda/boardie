@@ -17,7 +17,7 @@ RUN tar czf /tmp/source.tar.gz --transform 's,^\.,boardie,' . && mv /tmp/source.
 COPY --from=web /src/internal/web/dist internal/web/dist
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
 	CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -buildvcs=false -ldflags "-s -w -X github.com/ubermuda/boardie/internal/build.Version=$VERSION -X github.com/ubermuda/boardie/internal/build.Commit=$COMMIT" -o /out/boardie ./cmd/boardie
-RUN mkdir -p /out/data/files
+RUN mkdir -p /out/data/files /out/data/db
 
 FROM gcr.io/distroless/static-debian13:nonroot
 COPY --from=server /out/boardie /usr/local/bin/boardie

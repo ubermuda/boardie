@@ -5,52 +5,70 @@ import (
 	"crypto/rand"
 	"errors"
 	"net/http"
-	"sync"
+	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/httprate"
 	"golang.org/x/oauth2"
 
+	"github.com/ubermuda/boardie/internal/access"
 	"github.com/ubermuda/boardie/internal/config"
 	"github.com/ubermuda/boardie/internal/core"
 )
 
 const oidcCallback = "/auth/oidc/callback"
 
-// oidcClient talks to the OpenID Connect provider. It finds the provider the
-// first time it is needed, so the app starts even when the provider is down.
-type oidcClient struct {
-	mu       sync.Mutex
-	provider *oidc.Provider
+// oidcClient talks to the OpenID Connect provider. It only does when somebody
+// signs in, so the app starts even when the provider is down.
+type oidcClient struct{ provider atomic.Pointer[oidc.Provider] }
+
+// find asks the provider for its addresses, which also shows whether it is there.
+func (c *oidcClient) find(ctx context.Context, cfg config.OIDC) (*oidc.Provider, error) {
+	// The provider keeps this context to refresh its keys later.
+	p, err := oidc.NewProvider(oidc.ClientContext(context.WithoutCancel(ctx), &http.Client{Timeout: 10 * time.Second}), cfg.Issuer)
+	if err == nil {
+		c.provider.Store(p)
+	}
+	return p, err
 }
 
-func (c *oidcClient) get(ctx context.Context, cfg config.OIDC, base string) (*oidc.Provider, *oauth2.Config, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.provider == nil {
-		// The provider keeps this context to refresh its keys later.
-		p, err := oidc.NewProvider(oidc.ClientContext(context.WithoutCancel(ctx), &http.Client{Timeout: 10 * time.Second}), cfg.Issuer)
-		if err != nil {
-			return nil, nil, err
-		}
-		c.provider = p
+// last is the provider as it was last found.
+func (c *oidcClient) last(ctx context.Context, cfg config.OIDC) (*oidc.Provider, error) {
+	if p := c.provider.Load(); p != nil {
+		return p, nil
 	}
-	return c.provider, &oauth2.Config{
-		ClientID: cfg.ClientID, ClientSecret: cfg.ClientSecret, RedirectURL: base + oidcCallback,
-		Endpoint: c.provider.Endpoint(), Scopes: []string{oidc.ScopeOpenID},
-	}, nil
+	return c.find(ctx, cfg)
+}
+
+func (s *Server) oauth2(p *oidc.Provider) *oauth2.Config {
+	c := s.Config.OIDC
+	return &oauth2.Config{
+		ClientID: c.ClientID, ClientSecret: c.ClientSecret, RedirectURL: s.Config.URL + oidcCallback,
+		Endpoint: p.Endpoint(), Scopes: []string{oidc.ScopeOpenID},
+	}
+}
+
+// oidcLinked says whether the account is linked to the provider that is set up now.
+func (s *Server) oidcLinked(a access.Account) bool {
+	return a.OIDCSubject != "" && a.OIDCIssuer == s.Config.OIDC.Issuer
 }
 
 func (s *Server) oidcRoutes(api huma.API, open func(huma.Operation) huma.Operation) {
 	type start struct {
 		URL string `json:"url" doc:"Send the browser here"`
 	}
-	add(api, open(operation("POST", "/oidc/start", "start-oidc", inSession, "Sign in with OpenID Connect", "")),
+	tries := httprate.NewRateLimiter(30, time.Minute, httprate.WithLimitHandler(func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusTooManyRequests, "Too many attempts. Wait a minute and try again.")
+	}))
+	add(api, s.slow(open(operation("POST", "/oidc/start", "start-oidc", inSession, "Sign in with OpenID Connect", "")), tries),
 		func(ctx context.Context, in *struct {
 			Body struct {
-				Link bool `json:"link,omitempty" doc:"Link it to the account instead of signing in"`
+				Link bool   `json:"link,omitempty" doc:"Link it to the account instead of signing in"`
+				Next string `json:"next,omitempty" maxLength:"1000" doc:"The page of the app to open after signing in, such as /settings"`
 			}
 		}) (v start, err error) {
 			if s.Config.OIDC.Issuer == "" {
@@ -61,7 +79,11 @@ func (s *Server) oidcRoutes(api huma.API, open func(huma.Operation) huma.Operati
 					return v, err
 				}
 			}
-			_, cfg, err := s.oidc.get(ctx, s.Config.OIDC, s.Config.URL)
+			p, err := s.oidc.find(ctx, s.Config.OIDC)
+			if wrong := (*oidc.IssuerMismatchError)(nil); errors.As(err, &wrong) {
+				warn("BOARDIE_OIDC_ISSUER has to be exactly what the provider calls itself", err)
+				return v, core.Invalid("The address set for %s isn’t exactly the one it gives for itself, so signing in with it can’t work. The server’s log shows both.", s.Config.OIDC.Name)
+			}
 			if err != nil {
 				warn("the OpenID Connect provider doesn't answer", err)
 				return v, core.Invalid("%s doesn’t answer. Try again later.", s.Config.OIDC.Name)
@@ -71,28 +93,41 @@ func (s *Server) oidcRoutes(api huma.API, open func(huma.Operation) huma.Operati
 			s.sessions.Put(ctx, "oidc.nonce", nonce)
 			s.sessions.Put(ctx, "oidc.verifier", verifier)
 			s.sessions.Put(ctx, "oidc.link", in.Body.Link)
-			v.URL = cfg.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier))
+			s.sessions.Put(ctx, "oidc.next", in.Body.Next)
+			v.URL = s.oauth2(p).AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier))
 			return v, nil
 		})
-	do(api, operation("DELETE", "/oidc", "unlink-oidc", inSession, "Unlink OpenID Connect", ""),
+	do(api, operation("DELETE", "/oidc", "unlink-oidc", inSession, "Unlink OpenID Connect", "Signs out every other browser. Without a password it signs out this one too, and the install only opens on the local network."),
 		func(ctx context.Context, _ *none) error {
 			if err := signedIn(ctx); err != nil {
 				return err
 			}
-			return s.Access.UnlinkOIDC(ctx)
+			a, err := s.Access.UnlinkOIDC(ctx)
+			if err != nil {
+				return err
+			}
+			if !a.CanSignIn() {
+				return s.sessions.Destroy(ctx)
+			}
+			return s.startSession(ctx, a.OwnerID)
 		})
 }
 
 // MountOIDC adds the address the provider sends the browser back to.
 func (s *Server) MountOIDC(r chi.Router) {
 	r.With(s.Identify).Get(oidcCallback, func(w http.ResponseWriter, r *http.Request) {
-		link := s.sessions.GetBool(r.Context(), "oidc.link")
+		link, next := s.sessions.GetBool(r.Context(), "oidc.link"), s.sessions.PopString(r.Context(), "oidc.next")
 		err := s.finishOIDC(r, link)
 		to := "/"
 		if link {
 			to = "/settings/sign-in"
+			if err == nil {
+				to += "?oidc=connected"
+			}
 		} else if err != nil {
 			to = "/sign-in"
+		} else if strings.HasPrefix(next, "/") && !strings.HasPrefix(next, "//") && !strings.ContainsAny(next, "\\\t\r\n") {
+			to = next // only pages of this app
 		}
 		if err != nil {
 			problem := "failed"
@@ -119,10 +154,11 @@ func (s *Server) finishOIDC(r *http.Request, link bool) error {
 	if e := q.Get("error"); e != "" {
 		return errors.New("the provider refused: " + e)
 	}
-	p, cfg, err := s.oidc.get(ctx, s.Config.OIDC, s.Config.URL)
+	p, err := s.oidc.last(ctx, s.Config.OIDC)
 	if err != nil {
 		return err
 	}
+	cfg := s.oauth2(p)
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	token, err := cfg.Exchange(ctx, q.Get("code"), oauth2.VerifierOption(verifier))
@@ -141,9 +177,14 @@ func (s *Server) finishOIDC(r *http.Request, link bool) error {
 		if err := signedIn(ctx); err != nil {
 			return err
 		}
-		return s.Access.LinkOIDC(ctx, id.Issuer, id.Subject)
+		a, err := s.Access.LinkOIDC(ctx, s.Config.OIDC.Issuer, id.Subject)
+		if err != nil {
+			return err
+		}
+		// Without a password, this is what makes signing in needed from now on.
+		return s.startSession(ctx, a.OwnerID)
 	}
-	a, err := s.Access.CheckOIDC(ctx, id.Issuer, id.Subject)
+	a, err := s.Access.CheckOIDC(ctx, s.Config.OIDC.Issuer, id.Subject)
 	if err != nil {
 		return err
 	}

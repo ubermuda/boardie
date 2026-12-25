@@ -28,8 +28,9 @@ star is theirs. Don't change those without asking.
 - ★ On a local network, the first-time setup can skip creating an account. The
   install is then open to everyone on that network, settings included, and closed
   to everyone else. The skip is only offered when the app is sure that the visit
-  is local. An email and password can be added later, and until then the local
-  network can't be set to ask for sign-in, because nobody could get in.
+  is local. An email and password can be added later, or an OpenID Connect provider
+  connected. Until then the local network can't be set to ask for sign-in, because
+  nobody could get in.
 - The app doesn't ask for the owner's name. Their own changes say "You", and
   agents see "Owner". ★ The question was theirs: "do we even need a name in a
   single user app?"

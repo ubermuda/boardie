@@ -38,7 +38,7 @@ function Version() {
 }
 
 const SignInFirst = () => (
-  <><h2 id="part">Sign in to change this</h2><p class="gapped lead">You’re in without signing in, because this device is on your local network. These settings decide who has access, so they need your password.</p><a class="btn" data-plain href={'/sign-in?next=' + encodeURIComponent(path.value)}>Sign in</a></>
+  <><h2 id="part">Sign in to change this</h2><p class="gapped lead">You’re in without signing in, because this device is on your local network. These settings decide who has access, so you have to sign in for them.</p><a class="btn" data-plain href={'/sign-in?next=' + encodeURIComponent(path.value)}>Sign in</a></>
 )
 
 /** A form or steps that open in place. When asked for, it scrolls into view once it has slid out. Escape closes it, and so does leaving it empty when `leave` is given. */
@@ -222,7 +222,7 @@ function SignIn() {
   useEffect(() => {
     load()
     const result = new URLSearchParams(location.search).get('oidc')
-    if (result) { problem.value = `Connecting ${session.value.oidcName} didn’t work. Try again.`; history.replaceState(history.state, '', location.pathname) }
+    if (result) { if (result === 'connected') toast(`${session.value.oidcName} is connected`); else problem.value = `Connecting ${session.value.oidcName} didn’t work. Try again.`; history.replaceState(history.state, '', location.pathname) }
   }, [])
   if (!s) return <Wait />
   const pick = async (v: 'ask' | 'skip') => {
@@ -232,7 +232,7 @@ function SignIn() {
   }
   const link = async () => { const r = await run<{ url: string }>('POST', '/oidc/start', { link: true }); if (r) location.assign(r.url); return r }
   const name = session.value.oidcName, closed = !s.email && !s.oidcLinked
-  const unlink = () => { question.value = { title: `Disconnect ${name}?`, text: `You won’t be able to sign in with ${name} until you connect it again.`, label: 'Disconnect', wait: true, yes: async () => { if (await run('DELETE', '/oidc')) { await load(); toast(`${name} is disconnected`) } } } }
+  const unlink = () => { if (!s.email && s.localSignIn !== 'skip') { problem.value = `Nobody could get in without ${name}. Add an email and password first, or choose “Skip sign-in”.`; return } question.value = { title: `Disconnect ${name}?`, text: s.email ? `You won’t be able to sign in with ${name} until you connect it again. Every other browser is signed out.` : `There is no password, so Boardie will only open on your local network. ${s.local ? 'Browsers anywhere else are signed out.' : 'This browser isn’t on it, so it is signed out too.'}`, label: 'Disconnect', wait: true, yes: async () => { if (await run('DELETE', '/oidc')) { if (!s.email) return location.reload(); await load(); toast(`${name} is disconnected`) } } } }
   return (
     <div class="rows">
       <div class="row"><div class="mid"><h3>Email and password</h3><p class="hint">{s.email || 'Not set up'}</p></div><button class="btn sm sec" ref={opener} aria-expanded={changing} onClick={() => setChanging(!changing)}>{s.email ? 'Change password' : <><Plus />Add</>}</button></div>

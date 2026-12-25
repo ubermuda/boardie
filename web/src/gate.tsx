@@ -95,14 +95,23 @@ function SignIn() {
   const { send, busy, setError, alert } = useSend(), { send: start, alert: other } = useSend()
   useEffect(() => {
     const e = new URLSearchParams(location.search).get('oidc')
-    if (e) setError(e === 'not-linked' ? `This ${s.oidcName} sign-in isn’t linked yet. Sign in with your password, then connect it in settings.` : `Signing in with ${s.oidcName} didn’t work. Try again.`)
+    if (e) setError(e === 'not-linked' ? `This ${s.oidcName} account isn’t the one connected here.${s.noPassword ? '' : ' To use it, sign in with your password and connect it in settings.'}` : `Signing in with ${s.oidcName} didn’t work. Try again.`)
   }, [])
+  const provider = (kind: string) => s.oidcLinked && <Act class={kind} act={() => start(async () => { location.assign((await call<{ url: string }>('POST', '/oidc/start', { next: new URLSearchParams(location.search).get('next') ?? undefined })).data.url) })}>Continue with {s.oidcName}</Act>
+  if (s.noPassword && (s.oidcLinked || s.state === 'open')) return (
+    <section>
+      <Logo size={52} /><h1>{s.oidcLinked ? 'Sign in' : 'Choose a password first'}</h1>
+      {alert || other}
+      {provider('btn')}
+      <p class={s.oidcLinked ? 'hint' : ''}>{s.oidcLinked ? `If ${s.oidcName} doesn’t work any more` : 'What you signed in with before isn’t set up any more. To sign in again'}, run this on the server for a link to choose a password:</p>
+      <p class="addr">boardie reset-password</p>
+    </section>
+  )
   if (s.noPassword) return (
     <section>
       <Logo size={52} /><h1>Open this from your local network</h1>
       <p>This install has no password, so it only opens on its own network. There you can add an email and password in settings, to get in from anywhere.</p>
-      {alert || other}
-      {s.oidcName && <Act class="btn" act={() => start(async () => { location.assign((await call<{ url: string }>('POST', '/oidc/start', {})).data.url) })}>Continue with {s.oidcName}</Act>}
+      {alert}
       <p class="hint">If you are on that network and still see this, run this on the server for a link to choose a password:</p>
       <p class="addr">boardie reset-password</p>
     </section>
@@ -128,7 +137,7 @@ function SignIn() {
       <div><label class="l" for="ip">Password</label><input class="field" id="ip" type="password" autocomplete="current-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} /></div>
       {alert || other}
       <button class="btn" type="submit" {...saving(busy)}>Sign in</button>
-      {s.oidcName && <Act class="btn sec" act={() => start(async () => { location.assign((await call<{ url: string }>('POST', '/oidc/start', {})).data.url) })}>Continue with {s.oidcName}</Act>}
+      {provider('btn sec')}
       <button class="link" type="button" onClick={() => setForgot(true)}>Forgot your password?</button>
     </form>
   )

@@ -73,7 +73,7 @@ func (s *Server) stream(ctx context.Context, w http.ResponseWriter, a core.Actor
 		_, err := fmt.Fprintf(w, format, args...)
 		return err == nil
 	}
-	still := visitor(ctx).Still
+	still, checked := visitor(ctx).Still, time.Now()
 	// Something to read at once tells the other side it is connected.
 	if !send("event: ping\ndata: {}\n\n") || out.Flush() != nil {
 		return
@@ -82,11 +82,19 @@ func (s *Server) stream(ctx context.Context, w http.ResponseWriter, a core.Actor
 		wait, cancel := context.WithTimeout(ctx, heartbeat)
 		events, ok, err := s.Hub.Next(wait, a.OwnerID, after)
 		cancel()
-		switch {
-		case ctx.Err() != nil:
+		if ctx.Err() != nil {
 			return
+		}
+		// Also when there is always something new to send.
+		if time.Since(checked) >= heartbeat {
+			if !still(ctx) {
+				return
+			}
+			checked = time.Now()
+		}
+		switch {
 		case errors.Is(err, context.DeadlineExceeded):
-			if !still(ctx) || !send("event: ping\ndata: {}\n\n") {
+			if !send("event: ping\ndata: {}\n\n") {
 				return
 			}
 		case err != nil:

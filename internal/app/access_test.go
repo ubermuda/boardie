@@ -11,9 +11,11 @@ import (
 )
 
 type session struct {
-	State    string
-	SignedIn bool
-	AskLocal bool
+	State      string
+	SignedIn   bool
+	AskLocal   bool
+	OIDCLinked bool
+	NoPassword bool
 }
 
 func (c *client) session() (s session) {

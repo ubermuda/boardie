@@ -263,14 +263,25 @@ func (s *Service) ResetPassword(ctx context.Context, token, email, password stri
 }
 
 // LinkOIDC adds an OpenID Connect sign-in to the account.
-func (s *Service) LinkOIDC(ctx context.Context, issuer, subject string) error {
-	return s.update(ctx, func(_ context.Context, a *Account) error {
+func (s *Service) LinkOIDC(ctx context.Context, issuer, subject string) (out Account, err error) {
+	err = s.update(ctx, func(_ context.Context, a *Account) error {
 		a.OIDCIssuer, a.OIDCSubject = issuer, subject
+		out = *a
 		return nil
 	})
+	return out, err
 }
 
-func (s *Service) UnlinkOIDC(ctx context.Context) error { return s.LinkOIDC(ctx, "", "") }
+// UnlinkOIDC also signs out every browser. The caller signs its own back in when
+// there is still a way to sign in.
+func (s *Service) UnlinkOIDC(ctx context.Context) (out Account, err error) {
+	err = s.update(ctx, func(ctx context.Context, a *Account) error {
+		a.OIDCIssuer, a.OIDCSubject = "", ""
+		out = *a
+		return s.store.EndSessions(ctx)
+	})
+	return out, err
+}
 
 // CheckOIDC returns the account when this OpenID Connect sign-in was linked to
 // it. A matching email address is never enough.
@@ -280,7 +291,7 @@ func (s *Service) CheckOIDC(ctx context.Context, issuer, subject string) (Accoun
 		return Account{}, err
 	}
 	if subject == "" || a.OIDCIssuer != issuer || a.OIDCSubject != subject {
-		return Account{}, core.Unauthorized("That sign-in isn’t linked to this app. Sign in with your password, then link it in settings.")
+		return Account{}, core.Unauthorized("That sign-in isn’t linked to this app.")
 	}
 	return a, nil
 }

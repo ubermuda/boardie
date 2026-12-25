@@ -6,7 +6,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { ApiError, call } from './api'
 import { Drift } from './drift'
 import { session } from './store'
-import { about, fromPublic, HiddenVisits, Networks } from './settings'
+import { about, fromPublic, HiddenVisits, Networks, why } from './settings'
 import type { Agent, SignInSettings } from './types'
 import { Act, focus, icon, Logo, saving, Wait } from './ui'
 
@@ -114,7 +114,7 @@ function AskLocal() {
       <Logo size={52} /><div><h1>Sign in on your local network?</h1><p class="hint big">Choose what happens when you open the app from your local network. You can change this later.</p></div>
       <Networks value={value} pick={pick} />
       {hidden && value === 'skip' && <HiddenVisits on={count} set={setCount} />}
-      <p class="hint">{fromPublic(value === 'skip' && count)}</p>
+      <p class="hint">{fromPublic(value === 'skip' && count)}{hidden && value === 'skip' && !count && <><br />{why.hidden}</>}</p>
       {alert}
       <Act class="btn" act={async () => { const ok = await send(() => call('PATCH', '/settings/sign-in', { localSignIn: value, hiddenIsLocal: value === 'skip' && count })); if (ok) next(); return ok }}>Open your boards</Act>
     </section>

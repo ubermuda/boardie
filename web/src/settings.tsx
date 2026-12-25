@@ -235,10 +235,10 @@ export const HiddenVisits = ({ on, off, set }: { on: boolean; off?: boolean; set
   <div class="also hid"><div class="mid"><h3 id="hid">Count visits that Docker hides as local <State id="hidden-visits" /></h3><p class="hint">Docker hides where some visits come from. On a Mac it hides all of them. With this on, those get in without sign-in too. That includes visits from a public network, if the app can be reached from there.</p></div><button type="button" class="switch" role="switch" aria-checked={on} aria-labelledby="hid" disabled={off} onClick={() => set(!on)}><span /></button></div>
 )
 
-const why: Record<string, string> = {
+export const why: Record<string, string> = {
   outside: 'This connection comes from a public network, so it always has to sign in.',
   proxy: 'This connection comes through a reverse proxy the app doesn’t know, so it always has to sign in. List the proxy in BOARDIE_TRUSTED_PROXIES to change that.',
-  hidden: 'Docker hides where this connection comes from, so it doesn’t count as local.',
+  hidden: 'Docker hides where this connection comes from, so it doesn’t count as local and has to sign in.',
   address: 'This isn’t the app’s own address, so it always has to sign in here.',
 }
 

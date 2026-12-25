@@ -1,6 +1,5 @@
 {"name": "Garden makeover", "code": "DEMO", "color": "forest", "lists": [
  {"name": "To do", "color": "sky", "cards": [
-  {"title": "Drag this card to Doing", "description": "Everyone who has this board open sees it move.\n\n- Press `?` for the keyboard shortcuts.\n- Press `N` to add a card.\n- The board starts again **every hour**."},
   {"title": "Pick plants for the shady corner", "description": "## Shortlist\n\n- Ferns\n- Hostas, if the slugs allow it\n- Foxgloves\n\nThe corner gets about **2 hours** of sun."},
   {"title": "Order compost and mulch", "checklist": [{"text": "Measure the beds"}, {"text": "Compare prices"}, {"text": "Arrange delivery"}]},
   {"title": "Fix the leaking tap"},

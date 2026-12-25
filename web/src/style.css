@@ -86,6 +86,7 @@ body:not(.dragging) .card:active { background: color-mix(in oklab, var(--act) 9%
   .tabs { mask-image: linear-gradient(90deg, #0000, #000 var(--up), #000 calc(100% - var(--down)), #0000); animation: more-up linear both, more-down linear both; animation-timeline: scroll(self inline), scroll(self inline); animation-range: 0 48px, calc(100% - 48px) 100% } }
 @keyframes more-up { from { --up: 0px } to { --up: 32px } } @keyframes more-down { from { --down: 32px } to { --down: 0px } }
 .cards { display: flex; flex-direction: column; gap: 10px; padding: 8px 10px; overflow-y: auto; min-height: 20px; position: relative; scrollbar-width: thin; scrollbar-color: light-dark(#0003, #fff3) transparent }
+.card textarea { scroll-margin-block: 40px }
 .card { display: block; background: var(--card); border-radius: var(--r-card); padding: 14px 16px; box-shadow: 0 2px 10px color-mix(in oklab, var(--g) 14%, transparent); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-user-drag: none; cursor: pointer; flex: none; text-decoration: none; content-visibility: auto; contain-intrinsic-size: auto 44px; transition: box-shadow .15s }
 @media (hover: hover) { body:not(.dragging) .card:hover { box-shadow: 0 0 0 2px var(--act) } } .card.hot { box-shadow: 0 0 0 2.5px #ffb300; transition-duration: .3s } .card.cool { transition-duration: .4s } .card.fly { position: fixed; left: 0; top: 0; z-index: 15; margin: 0; transform-origin: 0 0; content-visibility: visible; will-change: transform; pointer-events: none; box-shadow: 0 10px 26px #00000040 } .card.lift { position: absolute; opacity: 0; pointer-events: none; width: 10px; height: 10px; padding: 0; overflow: hidden }
 .title { display: block; font-weight: 550; overflow-wrap: anywhere }
@@ -190,6 +191,7 @@ summary { display: flex; align-items: center; gap: 8px; width: fit-content; min-
 }
 /* A finger needs more room than a small control takes up. */
 @media (pointer: coarse) {
+  .ctx .item { min-height: 44px }
   .tick, .cma button, .fd .link, .hl .link, .foot a { position: relative } :where(.tick, .cma button, .fd .link, .hl .link, .foot a)::after { content: ""; position: absolute; inset: -12px -7px } .tick::after { inset: 0 -4px 0 -14px } .cma button::after { inset-block: -7px } .fd .link::after { inset-block: -6px }
 }
 @media (prefers-reduced-motion: reduce) { .addc textarea, .card, .name, .side, .list.shut, .ghost, .newsat, .recap svg, .switch, .switch span { transition: none !important } }

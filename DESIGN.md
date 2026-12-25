@@ -245,7 +245,8 @@ radio buttons, and the loading ring are always circles.
 
 ## Phones
 
-- One finger scrolls, and holding for a moment picks something up.
+- One finger scrolls, and holding for a moment picks something up. Letting go of a card
+  without having moved it opens its menu, where the finger was.
 - Where a list or an open message has more out of sight, that edge fades over 32 px. A
   card that gets the focus stops outside the fade.
 - The keyboard never covers what is being written, nor the button that saves it: the app

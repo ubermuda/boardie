@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'preact/hooks'
-import { createBoard } from './actions'
-import { boardPath, go } from './router'
-import { canEdit, loadBoard, shownBoards, watchBoards } from './store'
-import { focus, plural, Plus, State, useLeave, Wait } from './ui'
+import { createBoard, createBoardAs } from './actions'
+import { ApiError } from './api'
+import { goodCode, suggestCode } from './codes'
+import { go } from './router'
+import { boardPath, canEdit, loadBoard, shownBoards, watchBoards } from './store'
+import { focus, plural, Plus, saving, State, useLeave, Wait } from './ui'
 
 export function BoardsScreen() {
   const all = shownBoards.value
@@ -28,16 +30,26 @@ export function BoardsScreen() {
 }
 
 function NewBoard({ close }: { close: () => void }) {
-  const [name, setName] = useState('')
+  const [name, setName] = useState(''), [own, setOwn] = useState<string | null>(null)
+  const [error, setError] = useState(''), [busy, setBusy] = useState(false)
+  const idea = name.trim() ? suggestCode(name, (shownBoards.value ?? []).map((b) => b.code)) : ''
+  const code = own?.trim() || undefined
   const form = useLeave<HTMLFormElement>(close)
-  const add = (e: Event) => {
+  const add = async (e: Event) => {
     e.preventDefault()
-    if (name.trim() && canEdit()) go(boardPath(createBoard(name.trim())))
+    if (busy || !name.trim() || !canEdit()) return
+    if (!code) return go(boardPath(createBoard(name.trim())))
+    if (!goodCode(code)) return setError('Use 2 to 10 letters and digits, starting with a letter.')
+    // Another board can have it, also an archived one, so this one waits.
+    setBusy(true)
+    try { go(boardPath(await createBoardAs(name.trim(), code))) } catch (e) { setError(e instanceof ApiError ? e.message : 'The server can’t be reached. Try again.'); setBusy(false) }
   }
   return (
     <form class="newb" ref={form} onSubmit={add} onKeyDown={(e) => { if (e.key === 'Escape') close() }}>
       <div class="grow"><label class="l" for="nb">Board name</label><input class="field" id="nb" ref={focus} maxLength={200} placeholder="For example: Home renovation" value={name} onInput={(e) => setName(e.currentTarget.value)} /></div>
-      <button class="btn" type="submit">Create board</button><button class="btn sec" type="button" onClick={close}>Cancel</button>
+      <div class="short"><label class="l" for="nc">Code</label><input class="field caps" id="nc" maxLength={10} autocomplete="off" autocapitalize="characters" spellcheck={false} placeholder={idea || 'HOME'} aria-invalid={!!error} aria-describedby="nch" value={own ?? idea} onInput={(e) => { setOwn(e.currentTarget.value || null); setError('') }} /></div>
+      <button class="btn" type="submit" {...saving(busy)}>Create board</button><button class="btn sec" type="button" onClick={close}>Cancel</button>
+      {error ? <p role="alert" class="alert" id="nch">{error}</p> : <p class="hint" id="nch">{idea || code ? `Cards will be ${(code ?? idea).toUpperCase()}-1, ${(code ?? idea).toUpperCase()}-2, and so on.` : 'The code goes in front of the number of each card, such as HOME-1.'}</p>}
     </form>
   )
 }

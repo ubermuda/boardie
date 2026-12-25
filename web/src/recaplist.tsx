@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks'
 import { pastIcon } from './past'
 import { lines, type Line } from './recap'
-import { cardPath } from './router'
+import { cardPath } from './store'
 import { Auto, plural, Time, who } from './ui'
 
 const cards = 6, each = 3

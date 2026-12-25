@@ -6,7 +6,6 @@ import { cardContext, CardMenu, cardMenu, menuAt } from './cardmenu'
 import { cancel, drag, dropped, ghost, missed, over, press } from './drag'
 import { fold, settle } from './folds'
 import { Cards, Name, Panel, Row } from './lists'
-import { cardPath } from './router'
 import { byPosition, canEdit, expectCard, loadBoard, run, shownBoard, states, touched, type ShownBoard, type Touch } from './store'
 import { toast } from './toast'
 import type { Card, List } from './types'
@@ -160,24 +159,29 @@ class Front extends Component<FrontProps> {
   }
   render() {
     const { card: c, lift, edit, touch, state } = this.props
-    const meta = c.hasDescription || c.itemsTotal || c.comments || c.attachments
+    // The code of a new card comes a moment later. Its line is there already.
+    const meta = (
+      <span class="meta">
+        <span class="code">{c.code}</span>
+        {c.hasDescription && <span><Text label="Has a description" /></span>}
+        {c.itemsTotal > 0 && <span><Check label="Checklist" />{c.itemsDone}/{c.itemsTotal}</span>}
+        {c.comments > 0 && <span><Speech label="Comments" />{c.comments}</span>}
+        {c.attachments > 0 && <span><Clip label="Attachments" />{c.attachments}</span>}
+      </span>
+    )
     // Enter and Escape give the focus back to the card.
     if (edit) return (
       <a class="card" data-card={c.id} data-board={c.boardId} data-title={c.title} onKeyDownCapture={(e) => { if (/^(Enter|Escape)$/.test(e.key) && !e.isComposing) wantFocus = c.id }}>
         <Edit multiline aria-label="Card title" maxLength={500} take={focus} value={c.title} save={(title) => renameCard(c.id, title)} done={() => { renaming.value = null }} />
+        {meta}
       </a>
     )
     return (
-      <a href={cardPath(c.id)} draggable={false} class={'card' + (lift ? ' lift' : '') + (touch ? ' ' + touch : '')} data-card={c.id} data-board={c.boardId} data-title={c.title}
+      <a href={'/c/' + (c.code || c.id)} draggable={false} class={'card' + (lift ? ' lift' : '') + (touch ? ' ' + touch : '')} data-card={c.id} data-board={c.boardId} data-title={c.title}
         onPointerDown={cardDown} onClick={cardClick} onPointerEnter={cardNear} onPointerLeave={cardFar} onFocus={cardNear} onContextMenu={cardContext}>
         <Mark state={state} />
         <span class="title">{c.title}</span>
-        {meta ? <span class="meta">
-          {c.hasDescription && <span><Text label="Has a description" /></span>}
-          {c.itemsTotal > 0 && <span><Check label="Checklist" />{c.itemsDone}/{c.itemsTotal}</span>}
-          {c.comments > 0 && <span><Speech label="Comments" />{c.comments}</span>}
-          {c.attachments > 0 && <span><Clip label="Attachments" />{c.attachments}</span>}
-        </span> : null}
+        {meta}
       </a>
     )
   }
@@ -237,6 +241,9 @@ export function BoardMenu({ id }: { id: string }) {
       {open && <Pop close={() => setOpen(false)} style="left:0;width:272px">
         <label class="l" for="bname">Board name</label>
         <Edit id="bname" value={b.name} maxLength={200} save={(name) => updateBoard(id, { name })} />
+        <label class="l" for="bcode" style="margin-top:14px">Code<State id={'code:' + id} /></label>
+        <Edit id="bcode" class="field caps" value={b.code} maxLength={10} autocomplete="off" autocapitalize="characters" spellcheck={false} aria-describedby="bcodeh" save={(code) => run('PATCH', '/boards/' + id, { code }, 'code:' + id)} />
+        <p class="hint" id="bcodeh" style="margin:6px 0 0">Cards are {b.code || 'HOME'}-1, {b.code || 'HOME'}-2, and so on. After a change, old links keep working.</p>
         <p class="lab" style="margin-top:14px">Color</p>
         <div class="sws wide">{boardColors.map((c) => <button key={c} class="sw" data-c={c} style="background:var(--g)" aria-label={c} aria-pressed={b.color === c} onClick={() => updateBoard(id, { color: c })} />)}</div>
         <button class="item" onClick={() => { setOpen(false); question.value = { title: `Archive ${b.name}?`, text: 'The board leaves your boards, with everything on it. You can bring it back from the archive.', label: 'Archive', safe: true, yes: () => { history.pushState({ inApp: true }, '', '/'); dispatchEvent(new PopStateEvent('popstate')); archiveBoard(id) } } }}>Archive this board</button>

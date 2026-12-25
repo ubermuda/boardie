@@ -8,8 +8,8 @@ import {
 import { get } from './api'
 import { Markdown } from './markdown'
 import { Checklist, Clock, pastIcon } from './past'
-import { back, boardPath } from './router'
-import { canEdit, loadCard, loadHistory, problem, run, session, shownBoard, shownCard, type ShownCard } from './store'
+import { back } from './router'
+import { boardPath, canEdit, loadCard, loadHistory, problem, run, session, shownBoard, shownCard, type ShownCard } from './store'
 import { toast } from './toast'
 import type { Attachment, Comment, HistoryEntry, Item } from './types'
 import { Act, Auto, Clip, Close, Dialog, Edit, Face, focus, Person, plural, Plus, question, Speech, State, Text, Time, useLeave, Wait, who } from './ui'
@@ -30,7 +30,7 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
   return (
     <Dialog label={c.title} width={820} close={close} padded={false} drop={add} dropText={d && !archived ? 'Drop to attach' : ''}>
       <div class="ct">
-        <Edit class="field title" multiline aria-label="Card title" maxLength={500} value={c.title} readOnly={archived} save={(t: string) => renameCard(id, t)} />
+        <div class="tt"><span class="code">{c.code}</span><Edit class="field title" multiline aria-label="Card title" maxLength={500} value={c.title} readOnly={archived} save={(t: string) => renameCard(id, t)} /></div>
         <span class="slot"><State id={'title:' + id} /></span>
         <button class="ico big" aria-label="Close" onClick={close}><Close /></button>
       </div>

@@ -189,7 +189,10 @@ export interface paths {
         delete: operations["delete-board"];
         options?: never;
         head?: never;
-        /** Rename or recolor a board */
+        /**
+         * Change a board
+         * @description Its name, color or code. After a new code, links with the old one keep working, and no other board can take it.
+         */
         patch: operations["update-board"];
         trace?: never;
     };
@@ -943,6 +946,8 @@ export interface components {
             archivedAt: string;
             boardId: string;
             boardName: string;
+            /** @description For cards and boards */
+            code?: string;
             /**
              * Format: int64
              * @description Cards in an archived list, or lists in an archived board
@@ -980,6 +985,8 @@ export interface components {
         Board: {
             /** Format: date-time */
             archivedAt?: string;
+            /** @description Short code, such as HOME. Works wherever the ID does */
+            code: string;
             /** @enum {string} */
             color: "blue" | "coral" | "forest" | "plum" | "graphite";
             /** Format: date-time */
@@ -992,6 +999,8 @@ export interface components {
             archivedAt?: string;
             /** @description Number of cards in each list, in list order */
             cardsPerList: number[];
+            /** @description Short code, such as HOME. Works wherever the ID does */
+            code: string;
             /** @enum {string} */
             color: "blue" | "coral" | "forest" | "plum" | "graphite";
             /** Format: date-time */
@@ -1015,6 +1024,8 @@ export interface components {
             /** Format: int64 */
             attachments: number;
             boardId: string;
+            /** @description Code of its board and its number there, such as HOME-42. Works wherever the ID does */
+            code: string;
             /** Format: int64 */
             comments: number;
             /** Format: date-time */
@@ -1077,6 +1088,8 @@ export interface components {
             text: string;
         };
         "Create-boardRequest": {
+            /** @description 2 to 10 letters and digits, starting with a letter. Made from the name when left out */
+            code?: string;
             /** @enum {string} */
             color?: "blue" | "coral" | "forest" | "plum" | "graphite";
             /**
@@ -1091,10 +1104,7 @@ export interface components {
             name: string;
         };
         "Create-cardRequest": {
-            /**
-             * Format: uuid
-             * @description Put it right after this one
-             */
+            /** @description Put it right after this one, by ID. For cards, a code works too */
             after?: string;
             /** @description Markdown */
             description?: string;
@@ -1133,10 +1143,7 @@ export interface components {
             text: string;
         };
         "Create-listRequest": {
-            /**
-             * Format: uuid
-             * @description Put it right after this one
-             */
+            /** @description Put it right after this one, by ID. For cards, a code works too */
             after?: string;
             /** Format: int64 */
             cardLimit?: number;
@@ -1267,10 +1274,7 @@ export interface components {
             position: string;
         };
         "Move-cardRequest": {
-            /**
-             * Format: uuid
-             * @description Put it right after this one
-             */
+            /** @description Put it right after this one, by ID. For cards, a code works too */
             after?: string;
             /** @description Put it first. Without after or first, it goes last. */
             first?: boolean;
@@ -1286,10 +1290,7 @@ export interface components {
             version: string;
         };
         Placement: {
-            /**
-             * Format: uuid
-             * @description Put it right after this one
-             */
+            /** @description Put it right after this one, by ID. For cards, a code works too */
             after?: string;
             /** @description Put it first. Without after or first, it goes last. */
             first?: boolean;
@@ -1370,6 +1371,8 @@ export interface components {
             next?: string;
         };
         "Update-boardRequest": {
+            /** @description 2 to 10 letters and digits, starting with a letter */
+            code?: string;
             /** @enum {string} */
             color?: "blue" | "coral" | "forest" | "plum" | "graphite";
             name?: string;
@@ -1869,6 +1872,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description ID or code of the board */
                 id: string;
             };
             cookie?: never;
@@ -1900,6 +1904,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description ID or code of the board */
                 id: string;
             };
             cookie?: never;
@@ -1929,6 +1934,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description ID or code of the board */
                 id: string;
             };
             cookie?: never;
@@ -1967,6 +1973,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description ID or code of the board */
                 id: string;
             };
             cookie?: never;
@@ -1998,6 +2005,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description ID or code of the board */
                 id: string;
             };
             cookie?: never;
@@ -2027,6 +2035,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description ID or code of the board */
                 id: string;
             };
             cookie?: never;
@@ -2062,6 +2071,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description ID or code of the board */
                 id: string;
             };
             cookie?: never;
@@ -2091,6 +2101,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description ID or code of the card */
                 id: string;
             };
             cookie?: never;
@@ -2122,6 +2133,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description ID or code of the card */
                 id: string;
             };
             cookie?: never;
@@ -2151,6 +2163,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description ID or code of the card */
                 id: string;
             };
             cookie?: never;
@@ -2186,6 +2199,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description ID or code of the card */
                 id: string;
             };
             cookie?: never;
@@ -2215,6 +2229,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description ID or code of the card */
                 id: string;
             };
             cookie?: never;
@@ -2255,6 +2270,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description ID or code of the card */
                 id: string;
             };
             cookie?: never;
@@ -2290,6 +2306,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description ID or code of the card */
                 id: string;
             };
             cookie?: never;
@@ -2328,6 +2345,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description ID or code of the card */
                 id: string;
             };
             cookie?: never;
@@ -2359,6 +2377,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description ID or code of the card */
                 id: string;
             };
             cookie?: never;
@@ -2394,6 +2413,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description ID or code of the card */
                 id: string;
             };
             cookie?: never;
@@ -2586,7 +2606,7 @@ export interface operations {
             query?: {
                 /** @description Sequence number to continue after. Without it, only new events are sent. */
                 after?: number;
-                /** @description Only events of this board */
+                /** @description Only events of this board, by ID or code */
                 board?: string;
             };
             header?: {

@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1254 1254">
+<style>
+.upper,.jaw{transform-origin:994px 391px;animation:chirp 3s ease-in-out infinite}
+.upper{--open:-16deg;--rest:-8deg;--middle:-14deg;--last:-17deg}
+.jaw{--open:23deg;--rest:12deg;--middle:20deg;--last:24deg}
+@keyframes chirp{
+0%,8%,45%,100%{transform:rotate(0deg)}
+12%{transform:rotate(var(--open))}
+18%,30%{transform:rotate(var(--rest))}
+24%{transform:rotate(var(--middle))}
+36%{transform:rotate(var(--last))}
+}
+.note{opacity:0;animation:sing 3s linear infinite}
+.second{animation-delay:.36s}
+.third{animation-delay:.72s}
+@keyframes sing{
+0%,10%{opacity:0;transform:translate(1164px,350px) scale(.35) rotate(-12deg)}
+14%{opacity:1}
+19%{transform:translate(1151px,226px) scale(.98) rotate(8deg)}
+26%{opacity:1;transform:translate(1025px,119px) scale(1) rotate(-8deg)}
+32%,100%{opacity:0;transform:translate(880px,82px) scale(.75) rotate(-17deg)}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+<rect width="1254" height="1254" rx="288" fill="#ebf0f9"/>
+<path fill="#5370ac" d="M487 484C492 322 609 189 761 189C859 189 943 243 983 322Q992 350 988 410L992 524C992 592 998 678 986 744C950 945 765 1072 582 1072C462 1072 357 1007 307 898C484 994 710 912 746 737C763 655 727 579 637 535C592 513 540 496 487 484Z"/>
+<circle fill="#ebf0f9" cx="834" cy="375" r="50"/>
+<path fill="#a9bce0" d="M121 556C121 460 216 394 313 442C414 493 480 528 580 563C655 589 692 632 692 691C692 787 570 888 433 888C259 888 121 689 121 556Z"/>
+<path class="upper" fill="#5370ac" d="M944 306L983 322L1089 365C1114 375 1108 400 1086 399L1003 393Q988 393 978 412L939 407Z"/>
+<path class="jaw" fill="#5370ac" d="M940 378L1084 380Q1113 391 1092 407L1033 447Q991 475 992 524L932 490Z"/>
+<g fill="#5370ac" transform="translate(187 59) scale(.82)">
+<g class="note first" opacity="0"><g transform="scale(2)"><ellipse cx="-15" cy="29" rx="24" ry="17" transform="rotate(-22 -15 29)"/><path d="M-7 29V-40Q-7-51 4-46L34-31Q46-23 38-7L9-21V29Z"/></g></g>
+<g class="note second" opacity="0"><g transform="scale(1.74)"><ellipse cx="-15" cy="29" rx="24" ry="17" transform="rotate(-22 -15 29)"/><path d="M-7 29V-40Q-7-51 4-46L34-31Q46-23 38-7L9-21V29Z"/></g></g>
+<g class="note third" opacity="0"><g transform="scale(1.94)"><ellipse cx="-15" cy="29" rx="24" ry="17" transform="rotate(-22 -15 29)"/><path d="M-7 29V-40Q-7-51 4-46L34-31Q46-23 38-7L9-21V29Z"/></g></g>
+</g>
+</svg>

@@ -1,5 +1,6 @@
 // What moves behind setup and sign-in: lists that slide by at an angle. It is only
 // there to look at.
+import { useEffect, useRef } from 'preact/hooks'
 import { Check, Clip, Speech, Text } from './ui'
 
 // name, color, then cards: title, and "t" for a description, "c2/4", "s3" or
@@ -17,8 +18,41 @@ const icons = { t: Text, c: Check, s: Speech, f: Clip }
 // Enough columns for a wide window. The second time around they start elsewhere.
 const columns = [...samples, ...samples.map(([first, ...rest]) => [...rest, first!])]
 
+/** The wheel pushes the lists along: down is faster, up is slower and then backwards. */
+function useWheel() {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    let push = 0, extra = 0, last = 0, frame = 0
+    const step = (now: number) => {
+      const t = Math.min(now - last, 50)
+      last = now
+      push *= Math.exp(-t / 500)
+      extra += (push - extra) * (1 - Math.exp(-t / 90))
+      const still = Math.abs(push) + Math.abs(extra) < .02
+      if (still) push = extra = 0
+      // None of them run on a small screen, or for people who ask for less motion.
+      for (const a of ref.current!.getAnimations({ subtree: true })) {
+        const { iterations, duration } = a.effect!.getComputedTiming()
+        if (iterations !== Infinity) continue
+        // Backwards ends at the start, so stay many whole rounds away from it.
+        if (Number(a.currentTime) < 9 * Number(duration)) a.currentTime = Number(a.currentTime) + 99 * Number(duration)
+        a.playbackRate = 1 + extra
+      }
+      frame = still ? 0 : requestAnimationFrame(step)
+    }
+    const wheel = (e: WheelEvent) => {
+      if (e.ctrlKey) return // Zooming.
+      push = Math.max(-20, Math.min(20, push + e.deltaY / 25))
+      if (!frame) { last = performance.now(); frame = requestAnimationFrame(step) }
+    }
+    addEventListener('wheel', wheel, { passive: true })
+    return () => { removeEventListener('wheel', wheel); cancelAnimationFrame(frame) }
+  }, [])
+  return ref
+}
+
 export const Drift = () => (
-  <div class="drift" aria-hidden="true">
+  <div class="drift" ref={useWheel()} aria-hidden="true">
     <div>{columns.map((lists, i) => (
       // The same three times: moving by one of them ends where it began.
       <div key={i}>{[0, 1, 2].map((n) => lists.map(([name, color, ...cards]) => (

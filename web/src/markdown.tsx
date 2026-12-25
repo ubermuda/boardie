@@ -16,12 +16,15 @@ clean.addHook('afterSanitizeAttributes', (el) => {
   const title = el.getAttribute('title')
   if (title) el.setAttribute('data-tip', title)
   el.removeAttribute('title')
+  if (el.tagName === 'INPUT') { el.setAttribute('type', 'checkbox'); el.setAttribute('disabled', '') }
   if (el.tagName === 'A') { el.setAttribute('target', '_blank'); el.setAttribute('rel', 'noopener noreferrer') }
 })
 
 export const html = (text: string) => clean.sanitize(marked.parse(text) as string, {
   ALLOWED_TAGS: ['a', 'b', 'blockquote', 'br', 'code', 'del', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'i', 'input', 'li', 'ol', 'p', 'pre', 's', 'strong', 'table', 'tbody', 'td', 'th', 'thead', 'tr', 'ul'],
-  ALLOWED_ATTR: ['href', 'title', 'type', 'checked', 'disabled', 'start', 'align', 'target', 'rel'],
+  ALLOWED_ATTR: ['href', 'title', 'checked', 'disabled', 'start', 'align', 'target', 'rel'],
+  // Without this their values would have to look like a link too.
+  ADD_URI_SAFE_ATTR: ['start', 'align'],
   ALLOW_DATA_ATTR: false, ALLOWED_URI_REGEXP: /^(?:https?|mailto|tel):|^[/#]/i,
 })
 

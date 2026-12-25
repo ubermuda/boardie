@@ -18,11 +18,11 @@ GitHub then runs every check, and only when they pass it publishes, in this orde
 A tag such as `v0.2.0-beta.1` becomes a pre-release: it doesn't move `latest`, and
 installs aren't told about it.
 
-[Homebrew](https://github.com/ubermuda/homebrew-tap) follows by itself: every hour
-the tap looks for a new release, tests it and puts it in. To not wait, start
+[Homebrew](https://github.com/ubermuda/homebrew-tap) updates by itself. Every hour,
+the tap looks for a new release, tests it, and publishes it. To skip the wait, start
 [Update Boardie](https://github.com/ubermuda/homebrew-tap/actions/workflows/update.yml)
-there by hand. Look there too if a release doesn't show up: GitHub stops the hourly
-runs when the tap has had no commit for 60 days.
+there by hand. Look there too if a release doesn't show up: GitHub stops the hourly runs
+when the tap has had no commit for 60 days.
 
 Afterwards, put the new number in the download command in [the command line guide](cli.md#install).
 

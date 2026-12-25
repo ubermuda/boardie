@@ -130,8 +130,8 @@ func (s *Server) browser(r *http.Request) (Visitor, error) {
 // Operations marked public work without signing in.
 var public = map[string]any{"public": true}
 
-// guard refuses everything that isn't public to those not signed in. The
-// modules check again.
+// guard refuses everything that isn't public to those not signed in, and every
+// change to agents with read-only access. The modules check again.
 func (s *Server) guard(ctx huma.Context, next func(huma.Context)) {
 	v := visitor(ctx.Context())
 	err := v.Failed
@@ -141,6 +141,11 @@ func (s *Server) guard(ctx huma.Context, next func(huma.Context)) {
 	if err != nil {
 		ctx.SetHeader("WWW-Authenticate", "Bearer")
 		huma.WriteErr(s.huma, ctx, http.StatusUnauthorized, err.Error())
+		return
+	}
+	// Only a GET is sure to change nothing.
+	if err := v.Actor.MayChange(); err != nil && ctx.Method() != http.MethodGet {
+		huma.WriteErr(s.huma, ctx, http.StatusForbidden, err.Error())
 		return
 	}
 	next(ctx)

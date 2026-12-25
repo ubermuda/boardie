@@ -31,7 +31,6 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 |---|---|
 | [PDR-001](pdr-001-one-person.md) | One person and their agents |
 | [PDR-002](pdr-002-simple-first.md) | Simple first, and what is left out |
-| [PDR-003](pdr-003-agents-can-do-everything.md) | Agents can do everything on boards |
 | [PDR-004](pdr-004-agpl.md) | Open source under the AGPL |
 | [PDR-006](pdr-006-names-are-never-changed.md) | A taken name is an error |
 | [PDR-007](pdr-007-never-updates-itself.md) | Boardie never updates itself |
@@ -42,6 +41,7 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [PDR-013](pdr-013-no-sign-in-is-a-choice.md) | No sign-in on the local network is the owner's choice |
 | [PDR-014](pdr-014-seen-per-account.md) | A message tells what changed while away, and what was seen is kept for the account |
 | [PDR-015](pdr-015-hidden-visits.md) | The owner can count visits that Docker hides as local |
+| [PDR-016](pdr-016-read-only-agents.md) | An agent can do everything on boards, or only read them |
 
 ## When to write one
 

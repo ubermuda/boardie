@@ -62,8 +62,9 @@ func New(ctx context.Context, store Store, tx core.Transactor, a *access.Service
 	c := &oauth2.Config{
 		Issuer: base, GlobalSecret: secret,
 		AuthorizeCodeLifespan: codeTime, AccessTokenLifespan: accessTime, RefreshTokenLifespan: refreshTime,
-		// There is one kind of access, so scopes mean nothing: agents may ask
-		// for any, and always get a refresh token.
+		// Agents may ask for any scope, and always get a refresh token. The only
+		// one that means something is in wantsToRead. What an agent can do is kept
+		// with the agent, so its tokens never decide that.
 		ScopeStrategy: any, ResourceStrategy: here, RefreshTokenScopes: []string{},
 		TokenEndpointAuthMethods: []string{"none"}, RevocationEndpointAuthMethods: []string{"none"},
 		// Agents choose their state, and PKCE protects them when it is weak.
@@ -273,8 +274,15 @@ func (s *Service) authorize(w http.ResponseWriter, r *http.Request) {
 
 // Asking is what the person sees before they answer.
 type Asking struct {
-	Name string `json:"name" doc:"What the agent calls itself"`
-	Site string `json:"site" doc:"Where the browser goes afterwards"`
+	Name     string `json:"name" doc:"What the agent calls itself"`
+	Site     string `json:"site" doc:"Where the browser goes afterwards"`
+	ReadOnly bool   `json:"readOnly" doc:"It asked for read-only access"`
+}
+
+// wantsToRead says whether an agent asks for read-only access: with the scope read, and
+// not write. The person decides what it gets.
+func wantsToRead(a oauth2.AuthorizeRequester) bool {
+	return a.GetRequestedScopes().Has("read") && !a.GetRequestedScopes().Has("write")
 }
 
 func (s *Service) Asking(ctx context.Context, id string) (v Asking, err error) {
@@ -282,6 +290,7 @@ func (s *Service) Asking(ctx context.Context, id string) (v Asking, err error) {
 	if err != nil {
 		return v, err
 	}
+	v.ReadOnly = wantsToRead(a)
 	to := a.GetRedirectURI()
 	switch {
 	case to.Scheme != "https" && to.Scheme != "http":
@@ -329,8 +338,9 @@ func (s *Service) waiting(ctx context.Context, id string) (oauth2.AuthorizeReque
 }
 
 // Answer connects the agent, or refuses it. It returns where to send the
-// browser. The caller makes sure that this is the signed-in person.
-func (s *Service) Answer(ctx context.Context, id string, approve bool, name string) (string, error) {
+// browser. The caller makes sure that this is the signed-in person. When readOnly is
+// nil, the agent gets what it asked for.
+func (s *Service) Answer(ctx context.Context, id string, approve bool, name string, readOnly *bool) (string, error) {
 	a, err := s.waiting(ctx, id)
 	if err != nil {
 		return "", err
@@ -343,7 +353,11 @@ func (s *Service) Answer(ctx context.Context, id string, approve bool, name stri
 		s.provider.WriteAuthorizeError(ctx, &to, a, oauth2.ErrAccessDenied)
 		return to.url()
 	}
-	err = s.access.ApproveAgent(ctx, name, nameOf(a.GetClient()), func(ctx context.Context, g access.Agent) error {
+	reads := wantsToRead(a)
+	if readOnly != nil {
+		reads = *readOnly
+	}
+	err = s.access.ApproveAgent(ctx, name, nameOf(a.GetClient()), reads, func(ctx context.Context, g access.Agent) error {
 		if err := s.store.EndRequest(ctx, id); err != nil {
 			return err
 		}
@@ -351,7 +365,9 @@ func (s *Service) Answer(ctx context.Context, id string, approve bool, name stri
 			return err
 		}
 		for _, scope := range a.GetRequestedScopes() {
-			a.GrantScope(scope)
+			if scope != "write" || !reads {
+				a.GrantScope(scope)
+			}
 		}
 		for _, target := range a.GetRequestedResource() {
 			a.GrantResource(target)

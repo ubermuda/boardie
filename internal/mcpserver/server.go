@@ -24,7 +24,7 @@ var versions = []string{"2026-07-28", "2025-11-25"}
 
 const instructions = `Boardie is a kanban board app. A board has lists, a list has cards, and a card can have a Markdown description, checklists, comments and attachments.
 
-Start with list_boards, then get_board, which can read a single list, or find_cards. Give boards and cards by code, such as HOME-42, and lists by ID or name. To change several cards, or to comment on a card and move it, use update_cards once. Everything you change shows on the person's screen right away, under your name.
+Start with list_boards, then get_board, which can read a single list, or find_cards. Give boards and cards by code, such as HOME-42, and lists by ID or name. To change several cards, or to comment on a card and move it, use update_cards once. Everything you change shows on the person's screen right away, under your name. The person may have given you read-only access: then the tools that change something are refused, and only they can change that.
 
 Prefer archiving to deleting: the archive can be undone, deleting can't. Only things in the archive can be deleted.
 
@@ -42,8 +42,9 @@ func New(b *boards.Service, f *attachments.Service, a *access.Service, url, vers
 	srv := mcp.NewServer(&mcp.Implementation{Name: "boardie", Title: "Boardie", Version: version}, &mcp.ServerOptions{
 		Instructions: fmt.Sprintf(instructions, url), SupportedProtocolVersions: versions, Capabilities: &mcp.ServerCapabilities{}, PageSize: 200,
 	})
-	s.tools(srv)
-	srv.AddReceivingMiddleware(meet(a))
+	t := &toolbox{Server: srv, reading: map[string]bool{}}
+	s.tools(t)
+	srv.AddReceivingMiddleware(meet(a), t.refuse)
 	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{
 		// Each request stands on its own, so restarts go unnoticed. Whoever
 		// calls needs a key, so requests through a local proxy are fine.
@@ -76,6 +77,32 @@ func clientOf(req mcp.Request) *mcp.Implementation {
 	return nil
 }
 
+// toolbox knows which tools only read.
+type toolbox struct {
+	*mcp.Server
+	reading map[string]bool
+}
+
+// refuse stops an agent with read-only access from using any tool that isn't marked
+// as reading. All tools are still listed, because agents keep the list from when they
+// connected and their access can change after that.
+func (t *toolbox) refuse(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+		if r, ok := req.(*mcp.CallToolRequest); ok && !t.reading[r.Params.Name] {
+			a, err := core.ActorFrom(ctx)
+			if err == nil {
+				err = a.MayChange()
+			}
+			if err != nil {
+				out := &mcp.CallToolResult{}
+				out.SetError(explain(r.Params.Name, err))
+				return out, nil
+			}
+		}
+		return next(ctx, method, req)
+	}
+}
+
 type kind int
 
 const (
@@ -85,13 +112,14 @@ const (
 	destroys // changes that can lose something
 )
 
-func add[In, Out any](srv *mcp.Server, k kind, name, title, description string, fn func(context.Context, In) (Out, error)) {
+func add[In, Out any](srv *toolbox, k kind, name, title, description string, fn func(context.Context, In) (Out, error)) {
 	yes, no := true, false
 	a := &mcp.ToolAnnotations{Title: title, OpenWorldHint: &no, ReadOnlyHint: k == reads, IdempotentHint: k == repeats, DestructiveHint: &no}
 	if k == destroys {
 		a.DestructiveHint = &yes
 	}
-	mcp.AddTool(srv, &mcp.Tool{Name: name, Title: title, Description: description, Annotations: a, OutputSchema: answers[Out]()},
+	srv.reading[name] = k == reads
+	mcp.AddTool(srv.Server, &mcp.Tool{Name: name, Title: title, Description: description, Annotations: a, OutputSchema: answers[Out]()},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
 			out, err := fn(ctx, in)
 			return nil, out, explain(name, err)

@@ -1,8 +1,25 @@
 # Agents and scripts
 
 Everything you can do on your boards, agents and scripts can do too, including
-deleting. Only sign-in settings, looking for updates, and managing agents and scripts
-need you. What they do is marked with a robot in a card's history.
+deleting, unless you make them [read-only](#read-only-access). Only sign-in settings,
+looking for updates, and managing agents and scripts need you. What they do is marked with
+a robot in a card's history.
+
+## Read-only access
+
+An agent or script with read-only access sees everything on your boards and can't change
+anything. That fits one that only reports, or waits for changes with
+[`boardie watch`](cli.md#watch-for-changes).
+
+You choose it when you approve an agent or create a key. To change it later, click the
+access under its name in Settings. It works right away, without connecting again.
+
+An agent can ask for it: `boardie login --read-only` does, and so does an MCP client that
+asks for the OAuth scope `read`. You still decide on the page that opens.
+
+It limits what an agent can do with its own key or approval. If you turned off sign-in on
+your local network, any program on that network can also open the app without a key, as you
+do in your browser, and change everything.
 
 ## Icons
 

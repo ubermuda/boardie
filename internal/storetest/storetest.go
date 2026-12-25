@@ -35,6 +35,7 @@ func Run(t *testing.T, open func(testing.TB) DB) {
 		"description":   testDescription,
 		"checklists":    testChecklists,
 		"comments":      testComments,
+		"read only":     testReadOnly,
 		"history pages": testHistoryPages,
 		"owners":        testOwners,
 		"rollback":      testRollback,
@@ -400,6 +401,19 @@ func testChecklists(t *testing.T, f *fixture) {
 	if v.Card.ItemsDone != 0 || v.Card.ItemsTotal != 1 || len(v.Items) != 1 {
 		t.Fatalf("card: %+v", v)
 	}
+}
+
+func testReadOnly(t *testing.T, f *fixture) {
+	v := f.board(t)
+	c := f.add(t, v.Lists[0].ID, "Kept")
+	ctx := core.WithActor(t.Context(), core.Actor{OwnerID: f.owner, AgentID: core.NewID(), Name: "Watcher", ReadOnly: true})
+	must(f.s.Card(ctx, c.ID))(t)
+	title := "Changed"
+	fails(t, second(f.s.UpdateCard(ctx, c.ID, boards.CardPatch{Title: &title})), core.KindForbidden)
+	fails(t, second(f.s.CheckCard(ctx, c.ID)), core.KindForbidden)
+	fails(t, f.s.See(ctx, v.Board.ID, core.Seen{Through: 1}), core.KindForbidden)
+	fails(t, f.s.ArchiveCard(ctx, c.ID), core.KindForbidden)
+	equal(t, must(f.s.Card(ctx, c.ID))(t).Card.Title, "Kept")
 }
 
 func testComments(t *testing.T, f *fixture) {

@@ -41,7 +41,7 @@ func fill(t *testing.T, d database.DB) {
 		{"account (only_one, owner_id, email, password_hash, local_sign_in, oidc_issuer, oidc_subject, reset_hash, reset_until, created_at, hidden_is_local)", []any{true, owner, text, "h", "ask", "", "", bin, at, at, true}},
 		{"secrets (name, value)", []any{"key", bin}},
 		{"sessions (token, data, expires)", []any{"token", bin, at}},
-		{"agents (id, owner_id, name, kind, key_hash, key_ending, created_at, last_active_at, color, icon)", []any{agent, owner, text, "key", bin, "abcd", at, nil, "rose", "claude"}},
+		{"agents (id, owner_id, name, kind, key_hash, key_ending, created_at, last_active_at, color, icon, read_only)", []any{agent, owner, text, "key", bin, "abcd", at, nil, "rose", "claude", true}},
 		{"boards (id, owner_id, name, color, created_at, archived_at, code, last_card)", []any{board, owner, text, "blue", at, nil, "ABC", 42}},
 		{"board_codes (owner_id, code, board_id)", []any{owner, "ABC", board}},
 		{"lists (id, board_id, name, color, card_limit, collapsed, position, archived_at)", []any{list, board, text, "", 5, true, "a0", at}},

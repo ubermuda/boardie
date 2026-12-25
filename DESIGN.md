@@ -465,6 +465,9 @@ radio buttons, and the loading ring are always circles.
   shown again, so only its Done button closes it, and the buttons above it are
   off until then.
 - Click a name to rename it, so each row has one button.
+- The access of an agent is the first thing on the line under its name, with a small arrow.
+  It opens a menu, so the row still has one button. An eye stands for read-only, and a
+  pencil for full access.
 - Disconnect is gray in a row, and only red in the question that follows.
 - A problem with a name shows under it, and the field stays open.
 - A command breaks between words, and the rest of a long line is indented. A
@@ -495,6 +498,8 @@ radio buttons, and the loading ring are always circles.
   It is solid for people who ask their device for less transparency.
 - ★ The cards stay on their side. The form as a card on top of them made the page
   too busy.
+- Approving an agent asks two things: its access and its name. The line under the access
+  says what it can do, and changes with the choice. Creating a key asks the same.
 - The first page is a choice between equal boxes. Each has an icon in place of the radio
   button, because a click goes straight on, and none is marked or filled as the main one.
 - Boxes to choose from have a thin line of 1 px, here and in Settings. The owner wasn't sure

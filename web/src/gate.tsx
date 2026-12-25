@@ -7,8 +7,8 @@ import { ApiError, call } from './api'
 import { Drift } from './drift'
 import { fromCli } from './router'
 import { session } from './store'
-import { about, Networks } from './settings'
-import type { Agent, SignInSettings } from './types'
+import { about, Access, Networks, shownWhere } from './settings'
+import type { Agent, Asking, SignInSettings } from './types'
 import { Act, bird, focus, icon, Logo, saving, Wait } from './ui'
 
 const Terminal = icon(SquareTerminal, 28, 1.9), Joined = icon(Link, 20), Done = icon(Check, 20, 2.6), Failed = icon(X, 20, 2.6), Account = icon(UserRound, 20), Open = icon(DoorOpen, 20)
@@ -200,19 +200,20 @@ function Reset() {
 /** An agent that asked to connect. */
 function Approve() {
   const id = new URLSearchParams(location.search).get('request') ?? ''
-  const [ask, setAsk] = useState<{ name: string; site: string } | null>(null), [name, setName] = useState(''), [others, setOthers] = useState<Agent[]>([])
+  const [ask, setAsk] = useState<Asking | null>(null), [name, setName] = useState(''), [reads, setReads] = useState(false), [others, setOthers] = useState<Agent[]>([])
   const { send, busy, alert } = useSend()
   const same = others.find((a) => a.name.toLowerCase() === name.trim().replace(/\s+/g, ' ').toLowerCase())
-  useEffect(() => { call<Agent[]>('GET', '/agents').then((r) => setOthers(r.data), () => {}); send(async () => { const { data } = await call<{ name: string; site: string }>('GET', '/approvals/' + encodeURIComponent(id)); setAsk(data); setName(data.name) }) }, [])
-  const answer = async (approve: boolean) => approve && same ? document.getElementById('an')!.focus() : send(async () => { location.assign((await call<{ url: string }>('POST', '/approvals/' + encodeURIComponent(id), { approve, name })).data.url) })
+  useEffect(() => { call<Agent[]>('GET', '/agents').then((r) => setOthers(r.data), () => {}); send(async () => { const { data } = await call<Asking>('GET', '/approvals/' + encodeURIComponent(id)); setAsk(data); setName(data.name); setReads(data.readOnly) }) }, [])
+  const answer = async (approve: boolean) => approve && same ? document.getElementById('an')!.focus() : send(async () => { location.assign((await call<{ url: string }>('POST', '/approvals/' + encodeURIComponent(id), { approve, name, readOnly: reads })).data.url) })
   if (!ask) return alert ? <section><Bird /><h1>This request has expired</h1><p>Go back to your agent and connect again.</p><a class="btn" data-plain href="/">Open your boards</a></section> : <Wait />
   return (
     <section>
       <div class="pair" aria-hidden="true"><i><Terminal /></i><Joined /><Logo size={52} /></div>
       <h1>Connect {name.trim() || 'this agent'} to your boards?</h1>
-      <p>It will be able to view, change and delete anything on your boards. You can disconnect it at any time in settings.</p>
+      <p>You can change its access or disconnect it at any time in settings.</p>
       <p class="hint">After this you go back to <strong>{ask.site}</strong>. Only connect it if you just asked for this.</p>
-      <div><label class="l" for="an">Name</label><input class="field" id="an" maxLength={80} value={name} onInput={(e) => setName(e.currentTarget.value)} /><p class="hint" style="margin-top:6px">Shown next to every change it makes.</p></div>
+      <Access reads={reads} set={setReads} />
+      <div><label class="l" for="an">Name</label><input class="field" id="an" maxLength={80} value={name} onInput={(e) => setName(e.currentTarget.value)} /><p class="hint" style="margin-top:6px">{shownWhere(reads)}</p></div>
       {same ? <div><p role="alert" class="alert">Another connection is already called “{same.name}”. Choose another name.</p><p class="hint">{about(same)}</p></div> : alert}
       <div class="acts even"><Act class="btn" disabled={busy} act={() => answer(true)}>Connect</Act><Act class="btn sec" disabled={busy} act={() => answer(false)}>Cancel</Act></div>
     </section>

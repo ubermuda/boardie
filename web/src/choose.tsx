@@ -1,20 +1,20 @@
 // Our own dropdown: a button with what is chosen, that opens a menu with the rest.
-import type { ComponentChildren } from 'preact'
+import type { ComponentChildren, FunctionComponent } from 'preact'
 import { useRef, useState } from 'preact/hooks'
 import { Menu } from './cardmenu'
-import { Down, focus } from './ui'
+import { Down, focus, type Svg } from './ui'
 
-/** `label` is for screen readers. `mark` takes the place of the arrow while there is one. */
-export function Choose({ label, value, options, pick, take, mark }: { label: string; value: string; options: { id: string; name: string; /** The color of a list. */ dot?: string }[]; pick: (id: string) => void; take?: boolean; mark?: ComponentChildren }) {
+/** `label` is for screen readers. `mark` takes the place of the arrow while there is one. With `plain` it is part of a line of text. */
+export function Choose({ label, value, options, pick, take, mark, plain }: { label: string; value: string; options: { id: string; name: string; /** The color of a list. */ dot?: string; icon?: FunctionComponent<Svg> }[]; pick: (id: string) => void; take?: boolean; mark?: ComponentChildren; plain?: boolean }) {
   const [open, setOpen] = useState<{ keys: boolean } | null>(null)
   const box = useRef<HTMLDivElement>(null), button = useRef<HTMLButtonElement | null>(null), now = options.find((o) => o.id === value)
   const close = () => { setOpen(null); button.current?.focus({ preventScroll: true }) }
-  const face = (o: typeof now) => <>{o?.dot !== undefined && <span class="dot" data-lc={o.dot} />}<span class="cut">{o?.name}</span></>
+  const face = (o: typeof now) => <>{o?.dot !== undefined && <span class="dot" data-lc={o.dot} />}{o?.icon && <o.icon />}<span class="cut">{o?.name}</span></>
   // Not of the button, which is a bit smaller while it is pressed.
   const r = open && box.current!.getBoundingClientRect()
   return (
-    <div class="choose" ref={box}>
-      <button type="button" class="btn sec" data-tip={now?.name} aria-label={`${label}, ${now?.name ?? ''}`} aria-haspopup="menu" aria-expanded={!!open} ref={(el) => { button.current = el; if (take) focus(el) }}
+    <div class={plain ? 'choose plain' : 'choose'} ref={box}>
+      <button type="button" class={plain ? 'link soft' : 'btn sec'} data-tip={now?.name} aria-label={`${label}, ${now?.name ?? ''}`} aria-haspopup="menu" aria-expanded={!!open} ref={(el) => { button.current = el; if (take) focus(el) }}
         onClick={(e) => setOpen({ keys: !e.detail })}
         onKeyDown={(e) => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setOpen({ keys: true }) } }}>{face(now)}{mark}<Down /></button>
       {r && <div class="veil" onClick={(e) => { if (e.target === e.currentTarget) close() }}>

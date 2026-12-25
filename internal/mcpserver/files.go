@@ -18,13 +18,14 @@ func toFile(a attachments.Attachment) file {
 	return file{ID: a.ID, Name: a.Name, Type: a.Type, Size: a.Size}
 }
 
-func (s *Server) fileTools(srv *mcp.Server) {
+func (s *Server) fileTools(srv *toolbox) {
 	type which struct {
 		AttachmentID core.ID `json:"attachmentId"`
 		Small        bool    `json:"small,omitempty" jsonschema:"get the small version of an image"`
 	}
 	no := false
-	mcp.AddTool(srv, &mcp.Tool{
+	srv.reading["get_attachment"] = true
+	mcp.AddTool(srv.Server, &mcp.Tool{
 		Name: "get_attachment", Title: "Get an attachment", Description: "Shows what is in an attachment: an image, text, or the file itself.",
 		Annotations: &mcp.ToolAnnotations{Title: "Get an attachment", ReadOnlyHint: true, OpenWorldHint: &no, DestructiveHint: &no},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in which) (*mcp.CallToolResult, any, error) {

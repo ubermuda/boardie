@@ -116,6 +116,7 @@ body:not(.dragging) .card:active { background: color-mix(in oklab, var(--act) 9%
 .card .field { display: block; min-height: 0; padding: 4px 6px; margin: -5px -7px; width: calc(100% + 14px); font: inherit; resize: none; overflow: hidden; user-select: text; -webkit-user-select: text }
 /* What is chosen, with an arrow. The menu it opens is a .ctx. */
 .choose .btn { width: 100%; justify-content: flex-start; padding: 0 14px } .choose .btn .cut { margin-right: auto } .choose .btn svg { flex: none; color: var(--soft) } .choose .btn .dot { width: 10px; height: 10px; border: 0; margin: 0 2px 0 0; background: var(--lc) } .choose .btn .mark { margin: 0 1px } .choose .mark + svg { display: none }
+.box .seg { background: light-dark(#e3e6eb, var(--panel)) } .has { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px } .choose.plain { max-width: 100% } .plain .link { position: relative; display: flex; align-items: center; gap: 5px; min-height: 24px; text-decoration: none } .plain .link svg { flex: none } .plain .link::after { content: ''; position: absolute; inset: -8px -4px } @media (hover: hover) { .plain .link:hover { color: var(--ink) } }
 .list .pop { max-height: calc(100dvh - 170px); overflow-y: auto }
 .sws { display: flex; gap: 5px; margin-bottom: 14px } .sws.wide { gap: 8px; margin-bottom: 8px } .sw { width: 36px; height: 36px; border-radius: var(--r-small); border: 2px solid var(--line); display: inline-grid; place-items: center } .sw[aria-pressed=true] { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--ink) }
 

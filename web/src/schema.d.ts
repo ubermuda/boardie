@@ -44,7 +44,7 @@ export interface paths {
         head?: never;
         /**
          * Change an agent or script
-         * @description Changes its name, its icon, or both. Its past changes keep the old name.
+         * @description Changes its name, its icon, or its access. What is left out stays as it is. Its past changes keep the old name.
          */
         patch: operations["rename-agent"];
         trace?: never;
@@ -959,6 +959,8 @@ export interface components {
         };
         "Add-agentRequest": {
             name: string;
+            /** @description It can see everything on the boards, and change nothing */
+            readOnly?: boolean;
         };
         Added: {
             agent: components["schemas"]["Agent"];
@@ -989,11 +991,15 @@ export interface components {
             /** Format: date-time */
             lastActiveAt?: string;
             name: string;
+            /** @description It can see everything on the boards, and change nothing */
+            readOnly: boolean;
         };
         "Answer-approvalRequest": {
             approve: boolean;
             /** @description Shown next to every change it makes */
             name?: string;
+            /** @description Whether it can only see the boards, or change them too. Without it, the agent gets what it asked for */
+            readOnly?: boolean;
         };
         ArchivedItem: {
             /** Format: date-time */
@@ -1017,6 +1023,8 @@ export interface components {
         Asking: {
             /** @description What the agent calls itself */
             name: string;
+            /** @description It asked for read-only access */
+            readOnly: boolean;
             /** @description Where the browser goes afterwards */
             site: string;
         };
@@ -1446,6 +1454,8 @@ export interface components {
              */
             icon?: "letter" | "claude" | "codex" | "gemini" | "grok" | "cursor" | "opencode" | "pi" | "copilot" | "robot" | "terminal" | "code" | "clock" | "server" | "database" | "home" | "mail" | "wrench" | "bug" | "rocket" | "sparkles";
             name?: string;
+            /** @description Whether it can only see the boards, or change them too. It holds from its next request */
+            readOnly?: boolean;
         };
         Replacement: {
             /** @description What to put there. Empty takes it out */
@@ -1487,6 +1497,8 @@ export interface components {
             oidcLinked?: boolean;
             /** @description Name of the OpenID Connect provider, when one is set up */
             oidcName?: string;
+            /** @description This agent or script can see everything on the boards, and change nothing */
+            readOnly?: boolean;
             /** @description False when somebody built this version themselves */
             released: boolean;
             /** @description False when let in because sign-in is off on the local network */

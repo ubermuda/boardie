@@ -125,6 +125,7 @@ type Event struct {
 	Seq       int64
 	Payload   string
 	CreatedAt time.Time
+	Seen      bool
 }
 
 type List struct {

@@ -40,6 +40,7 @@ func Run(t *testing.T, open func(testing.TB) DB) {
 		"rollback":      testRollback,
 		"events":        testEvents,
 		"activity":      testActivity,
+		"seen":          testSeen,
 		"live":          testLive,
 		"concurrency":   testConcurrency,
 		"busy":          testBusy,
@@ -537,6 +538,49 @@ func testActivity(t *testing.T, f *fixture) {
 	equal(t, v.Events[1].Client, "")
 	equal(t, len(must(f.s.Activity(f.ctx, b.Board.ID, v.Seq))(t).Events), 0)
 	if _, err := f.s.Activity(f.ctx, core.NewID(), 0); core.KindOf(err) != core.KindNotFound {
+		t.Fatal(err)
+	}
+}
+
+func testSeen(t *testing.T, f *fixture) {
+	b, other := f.board(t), f.board(t)
+	list := b.Lists[0].ID
+	unseen := func(want ...string) []core.Event {
+		t.Helper()
+		v := must(f.s.Unseen(f.ctx, b.Board.ID))(t)
+		equal(t, v.Seq, must(f.db.LastSeq(f.ctx, f.owner))(t))
+		got := []string{}
+		for _, e := range v.Events {
+			got = append(got, e.Title)
+			equal(t, len(e.Changes), 0)
+		}
+		equal(t, strings.Join(got, " "), strings.Join(want, " "))
+		return v.Events
+	}
+	unseen()
+	f.add(t, list, "mine") // what the person did isn't told
+	for _, title := range []string{"a", "b", "c"} {
+		must(f.s.CreateCard(f.agent, list, boards.NewCard{Title: title}))(t)
+	}
+	must(f.s.CreateCard(f.agent, other.Lists[0].ID, boards.NewCard{Title: "elsewhere"}))(t)
+	es := unseen("a", "b", "c")
+
+	seq := func() int64 { return must(f.db.LastSeq(f.ctx, f.owner))(t) }
+	before := seq()
+	ok(t, f.s.See(f.ctx, b.Board.ID, core.Seen{After: es[0].Seq, Through: es[1].Seq}))
+	unseen("a", "c")
+	equal(t, seq(), before+1)
+	last, _, err := f.db.Since(f.ctx, f.owner, before, 10)
+	ok(t, err)
+	equal(t, last[0].Type, "activity.seen")
+	equal(t, *last[0].Seen, core.Seen{After: es[0].Seq, Through: es[1].Seq})
+	ok(t, f.s.See(f.ctx, b.Board.ID, core.Seen{After: es[0].Seq, Through: es[1].Seq}))
+	equal(t, seq(), before+1) // nothing new was seen
+
+	ok(t, f.s.See(f.ctx, b.Board.ID, core.Seen{Through: before}))
+	unseen()
+	equal(t, len(must(f.s.Unseen(f.ctx, other.Board.ID))(t).Events), 1)
+	if err := f.s.See(f.ctx, core.NewID(), core.Seen{Through: 1}); core.KindOf(err) != core.KindNotFound {
 		t.Fatal(err)
 	}
 }

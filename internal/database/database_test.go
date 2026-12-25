@@ -52,7 +52,7 @@ func fill(t *testing.T, d database.DB) {
 		{"card_history (id, card_id, actor_name, actor_automated, text, at, previous_description)", []any{id[8], card, text, false, text, at, text}},
 		{"attachments (id, card_id, name, size, type, has_preview, file_key, created_at)", []any{id[6], card, text, int64(5_000_000_000), "image/png", true, "file", at}},
 		{"streams (owner_id, seq)", []any{owner, 7}},
-		{"events (owner_id, seq, payload, created_at)", []any{owner, 7, js, at}},
+		{"events (owner_id, seq, payload, created_at, seen)", []any{owner, 7, js, at, false}},
 		{"oauth_clients (id, metadata, approved, created_at)", []any{"client", js, true, at}},
 		{"oauth_documents (id, domain, record, expires_at)", []any{"doc", "example.com", js, at}},
 		{"oauth_requests (id, query, expires_at)", []any{"request", text, at}},

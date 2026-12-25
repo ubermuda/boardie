@@ -3,6 +3,7 @@ package app_test
 import (
 	"encoding/json"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -73,6 +74,27 @@ func TestLiveUpdates(t *testing.T) {
 	again := owner.follow("?after=" + e.id)
 	for range 2 {
 		next(t, again)
+	}
+	// What was seen is for the devices of the person, and only a person can say it.
+	unseen := "/api/v1/boards/" + b.Board.ID + "/activity"
+	owner.ok("GET", unseen+"?unseen=true", nil, &a)
+	if len(a.Events) != 2 {
+		t.Fatalf("not seen yet: %+v", a)
+	}
+	owner.fails(422, "GET", unseen+"?unseen=true&after=1", nil)
+	agent.fails(403, "POST", unseen+"/seen", map[string]any{"after": 0, "through": a.Seq})
+	device, script := owner.follow("?after="+strconv.FormatInt(a.Seq, 10)), agent.follow("?after="+strconv.FormatInt(a.Seq, 10))
+	owner.ok("POST", unseen+"/seen", map[string]any{"after": 0, "through": a.Seq}, nil)
+	owner.ok("PATCH", "/api/v1/boards/"+b.Board.ID, map[string]any{"name": "Next"}, nil)
+	if got := next(t, device); !strings.Contains(got.data, `"type":"activity.seen"`) {
+		t.Fatalf("got %+v", got)
+	}
+	if got := next(t, script); !strings.Contains(got.data, `"type":"board.updated"`) {
+		t.Fatalf("got %+v", got)
+	}
+	owner.ok("GET", unseen+"?unseen=true", nil, &a)
+	if len(a.Events) != 0 {
+		t.Fatalf("still not seen: %+v", a)
 	}
 	// A reader from the future, after a backup was restored, starts over.
 	if got := next(t, owner.follow("?after=999999")); got.event != "reset" {

@@ -1,10 +1,16 @@
 #!/bin/sh
 # Tries the install, backup, and restore as the guide describes them, with both
 # databases, and moving from one to the other. It uses a copy of its own at
-# port 8097, and removes it afterwards.
+# port 8097, or the one in CHECK_PORT, and removes it afterwards.
 set -eu
 cd "$(dirname "$0")/.."
-export BOARDIE_VERSION=check COMPOSE_PROJECT_NAME=boardie-check BOARDIE_PORT=8097 BOARDIE_URL=http://localhost:8097 POSTGRES_PASSWORD=only-for-this-check
+port=${CHECK_PORT:-8097}
+# Otherwise the steps below would change the app that is already there.
+if curl -s -o /dev/null "http://localhost:$port"; then
+	echo "Something else runs on port $port. Choose another one with CHECK_PORT." >&2
+	exit 1
+fi
+export BOARDIE_VERSION=check COMPOSE_PROJECT_NAME=boardie-check BOARDIE_PORT=$port BOARDIE_URL=http://localhost:$port POSTGRES_PASSWORD=only-for-this-check
 tmp=$(mktemp -d)
 clean() { docker compose -f compose.yaml down -v --remove-orphans; docker compose -f compose.sqlite.yaml down -v; }
 trap 'clean >/dev/null 2>&1; rm -rf "$tmp"' EXIT
@@ -13,7 +19,7 @@ docker compose build -q app
 for file in compose.yaml compose.sqlite.yaml; do
 	export COMPOSE_FILE=$file
 	echo "With $file:"
-	docker compose up -d --wait --quiet-pull 2>&1 | tail -3
+	docker compose up -d --wait --quiet-pull
 	node scripts/check-install.mjs fill "$tmp/$file.json"
 	scripts/backup "$tmp/$file"
 	docker compose down -v 2>/dev/null

@@ -22,9 +22,42 @@ type Gone = { el: HTMLElement; next: Node | null; prev: Node | null }
 // A box in the settings slides out from under its button, and back.
 const slide = (height: number) => ({ transform: [`translateY(${-height}px)`, 'none'], clipPath: [`inset(${height}px 0 0)`, 'inset(0)'] })
 
+// A message in the corner slides in from the edge of the window, and back out.
+const aside = (el: HTMLElement) => ({ transform: [`translateX(${innerWidth - el.getBoundingClientRect().left}px)`, 'none'] })
+/** The message above it makes room, or takes it back. */
+function shove(el: HTMLElement, box: HTMLElement, way: 1 | -1) {
+  const above = box.previousElementSibling?.querySelector(':scope > .news')
+  above?.animate({ transform: [`translateY(${way * (el.offsetHeight + 10)}px)`, 'none'] }, { duration: time, easing: 'ease-out' })
+}
+
+/** The list in a message slides open and closed from behind the line under it. `less` are the parts that come or go. */
+function unroll(news: HTMLElement, list: HTMLElement, less: HTMLElement[], close: boolean) {
+  const size = () => ({ width: news.offsetWidth + 'px', height: news.offsetHeight + 'px' })
+  const large = size(), wide = list.offsetWidth + 'px'
+  // Without its class, the list doesn't make the message wide.
+  const whole = less.includes(list)
+  if (whole) list.className = ''
+  for (const x of less) x.style.display = 'none'
+  const small = size()
+  if (whole) list.className = 'told'
+  for (const x of less) x.style.display = ''
+  // The text keeps its lines while the message gets wider.
+  Object.assign(news.style, { overflow: 'clip', alignContent: 'end' })
+  list.style.flexBasis = wide
+  const [from, to] = close ? [large, small] : [small, large]
+  const end = () => {
+    if (close) list.remove()
+    else list.style.flexBasis = ''
+    if (!news.getAnimations().some((a) => a.id === 'unroll' && a.playState === 'running')) Object.assign(news.style, { overflow: '', alignContent: '' })
+  }
+  for (const a of news.getAnimations()) if (a.id === 'unroll') a.cancel()
+  news.animate({ width: [from.width, to.width], height: [from.height, to.height] }, { id: 'unroll', duration: 220, easing: 'ease-out' }).finished.then(end, end)
+}
+
 /** `was` is the height of a box this one takes over from. */
 function appear(el: HTMLElement, box: HTMLElement, was = 0) {
   if (el.matches('dialog')) return // has its own, in the styles
+  if (el.matches('.news')) { shove(el, box, 1); return void el.animate(aside(el), { duration: 240, easing: 'ease-out' }) }
   const plain = el.matches(inLine) && !el.matches('.box'), makesRoom = !scrolls(box)
   if (plain) {
     // A card that was never on screen only has a guessed height, and would jump.
@@ -44,7 +77,7 @@ function appear(el: HTMLElement, box: HTMLElement, was = 0) {
 }
 
 /** `heir` is a box that takes its place. Gives back its height. */
-function vanish({ el, next, prev }: Gone, box: HTMLElement, heir?: HTMLElement) {
+function vanish({ el, next, prev }: Gone, box: HTMLElement, heir?: HTMLElement): number | void {
   if (el.matches('dialog')) {
     // Only its picture stays. The page can be used at once, and no dialog is open.
     const top = scrolled.get(el) ?? 0, picture = document.createElement('div')
@@ -83,6 +116,7 @@ function vanish({ el, next, prev }: Gone, box: HTMLElement, heir?: HTMLElement) 
     }
   }
   const end = () => el.remove()
+  if (el.matches('.news')) { shove(el, box, -1); return void el.animate(aside(el), { duration: time, easing: 'ease-out', direction: 'reverse', fill: 'forwards' }).finished.then(end, end) }
   const slides = el.matches('.box') && !heir, height = el.offsetHeight
   el.animate(slides ? slide(height) : { opacity: [1, 0] }, { duration: plain ? calmly.fadeOut : slides ? time : time - 40, easing: slides ? 'ease-in' : 'ease-out', direction: slides ? 'reverse' : 'normal', fill: 'forwards' }).finished.then(end, end)
   return height
@@ -114,12 +148,21 @@ function look(all: MutationRecord[]) {
   for (const m of all) for (const n of m.removedNodes) if (n.isConnected) moved.add(n)
   for (const [box, { came, went, other }] of boxes) {
     if (other) continue
+    if (box.matches('.recap')) {
+      const opened = [...came].find((el) => el.matches('.told')), closed = [...went.keys()].find((el) => el.matches('.told'))
+      if (opened) for (const x of box.querySelectorAll('.told[inert]')) x.remove()
+      if (closed && !opened) { ghosts.add(closed); closed.inert = true; box.append(closed); closed.scrollTop = scrolled.get(closed) ?? 0 }
+      const list = opened ?? closed
+      if (list) unroll(box, list, [list], !opened)
+      continue
+    }
+    if (box.matches('.told')) { if (came.size && box.parentElement) unroll(box.parentElement, box, [...came], false); continue }
     const fits = (el: HTMLElement) => el.isConnected ? el.matches(`${inLine}, ${alone}`) : el.matches(inside(box))
     const a = [...came].filter((el) => !moved.has(el) && fits(el)), g = [...went.values()].filter((x) => fits(x.el))
     // Many at once is a new page or a filter, not something that happened.
     if (a.length + g.length > 4 || box.matches('.wrap') && a.length + g.length < came.size + went.size) continue
     const heir = a.find((el) => el.matches('.box')), was = new Map<HTMLElement, number>()
-    for (const x of g) { const next = x.el.matches('.box') ? heir : undefined, h = vanish(x, box, next); if (next) was.set(next, h) }
+    for (const x of g) { const next = x.el.matches('.box') ? heir : undefined, h = vanish(x, box, next); if (next && h) was.set(next, h) }
     for (const el of a) appear(el, box, was.get(el))
   }
 }

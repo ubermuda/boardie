@@ -35,6 +35,9 @@ function Menu({ x, y, other, label, take, close, children }: { x: number; y: num
     const el = ref.current!, w = el.offsetWidth, h = el.offsetHeight
     el.style.left = Math.max(8, x + w > innerWidth - 8 ? Math.min(other ?? x, innerWidth - 8) - w : x) + 'px'
     el.style.top = Math.max(8, Math.min(y, innerHeight - h - 8)) + 'px'
+    // It slides out from where it was opened.
+    if (el.offsetTop < y && y + h > innerHeight - 8) el.style.setProperty('--from', '0 8px')
+    if (other !== undefined) el.style.setProperty('--from', el.offsetLeft < x ? '8px 0' : '-8px 0')
     if (take) (el.querySelector<HTMLElement>('button:enabled') ?? el).focus()
   }, [])
   const key = (e: KeyboardEvent) => {
@@ -94,7 +97,7 @@ function Shown({ b, list, m, rename, follow }: { b: ShownBoard; list: string; m:
         {item(Copy, 'Copy link', pick(copy))}
         {item(Box, 'Archive', pick(() => { question.value = { title: 'Archive this card?', text: 'It leaves the board. You can bring it back from the archive.', label: 'Archive', safe: true, yes: () => archiveCard(b.board.id, id) } }))}
       </Menu>
-      {sub && <div onPointerEnter={() => clearTimeout(timer.current)}>
+      {sub && <div class="sub" onPointerEnter={() => clearTimeout(timer.current)}>
         <Menu key={String(sub.keys)} x={sub.x} y={sub.y} other={sub.other} label="Move to" take={sub.keys} close={back}>
           {b.lists.map((l) => <button key={l.id} class="item" role="menuitem" disabled={l.id === list} onClick={move(l.id, -1)}><span class="dot" data-lc={l.color} /><span class="cut">{l.name}</span></button>)}
         </Menu>

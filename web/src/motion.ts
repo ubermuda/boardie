@@ -4,8 +4,12 @@
 import { drag, dropped } from './drag'
 import { forget, pictures, takeOff } from './glide'
 
-const inLine = '.card, .list:not(.new), .it, .cm, .parts > section, .wrap > .row, .rows > .row, .box'
-const alone = '.ft, .tile, .pop, .toast, .news, dialog' // nothing around it has to make room
+const inLine = '.card, .list:not(.new), .it, .cm, .parts > section, .wrap > .row, .rows > .row'
+const alone = '.ft, .tile, .pop, .veil, .sub, .toast, .news, dialog' // nothing around it has to make room
+// What a button opens and closes. It slides out from under the button, and back.
+const folds = '.box, .newb, .newi, .draft, .list.new, .preview, .post, .more'
+// Buttons that make way for what they open.
+const openers = '.addi, .addl, .add'
 const time = 180
 // What stands in a line only fades, at its full size and in its place. The
 // space for it opens first, and closes last.
@@ -19,8 +23,9 @@ const scrolled = new WeakMap<EventTarget, number>()
 
 type Gone = { el: HTMLElement; next: Node | null; prev: Node | null }
 
-// A box in the settings slides out from under its button, and back.
-const slide = (height: number) => ({ transform: [`translateY(${-height}px)`, 'none'], clipPath: [`inset(${height}px 0 0)`, 'inset(0)'] })
+// `was` is the height of a button in the same place.
+const slideIn = (height: number, was: number) => ({ transform: [`translateY(${was - height}px)`, 'none'], clipPath: [`inset(${height - was}px 0 0)`, 'inset(0)'] })
+const slideOut = (height: number, was: number) => ({ transform: ['none', `translateY(${was - height}px)`], clipPath: [`inset(${was}px 0 0)`, `inset(${height}px 0 0)`] })
 
 // A message in the corner slides in from the edge of the window, and back out.
 const aside = (el: HTMLElement) => ({ transform: [`translateX(${innerWidth - el.getBoundingClientRect().left}px)`, 'none'] })
@@ -54,29 +59,29 @@ function unroll(news: HTMLElement, list: HTMLElement, less: HTMLElement[], close
   news.animate({ width: [from.width, to.width], height: [from.height, to.height] }, { id: 'unroll', duration: 220, easing: 'ease-out' }).finished.then(end, end)
 }
 
-/** `was` is the height of a box this one takes over from. */
-function appear(el: HTMLElement, box: HTMLElement, was = 0) {
-  if (el.matches('dialog')) return // has its own, in the styles
+/** `was` is the height of what this takes over from. Another box fades into it. */
+function appear(el: HTMLElement, box: HTMLElement, was = 0, fades = false) {
+  if (el.matches('dialog, .pop, .veil, .sub')) return // these have their own, in the styles
   if (el.matches('.news')) { shove(el, box, 1); return void el.animate(aside(el), { duration: 240, easing: 'ease-out' }) }
-  const plain = el.matches(inLine) && !el.matches('.box'), makesRoom = !scrolls(box)
+  const fold = el.matches(folds), plain = el.matches(inLine), makesRoom = !scrolls(box)
   if (plain) {
     // A card that was never on screen only has a guessed height, and would jump.
     const own = () => { if (el.matches('.card')) el.style.contentVisibility = '' }
     if (el.matches('.card')) el.style.contentVisibility = 'visible'
     el.animate({ opacity: [0, 1] }, { duration: calmly.fadeIn, delay: makesRoom ? calmly.after : 0, easing: 'ease-out', fill: 'backwards' }).finished.then(own, own)
   }
-  else el.animate(el.matches('.box') && !was ? slide(el.offsetHeight) : { opacity: [0, 1] }, { duration: time, easing: 'ease-out' })
-  if (!el.matches(inLine) || scrolls(box)) return
+  else el.animate(fold && !fades && makesRoom ? slideIn(el.offsetHeight, was) : { opacity: [0, 1] }, { duration: time, easing: 'ease-out' })
+  if (!plain && !fold || !makesRoom || el.matches('.list.new')) return
   const side = box.matches('.lists') ? 'Right' : 'Bottom'
   const s = getComputedStyle(el), now = px(s[`margin${side}`])
-  const size = was ? el.offsetHeight : (side === 'Right' ? el.offsetWidth : el.offsetHeight) + px(s.marginTop) + px(getComputedStyle(box)[side === 'Right' ? 'columnGap' : 'rowGap'])
-  el.animate({ [`margin${side}`]: [(el.matches('.box') && !was ? 0 : now) - size + was + 'px', now + 'px'] }, { duration: plain ? calmly.open : time, easing: 'ease-out' })
+  const size = was && !el.matches('.draft') ? el.offsetHeight : (side === 'Right' ? el.offsetWidth : el.offsetHeight) + px(s.marginTop) + px(getComputedStyle(box)[side === 'Right' ? 'columnGap' : 'rowGap'])
+  el.animate({ [`margin${side}`]: [(fold && !was ? 0 : now) - size + was + 'px', now + 'px'] }, { duration: plain ? calmly.open : time, easing: 'ease-out' })
   // A row of a grid can't be less than nothing, so the gap has to come off what is below.
   const next = el.nextElementSibling, gap = px(getComputedStyle(box).rowGap)
   if (getComputedStyle(box).display === 'grid' && !was && gap && next) { const m = px(getComputedStyle(next).marginTop); next.animate({ marginTop: [m - gap + 'px', m + 'px'] }, { duration: plain ? calmly.open : time, easing: 'ease-out' }) }
 }
 
-/** `heir` is a box that takes its place. Gives back its height. */
+/** `heir` is a box or a button that takes its place. Gives back its height. */
 function vanish({ el, next, prev }: Gone, box: HTMLElement, heir?: HTMLElement): number | void {
   if (el.matches('dialog')) {
     // Only its picture stays. The page can be used at once, and no dialog is open.
@@ -89,7 +94,8 @@ function vanish({ el, next, prev }: Gone, box: HTMLElement, heir?: HTMLElement):
   const here = (n: Node | null) => n instanceof HTMLElement && n.parentNode === box && !ghosts.has(n) ? n : null
   const after = heir ?? here(next), before = here(prev), flat = box.matches('.lists')
   // Outside the page it no longer has the parent that some of the selectors ask for.
-  const line = el.matches(inLine) || !el.matches(alone) && el.matches(inside(box)), plain = line && !el.matches('.box')
+  const fold = el.matches(folds), line = fold || el.matches(inLine) || !el.matches(alone) && el.matches(inside(box)), plain = line && !fold
+  const under = heir?.matches(openers) ? heir.offsetHeight : 0
   // Goes last, so that Preact finds its own elements where it left them.
   ghosts.add(el)
   el.inert = true
@@ -106,27 +112,65 @@ function vanish({ el, next, prev }: Gone, box: HTMLElement, heir?: HTMLElement):
     const y = !flat && (a || p) ? a ? a.top : p!.bottom + gap : b.top + px(style.paddingTop)
     el.style.left = x - r.left + 'px'; el.style.top = y - r.top + 'px'
     el.style.margin = ''
-    const own = el.matches('.box') ? px(getComputedStyle(el).marginBottom) : 0
+    const m = getComputedStyle(el), top = fold && !under ? px(m.marginTop) : 0, own = fold ? top + px(m.marginBottom) : 0
     el.style.margin = '0'
-    const size = (flat ? r.width : r.height) + gap + own, mover = after ?? before
-    if (mover && !heir && !scrolls(box)) {
-      const side = `margin${after ? flat ? 'Left' : 'Top' : flat ? 'Right' : 'Bottom'}` as 'marginTop'
+    if (top) el.style.top = y - r.top + top + 'px'
+    const size = under ? r.height - under : (flat ? r.width : r.height) + gap + own, mover = after ?? before
+    if (mover && (!heir || under && !flat) && !scrolls(box)) {
+      const side = `margin${under ? 'Bottom' : after ? flat ? 'Left' : 'Top' : flat ? 'Right' : 'Bottom'}` as 'marginTop'
       const now = px(getComputedStyle(mover)[side])
-      mover.animate({ [side]: [now + size + 'px', now + 'px'] }, { duration: plain ? calmly.open : time, delay: plain ? calmly.before : 0, easing: 'ease-out', fill: 'backwards' })
+      // Part of the margin can disappear in the one above it.
+      let lost = 0
+      if (fold && side === 'marginTop') {
+        mover.style.marginTop = now + size + 'px'
+        lost = Math.max(0, a!.top + size - mover.getBoundingClientRect().top)
+        mover.style.marginTop = ''
+      }
+      mover.animate({ [side]: [now + size + lost + 'px', now + 'px'] }, { duration: plain ? calmly.open : time, delay: plain ? calmly.before : 0, easing: 'ease-out', fill: 'backwards' })
     }
   }
   const end = () => el.remove()
   if (el.matches('.news')) { shove(el, box, -1); return void el.animate(aside(el), { duration: time, easing: 'ease-out', direction: 'reverse', fill: 'forwards' }).finished.then(end, end) }
-  const slides = el.matches('.box') && !heir, height = el.offsetHeight
-  el.animate(slides ? slide(height) : { opacity: [1, 0] }, { duration: plain ? calmly.fadeOut : slides ? time : time - 40, easing: slides ? 'ease-in' : 'ease-out', direction: slides ? 'reverse' : 'normal', fill: 'forwards' }).finished.then(end, end)
+  if (el.matches('.pop, .veil, .sub')) {
+    const menus = el.matches('.pop') ? [el] : [...el.querySelectorAll<HTMLElement>('.pop')]
+    for (const x of menus) x.animate({ opacity: 0, translate: x.style.getPropertyValue('--from') || '0 -8px' }, { duration: 120, easing: 'ease-in', fill: 'forwards' }).finished.then(end, end)
+    return
+  }
+  const slides = fold && (!heir || !!under), height = el.offsetHeight
+  el.animate(slides ? slideOut(height, under) : { opacity: [1, 0] }, { duration: plain ? calmly.fadeOut : slides ? time : time - 40, easing: 'ease-out', fill: 'forwards' }).finished.then(end, end)
   return height
+}
+
+/** The form for a new card. The button that takes its place is below the cards, outside of them. */
+function closeDraft(form: HTMLElement, cards: HTMLElement, button: HTMLElement) {
+  const list = cards.parentElement!, row = list.parentElement!
+  ghosts.add(form)
+  form.inert = true
+  Object.assign(form.style, { position: 'absolute', left: '10px', top: button.offsetTop + 'px', width: cards.clientWidth - 20 + 'px' })
+  list.append(form)
+  const height = form.offsetHeight, was = button.offsetHeight, more = height - was
+  const end = () => form.remove(), r = getComputedStyle(row)
+  // A list that fills the window doesn't get smaller.
+  if (scrolls(cards) || list.offsetHeight + more > row.clientHeight - px(r.paddingTop) - px(r.paddingBottom)) return end()
+  form.animate(slideOut(height, was), { duration: time, easing: 'ease-out', fill: 'forwards' }).finished.then(end, end)
+  const now = px(getComputedStyle(button).marginBottom)
+  button.animate({ marginBottom: [now + more + 'px', now + 'px'] }, { duration: time, easing: 'ease-out' })
+}
+
+/** How much room a button took that isn't in the page any more. */
+function room(button: HTMLElement, box: HTMLElement) {
+  ghosts.add(button)
+  box.append(button)
+  const size = button.offsetHeight + (button.matches('.add') ? px(getComputedStyle(button).marginBottom) : 0)
+  button.remove()
+  return size
 }
 
 // A long list only fades: making room there would move what is being read.
 const scrolls = (box: HTMLElement) => box.matches('.cards') && box.scrollHeight > box.clientHeight + 1
 
 /** What counts as a thing of its own in here. */
-const inside = (box: HTMLElement) => box.matches('.parts') ? 'section' : box.matches('.wrap, .rows') ? '.row, .box' : `${inLine}, ${alone}`
+const inside = (box: HTMLElement) => box.matches('.parts') ? 'section' : box.matches('.wrap, .rows') ? `.row, ${folds}` : `${inLine}, ${alone}, ${folds}`
 
 function look(all: MutationRecord[]) {
   if (calm.matches || document.hidden || drag.peek() || dropped()) return forget()
@@ -157,13 +201,23 @@ function look(all: MutationRecord[]) {
       continue
     }
     if (box.matches('.told')) { if (came.size && box.parentElement) unroll(box.parentElement, box, [...came], false); continue }
-    const fits = (el: HTMLElement) => el.isConnected ? el.matches(`${inLine}, ${alone}`) : el.matches(inside(box))
+    const fits = (el: HTMLElement) => el.isConnected ? el.matches(`${inLine}, ${alone}, ${folds}`) : el.matches(inside(box))
     const a = [...came].filter((el) => !moved.has(el) && fits(el)), g = [...went.values()].filter((x) => fits(x.el))
     // Many at once is a new page or a filter, not something that happened.
     if (a.length + g.length > 4 || box.matches('.wrap') && a.length + g.length < came.size + went.size) continue
+    // The form for a new card is with the cards, and its button is below them.
+    const below = box.matches('.cards') ? boxes.get(box.parentElement!) : undefined
+    const opener = [...(below ?? { went }).went.keys()].find((el) => el.matches(openers)), closer = [...(below ?? { came }).came].find((el) => el.matches(openers))
     const heir = a.find((el) => el.matches('.box')), was = new Map<HTMLElement, number>()
-    for (const x of g) { const next = x.el.matches('.box') ? heir : undefined, h = vanish(x, box, next); if (next && h) was.set(next, h) }
-    for (const el of a) appear(el, box, was.get(el))
+    for (const x of g) {
+      const next = !x.el.matches(folds) ? undefined : x.el.matches('.box') ? heir : closer
+      if (x.el.matches('.draft')) { if (next) closeDraft(x.el, box, next); continue }
+      // The new list is where the form was.
+      if (x.el.matches('.list.new') && a.length) continue
+      const h = vanish(x, box, next)
+      if (next && next === heir && h) was.set(next, h)
+    }
+    for (const el of a) appear(el, box, was.get(el) ?? (opener && el.matches(folds) ? room(opener, below ? box.parentElement! : box) : 0), was.has(el))
   }
 }
 

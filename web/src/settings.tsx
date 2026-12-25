@@ -89,18 +89,18 @@ function Agents() {
 }
 
 function Connect({ asked, close, done, makeKey }: { asked: boolean; close: () => void; done: boolean; makeKey: () => void }) {
-  const [id, pick] = useState(harnesses[0]!.id)
+  const [id, pick] = useState(harnesses[0]!.id), [cli, setCli] = useState(false)
   const h = harnesses.find((x) => x.id === id)!
   return (
     <Box asked={asked} close={close}>
       <div><label class="l" for="hs">Which agent do you use?</label><select class="field" id="hs" ref={asked ? focus : undefined} value={id} onChange={(e) => pick(e.currentTarget.value)}>{harnesses.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
       {h.steps(location.origin).map((s) => <CodeStep key={id + s.code} s={s} />)}
       {h.note && <p class="hint">{h.note}</p>}
-      <details><summary><Down />Or use the command line</summary><div>
+      <div><button class="opener" aria-expanded={cli} onClick={() => setCli(!cli)}><Down />Or use the command line</button>{cli && <div class="more">
         <p>For agents that work in a shell. <a href="https://github.com/ubermuda/boardie/blob/main/docs/cli.md#install" target="_blank" rel="noopener">Install the command</a> first.</p>
         <CodeStep key={'login'} s={{ say: 'Sign in. Your browser opens, and you approve it there.', code: 'boardie login ' + location.origin }} />
         <CodeStep key={'skill' + id} s={skill(id, skillRef(session.value))} />
-      </div></details>
+      </div>}</div>
       <div class="acts wraps">{done && <button class="btn sec" onClick={close}>Done</button>}<button class="link soft" onClick={makeKey}>For scripts, and agents that can’t sign in: create a key</button></div>
     </Box>
   )

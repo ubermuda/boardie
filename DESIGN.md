@@ -234,8 +234,8 @@ radio buttons, and the loading ring are always circles.
   and time, and the text in a bubble.
 - A person's face is an icon in the main color. An agent's is the logo of its app, a
   picture, or its initial.
-- A logo is as its company draws it, in its own colors or in black or white, on a plain
-  circle, with the agent's color only as a ring. Boardie only gives it to that app. A picture is drawn in the agent's color. Both are files,
+- ★ A logo has no ring around it. It is as its company draws it, in its own colors or in
+  black or white, on a plain gray circle. Boardie only gives it to that app. A picture is drawn in the agent's color. Both are files,
   listed in `web/src/faces.ts`, so only the ones on screen are downloaded.
 - In Settings, a click on an agent's face opens the choices.
 - ★ Each agent has its own color, the same every time. There are eight soft ones, all

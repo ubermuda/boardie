@@ -95,16 +95,31 @@ type BoardView struct {
 	Board Board  `json:"board"`
 	Lists []List `json:"lists"`
 	Cards []Card `json:"cards"`
+	// Only when asked for.
+	Descriptions []Description `json:"descriptions,omitempty" doc:"Of the cards that have one, when asked for"`
+	Comments     []Comment     `json:"comments,omitempty" doc:"On all these cards, oldest first, when asked for"`
 }
 
 type CardView struct {
 	Seq         int64          `json:"seq" doc:"Last event included. Follow the event stream from here."`
 	Card        Card           `json:"card"`
+	ListName    string         `json:"listName" doc:"Name of the list it is in"`
 	Description string         `json:"description" doc:"Markdown"`
 	Checklists  []Checklist    `json:"checklists"`
 	Items       []Item         `json:"items"`
 	Comments    []Comment      `json:"comments"`
 	History     []HistoryEntry `json:"history" doc:"Newest first, at most 50. Older entries have their own address."`
+}
+
+type FoundCard struct {
+	Card
+	ListName  string `json:"listName"`
+	BoardName string `json:"boardName"`
+}
+
+type Found struct {
+	Cards []FoundCard `json:"cards" doc:"Those with all words in the title first, then the newest first"`
+	More  bool        `json:"more" doc:"True when there are others, which more words can bring up"`
 }
 
 type ArchivedItem struct {

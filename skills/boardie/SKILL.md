@@ -11,16 +11,22 @@ in their browser. If it is not installed, read `/agents.md` at that address.
 
 ```sh
 boardie board list
-boardie board show Website
+boardie board show Website --list "To do" --with descriptions,comments
+boardie card find "login safari"
 boardie card show WEB-42
 boardie card add "Fix login" --list Doing --board Website --description "Fails on Safari"
-boardie card move "Fix login" --list Done
-boardie comment add "Fix login" "Fixed in the last release."
+boardie card move WEB-42 WEB-43 --list Done --comment "Fixed in the last release."
+boardie card edit WEB-42 --replace "on Safari" --with "on Safari 26"
+boardie comment add "Fix login" "It also happens on Firefox."
 boardie item check <item-id>
 ```
 
 - Give boards, lists and cards by name, ID or link, and boards and cards also by code,
   such as `WEB` and `WEB-42`. If a name fits more than one, the error lists what to use.
+- Read only the list you need, with `--list`. A whole board can be long.
+- Prefer `--replace` to a whole new description. It fails when that text isn't there
+  exactly once, so you never undo what someone else changed in the meantime.
+- Several cards in one `boardie card move` all move, or none do.
 - Use the code when you mention a card to people: it is what they see on the board.
 - Use `-` as the text to read long Markdown from the input.
 - Add `--json` when you need to parse the answer.

@@ -23,6 +23,11 @@ func (s *Service) Card(ctx context.Context, id core.ID) (v CardView, err error) 
 		if v.Description, err = s.store.Description(ctx, v.Card.ID); err != nil {
 			return err
 		}
+		l, err := s.store.List(ctx, a.OwnerID, v.Card.ListID)
+		if err != nil {
+			return err
+		}
+		v.ListName = l.Name
 		if v.Checklists, err = s.store.Checklists(ctx, v.Card.ID); err != nil {
 			return err
 		}
@@ -62,6 +67,7 @@ func (s *Service) PreviousDescription(ctx context.Context, entry core.ID) (Descr
 }
 
 type NewCard struct {
+	Board       core.ID // only needed when the list is given by name
 	ID          *core.ID
 	Title       string
 	Description string
@@ -81,9 +87,20 @@ func (s *Service) CreateCard(ctx context.Context, list core.ID, n NewCard) (c Ca
 		return c, err
 	}
 	err = s.write(ctx, "card.created", func(ctx context.Context, w *write) error {
-		l, err := w.activeList(ctx, list)
+		board := n.Board
+		if board != "" {
+			b, err := w.activeBoard(ctx, board)
+			if err != nil {
+				return err
+			}
+			board = b.ID
+		}
+		l, err := w.listOn(ctx, board, list)
 		if err != nil {
 			return err
+		}
+		if board != "" && l.BoardID != board {
+			return core.Invalid("That list isn’t on this board.")
 		}
 		c = Card{ID: id, BoardID: l.BoardID, ListID: l.ID, Title: title, HasDescription: n.Description != "", CreatedAt: core.Now()}
 		if c.Position, err = s.cardPosition(ctx, w.owner, l.ID, id, n.Placement); err != nil {
@@ -135,6 +152,28 @@ func (s *Service) cardPosition(ctx context.Context, owner, list, card core.ID, p
 type CardPatch struct {
 	Title       *string
 	Description *string
+	Replace     []Replacement // in the description, instead of all of it
+}
+
+// Replacement swaps one piece of a description. It fails when that piece isn't
+// there exactly once, so that nobody's change in the meantime gets lost.
+type Replacement struct {
+	Old string `json:"old" minLength:"1" jsonschema:"exact text that is in the description once" doc:"Exact text that is in the description once"`
+	New string `json:"new" doc:"What to put there. Empty takes it out"`
+}
+
+func (r Replacement) in(text string) (string, error) {
+	if r.Old == "" {
+		return "", core.Invalid("Say which text to replace.")
+	}
+	switch n := strings.Count(text, r.Old); n {
+	case 0:
+		return "", core.Conflict("The description doesn’t have the text “%s”. It may have changed, so read the card again.", short(r.Old))
+	case 1:
+		return strings.Replace(text, r.Old, r.New, 1), nil
+	default:
+		return "", core.Conflict("The description has the text “%s” %d times. Give more of the text around it.", short(r.Old), n)
+	}
 }
 
 func (s *Service) UpdateCard(ctx context.Context, id core.ID, p CardPatch) (c Card, err error) {
@@ -157,6 +196,21 @@ func (s *Service) UpdateCard(ctx context.Context, id core.ID, p CardPatch) (c Ca
 					return err
 				}
 			}
+		}
+		if len(p.Replace) > 0 {
+			if p.Description != nil {
+				return core.Invalid("Give a new description or what to replace in it, not both.")
+			}
+			text, err := s.store.Description(ctx, c.ID)
+			if err != nil {
+				return err
+			}
+			for _, r := range p.Replace {
+				if text, err = r.in(text); err != nil {
+					return err
+				}
+			}
+			p.Description = &text
 		}
 		if p.Description != nil {
 			if err := w.describe(ctx, &c, *p.Description, ""); err != nil {
@@ -226,14 +280,18 @@ func (s *Service) RestoreDescription(ctx context.Context, entry core.ID) (c Card
 	return c, err
 }
 
-// MoveCard moves a card within its list, or to another list of the same board.
+// MoveCard moves a card to another list of the same board, or within its own
+// list when none is given.
 func (s *Service) MoveCard(ctx context.Context, id, list core.ID, to Placement) (c Card, err error) {
 	err = s.write(ctx, "card.moved", func(ctx context.Context, w *write) error {
 		if c, err = w.activeCard(ctx, id); err != nil {
 			return err
 		}
-		board := c.BoardID
-		l, err := w.activeList(ctx, list)
+		board, ref := c.BoardID, list
+		if ref == "" {
+			ref = c.ListID
+		}
+		l, err := w.listOn(ctx, board, ref)
 		if err != nil {
 			return err
 		}
@@ -250,11 +308,11 @@ func (s *Service) MoveCard(ctx context.Context, id, list core.ID, to Placement) 
 			}
 			to.After = &after
 		}
-		if c.Position, err = s.cardPosition(ctx, w.owner, list, c.ID, to); err != nil {
+		if c.Position, err = s.cardPosition(ctx, w.owner, l.ID, c.ID, to); err != nil {
 			return err
 		}
-		moved := c.ListID != list
-		c.ListID = list
+		moved := c.ListID != l.ID
+		c.ListID = l.ID
 		if err := s.store.UpdateCard(ctx, c); err != nil {
 			return err
 		}

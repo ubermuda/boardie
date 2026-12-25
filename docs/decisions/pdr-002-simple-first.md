@@ -22,7 +22,8 @@ These were left out on purpose:
 - Automation and webhooks. Agents and scripts can do that through the API and MCP.
 - Mentions, notifications, and public links.
 
-These can come later: search, custom fields, saved filters, plugins, link previews, and
+These can come later: search in the app (agents and scripts can already find cards by
+their text), custom fields, saved filters, plugins, link previews, and
 importing from Trello.
 
 ## What follows

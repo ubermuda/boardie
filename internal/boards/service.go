@@ -3,6 +3,7 @@ package boards
 import (
 	"context"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/ubermuda/boardie/internal/core"
@@ -142,7 +143,19 @@ func (s *Service) Boards(ctx context.Context) ([]BoardSummary, error) {
 	return s.store.Boards(ctx, a.OwnerID)
 }
 
-func (s *Service) Board(ctx context.Context, id core.ID) (v BoardView, err error) {
+// Part says what to read of a board. The zero value is all lists, with only the
+// front of their cards.
+type Part struct {
+	Lists        []string // by ID or name
+	Descriptions bool
+	Comments     bool
+}
+
+func (s *Service) Board(ctx context.Context, id core.ID) (BoardView, error) {
+	return s.BoardPart(ctx, id, Part{})
+}
+
+func (s *Service) BoardPart(ctx context.Context, id core.ID, p Part) (v BoardView, err error) {
 	a, err := core.ActorFrom(ctx)
 	if err != nil {
 		return v, err
@@ -157,10 +170,92 @@ func (s *Service) Board(ctx context.Context, id core.ID) (v BoardView, err error
 		if v.Lists, err = s.store.Lists(ctx, v.Board.ID); err != nil {
 			return err
 		}
-		v.Cards, err = s.store.Cards(ctx, v.Board.ID)
-		return err
+		if v.Cards, err = s.store.Cards(ctx, v.Board.ID); err != nil {
+			return err
+		}
+		if len(p.Lists) > 0 {
+			var chosen []List
+			for _, ref := range p.Lists {
+				l, err := pickList(v.Lists, ref)
+				if err != nil {
+					return err
+				}
+				if !slices.Contains(chosen, l) {
+					chosen = append(chosen, l)
+				}
+			}
+			v.Lists = chosen
+			v.Cards = slices.DeleteFunc(v.Cards, func(c Card) bool {
+				return !slices.ContainsFunc(chosen, func(l List) bool { return l.ID == c.ListID })
+			})
+		}
+		for _, l := range v.Lists {
+			if p.Descriptions {
+				all, err := s.store.Descriptions(ctx, l.ID)
+				if err != nil {
+					return err
+				}
+				v.Descriptions = append(v.Descriptions, all...)
+			}
+			if p.Comments {
+				all, err := s.store.ListComments(ctx, l.ID)
+				if err != nil {
+					return err
+				}
+				v.Comments = append(v.Comments, all...)
+			}
+		}
+		return nil
 	})
 	return v, err
+}
+
+// pickList finds a list of a board by its ID or name, and never guesses.
+func pickList(all []List, ref string) (List, error) {
+	if id, err := core.ParseID(ref); err == nil {
+		for _, l := range all {
+			if l.ID == id {
+				return l, nil
+			}
+		}
+		return List{}, core.NotFound("That list isn’t on this board.")
+	}
+	ref = strings.Join(strings.Fields(ref), " ")
+	var same []List
+	var names, ids []string
+	for _, l := range all {
+		names = append(names, "“"+short(l.Name)+"”")
+		if strings.EqualFold(l.Name, ref) {
+			same = append(same, l)
+			ids = append(ids, string(l.ID))
+		}
+	}
+	switch len(same) {
+	case 1:
+		return same[0], nil
+	case 0:
+		return List{}, core.NotFound("There is no list called “%s” on this board. It has: %s.", short(ref), strings.Join(names, ", "))
+	}
+	return List{}, core.Conflict("More than one list is called “%s”. Use the ID of the one you mean: %s.", short(ref), strings.Join(ids, ", "))
+}
+
+// listOn is activeList for a list given by ID, or by name when its board is known.
+func (w *write) listOn(ctx context.Context, board, ref core.ID) (List, error) {
+	if _, err := core.ParseID(string(ref)); err != nil {
+		if board == "" {
+			return List{}, core.Invalid("%q is not a valid ID. To give a list by its name, also say which board.", ref)
+		}
+		all, err := w.s.store.Lists(ctx, board)
+		if err != nil {
+			return List{}, err
+		}
+		l, err := pickList(all, string(ref))
+		if err != nil {
+			return l, err
+		}
+		ref = l.ID
+	}
+	return w.activeList(ctx, ref)
 }
 
 // Activity is what was done on a board, up to and including Seq.

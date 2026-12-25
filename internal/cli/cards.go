@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"mime"
 	"mime/multipart"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -78,9 +80,37 @@ func (a *app) cards() *cobra.Command {
 	add.MarkFlagRequired("list")
 	at.flags(add, "card")
 
-	var title, newText string
+	find := a.onBoard(command("find <text>", "Find cards by words in their title, description, comments, or checklists", "boardie card find \"login safari\"", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
+		q := url.Values{"text": args}
+		if a.board != "" {
+			b, err := a.findBoard(ctx, a.board)
+			if err != nil {
+				return err
+			}
+			q.Set("board", string(b.id))
+		}
+		f, err := call[boards.Found](ctx, a, "GET", "/cards?"+q.Encode(), nil)
+		if err != nil || a.json {
+			return a.sayIf(err, f)
+		}
+		if len(f.v.Cards) == 0 {
+			a.line("No card has that.")
+			return nil
+		}
+		rows := [][]string{}
+		for _, c := range f.v.Cards {
+			rows = append(rows, []string{c.Code, c.Title, "in " + c.ListName + " on " + c.BoardName})
+		}
+		a.table(rows)
+		if f.v.More {
+			a.line("There are more. Use more words to find them.")
+		}
+		return nil
+	}))
+
+	var title, newText, old, by string
 	var edit *cobra.Command
-	edit = a.onBoard(command("edit <card>", "Change a card's title or description", "boardie card edit \"Fix login\" --title \"Fix login on Safari\"", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
+	edit = a.onBoard(command("edit <card>", "Change a card's title or description", "boardie card edit \"Fix login\" --title \"Fix login on Safari\"\nboardie card edit \"Fix login\" --replace \"on Safari\" --with \"on Safari 26\"", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
 		body := some(obj{"title": title})
 		if edit.Flags().Changed("description") {
 			text, err := a.text(newText)
@@ -88,6 +118,9 @@ func (a *app) cards() *cobra.Command {
 				return err
 			}
 			body["description"] = text
+		}
+		if old != "" {
+			body["replace"] = []boards.Replacement{{Old: old, New: by}}
 		}
 		c, err := a.findCard(ctx, args[0])
 		if err != nil {
@@ -101,13 +134,21 @@ func (a *app) cards() *cobra.Command {
 	}))
 	edit.Flags().StringVar(&title, "title", "", "the new title")
 	edit.Flags().StringVarP(&newText, "description", "d", "", "Markdown that replaces the description, or - to read it from the input")
-	edit.MarkFlagsOneRequired("title", "description")
+	edit.Flags().StringVar(&old, "replace", "", "exact text that is in the description once, to change only that")
+	edit.Flags().StringVar(&by, "with", "", "what to put in place of --replace; empty takes it out")
+	edit.MarkFlagsOneRequired("title", "description", "replace")
+	edit.MarkFlagsMutuallyExclusive("description", "replace")
+	edit.MarkFlagsRequiredTogether("replace", "with")
 
-	var toList string
+	var toList, saying string
 	var to place
-	move := a.onBoard(command("move <card>", "Move a card to a list, or within its list; it goes last without --first or --after", "boardie card move \"Fix login\" --list Done", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
+	move := a.onBoard(command("move <card>...", "Move cards to a list, or within their list; they go last without --first or --after", "boardie card move \"Fix login\" --list Done\nboardie card move WEB-42 WEB-43 --list Done --comment \"Released.\"", cobra.MinimumNArgs(1), func(ctx context.Context, args []string) error {
 		if toList == "" && !to.first && to.after == "" {
 			return fail(exitUsage, "Say where, with --list, --first or --after.")
+		}
+		text, err := a.text(saying)
+		if err != nil {
+			return err
 		}
 		c, err := a.findCard(ctx, args[0])
 		if err != nil {
@@ -130,6 +171,9 @@ func (a *app) cards() *cobra.Command {
 		if err := to.add(ctx, body, a.findCard); err != nil {
 			return err
 		}
+		if len(args) > 1 || text != "" {
+			return a.moveAll(ctx, c, args[1:], body, text)
+		}
 		m, err := call[boards.Card](ctx, a, "POST", "/cards/"+string(c.id)+"/move", body)
 		if err != nil {
 			return err
@@ -137,11 +181,44 @@ func (a *app) cards() *cobra.Command {
 		return a.say(m, "Moved card %s", m.v.Title)
 	}))
 	move.Flags().StringVarP(&toList, "list", "l", "", "the list, by name or ID")
+	move.Flags().StringVarP(&saying, "comment", "c", "", "also add this comment to each card; Markdown, or - to read it from the input")
 	to.flags(move, "card")
 
 	all := a.archiving("card", "/cards/", a.findCard)
 	a.onBoard(all[0])
-	return group("card", "Show, add, move and change cards", append([]*cobra.Command{show, add, edit, move}, all...)...)
+	return group("card", "Show, find, add, move and change cards", append([]*cobra.Command{show, find, add, edit, move}, all...)...)
+}
+
+// moveAll moves cards together, so that they stay in the order given, and either
+// all of them move or none.
+func (a *app) moveAll(ctx context.Context, first found, others []string, body obj, comment string) error {
+	all := []found{first}
+	for _, ref := range others {
+		c, err := a.findCard(ctx, ref)
+		if err != nil {
+			return err
+		}
+		all = append(all, c)
+	}
+	var changes []obj
+	for i, c := range all {
+		ch := some(obj{"cardId": c.id, "listId": body["listId"], "comment": comment})
+		if i == 0 {
+			maps.Copy(ch, body)
+		} else {
+			ch["after"] = all[i-1].id
+		}
+		changes = append(changes, ch)
+	}
+	m, err := call[[]boards.ChangedCard](ctx, a, "PATCH", "/cards", obj{"cards": changes})
+	if err != nil {
+		return err
+	}
+	var names []string
+	for _, c := range m.v {
+		names = append(names, "Moved card "+c.Card.Title)
+	}
+	return a.say(m, "%s", strings.Join(names, "\n"))
 }
 
 func (a *app) showCard(v cardView, b boards.BoardView) {
@@ -173,7 +250,7 @@ func (a *app) showCard(v cardView, b boards.BoardView) {
 		a.line("\nComments:")
 	}
 	for _, c := range v.Comments {
-		a.line("  %s  %s, %s\n    %s", c.ID, c.Author.Name, when(c.CreatedAt), strings.ReplaceAll(c.Text, "\n", "\n    "))
+		a.comment(c, "  ")
 	}
 	if len(v.Attachments) > 0 {
 		a.line("\nFiles:")

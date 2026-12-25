@@ -89,6 +89,27 @@ SELECT c.id, CAST(b.code || '-' || c.number AS text) AS code, c.board_id, c.list
 FROM cards c JOIN boards b ON b.id = c.board_id
 WHERE b.owner_id = ?1 AND c.id = ?2;
 
+-- name: FindCards :many
+-- Every word has to be somewhere on the card. Those with all of them in the title come first.
+SELECT c.id, CAST(b.code || '-' || c.number AS text) AS code, c.board_id, c.list_id, c.title, CAST(c.description <> '' AS boolean) AS has_description, c.position,
+       c.items_done, c.items_total, c.comment_count, c.attachment_count, c.created_at, c.archived_at, l.name AS list_name, b.name AS board_name
+FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id
+WHERE b.owner_id = sqlc.arg(owner_id) AND (sqlc.narg(board) IS NULL OR c.board_id = sqlc.narg(board))
+  AND c.archived_at IS NULL AND l.archived_at IS NULL AND b.archived_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM json_each(CAST(sqlc.arg(words) AS text)) w
+    WHERE instr(fold(c.title), w.value) = 0 AND instr(fold(c.description), w.value) = 0
+      AND NOT EXISTS (SELECT 1 FROM comments m WHERE m.card_id = c.id AND instr(fold(m.text), w.value) > 0)
+      AND NOT EXISTS (SELECT 1 FROM checklist_items i WHERE i.card_id = c.id AND instr(fold(i.text), w.value) > 0))
+ORDER BY EXISTS (SELECT 1 FROM json_each(CAST(sqlc.arg(words) AS text)) w WHERE instr(fold(c.title), w.value) = 0), c.created_at DESC, c.id
+LIMIT sqlc.arg(max);
+
+-- name: Descriptions :many
+SELECT id, description FROM cards WHERE list_id = ?1 AND archived_at IS NULL AND description <> '';
+
+-- name: ListComments :many
+SELECT m.* FROM comments m JOIN cards c ON c.id = m.card_id
+WHERE c.list_id = ?1 AND c.archived_at IS NULL ORDER BY m.created_at, m.id;
+
 -- name: CardByCode :one
 SELECT c.id FROM board_codes k JOIN cards c ON c.board_id = k.board_id
 WHERE k.owner_id = ?1 AND k.code = ?2 AND c.number = ?3;

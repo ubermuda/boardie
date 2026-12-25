@@ -545,6 +545,35 @@ func (q *Queries) Description(ctx context.Context, id core.ID) (string, error) {
 	return description, err
 }
 
+const descriptions = `-- name: Descriptions :many
+SELECT id, description FROM cards WHERE list_id = $1 AND archived_at IS NULL AND description <> ''
+`
+
+type DescriptionsRow struct {
+	ID          core.ID
+	Description string
+}
+
+func (q *Queries) Descriptions(ctx context.Context, listID core.ID) ([]DescriptionsRow, error) {
+	rows, err := q.db.Query(ctx, descriptions, listID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DescriptionsRow
+	for rows.Next() {
+		var i DescriptionsRow
+		if err := rows.Scan(&i.ID, &i.Description); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const eventsSince = `-- name: EventsSince :many
 SELECT payload FROM events WHERE owner_id = $1 AND seq > $2 ORDER BY seq LIMIT $3
 `
@@ -662,6 +691,87 @@ func (q *Queries) ExistingCards(ctx context.Context, ids []core.ID) ([]core.ID, 
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const findCards = `-- name: FindCards :many
+SELECT c.id, (b.code || '-' || c.number)::text AS code, c.board_id, c.list_id, c.title, (c.description <> '')::boolean AS has_description, c.position,
+       c.items_done, c.items_total, c.comment_count, c.attachment_count, c.created_at, c.archived_at, l.name AS list_name, b.name AS board_name
+FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id
+WHERE b.owner_id = $1 AND ($2::uuid IS NULL OR c.board_id = $2)
+  AND c.archived_at IS NULL AND l.archived_at IS NULL AND b.archived_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM unnest($3::text[]) AS w(word)
+    WHERE strpos(lower(c.title), w.word) = 0 AND strpos(lower(c.description), w.word) = 0
+      AND NOT EXISTS (SELECT 1 FROM comments m WHERE m.card_id = c.id AND strpos(lower(m.text), w.word) > 0)
+      AND NOT EXISTS (SELECT 1 FROM checklist_items i WHERE i.card_id = c.id AND strpos(lower(i.text), w.word) > 0))
+ORDER BY EXISTS (SELECT 1 FROM unnest($3::text[]) AS w(word) WHERE strpos(lower(c.title), w.word) = 0), c.created_at DESC, c.id
+LIMIT $4
+`
+
+type FindCardsParams struct {
+	OwnerID core.ID
+	Board   *core.ID
+	Words   []string
+	Max     int32
+}
+
+type FindCardsRow struct {
+	ID              core.ID
+	Code            string
+	BoardID         core.ID
+	ListID          core.ID
+	Title           string
+	HasDescription  bool
+	Position        string
+	ItemsDone       int32
+	ItemsTotal      int32
+	CommentCount    int32
+	AttachmentCount int32
+	CreatedAt       time.Time
+	ArchivedAt      *time.Time
+	ListName        string
+	BoardName       string
+}
+
+// Every word has to be somewhere on the card. Those with all of them in the title come first.
+func (q *Queries) FindCards(ctx context.Context, arg FindCardsParams) ([]FindCardsRow, error) {
+	rows, err := q.db.Query(ctx, findCards,
+		arg.OwnerID,
+		arg.Board,
+		arg.Words,
+		arg.Max,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindCardsRow
+	for rows.Next() {
+		var i FindCardsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.BoardID,
+			&i.ListID,
+			&i.Title,
+			&i.HasDescription,
+			&i.Position,
+			&i.ItemsDone,
+			&i.ItemsTotal,
+			&i.CommentCount,
+			&i.AttachmentCount,
+			&i.CreatedAt,
+			&i.ArchivedAt,
+			&i.ListName,
+			&i.BoardName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -1036,6 +1146,42 @@ func (q *Queries) List(ctx context.Context, arg ListParams) (List, error) {
 		&i.ArchivedAt,
 	)
 	return i, err
+}
+
+const listComments = `-- name: ListComments :many
+SELECT m.id, m.card_id, m.author_name, m.author_automated, m.text, m.created_at, m.edited_at, m.author_agent, m.author_color, m.author_icon FROM comments m JOIN cards c ON c.id = m.card_id
+WHERE c.list_id = $1 AND c.archived_at IS NULL ORDER BY m.created_at, m.id
+`
+
+func (q *Queries) ListComments(ctx context.Context, listID core.ID) ([]Comment, error) {
+	rows, err := q.db.Query(ctx, listComments, listID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Comment
+	for rows.Next() {
+		var i Comment
+		if err := rows.Scan(
+			&i.ID,
+			&i.CardID,
+			&i.AuthorName,
+			&i.AuthorAutomated,
+			&i.Text,
+			&i.CreatedAt,
+			&i.EditedAt,
+			&i.AuthorAgent,
+			&i.AuthorColor,
+			&i.AuthorIcon,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const lists = `-- name: Lists :many

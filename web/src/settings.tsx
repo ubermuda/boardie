@@ -41,7 +41,7 @@ function Version() {
 }
 
 const SignInFirst = () => (
-  <><h2 id="part">Sign in to change this</h2><p class="gapped lead">You’re in without signing in, because this device is on your local network. These settings decide who has access, so you have to sign in for them.</p><a class="btn" data-plain href={'/sign-in?next=' + encodeURIComponent(path.value)}>Sign in</a></>
+  <><h2 id="part">Sign in to change this</h2><p class="gapped lead">Sign-in is turned off for your local network, so you’re in without it. These settings decide who has access, so you have to sign in for them.</p><a class="btn" data-plain href={'/sign-in?next=' + encodeURIComponent(path.value)}>Sign in</a></>
 )
 
 /** A form or steps that open in place. When asked for, it scrolls into view once it has slid out. Escape closes it, and so does leaving it empty when `leave` is given. */
@@ -223,14 +223,14 @@ function AddKey({ close, leave, made }: { close: () => void; leave: () => void; 
 
 /* Sign-in */
 
-export const networks = [['ask', 'Ask me to sign in', 'Safest if other people use your network.'], ['skip', 'Skip sign-in', 'Anyone on your network can open the app and change anything in it.']] as const
+export const networks = [['ask', 'Ask me to sign in', 'As on any other network.'], ['skip', 'No sign-in', 'Anyone on your local network can open the app and change everything on the boards.']] as const
 export function Networks({ value, pick, only }: { value: string; pick: (v: 'ask' | 'skip') => void; only?: boolean }) {
   return <>{networks.map(([id, label, text]) => <Option key={id} on={value === id} off={!!only && value !== id} pick={() => pick(id)}><span class="strong">{label}{value === id && <State id="networks" />}</span><span class="hint">{text}</span></Option>)}</>
 }
 const Option = ({ on, off, pick, children }: { on: boolean; off?: boolean; pick: () => void; children: ComponentChildren }) => <button type="button" class="opt" aria-pressed={on} disabled={off} onClick={pick}><span class="dot" /><span>{children}</span></button>
 
 const why: Record<string, string> = {
-  outside: 'This device isn’t on the local network, so it always has to sign in.',
+  outside: 'This connection comes from a public network, so it always has to sign in.',
   proxy: 'This connection comes through a reverse proxy the app doesn’t know, so it always has to sign in. List the proxy in BOARDIE_TRUSTED_PROXIES to change that.',
   hidden: 'Docker hides where this connection comes from, so it always has to sign in. The install guide explains what to do.',
   address: 'This isn’t the app’s own address, so it always has to sign in here.',
@@ -254,14 +254,14 @@ function SignIn() {
   }
   const link = async () => { const r = await run<{ url: string }>('POST', '/oidc/start', { link: true }); if (r) location.assign(r.url); return r }
   const name = session.value.oidcName, closed = !s.email && !s.oidcLinked
-  const unlink = () => { if (!s.email && s.localSignIn !== 'skip') { problem.value = `Nobody could get in without ${name}. Add an email and password first, or choose “Skip sign-in”.`; return } question.value = { title: `Disconnect ${name}?`, text: s.email ? `You won’t be able to sign in with ${name} until you connect it again. Every other browser is signed out.` : `There is no password, so Boardie will only open on your local network. ${s.local ? 'Browsers anywhere else are signed out.' : 'This browser isn’t on it, so it is signed out too.'}`, label: 'Disconnect', wait: true, yes: async () => { if (await run('DELETE', '/oidc')) { if (!s.email) return location.reload(); await load(); toast(`${name} is disconnected`) } } } }
+  const unlink = () => { if (!s.email && s.localSignIn !== 'skip') { problem.value = `Nobody could get in without ${name}. Add an email and password first, or choose “No sign-in”.`; return } question.value = { title: `Disconnect ${name}?`, text: s.email ? `You won’t be able to sign in with ${name} until you connect it again. Every other browser is signed out.` : `There is no password, so Boardie will only open on your local network. ${s.local ? 'Browsers on a public network are signed out.' : 'This browser isn’t on it, so it is signed out too.'}`, label: 'Disconnect', wait: true, yes: async () => { if (await run('DELETE', '/oidc')) { if (!s.email) return location.reload(); await load(); toast(`${name} is disconnected`) } } } }
   return (
     <div class="rows">
       <div class="row split"><div class="mid"><h3>Email and password</h3><p class="hint">{s.email || 'Not set up'}</p></div><button class="btn sm sec" ref={opener} aria-expanded={changing} onClick={() => setChanging(!changing)}>{s.email ? 'Change password' : <><Plus />Add</>}</button></div>
       {changing && (s.email ? <ChangePassword close={close} leave={leave} /> : <AddPassword close={close} leave={leave} done={load} />)}
       {name && <div class="row"><div class="mid"><h3>{name}</h3><p class="hint">{s.oidcLinked ? 'Connected' : 'Not connected yet'}</p></div>
         {s.oidcLinked ? <button class="btn sm sec" onClick={unlink}>Disconnect</button> : <Act class="btn sm sec" act={link}>Connect</Act>}</div>}
-      <div class="row"><div class="mid"><h3>On your local network</h3><p class="hint">{closed ? 'Nobody can get in from anywhere else. To change that, or to ask for sign-in here, add an email and password.' : 'Connections from anywhere else always need sign-in.'}{!s.local && s.notLocal && <><br />{why[s.notLocal]}</>}</p>
+      <div class="row"><div class="mid"><h3>On your local network</h3><p class="hint">{closed ? 'There is no account, so anyone on it can change these settings too, and nobody gets in from a public network. To change that, add an email and password.' : 'Visits from a public network always need sign-in.'}{!s.local && s.notLocal && <><br />{why[s.notLocal]}</>}</p>
         <div class="opts"><Networks value={s.localSignIn === 'unset' ? 'ask' : s.localSignIn} pick={pick} only={closed} /></div></div></div>
       {!closed && <div class="row"><div class="mid"><h3>This browser</h3><p class="hint">You’re signed in.</p></div><Act class="btn sm sec" act={async () => { const ok = await run('DELETE', '/session'); if (ok) location.assign('/'); return ok }}>Sign out</Act></div>}
     </div>
@@ -273,7 +273,7 @@ function AddPassword({ close, leave, done }: { close: () => void; leave: () => v
   const { send, busy, alert } = useForm()
   return (
     <Box close={close} leave={leave}>
-      <p>With these you can get in from anywhere. From then on, changing who has access needs them too, also on your local network.</p>
+      <p>With these you can sign in from any network. From then on, changing who has access needs them too, also on your local network.</p>
       <form class="stack" onSubmit={async (e) => { e.preventDefault(); if (await send(() => call('PUT', '/password', { email, password }))) { session.value = { ...session.value, noPassword: false }; done(); close(); toast('Email and password added') } }}>
         <div><label class="l" for="ae">Email</label><input class="field" id="ae" type="email" autocomplete="username" ref={focus} value={email} onInput={(e) => setEmail(e.currentTarget.value)} /></div>
         <div><label class="l" for="ap">Password</label><input class="field" id="ap" type="password" autocomplete="new-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} /><p class="hint under">At least 10 characters.</p></div>

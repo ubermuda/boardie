@@ -215,27 +215,36 @@ func TestWithoutAnAccount(t *testing.T) {
 	phone.want("signed-out", false)
 }
 
-// Setup says when Docker hides where a visit comes from, and that never lets anyone skip.
+// Setup says why a visit doesn't count as local, and that never lets anyone skip.
 func TestSetupWithHiddenAddress(t *testing.T) {
 	in := start(t)
 	in.app.API.Network.Gateway = netip.MustParseAddr("172.30.0.1")
-	see := func(c *client) (s struct{ CanSkip, Hidden bool }) {
+	see := func(c *client) (s struct {
+		CanSkip  bool
+		NotLocal string
+	}) {
 		c.ok("GET", "/api/v1/session", nil, &s)
 		return s
 	}
 	hidden := in.from("172.30.0.1")
-	if s := see(hidden); s.CanSkip || !s.Hidden {
+	if s := see(hidden); s.CanSkip || s.NotLocal != "hidden" {
 		t.Fatalf("hidden: %+v", s)
 	}
 	hidden.fails(403, "POST", "/api/v1/setup/skip", nil)
-	if s := see(in.from(home)); !s.CanSkip || s.Hidden {
+	if s := see(in.from(home)); !s.CanSkip || s.NotLocal != "" {
 		t.Fatalf("at home: %+v", s)
 	}
-	if s := see(in.from(outside)); s.CanSkip || s.Hidden {
+	if s := see(in.from(outside)); s.CanSkip || s.NotLocal != "outside" {
 		t.Fatalf("outside: %+v", s)
 	}
+	if s := see(in.from(home + ", " + outside)); s.CanSkip || s.NotLocal != "outside" {
+		t.Fatalf("made up by the visitor: %+v", s)
+	}
+	if s := see(in.from("")); s.CanSkip || s.NotLocal != "proxy" {
+		t.Fatalf("the proxy didn't say: %+v", s)
+	}
 	hidden.ok("POST", "/api/v1/setup", obj{"email": email, "password": password}, nil)
-	if see(in.from("172.30.0.1")).Hidden {
+	if see(in.from("172.30.0.1")).NotLocal != "" {
 		t.Fatal("only setup says so")
 	}
 }

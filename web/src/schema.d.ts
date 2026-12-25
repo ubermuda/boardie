@@ -806,7 +806,10 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Choose what happens on the local network */
+        /**
+         * Turn sign-in on the local network on or off
+         * @description Visits from a public network always need sign-in. Without an account it can't be turned on, because nobody could sign in.
+         */
         patch: operations["update-sign-in-settings"];
         trace?: never;
     };
@@ -841,7 +844,7 @@ export interface paths {
         put?: never;
         /**
          * Go without an account
-         * @description Works once, on a new install, from the local network. Everyone there can then do anything, and nobody else gets in.
+         * @description Works once, on a new install, from the local network. Turns sign-in off there: anyone on that network can then do anything, settings included. Nobody gets in from a public network.
          */
         post: operations["skip-account"];
         delete?: never;
@@ -1361,23 +1364,26 @@ export interface components {
             askLocal?: boolean;
             /** @description Password resets can be sent by email */
             canEmail: boolean;
-            /** @description The account can be skipped, because this is the local network */
+            /** @description Setup can go without an account from here, because this visit counts as local */
             canSkip?: boolean;
             /** @description The full hash of the commit it was built from, when that is known. Only when the boards can be used. */
             commit?: string;
-            /** @description Setup can't skip the account, because Docker hides where this visit comes from */
-            hidden?: boolean;
             /** Format: int64 */
             maxUploadMb: number;
             /** @description The install has no email and password */
             noPassword?: boolean;
+            /**
+             * @description During setup: why this visit doesn't count as local
+             * @enum {string}
+             */
+            notLocal?: "outside" | "proxy" | "hidden" | "address";
             /** @description That provider is linked, so it can be used to sign in */
             oidcLinked?: boolean;
             /** @description Name of the OpenID Connect provider, when one is set up */
             oidcName?: string;
             /** @description False when somebody built this version themselves */
             released: boolean;
-            /** @description False when let in by the local network setting */
+            /** @description False when let in because sign-in is off on the local network */
             signedIn: boolean;
             /**
              * @description setup: there is no account yet. open: the boards can be used.

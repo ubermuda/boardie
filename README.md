@@ -92,9 +92,9 @@ volumes:
   files:
 ```
 
-Open http://localhost:8080 and set it up. The first account is the only one, and on your
-local network you can skip it. On a Mac, Docker hides where visits come from, so setup
-asks for an account. To go without one, see
+Open http://localhost:8080 and choose how you get in: with an account, or without sign-in
+on your local network. There is only one account. On a Mac, Docker hides where visits come
+from, so going without one takes an extra setting. See
 [On a Mac, or only for one computer](docs/install.md#on-a-mac-or-only-for-one-computer).
 
 To open it from other devices, or behind a reverse proxy, read

@@ -1,4 +1,4 @@
-# PDR-013: What was seen is kept for the account
+# PDR-014: What was seen is kept for the account
 
 - Status: Accepted. Replaces [PDR-008](archive/pdr-008-changes-while-away.md).
 - Date: 2026-12-25

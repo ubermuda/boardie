@@ -397,6 +397,10 @@ radio buttons, and the loading ring are always circles.
   It is solid for people who ask their device for less transparency.
 - ★ The cards stay on their side. The form as a card on top of them made the page
   too busy.
+- The first page is a choice between equal boxes. Each has an icon in place of the radio
+  button, because a click goes straight on, and none is marked or filled as the main one.
+- Boxes to choose from have a thin line of 1 px, here and in Settings. The owner wasn't sure
+  about 2 px.
 - Neighbouring columns go in opposite directions, at about 14 px a second, and the
   loop has no visible start. It is decoration, so it takes no clicks or focus, and
   screen readers skip it.
@@ -408,6 +412,9 @@ radio buttons, and the loading ring are always circles.
 - Short, plain sentences. Say "agents and scripts" and "key", never identity, token,
   or account for them.
 - A problem message says what didn't work and what to do about it.
+- ★ Say what an option does and who it lets in, not whether that is safe. Boardie doesn't
+  know the network it runs on.
+- Say "local network" and "public network", never "at home" or "from outside".
 - Use the same word everywhere. *Archive* can be brought back, *Remove* and
   *Delete* can't.
 

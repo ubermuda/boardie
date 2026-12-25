@@ -29,7 +29,8 @@ export const focus = (el: HTMLElement | null) => { if (el && !el.dataset.met) { 
 /** The browser's own dialog: it keeps the focus inside and gives it back. */
 export function Dialog({ label, width, close, children, center, padded = true, alert, drop, dropText }: { label: string; width: number; close: () => void; children: ComponentChildren; center?: boolean; padded?: boolean; alert?: boolean; drop?: (files: File[]) => void; dropText?: string }) {
   const ref = useRef<HTMLDialogElement>(null)
-  useLayoutEffect(() => { const d = ref.current!, start = d.querySelector<HTMLElement>('[data-met]'); d.showModal(); (start ?? d).focus({ preventScroll: true }); return () => d.close() }, [])
+  const from = useRef(document.activeElement)
+  useLayoutEffect(() => { const d = ref.current!, start = d.querySelector<HTMLElement>('[data-met]'); d.showModal(); (start ?? d).focus({ preventScroll: true }); return () => { d.close(); (from.current as HTMLElement | null)?.focus?.({ preventScroll: true }) } }, [])
   const pressed = useRef(false)
   const [over, setOver] = useState(false), leaving = useRef(0)
   // A file dropped anywhere is caught, so the browser never leaves the page to open it.

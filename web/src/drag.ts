@@ -17,8 +17,11 @@ export const ghost: { el: HTMLElement | null } = { el: null }
 /** True right after a drop, when the browser also sends a click. */
 export const dropped = () => performance.now() - justDropped < 80
 
+export const holding = () => !!held
+
 export function press(e: PointerEvent, kind: Drag['kind'], board: string) {
-  if (e.button || held) return
+  // On a Mac, a click with Control is a right click.
+  if (e.button || e.ctrlKey || held) return
   if (kind === 'list' && (e.target as Element).closest('.ico, input')) return
   const el = (e.currentTarget as Element).closest<HTMLElement>(`[data-${kind}]`)!
   const r = el.getBoundingClientRect()

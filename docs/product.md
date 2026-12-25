@@ -14,6 +14,11 @@ star is theirs. Don't change those without asking.
   the A key, it happens at once and shows a message with Undo.
 - ★ Archiving a board asks first. So does archiving a list. Both also show a message
   with Undo afterwards. Deleting for good always asks.
+- ★ A right click on a card opens a menu. It has Open, Rename, Move to, Move to top, Move
+  to bottom, Copy link, and Archive, which asks first. M opens it from the keyboard. A
+  card moved to another list goes to the bottom, as when it is dropped on a collapsed
+  list. In a text field the browser's own menu opens. On a touch screen there is no such
+  menu, because holding a card picks it up.
 - A change by somebody else never interrupts what a person is doing. A list stays
   open while a card is being written in it, or its name is being changed, and
   collapses after that. If the list is archived meanwhile, the half-written card

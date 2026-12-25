@@ -73,7 +73,7 @@ function Bar({ board, at }: { board: string | undefined; at: string }) {
   )
 }
 
-const shortcuts = [['Move between cards', 'Arrow keys'], ['Move the card', 'Shift + arrow keys'], ['Open the card', 'Enter'], ['New card', 'N'], ['Archive the card', 'A'], ['Close', 'Esc'], ['Show this list', '?']]
+const shortcuts = [['Move between cards', 'Arrow keys'], ['Move the card', 'Shift + arrow keys'], ['Open the card', 'Enter'], ['New card', 'N'], ['Archive the card', 'A'], ['Menu of the card', 'M'], ['Close', 'Esc'], ['Show this list', '?']]
 const Shortcuts = ({ close }: { close: () => void }) => (
   <Dialog label="Keyboard shortcuts" width={460} close={close}>
     <div class="head slim"><h2>Keyboard shortcuts</h2><button class="btn sm sec" onClick={close}>Close</button></div>

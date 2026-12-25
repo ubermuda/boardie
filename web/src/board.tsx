@@ -10,7 +10,7 @@ import { Cards, Name, Panel, Row } from './lists'
 import { byPosition, canEdit, expectCard, loadBoard, run, shownBoard, states, touched, type ShownBoard, type Touch } from './store'
 import { toast } from './toast'
 import type { Card, List } from './types'
-import { Act, Check, Clip, Dots, Down, Edit, focus, Fold, Mark, plural, Plus, Pop, question, saving, Speech, State, Text, useLeave, Wait } from './ui'
+import { Act, Check, Clip, Cog, Dots, Edit, focus, Fold, Mark, plural, Plus, Pop, question, saving, Speech, State, Text, useLeave, Wait } from './ui'
 
 const adding = signal<string | null>(null) // list a card is being added to
 const menu = signal<string | null>(null) // list whose menu is open
@@ -237,7 +237,7 @@ export function BoardMenu({ id }: { id: string }) {
   if (!b) return null
   return (
     <div class="bm">
-      <button class="bn" aria-expanded={open} onClick={() => setOpen(!open)}><span>{b.name}</span><Down /></button>
+      <button class="bn" title="Board settings" aria-expanded={open} onClick={() => setOpen(!open)}><span>{b.name}</span><Cog /></button>
       {open && <Pop close={() => setOpen(false)} style="left:0;width:272px">
         <label class="l" for="bname">Board name</label>
         <Edit id="bname" value={b.name} maxLength={200} save={(name) => updateBoard(id, { name })} />

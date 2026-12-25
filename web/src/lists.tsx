@@ -74,6 +74,38 @@ function keep(row: HTMLElement): () => void {
   }
 }
 
+const anchors = CSS.supports('overflow-anchor', 'auto')
+
+/**
+ * The cards of a list. What somebody is reading stays where it is when a card
+ * above it comes or goes. Browsers do that themselves, except some that this is for.
+ */
+export class Cards extends Component<{ children: ComponentChildren }> {
+  box: HTMLElement | null = null
+
+  override getSnapshotBeforeUpdate(): [Element, number][] | null {
+    const box = this.box!
+    if (anchors || !box.scrollTop || drag.peek()) return null
+    const top = box.getBoundingClientRect().top, seen: [Element, number][] = []
+    for (const x of box.children) {
+      const r = x.getBoundingClientRect()
+      if (r.bottom > top) seen.push([x, r.top])
+      if (seen.length === 3) break // the first may be the one that goes
+    }
+    return seen
+  }
+
+  override componentDidUpdate(_: unknown, __: unknown, seen: [Element, number][] | null) {
+    const kept = seen?.find(([x]) => x.parentNode === this.box)
+    if (!kept) return
+    const hold = () => { if (this.box) this.box.scrollTop += kept[0].getBoundingClientRect().top - kept[1] }
+    hold()
+    requestAnimationFrame(hold) // a new card only has a guessed height until it is drawn
+  }
+
+  override render() { return <div class="cards" ref={(el) => { this.box = el }}>{this.props.children}</div> }
+}
+
 interface Size { w: number; h: number; old: HTMLElement[]; top: number }
 
 /** One list. It folds and unfolds, with what is in it at its own width all the time. */

@@ -4,7 +4,7 @@ import { signal, useComputed } from '@preact/signals'
 import { archiveBoard, archiveCard, archiveList, boardColors, createCard, createList, listColors, moveCard, moveList, renameCard, updateBoard, updateList } from './actions'
 import { cardContext, CardMenu, cardMenu, menuAt } from './cardmenu'
 import { cancel, drag, dropped, ghost, over, press } from './drag'
-import { Name, Panel, Row } from './lists'
+import { Cards, Name, Panel, Row } from './lists'
 import { cardPath } from './router'
 import { byPosition, canEdit, expectCard, loadBoard, run, shownBoard, states, touched, type ShownBoard, type Touch } from './store'
 import { toast } from './toast'
@@ -115,7 +115,7 @@ function Column({ list: l, cards, index, last, moving, gone }: { list: List; car
         {!gone && <button class="ico" aria-label={`Options for ${l.name}`} aria-expanded={menuOpen} onClick={() => { menu.value = menuOpen ? null : l.id }}><Dots /></button>}
       </div>
       {menuOpen && <ListMenu list={l} index={index} last={last} collapse={collapse} />}
-      <div class="cards">{items}{isAdding && <AddCard list={l} gone={!!gone} />}</div>
+      <Cards>{items}{isAdding && <AddCard list={l} gone={!!gone} />}</Cards>
       {!isAdding && <button class="item add" onClick={() => { adding.value = l.id }}><Plus />Add a card</button>}
     </Panel>
   )

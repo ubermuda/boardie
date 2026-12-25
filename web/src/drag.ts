@@ -48,24 +48,30 @@ function lift() {
   frame = requestAnimationFrame(step)
 }
 
-function step() {
+function step(now: number) {
   const d = held
   if (!d?.live) return
   if (ghost.el) { ghost.el.style.translate = `${d.x - d.ox}px ${d.y - d.oy}px`; ghost.el.style.transformOrigin = `${d.ox}px ${d.oy}px` }
-  scroll(d)
+  scroll(d, now)
   const o = where(d), p = over.peek()
   if (o && (!p || o.list !== p.list || o.index !== p.index)) over.value = o
   frame = requestAnimationFrame(step)
 }
 
-/** Scrolls when something is held near an edge. */
-function scroll(d: Hold) {
+let last = 0, since = 0
+/** Scrolls when something is held near an edge, and faster after a second, for a long list. */
+function scroll(d: Hold, now: number) {
+  const took = Math.min(now - last, 50) / 1000, held = Math.max(0, now - since - 1000)
+  last = now
   const near = (from: number, to: number, at: number) => at > to - 48 ? Math.min(1, (at - to + 48) / 48) : at < from + 48 ? -Math.min(1, (from + 48 - at) / 48) : 0
   const lists = document.querySelector('.lists')
-  if (lists) { const r = lists.getBoundingClientRect(); lists.scrollLeft += 16 * near(r.left, r.right, d.x) }
+  if (lists) { const r = lists.getBoundingClientRect(); lists.scrollLeft += 960 * took * near(r.left, r.right, d.x) }
   const at = over.peek()?.list
   const cards = at && document.querySelector(`[data-list="${at}"] .cards`)
-  if (cards) { const r = cards.getBoundingClientRect(); cards.scrollTop += 14 * near(r.top, r.bottom, d.y) }
+  if (!cards) { since = now; return }
+  const r = cards.getBoundingClientRect(), by = near(r.top, r.bottom, d.y)
+  if (!by) since = now
+  else cards.scrollTop += 840 * took * by * Math.min(5, 1 + held / 500)
 }
 
 function where(d: Hold): Over | null {

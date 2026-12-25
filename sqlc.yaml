@@ -14,3 +14,16 @@ sql:
           - {db_type: uuid, nullable: true, go_type: {import: github.com/ubermuda/boardie/internal/core, type: ID, pointer: true}}
           - {db_type: timestamptz, go_type: time.Time}
           - {db_type: timestamptz, nullable: true, go_type: {import: time, type: Time, pointer: true}}
+  - engine: sqlite
+    schema: internal/sqlite/migrations
+    queries: internal/sqlite/queries
+    gen:
+      go:
+        package: db
+        out: internal/sqlite/db
+        emit_pointers_for_null_types: true
+        overrides:
+          - {db_type: uuid_text, go_type: github.com/ubermuda/boardie/internal/core.ID}
+          - {db_type: uuid_text, nullable: true, go_type: {import: github.com/ubermuda/boardie/internal/core, type: ID, pointer: true}}
+          - {db_type: integer, go_type: int64}
+          - {db_type: timestamp, nullable: true, go_type: {import: time, type: Time, pointer: true}}

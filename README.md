@@ -22,9 +22,9 @@ to do those well:
 - It comes with a limited set of features. There is little to learn and nothing to
   switch off.
 - The server sends a board of 1,000 cards in 14 ms (p95), and changes show at once.
-- A new install uses about 70 MB of memory, PostgreSQL included, and runs fine on one
-  core.
-- All you host is a single binary and a PostgreSQL database.
+- A new install uses about 70 MB of memory with PostgreSQL, or 30 MB with SQLite, and
+  runs fine on one core.
+- All you host is a single binary and a database: PostgreSQL, or a SQLite file.
 
 ## Features
 
@@ -50,6 +50,13 @@ docker compose up -d
 
 This uses the repository's [compose.yaml](compose.yaml), which runs Boardie with its own
 PostgreSQL. The settings are explained in [.env.example](.env.example).
+
+To use SQLite instead, which needs no second container and no password, also add this
+line to `.env`:
+
+```sh
+COMPOSE_FILE=compose.sqlite.yaml
+```
 
 To start without cloning the repository, save this as `compose.yaml` and run
 `docker compose up -d`. Replace `change-me` in both places with the same password, using
@@ -123,8 +130,8 @@ Scripts can also use the API directly. Every install has the reference at `/api`
 
 ## Settings, backups, and updates
 
-Two settings are required: the address you open and a database password. Both are in
-`.env`. The [install guide](docs/install.md#settings) lists the rest, such as email,
+Two settings are required: the address you open and, for PostgreSQL, a database password.
+Both are in `.env`. The [install guide](docs/install.md#settings) lists the rest, such as email,
 sign-in with OpenID Connect, and S3 for files.
 
 ```sh
@@ -149,14 +156,14 @@ Measured with a board of 1,000 cards on December 24, 2026:
 | Memory of the server after that | 47 MB |
 | What the browser downloads to show a board | 58 KB |
 | Everything it can download | 103 KB |
-| Memory after a new install | 29 MB, and 41 MB for PostgreSQL |
+| Memory after a new install | 29 MB, and 41 MB for PostgreSQL. With SQLite, 30 MB in total |
 
 Everything ran on a GitHub Actions machine with Ubuntu 24.04. The times are how long the
 server takes to answer, without the network: the median and the 95th percentile of 40
 requests, from [this test](cmd/boardie/speed_test.go). The download is compressed, and
 includes the font.
 
-The checks fail when an answer takes more than 50 ms, the server uses more than 100 MB,
+The times are with PostgreSQL. SQLite takes about as long or less. The checks fail when an answer takes more than 50 ms, the server uses more than 100 MB,
 or the browser downloads more than 100 KB to show a board.
 
 ## Work on it
@@ -174,7 +181,7 @@ things look and behave, and [docs/product.md](docs/product.md) what was decided 
 
 Bug reports and pull requests are welcome. For anything big, open an
 [issue](https://github.com/ubermuda/boardie/issues) first. GitHub runs the checks on
-every pull request, with PostgreSQL 15 to 19.
+every pull request, with PostgreSQL 15 to 19 and SQLite.
 
 ## License
 

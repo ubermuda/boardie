@@ -8,6 +8,10 @@ to=${1:-backups/$(date +%Y-%m-%d-%H%M%S)}
 umask 077
 mkdir -p "$(dirname "$to")"
 mkdir "$to"
-docker compose exec -T db pg_dump -U boardie -Fc boardie >"$to/database.dump"
+if docker compose config --services | grep -qx db; then
+	docker compose exec -T db pg_dump -U boardie -Fc boardie >"$to/database.dump"
+else
+	docker compose exec -T app boardie backup >"$to/boardie.db"
+fi
 docker compose cp app:/data/files - >"$to/files.tar"
 echo "Saved in $to"

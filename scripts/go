@@ -10,5 +10,5 @@ exec docker run --rm -i \
 	--add-host host.docker.internal:host-gateway \
 	-v /var/run/docker.sock:/var/run/docker.sock \
 	-e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal \
-	-e BOARDIE_TEST_POSTGRES -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
+	-e BOARDIE_TEST_POSTGRES -e BOARDIE_TEST_DATABASE -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
 	-v "$PWD":/src -w /src golang:1.27.5 go "$@"

@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 Boardie: a small, fast, self-hosted kanban board for one person and their agents.
-Go server, TypeScript web app, PostgreSQL, AGPL.
+Go server, TypeScript web app, PostgreSQL or SQLite, AGPL.
 
 - Product decisions are in `docs/product.md`.
 - Read `DESIGN.md` before changing anything people see, and add new design decisions
@@ -11,7 +11,7 @@ Go server, TypeScript web app, PostgreSQL, AGPL.
 
 Work on a branch and open a pull request to `main`. Run `just check` first; the
 same checks run on GitHub (`.github/workflows/check.yml`), also against every
-supported PostgreSQL. All must pass before a merge. The title of a pull request
+supported PostgreSQL and SQLite. All must pass before a merge. The title of a pull request
 becomes a line in the release notes, so write it for the people who use the app.
 
 `docs/releasing.md` explains how a version is published. Only the owner decides
@@ -22,10 +22,11 @@ when, and with which number: never create a version tag on your own.
 Only Docker, Node, and `just` are needed. Go runs in a container through `scripts/go`.
 `just` lists every command.
 
-After changing the Dockerfile, `compose.yaml`, a migration, or the backup
+After changing the Dockerfile, a compose file, a migration, or the backup
 scripts, also run `just check-install`. To try another PostgreSQL version:
 `BOARDIE_TEST_POSTGRES=postgres:15-alpine just test`. The oldest and newest
-supported versions are 15 and 19.
+supported versions are 15 and 19. Tests that start a whole server use PostgreSQL, or
+SQLite with `BOARDIE_TEST_DATABASE=sqlite just test ./internal/app`.
 
 ## How the server is built
 
@@ -33,8 +34,11 @@ supported versions are 15 and 19.
 - `internal/boards`, `attachments`, `access`, `live`, `updates`: the modules. Each
   holds its own rules and defines the store it needs. They don't import the database,
   the API, or MCP, and use each other only through public functions and events.
-- `internal/postgres`: the only place with SQL. Edit `migrations/` and
-  `queries/`, then run `just generate`.
+- `internal/postgres` and `internal/sqlite`: the only places with SQL. Every migration
+  and query exists in both. Edit `migrations/` and `queries/`, then run `just generate`.
+- `internal/database`: picks one of them, and copies everything from one to the other. A
+  new table goes in the list in `copy.go`. Its test fails when the two differ in tables
+  or columns.
 - `internal/storetest`: what any database must pass.
 - `internal/api`, `internal/mcpserver`: thin layers over the modules. A new
   feature goes in the module first, then gets one API operation and one MCP tool. The
@@ -62,12 +66,13 @@ a place out is a choice: say which and why in the pull request.
 - **Live updates and what is told**: the event, the card history, and the message about
   what changed while someone was away (`tell` in `internal/boards`).
 - **Archive, restore, and delete**: what happens to it there.
-- **Existing installs**: a migration that keeps all data (`internal/postgres/migrations`),
-  tried on an install of the last release that has data in it. `scripts/backup` and
-  `scripts/restore` have to include anything kept outside the database.
+- **Existing installs**: a migration that keeps all data in both databases
+  (`internal/postgres/migrations` and `internal/sqlite/migrations`), tried on an install
+  of the last release that has data in it. `scripts/backup` and `scripts/restore` have to
+  include anything kept outside the database.
 - **Older clients**: a command line tool, key, link, or script from the last release
   keeps working. Add to the API, and don't rename or remove.
-- **Settings**: a new one goes in `internal/config`, `compose.yaml`, `.env.example`, and
+- **Settings**: a new one goes in `internal/config`, both compose files, `.env.example`, and
   the table in `docs/install.md`.
 - **Docs**: `docs/product.md` for what was decided, `DESIGN.md` for how it looks, and
   `README.md`, `docs/install.md`, and `docs/cli.md` where they mention it.

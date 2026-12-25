@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ubermuda/boardie/internal/postgres/pgtest"
+	"github.com/ubermuda/boardie/internal/database/dbtest"
 )
 
 const (
@@ -42,7 +42,7 @@ func TestSpeedAndMemory(t *testing.T) {
 	l.Close()
 	base := "http://" + addr
 	cmd := exec.CommandContext(t.Context(), bin)
-	cmd.Env = append(os.Environ(), "BOARDIE_URL="+base, "BOARDIE_LISTEN="+addr, "BOARDIE_DATABASE_URL="+pgtest.URL(t), "BOARDIE_FILES="+t.TempDir(), "BOARDIE_REQUESTS_PER_MINUTE=1000000")
+	cmd.Env = append(os.Environ(), "BOARDIE_URL="+base, "BOARDIE_LISTEN="+addr, "BOARDIE_DATABASE_URL="+dbtest.URL(t), "BOARDIE_FILES="+t.TempDir(), "BOARDIE_REQUESTS_PER_MINUTE=1000000")
 	var log bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &log, &log
 	if err := cmd.Start(); err != nil {

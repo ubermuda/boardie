@@ -6,6 +6,7 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Archive, ArrowDownToLine, ArrowRight, ArrowUpToLine, ChevronLeft, ChevronRight, Link, Maximize2, Pencil } from 'lucide'
 import { archiveCard, moveCard } from './actions'
 import { dropped, holding } from './drag'
+import { turn } from './motion'
 import { go } from './router'
 import { cardPath, problem, type ShownBoard } from './store'
 import { toast } from './toast'
@@ -36,8 +37,12 @@ const items = 'button:enabled, a[href]'
 /** A menu that stays inside the window. `other` is where its right side goes when there is no room, and `above` its bottom. */
 export function Menu({ x, y, other, above, width, page, label, take, close, children }: { x: number; y: number; other?: number; above?: number; width?: number; page?: boolean; label: string; take: boolean | 'menu'; close: () => void; children: ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null), typed = useRef({ text: '', at: 0 })
+  const shown = useRef(page), before = useRef<{ at: DOMRect; page: HTMLElement; top: number } | null>(null)
+  // The last moment that the other page is still there.
+  if (ref.current && shown.current !== page) before.current = { at: ref.current.getBoundingClientRect(), page: ref.current.cloneNode(true) as HTMLElement, top: ref.current.scrollTop }
   useLayoutEffect(() => {
     const el = ref.current!
+    shown.current = page
     if (width) el.style.minWidth = Math.max(190, width) + 'px'
     if (above !== undefined) el.style.maxHeight = Math.floor(Math.max(above, innerHeight - y)) - 9 + 'px'
     el.style.left = '' // the place of an earlier page would limit the width
@@ -50,6 +55,8 @@ export function Menu({ x, y, other, above, width, page, label, take, close, chil
     el.querySelector('[aria-checked=true]')?.scrollIntoView({ block: 'nearest' })
     // After a finger, a ring around the first item would look like a choice already made.
     if (take) (take !== 'menu' && (el.querySelector<HTMLElement>('[data-first]') ?? el.querySelector<HTMLElement>(items)) || el).focus()
+    if (before.current) turn(el, before.current, !page)
+    before.current = null
   }, [page])
   const key = (e: KeyboardEvent) => {
     e.stopPropagation()

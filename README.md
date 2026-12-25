@@ -21,6 +21,7 @@ to do those well:
 
 - It comes with a limited set of features. There is little to learn and nothing to
   switch off.
+- The interface is simple and nice.
 - The server sends a board of 1,000 cards in 14 ms (p95), and changes show at once.
 - A new install uses about 70 MB of memory with PostgreSQL, or 30 MB with SQLite, and
   runs fine on one core.

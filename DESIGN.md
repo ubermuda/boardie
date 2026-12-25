@@ -248,6 +248,9 @@ radio buttons, and the loading ring are always circles.
 - One finger scrolls, and holding for a moment picks something up.
 - Where a list or an open message has more out of sight, that edge fades over 32 px. A
   card that gets the focus stops outside the fade.
+- Scrollbars have no track, only a gray handle that suits light and dark. Everything
+  inside the page has thin ones. They don't fade with the edge. Many people only see them
+  while scrolling, but with a mouse on a Mac they always show, so test it like that.
 - The keyboard never covers what is being written, nor the button that saves it: the app
   gets as tall as the keyboard leaves free (`web/src/keyboard.ts`). Held sideways only
   a strip is left, and the field is scrolled into that.

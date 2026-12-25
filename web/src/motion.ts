@@ -154,7 +154,7 @@ function vanish({ el, next, prev }: Gone, box: HTMLElement, heir?: HTMLElement):
       mover.animate({ [side]: [now + size + lost + 'px', now + 'px'] }, { duration: plain ? calmly.open : time, delay: plain ? calmly.before : 0, easing: 'ease-out', fill: 'backwards' })
       // Without what left, there may have been less to scroll for a moment.
       const scroller = box.closest('.told, .body')
-      if (scroller) scroller.scrollTop = scrolled.get(scroller) ?? 0
+      if (scroller) scroller.scrollTop = scrolled.get(scroller) ?? scroller.scrollTop
     }
   }
   const end = () => el.remove()

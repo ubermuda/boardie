@@ -256,12 +256,14 @@ radio buttons, and the loading ring are always circles.
 
 ## Motion
 
+- ★ What expands and collapses slides open and closed. What just appears on the board or
+  disappears from it, such as a new card, fades in and out.
 - ★ Elements fade in and out, and so does the highlight. A new card only fades in,
   at its full size and in its place.
 - The space for it opens first, in 160 ms, and then it fades in over 320 ms. What goes
   away fades out over 200 ms, and then the space closes. Lists, checklist items,
-  comments, and rows do the same. Menus and messages, which need no space, fade in 140
-  to 180 ms.
+  comments, and rows do the same. Menus and the messages at the bottom, which need no
+  space, fade in 140 to 180 ms.
 - ★ A card that moves is seen moving. It glides from its old place to its new one
   in 380 ms, on top of the others, while the old gap closes and the new one
   opens. Its highlight shows on arrival. Moves made with the keyboard or the
@@ -290,6 +292,10 @@ radio buttons, and the loading ring are always circles.
 
 - ★ It is a toast in the bottom right corner. It stays until it is closed, because it can
   appear when nobody is looking.
+- ★ It slides in from the side of the window, and back out when it is closed, in about
+  200 ms. The message above it moves over at the same time.
+- ★ In light mode it is light, because black was too aggressive. All messages have the
+  surface and the shadow of a menu, in light and in dark mode.
 - The other messages stay at the bottom in the middle, with the same look. When one of
   them shows on a window under 1,400 px, this one moves up to make room.
 - On a phone it is as wide as the screen, less the margins.
@@ -300,7 +306,8 @@ radio buttons, and the loading ring are always circles.
 - ★ It is a message in the bottom right corner that opens up, with the look of the new
   version message and above it when both show.
 - Closed it is one line with the number of changes. The number goes up without moving
-  anything. It opens upwards, and the line stays where it is.
+  anything. It slides open upwards from behind the line, which stays where it is, and
+  closes the same way.
 - Open it is 420 px wide and scrolls past 60% of the window. The changes are grouped by
   card, the latest on top, with three lines for each card and six cards before
   "Show more". Lines have the icons of the card history. ★ The time is always on

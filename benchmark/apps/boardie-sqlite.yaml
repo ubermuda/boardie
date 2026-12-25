@@ -1,8 +1,7 @@
-# compose.sqlite.yaml in this repository, with its defaults. SQLite isn't in 0.3.0, so this
-# is an image built from the main branch: docker build -t boardie:main .
+# compose.sqlite.yaml in this repository, with its defaults.
 services:
   app:
-    image: ${BOARDIE_SQLITE_IMAGE:-boardie:main}
+    image: ghcr.io/ubermuda/boardie:${BOARDIE_VERSION:-0.4.0}
     cpuset: "0,1"
     mem_limit: 1g
     environment:

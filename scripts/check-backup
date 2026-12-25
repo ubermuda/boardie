@@ -1,0 +1,25 @@
+#!/bin/sh
+# Checks that nothing is missing at the end of a backup: scripts/check-backup <folder>
+# scripts/backup and scripts/restore use it. PostgreSQL has to run for it.
+set -eu
+cd "$(dirname "$0")/.."
+from=${1:?give the folder of a backup}
+incomplete() { echo "The backup in $from is not complete: $1." >&2; exit 1; }
+if docker compose config --services | grep -qx db; then
+	[ -s "$from/database.dump" ] || incomplete "it has no PostgreSQL database"
+	# This reads all of it. With -l it would only read the start.
+	docker compose exec -T db pg_restore -f /dev/null <"$from/database.dump" || incomplete "PostgreSQL can't read database.dump to its end"
+else
+	[ -s "$from/boardie.db" ] || incomplete "it has no SQLite database"
+	# A SQLite file starts with the size of a page and how many there are.
+	set -- $(od -An -tu1 -j16 -N2 "$from/boardie.db") $(od -An -tu1 -j28 -N4 "$from/boardie.db")
+	[ $# = 6 ] || incomplete "the end of boardie.db is missing"
+	page=$(($1 * 256 + $2))
+	[ $page != 1 ] || page=65536
+	[ $(($(wc -c <"$from/boardie.db"))) -ge $((page * ((($3 * 256 + $4) * 256 + $5) * 256 + $6))) ] || incomplete "the end of boardie.db is missing"
+fi
+[ -s "$from/files.tar" ] || incomplete "it has no attachments"
+# It consists of blocks of 512 bytes, and the last two are empty. Without this, a file
+# that ends right after an attachment would look complete.
+[ $(($(wc -c <"$from/files.tar") % 512)) = 0 ] && [ $(($(tail -c 1024 "$from/files.tar" | tr -d '\000' | wc -c))) = 0 ] &&
+	tar -tf "$from/files.tar" >/dev/null || incomplete "the end of files.tar is missing"

@@ -185,13 +185,15 @@ scripts/restore backups/<folder>
 ```
 
 A backup is two files, the database and the attachments. The app keeps running while
-it is made. Keep copies on another machine, together with your `.env`. Copying the
-database's volume or the SQLite file while the app runs doesn't make a usable backup.
+it is made. The script fails if the end of one of them is missing. Keep copies on another
+machine, together with your `.env`. Copying the database's volume or the SQLite file while
+the app runs doesn't make a usable backup.
 
-Restoring replaces everything in the install. To move to a new server, copy
-this folder with your `.env` and the backup there, then run `scripts/restore`.
-Backups contain everything on your boards, so keep them private. A backup goes back into
-the kind of database it came from.
+Restoring replaces everything in the install. It reads the whole backup first, and replaces
+nothing if a part is missing. `scripts/check-backup backups/<folder>` only does that check.
+To move to a new server, copy this folder with your `.env` and the backup there, then run
+`scripts/restore`. Backups contain everything on your boards, so keep them private. A backup
+goes back into the kind of database it came from.
 
 These scripts cover the setups in `compose.yaml` and `compose.sqlite.yaml`. With your own
 PostgreSQL, use its `pg_dump` and `pg_restore`; with S3, use your provider's copies.

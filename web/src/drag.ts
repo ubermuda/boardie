@@ -1,5 +1,6 @@
 // Dragging cards and lists. A mouse drags at once, a finger after a short
-// hold, so that swiping still scrolls.
+// hold, so that swiping still scrolls. A finger that then lets go without having
+// moved asks for the menu instead.
 import { signal } from '@preact/signals'
 import { moveCard, moveList } from './actions'
 import { canEdit } from './store'
@@ -9,7 +10,8 @@ export interface Over { list?: string; index: number }
 export const drag = signal<Drag | null>(null)
 export const over = signal<Over | null>(null)
 
-interface Hold extends Drag { board: string; x: number; y: number; ox: number; oy: number; touch: boolean; live: boolean }
+interface Hold extends Drag { board: string; x: number; y: number; ox: number; oy: number; touch: boolean; live: boolean; moved: boolean; sx: number; sy: number; menu?: Menu }
+type Menu = (card: HTMLElement, x: number, y: number) => void
 let held: Hold | null = null
 let timer = 0, frame = 0, justDropped = -80
 export const ghost: { el: HTMLElement | null } = { el: null }
@@ -27,13 +29,13 @@ globalThis.document?.addEventListener('pointerdown', (e) => { touched = { at: e.
 /** True for a click on something that wasn't what the finger touched. */
 export const missed = (e: MouseEvent) => !!touched.on && e.timeStamp - touched.at < 1000 && !(e.currentTarget as Element).contains(touched.on as Node)
 
-export function press(e: PointerEvent, kind: Drag['kind'], board: string) {
+export function press(e: PointerEvent, kind: Drag['kind'], board: string, menu?: Menu) {
   // On a Mac, a click with Control is a right click.
   if (e.button || e.ctrlKey || held) return
   if (kind === 'list' && (e.target as Element).closest('.ico, input')) return
   const el = (e.currentTarget as Element).closest<HTMLElement>(`[data-${kind}]`)!
   const r = el.getBoundingClientRect()
-  held = { kind, board, id: el.dataset[kind]!, title: el.dataset.title ?? '', x: e.clientX, y: e.clientY, ox: e.clientX - r.left, oy: e.clientY - r.top, w: r.width, h: r.height, touch: e.pointerType === 'touch', live: false }
+  held = { kind, board, id: el.dataset[kind]!, title: el.dataset.title ?? '', x: e.clientX, y: e.clientY, ox: e.clientX - r.left, oy: e.clientY - r.top, w: r.width, h: r.height, touch: e.pointerType === 'touch', live: false, moved: false, sx: e.clientX, sy: e.clientY, menu }
   if (held.touch) timer = window.setTimeout(lift, 260)
   addEventListener('pointermove', move)
   addEventListener('pointerup', up)
@@ -60,7 +62,8 @@ function step(now: number) {
   const d = held
   if (!d?.live) return
   if (ghost.el) { ghost.el.style.translate = `${d.x - d.ox}px ${d.y - d.oy}px`; ghost.el.style.transformOrigin = `${d.ox}px ${d.oy}px` }
-  scroll(d, now)
+  // Nothing scrolls under a finger that may only want the menu.
+  if (d.moved || !d.touch) scroll(d, now)
   const o = where(d), p = over.peek()
   if (o && (!p || o.list !== p.list || o.index !== p.index)) over.value = o
   frame = requestAnimationFrame(step)
@@ -121,12 +124,20 @@ function move(e: PointerEvent) {
     lift()
   }
   d.x = e.clientX; d.y = e.clientY
+  // Back where it started is still a drag: that is how one is taken back.
+  if (Math.hypot(d.x - d.sx, d.y - d.sy) > 10) d.moved = true
 }
 
 function up() {
   const d = held, o = over.peek()
   if (!d?.live) return end()
   justDropped = performance.now()
+  if (d.touch && !d.moved && d.menu) {
+    end()
+    const el = document.querySelector<HTMLElement>(`[data-card="${d.id}"]`)
+    if (el) d.menu(el, d.x, d.y)
+    return
+  }
   // One render: the card leaves the hand and lands in the same frame.
   if (o) { if (d.kind === 'card') { moveCard(d.board, d.id, o.list!, o.index, o.index < 0); if (o.index < 0) landed(o.list!) } else moveList(d.board, d.id, o.index) }
   end()

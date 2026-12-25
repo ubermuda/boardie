@@ -288,13 +288,8 @@ func (d *DB) Prune(ctx context.Context, olderThan time.Time) error {
 }
 
 // Listen implements core.Feed. Everything that publishes events is in this
-// program, because only one server can use the file at a time.
+// program, because a server claims the file for itself.
 func (d *DB) Listen(ctx context.Context, notify func(core.ID, int64)) error {
-	unlock, err := lock(d.path)
-	if err != nil {
-		return err
-	}
-	defer unlock()
 	c := make(chan notice, 256)
 	d.mu.Lock()
 	d.listeners[c] = struct{}{}

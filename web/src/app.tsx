@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { Page } from './bar'
 import { BoardMenu, BoardScreen } from './board'
 import { BoardsScreen } from './boards'
 import { dismiss, fresh, lines, watch } from './recap'
@@ -53,7 +54,7 @@ export function App() {
 function Find({ id, card }: { id: string; card: boolean }) {
   const [missing, setMissing] = useState(isID(id) && !card)
   useEffect(() => { if (!missing) (card ? loadCard : loadBoard)(id).catch(() => setMissing(true)) }, [id])
-  return missing ? <main class="page"><div class="wrap"><h1>This {card ? 'card' : 'board'} doesn’t exist</h1><p class="hint big">It may have been deleted. <a href="/">See your boards</a></p></div></main> : <main class="lists"><Wait /></main>
+  return missing ? <Page><div class="wrap"><h1>This {card ? 'card' : 'board'} doesn’t exist</h1><p class="hint big">It may have been deleted. <a href="/">See your boards</a></p></div></Page> : <main class="lists"><Wait /></main>
 }
 
 function Bar({ board, at }: { board: string | undefined; at: string }) {

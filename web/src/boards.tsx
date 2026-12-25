@@ -2,6 +2,7 @@ import { signal } from '@preact/signals'
 import { useEffect, useState } from 'preact/hooks'
 import { createBoard, createBoardAs } from './actions'
 import { ApiError } from './api'
+import { Page } from './bar'
 import { goodCode, suggestCode } from './codes'
 import { go } from './router'
 import { boardPath, canEdit, loadBoard, shownBoards, watchBoards } from './store'
@@ -16,7 +17,7 @@ export function BoardsScreen() {
   useEffect(() => () => setMaking(false), [])
   useEffect(watchBoards, [])
   return (
-    <main class="page"><div class="wrap">
+    <Page><div class="wrap">
       <div class="head"><h1>Your boards</h1><button class="btn" onClick={() => setMaking(true)}><Plus />New board</button></div>
       {making && <NewBoard close={() => setMaking(false)} />}
       {!all && <Wait />}
@@ -30,7 +31,7 @@ export function BoardsScreen() {
           </a>
         )
       })}</div>
-    </div></main>
+    </div></Page>
   )
 }
 

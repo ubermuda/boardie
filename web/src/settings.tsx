@@ -2,6 +2,7 @@ import { Contrast, Lock, RefreshCw, SquareTerminal } from 'lucide'
 import { Fragment, type ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ApiError, call, get } from './api'
+import { Page } from './bar'
 import { Choose } from './choose'
 import { harnesses, skill, skillRef, type Step } from './harnesses'
 import { path } from './router'
@@ -22,14 +23,14 @@ export function SettingsScreen({ tab }: { tab: string }) {
   const [id, title, Icon] = parts.find(([x]) => x === tab) ?? parts[0]
   const locked = id !== 'appearance' && id !== 'updates' && !session.value.signedIn
   return (
-    <main class="page"><div class="wrap set">
+    <Page><div class="wrap set">
       <h1>Settings</h1>
       <nav class="tabs" aria-label="Settings">{parts.map(([x, label, I]) => <a key={x} class="tab" ref={id === x ? inView : undefined} aria-current={id === x ? 'page' : undefined} href={'/settings' + (x && '/' + x)}><I />{label}</a>)}</nav>
       <section class="sheet" key={id} aria-labelledby="part">
         {locked ? <SignInFirst /> : <><div class="sect"><Icon /><h2 id="part">{title}</h2></div><div class="in">{id === 'updates' ? <News /> : id === 'appearance' ? <Appearance /> : id === 'sign-in' ? <SignIn /> : <Agents />}</div></>}
       </section>
       <p class="foot"><a data-plain href="/api">API<span class="room"> reference</span></a><a data-plain href="/source.tar.gz">Source code</a><Version /></p>
-    </div></main>
+    </div></Page>
   )
 }
 

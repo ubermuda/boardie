@@ -1,6 +1,7 @@
 // How the lists of a board change place, size and name, whoever changes them.
 // These parts look at the page right before and right after Preact changes it.
 import { Component, type ComponentChildren, type HTMLAttributes } from 'preact'
+import { Bar } from './bar'
 import { drag, dropped } from './drag'
 
 const time = 380, fold = 260 // the same as for a card that moves
@@ -46,7 +47,7 @@ export class Row extends Component<{ lists: Place[]; children: ComponentChildren
     }
   }
 
-  override render() { return <main class="lists" ref={(el) => { this.row = el }}>{this.props.children}</main> }
+  override render() { return <div class="held"><main class="lists" ref={(el) => { this.row = el }}>{this.props.children}</main><Bar flat /></div> }
 }
 
 /**

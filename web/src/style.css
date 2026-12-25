@@ -26,10 +26,10 @@ h1, h2, h3, p { margin: 0 }
 h1 { font-size: 34px; line-height: 1.08; font-weight: 800; letter-spacing: -.02em; overflow-wrap: anywhere } h2 { font-size: 21px; font-weight: 750; line-height: 1.2; overflow-wrap: anywhere } h3 { font-size: 16px; font-weight: 700 }
 button, input, textarea { font: inherit; color: inherit } :is(button, a, label:has(input), .check) { cursor: pointer } button:disabled { cursor: default }
 /* Where the scrollbar always shows, as with a mouse on a Mac: no track, and thin inside the page. */
-:root { scrollbar-color: light-dark(#0003, #fff3) transparent } * { scrollbar-width: thin } .lists, .page, .gate, .over { scrollbar-width: auto } .over { scrollbar-color: #fff6 transparent } .dlg { scrollbar-color: light-dark(#0003, #fff3) transparent }
+:root { scrollbar-color: light-dark(#0003, #fff3) transparent } * { scrollbar-width: thin } .gate, .over { scrollbar-width: auto } .over { scrollbar-color: #fff6 transparent } .dlg { scrollbar-color: light-dark(#0003, #fff3) transparent }
 button { border: 0; background: none; padding: 0; text-align: inherit } a { color: inherit }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px } .field:focus-visible { outline-offset: -2px }
-.kb { position: fixed; inset: 0 0 var(--keys, 0px); display: flex; flex-direction: column; overflow: hidden } .kb > main { min-height: 180px }
+.kb { position: fixed; inset: 0 0 var(--keys, 0px); display: flex; flex-direction: column; overflow: hidden } .kb > :is(main, .held) { min-height: 180px } .held { flex: 1; display: flex; flex-direction: column; position: relative }
 .hint { color: var(--soft); font-size: 14px } .hint.big { font-size: 16px; margin-top: 8px } .strong { font-weight: 650; overflow-wrap: anywhere } .soft { color: var(--soft) }
 .grow { flex: 1 1 180px } .gapped { margin-bottom: 20px } .lead { max-width: 60ch; margin-top: 8px } .bad { color: var(--bad) } .alert { color: var(--bad); font-weight: 600 }
 .btn { min-height: 44px; padding: 0 18px; border-radius: var(--r-button); font-weight: 650; background: var(--act); color: var(--on); display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; white-space: nowrap }
@@ -84,10 +84,14 @@ body:not(.dragging) .card:active { background: color-mix(in oklab, var(--act) 9%
 .num { color: var(--soft); font-size: 14px; font-weight: 600; padding: 0 4px 0 8px; margin-right: auto; white-space: nowrap } .list[data-over=y] .num { color: var(--bad) }
 /* A handle on top of what scrolls, as wide as what can be grabbed. See bar.tsx. */
 .thumb { display: none }
-@media (hover: hover) { :is(.cards, .told, .some) { scrollbar-width: none }
+@media (hover: hover) { :is(.cards, .told, .some, .body, .page, .lists) { scrollbar-width: none }
+  /* What is too small or too rare for a handle keeps the browser's, also only under the pointer. */
+  :is(textarea, .pop, .gate, .over, .md pre, .md table):not(:hover) { scrollbar-color: #0000 #0000 }
   .thumb:not([hidden]) { display: block; position: absolute; top: 0; right: 0; width: 18px; opacity: 0; transition: opacity .18s; touch-action: none; user-select: none; -webkit-user-select: none }
   .thumb::after { content: ''; position: absolute; inset: 0 5px 0 6px; border-radius: 4px; background: light-dark(#0000004d, #ffffff59) }
-  :hover > .thumb, .thumb:active { opacity: 1 } .thumb:is(:hover, :active)::after { background: light-dark(#00000080, #ffffff8c) } :is(.folding, .leaving, .dragging .list, [inert]) > .thumb { display: none } }
+  .thumb.flat { inset: auto auto 0 0; width: auto; height: 18px } .flat::after { inset: 6px 0 5px }
+  .two > .thumb { grid-area: 1 / 1 / -1 / 2 }
+  :hover > .thumb, .thumb:active { opacity: 1 } .two:has(> .does:hover) > .thumb:not(:active) { opacity: 0 } .thumb:is(:hover, :active)::after { background: light-dark(#00000080, #ffffff8c) } :is(.folding, .leaving, .dragging .list, [inert]) > .thumb { display: none } }
 /* Where something is scrolled out of sight, the edge fades. Browsers without scroll timelines show a plain edge. */
 @property --up { syntax: "<length>"; inherits: false; initial-value: 0px } @property --down { syntax: "<length>"; inherits: false; initial-value: 0px }
 @supports (animation-timeline: scroll()) { :is(.cards, .told, .some, .body) { mask-image: linear-gradient(#0000, #000 var(--up), #000 calc(100% - var(--down)), #0000); animation: more-up linear both, more-down linear both; animation-timeline: scroll(self), scroll(self); animation-range: 0 48px, calc(100% - 48px) 100% }
@@ -159,8 +163,8 @@ body:not(.dragging) .card:active { background: color-mix(in oklab, var(--act) 9%
 .ct { display: flex; gap: 8px; align-items: flex-start; padding: 20px 18px 12px 28px } .tt { flex: 1; min-width: 0 } .tt .cid { display: block } .field.title { width: calc(100% + 10px); border-color: transparent; background: transparent; font-size: 25px; font-weight: 750; line-height: 1.2; padding: 6px 8px; margin-left: -10px; resize: none; overflow: hidden } @media (hover: hover) { .field.title:hover { border-color: var(--line) } }
 .note { display: flex; align-items: center; gap: 12px; margin: 0 28px 14px; padding: 10px 10px 10px 16px; border-radius: var(--r-card); background: var(--tint) } :is(.parts, .tools)[inert] { opacity: .7 }
 /* The title and the buttons stay, and what is under them scrolls. */
-.over:has(> .tall) { padding-bottom: min(5vh, 40px) } .tall { display: flex; flex-direction: column; max-height: 100% } .tall > :not(.two) { flex: none } .tall .field.title { max-height: 25dvh; overflow-y: auto } .body { overflow-y: auto; overscroll-behavior: contain; outline: 0; padding: 4px 24px 30px 28px; scroll-padding-block: 34px }
-.two { min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr) 210px; padding-right: 28px; transition: grid-template-columns .18s ease-out } .two.strip { grid-template-columns: minmax(0, 1fr) 40px } .body { grid-area: 1 / 1 }
+.over:has(> .tall) { padding-bottom: min(5vh, 40px) } .tall { display: flex; flex-direction: column; max-height: 100% } .tall > :not(.two) { flex: none } .tall .field.title { max-height: 25dvh; overflow-y: auto } .body { overflow-y: auto; overscroll-behavior: contain; outline: 0; padding: 4px 28px 30px; scroll-padding-block: 34px }
+.two { position: relative; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr) 210px; column-gap: 8px; padding-right: 28px; transition: grid-template-columns .18s ease-out } .two.strip { grid-template-columns: minmax(0, 1fr) 40px } .body { grid-area: 1 / 1 }
 /* The icons stay in their place while the names go. */
 .does { grid-area: 1 / 2; padding: 4px 0 28px } .does, .tools { display: grid; gap: 10px; align-content: start } .does .btn { position: relative; justify-content: flex-start; width: 100%; min-height: 40px; padding: 0 12px; gap: 10px; overflow: hidden } .does svg { flex: none; color: var(--soft) } .does .btn > span:not(.dot, .mark) { transition: opacity .18s } .does .btn .dot { margin: 0 3px }
 .fit svg { transition: rotate .18s } .strip .fit svg { rotate: 180deg } .strip .btn > span:not(.dot, .mark) { opacity: 0 } .strip .choose .mark { position: absolute; left: 13px; margin: 0 } .strip .choose .dot:has(~ .mark) { visibility: hidden }

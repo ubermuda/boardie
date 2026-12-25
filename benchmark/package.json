@@ -1,0 +1,1 @@
+{ "name": "boardie-benchmark", "private": true, "type": "module", "scripts": { "start": "node run.mjs", "report": "node report.mjs" }, "dependencies": { "playwright-core": "1.66.1" } }

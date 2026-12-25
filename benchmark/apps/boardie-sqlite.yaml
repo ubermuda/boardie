@@ -1,0 +1,13 @@
+# compose.sqlite.yaml in this repository, with its defaults. SQLite isn't in 0.3.0, so this
+# is an image built from the main branch: docker build -t boardie:main .
+services:
+  app:
+    image: ${BOARDIE_SQLITE_IMAGE:-boardie:main}
+    cpuset: "0,1"
+    mem_limit: 1g
+    environment:
+      BOARDIE_URL: http://localhost:8099
+      BOARDIE_DATABASE_URL: sqlite:/data/db/boardie.db
+    ports: ["127.0.0.1:8099:8080"]
+    volumes: ["data:/data/db", "files:/data/files"]
+volumes: { data: , files: }

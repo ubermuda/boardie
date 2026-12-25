@@ -1,0 +1,12 @@
+# https://vikunja.io/docs/full-docker-example/
+services:
+  app:
+    image: vikunja/vikunja:2.9.1
+    cpuset: "0,1"
+    mem_limit: 1g
+    environment:
+      VIKUNJA_SERVICE_PUBLICURL: http://localhost:8099
+      VIKUNJA_SERVICE_SECRET: only-for-this-benchmark
+    ports: ["127.0.0.1:8099:3456"]
+    volumes: ["files:/app/vikunja/files", "db:/db"]
+volumes: { files: , db: }

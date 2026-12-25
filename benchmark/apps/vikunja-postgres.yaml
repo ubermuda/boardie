@@ -1,0 +1,23 @@
+# https://vikunja.io/docs/full-docker-example/
+services:
+  app:
+    image: vikunja/vikunja:2.9.1
+    cpuset: "0,1"
+    mem_limit: 1g
+    environment:
+      VIKUNJA_SERVICE_PUBLICURL: http://localhost:8099
+      VIKUNJA_SERVICE_SECRET: only-for-this-benchmark
+      VIKUNJA_DATABASE_HOST: db
+      VIKUNJA_DATABASE_PASSWORD: vikunja
+      VIKUNJA_DATABASE_TYPE: postgres
+      VIKUNJA_DATABASE_USER: vikunja
+      VIKUNJA_DATABASE_DATABASE: vikunja
+    ports: ["127.0.0.1:8099:3456"]
+    volumes: ["files:/app/vikunja/files"]
+  db:
+    image: postgres:18
+    cpuset: "0,1"
+    mem_limit: 1g
+    environment: { POSTGRES_USER: vikunja, POSTGRES_PASSWORD: vikunja, POSTGRES_DB: vikunja }
+    volumes: ["db:/var/lib/postgresql"]
+volumes: { files: , db: }

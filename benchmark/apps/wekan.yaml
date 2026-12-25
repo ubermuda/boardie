@@ -1,0 +1,30 @@
+# https://github.com/wekan/wekan/blob/v13.90/docker-compose.yml with its default database,
+# FerretDB on SQLite. WeKan's file downloads FerretDB when it first starts. Here it is
+# downloaded before, so that the download doesn't count as start time.
+services:
+  app:
+    image: wekanteam/wekan:v13.90
+    cpuset: "0,1"
+    mem_limit: 1g
+    environment:
+      DEFAULT_METEOR_REACTIVITY_ORDER: polling
+      METEOR_REACTIVITY_ORDER: polling
+      DDP_TRANSPORT: sockjs
+      WRITABLE_PATH: /data
+      MONGO_URL: mongodb://db:27017/wekan?directConnection=true
+      ROOT_URL: http://localhost:8099
+      WITH_API: "true"
+      CARDS_LOADING: auto
+      CARD_OPENED_WEBHOOK_ENABLED: "false"
+      BIGEVENTS_PATTERN: NONE
+      BROWSER_POLICY_ENABLED: "true"
+    ports: ["127.0.0.1:8099:8080"]
+    volumes: ["files:/data"]
+  db:
+    image: debian:bookworm-slim
+    cpuset: "0,1"
+    mem_limit: 1g
+    environment: { DO_NOT_TRACK: "1", GODEBUG: multipathtcp=0, FERRETDB_SQLITE_URL: "file:/data/files/db/" }
+    command: ["sh", "-c", "mkdir -p /data/files/db && exec /ferretdb --handler=sqlite --listen-addr=0.0.0.0:27017 --repl-set-name=rs0 --telemetry=disable --log-level=error"]
+    volumes: ["db:/data", "./out/ferretdb:/ferretdb:ro"]
+volumes: { files: , db: }

@@ -1,0 +1,23 @@
+# https://github.com/plankanban/planka/blob/v2.3.1/docker-compose.yml
+services:
+  app:
+    image: ghcr.io/plankanban/planka:2.3.1
+    cpuset: "0,1"
+    mem_limit: 1g
+    environment:
+      BASE_URL: http://localhost:8099
+      DATABASE_URL: postgresql://postgres@db/planka
+      SECRET_KEY: only-for-this-benchmark
+      DEFAULT_ADMIN_EMAIL: sam@example.com
+      DEFAULT_ADMIN_PASSWORD: correct horse battery
+      DEFAULT_ADMIN_NAME: Sam
+      DEFAULT_ADMIN_USERNAME: sam
+    ports: ["127.0.0.1:8099:1337"]
+    volumes: ["data:/app/data"]
+  db:
+    image: postgres:16-alpine
+    cpuset: "0,1"
+    mem_limit: 1g
+    environment: { POSTGRES_DB: planka, POSTGRES_HOST_AUTH_METHOD: trust }
+    volumes: ["db:/var/lib/postgresql/data"]
+volumes: { data: , db: }

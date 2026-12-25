@@ -3,6 +3,8 @@ package mail
 
 import (
 	"context"
+	"crypto/rand"
+	"strings"
 
 	gomail "github.com/wneessen/go-mail"
 
@@ -42,6 +44,9 @@ func (m *Mailer) Send(ctx context.Context, to, subject, text string) error {
 	if err := msg.To(to); err != nil {
 		return err
 	}
+	// The default uses the name of the container, which spam filters don't like.
+	_, domain, _ := strings.Cut(msg.GetFrom()[0].Address, "@")
+	msg.SetMessageIDWithValue(rand.Text() + "@" + domain)
 	msg.Subject(subject)
 	msg.SetBodyString(gomail.TypeTextPlain, text)
 	return m.client.DialAndSendWithContext(ctx, msg)

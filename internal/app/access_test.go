@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"net/http"
+	"net/netip"
 	"regexp"
 	"strings"
 	"testing"
@@ -212,6 +213,31 @@ func TestWithoutAnAccount(t *testing.T) {
 	far.ok("GET", "/api/v1/boards/"+board.ID, nil, nil)
 	near.ok("PATCH", "/api/v1/settings/sign-in", obj{"localSignIn": "ask"}, nil)
 	phone.want("signed-out", false)
+}
+
+// Setup says when Docker hides where a visit comes from, and that never lets anyone skip.
+func TestSetupWithHiddenAddress(t *testing.T) {
+	in := start(t)
+	in.app.API.Network.Gateway = netip.MustParseAddr("172.30.0.1")
+	see := func(c *client) (s struct{ CanSkip, Hidden bool }) {
+		c.ok("GET", "/api/v1/session", nil, &s)
+		return s
+	}
+	hidden := in.from("172.30.0.1")
+	if s := see(hidden); s.CanSkip || !s.Hidden {
+		t.Fatalf("hidden: %+v", s)
+	}
+	hidden.fails(403, "POST", "/api/v1/setup/skip", nil)
+	if s := see(in.from(home)); !s.CanSkip || s.Hidden {
+		t.Fatalf("at home: %+v", s)
+	}
+	if s := see(in.from(outside)); s.CanSkip || s.Hidden {
+		t.Fatalf("outside: %+v", s)
+	}
+	hidden.ok("POST", "/api/v1/setup", obj{"email": email, "password": password}, nil)
+	if see(in.from("172.30.0.1")).Hidden {
+		t.Fatal("only setup says so")
+	}
 }
 
 // The command on the server helps when the network isn't recognised any more.

@@ -36,6 +36,9 @@ star is theirs. Don't change those without asking.
   is local. An email and password can be added later, or an OpenID Connect provider
   connected. Until then the local network can't be set to ask for sign-in, because
   nobody could get in.
+- When Docker hides where a visit comes from, setup says how to go without an account,
+  and when that is safe. It says so to anyone who gets there, and the visit never counts
+  as local because of it.
 - The app doesn't ask for the owner's name. Their own changes say "You", and
   agents see "Owner". ★ The question was theirs: "do we even need a name in a
   single user app?"

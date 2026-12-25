@@ -30,7 +30,9 @@ type Session struct {
 	// AskLocal is true until the person has chosen what happens locally.
 	AskLocal bool `json:"askLocal,omitempty" doc:"The local network setting has not been chosen yet"`
 	// CanSkip is true when setup can go without an account.
-	CanSkip    bool `json:"canSkip,omitempty" doc:"The account can be skipped, because this is the local network"`
+	CanSkip bool `json:"canSkip,omitempty" doc:"The account can be skipped, because this is the local network"`
+	// Hidden never gives access. It only explains why CanSkip is false.
+	Hidden     bool `json:"hidden,omitempty" doc:"Setup can't skip the account, because Docker hides where this visit comes from"`
 	NoPassword bool `json:"noPassword,omitempty" doc:"The install has no email and password"`
 	// Update is a new version nobody has been told about yet.
 	Update *updates.Notice `json:"update,omitempty" doc:"A new version to tell the person about"`
@@ -46,7 +48,7 @@ func (s *Server) Session(ctx context.Context) (Session, error) {
 	out.NoPassword, out.OIDCLinked = err == nil && a.PasswordHash == "", s.oidcLinked(a)
 	switch {
 	case core.KindOf(err) == core.KindNotFound:
-		out.State, out.CanSkip = "setup", v.Local
+		out.State, out.CanSkip, out.Hidden = "setup", v.Local, v.NotLocal == access.HiddenAddress
 	case err != nil:
 		return out, err
 	case v.Actor.OwnerID != "":

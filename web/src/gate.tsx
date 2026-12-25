@@ -71,6 +71,7 @@ function NewAccount({ back }: { back: (() => void) | undefined }) {
       {alert}
       <button class="btn" type="submit" {...saving(busy)}>Continue</button>
       {back && <button class="btn sec" type="button" onClick={back}>Back</button>}
+      {session.value.hidden && <p class="hint">You can go without an account if nobody outside your network can reach this app. Docker hides where visits come from, so you have to tell it: set <code>BOARDIE_ONLY_LOCAL=true</code> in <code>.env</code>, run <code>docker compose up -d</code>, and reload this page.</p>}
     </form>
   )
 }

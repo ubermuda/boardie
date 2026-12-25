@@ -14,6 +14,22 @@
 A new install uses about 85 MB of memory, PostgreSQL included, and runs fine on one
 core.
 
+### On a Mac, or only for one computer
+
+Docker Desktop hides where visits come from, so setup asks for an account. To go
+without one, keep the app to this computer and say that every visit is local, in `.env`:
+
+```sh
+BOARDIE_URL=http://localhost:8080
+BOARDIE_PORT=127.0.0.1:8080
+BOARDIE_ONLY_LOCAL=true
+```
+
+With the first number in `BOARDIE_PORT`, nothing else on your network can open the app. To
+use it from your phone too, leave that line out and put this computer's address in
+`BOARDIE_URL`. Then `BOARDIE_ONLY_LOCAL` is only safe while your router doesn't pass that
+port on from the internet.
+
 ### Your own PostgreSQL
 
 Remove the `db` service from `compose.yaml` and point `BOARDIE_DATABASE_URL` at

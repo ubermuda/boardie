@@ -85,5 +85,5 @@ type Store interface {
 
 // Mailer sends email. It is nil when no email server is set up.
 type Mailer interface {
-	Send(ctx context.Context, to, subject, text string) error
+	Send(ctx context.Context, to string, e core.Email) error
 }

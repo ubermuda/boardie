@@ -54,7 +54,7 @@ func New(ctx context.Context, c config.Config, version string) (*App, error) {
 	a := &App{Config: c, DB: d}
 	var mailer access.Mailer
 	if c.SMTP.Host != "" {
-		if mailer, err = mail.New(c.SMTP); err != nil {
+		if mailer, err = mail.New(c.SMTP, c.URL); err != nil {
 			d.Close()
 			return nil, err
 		}

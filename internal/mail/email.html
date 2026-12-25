@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<title>{{.Subject}}</title>
+<style>
+:root { color-scheme: light dark; supported-color-schemes: light dark }
+@media (max-width: 500px) { .box { padding: 24px !important } }
+@media (prefers-color-scheme: dark) {
+  .page { background: #0e131d !important }
+  .box { background: #20242b !important }
+  .ink { color: #eef0f3 !important }
+  .soft { color: #a9b0bc !important }
+  .act { background: #7586ab !important; color: #10131a !important }
+  .line { border-color: #3b404a !important }
+  .day { display: none !important }
+  .night { display: block !important }
+}
+</style>
+</head>
+<body class="page" style="margin:0;padding:0;background:#dbe6fc">
+<table role="presentation" class="page" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#dbe6fc" style="background:#dbe6fc">
+<tr><td align="center" style="padding:32px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:460px;font-family:Figtree,system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;text-align:left">
+<tr><td class="box ink" bgcolor="#ffffff" style="background:#ffffff;border-radius:14px;padding:30px;color:#14171c;font-size:16px;line-height:1.45">
+<img class="day" src="cid:{{.Bird}}" width="52" height="52" alt="" style="display:block;border:0">
+<img class="night" src="cid:{{.BirdDark}}" width="52" height="52" alt="" style="display:none;border:0;mso-hide:all">
+<h1 class="ink" style="margin:18px 0 0;color:#14171c;font-size:30px;line-height:1.1;font-weight:800;letter-spacing:-.02em">{{.Subject}}</h1>
+<p style="margin:18px 0 0">{{.Text}}</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:20px 0 0">
+<tr><td class="act" align="center" height="44" bgcolor="#5370ac" style="background:#5370ac;border-radius:8px"><a class="act" href="{{.Link}}" style="display:block;padding:0 18px;border-radius:8px;background:#5370ac;color:#ffffff;font-size:16px;font-weight:650;line-height:44px;text-decoration:none">{{.Button}}</a></td></tr>
+</table>
+<p class="soft" style="margin:20px 0 0;color:#565d69;font-size:14px">{{.Note}}</p>
+<p class="soft line" style="margin:20px 0 0;padding:18px 0 0;border-top:1px solid #d9dce2;color:#565d69;font-size:14px">If the button doesn’t work, open this link:<br><a class="soft" href="{{.Link}}" style="color:#565d69;overflow-wrap:anywhere;word-break:break-word">{{.Link}}</a></p>
+</td></tr>
+<tr><td class="soft" align="center" style="padding:18px 12px 0;color:#565d69;font-size:13px;line-height:1.45">Sent by Boardie at <a class="soft" href="{{.Home}}" style="color:#565d69;overflow-wrap:anywhere">{{.Home}}</a></td></tr>
+</table>
+</td></tr>
+</table>
+</body>
+</html>

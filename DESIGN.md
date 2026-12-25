@@ -501,6 +501,19 @@ radio buttons, and the loading ring are always circles.
 - When the page opens, the cards fade in and rise a little, once, in 900 ms. The form is there from the first frame.
 - Below 861 px only the form is left. With less motion the cards stand still.
 
+## Emails
+
+- They look like the pages before the boards: the bird at 52 px, a title, a line of text, and
+  one filled button as wide as the text, in light and dark.
+- Under the button are smaller gray text and the whole link, for when the button doesn't work.
+  The last line says which install sent it.
+- Nothing loads from a server, so the font is the device's own unless it has Figtree. The bird
+  comes with the email, once for light and once for dark. Without it nothing is lost.
+- The plain text says the same. Both are made from the same words in `internal/mail`, so a
+  new email only brings its text.
+- The light look is written on each element, because some mail apps drop the styles at the
+  top. The dark look is only there, so those apps show the light one.
+
 ## Words
 
 - Short, plain sentences. Say "agents and scripts" and "key", never identity, token,

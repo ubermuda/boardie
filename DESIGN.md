@@ -214,8 +214,9 @@ radio buttons, and the loading ring are always circles.
 
 - ★ Comments need real design, not a plain list. Each has a round face, the name
   and time, and the text in a bubble.
-- A person's face is an icon in the main color. An agent's is its initial in a
-  lighter one.
+- A person's face is an icon in the main color. An agent's is its initial.
+- ★ Each agent has its own color, the same every time. There are eight soft ones, all
+  equally light, so none stands out. The face is in line with the name.
 - ★ A robot icon marks what an agent or script did, in comments and in the history. Its
   tooltip and its name for screen readers are "Automated".
 

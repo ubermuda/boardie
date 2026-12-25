@@ -168,7 +168,7 @@ func (d *DB) UpdateItem(ctx context.Context, i boards.Item) error {
 func (d *DB) DeleteItem(ctx context.Context, id core.ID) error { return d.q(ctx).DeleteItem(ctx, id) }
 
 func comment(r db.Comment) boards.Comment {
-	return boards.Comment{ID: r.ID, CardID: r.CardID, Author: core.ActorRef{Name: r.AuthorName, Automated: r.AuthorAutomated}, Text: r.Text, CreatedAt: r.CreatedAt, EditedAt: r.EditedAt}
+	return boards.Comment{ID: r.ID, CardID: r.CardID, Author: core.ActorRef{Name: r.AuthorName, Automated: r.AuthorAutomated, AgentID: r.AuthorAgent, Color: r.AuthorColor}, Text: r.Text, CreatedAt: r.CreatedAt, EditedAt: r.EditedAt}
 }
 
 func (d *DB) Comments(ctx context.Context, card core.ID) ([]boards.Comment, error) {
@@ -182,7 +182,7 @@ func (d *DB) Comment(ctx context.Context, owner, id core.ID) (boards.Comment, er
 }
 
 func (d *DB) InsertComment(ctx context.Context, c boards.Comment) error {
-	return translate(d.q(ctx).InsertComment(ctx, db.InsertCommentParams{ID: c.ID, CardID: c.CardID, AuthorName: c.Author.Name, AuthorAutomated: c.Author.Automated, Text: c.Text, CreatedAt: c.CreatedAt}), "comment")
+	return translate(d.q(ctx).InsertComment(ctx, db.InsertCommentParams{ID: c.ID, CardID: c.CardID, AuthorName: c.Author.Name, AuthorAutomated: c.Author.Automated, AuthorAgent: c.Author.AgentID, AuthorColor: c.Author.Color, Text: c.Text, CreatedAt: c.CreatedAt}), "comment")
 }
 
 func (d *DB) UpdateComment(ctx context.Context, c boards.Comment) error {

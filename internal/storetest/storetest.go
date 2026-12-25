@@ -47,7 +47,7 @@ func Run(t *testing.T, open func(testing.TB) DB) {
 			db := open(t)
 			f := &fixture{db: db, s: boards.NewService(db, db, db), owner: core.NewID()}
 			f.ctx = core.WithActor(t.Context(), core.Actor{OwnerID: f.owner, Name: "sam@example.com"})
-			f.agent = core.WithActor(t.Context(), core.Actor{OwnerID: f.owner, AgentID: core.NewID(), Name: "Claude Code"})
+			f.agent = core.WithActor(t.Context(), core.Actor{OwnerID: f.owner, AgentID: core.NewID(), Name: "Claude Code", Color: "rose"})
 			fn(t, f)
 		})
 	}
@@ -336,13 +336,14 @@ func testComments(t *testing.T, f *fixture) {
 	equal(t, m.Text, "hello\nthere")
 	must(f.s.CreateComment(f.ctx, c.ID, nil, "second"))(t)
 	e := must(f.s.UpdateComment(f.ctx, m.ID, "changed"))(t)
-	if e.EditedAt == nil || e.Author.Name != "Claude Code" {
+	if e.EditedAt == nil || e.Author.Name != "Claude Code" || e.Author.Color != "rose" || e.Author.AgentID == nil {
 		t.Fatalf("comment: %+v", e)
 	}
 	ok(t, f.s.DeleteComment(f.ctx, m.ID))
 	v := must(f.s.Card(f.ctx, c.ID))(t)
 	equal(t, v.Card.Comments, 1)
 	equal(t, len(v.Comments), 1)
+	equal(t, v.Comments[0].Author, core.ActorRef{Name: v.Comments[0].Author.Name})
 	equal(t, v.History[0].Text, "deleted a comment by Claude Code")
 	fails(t, second(f.s.CreateComment(f.ctx, c.ID, nil, " \n")), core.KindInvalid)
 }

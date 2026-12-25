@@ -12,7 +12,7 @@ import { back, boardPath } from './router'
 import { canEdit, loadCard, loadHistory, problem, run, session, shownBoard, shownCard, type ShownCard } from './store'
 import { toast } from './toast'
 import type { Attachment, Comment, HistoryEntry, Item } from './types'
-import { Act, Auto, Clip, Close, Dialog, Edit, focus, Person, plural, Plus, question, Speech, State, Text, Time, useLeave, Wait, who } from './ui'
+import { Act, Auto, Clip, Close, Dialog, Edit, Face, focus, Person, plural, Plus, question, Speech, State, Text, Time, useLeave, Wait, who } from './ui'
 
 const sure = (title: string, text: string, label: string, yes: () => void) => { question.value = { title, text, label, yes } }
 
@@ -229,7 +229,7 @@ function CommentLine({ card, m }: { card: string; m: Comment }) {
   const name = who(m.author)
   return (
     <article class="cm">
-      <span class={'face' + (m.author.automated ? ' auto' : '')} aria-hidden="true">{m.author.automated ? name.slice(0, 1).toUpperCase() : <Person />}</span>
+      {m.author.automated ? <Face name={name} color={m.author.color} /> : <span class="face" aria-hidden="true"><Person /></span>}
       <div>
         <div class="cmh"><strong>{name}</strong>{m.author.automated && <Auto />}<Time at={m.createdAt} />{m.editedAt && <span class="hint">Edited</span>}<State id={m.id} /></div>
         {draft === null

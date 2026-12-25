@@ -290,13 +290,13 @@ func (s *Server) tools(srv *mcp.Server) {
 			l, err := s.boards.CreateList(ctx, in.BoardID, boards.NewList{Name: in.Name, Color: in.Color, CardLimit: in.CardLimit, Placement: in.to()})
 			return toList(l), err
 		})
-	add(srv, repeats, "update_list", "Change a list", "Changes a list's name, color, card limit, or whether it is collapsed.",
+	add(srv, repeats, "update_list", "Change a list", "Changes a list's name, color, card limit, or whether it starts collapsed.",
 		func(ctx context.Context, in struct {
 			ListID    core.ID `json:"listId"`
 			Name      *string `json:"name,omitempty"`
 			Color     *string `json:"color,omitempty" jsonschema:"none, sky, lime, amber, rose or lilac"`
 			CardLimit *int    `json:"cardLimit,omitempty" jsonschema:"0 removes the limit"`
-			Collapsed *bool   `json:"collapsed,omitempty"`
+			Collapsed *bool   `json:"collapsed,omitempty" jsonschema:"for browsers that have not shown the list yet, the others remember their own"`
 		}) (list, error) {
 			l, err := s.boards.UpdateList(ctx, in.ListID, boards.ListPatch{Name: in.Name, Color: in.Color, CardLimit: in.CardLimit, Collapsed: in.Collapsed})
 			return toList(l), err

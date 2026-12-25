@@ -27,7 +27,7 @@ type List struct {
 	Name       string     `json:"name"`
 	Color      string     `json:"color" enum:"none,sky,lime,amber,rose,lilac"`
 	CardLimit  int        `json:"cardLimit" doc:"0 means no limit"`
-	Collapsed  bool       `json:"collapsed"`
+	Collapsed  bool       `json:"collapsed" doc:"How it starts in a browser that hasn't shown it yet"`
 	Position   string     `json:"position" doc:"Sorts the lists of a board, compared byte by byte"`
 	ArchivedAt *time.Time `json:"archivedAt,omitempty"`
 }

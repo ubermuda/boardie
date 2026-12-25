@@ -573,7 +573,7 @@ export interface paths {
         head?: never;
         /**
          * Change a list
-         * @description Its name, color, card limit, or whether it is collapsed.
+         * @description Its name, color, card limit, or whether it starts collapsed.
          */
         patch: operations["update-list"];
         trace?: never;
@@ -1248,6 +1248,7 @@ export interface components {
              * @description 0 means no limit
              */
             cardLimit: number;
+            /** @description How it starts in a browser that hasn't shown it yet */
             collapsed: boolean;
             /** @enum {string} */
             color: "none" | "sky" | "lime" | "amber" | "rose" | "lilac";
@@ -1386,6 +1387,7 @@ export interface components {
              * @description 0 removes the limit
              */
             cardLimit?: number;
+            /** @description For browsers that haven't shown the list yet. The others remember their own. */
             collapsed?: boolean;
             /** @enum {string} */
             color?: "none" | "sky" | "lime" | "amber" | "rose" | "lilac";

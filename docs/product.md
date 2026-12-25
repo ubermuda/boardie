@@ -19,6 +19,10 @@ star is theirs. Don't change those without asking.
   card moved to another list goes to the bottom, as when it is dropped on a collapsed
   list. In a text field the browser's own menu opens. On a touch screen there is no such
   menu, because holding a card picks it up.
+- ★ Each device remembers its own collapsed lists. The first time it shows a list, that
+  starts as the board has it. `collapsed` in the API and MCP sets that start, and changes
+  nothing on a device that has shown the list before.
+- A tap just beside a collapsed list doesn't expand it, though phones pass such a tap on.
 - A change by somebody else never interrupts what a person is doing. A list stays
   open while a card is being written in it, or its name is being changed, and
   collapses after that. If the list is archived meanwhile, the half-written card

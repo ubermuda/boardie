@@ -3,7 +3,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { signal, useComputed } from '@preact/signals'
 import { archiveBoard, archiveCard, archiveList, boardColors, createCard, createList, listColors, moveCard, moveList, renameCard, updateBoard, updateList } from './actions'
 import { cardContext, CardMenu, cardMenu, menuAt } from './cardmenu'
-import { cancel, drag, dropped, ghost, over, press } from './drag'
+import { cancel, drag, dropped, ghost, missed, over, press } from './drag'
+import { fold, settle } from './folds'
 import { Cards, Name, Panel, Row } from './lists'
 import { cardPath } from './router'
 import { byPosition, canEdit, expectCard, loadBoard, run, shownBoard, states, touched, type ShownBoard, type Touch } from './store'
@@ -52,6 +53,7 @@ function Lists({ b }: { b: ShownBoard }) {
   const gone = on && typed.trim() && !b.lists.some((l) => l.id === on) ? before.current.find((l) => l.id === on) : undefined
   const lists = gone ? [...b.lists, gone].sort(byPosition) : b.lists
   before.current = lists
+  useEffect(() => settle(b.board.id, b.lists), [b])
   // What is in the hand can be archived by somebody else.
   const lost = !!d && (d.kind === 'list' ? !b.lists.some((l) => l.id === d.id) : ![...b.cards.values()].some((cs) => cs.some((c) => c.id === d.id)))
   useEffect(() => { if (lost) { toast(`${d!.title} was archived meanwhile`); cancel() } }, [lost])
@@ -87,7 +89,7 @@ function Column({ list: l, cards, index, last, moving, gone }: { list: List; car
   const shut = l.collapsed && !gone && !isAdding && !isRenaming && !menuOpen
   const down = (e: PointerEvent) => { if (!gone) press(e, 'list', l.boardId) }
   // Only the keyboard keeps the focus here. After a click, a stray Space would undo it.
-  const collapse = (e: MouseEvent) => { menu.value = null; if (isAdding) adding.value = null; if (dropped() || l.collapsed !== shut) return; updateList(l.id, { collapsed: !shut }); if (!e.detail) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-list="${l.id}"] :is(.fold, .open)`)?.focus({ preventScroll: true })) }
+  const collapse = (e: MouseEvent) => { menu.value = null; if (isAdding) adding.value = null; if (dropped() || l.collapsed !== shut || shut && missed(e)) return; fold(l, !shut); if (!e.detail) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-list="${l.id}"] :is(.fold, .open)`)?.focus({ preventScroll: true })) }
 
   if (shut) return (
     <Panel shut data-lc={l.color} data-list={l.id} data-title={l.name} data-shut="y" data-aim={aim ? 'y' : undefined} style={moving ? 'display:none' : ''}>

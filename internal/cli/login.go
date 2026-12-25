@@ -25,9 +25,9 @@ import (
 
 func (a *app) login() *cobra.Command {
 	var name string
-	var withKey bool
+	var withKey, readOnly bool
 	c := command("login [address]", "Sign in, by approving it in your browser",
-		"boardie login https://boardie.example.com\nboardie login --name \"Backup script\"\nboardie login --with-key < key.txt", cobra.MaximumNArgs(1),
+		"boardie login https://boardie.example.com\nboardie login --name \"Backup script\"\nboardie login --read-only\nboardie login --with-key < key.txt", cobra.MaximumNArgs(1),
 		func(ctx context.Context, args []string) error {
 			old, err := load()
 			if err != nil {
@@ -50,7 +50,7 @@ func (a *app) login() *cobra.Command {
 			if withKey {
 				s.Key, err = a.readKey()
 			} else {
-				err = a.approve(ctx, &s, name)
+				err = a.approve(ctx, &s, name, readOnly)
 			}
 			if err != nil {
 				return err
@@ -62,14 +62,37 @@ func (a *app) login() *cobra.Command {
 			if _, err := call[[]boards.BoardSummary](ctx, a, "GET", "/boards", nil); err != nil {
 				return err
 			}
+			how, err := a.access(ctx)
+			if err != nil {
+				return err
+			}
 			if err := locked(ctx, s.save); err != nil {
 				return err
 			}
-			return a.say(ok, "You are signed in to %s.", s.URL)
+			return a.say(obj{"ok": true, "readOnly": how.readOnly}, "You are signed in to %s, with %s.", s.URL, how)
 		})
 	c.Flags().StringVar(&name, "name", "Boardie CLI", "shown next to every change; you can still change it in the browser")
+	c.Flags().BoolVar(&readOnly, "read-only", false, "ask for access that can't change anything; the owner decides in the browser")
 	c.Flags().BoolVar(&withKey, "with-key", false, "read a key from the input instead of opening a browser")
+	c.MarkFlagsMutuallyExclusive("read-only", "with-key") // a key has its own access
 	return c
+}
+
+// granted is what this sign-in may do.
+type granted struct{ readOnly bool }
+
+func (g granted) String() string {
+	if g.readOnly {
+		return "read-only access"
+	}
+	return "full access"
+}
+
+func (a *app) access(ctx context.Context) (granted, error) {
+	s, err := call[struct {
+		ReadOnly bool `json:"readOnly"`
+	}](ctx, a, "GET", "/session", nil)
+	return granted{s.v.ReadOnly}, err
 }
 
 func (a *app) readKey() (string, error) {
@@ -100,7 +123,7 @@ func openBrowser(u string) error {
 }
 
 // approve signs in through the browser, the way agents do.
-func (a *app) approve(ctx context.Context, s *saved, name string) error {
+func (a *app) approve(ctx context.Context, s *saved, name string, readOnly bool) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	h := httpClient()
@@ -170,6 +193,9 @@ func (a *app) approve(ctx context.Context, s *saved, name string) error {
 		srv.Shutdown(end)
 	}()
 
+	if readOnly {
+		conf.Scopes = []string{"read"}
+	}
 	at := conf.AuthCodeURL(state, oauth2.S256ChallengeOption(proof), oauth2.SetAuthURLParam("resource", s.URL))
 	fmt.Fprintf(a.err, "Approve this in your browser:\n%s\n", at)
 	openBrowser(at) // the address is on the screen when this fails
@@ -217,6 +243,10 @@ func (a *app) status() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return a.say(obj{"url": a.api.url, "boards": len(all.v)}, "You are signed in to %s, with %s.", a.api.url, count(len(all.v), "board"))
+		how, err := a.access(ctx)
+		if err != nil {
+			return err
+		}
+		return a.say(obj{"url": a.api.url, "boards": len(all.v), "readOnly": how.readOnly}, "You are signed in to %s, with %s to %s.", a.api.url, how, count(len(all.v), "board"))
 	})
 }

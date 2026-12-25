@@ -4,11 +4,16 @@ Boardie is a kanban board app, at {{.URL}}. Boards have lists, and lists have ca
 A card has a title, a description in Markdown, checklists, comments and files.
 A board has a short code, such as HOME, and its cards are HOME-1, HOME-2 and so on.
 Codes work wherever an ID does, and in links: {{.URL}}/b/HOME-42.
-You can do everything the owner can do on boards. Your changes show under your
-own name, so use your own connection, not another agent's.
+You can do everything the owner can do on boards, unless they gave you read-only access.
+Your changes show under your own name, so use your own connection, not another agent's.
 
 You need the owner's approval once. They can end it at any time in
 {{.URL}}/settings.
+
+If you only need to read, ask for read-only access: `boardie login --read-only`, or the
+OAuth scope `read` over MCP. The owner decides what you get. When you are told that you
+have read-only access, don't look for a way around it. Tell the owner what you wanted to
+change: only they can give you more, in {{.URL}}/settings.
 
 ## Pick one way to connect
 
@@ -70,8 +75,9 @@ example when they ask you something in a comment. Set it up only after they say 
 
 It needs two things, also if you are connected over MCP:
 
-- The command line from above, signed in. Watching also works without that where the
-  board opens in a browser without signing in, with its address in `BOARDIE_URL`.
+- The command line from above, signed in. Read-only access is enough to watch, but not to
+  answer. Watching also works without signing in where the board opens in a browser
+  without it, with its address in `BOARDIE_URL`.
 - Something that keeps running on the owner's computer and wakes you when a command ends,
   such as a background command in your app. It stops when the computer sleeps or your app
   is closed. Tell the owner so, and how to stop it.

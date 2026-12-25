@@ -349,7 +349,7 @@ func cleanName(name string) (string, error) {
 }
 
 // AddAgent connects an agent or script and returns its key, which is not kept.
-func (s *Service) AddAgent(ctx context.Context, name string) (Agent, string, error) {
+func (s *Service) AddAgent(ctx context.Context, name string, readOnly bool) (Agent, string, error) {
 	name, err := cleanName(name)
 	if err != nil {
 		return Agent{}, "", err
@@ -357,7 +357,7 @@ func (s *Service) AddAgent(ctx context.Context, name string) (Agent, string, err
 	raw := make([]byte, 30)
 	rand.Read(raw)
 	key := keyPrefix + base64.RawURLEncoding.EncodeToString(raw)
-	g := Agent{ID: core.NewID(), Name: name, Icon: iconOfName(name), Kind: ByKey, KeyEnding: key[len(key)-4:], CreatedAt: core.Now()}
+	g := Agent{ID: core.NewID(), Name: name, Icon: iconOfName(name), Kind: ByKey, KeyEnding: key[len(key)-4:], CreatedAt: core.Now(), ReadOnly: readOnly}
 	err = s.writeAgent(ctx, "agent.connected", func(ctx context.Context, a core.Actor) (core.Change, error) {
 		others, err := s.store.Agents(ctx, a.OwnerID)
 		if err != nil {
@@ -396,7 +396,7 @@ func nameTaken() error {
 
 // ApproveAgent connects an agent that was approved in the browser. The app is
 // what the agent calls itself, and the name what the person made of it.
-func (s *Service) ApproveAgent(ctx context.Context, name, app string, also func(ctx context.Context, g Agent) error) error {
+func (s *Service) ApproveAgent(ctx context.Context, name, app string, readOnly bool, also func(ctx context.Context, g Agent) error) error {
 	name, err := cleanName(name)
 	if err != nil {
 		return err
@@ -409,7 +409,7 @@ func (s *Service) ApproveAgent(ctx context.Context, name, app string, also func(
 		if taken(others, name) {
 			return core.Change{}, nameTaken()
 		}
-		g := Agent{ID: core.NewID(), Name: name, Color: nextColor(others), Icon: iconOf(app), Kind: ByApproval, CreatedAt: core.Now()}
+		g := Agent{ID: core.NewID(), Name: name, Color: nextColor(others), Icon: iconOf(app), Kind: ByApproval, CreatedAt: core.Now(), ReadOnly: readOnly}
 		if err := s.store.InsertAgent(ctx, a.OwnerID, g, nil); err != nil {
 			return core.Change{}, err
 		}
@@ -417,8 +417,9 @@ func (s *Service) ApproveAgent(ctx context.Context, name, app string, also func(
 	})
 }
 
-// ChangeAgent changes the name shown next to future changes, the icon, or both.
-func (s *Service) ChangeAgent(ctx context.Context, id core.ID, name, icon *string) (g Agent, err error) {
+// ChangeAgent changes the name shown next to future changes, the icon, and whether it
+// can only read, which holds from its next request. What is nil stays as it is.
+func (s *Service) ChangeAgent(ctx context.Context, id core.ID, name, icon *string, readOnly *bool) (g Agent, err error) {
 	if name != nil {
 		clean, err := cleanName(*name)
 		if err != nil {
@@ -451,6 +452,12 @@ func (s *Service) ChangeAgent(ctx context.Context, id core.ID, name, icon *strin
 		if icon != nil {
 			g.Icon = *icon
 			if err := s.store.SetAgentIcon(ctx, id, g.Icon); err != nil {
+				return core.Change{}, err
+			}
+		}
+		if readOnly != nil {
+			g.ReadOnly = *readOnly
+			if err := s.store.SetAgentReadOnly(ctx, id, g.ReadOnly); err != nil {
 				return core.Change{}, err
 			}
 		}
@@ -511,5 +518,5 @@ func (s *Service) active(ctx context.Context, owner core.ID, g Agent, err error)
 			return core.Actor{}, err
 		}
 	}
-	return core.Actor{OwnerID: owner, AgentID: g.ID, Name: g.Name, Color: g.Color, Icon: g.Icon}, nil
+	return core.Actor{OwnerID: owner, AgentID: g.ID, Name: g.Name, Color: g.Color, Icon: g.Icon, ReadOnly: g.ReadOnly}, nil
 }

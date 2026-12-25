@@ -36,7 +36,7 @@ func (q *Queries) Account(ctx context.Context) (Account, error) {
 }
 
 const agent = `-- name: Agent :one
-SELECT id, owner_id, name, kind, key_hash, key_ending, created_at, last_active_at, color, icon FROM agents WHERE id = $1
+SELECT id, owner_id, name, kind, key_hash, key_ending, created_at, last_active_at, color, icon, read_only FROM agents WHERE id = $1
 `
 
 func (q *Queries) Agent(ctx context.Context, id core.ID) (Agent, error) {
@@ -53,12 +53,13 @@ func (q *Queries) Agent(ctx context.Context, id core.ID) (Agent, error) {
 		&i.LastActiveAt,
 		&i.Color,
 		&i.Icon,
+		&i.ReadOnly,
 	)
 	return i, err
 }
 
 const agentByKey = `-- name: AgentByKey :one
-SELECT id, owner_id, name, kind, key_hash, key_ending, created_at, last_active_at, color, icon FROM agents WHERE key_hash = $1
+SELECT id, owner_id, name, kind, key_hash, key_ending, created_at, last_active_at, color, icon, read_only FROM agents WHERE key_hash = $1
 `
 
 func (q *Queries) AgentByKey(ctx context.Context, keyHash []byte) (Agent, error) {
@@ -75,12 +76,13 @@ func (q *Queries) AgentByKey(ctx context.Context, keyHash []byte) (Agent, error)
 		&i.LastActiveAt,
 		&i.Color,
 		&i.Icon,
+		&i.ReadOnly,
 	)
 	return i, err
 }
 
 const agents = `-- name: Agents :many
-SELECT id, owner_id, name, kind, key_hash, key_ending, created_at, last_active_at, color, icon FROM agents WHERE owner_id = $1 ORDER BY created_at, id
+SELECT id, owner_id, name, kind, key_hash, key_ending, created_at, last_active_at, color, icon, read_only FROM agents WHERE owner_id = $1 ORDER BY created_at, id
 `
 
 func (q *Queries) Agents(ctx context.Context, ownerID core.ID) ([]Agent, error) {
@@ -103,6 +105,7 @@ func (q *Queries) Agents(ctx context.Context, ownerID core.ID) ([]Agent, error) 
 			&i.LastActiveAt,
 			&i.Color,
 			&i.Icon,
+			&i.ReadOnly,
 		); err != nil {
 			return nil, err
 		}
@@ -197,7 +200,7 @@ func (q *Queries) InsertAccount(ctx context.Context, arg InsertAccountParams) er
 }
 
 const insertAgent = `-- name: InsertAgent :exec
-INSERT INTO agents (id, owner_id, name, kind, key_hash, key_ending, created_at, color, icon) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+INSERT INTO agents (id, owner_id, name, kind, key_hash, key_ending, created_at, color, icon, read_only) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 `
 
 type InsertAgentParams struct {
@@ -210,6 +213,7 @@ type InsertAgentParams struct {
 	CreatedAt time.Time
 	Color     string
 	Icon      string
+	ReadOnly  bool
 }
 
 func (q *Queries) InsertAgent(ctx context.Context, arg InsertAgentParams) error {
@@ -223,6 +227,7 @@ func (q *Queries) InsertAgent(ctx context.Context, arg InsertAgentParams) error 
 		arg.CreatedAt,
 		arg.Color,
 		arg.Icon,
+		arg.ReadOnly,
 	)
 	return err
 }
@@ -296,6 +301,20 @@ type SetAgentIconParams struct {
 
 func (q *Queries) SetAgentIcon(ctx context.Context, arg SetAgentIconParams) error {
 	_, err := q.db.Exec(ctx, setAgentIcon, arg.Icon, arg.ID)
+	return err
+}
+
+const setAgentReadOnly = `-- name: SetAgentReadOnly :exec
+UPDATE agents SET read_only = $2 WHERE id = $1
+`
+
+type SetAgentReadOnlyParams struct {
+	ID       core.ID
+	ReadOnly bool
+}
+
+func (q *Queries) SetAgentReadOnly(ctx context.Context, arg SetAgentReadOnlyParams) error {
+	_, err := q.db.Exec(ctx, setAgentReadOnly, arg.ID, arg.ReadOnly)
 	return err
 }
 

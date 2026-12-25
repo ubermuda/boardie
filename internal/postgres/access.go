@@ -48,7 +48,7 @@ func (d *DB) Secret(ctx context.Context, name string, fresh []byte) ([]byte, err
 }
 
 func agent(r db.Agent) access.Agent {
-	return access.Agent{ID: r.ID, Name: r.Name, Color: r.Color, Icon: r.Icon, Kind: r.Kind, KeyEnding: r.KeyEnding, CreatedAt: r.CreatedAt, LastActiveAt: r.LastActiveAt}
+	return access.Agent{ID: r.ID, Name: r.Name, Color: r.Color, Icon: r.Icon, Kind: r.Kind, KeyEnding: r.KeyEnding, CreatedAt: r.CreatedAt, LastActiveAt: r.LastActiveAt, ReadOnly: r.ReadOnly}
 }
 
 func (d *DB) Agents(ctx context.Context, owner core.ID) ([]access.Agent, error) {
@@ -68,7 +68,7 @@ func (d *DB) AgentByKey(ctx context.Context, keyHash []byte) (core.ID, access.Ag
 
 func (d *DB) InsertAgent(ctx context.Context, owner core.ID, a access.Agent, keyHash []byte) error {
 	return translate(d.q(ctx).InsertAgent(ctx, db.InsertAgentParams{
-		ID: a.ID, OwnerID: owner, Name: a.Name, Color: a.Color, Icon: a.Icon, Kind: a.Kind, KeyHash: keyHash, KeyEnding: a.KeyEnding, CreatedAt: a.CreatedAt,
+		ID: a.ID, OwnerID: owner, Name: a.Name, Color: a.Color, Icon: a.Icon, Kind: a.Kind, KeyHash: keyHash, KeyEnding: a.KeyEnding, CreatedAt: a.CreatedAt, ReadOnly: a.ReadOnly,
 	}), "agent or script")
 }
 
@@ -78,6 +78,10 @@ func (d *DB) RenameAgent(ctx context.Context, id core.ID, name string) error {
 
 func (d *DB) SetAgentIcon(ctx context.Context, id core.ID, icon string) error {
 	return d.q(ctx).SetAgentIcon(ctx, db.SetAgentIconParams{ID: id, Icon: icon})
+}
+
+func (d *DB) SetAgentReadOnly(ctx context.Context, id core.ID, readOnly bool) error {
+	return d.q(ctx).SetAgentReadOnly(ctx, db.SetAgentReadOnlyParams{ID: id, ReadOnly: readOnly})
 }
 
 func (d *DB) DeleteAgent(ctx context.Context, owner, id core.ID) error {

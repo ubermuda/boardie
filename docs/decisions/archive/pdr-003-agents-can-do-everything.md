@@ -1,6 +1,6 @@
 # PDR-003: Agents can do everything on boards
 
-- Status: Accepted
+- Status: Replaced by [PDR-016](../pdr-016-read-only-agents.md)
 - Date: 2026-12-23
 - Decided by: the owner. The limits were chosen while building.
 

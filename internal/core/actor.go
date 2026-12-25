@@ -13,6 +13,17 @@ type Actor struct {
 	Color string
 	// Icon is empty when none was chosen or found yet.
 	Icon string
+	// ReadOnly is for an agent that can look at everything and change nothing.
+	ReadOnly bool
+}
+
+// MayChange fails for an agent with read-only access. The API and MCP ask first,
+// for everything that isn't marked as reading. The modules and Publish ask again.
+func (a Actor) MayChange() error {
+	if a.ReadOnly {
+		return Forbidden("You have read-only access, so you can’t change anything. The owner can change that in Settings, under “Agents and scripts”.")
+	}
+	return nil
 }
 
 func (a Actor) Automated() bool { return a.AgentID != "" }

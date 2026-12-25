@@ -81,14 +81,15 @@ func (s *Server) approvalRoutes(api huma.API) {
 		func(ctx context.Context, in *struct {
 			ByRequest
 			Body struct {
-				Approve bool   `json:"approve"`
-				Name    string `json:"name,omitempty" doc:"Shown next to every change it makes"`
+				Approve  bool   `json:"approve"`
+				Name     string `json:"name,omitempty" doc:"Shown next to every change it makes"`
+				ReadOnly *bool  `json:"readOnly,omitempty" doc:"Whether it can only see the boards, or change them too. Without it, the agent gets what it asked for"`
 			}
 		}) (v next, err error) {
 			if err := signedIn(ctx); err != nil {
 				return v, err
 			}
-			v.URL, err = s.OAuth.Answer(ctx, in.ID, in.Body.Approve, in.Body.Name)
+			v.URL, err = s.OAuth.Answer(ctx, in.ID, in.Body.Approve, in.Body.Name, in.Body.ReadOnly)
 			return v, err
 		})
 }

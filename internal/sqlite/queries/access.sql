@@ -39,7 +39,7 @@ SELECT * FROM agents WHERE id = ?1;
 SELECT * FROM agents WHERE key_hash = ?1;
 
 -- name: InsertAgent :exec
-INSERT INTO agents (id, owner_id, name, kind, key_hash, key_ending, created_at, color, icon) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9);
+INSERT INTO agents (id, owner_id, name, kind, key_hash, key_ending, created_at, color, icon, read_only) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10);
 
 -- name: DeleteAgent :execrows
 DELETE FROM agents WHERE owner_id = ?1 AND id = ?2;
@@ -52,6 +52,9 @@ UPDATE agents SET icon = ?2 WHERE id = ?1;
 
 -- name: SetCommentIcons :exec
 UPDATE comments SET author_icon = ?2 WHERE author_agent = ?1;
+
+-- name: SetAgentReadOnly :exec
+UPDATE agents SET read_only = ?2 WHERE id = ?1;
 
 -- name: RenameAgent :exec
 UPDATE agents SET name = ?2 WHERE id = ?1;

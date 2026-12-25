@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { images } from './images.mjs'
 
 const all = readFileSync('out/results.jsonl', 'utf8').trim().split('\n').map((l) => JSON.parse(l))
-const labels = { boardie: 'Boardie, PostgreSQL', 'boardie-sqlite': 'Boardie, SQLite (next release)', planka: 'Planka, PostgreSQL', wekan: 'WeKan, FerretDB', 'kanboard-sqlite': 'Kanboard, SQLite', 'kanboard-postgres': 'Kanboard, PostgreSQL', 'vikunja-sqlite': 'Vikunja, SQLite', 'vikunja-postgres': 'Vikunja, PostgreSQL' }
+const labels = { boardie: 'Boardie, PostgreSQL', 'boardie-sqlite': 'Boardie, SQLite', planka: 'Planka, PostgreSQL', wekan: 'WeKan, FerretDB', 'kanboard-sqlite': 'Kanboard, SQLite', 'kanboard-postgres': 'Kanboard, PostgreSQL', 'vikunja-sqlite': 'Vikunja, SQLite', 'vikunja-postgres': 'Vikunja, PostgreSQL' }
 const names = Object.keys(labels).filter((n) => all.some((r) => r.name === n))
 const at = (list, p) => { const s = [...list].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.ceil(p * s.length) - 1)] }
 const mid = (list) => at(list, 0.5)

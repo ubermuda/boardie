@@ -386,6 +386,10 @@ radio buttons, and the loading ring are always circles.
 - Closed it is one line with the number of changes. The number goes up without moving
   anything. It slides open upwards from behind the line, which stays where it is, and
   closes the same way.
+- ★ When more comes in, it lights up like a card that an agent changed, with the same
+  color and times. Open, only the lines with something new do, or the heading when they are
+  folded away. More in a row keeps the light on instead of flashing again. In a tab in the
+  background it waits until somebody can see it.
 - Open it is 420 px wide and scrolls when it gets taller than 62% of the window.
 - ★ There are two views, and a switch in the top right corner: by what happened, which is
   the first one shown, and by card. The browser remembers the choice.

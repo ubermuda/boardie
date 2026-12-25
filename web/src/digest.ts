@@ -7,7 +7,7 @@ import type { ActorRef } from './types'
 export interface Fact { text: string; place?: Place | undefined; like: string }
 type Kind = 'moved' | 'new' | 'restored' | 'archived' | 'deleted' | 'comments' | 'small'
 export interface Sum {
-  id: string; title: string; code?: string | undefined; gone: boolean; at: string; actors: ActorRef[]
+  id: string; /** The latest event about it. */ seq: number; title: string; code?: string | undefined; gone: boolean; at: string; actors: ActorRef[]
   /** The most important one comes first. */
   facts: Fact[]
   /** Where it moved to. */
@@ -104,7 +104,7 @@ function sum(id: string, lines: Line[]): Sum {
   for (const did of rest) facts.push({ text: did, like: did })
   const kinds: Kind[] = end ? [end.did.split(' ')[0] as Kind] : [...(moved ? ['moved' as const] : []), ...(added ? ['new' as const] : [])]
   if (!kinds.length) kinds.push(find(/^commented/) ? 'comments' : 'small')
-  return { id, title: first.title ?? '', code: first.code, gone: lines.some((l) => l.gone), at: first.at, actors: actorsOf(lines), facts, to, kinds, notes: notesOf(kinds[0]!, lines) }
+  return { id, seq: Math.max(...lines.map((l) => l.seq)), title: first.title ?? '', code: first.code, gone: lines.some((l) => l.gone), at: first.at, actors: actorsOf(lines), facts, to, kinds, notes: notesOf(kinds[0]!, lines) }
 }
 
 /** One for each card, with the latest first, and what was done to the lists and the board. */

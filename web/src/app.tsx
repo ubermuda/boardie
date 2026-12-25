@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { BoardMenu, BoardScreen } from './board'
 import { BoardsScreen } from './boards'
-import { dismiss, lines, watch } from './recap'
+import { dismiss, fresh, lines, watch } from './recap'
 import { path, rename } from './router'
 import { boardID, boardOf, boardPath, cardID, cardPath, isCard, isID, loadBoard, loadCard, online, run, session, shownBoard } from './store'
 import { Switcher } from './switcher'
@@ -95,7 +95,7 @@ function Recap({ board }: { board: string | undefined }) {
   const [open, setOpen] = useState(false)
   useEffect(() => { if (!n) setOpen(false) }, [!n])
   return <div>{n > 0 && (
-    <section class="news recap" aria-label="While you were away">
+    <section class={'news recap ' + (!open && fresh.value?.touch || '')} aria-label="While you were away">
       <button class="sum" aria-expanded={open} onClick={() => setOpen(!open)}><b role="status">{plural(n, 'change')} while you were away</b><Down /></button>
       <button class="ico" onClick={dismiss}><Close size={14} label="Dismiss" /></button>
       {open && board && <RecapList board={board} />}

@@ -6,7 +6,7 @@ import { Bar } from './bar'
 import { numberOf } from './codes'
 import { actorsOf, byKind, digest, span, type Fact, type Note, type Sum } from './digest'
 import { pastIcon } from './past'
-import { lines, type Line, type Place } from './recap'
+import { fresh, lines, type Line, type Place } from './recap'
 import { codeOf, shownBoard } from './store'
 import type { ActorRef } from './types'
 import { Auto, Down, Face, icon, plural, Seg } from './ui'
@@ -21,6 +21,9 @@ const show = (cards: boolean) => { byCard.value = cards; try { localStorage.setI
 const capital = (text: string) => text.slice(0, 1).toUpperCase() + text.slice(1)
 const Badge = ({ place }: { place: Place }) => <span class="badge" data-lc={place.color}>{place.name}</span>
 const Said = ({ fact, first }: { fact: Fact; first?: boolean }) => <>{first ? capital(fact.text) : fact.text}{fact.place && <> <Badge place={fact.place} /></>}</>
+
+/** Lights up what is new since it was last on screen. */
+const lit = (...seqs: number[]) => fresh.value && Math.max(...seqs) > fresh.value.after ? ' ' + fresh.value.touch : ''
 
 /** The faces of a few, on top of each other. */
 function Stack({ actors, most, small }: { actors: ActorRef[]; most: number; small?: boolean }) {
@@ -39,16 +42,17 @@ function Stack({ actors, most, small }: { actors: ActorRef[]; most: number; smal
 const code = (c: Sum) => codeOf(c.id) || c.code
 const Number = ({ card }: { card: Sum }) => <span class="cid">{code(card) ? '#' + numberOf(code(card)!) : ''}</span>
 /** Opens the card, unless there is none any more. */
-function Row({ card, class: c, children }: { card: Sum; class?: string; children: ComponentChildren }) {
+function Row({ card, class: c = '', children }: { card: Sum; class?: string; children: ComponentChildren }) {
   const to = code(card)
+  c += lit(card.seq)
   return to && !card.gone ? <a class={c} href={'/b/' + to}>{children}</a> : <div class={c}>{children}</div>
 }
 
 /** What a button opens, and the button. */
-function Part({ like, text, place, on, toggle, children }: { like: string; text: string; place?: Place | undefined; on: boolean; toggle: () => void; children: ComponentChildren }) {
+function Part({ like, text, place, on, toggle, seqs, children }: { /** Of the events in it. */ seqs: number[]; like: string; text: string; place?: Place | undefined; on: boolean; toggle: () => void; children: ComponentChildren }) {
   const Icon = pastIcon(like)
   return <>
-    <button class="kind" aria-expanded={on} onClick={toggle}><Icon /><span>{text}{place && <> <Badge place={place} /></>}</span><Down /></button>
+    <button class={'kind' + (on ? '' : lit(...seqs))} aria-expanded={on} onClick={toggle}><Icon /><span>{text}{place && <> <Badge place={place} /></>}</span><Down /></button>
     {on && <div class="which">{children}</div>}
   </>
 }
@@ -56,7 +60,7 @@ function Part({ like, text, place, on, toggle, children }: { like: string; text:
 /** What was done to a list or the board, with the name of the list as on the board. */
 function BoardLine({ line }: { line: Line }) {
   const Icon = pastIcon(line.did), place = line.place?.name && line.did.endsWith(line.place.name) ? line.place : undefined
-  return <div class="fact"><Icon /><span>{capital(place ? line.did.slice(0, -place.name.length).trimEnd() : line.did)}{place && <> <Badge place={place} /></>}</span></div>
+  return <div class={'fact' + lit(line.seq)}><Icon /><span>{capital(place ? line.did.slice(0, -place.name.length).trimEnd() : line.did)}{place && <> <Badge place={place} /></>}</span></div>
 }
 
 const like: Record<string, string> = { moved: 'moved ', new: 'added this card', restored: 'restored ', archived: 'archived ', deleted: 'deleted ', comments: 'commented', small: 'renamed this card' }
@@ -79,11 +83,11 @@ function Kinds({ cards, board, lists, all }: { cards: Sum[]; board: Line[]; list
   const part = (id: string) => ({ on: flipped.includes(id) !== all, toggle: () => flip(flipped.includes(id) ? flipped.filter((x) => x !== id) : all ? [...flipped, id] : [id]) })
   return <>
     {byKind(cards, lists).map((g) => (
-      <Part key={g.id} like={like[g.kind]!} text={g.text} place={g.place} {...part(g.id)}>
+      <Part key={g.id} seqs={g.cards.map((c) => c.seq)} like={like[g.kind]!} text={g.text} place={g.place} {...part(g.id)}>
         {g.cards.map((c) => <Row key={c.id} card={c}><Number card={c} /><span class="about"><b>{c.title}</b><Notes notes={c.notes} /></span></Row>)}
       </Part>
     ))}
-    {board.length > 0 && <Part like="changed the board" text={boardText(board.length)} {...part('board')}>{board.map((l) => <BoardLine key={l.did} line={l} />)}</Part>}
+    {board.length > 0 && <Part seqs={board.map((l) => l.seq)} like="changed the board" text={boardText(board.length)} {...part('board')}>{board.map((l) => <BoardLine key={l.did} line={l} />)}</Part>}
   </>
 }
 
@@ -102,8 +106,8 @@ function Cards({ cards, board, several, all }: { cards: Sum[]; board: Line[]; se
         return <Row key={c.id} card={c} class="whole">{title(c)}<span class="fact"><Icon /><span><Said fact={first!} first /></span></span>{rest.length > 0 && <Rest facts={rest} />}</Row>
       })}
     </>)}
-    {small.length > 0 && <Part like={like.small!} text={plural(small.length, 'card') + ' with small edits'} {...part('small')}>{small.map((c) => <Row key={c.id} card={c} class="tiny">{title(c)}<Rest facts={c.facts} /></Row>)}</Part>}
-    {board.length > 0 && <Part like="changed the board" text={boardText(board.length)} {...part('board')}>{board.map((l) => <BoardLine key={l.did} line={l} />)}</Part>}
+    {small.length > 0 && <Part seqs={small.map((c) => c.seq)} like={like.small!} text={plural(small.length, 'card') + ' with small edits'} {...part('small')}>{small.map((c) => <Row key={c.id} card={c} class="tiny">{title(c)}<Rest facts={c.facts} /></Row>)}</Part>}
+    {board.length > 0 && <Part seqs={board.map((l) => l.seq)} like="changed the board" text={boardText(board.length)} {...part('board')}>{board.map((l) => <BoardLine key={l.did} line={l} />)}</Part>}
   </>
 }
 

@@ -343,6 +343,9 @@ radio buttons, and the loading ring are always circles.
   in 180 ms. Every such switch is `Seg` in `web/src/ui.tsx`.
 - ★ Another theme fades in over 250 ms, on the whole page at once.
 - Menus slide 8 px out of where they were opened, while they fade in.
+- ★ On a phone the lists of *Move to* are a second page of the card's menu. It slides in
+  from the right and pushes the first one out, and *Back* slides them the other way. The
+  menu takes the size of the new page at the same time, all in 240 ms.
 - What takes the place of something else, such as the history of a card or a text that
   becomes a field, just changes. So do errors, and more lines at the end of a list.
 - ★ The highlight fades in and out. A new card only fades in, at its full size and in its

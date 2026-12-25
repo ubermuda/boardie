@@ -83,6 +83,28 @@ function change(told: HTMLElement, from: HTMLElement, to: HTMLElement) {
   told.animate({ height: [was + 'px', told.offsetHeight + 'px'] }, { id: 'change', duration: 220, easing: 'ease-out' })
 }
 
+/** Another page of a menu slides in from the right, or `back` from the left, and pushes out the one before. The menu gets the size of the new one. */
+export function turn(menu: HTMLElement, { at, page: old, top }: { at: DOMRect; page: HTMLElement; top: number }, back: boolean) {
+  menu.scrollTop = 0
+  for (const x of [menu, old]) for (const y of x.querySelectorAll('[inert]')) y.remove()
+  for (const a of menu.getAnimations({ subtree: true })) a.cancel()
+  if (calm.matches) return
+  const now = menu.getBoundingClientRect(), time = { duration: 240, easing: 'ease' }
+  const way = back ? -1 : 1, pad = px(getComputedStyle(menu).paddingLeft)
+  // Both keep their width, so that no text is cut off on the way.
+  for (const x of menu.children) x.animate({ translate: [way * at.width + 'px', '0px'], minWidth: Array(2).fill(getComputedStyle(x).width) }, time)
+  // It is a menu of its own, so that the arrow keys pass it by.
+  old.removeAttribute('style')
+  old.className = ''
+  old.inert = true
+  Object.assign(old.style, { position: 'absolute', left: pad + 'px', top: pad - top + 'px', width: at.width - 2 * pad + 'px' })
+  menu.style.overflow = 'clip'
+  menu.append(old)
+  old.animate({ translate: ['0px', -way * at.width + 'px'] }, { ...time, fill: 'forwards' })
+  const box = (r: DOMRect) => ({ left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' })
+  menu.animate([box(at), box(now)], time).finished.then(() => { old.remove(); menu.style.overflow = '' }, () => {})
+}
+
 /** `was` is the height of what this takes over from. Another box fades into it. */
 function appear(el: HTMLElement, box: HTMLElement, was = 0, fades = false) {
   if (el.matches('dialog, .pop, .veil, .sub')) return // these have their own, in the styles

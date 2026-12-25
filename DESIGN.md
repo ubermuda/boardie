@@ -230,6 +230,8 @@ radio buttons, and the loading ring are always circles.
 - One finger scrolls, and holding for a moment picks something up.
 - Where a list or an open message has more out of sight, that edge fades over 32 px. A
   card that gets the focus stops outside the fade.
+- The keyboard never covers what is being written, nor the button that saves it: the app
+  gets as tall as the keyboard leaves free (`web/src/keyboard.ts`).
 - Below 680 px a sidebar goes under the content next to it, and words in the bar
   that aren't needed disappear.
 - Nothing depends on hovering.

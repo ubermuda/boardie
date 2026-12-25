@@ -9,8 +9,8 @@ import (
 	"github.com/ubermuda/boardie/internal/core"
 )
 
-// Account is the one person of an install. Without an email and password it is
-// open to the local network, and closed to everyone else.
+// Account is the one person of an install. Without a way to sign in,
+// the local network gets in without it, and nobody does from a public one.
 type Account struct {
 	OwnerID      core.ID
 	Email        string

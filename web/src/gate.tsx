@@ -1,6 +1,7 @@
 // The pages in front of the boards: first run, signing in, a new password, and
 // approving an agent.
-import { Link, SquareTerminal } from 'lucide'
+import { DoorOpen, Link, SquareTerminal, UserRound } from 'lucide'
+import type { ComponentChildren } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { ApiError, call } from './api'
 import { Drift } from './drift'
@@ -9,7 +10,7 @@ import { about, Networks } from './settings'
 import type { Agent } from './types'
 import { Act, focus, icon, Logo, saving, Wait } from './ui'
 
-const Terminal = icon(SquareTerminal, 28, 1.9), Joined = icon(Link, 20)
+const Terminal = icon(SquareTerminal, 28, 1.9), Joined = icon(Link, 20), Account = icon(UserRound, 20), Open = icon(DoorOpen, 20)
 
 export function Gate({ at }: { at: string }) {
   const s = session.value
@@ -35,27 +36,42 @@ function useSend() {
   return { send, busy, setError, alert: error && <p role="alert" class="alert">{error}</p> }
 }
 
+/** Two ways to use the app, side by side. Neither is the default. */
 function SetUp() {
-  const [account, setAccount] = useState(!session.value.canSkip)
-  return account ? <NewAccount back={session.value.canSkip ? () => setAccount(false) : undefined} /> : <SkipAccount other={() => setAccount(true)} />
-}
-
-/** On the local network the app works without an account. */
-function SkipAccount({ other }: { other: () => void }) {
-  const { send, alert } = useSend()
+  const [at, go] = useState<'choose' | 'account' | 'without'>('choose'), back = () => go('choose')
+  const { send, busy, alert } = useSend()
+  if (at === 'account') return <NewAccount back={back} />
+  if (at === 'without') return <NotYet back={back} />
+  const without = async () => {
+    if (!session.value.canSkip) return go('without')
+    if (await send(() => call('POST', '/setup/skip'))) next()
+  }
   return (
     <section>
-      <Logo size={52} /><div><h1>Set up your boards</h1><p class="hint big">You’re on your local network, so you don’t need an account.</p></div>
-      <p>Anyone on this network can open the app and change anything in it. Nobody can get in from anywhere else.</p>
-      <p class="hint">You can add an email and password later in settings.</p>
+      <Logo size={52} /><div><h1>Set up your boards</h1><p class="hint big">Choose how you get in. You can change this later in settings.</p></div>
+      <div class="opts ways">
+        <button type="button" class="opt" disabled={busy} onClick={() => go('account')}><Account /><span><span class="strong">Create an account</span><span class="hint">Sign in with an email and password, from any network. Sign-in can be turned off for your local network.</span></span></button>
+        <button type="button" class="opt" {...saving(busy)} onClick={without}><Open /><span><span class="strong">Go without an account</span><span class="hint">No sign-in on your local network: anyone on it can open the app and change everything. Nobody gets in from a public network.</span></span></button>
+      </div>
       {alert}
-      <Act class="btn" act={async () => { const ok = await send(() => call('POST', '/setup/skip')); if (ok) next(); return ok }}>Open your boards</Act>
-      <button class="btn sec" type="button" onClick={other}>Create an account instead</button>
     </section>
   )
 }
 
-function NewAccount({ back }: { back: (() => void) | undefined }) {
+const how = <>in <code>.env</code>, run <code>docker compose up -d</code>, and reload this page.</>
+/** What going without an account needs first, when this visit doesn’t count as local. */
+const needs: Record<string, ComponentChildren> = {
+  hidden: <><p>Docker hides where visits come from, so Boardie can’t tell your local network from a public one.</p><p>To count every visit that Docker hides as local, set <code>BOARDIE_ONLY_LOCAL=true</code> {how}</p><p class="hint">That includes visits from a public network, if the app can be reached from there.</p></>,
+  proxy: <><p>This visit comes through a reverse proxy that Boardie doesn’t know, so it can’t tell your local network from a public one.</p><p>List the proxy’s address in <code>BOARDIE_TRUSTED_PROXIES</code> {how}</p></>,
+  address: <p>Without an account, the app only opens at its own address. Open the one in <code>BOARDIE_URL</code>, an IP address, or <code>localhost</code>.</p>,
+  outside: <p>This visit comes from a public network, and without an account nobody gets in from there. Open this page from your local network to choose this.</p>,
+}
+
+function NotYet({ back }: { back: () => void }) {
+  return <section class="needs"><Logo size={52} /><h1>Go without an account</h1>{needs[session.value.notLocal ?? 'outside']}<button class="btn sec" type="button" ref={focus} onClick={back}>Back</button></section>
+}
+
+function NewAccount({ back }: { back: () => void }) {
   const [email, setEmail] = useState(''), [password, setPassword] = useState('')
   const { send, busy, setError, alert } = useSend()
   return (
@@ -70,8 +86,7 @@ function NewAccount({ back }: { back: (() => void) | undefined }) {
       <div><label class="l" for="sp">Password</label><input class="field" id="sp" type="password" autocomplete="new-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} /><p class="hint" style="margin-top:6px">At least 10 characters.</p></div>
       {alert}
       <button class="btn" type="submit" {...saving(busy)}>Continue</button>
-      {back && <button class="btn sec" type="button" onClick={back}>Back</button>}
-      {session.value.hidden && <p class="hint">You can go without an account if nobody outside your network can reach this app. Docker hides where visits come from, so you have to tell it: set <code>BOARDIE_ONLY_LOCAL=true</code> in <code>.env</code>, run <code>docker compose up -d</code>, and reload this page.</p>}
+      <button class="btn sec" type="button" onClick={back}>Back</button>
     </form>
   )
 }
@@ -81,9 +96,9 @@ function AskLocal() {
   const { send, alert } = useSend()
   return (
     <section>
-      <Logo size={52} /><div><h1>Sign in at home?</h1><p class="hint big">Choose what happens when you open the app from your local network. You can change this later.</p></div>
+      <Logo size={52} /><div><h1>Sign in on your local network?</h1><p class="hint big">Choose what happens when you open the app from your local network. You can change this later.</p></div>
       <Networks value={value} pick={pick} />
-      <p class="hint">Connections from anywhere else always need sign-in.</p>
+      <p class="hint">Visits from a public network always need sign-in.</p>
       {alert}
       <Act class="btn" act={async () => { const ok = await send(() => call('PATCH', '/settings/sign-in', { localSignIn: value })); if (ok) next(); return ok }}>Open your boards</Act>
     </section>
@@ -111,7 +126,7 @@ function SignIn() {
   if (s.noPassword) return (
     <section>
       <Logo size={52} /><h1>Open this from your local network</h1>
-      <p>This install has no password, so it only opens on its own network. There you can add an email and password in settings, to get in from anywhere.</p>
+      <p>This install has no account, so nobody can sign in from a public network. On your local network it opens without sign-in, and there you can add an email and password in settings.</p>
       {alert}
       <p class="hint">If you are on that network and still see this, run this on the server for a link to choose a password:</p>
       <p class="addr">boardie reset-password</p>

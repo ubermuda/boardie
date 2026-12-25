@@ -1,6 +1,6 @@
 # PDR-005: No account needed on a local network
 
-- Status: Accepted
+- Status: Replaced by [PDR-013](../pdr-013-no-sign-in-is-a-choice.md)
 - Date: 2026-12-24
 - Decided by: the owner. When it is offered was chosen while building.
 

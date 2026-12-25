@@ -31,7 +31,6 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [PDR-002](pdr-002-simple-first.md) | Simple first, and what is left out |
 | [PDR-003](pdr-003-agents-can-do-everything.md) | Agents can do everything on boards |
 | [PDR-004](pdr-004-agpl.md) | Open source under the AGPL |
-| [PDR-005](pdr-005-no-account-at-home.md) | No account needed on a local network |
 | [PDR-006](pdr-006-names-are-never-changed.md) | A taken name is an error |
 | [PDR-007](pdr-007-never-updates-itself.md) | Boardie never updates itself |
 | [PDR-008](pdr-008-changes-while-away.md) | A message tells what changed while away |
@@ -39,6 +38,7 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [PDR-010](pdr-010-short-codes.md) | Boards and cards have short codes |
 | [PDR-011](pdr-011-agent-logos.md) | Agents show the logo of their app |
 | [PDR-012](pdr-012-one-address.md) | A card's address is its board's address with the number added |
+| [PDR-013](pdr-013-no-sign-in-is-a-choice.md) | No sign-in on the local network is the owner's choice |
 
 ## When to write one
 

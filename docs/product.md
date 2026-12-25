@@ -44,6 +44,8 @@ star is theirs. Don't change those without asking.
   the browser, where the name can be changed on the spot.
 - ★ A card that an agent just changed is highlighted, without the agent's name.
   The name is in the card's history and on comments.
+- What somebody reads in a long list stays where it is when others add, move or archive
+  cards above it. Holding a card at the edge of a list scrolls it, faster after a second.
 - ★ A message tells what changed on a board since it was last looked at. It starts to
   gather when the window isn't in front any more, or after five minutes of nothing, and
   appears with the first change. It keeps counting until someone is back, and stays until

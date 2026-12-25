@@ -199,6 +199,16 @@ Without Docker, `boardie backup >boardie.db` writes a copy of the SQLite databas
 while the server runs. `boardie restore <boardie.db` puts it back, once the server is
 stopped.
 
+If you write your own backup command, use `docker compose exec -T`, as `scripts/backup` does:
+
+```sh
+docker compose exec -T app boardie backup >boardie.db
+```
+
+**Don't back up through `docker run` or `docker compose run`.** Some versions of Docker can
+lose the end of the output when the container stops, without an error, and the backup is
+then incomplete.
+
 `scripts/check-install` tries all this on a copy that it removes afterwards.
 
 ## Move to the other database

@@ -4,8 +4,9 @@ import { BoardsScreen } from './boards'
 import { dismiss, lines, watch } from './recap'
 import { path, rename } from './router'
 import { boardID, boardOf, boardPath, cardID, cardPath, isCard, isID, loadBoard, loadCard, online, run, session, shownBoard } from './store'
+import { Switcher } from './switcher'
 import { shownToast } from './toast'
-import { Ask, Close, Dialog, Down, later, Logo, plural, State, Wait } from './ui'
+import { Ask, Close, Dialog, Down, later, plural, State, Wait } from './ui'
 
 const CardDialog = later(() => import('./card').then((m) => m.CardDialog))
 const Archive = later(() => import('./archive').then((m) => m.ArchiveScreen))
@@ -68,7 +69,7 @@ function Bar({ board, at }: { board: string | undefined; at: string }) {
   const here = (k: string) => at === k ? 'page' as const : undefined
   return (
     <header class="top">
-      <a class="home" href="/" aria-label="Boardie, all boards" title="All boards"><Logo />{!board && 'Boardie'}</a>
+      <Switcher board={board} />
       {board && <><BoardMenu key={board} id={board} /><State id={board} /></>}
       <div class="gap" />
       <a class="wide" href="/" aria-current={here('')}>Boards</a>
@@ -80,7 +81,7 @@ function Bar({ board, at }: { board: string | undefined; at: string }) {
   )
 }
 
-const shortcuts = [['Move between cards', 'Arrow keys'], ['Move the card', 'Shift + arrow keys'], ['Open the card', 'Enter'], ['New card', 'N'], ['Archive the card', 'A'], ['Menu of the card', 'M'], ['Close', 'Esc'], ['Show this list', '?']]
+const shortcuts = [['Move between cards', 'Arrow keys'], ['Move the card', 'Shift + arrow keys'], ['Open the card', 'Enter'], ['New card', 'N'], ['Archive the card', 'A'], ['Menu of the card', 'M'], ['Switch boards', 'B'], ['Close', 'Esc'], ['Show this list', '?']]
 const Shortcuts = ({ close }: { close: () => void }) => (
   <Dialog label="Keyboard shortcuts" width={460} close={close}>
     <div class="head slim"><h2>Keyboard shortcuts</h2><button class="btn sm sec" onClick={close}>Close</button></div>

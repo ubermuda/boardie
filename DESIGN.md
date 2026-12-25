@@ -79,8 +79,10 @@ radio buttons, and the loading ring are always circles.
 
 ## The bar
 
-- ★ A normal full-width bar at the top. The bird is on the left and also opens all
-  boards, so "Boards" can disappear on a phone.
+- ★ A normal full-width bar at the top, with the bird on the left.
+- ★ The bird opens a menu to switch boards, which can also start a new one. It ends with
+  "All boards", so "Boards" can disappear on a phone. The bird is still a link to them, for
+  a new tab.
 - ★ All the links are on the right: Boards, Archive, Shortcuts, Settings.
 - ★ The board name is close to the bird: 16 px, or 10 px on a phone.
 - ★ Without a board name, "Boardie" is there instead. It looks the same as a board name.
@@ -116,7 +118,9 @@ radio buttons, and the loading ring are always circles.
   press what is around it.
 - In a menu every item has an icon, and what can't be done now is dimmed instead of left
   out, so that the others keep their place. The arrow keys go through it, and closing it
-  gives the focus back.
+  gives the focus back. A board or a list has a dot in its color instead of an icon, and
+  the one that is open has the background of something selected.
+- When a menu doesn't fit, the boards in it scroll, and what is under the line stays.
 - After a click nothing stays focused where it can't be seen, or a stray Space would press
   it again. After a key, the focus stays with what was used.
 - The rules are under "Pressed" in `web/src/style.css`. Add new kinds there.

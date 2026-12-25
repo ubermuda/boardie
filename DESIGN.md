@@ -121,8 +121,9 @@ radio buttons, and the loading ring are always circles.
 
 - ★ Every action that uses the API has a loading state and a success state. They
   are small cues on the thing that was used.
-- ★ On a card in a list they are in the bottom right corner. They fit in the margin, so
-  they never cover the text or the counts.
+- ★ On a card in a list they take the place of its number: the ring while it saves, then
+  the tick, and then the number fades back in. A quick save only shows the tick. A new card
+  has them before it has its number.
 - ★ Nobody waits for them: the change itself shows right away.
 - The loading state is a small ring. It only appears after a quarter of a
   second, so a fast answer doesn't flicker.

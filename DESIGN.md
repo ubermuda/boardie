@@ -120,7 +120,7 @@ radio buttons, and the loading ring are always circles.
   press what is around it.
 - In a menu every item has an icon, and what can't be done now is dimmed instead of left
   out, so that the others keep their place. The arrow keys go through it, and closing it
-  gives the focus back. A board or a list has a dot in its color instead of an icon, and
+  gives the focus back. Typing goes to the item that starts with it. A board or a list has a dot in its color instead of an icon, and
   the one that is open has the background of something selected.
 - When a menu doesn't fit, the boards in it scroll, and what is under the line stays.
 - After a click nothing stays focused where it can't be seen, or a stray Space would press
@@ -178,7 +178,7 @@ radio buttons, and the loading ring are always circles.
 - ★ Every icon is from [Lucide](https://lucide.dev/icons). Only the bird is ours. Import
   the shape from `lucide` and wrap it in `icon()` from `web/src/ui.tsx`, which keeps the
   lines equally thick at every size. They are 16 px next to text, and 18 to 20 px alone.
-  The two in `style.css`, the tick and the arrow of a dropdown, are copies.
+  The one in `style.css`, the tick, is a copy.
 - One meaning per icon: the speech bubble is always comments.
 - In titles and history they are gray, so that the text comes first.
 - A button with only an icon needs a label for screen readers.
@@ -234,8 +234,8 @@ radio buttons, and the loading ring are always circles.
   and time, and the text in a bubble.
 - A person's face is an icon in the main color. An agent's is the logo of its app, a
   picture, or its initial.
-- A logo is as its company draws it, in its own colors or in black or white, on a plain
-  circle, with the agent's color only as a ring. Boardie only gives it to that app. A picture is drawn in the agent's color. Both are files,
+- ★ A logo has no ring around it. It is as its company draws it, in its own colors or in
+  black or white, on a plain gray circle. Boardie only gives it to that app. A picture is drawn in the agent's color. Both are files,
   listed in `web/src/faces.ts`, so only the ones on screen are downloaded.
 - In Settings, a click on an agent's face opens the choices.
 - ★ Each agent has its own color, the same every time. There are eight soft ones, all
@@ -245,8 +245,13 @@ radio buttons, and the loading ring are always circles.
 
 ## Fields and dropdowns
 
-- ★ A dropdown doesn't have its arrow against the edge. It has our own arrow, as
-  far from the edge as the text is on the other side.
+- ★ A dropdown is our own and looks like the other buttons, never the browser's `<select>`.
+  Use `<Choose>`. It opens the same menu as everything else, as wide as the button and
+  right under it, or above it when there is more room there.
+- ★ The one in a card has no "List" label. The dot in the color of the list says what it is,
+  and screen readers still hear the name.
+- ★ A dropdown doesn't have its arrow against the edge. The arrow is as far from it as the
+  text is on the other side. While a choice is saved, the ring and the tick take its place.
 - Text in a field is at least 16 px, or iPhones zoom in.
 
 ## Phones

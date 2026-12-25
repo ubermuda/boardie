@@ -1,5 +1,9 @@
 # Publish a version
 
+Before that, try the update from the last version with an agent that connects before it and
+keeps going after it. Use a real MCP client: it checks answers against the descriptions of
+the tools it read when it connected, which a plain request doesn't.
+
 To publish a version, push a tag with its number:
 
 ```sh

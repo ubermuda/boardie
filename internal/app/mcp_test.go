@@ -291,3 +291,50 @@ func TestAgentIcons(t *testing.T) {
 	owner.fails(422, "PATCH", "/api/v1/agents/"+id, obj{"icon": "https://example.com/x.png"})
 	agent.fails(403, "PATCH", "/api/v1/agents/"+id, obj{"icon": "bug"})
 }
+
+// TestAnswersCanGrow checks that an agent that connected before an update still
+// takes the answers after it. It keeps the old descriptions of the tools, and
+// refuses an answer that doesn't fit them.
+func TestAnswersCanGrow(t *testing.T) {
+	in := start(t)
+	agent, _ := in.agent(in.setUp(), "Helper")
+	list, err := agent.mcp("2026-07-28").s.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var walk func(at string, v any)
+	walk = func(at string, v any) {
+		switch v := v.(type) {
+		case []any:
+			for _, x := range v {
+				walk(at, x)
+			}
+		case map[string]any:
+			// It is false, or the schema that matches nothing.
+			extra, limited := v["additionalProperties"]
+			if _, ok := v["properties"]; ok && limited {
+				t.Errorf("%s limits which fields there can be: %v", at, extra)
+			}
+			if must, ok := v["required"].([]any); ok {
+				t.Errorf("%s says that some fields are always there: %v", at, must)
+			}
+			for k, x := range v {
+				walk(at+"."+k, x)
+			}
+		}
+	}
+	described := 0
+	for _, tool := range list.Tools {
+		if tool.OutputSchema == nil {
+			continue
+		}
+		described++
+		b, _ := json.Marshal(tool.OutputSchema)
+		var v any
+		json.Unmarshal(b, &v)
+		walk(tool.Name, v)
+	}
+	if described < 20 {
+		t.Fatalf("only %d tools say what they answer", described)
+	}
+}

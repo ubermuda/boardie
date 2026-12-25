@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/ubermuda/boardie/internal/access"
@@ -87,11 +88,38 @@ func add[In, Out any](srv *mcp.Server, k kind, name, title, description string, 
 	if k == destroys {
 		a.DestructiveHint = &yes
 	}
-	mcp.AddTool(srv, &mcp.Tool{Name: name, Title: title, Description: description, Annotations: a},
+	mcp.AddTool(srv, &mcp.Tool{Name: name, Title: title, Description: description, Annotations: a, OutputSchema: answers[Out]()},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
 			out, err := fn(ctx, in)
 			return nil, out, explain(name, err)
 		})
+}
+
+// answers describes what a tool gives back, without promising that nothing is
+// ever added or left out. An agent keeps the descriptions from when it
+// connected, also after an update, and refuses an answer that breaks them.
+func answers[Out any]() *jsonschema.Schema {
+	s, err := jsonschema.For[Out](nil)
+	if err != nil {
+		panic(err) // the types are ours, and every start and test gets here
+	}
+	loosen(s)
+	return s
+}
+
+func loosen(s *jsonschema.Schema) {
+	if s == nil {
+		return
+	}
+	s.Required = nil
+	if s.Properties != nil {
+		s.AdditionalProperties = nil
+	}
+	for _, p := range s.Properties {
+		loosen(p)
+	}
+	loosen(s.Items)
+	loosen(s.AdditionalProperties)
 }
 
 // explain hides what only the person who runs the server should see.

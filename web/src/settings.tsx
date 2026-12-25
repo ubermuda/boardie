@@ -2,6 +2,7 @@ import { Contrast, Lock, RefreshCw, SquareTerminal } from 'lucide'
 import { Fragment, type ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ApiError, call, get } from './api'
+import { Choose } from './choose'
 import { harnesses, skill, skillRef, type Step } from './harnesses'
 import { path } from './router'
 import { canEdit, loadAgents, online, problem, run, session, shownAgents, track } from './store'
@@ -93,7 +94,7 @@ function Connect({ asked, close, done, makeKey }: { asked: boolean; close: () =>
   const h = harnesses.find((x) => x.id === id)!
   return (
     <Box asked={asked} close={close}>
-      <div><label class="l" for="hs">Which agent do you use?</label><select class="field" id="hs" ref={asked ? focus : undefined} value={id} onChange={(e) => pick(e.currentTarget.value)}>{harnesses.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
+      <div><p class="l">Which agent do you use?</p><Choose label="Which agent do you use?" take={asked} value={id} options={harnesses} pick={pick} /></div>
       {h.steps(location.origin).map((s) => <CodeStep key={id + s.code} s={s} />)}
       {h.note && <p class="hint">{h.note}</p>}
       <div><button class="opener" aria-expanded={cli} onClick={() => setCli(!cli)}><Down />Or use the command line</button>{cli && <div class="also">

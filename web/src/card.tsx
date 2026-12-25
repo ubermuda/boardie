@@ -6,6 +6,7 @@ import {
   moveCard, renameCard, renameChecklist, restoreDescription, updateComment, updateItem,
 } from './actions'
 import { get } from './api'
+import { Choose } from './choose'
 import { Markdown } from './markdown'
 import { Checklist, Clock, pastIcon } from './past'
 import { back } from './router'
@@ -42,7 +43,7 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
         {history && d && <History d={d} archived={archived} back={() => setHistory(false)} />}
         <aside>
           <div class="tools" inert={archived}>
-          {b && !noList && <div><label class="l" for="mv">List<State id={'list:' + id} /></label><select class="field" id="mv" value={c.listId} onChange={(e) => moveCard(board, id, e.currentTarget.value, -1)}>{b.lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></div>}
+          {b && !noList && <Choose label="List" value={c.listId} options={b.lists.map((l) => ({ id: l.id, name: l.name, dot: l.color }))} pick={(to) => moveCard(board, id, to, -1)} mark={<State id={'list:' + id} />} />}
           <button class="btn sec" onClick={() => { setHistory(false); createChecklist(id) }}><Plus />Add checklist</button>
           <label class="btn sec file"><Clip />Attach a file<input type="file" multiple onChange={(e) => { add([...e.currentTarget.files ?? []]); e.currentTarget.value = '' }} /></label>
           </div>

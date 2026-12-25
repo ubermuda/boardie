@@ -60,7 +60,7 @@ function Bar({ board, at }: { board: string | undefined; at: string }) {
   const [keys, setKeys] = useState(false)
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key !== '?' || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target as Element).tagName) || document.querySelector('dialog[open]')) return
+      if (e.key !== '?' || /^(INPUT|TEXTAREA)$/.test((e.target as Element).tagName) || document.querySelector('dialog[open]')) return
       e.preventDefault(); setKeys(true)
     }
     addEventListener('keydown', key)

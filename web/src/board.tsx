@@ -258,7 +258,7 @@ export function BoardMenu({ id }: { id: string }) {
 function keys(e: KeyboardEvent, id: string) {
   if (e.key === 'Escape' && drag.peek()) return cancel()
   const t = e.target as HTMLElement
-  if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('dialog[open]')) return
+  if (/^(INPUT|TEXTAREA)$/.test(t.tagName) || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('dialog[open]')) return
   const b = shownBoard(id).peek()
   if (!b) return
   const on = t.closest<HTMLElement>('[data-card]')?.dataset.card

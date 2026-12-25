@@ -107,7 +107,7 @@ describe('live events', () => {
     expect(shown().l1).toEqual(['y'])
   })
   it('reach an open card', () => {
-    internals.keepCard({ seq: 1, card: card('x', 'l1', 'a0'), description: '', checklists: [], items: [], comments: [], history: [] } as unknown as Parameters<typeof internals.keepCard>[0])
+    internals.keepCard({ seq: 1, card: card('x', 'l1', 'a0'), description: '', checklists: [], items: [], comments: [], history: [], attachments: [] } as unknown as Parameters<typeof internals.keepCard>[0])
     internals.apply({ ...event(2, card('x', 'l1', 'a0', 'renamed')), changes: [{ kind: 'card', id: 'x', value: card('x', 'l1', 'a0', 'renamed') }, { kind: 'description', id: 'x', value: { text: 'words' } }] } as unknown as Event)
     expect(shownCard('x').value).toMatchObject({ card: { title: 'renamed' }, description: 'words' })
     expect(problem.value).toBeNull()

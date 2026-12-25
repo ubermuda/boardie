@@ -70,7 +70,7 @@ func (a *app) cards() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		code := codeOr(c.v.Code, c.v.ID)
+		code := c.v.Code
 		return a.say(c, "Added card %s\n%s  %s/b/%s", c.v.Title, code, a.api.url, code)
 	}))
 	add.Flags().StringVarP(&list, "list", "l", "", "the list, by name or ID")
@@ -151,7 +151,7 @@ func (a *app) showCard(v cardView, b boards.BoardView) {
 			list = l.Name + " on "
 		}
 	}
-	code := codeOr(v.Card.Code, v.Card.ID)
+	code := v.Card.Code
 	a.line("%s%s\n%s  %s/b/%s\nIn %s%s", v.Card.Title, archivedMark(v.Card.ArchivedAt != nil), code, a.api.url, code, list, b.Board.Name)
 	if v.Description != "" {
 		a.line("\n%s", v.Description)

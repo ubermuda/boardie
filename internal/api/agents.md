@@ -29,7 +29,8 @@ boardie --help
 
 `boardie login` opens the owner's browser and waits up to 5 minutes for them to
 approve you. Every command explains itself with `--help`. There is a
-skill to save at {{.URL}}/skill.md.
+skill to save, for the version that runs here:
+{{.Skill}}
 
 If the command is missing, ask the owner to install it. With Homebrew that is
 `brew install ubermuda/tap/boardie`. With Go it can be built from

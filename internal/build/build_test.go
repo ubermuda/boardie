@@ -11,3 +11,12 @@ func TestVersions(t *testing.T) {
 		}
 	}
 }
+
+func TestFile(t *testing.T) {
+	const at = "https://raw.githubusercontent.com/ubermuda/boardie/"
+	for _, c := range [][3]string{{"1.2.3", "abc", "v1.2.3"}, {"1.2.3+4", "abc", "abc"}, {"dev", "", "main"}} {
+		if got := File(c[0], c[1], "a/b.md"); got != at+c[2]+"/a/b.md" {
+			t.Errorf("%v: %s", c, got)
+		}
+	}
+}

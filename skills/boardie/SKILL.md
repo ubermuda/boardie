@@ -5,9 +5,9 @@ description: Read and change the user's kanban boards in Boardie with the boardi
 
 # Boardie
 
-Use the `boardie` command. If it says you are not signed in, run
-`boardie login {{.URL}}` and ask the user to approve it in their browser.
-If it is not installed, read {{.URL}}/agents.md.
+Use the `boardie` command. If it says you are not signed in, ask the user for the
+address of their Boardie, run `boardie login <address>`, and ask them to approve it
+in their browser. If it is not installed, read `/agents.md` at that address.
 
 ```sh
 boardie board list

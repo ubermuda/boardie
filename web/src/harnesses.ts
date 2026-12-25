@@ -21,8 +21,10 @@ export const harnesses: Harness[] = [
     { say: 'Or add this address yourself, as a remote MCP server (streamable HTTP).', code: at + '/mcp' }] },
 ]
 
-// A small skill for agents that work in a shell. Most read the shared folder in .agents.
-export const skill = (id: string, at: string): Step => {
+// The small skill in skills/boardie, for agents that work in a shell, as it was in the
+// running version. Most agents read the shared folder in .agents.
+export const skillRef = (s: { version: string; released: boolean; commit?: string }) => s.released ? 'v' + s.version : s.commit || 'main'
+export const skill = (id: string, ref: string): Step => {
   const dir = `~/.${{ claude: 'claude', vscode: 'copilot' }[id] ?? 'agents'}/skills/boardie`
-  return { say: 'Then save this small skill, so that your agent knows the command.', code: `mkdir -p ${dir}\ncurl -fsS ${at}/skill.md -o ${dir}/SKILL.md` }
+  return { say: 'Then save this small skill, so that your agent knows the command.', code: `mkdir -p ${dir}\ncurl -fsS https://raw.githubusercontent.com/ubermuda/boardie/${ref}/skills/boardie/SKILL.md -o ${dir}/SKILL.md` }
 }

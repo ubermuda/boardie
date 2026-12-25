@@ -2,7 +2,6 @@ package database_test
 
 import (
 	"bytes"
-	"context"
 	"database/sql"
 	"fmt"
 	"slices"
@@ -185,6 +184,24 @@ func TestCopy(t *testing.T) {
 	}
 }
 
+func TestOneServer(t *testing.T) {
+	address := dbtest.SQLite(t)
+	release, err := sqlite.Claim(t.Context(), address, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sqlite.Claim(t.Context(), address, 200*time.Millisecond); err == nil {
+		t.Fatal("two servers use the same file")
+	}
+	// As with an update: the next one starts while this one is stopping.
+	time.AfterFunc(300*time.Millisecond, func() { release() })
+	next, err := sqlite.Claim(t.Context(), address, 10*time.Second)
+	if err != nil {
+		t.Fatalf("didn't wait for the other server to stop: %v", err)
+	}
+	next()
+}
+
 func TestBackup(t *testing.T) {
 	address := dbtest.SQLite(t)
 	d, err := sqlite.Open(t.Context(), address)
@@ -200,17 +217,14 @@ func TestBackup(t *testing.T) {
 	d.Close()
 
 	other := dbtest.SQLite(t)
-	used := dbtest.Open(t, other)
-	ctx, stop := context.WithCancel(t.Context())
-	listening, done := make(chan bool, 1), make(chan error, 1)
-	go func() { done <- used.Listen(ctx, func(core.ID, int64) { listening <- true }) }()
-	<-listening
+	release, err := sqlite.Claim(t.Context(), other, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := sqlite.Restore(t.Context(), other, bytes.NewReader(saved.Bytes())); err == nil {
 		t.Fatal("replaced the database of a running server")
 	}
-	stop()
-	<-done
-	used.Close()
+	release()
 
 	if err := sqlite.Restore(t.Context(), address, bytes.NewReader(saved.Bytes()[:saved.Len()/2])); err == nil {
 		t.Fatal("restored half a backup")

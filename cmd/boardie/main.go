@@ -79,6 +79,11 @@ func serve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	release, err := database.Claim(ctx, c.Database)
+	if err != nil {
+		return err
+	}
+	defer release()
 	a, err := app.New(ctx, c, build.Version)
 	if err != nil {
 		return err

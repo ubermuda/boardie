@@ -49,6 +49,16 @@ var (
 	_ DB = (*sqlite.DB)(nil)
 )
 
+// Claim makes sure that no other server uses a SQLite database, before anything
+// in it is read or brought up to date. PostgreSQL can have more than one.
+func Claim(ctx context.Context, address string) (release func() error, err error) {
+	if !strings.HasPrefix(address, sqlite.Scheme) {
+		return func() error { return nil }, nil
+	}
+	// Longer than a server takes to stop.
+	return sqlite.Claim(ctx, address, 20*time.Second)
+}
+
 // Open connects to the database at an address, and brings it up to date.
 func Open(ctx context.Context, address string) (DB, error) {
 	// An error can't come with d: a DB that holds a nil pointer isn't nil.

@@ -2,7 +2,7 @@
 // by snapshots and live events. On top are the person's own changes that the
 // server hasn't confirmed yet. Screens show both, so a change appears at once,
 // and disappears by itself when saving it fails.
-import { computed, signal, type ReadonlySignal } from '@preact/signals'
+import { computed, effect, signal, type ReadonlySignal } from '@preact/signals'
 import { ApiError, call, get, Unreachable, type Answer } from './api'
 import { numberOf } from './codes'
 import { folded } from './folds'
@@ -39,6 +39,9 @@ const changed = () => { tick.value++ }
 export const session = signal<Session>({} as Session)
 export const online = signal(true)
 export const archiveChanged = signal(0)
+/** Another version than the one this page came from, once the server runs that. It has no name when that isn't known. */
+export const installed = signal<{ version?: string | undefined } | null>(null)
+let running: string | undefined, mine: string | undefined
 /** Cards an agent or script just changed. The highlight is hot, then it cools down. */
 export type Touch = 'hot' | 'cool'
 export const touched = signal<ReadonlyMap<string, Touch>>(new Map())
@@ -103,6 +106,7 @@ function keepCard(v: CardView) {
 
 export function start(boot: Boot) {
   session.value = boot.session
+  running = mine = boot.session.version
   seen = boot.seq
   summaries = boot.boards ?? null
   if (boot.board) keepBoard(boot.board)
@@ -298,14 +302,24 @@ function connect() {
   source = new EventSource('/api/v1/events?after=' + seen)
   source.addEventListener('ping', (m) => {
     alive()
-    const { seq } = JSON.parse(m.data)
+    const { seq, version } = JSON.parse(m.data)
     if (seq === undefined) return
+    runs(version)
     connecting = false
     for (const go of arrivals.splice(0)) go(seq)
   })
   source.addEventListener('change', (m) => { alive(); apply(JSON.parse(m.data)) })
   source.addEventListener('reset', (m) => { alive(); reset(JSON.parse(m.data).seq) })
   source.onerror = lost
+}
+
+/** The server says its version whenever the stream starts, so also after every restart. */
+function runs(version: string | undefined) {
+  if (version === running) return // it may have been told and closed
+  running = version
+  installed.value = version === mine ? null : { version }
+  // The version that was out may be the one that runs now.
+  session.value = { ...session.value, update: undefined }
 }
 
 function lost() {
@@ -413,6 +427,11 @@ export async function run<T>(method: string, path: string, body?: unknown, at?: 
 async function send<T>(method: string, path: string, body?: unknown): Promise<T | undefined> {
   try { return (await call<T>(method, path, body)).data ?? ({} as T) } catch (e) { problem.value = e instanceof ApiError ? e.message : 'The server can’t be reached. Try again.' }
 }
+
+/** Waits until everything is saved and the server is there, so that the page can be loaded again. */
+export const settled = () => new Promise<void>((go) => {
+  const stop = effect(() => { if (online.value && ops.value.every((o) => o.seq)) { go(); queueMicrotask(() => stop()) } })
+})
 
 /* What screens show */
 

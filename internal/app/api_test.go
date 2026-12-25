@@ -1,6 +1,8 @@
 package app_test
 
 import (
+	"bufio"
+	"context"
 	"encoding/json"
 	"strconv"
 	"strings"
@@ -99,6 +101,24 @@ func TestLiveUpdates(t *testing.T) {
 	// A reader from the future, after a backup was restored, starts over.
 	if got := next(t, owner.follow("?after=999999")); got.event != "reset" {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+// A page that is still open after an update learns it from the first thing it hears.
+func TestLiveUpdatesSayTheVersion(t *testing.T) {
+	c := start(t).setUp()
+	ctx, stop := context.WithTimeout(context.Background(), 5*time.Second)
+	defer stop()
+	res, err := c.http.Do(c.request("GET", "/api/v1/events?after=0", nil).WithContext(ctx))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	lines := bufio.NewScanner(res.Body)
+	lines.Scan()
+	lines.Scan()
+	if got := lines.Text(); !strings.HasPrefix(got, `data: {"seq":`) || !strings.HasSuffix(got, `,"version":"test"}`) {
+		t.Fatalf("the first ping said %s, %v", got, lines.Err())
 	}
 }
 

@@ -273,6 +273,7 @@ radio buttons, and the loading ring are always circles.
 - In Settings, a click on an agent's face opens the choices.
 - ★ Each agent has its own color, the same every time. There are eight soft ones, all
   equally light, so none stands out. The face is in line with the name.
+- A time doesn't break over two lines.
 - ★ A robot icon marks what an agent or script did, in comments and in the history. Its
   tooltip and its name for screen readers are "Automated".
 
@@ -377,14 +378,27 @@ radio buttons, and the loading ring are always circles.
 - Closed it is one line with the number of changes. The number goes up without moving
   anything. It slides open upwards from behind the line, which stays where it is, and
   closes the same way.
-- Open it is 420 px wide and scrolls past 60% of the window. The changes are grouped by
-  card, the latest on top, with three lines for each card and six cards before
-  "Show more". Lines have the icons of the card history. ★ The time is always on
-  its own line under the change. Everywhere else a time doesn't break over two lines.
-- A click on a group opens the card, and the message is still open afterwards.
-- ★ What happened is indented under each card. The indent is 14 px.
-- ★ Each card has its number. It is at the right end of the line with the name, small
-  and gray like on the board.
+- Open it is 420 px wide and scrolls when it gets taller than 62% of the window.
+- ★ There are two views, and a switch in the top right corner: by what happened, which is
+  the first one shown, and by card. The browser remembers the choice.
+- ★ By what happened, a line reads like a sentence with the number first, such as "6 cards
+  moved to Done". It opens to only the cards, each with its number in front of the title.
+  Opening one closes the others. With up to six cards everything starts open.
+- ★ By card, each card has one summary, whoever did it. The most important thing is on its
+  own line, and the rest in a gray one below. The order is fixed: archived or deleted,
+  moved, added, comments, checklists, files, description, name. Cards with only small
+  edits are together at the end.
+- By card there are headings for the time, such as "Last hour". By what happened there are
+  no times: the history of the card has them.
+- ★ With several authors, their faces are on top of each other at the top, with how many
+  there are and a tooltip with the name on each. A single author has the name beside the
+  face. By card, small faces beside the number of the card show who did something to it.
+- ★ Every mention of a list is a small label in its color.
+- ★ Both views have the same spacing: 44 px for a heading or title, and 30 px for a line
+  under it. What is under a heading starts below its text.
+- A click on a card opens it, and the message is still open afterwards.
+- By card, the number is at the right end of the line with the name, small and gray like on
+  the board.
 - The names start at the same left edge as the line at the bottom, and the × is as far
   from the right edge. The row with the count has no box of its own: with a mouse, only
   the arrow and the × get a background.

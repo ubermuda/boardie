@@ -19,6 +19,7 @@ type Event struct {
 	CardID  ID        `json:"cardId,omitempty"`
 	Title   string    `json:"title,omitempty" doc:"Title of the card, when it is about one"`
 	Code    string    `json:"code,omitempty" doc:"Code of that card at the time, such as HOME-42"`
+	ListID  ID        `json:"listId,omitempty" doc:"The list it is about, or the one that the card is in from then on"`
 	Did     []string  `json:"did,omitempty" doc:"What was done, in words that read after the name of the actor. Absent for what isn't worth telling, such as another place in the same list."`
 	Client  string    `json:"client,omitempty" doc:"What the caller sent as Boardie-Client, so a program can recognize its own changes"`
 	Seen    *Seen     `json:"seen,omitempty" doc:"With activity.seen: which events of the board count as seen from now on"`

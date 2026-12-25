@@ -72,13 +72,16 @@ it('tells what agents did while the window was not in front, until it is closed'
   happen(undefined) // not worth telling
   happen(['archived this card'], { actor: { name: 'Owner', automated: false } as Event['actor'] })
   happen(['commented'], { boardId: 'other' })
+  happen(['ticked “b”'])
   happen(['commented'])
+  happen(['ticked “b”'])
   await moment()
-  expect(told()).toEqual(['commented'])
+  // Every comment counts, and the rest once.
+  expect(told()).toEqual(['ticked “b”', 'commented', 'commented'])
   await focus()
   happen(['ticked “a”'])
   await moment()
-  expect(told()).toEqual(['commented'])
+  expect(told()).toHaveLength(3)
   await recap.dismiss()
   expect(told()).toEqual([])
   expect((await open()).told()).toEqual([])

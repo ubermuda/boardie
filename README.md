@@ -45,27 +45,38 @@ to do those well:
 
 ## Host it
 
-You need Docker with Docker Compose, and git.
+You need Docker with Docker Compose. Pick a database, save its file as `compose.yaml` in
+an empty folder, and run `docker compose up -d` there.
 
-```sh
-git clone https://github.com/ubermuda/boardie && cd boardie
-cp .env.example .env    # then set a database password in it
-docker compose up -d
+Boardie does the same with both. Take SQLite if you have no preference: it needs one
+container, no password, and less memory. Take PostgreSQL if you already use it and have
+your own tools for it. You can
+[move to the other one](docs/install.md#move-to-the-other-database) later.
+
+<details open>
+<summary><strong>SQLite</strong></summary>
+
+```yaml
+services:
+  app:
+    image: ghcr.io/ubermuda/boardie:latest
+    restart: unless-stopped
+    environment:
+      BOARDIE_URL: http://localhost:8080
+      BOARDIE_DATABASE_URL: sqlite:/data/db/boardie.db
+    ports: ["8080:8080"]
+    volumes: ["data:/data/db", "files:/data/files"]
+volumes:
+  data:
+  files:
 ```
 
-This uses the repository's [compose.yaml](compose.yaml), which runs Boardie with its own
-PostgreSQL. The settings are explained in [.env.example](.env.example).
+</details>
 
-To use SQLite instead, which needs no second container and no password, also add this
-line to `.env`:
+<details>
+<summary><strong>PostgreSQL</strong></summary>
 
-```sh
-COMPOSE_FILE=compose.sqlite.yaml
-```
-
-To start without cloning the repository, save this as `compose.yaml` and run
-`docker compose up -d`. Replace `change-me` in both places with the same password, using
-only letters and digits.
+Replace `change-me` in both places with the same password, using only letters and digits.
 
 ```yaml
 services:
@@ -82,6 +93,8 @@ services:
   db:
     image: postgres:18-alpine
     restart: unless-stopped
+    # Less memory than by default, which is plenty for one person's boards.
+    command: ["postgres", "-c", "shared_buffers=16MB", "-c", "max_connections=20", "-c", "io_method=sync"]
     environment:
       POSTGRES_USER: boardie
       POSTGRES_PASSWORD: change-me
@@ -96,6 +109,8 @@ volumes:
   files:
 ```
 
+</details>
+
 Open http://localhost:8080 and choose how you get in: with an account, or without sign-in
 on your local network. There is only one account. On a Mac, Docker hides where visits come
 from, and setup says what that means for going without one. See also
@@ -103,6 +118,23 @@ from, and setup says what that means for going without one. See also
 
 To open it from other devices, or behind a reverse proxy, read
 [the install guide](docs/install.md).
+
+The backup scripts and a file with every setting are in the repository. To use them, clone
+it and start from there instead:
+
+```sh
+git clone https://github.com/ubermuda/boardie && cd boardie
+cp .env.example .env    # then set a database password in it
+docker compose up -d
+```
+
+This runs PostgreSQL, from [compose.yaml](compose.yaml). For SQLite, from
+[compose.sqlite.yaml](compose.sqlite.yaml), you need no password. Add this line to `.env`
+before the first start:
+
+```sh
+COMPOSE_FILE=compose.sqlite.yaml
+```
 
 ## Agents and scripts
 

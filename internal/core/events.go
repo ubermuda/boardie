@@ -21,8 +21,19 @@ type Event struct {
 	Code    string    `json:"code,omitempty" doc:"Code of that card at the time, such as HOME-42"`
 	Did     []string  `json:"did,omitempty" doc:"What was done, in words that read after the name of the actor. Absent for what isn't worth telling, such as another place in the same list."`
 	Client  string    `json:"client,omitempty" doc:"What the caller sent as Boardie-Client, so a program can recognize its own changes"`
+	Seen    *Seen     `json:"seen,omitempty" doc:"With activity.seen: which events of the board count as seen from now on"`
 	Changes []Change  `json:"changes" doc:"New values of everything that changed. Apply them in order."`
 }
+
+// Seen are the events after one and up to and including another.
+type Seen struct {
+	After   int64 `json:"after" minimum:"0"`
+	Through int64 `json:"through" minimum:"0"`
+}
+
+// Unseen says whether an event waits until somebody has seen it. What the
+// owner did needs no telling, on any device.
+func (e Event) Unseen() bool { return e.Actor.Automated && e.BoardID != "" && len(e.Did) > 0 }
 
 // Change is the new value of one thing, or its removal.
 type Change struct {
@@ -62,6 +73,10 @@ type Journal interface {
 	// Told returns the newest events of a board after seq that say what was
 	// done, in order and without their changes.
 	Told(ctx context.Context, owner, board ID, seq int64, limit int) ([]Event, error)
+	// Unseen returns the newest events of a board that nobody has seen yet, like Told.
+	Unseen(ctx context.Context, owner, board ID, limit int) ([]Event, error)
+	// See marks them as seen, and returns how many weren't.
+	See(ctx context.Context, owner, board ID, s Seen) (int64, error)
 	Prune(ctx context.Context, olderThan time.Time) error
 }
 

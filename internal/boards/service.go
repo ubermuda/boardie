@@ -161,9 +161,44 @@ type Activity struct {
 	Events []core.Event `json:"events" doc:"In order, without their changes"`
 }
 
+// Unseen is what agents and scripts did on a board while nobody had it in front.
+func (s *Service) Unseen(ctx context.Context, id core.ID) (v Activity, err error) {
+	return s.activity(ctx, id, func(ctx context.Context, owner, board core.ID) ([]core.Event, error) {
+		return s.journal.Unseen(ctx, owner, board, activityPage)
+	})
+}
+
+// See marks events of a board as seen, on every device.
+func (s *Service) See(ctx context.Context, id core.ID, seen core.Seen) error {
+	a, err := core.ActorFrom(ctx)
+	if err != nil {
+		return err
+	}
+	return s.tx.InTx(ctx, func(ctx context.Context) error {
+		if err := s.journal.Lock(ctx, a.OwnerID); err != nil {
+			return err
+		}
+		b, err := s.board(ctx, a.OwnerID, id)
+		if err != nil {
+			return err
+		}
+		// Two devices can have seen the same.
+		if n, err := s.journal.See(ctx, a.OwnerID, b.ID, seen); err != nil || n == 0 {
+			return err
+		}
+		return core.Publish(ctx, s.journal, a, core.Event{Type: "activity.seen", BoardID: b.ID, Seen: &seen, Changes: []core.Change{}})
+	})
+}
+
 const activityPage = 500
 
 func (s *Service) Activity(ctx context.Context, id core.ID, after int64) (v Activity, err error) {
+	return s.activity(ctx, id, func(ctx context.Context, owner, board core.ID) ([]core.Event, error) {
+		return s.journal.Told(ctx, owner, board, after, activityPage)
+	})
+}
+
+func (s *Service) activity(ctx context.Context, id core.ID, events func(ctx context.Context, owner, board core.ID) ([]core.Event, error)) (v Activity, err error) {
 	a, err := core.ActorFrom(ctx)
 	if err != nil {
 		return v, err
@@ -176,7 +211,7 @@ func (s *Service) Activity(ctx context.Context, id core.ID, after int64) (v Acti
 		if v.Seq, err = s.journal.LastSeq(ctx, a.OwnerID); err != nil {
 			return err
 		}
-		v.Events, err = s.journal.Told(ctx, a.OwnerID, b.ID, after, activityPage)
+		v.Events, err = events(ctx, a.OwnerID, b.ID)
 		return err
 	})
 	return v, err

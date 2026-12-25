@@ -7,7 +7,7 @@ RETURNING seq;
 SELECT CAST(coalesce(max(seq), 0) AS integer) FROM streams WHERE owner_id = ?1;
 
 -- name: InsertEvent :exec
-INSERT INTO events (owner_id, seq, payload, created_at) VALUES (?1, ?2, ?3, ?4);
+INSERT INTO events (owner_id, seq, payload, created_at, seen) VALUES (?1, ?2, ?3, ?4, ?5);
 
 -- name: EventsSince :many
 SELECT payload FROM events WHERE owner_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3;
@@ -16,6 +16,15 @@ SELECT payload FROM events WHERE owner_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?
 SELECT CAST(json_remove(payload, '$.changes') AS text) AS payload FROM events
 WHERE owner_id = sqlc.arg(owner_id) AND seq > sqlc.arg(seq) AND payload ->> 'boardId' = CAST(sqlc.arg(board) AS text) AND payload ->> 'did' IS NOT NULL
 ORDER BY seq DESC LIMIT sqlc.arg(max);
+
+-- name: EventsUnseen :many
+SELECT CAST(json_remove(payload, '$.changes') AS text) AS payload FROM events
+WHERE owner_id = sqlc.arg(owner_id) AND NOT seen AND payload ->> 'boardId' = CAST(sqlc.arg(board) AS text)
+ORDER BY seq DESC LIMIT sqlc.arg(max);
+
+-- name: SeeEvents :execrows
+UPDATE events SET seen = 1
+WHERE owner_id = sqlc.arg(owner_id) AND NOT seen AND seq > sqlc.arg(after) AND seq <= sqlc.arg(through) AND payload ->> 'boardId' = CAST(sqlc.arg(board) AS text);
 
 -- name: PruneEvents :exec
 DELETE FROM events WHERE created_at < ?1;

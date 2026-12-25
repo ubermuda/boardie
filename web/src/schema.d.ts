@@ -216,6 +216,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/boards/{id}/activity/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark what was done on a board as seen
+         * @description The web app does this for what happens while the board is in front, and when the message about it is closed. Only a person can do this.
+         */
+        post: operations["see-activity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/boards/{id}/archive": {
         parameters: {
             query?: never;
@@ -1232,6 +1252,8 @@ export interface components {
             code?: string;
             /** @description What was done, in words that read after the name of the actor. Absent for what isn't worth telling, such as another place in the same list. */
             did?: string[];
+            /** @description With activity.seen: which events of the board count as seen from now on */
+            seen?: components["schemas"]["Seen"];
             /**
              * Format: int64
              * @description Increases by one with every event. Pass the last one you saw as after to continue from there.
@@ -1327,6 +1349,12 @@ export interface components {
             email?: string;
             password: string;
             token: string;
+        };
+        Seen: {
+            /** Format: int64 */
+            after: number;
+            /** Format: int64 */
+            through: number;
         };
         Session: {
             /** @description The local network setting has not been chosen yet */
@@ -1487,6 +1515,7 @@ export type Placement = components['schemas']['Placement'];
 export type Release = components['schemas']['Release'];
 export type RenameAgentRequest = components['schemas']['Rename-agentRequest'];
 export type ResetPasswordRequest = components['schemas']['Reset-passwordRequest'];
+export type Seen = components['schemas']['Seen'];
 export type Session = components['schemas']['Session'];
 export type SignInSettings = components['schemas']['SignInSettings'];
 export type Start = components['schemas']['Start'];
@@ -1984,6 +2013,8 @@ export interface operations {
             query?: {
                 /** @description Only events after this sequence number */
                 after?: number;
+                /** @description Only what agents and scripts did that the person hasn't seen yet. Can't be used together with after */
+                unseen?: boolean;
             };
             header?: never;
             path: {
@@ -2002,6 +2033,40 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Activity"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "see-activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID or code of the board */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Seen"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

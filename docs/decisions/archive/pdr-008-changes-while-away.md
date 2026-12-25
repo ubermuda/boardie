@@ -1,6 +1,6 @@
 # PDR-008: A message tells what changed while away
 
-- Status: Accepted
+- Status: Replaced by [PDR-013](../pdr-013-seen-per-account.md)
 - Date: 2026-12-24
 - Decided by: the owner. The details were chosen while building.
 

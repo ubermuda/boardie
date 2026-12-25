@@ -636,6 +636,41 @@ func (q *Queries) EventsTold(ctx context.Context, arg EventsToldParams) ([]strin
 	return items, nil
 }
 
+const eventsUnseen = `-- name: EventsUnseen :many
+SELECT CAST(json_remove(payload, '$.changes') AS text) AS payload FROM events
+WHERE owner_id = ?1 AND NOT seen AND payload ->> 'boardId' = CAST(?2 AS text)
+ORDER BY seq DESC LIMIT ?3
+`
+
+type EventsUnseenParams struct {
+	OwnerID core.ID
+	Board   string
+	Max     int64
+}
+
+func (q *Queries) EventsUnseen(ctx context.Context, arg EventsUnseenParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, eventsUnseen, arg.OwnerID, arg.Board, arg.Max)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var payload string
+		if err := rows.Scan(&payload); err != nil {
+			return nil, err
+		}
+		items = append(items, payload)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const existingCards = `-- name: ExistingCards :many
 SELECT id FROM cards WHERE id IN (/*SLICE:ids*/?)
 `
@@ -834,7 +869,7 @@ func (q *Queries) InsertComment(ctx context.Context, arg InsertCommentParams) er
 }
 
 const insertEvent = `-- name: InsertEvent :exec
-INSERT INTO events (owner_id, seq, payload, created_at) VALUES (?1, ?2, ?3, ?4)
+INSERT INTO events (owner_id, seq, payload, created_at, seen) VALUES (?1, ?2, ?3, ?4, ?5)
 `
 
 type InsertEventParams struct {
@@ -842,6 +877,7 @@ type InsertEventParams struct {
 	Seq       int64
 	Payload   string
 	CreatedAt time.Time
+	Seen      bool
 }
 
 func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) error {
@@ -850,6 +886,7 @@ func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) error 
 		arg.Seq,
 		arg.Payload,
 		arg.CreatedAt,
+		arg.Seen,
 	)
 	return err
 }
@@ -1138,6 +1175,31 @@ DELETE FROM events WHERE created_at < ?1
 func (q *Queries) PruneEvents(ctx context.Context, createdAt time.Time) error {
 	_, err := q.db.ExecContext(ctx, pruneEvents, createdAt)
 	return err
+}
+
+const seeEvents = `-- name: SeeEvents :execrows
+UPDATE events SET seen = 1
+WHERE owner_id = ?1 AND NOT seen AND seq > ?2 AND seq <= ?3 AND payload ->> 'boardId' = CAST(?4 AS text)
+`
+
+type SeeEventsParams struct {
+	OwnerID core.ID
+	After   int64
+	Through int64
+	Board   string
+}
+
+func (q *Queries) SeeEvents(ctx context.Context, arg SeeEventsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, seeEvents,
+		arg.OwnerID,
+		arg.After,
+		arg.Through,
+		arg.Board,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const setDescription = `-- name: SetDescription :exec

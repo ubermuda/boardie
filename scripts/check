@@ -16,12 +16,14 @@ web() (
 )
 server() (
 	set -eo pipefail
-	unformatted=$(docker run --rm -v "$PWD":/src -w /src golang:1.27.5 gofmt -l cmd internal)
+	unformatted=$(docker run --rm -v "$PWD":/src -w /src golang:1.27.5 gofmt -l cmd internal demo)
 	[ -z "$unformatted" ] || { echo "Not formatted: $unformatted"; exit 1; }
 	docker run --rm -v "$PWD":/src -w /src sqlc/sqlc:1.32.0 diff
 	scripts/go run ./cmd/boardie openapi | cmp - web/openapi.json || { echo "web/openapi.json is out of date. Run: just generate"; exit 1; }
 	scripts/go vet ./...
 	scripts/go test ./internal/...
+	scripts/go -C demo vet ./...
+	scripts/go -C demo test ./...
 	# The parts that don't already test both databases themselves.
 	BOARDIE_TEST_DATABASE=sqlite scripts/go test ./internal/app
 	# On its own, so that nothing else slows it down.

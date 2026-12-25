@@ -9,6 +9,10 @@
   and scripts that work with them.
 </p>
 
+<p align="center">
+  <a href="https://demo.boardie.net/DEMO"><strong>Try the demo</strong></a>: one board that everybody shares, reset every hour.
+</p>
+
 | Light | Dark |
 | --- | --- |
 | ![A board named Community garden with four lists of cards, in light colors](docs/images/board-light.png) | ![The same board in dark colors](docs/images/board-dark.png) |

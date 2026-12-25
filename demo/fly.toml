@@ -1,0 +1,34 @@
+# For a demo of your own, choose another name. Create the disk first:
+#   fly volumes create demo --region iad --size 1 --snapshot-retention 1
+# Then deploy one server, because two would each have their own board:
+#   fly deploy --ha=false
+# To put the board back before the hour: fly apps restart
+app = "boardie-demo"
+primary_region = "iad"
+
+[env]
+  DEMO_VISITORS = "200"
+  DEMO_TRAFFIC_GB = "20"
+
+[[mounts]]
+  source = "demo"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"
+  min_machines_running = 1
+  [http_service.concurrency]
+    type = "connections"
+    hard_limit = 600
+    soft_limit = 500
+  [[http_service.checks]]
+    path = "/healthz"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "20s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

@@ -1,0 +1,14 @@
+{"name": "Garden makeover", "code": "DEMO", "color": "forest", "lists": [
+ {"name": "To do", "color": "sky", "cards": [
+  {"title": "Drag this card to Doing", "description": "Everyone who has this board open sees it move.\n\n- Press `?` for the keyboard shortcuts.\n- Press `N` to add a card.\n- The board starts again **every hour**."},
+  {"title": "Pick plants for the shady corner", "description": "## Shortlist\n\n- Ferns\n- Hostas, if the slugs allow it\n- Foxgloves\n\nThe corner gets about **2 hours** of sun."},
+  {"title": "Order compost and mulch", "checklist": [{"text": "Measure the beds"}, {"text": "Compare prices"}, {"text": "Arrange delivery"}]},
+  {"title": "Fix the leaking tap"},
+  {"title": "Ask the neighbors about the fence"}]},
+ {"name": "Doing", "color": "amber", "cards": [
+  {"title": "Build two raised beds", "description": "Larch, 2.4 m by 1.2 m.", "checklist": [{"text": "Draw the plan", "done": true}, {"text": "Buy the wood", "done": true}, {"text": "Cut the boards"}, {"text": "Fill with soil"}]},
+  {"title": "Clear the path to the shed"}]},
+ {"name": "Done", "color": "lime", "cards": [
+  {"title": "Remove the old hedge"},
+  {"title": "Sharpen the tools"},
+  {"title": "Test the soil", "description": "pH 6.5, fine for almost everything."}]}]}

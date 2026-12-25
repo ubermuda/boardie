@@ -24,7 +24,7 @@ export function preload() {
 export function App() {
   const [, kind, id] = path.value.split('/')
   const s = session.value
-  const closed = s.state !== 'open' || s.askLocal || kind === 'sign-in' && !s.signedIn || kind === 'reset' || kind === 'approve'
+  const closed = s.state !== 'open' || s.askLocal || kind === 'sign-in' && !s.signedIn || kind === 'reset' || kind === 'approve' || kind === 'connected'
   // An address has the short code. From here on it is the ID.
   const ref = kind === 'b' && id || '', card = cardID(ref)
   const board = card ? boardOf(card) : boardID(ref)

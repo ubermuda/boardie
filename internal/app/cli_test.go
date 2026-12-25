@@ -206,6 +206,9 @@ func TestCommandLineSignIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	res.Body.Close()
+	if res.StatusCode != 200 || res.Request.URL.String() != in.url+"/connected" {
+		t.Fatal(res.Status, res.Request.URL)
+	}
 	if code := <-done; code != 0 {
 		t.Fatal(code, errs.String())
 	}

@@ -135,8 +135,8 @@ func (a *app) approve(ctx context.Context, s *saved, name string) error {
 	conf, state, proof := s.oauth(), rand.Text(), oauth2.GenerateVerifier()
 	conf.RedirectURL = back
 	type result struct {
-		code string
-		err  error
+		token *oauth2.Token
+		err   error
 	}
 	got := make(chan result, 1)
 	srv := &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -145,11 +145,18 @@ func (a *app) approve(ctx context.Context, s *saved, name string) error {
 			http.NotFound(w, r)
 			return
 		}
-		res, text := result{code: q.Get("code")}, "You are signed in. You can close this page."
-		if res.code == "" {
-			res.err, text = fail(exitSignIn, "The sign-in was refused in the browser."), "The sign-in was refused. You can close this page."
+		var res result
+		if code := q.Get("code"); code == "" {
+			res.err = fail(exitSignIn, "The sign-in was refused in the browser.")
+		} else if res.token, res.err = conf.Exchange(ctx, code, oauth2.VerifierOption(proof)); res.err != nil {
+			res.err = fail(exitFailed, "Signing in didn't work: %v", res.err)
 		}
-		fmt.Fprintln(w, text)
+		// Boardie has the page that says how it went, so it looks like the one before it.
+		page := "/connected"
+		if res.err != nil {
+			page += "?failed"
+		}
+		http.Redirect(w, r, s.URL+page, http.StatusSeeOther)
 		select {
 		case got <- res:
 		default:
@@ -167,14 +174,8 @@ func (a *app) approve(ctx context.Context, s *saved, name string) error {
 	openBrowser(at) // the address is on the screen when this fails
 	select {
 	case r := <-got:
-		if r.err != nil {
-			return r.err
-		}
-		s.Token, err = conf.Exchange(ctx, r.code, oauth2.VerifierOption(proof))
-		if err != nil {
-			return fail(exitFailed, "Signing in didn't work: %v", err)
-		}
-		return nil
+		s.Token = r.token
+		return r.err
 	case <-ctx.Done():
 		return fail(exitSignIn, "Nobody approved it within 5 minutes. Without a browser on this computer, use a key: boardie login --with-key")
 	}

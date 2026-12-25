@@ -22,7 +22,7 @@ to do those well:
 - It comes with a limited set of features. There is little to learn and nothing to
   switch off.
 - The server sends a board of 1,000 cards in 14 ms (p95), and changes show at once.
-- A new install uses about 85 MB of memory, PostgreSQL included, and runs fine on one
+- A new install uses about 70 MB of memory, PostgreSQL included, and runs fine on one
   core.
 - All you host is a single binary and a PostgreSQL database.
 
@@ -149,7 +149,7 @@ Measured with a board of 1,000 cards on December 24, 2026:
 | Memory of the server after that | 47 MB |
 | What the browser downloads to show a board | 58 KB |
 | Everything it can download | 103 KB |
-| Memory after a new install | 29 MB, and 54 MB for PostgreSQL |
+| Memory after a new install | 29 MB, and 41 MB for PostgreSQL |
 
 Everything ran on a GitHub Actions machine with Ubuntu 24.04. The times are how long the
 server takes to answer, without the network: the median and the 95th percentile of 40

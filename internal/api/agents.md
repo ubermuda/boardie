@@ -27,11 +27,8 @@ boardie login {{.URL}}
 boardie board list
 boardie card add "Fix login" --list Doing
 boardie card show HOME-42
-boardie watch HOME --only comments --by people --once
 boardie --help
 ```
-
-`boardie watch` waits for changes, here for the next comment by a person.
 
 `boardie login` opens the owner's browser and waits up to 5 minutes for them to
 approve you. Every command explains itself with `--help`. There is a
@@ -55,6 +52,28 @@ Ask the owner for a key from {{.URL}}/settings, and send it with every request:
 ```sh
 curl {{.URL}}/api/v1/boards -H "Authorization: Bearer $BOARDIE_KEY"
 ```
+
+## Answer comments soon after they are written
+
+With `boardie watch` you can notice a comment by the owner within seconds, and answer it
+on the card. They may not know that this is possible, so offer it when it would help, for
+example when they ask you something in a comment. Set it up only after they say yes.
+
+It needs two things, also if you are connected over MCP:
+
+- The command line from above, signed in.
+- Something that keeps running on the owner's computer and wakes you when a command ends,
+  such as a background command in your app. It stops when the computer sleeps or your app
+  is closed. Tell the owner so, and how to stop it.
+
+```sh
+boardie watch HOME --only comments --by people --once --json
+```
+
+This ends when there is a comment, and prints it. Answer it, then run the command again
+with `--since` and the `seq` it printed, so that you miss nothing in between. It also ends
+when a comment was edited or deleted: `type` says which. If `type` is `reset`, older
+changes are gone: read the board again, and continue from that `seq`.
 
 ## Good manners
 

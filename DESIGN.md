@@ -243,6 +243,9 @@ radio buttons, and the loading ring are always circles.
   opens. Its highlight shows on arrival. Moves made with the keyboard or the
   list dropdown glide too. A card that was dragged doesn't, because its move was
   already seen.
+- ★ A collapsed list shows that it takes the card held over it. It gets an outline and
+  a stronger background in its own color, and the card in the hand shrinks so that
+  it doesn't cover the list. After the drop the number of cards grows for a moment.
 - Into and out of a collapsed list a card shrinks and grows. An end that is
   scrolled out of view counts as the edge of its list, where the card fades. A
   card that moves again on the way turns from where it is.

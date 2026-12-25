@@ -21,6 +21,18 @@ func IsRelease(version string) bool { return release.MatchString(version) }
 // Comparable tells whether it is known which release a version is, or comes after.
 func Comparable(version string) bool { return semver.IsValid("v" + version) }
 
+// File is the address of a file of the repository, as it was in this version. The web
+// app does the same for the skill, in harnesses.ts.
+func File(version, commit, path string) string {
+	ref := "main"
+	if IsRelease(version) {
+		ref = "v" + version
+	} else if commit != "" {
+		ref = commit
+	}
+	return "https://raw.githubusercontent.com/ubermuda/boardie/" + ref + "/" + path
+}
+
 // String is what the version command prints: 1.2.3 (abc1234).
 func String() string {
 	if Commit == "" {

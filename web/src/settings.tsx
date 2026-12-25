@@ -2,7 +2,7 @@ import { Contrast, Lock, RefreshCw, SquareTerminal } from 'lucide'
 import { Fragment, type ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ApiError, call, get } from './api'
-import { harnesses, skill, type Step } from './harnesses'
+import { harnesses, skill, skillRef, type Step } from './harnesses'
 import { path } from './router'
 import { canEdit, loadAgents, online, problem, run, session, shownAgents, track } from './store'
 import { setTheme, theme, type Theme } from './theme'
@@ -96,7 +96,7 @@ function Connect({ asked, close, done, makeKey }: { asked: boolean; close: () =>
       <details><summary><Down />Or use the command line</summary><div>
         <p>For agents that work in a shell. <a href="https://github.com/ubermuda/boardie/blob/main/docs/cli.md#install" target="_blank" rel="noopener">Install the command</a> first.</p>
         <CodeStep key={'login'} s={{ say: 'Sign in. Your browser opens, and you approve it there.', code: 'boardie login ' + location.origin }} />
-        <CodeStep key={'skill' + id} s={skill(id, location.origin)} />
+        <CodeStep key={'skill' + id} s={skill(id, skillRef(session.value))} />
       </div></details>
       <div class="acts wraps">{done && <button class="btn sec" onClick={close}>Done</button>}<button class="link soft" onClick={makeKey}>For scripts, and agents that can’t sign in: create a key</button></div>
     </Box>

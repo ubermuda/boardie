@@ -43,10 +43,12 @@ star is theirs. Don't change those without asking.
 - ★ There is a command line tool for agents that work in a shell, and for scripts.
   It is a client of the public API with no rules of its own. It never guesses
   between things with the same name, and asks before deleting for good.
-- ★ Every install serves `/agents.md`, which tells an agent how to connect, and
-  `/skill.md`, a small skill for the command line. Both work without signing in,
-  so they say nothing about the boards or the account. A test checks every
-  command in them and in the guides.
+- ★ Every install serves `/agents.md`, which tells an agent how to connect. It works
+  without signing in, so it says nothing about the boards or the account.
+- ★ The small skill for the command line is a file in the public repository, not
+  served by the app. `/agents.md` and Settings link to it as it was in the running
+  version, so it never names commands that version doesn't have. A test checks every
+  command in it and in the guides.
 - An agent approved for MCP can't use the API with the same approval. The command
   line asks for all of the app.
 - ★ Settings shows the real version, with the commit it was built from, and has a

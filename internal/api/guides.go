@@ -5,20 +5,19 @@ import (
 	_ "embed"
 	"net/http"
 	"text/template"
+
+	"github.com/ubermuda/boardie/internal/build"
 )
 
-// The guides for agents are open to anyone, because an agent reads them before
-// it has access. They hold nothing but this install's address.
-var (
-	//go:embed agents.md
-	agentsGuide string
-	//go:embed skill.md
-	skillGuide string
-)
+// The guide for agents is open to anyone, because an agent reads it before it has
+// access. It holds nothing but this install's address and version.
+//
+//go:embed agents.md
+var agentsGuide string
 
-func (s *Server) guide(text string) http.HandlerFunc {
+func (s *Server) agentsGuide() http.HandlerFunc {
 	var b bytes.Buffer
-	template.Must(template.New("guide").Parse(text)).Execute(&b, struct{ URL string }{s.Config.URL})
+	template.Must(template.New("guide").Parse(agentsGuide)).Execute(&b, struct{ URL, Skill string }{s.Config.URL, build.File(s.Version, build.Commit, "skills/boardie/SKILL.md")})
 	return func(w http.ResponseWriter, _ *http.Request) {
 		h := w.Header()
 		h.Set("Content-Type", "text/markdown; charset=utf-8")

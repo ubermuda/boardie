@@ -315,9 +315,10 @@ radio buttons, and the loading ring are always circles.
   a touch screen they stay on after a tap.
 - Held sideways, nothing is under the notch. Colors and scrolling still reach the edges.
 - A control that looks smaller than a finger takes taps around it too.
-- ★ The icon that collapses a list is `> <`. It shows when the pointer is over the list. It
-  also shows when the keyboard is in the list, and always on touch screens. Its
-  space is always there, so nothing shifts.
+- ★ The icon that collapses a list is `> <`. It shows when the pointer is over the list
+  or the keyboard is on the icon, and always on touch screens. Focus elsewhere in the
+  list doesn't show it, because a card has that after its window closes. Its space is
+  always there, so nothing shifts.
 - ★ In a collapsed list, the space under the name is the same as at its sides. A long
   name stays on one line and is cut off.
 

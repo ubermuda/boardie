@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals'
 import type { ComponentChildren } from 'preact'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import {
   archiveCard, attach, createChecklist, createComment, createItem, deleteAttachment, deleteChecklist, deleteComment, deleteItem, describeCard,
   moveCard, renameCard, renameChecklist, restoreDescription, updateComment, updateItem,
@@ -68,9 +68,7 @@ function Details({ d }: { d: ShownCard }) {
             <div class="kh"><Checklist size={16} /><Edit class="field bare" aria-label="Checklist name" maxLength={200} value={k.name} save={(v: string) => renameChecklist(k.id, v)} /><State id={k.id} /><span class="hint">{n} of {items.length}</span>{(n > 0 || hiding) && <button class="btn sm sec" onClick={() => hide(k.id, !hiding)}>{hiding ? 'Show completed' : 'Hide completed'}</button>}<button class="btn sm sec" onClick={() => sure(`Remove “${k.name}”?`, items.length ? `Its ${plural(items.length, 'item')} ${items.length === 1 ? 'goes' : 'go'} too. This can’t be undone.` : 'This can’t be undone.', 'Remove', () => deleteChecklist(id, k.id))}>Remove</button></div>
             <div class="bar" role="progressbar" aria-label={k.name} aria-valuemin={0} aria-valuemax={items.length} aria-valuenow={n}><div style={`width:${items.length ? n / items.length * 100 : 0}%`} /></div>
             {hiding && n > 0 && n === items.length && <p class="hint">All items are completed and hidden.</p>}
-            {items.map((i) => hiding && i.done ? null : (
-              <ItemLine key={i.id} card={id} i={i} />
-            ))}
+            {items.map((i) => <ItemLine key={i.id} card={id} i={i} off={hiding && i.done} />)}
             <AddItem add={(t) => createItem(id, k.id, t)} />
           </section>
         )
@@ -147,7 +145,23 @@ function DescriptionPart({ id, text }: { id: string; text: string }) {
   )
 }
 
-function ItemLine({ card, i }: { card: string; i: Item }) {
+/** Slides a line open or closed when `off` changes. */
+function useFold(off: boolean) {
+  const line = useRef<HTMLDivElement>(null), was = useRef(off)
+  useLayoutEffect(() => {
+    const el = line.current!
+    if (was.current === off || matchMedia('(prefers-reduced-motion: reduce)').matches) { was.current = off; return }
+    was.current = off
+    el.style.height = 'auto'
+    const h = el.offsetHeight + 'px'
+    el.style.height = ''
+    el.animate({ height: off ? [h, '0px'] : ['0px', h], visibility: ['visible', 'visible'], overflow: ['clip', 'clip'] }, { duration: 180, easing: 'ease-out' })
+  }, [off])
+  return line
+}
+
+function ItemLine({ card, i, off }: { card: string; i: Item; off: boolean }) {
+  const line = useFold(off)
   const [editing, setEditing] = useState(false)
   const at = useRef(1e4), byKey = useRef(false), text = useRef<HTMLButtonElement>(null)
   const start = (el: HTMLElement | null) => { if (el && !el.dataset.met) { focus(el); (el as HTMLTextAreaElement).setSelectionRange(at.current, at.current) } }
@@ -161,7 +175,7 @@ function ItemLine({ card, i }: { card: string; i: Item }) {
   }
   useEffect(() => { if (!editing && byKey.current) text.current?.focus() }, [editing])
   return (
-    <div class="it">
+    <div class={'it' + (off ? ' off' : '')} ref={line}>
       <label class="tick"><input class="check" type="checkbox" aria-label={i.text} checked={i.done} onChange={() => updateItem(card, i.id, { done: !i.done })} /></label>
       {editing
         ? <div key="box" class="grow" onKeyDownCapture={(e) => { byKey.current = e.key === 'Enter' || e.key === 'Escape' }}><Edit aria-label="Checklist item" multiline maxLength={1000} take={start} value={i.text} save={(t) => updateItem(card, i.id, { text: t })} done={() => setEditing(false)} /></div>
@@ -211,7 +225,7 @@ function Comments({ id, all }: { id: string; all: Comment[] }) {
       <form class={'addc' + (open ? ' open' : '')} ref={form} onSubmit={post}>
         <textarea class="field" aria-label="Write a comment" placeholder="Write a comment" rows={open ? 3 : 1} value={text} onFocus={() => setOpen(true)} onInput={(e) => set(e.currentTarget.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) post(e) }} />
-        {open && <button class="btn sm" type="submit">Post</button>}
+        {open && <button class="btn sm post" type="submit">Post</button>}
       </form>
       {all.map((m) => <CommentLine key={m.id} card={id} m={m} />)}
     </section>

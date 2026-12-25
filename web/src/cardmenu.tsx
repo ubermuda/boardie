@@ -33,15 +33,20 @@ export function cardContext(e: MouseEvent) {
 export const held = (card: HTMLElement, x: number, y: number) => { cardMenu.value = { id: card.dataset.card!, x, y, keys: false, finger: true } }
 
 /** A menu that stays inside the window. `other` is where its right side goes when there is no room. */
-function Menu({ x, y, other, label, take, close, children }: { x: number; y: number; other?: number; label: string; take: boolean | 'menu'; close: () => void; children: ComponentChildren }) {
+function Menu({ x, y, other, page, label, take, close, children }: { x: number; y: number; other?: number; page?: boolean; label: string; take: boolean | 'menu'; close: () => void; children: ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
-    const el = ref.current!, w = el.offsetWidth, h = el.offsetHeight
+    const el = ref.current!
+    el.style.left = '' // the place of an earlier page would limit the width
+    const w = el.offsetWidth, h = el.offsetHeight
     el.style.left = Math.max(8, x + w > innerWidth - 8 ? Math.min(other ?? x, innerWidth - 8) - w : x) + 'px'
     el.style.top = Math.max(8, Math.min(y, innerHeight - h - 8)) + 'px'
+    // It slides out from where it was opened.
+    if (el.offsetTop < y && y + h > innerHeight - 8) el.style.setProperty('--from', '0 8px')
+    if (other !== undefined) el.style.setProperty('--from', el.offsetLeft < x ? '8px 0' : '-8px 0')
     // After a finger, a ring around the first item would look like a choice already made.
     if (take) (take !== 'menu' && el.querySelector<HTMLElement>('button:enabled') || el).focus()
-  }, [])
+  }, [page])
   const key = (e: KeyboardEvent) => {
     e.stopPropagation()
     const all = [...ref.current!.querySelectorAll<HTMLElement>('button:enabled')].filter((b) => b.closest('[role=menu]') === ref.current)
@@ -62,7 +67,7 @@ export function CardMenu({ b, rename, follow }: { b: ShownBoard; rename: (id: st
 
 function Shown({ b, list, m, rename, follow }: { b: ShownBoard; list: string; m: NonNullable<typeof cardMenu.value>; rename: (id: string) => void; follow: (id: string) => void }) {
   const { id } = m, cards = b.cards.get(list)!, i = cards.findIndex((c) => c.id === id)
-  const [sub, setSub] = useState<{ x: number; y: number; other?: number; keys: boolean } | null>(null)
+  const [sub, setSub] = useState<{ x: number; y: number; other: number; keys: boolean } | null>(null)
   const parent = useRef<HTMLButtonElement>(null), timer = useRef(0)
   const close = () => { cardMenu.value = null; if (!m.finger) document.querySelector<HTMLElement>(`[data-card="${id}"]`)?.focus({ preventScroll: true }) }
   const pick = (act: () => void) => () => { close(); act() }
@@ -71,7 +76,7 @@ function Shown({ b, list, m, rename, follow }: { b: ShownBoard; list: string; m:
     if (m.keys) follow(id)
     moveCard(b.board.id, id, to, index, !!b.lists.find((l) => l.id === to)?.collapsed)
   })
-  const lists = (keys: boolean) => { clearTimeout(timer.current); if (m.finger) return setSub({ x: m.x, y: m.y, keys }); const r = parent.current!.getBoundingClientRect(); setSub({ x: r.right + 2, y: r.top - 7, other: r.left - 2, keys }) }
+  const lists = (keys: boolean) => { clearTimeout(timer.current); const r = parent.current!.getBoundingClientRect(); setSub({ x: r.right + 2, y: r.top - 7, other: r.left - 2, keys }) }
   // The pointer may cross other items on its way to the lists.
   const elsewhere = () => { clearTimeout(timer.current); timer.current = window.setTimeout(() => setSub(null), 220) }
   const back = () => { setSub(null); parent.current?.focus() }
@@ -80,6 +85,8 @@ function Shown({ b, list, m, rename, follow }: { b: ShownBoard; list: string; m:
     navigator.clipboard?.writeText(location.origin + cardPath(id)).then(() => toast('Link copied'), no) ?? no()
   }
   const item = (Icon: typeof Open, text: string, act: () => void, off = false) => <button class="item" role="menuitem" disabled={off} onClick={act} onPointerEnter={elsewhere}><Icon />{text}</button>
+  const paged = !!m.finger && !!sub
+  const to = b.lists.map((l) => <button key={l.id} class="item" role="menuitem" disabled={l.id === list} onClick={move(l.id, -1)}><span class="dot" data-lc={l.color} /><span class="cut">{l.name}</span></button>)
   return (
     <div class="veil" onClickCapture={(e) => { if (dropped()) e.stopPropagation() }} onClick={(e) => { if (e.target === e.currentTarget) close() }}
       onContextMenu={(e) => {
@@ -89,8 +96,9 @@ function Shown({ b, list, m, rename, follow }: { b: ShownBoard; list: string; m:
         if (under) cardMenu.value = { id: under.dataset.card!, x: e.clientX, y: e.clientY, keys: false }
         else close()
       }}>
-      {/* A phone has no room for two next to each other, so there the lists take its place. */}
-      {!(m.finger && sub) && <Menu x={m.x} y={m.y} label={cards[i]!.title} take={m.finger ? 'menu' : true} close={close}>
+      {/* A phone has no room for two menus next to each other, so there the lists are a second page. */}
+      <Menu x={m.x} y={m.y} page={paged} label={paged ? 'Move to' : cards[i]!.title} take={m.finger ? 'menu' : true} close={paged ? back : close}>
+      {paged ? <>{item(Back, 'Back', back)}{to}</> : <>
         {item(Open, 'Open', pick(() => go(cardPath(id))))}
         {item(Rename, 'Rename', pick(() => rename(id)))}
         <button class="item" role="menuitem" aria-haspopup="menu" aria-expanded={!!sub} ref={parent} onPointerEnter={(e) => { if (e.pointerType !== 'touch') lists(false) }} onClick={(e) => lists(!e.detail)}
@@ -99,11 +107,11 @@ function Shown({ b, list, m, rename, follow }: { b: ShownBoard; list: string; m:
         {item(Bottom, 'Move to bottom', move(list, -1), i === cards.length - 1)}
         {item(Copy, 'Copy link', pick(copy))}
         {item(Box, 'Archive', pick(() => { question.value = { title: 'Archive this card?', text: 'It leaves the board. You can bring it back from the archive.', label: 'Archive', safe: true, yes: () => archiveCard(b.board.id, id) } }))}
-      </Menu>}
-      {sub && <div onPointerEnter={() => clearTimeout(timer.current)}>
-        <Menu key={String(sub.keys)} x={sub.x} y={sub.y} other={sub.other} label="Move to" take={m.finger ? 'menu' : sub.keys} close={back}>
-          {m.finger && item(Back, 'Back', back)}
-          {b.lists.map((l) => <button key={l.id} class="item" role="menuitem" disabled={l.id === list} onClick={move(l.id, -1)}><span class="dot" data-lc={l.color} /><span class="cut">{l.name}</span></button>)}
+      </>}
+      </Menu>
+      {sub && !m.finger && <div class="sub" onPointerEnter={() => clearTimeout(timer.current)}>
+        <Menu key={String(sub.keys)} x={sub.x} y={sub.y} other={sub.other} label="Move to" take={sub.keys} close={back}>
+          {to}
         </Menu>
       </div>}
     </div>

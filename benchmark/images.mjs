@@ -9,11 +9,6 @@ export function images() {
   for (const f of readdirSync('apps').filter((f) => f.endsWith('.yaml'))) {
     const name = f.slice(0, -5), layers = new Map(), each = {}
     for (const [service, { image }] of Object.entries(JSON.parse(new Stack(name).compose('config', '--format', 'json')).services)) {
-      if (!image.includes('/') && image.startsWith('boardie:')) { // built on this computer
-        each[service] = Number(sh('sh', '-c', `docker save ${image} | wc -c`)) / 1e6
-        layers.set(image, each[service] * 1e6)
-        continue
-      }
       let m = raw(image)
       if (m.manifests) m = raw(`${image.replace(/:[^:/]+$/, '')}@${m.manifests.find((x) => x.platform?.architecture === 'amd64' && x.platform.os === 'linux').digest}`)
       for (const l of m.layers) layers.set(l.digest, l.size)

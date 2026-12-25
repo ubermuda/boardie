@@ -7,7 +7,7 @@ import { forget, pictures, takeOff } from './glide'
 const inLine = '.card, .list:not(.new), .it, .cm, .parts > section, .wrap > .row, .rows > .row'
 const alone = '.ft, .tile, .pop, .veil, .sub, .toast, .news, dialog' // nothing around it has to make room
 // What a button opens and closes. It slides out from under the button, and back.
-const folds = '.box, .newb, .newi, .draft, .list.new, .preview, .post, .more'
+const folds = '.box, .newb, .newi, .draft, .list.new, .preview, .post, .also'
 // Buttons that make way for what they open.
 const openers = '.addi, .addl, .add'
 const time = 180

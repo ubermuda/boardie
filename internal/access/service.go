@@ -352,6 +352,7 @@ func (s *Service) AddAgent(ctx context.Context, name string) (Agent, string, err
 		if taken(others, name) {
 			return core.Change{}, nameTaken()
 		}
+		g.Color = nextColor(others)
 		return core.Set("agent", g.ID, g), s.store.InsertAgent(ctx, a.OwnerID, g, hash(key))
 	})
 	return g, key, err
@@ -364,6 +365,15 @@ func taken(agents []Agent, name string) bool {
 		}
 	}
 	return false
+}
+
+// nextColor is the first of the colors that the fewest agents have.
+func nextColor(agents []Agent) string {
+	used := map[string]int{}
+	for _, a := range agents {
+		used[a.Color]++
+	}
+	return slices.MinFunc(Colors, func(a, b string) int { return used[a] - used[b] })
 }
 
 func nameTaken() error {
@@ -384,7 +394,7 @@ func (s *Service) ApproveAgent(ctx context.Context, name string, also func(ctx c
 		if taken(others, name) {
 			return core.Change{}, nameTaken()
 		}
-		g := Agent{ID: core.NewID(), Name: name, Kind: ByApproval, CreatedAt: core.Now()}
+		g := Agent{ID: core.NewID(), Name: name, Color: nextColor(others), Kind: ByApproval, CreatedAt: core.Now()}
 		if err := s.store.InsertAgent(ctx, a.OwnerID, g, nil); err != nil {
 			return core.Change{}, err
 		}
@@ -468,5 +478,5 @@ func (s *Service) active(ctx context.Context, owner core.ID, g Agent, err error)
 			return core.Actor{}, err
 		}
 	}
-	return core.Actor{OwnerID: owner, AgentID: g.ID, Name: g.Name}, nil
+	return core.Actor{OwnerID: owner, AgentID: g.ID, Name: g.Name, Color: g.Color}, nil
 }

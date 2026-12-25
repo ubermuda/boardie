@@ -896,8 +896,12 @@ export interface components {
             seq: number;
         };
         ActorRef: {
+            /** @description The agent or script, which may be disconnected by now. Not in card history */
+            agentId?: string;
             /** @description True for agents and scripts */
             automated: boolean;
+            /** @description Its color. Not in card history */
+            color?: string;
             /** @description Name of the person, agent or script */
             name: string;
         };
@@ -910,6 +914,11 @@ export interface components {
             key: string;
         };
         Agent: {
+            /**
+             * @description Chosen when it connects, and stays the same
+             * @enum {string}
+             */
+            color: "blue" | "amber" | "green" | "rose" | "violet" | "teal" | "orange" | "lime";
             /** Format: date-time */
             createdAt: string;
             id: string;

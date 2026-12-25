@@ -9,17 +9,27 @@ type Actor struct {
 	// AgentID is empty for the person.
 	AgentID ID
 	Name    string
+	// Color is the agent's. It never changes.
+	Color string
 }
 
 func (a Actor) Automated() bool { return a.AgentID != "" }
 
-func (a Actor) Ref() ActorRef { return ActorRef{Name: a.Name, Automated: a.Automated()} }
+func (a Actor) Ref() ActorRef {
+	r := ActorRef{Name: a.Name, Automated: a.Automated(), Color: a.Color}
+	if a.Automated() {
+		r.AgentID = &a.AgentID
+	}
+	return r
+}
 
 // ActorRef is how an actor appears in events, comments and card history. The
 // name is the one it had at the time.
 type ActorRef struct {
 	Name      string `json:"name" doc:"Name of the person, agent or script"`
 	Automated bool   `json:"automated" doc:"True for agents and scripts"`
+	AgentID   *ID    `json:"agentId,omitempty" doc:"The agent or script, which may be disconnected by now. Not in card history"`
+	Color     string `json:"color,omitempty" doc:"Its color. Not in card history"`
 }
 
 type actorKey struct{}

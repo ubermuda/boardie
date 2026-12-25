@@ -43,7 +43,7 @@ func (d *DB) Secret(ctx context.Context, name string, fresh []byte) ([]byte, err
 }
 
 func agent(r db.Agent) access.Agent {
-	return access.Agent{ID: r.ID, Name: r.Name, Kind: r.Kind, KeyEnding: r.KeyEnding, CreatedAt: r.CreatedAt, LastActiveAt: r.LastActiveAt}
+	return access.Agent{ID: r.ID, Name: r.Name, Color: r.Color, Kind: r.Kind, KeyEnding: r.KeyEnding, CreatedAt: r.CreatedAt, LastActiveAt: r.LastActiveAt}
 }
 
 func (d *DB) Agents(ctx context.Context, owner core.ID) ([]access.Agent, error) {
@@ -63,7 +63,7 @@ func (d *DB) AgentByKey(ctx context.Context, keyHash []byte) (core.ID, access.Ag
 
 func (d *DB) InsertAgent(ctx context.Context, owner core.ID, a access.Agent, keyHash []byte) error {
 	return translate(d.q(ctx).InsertAgent(ctx, db.InsertAgentParams{
-		ID: a.ID, OwnerID: owner, Name: a.Name, Kind: a.Kind, KeyHash: keyHash, KeyEnding: a.KeyEnding, CreatedAt: a.CreatedAt,
+		ID: a.ID, OwnerID: owner, Name: a.Name, Color: a.Color, Kind: a.Kind, KeyHash: keyHash, KeyEnding: a.KeyEnding, CreatedAt: a.CreatedAt,
 	}), "agent or script")
 }
 

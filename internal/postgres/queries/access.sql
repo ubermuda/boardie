@@ -39,7 +39,7 @@ SELECT * FROM agents WHERE id = $1;
 SELECT * FROM agents WHERE key_hash = $1;
 
 -- name: InsertAgent :exec
-INSERT INTO agents (id, owner_id, name, kind, key_hash, key_ending, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7);
+INSERT INTO agents (id, owner_id, name, kind, key_hash, key_ending, created_at, color) VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
 
 -- name: DeleteAgent :execrows
 DELETE FROM agents WHERE owner_id = $1 AND id = $2;

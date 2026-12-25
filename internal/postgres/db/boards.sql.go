@@ -331,7 +331,7 @@ func (q *Queries) Checklists(ctx context.Context, cardID core.ID) ([]Checklist, 
 }
 
 const comment = `-- name: Comment :one
-SELECT m.id, m.card_id, m.author_name, m.author_automated, m.text, m.created_at, m.edited_at FROM comments m JOIN cards c ON c.id = m.card_id JOIN boards b ON b.id = c.board_id
+SELECT m.id, m.card_id, m.author_name, m.author_automated, m.text, m.created_at, m.edited_at, m.author_agent, m.author_color FROM comments m JOIN cards c ON c.id = m.card_id JOIN boards b ON b.id = c.board_id
 WHERE b.owner_id = $1 AND m.id = $2
 `
 
@@ -351,12 +351,14 @@ func (q *Queries) Comment(ctx context.Context, arg CommentParams) (Comment, erro
 		&i.Text,
 		&i.CreatedAt,
 		&i.EditedAt,
+		&i.AuthorAgent,
+		&i.AuthorColor,
 	)
 	return i, err
 }
 
 const comments = `-- name: Comments :many
-SELECT id, card_id, author_name, author_automated, text, created_at, edited_at FROM comments WHERE card_id = $1 ORDER BY created_at, id
+SELECT id, card_id, author_name, author_automated, text, created_at, edited_at, author_agent, author_color FROM comments WHERE card_id = $1 ORDER BY created_at, id
 `
 
 func (q *Queries) Comments(ctx context.Context, cardID core.ID) ([]Comment, error) {
@@ -376,6 +378,8 @@ func (q *Queries) Comments(ctx context.Context, cardID core.ID) ([]Comment, erro
 			&i.Text,
 			&i.CreatedAt,
 			&i.EditedAt,
+			&i.AuthorAgent,
+			&i.AuthorColor,
 		); err != nil {
 			return nil, err
 		}
@@ -667,7 +671,7 @@ func (q *Queries) InsertChecklist(ctx context.Context, arg InsertChecklistParams
 }
 
 const insertComment = `-- name: InsertComment :exec
-INSERT INTO comments (id, card_id, author_name, author_automated, text, created_at) VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO comments (id, card_id, author_name, author_automated, author_agent, author_color, text, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 `
 
 type InsertCommentParams struct {
@@ -675,6 +679,8 @@ type InsertCommentParams struct {
 	CardID          core.ID
 	AuthorName      string
 	AuthorAutomated bool
+	AuthorAgent     *core.ID
+	AuthorColor     string
 	Text            string
 	CreatedAt       time.Time
 }
@@ -685,6 +691,8 @@ func (q *Queries) InsertComment(ctx context.Context, arg InsertCommentParams) er
 		arg.CardID,
 		arg.AuthorName,
 		arg.AuthorAutomated,
+		arg.AuthorAgent,
+		arg.AuthorColor,
 		arg.Text,
 		arg.CreatedAt,
 	)

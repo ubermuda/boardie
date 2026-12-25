@@ -35,7 +35,7 @@ func (q *Queries) Account(ctx context.Context) (Account, error) {
 }
 
 const agent = `-- name: Agent :one
-SELECT id, owner_id, name, kind, key_hash, key_ending, created_at, last_active_at FROM agents WHERE id = $1
+SELECT id, owner_id, name, kind, key_hash, key_ending, created_at, last_active_at, color FROM agents WHERE id = $1
 `
 
 func (q *Queries) Agent(ctx context.Context, id core.ID) (Agent, error) {
@@ -50,12 +50,13 @@ func (q *Queries) Agent(ctx context.Context, id core.ID) (Agent, error) {
 		&i.KeyEnding,
 		&i.CreatedAt,
 		&i.LastActiveAt,
+		&i.Color,
 	)
 	return i, err
 }
 
 const agentByKey = `-- name: AgentByKey :one
-SELECT id, owner_id, name, kind, key_hash, key_ending, created_at, last_active_at FROM agents WHERE key_hash = $1
+SELECT id, owner_id, name, kind, key_hash, key_ending, created_at, last_active_at, color FROM agents WHERE key_hash = $1
 `
 
 func (q *Queries) AgentByKey(ctx context.Context, keyHash []byte) (Agent, error) {
@@ -70,12 +71,13 @@ func (q *Queries) AgentByKey(ctx context.Context, keyHash []byte) (Agent, error)
 		&i.KeyEnding,
 		&i.CreatedAt,
 		&i.LastActiveAt,
+		&i.Color,
 	)
 	return i, err
 }
 
 const agents = `-- name: Agents :many
-SELECT id, owner_id, name, kind, key_hash, key_ending, created_at, last_active_at FROM agents WHERE owner_id = $1 ORDER BY created_at, id
+SELECT id, owner_id, name, kind, key_hash, key_ending, created_at, last_active_at, color FROM agents WHERE owner_id = $1 ORDER BY created_at, id
 `
 
 func (q *Queries) Agents(ctx context.Context, ownerID core.ID) ([]Agent, error) {
@@ -96,6 +98,7 @@ func (q *Queries) Agents(ctx context.Context, ownerID core.ID) ([]Agent, error) 
 			&i.KeyEnding,
 			&i.CreatedAt,
 			&i.LastActiveAt,
+			&i.Color,
 		); err != nil {
 			return nil, err
 		}
@@ -182,7 +185,7 @@ func (q *Queries) InsertAccount(ctx context.Context, arg InsertAccountParams) er
 }
 
 const insertAgent = `-- name: InsertAgent :exec
-INSERT INTO agents (id, owner_id, name, kind, key_hash, key_ending, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO agents (id, owner_id, name, kind, key_hash, key_ending, created_at, color) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 `
 
 type InsertAgentParams struct {
@@ -193,6 +196,7 @@ type InsertAgentParams struct {
 	KeyHash   []byte
 	KeyEnding string
 	CreatedAt time.Time
+	Color     string
 }
 
 func (q *Queries) InsertAgent(ctx context.Context, arg InsertAgentParams) error {
@@ -204,6 +208,7 @@ func (q *Queries) InsertAgent(ctx context.Context, arg InsertAgentParams) error 
 		arg.KeyHash,
 		arg.KeyEnding,
 		arg.CreatedAt,
+		arg.Color,
 	)
 	return err
 }

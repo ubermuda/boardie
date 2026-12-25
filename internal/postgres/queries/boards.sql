@@ -143,7 +143,7 @@ SELECT m.* FROM comments m JOIN cards c ON c.id = m.card_id JOIN boards b ON b.i
 WHERE b.owner_id = $1 AND m.id = $2;
 
 -- name: InsertComment :exec
-INSERT INTO comments (id, card_id, author_name, author_automated, text, created_at) VALUES ($1, $2, $3, $4, $5, $6);
+INSERT INTO comments (id, card_id, author_name, author_automated, author_agent, author_color, text, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
 
 -- name: UpdateComment :exec
 UPDATE comments SET text = $2, edited_at = $3 WHERE id = $1;

@@ -335,6 +335,25 @@ func TestAgents(t *testing.T) {
 	if card.History[0].Actor.Name != "Claude" {
 		t.Fatal("its past changes should stay")
 	}
+
+	// A new agent gets a color that's free, and its comments keep it. Backup
+	// script got the second one, and the first is free again.
+	codex, codexID := in.agent(owner, "Codex")
+	var said struct {
+		Author struct{ AgentID, Color string }
+	}
+	codex.ok("POST", "/api/v1/cards/"+made.ID+"/comments", map[string]any{"text": "Done"}, &said)
+	if said.Author.Color != "blue" || said.Author.AgentID != codexID {
+		t.Fatalf("author: %+v", said)
+	}
+	owner.ok("DELETE", "/api/v1/agents/"+codexID, nil, nil)
+	var after struct {
+		Comments []struct{ Author struct{ Color string } }
+	}
+	owner.ok("GET", "/api/v1/cards/"+made.ID, nil, &after)
+	if after.Comments[0].Author.Color != "blue" {
+		t.Fatalf("author: %+v", after)
+	}
 }
 
 func TestPasswords(t *testing.T) {

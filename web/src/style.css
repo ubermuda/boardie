@@ -27,7 +27,7 @@ h1 { font-size: 34px; line-height: 1.08; font-weight: 800; letter-spacing: -.02e
 button, input, textarea, select { font: inherit; color: inherit } :is(button, a, select, summary, label:has(input), .check) { cursor: pointer } :is(button, select):disabled { cursor: default }
 button { border: 0; background: none; padding: 0; text-align: inherit } a { color: inherit }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px } .field:focus-visible { outline-offset: -2px }
-.kb { position: fixed; inset: 0 0 var(--keys, 0px); display: flex; flex-direction: column; overflow: hidden }
+.kb { position: fixed; inset: 0 0 var(--keys, 0px); display: flex; flex-direction: column; overflow: hidden } .kb > main { min-height: 180px }
 .hint { color: var(--soft); font-size: 14px } .hint.big { font-size: 16px; margin-top: 8px } .strong { font-weight: 650; overflow-wrap: anywhere } .soft { color: var(--soft) }
 .grow { flex: 1 1 180px } .gapped { margin-bottom: 20px } .lead { max-width: 60ch; margin-top: 8px } .bad { color: var(--bad) } .alert { color: var(--bad); font-weight: 600 }
 .btn { min-height: 44px; padding: 0 18px; border-radius: var(--r-button); font-weight: 650; background: var(--act); color: var(--on); display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; white-space: nowrap }
@@ -188,7 +188,7 @@ summary { display: flex; align-items: center; gap: 8px; width: fit-content; min-
 }
 /* A finger needs more room than a small control takes up. */
 @media (pointer: coarse) {
-  .tick, .cma button, .fd .link, .hl .link, .foot a { position: relative } :is(.tick, .cma button, .fd .link, .hl .link, .foot a)::after { content: ""; position: absolute; inset: -12px -7px } .tick::after { inset: 0 -4px 0 -14px } .cma button::after { inset-block: -7px } .fd .link::after { inset-block: -6px }
+  .tick, .cma button, .fd .link, .hl .link, .foot a { position: relative } :where(.tick, .cma button, .fd .link, .hl .link, .foot a)::after { content: ""; position: absolute; inset: -12px -7px } .tick::after { inset: 0 -4px 0 -14px } .cma button::after { inset-block: -7px } .fd .link::after { inset-block: -6px }
 }
 @media (prefers-reduced-motion: reduce) { .addc textarea, .card, .name, .side, .list.shut, .ghost, .newsat, .recap svg, .switch, .switch span { transition: none !important } }
 @media (prefers-reduced-motion: no-preference) { .drift > div { animation: drift-in .9s cubic-bezier(.2, .8, .2, 1) both } .drift > div > div { animation: drift 60s linear infinite } .drift > div > :nth-child(even) { animation-direction: reverse; animation-duration: 72s } .drift > div > :nth-child(5n + 3) { animation-duration: 52s } @keyframes drift-in { from { opacity: 0; transform: translate(-50%, -50%) rotate(8deg) translateY(24px) } } @keyframes drift { to { transform: translateY(-33.3333%) } } dialog[open] .dlg { animation: rise .14s ease-out } dialog[open]::backdrop { animation: fade .14s ease-out } @keyframes fade { from { opacity: 0 } } @keyframes rise { from { opacity: 0; transform: translateY(8px) } } }

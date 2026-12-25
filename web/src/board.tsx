@@ -167,7 +167,7 @@ class Front extends Component<FrontProps> {
         {c.itemsTotal > 0 && <span><Check label="Checklist" />{c.itemsDone}/{c.itemsTotal}</span>}
         {c.comments > 0 && <span><Speech label="Comments" />{c.comments}</span>}
         {c.attachments > 0 && <span><Clip label="Attachments" />{c.attachments}</span>}
-        <span class="cid">{c.code && '#' + numberOf(c.code)}</span>
+        <span class="cid" data-s={state}><span>{c.code && '#' + numberOf(c.code)}</span><Mark state={state} /></span>
       </span>
     )
     // Enter and Escape give the focus back to the card.
@@ -180,7 +180,6 @@ class Front extends Component<FrontProps> {
     return (
       <a href={'/b/' + (c.code || c.id)} draggable={false} class={'card' + (lift ? ' lift' : '') + (touch ? ' ' + touch : '')} data-card={c.id} data-board={c.boardId} data-title={c.title}
         onPointerDown={cardDown} onClick={cardClick} onPointerEnter={cardNear} onPointerLeave={cardFar} onFocus={cardNear} onContextMenu={cardContext}>
-        <Mark state={state} />
         <span class="title">{c.title}</span>
         {meta}
       </a>

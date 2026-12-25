@@ -2,6 +2,7 @@
 //   node run.mjs [--from=1] [--runs=3] [app ...]
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { Browser, counter } from './browser.mjs'
+import { Opener } from './open.mjs'
 import { sh, sleep, Stack, text, title } from './lib.mjs'
 
 const args = process.argv.slice(2), runs = Number(args.find((a) => a.startsWith('--runs='))?.slice(7) ?? 3)
@@ -58,17 +59,19 @@ async function run(name, n) {
   out.start = await stack.start(app.ready)
   await sleep(3000)
 
-  const browser = await Browser.open(app, boards.small)
+  const browser = await Browser.open(app, boards.small), opener = await Opener.open(app, boards.small, await browser.session())
   for (const [size, b] of Object.entries(boards)) {
     const o = out.browser[size] = { first: [], again: [], move: [], add: [] }
-    for (let i = 0; i < 5; i++) o.first.push(await browser.show(b, true))
-    for (let i = 0; i < 10; i++) o.again.push(await browser.show(b))
+    for (let i = 0; i < 5; i++) o.first.push(await opener.show(b, true))
+    for (let i = 0; i < 10; i++) o.again.push(await opener.show(b))
+    await browser.show(b)
     await sleep(1000)
     for (let i = 0; i < 20; i++) o.move.push(await browser.move(i % 2, 1 - i % 2))
     for (let i = 0; i < 20; i++) o.add.push(await browser.add(`New card ${n}-${i}`))
   }
   await browser.show(boards.large)
   out.used = stack.memory()
+  await opener.close()
   const session = await browser.session()
   await browser.close()
 

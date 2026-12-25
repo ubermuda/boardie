@@ -30,6 +30,8 @@ services:
   db:
     image: postgres:18-alpine
     restart: unless-stopped
+    # Less memory than by default, which is plenty for one person's boards.
+    command: ["postgres", "-c", "shared_buffers=16MB", "-c", "max_connections=20", "-c", "io_method=sync"]
     environment: { POSTGRES_USER: boardie, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}", POSTGRES_DB: boardie }
     volumes: ["db:/var/lib/postgresql"]
     healthcheck: { test: ["CMD-SHELL", "pg_isready -U boardie -d boardie"], interval: 5s, timeout: 3s, retries: 20 }

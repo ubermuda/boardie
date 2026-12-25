@@ -42,6 +42,7 @@ func Run(t *testing.T, open func(testing.TB) DB) {
 		"activity":      testActivity,
 		"live":          testLive,
 		"concurrency":   testConcurrency,
+		"busy":          testBusy,
 		"validation":    testValidation,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -613,6 +614,37 @@ func testConcurrency(t *testing.T, f *fixture) {
 		equal(t, e.Seq, b.Seq+int64(i)+1)
 	}
 	equal(t, len(events), 160)
+}
+
+// testBusy opens a board while many changes wait for one that is slow.
+func testBusy(t *testing.T, f *fixture) {
+	v := f.board(t)
+	started, finish := make(chan struct{}), make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		ok(t, f.db.InTx(f.ctx, func(ctx context.Context) error {
+			if err := f.db.Lock(ctx, f.owner); err != nil {
+				return err
+			}
+			close(started)
+			<-finish
+			return nil
+		}))
+	})
+	<-started
+	for range 30 {
+		wg.Go(func() { must(f.s.CreateCard(f.agent, v.Lists[0].ID, boards.NewCard{Title: "Waiting"}))(t) })
+	}
+	time.Sleep(100 * time.Millisecond) // until they all wait
+	ctx, cancel := context.WithTimeout(f.ctx, 5*time.Second)
+	_, err := f.s.Board(ctx, v.Board.ID)
+	cancel()
+	close(finish)
+	wg.Wait()
+	if err != nil {
+		t.Fatalf("a board doesn’t open while changes wait: %v", err)
+	}
+	equal(t, len(must(f.s.Board(f.ctx, v.Board.ID))(t).Cards), 30)
 }
 
 func testValidation(t *testing.T, f *fixture) {

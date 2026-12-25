@@ -11,7 +11,7 @@
 3. Open the address and set it up straight away. Until you do, anyone who can
    reach the app can. On your local network you can go without an account.
 
-A new install uses about 85 MB of memory, PostgreSQL included, and runs fine on one
+A new install uses about 70 MB of memory, PostgreSQL included, and runs fine on one
 core.
 
 ### On a Mac, or only for one computer

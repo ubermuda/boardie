@@ -23,7 +23,7 @@ FROM gcr.io/distroless/static-debian13:nonroot
 COPY --from=server /out/boardie /usr/local/bin/boardie
 COPY --from=server --chown=65532:65532 /out/data /data
 # Gives memory back sooner, to stay small on small servers.
-ENV GOMEMLIMIT=200MiB
+ENV GOMEMLIMIT=32MiB
 VOLUME /data/files
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=6s --start-period=40s --start-interval=1s CMD ["boardie", "health"]

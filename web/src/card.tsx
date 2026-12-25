@@ -227,22 +227,35 @@ function NewItem({ add, close }: { add: (t: string) => Promise<boolean>; close: 
 function Comments({ id, all }: { id: string; all: Comment[] }) {
   const [text, set] = useState(''), [open, setOpen] = useState(false)
   const form = useLeave<HTMLFormElement>(() => setOpen(false))
+  const [seen, setSeen] = useState(true)
+  // The box is under the comments. While it is used, it stays in view when it or what is above it grows.
+  useEffect(() => {
+    const el = form.current!
+    let near = false
+    const view = new IntersectionObserver((all) => { near = all.at(-1)!.isIntersecting; setSeen(near) })
+    const size = new ResizeObserver(() => { if (near && el.contains(document.activeElement)) el.scrollIntoView({ block: 'nearest' }) })
+    view.observe(el)
+    size.observe(el.parentElement!)
+    return () => { view.disconnect(); size.disconnect() }
+  }, [])
+  const write = () => form.current!.querySelector('textarea')!.focus()
   const post = (e: Event) => {
     e.preventDefault()
     const t = text.trim()
     if (!t || !canEdit()) return
     set('')
+    write()
     createComment(id, t).then((ok) => { if (!ok) { set((v) => v || t); setOpen(true) } })
   }
   return (
     <section>
-      <h3 class="sect"><Speech size={16} />Comments</h3>
+      <div class="head slim"><h3 class="sect"><Speech size={16} />Comments</h3>{!seen && <button class="btn sm sec" onClick={write}>Write a comment</button>}</div>
+      {all.map((m) => <CommentLine key={m.id} card={id} m={m} />)}
       <form class={'addc' + (open ? ' open' : '')} ref={form} onSubmit={post}>
         <textarea class="field" aria-label="Write a comment" placeholder="Write a comment" rows={open ? 3 : 1} value={text} onFocus={() => setOpen(true)} onInput={(e) => set(e.currentTarget.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) post(e) }} />
         {open && <button class="btn sm post" type="submit">Post</button>}
       </form>
-      {all.map((m) => <CommentLine key={m.id} card={id} m={m} />)}
     </section>
   )
 }

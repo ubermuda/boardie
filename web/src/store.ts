@@ -470,7 +470,7 @@ export const shownCard = cached((id): ShownCard | null => {
   return {
     card: one(d.card, 'card', pending), description, moreHistory: d.moreHistory,
     checklists: [...layer(d.checklists, 'checklist', pending, mine).values()].sort(byPosition).map((checklist) => ({ checklist, items: items.filter((i) => i.checklistId === checklist.id) })),
-    comments: [...layer(d.comments, 'comment', pending, mine).values()].sort((a, b) => a.createdAt < b.createdAt ? 1 : -1),
+    comments: [...layer(d.comments, 'comment', pending, mine).values()].sort((a, b) => a.createdAt < b.createdAt ? -1 : 1),
     history: [...d.history.values()].sort((a, b) => a.id < b.id ? 1 : -1),
     attachments: [...layer(d.attachments, 'attachment', pending, mine).values()].sort((a, b) => a.createdAt < b.createdAt ? -1 : 1),
   }

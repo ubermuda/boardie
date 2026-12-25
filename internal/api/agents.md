@@ -27,8 +27,11 @@ boardie login {{.URL}}
 boardie board list
 boardie card add "Fix login" --list Doing
 boardie card show HOME-42
+boardie watch HOME --only comments --by people --once
 boardie --help
 ```
+
+`boardie watch` waits for changes, here for the next comment by a person.
 
 `boardie login` opens the owner's browser and waits up to 5 minutes for them to
 approve you. Every command explains itself with `--help`. There is a

@@ -1,0 +1,153 @@
+package main
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// start returns a filter in front of a server that only repeats what it got.
+func start(t *testing.T, visitors int, maxTraffic int64) (*filter, *string) {
+	t.Helper()
+	var got string
+	behind := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got = r.Method + " " + r.URL.Path + " " + r.Header.Get("Authorization") + " " + string(b)
+		w.Header().Set("Content-Type", "text/html")
+		io.WriteString(w, "<head></head><body></body>")
+	}))
+	t.Cleanup(behind.Close)
+	used, err := openTraffic(filepath.Join(t.TempDir(), "traffic.json"), maxTraffic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready := make(chan struct{})
+	close(ready)
+	f := newFilter(&boardie{key: "visitors", ready: ready}, used, visitors)
+	f.proxy.Transport = redirect(strings.TrimPrefix(behind.URL, "http://"))
+	return f, &got
+}
+
+// redirect sends everything to another address.
+type redirect string
+
+func (to redirect) RoundTrip(r *http.Request) (*http.Response, error) {
+	r.URL.Host = string(to)
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+func ask(f http.Handler, method, path, body string) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	f.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
+	return w
+}
+
+func TestOnlyCardsCanChange(t *testing.T) {
+	for _, c := range []struct {
+		method, path string
+		want         int
+	}{
+		{"GET", "/b/DEMO", 200},
+		{"HEAD", "/b/DEMO", 200},
+		{"GET", "/api/v1/boards/DEMO", 200},
+		{"POST", "/api/v1/lists/1/cards", 200},
+		{"POST", "/api/v1/cards/1/move", 200},
+		{"PATCH", "/api/v1/cards/1", 200},
+		{"GET", "/", 302},
+		{"GET", "/DEMO", 302},
+		{"GET", "/settings", 302},
+		{"GET", "/setup", 302},
+		{"GET", "/api/v1/agents", 403},
+		{"POST", "/api/v1/agents", 403},
+		{"POST", "/api/v1/setup", 403},
+		{"PUT", "/api/v1/password", 403},
+		{"PATCH", "/api/v1/settings/sign-in", 403},
+		{"POST", "/api/v1/boards", 403},
+		{"PATCH", "/api/v1/boards/DEMO", 403},
+		{"DELETE", "/api/v1/boards/DEMO", 403},
+		{"POST", "/api/v1/boards/DEMO/lists", 403},
+		{"PATCH", "/api/v1/lists/1", 403},
+		{"POST", "/api/v1/cards/1/attachments", 403},
+		{"DELETE", "/api/v1/cards/1", 403},
+		{"GET", "/api/v1/boards/../agents", 403},
+		{"POST", "/mcp", 403},
+		{"POST", "/oauth/register", 403},
+	} {
+		f, got := start(t, 10, 1e9)
+		w := ask(f, c.method, c.path, `{"title":"Fine"}`)
+		if w.Code != c.want {
+			t.Errorf("%s %s: got %d, want %d", c.method, c.path, w.Code, c.want)
+		}
+		if passed := *got != ""; passed != (c.want == 200) {
+			t.Errorf("%s %s: reached Boardie: %v", c.method, c.path, passed)
+		}
+		if *got != "" && !strings.Contains(*got, "Bearer visitors") {
+			t.Errorf("%s %s: not sent as a visitor: %s", c.method, c.path, *got)
+		}
+	}
+}
+
+func TestTexts(t *testing.T) {
+	for text, want := range map[string]int{
+		`Buy 1/2 a bag: "soil"`:   200,
+		"https://example.com":     422,
+		"www.example.com":         422,
+		"[here](x)":               422,
+		"[here]: x":               422,
+		"<a href=x>":              422,
+		"me@example.com":          422,
+		strings.Repeat("é", 2000): 200,
+		strings.Repeat("a", 2001): 422,
+		strings.Repeat("a", 9000): 413,
+	} {
+		f, _ := start(t, 10, 1e9)
+		body := `{"title":"` + strings.ReplaceAll(text, `"`, `\"`) + `"}`
+		if w := ask(f, "PATCH", "/api/v1/cards/1", body); w.Code != want {
+			t.Errorf("%.30s: got %d, want %d", text, w.Code, want)
+		}
+	}
+	f, _ := start(t, 10, 1e9)
+	if w := ask(f, "PATCH", "/api/v1/cards/1", `{"title":"h\u0074tp:\/\/example.com"}`); w.Code != 422 {
+		t.Errorf("a link written another way: got %d", w.Code)
+	}
+}
+
+func TestLimits(t *testing.T) {
+	f, _ := start(t, 10, 1e9)
+	codes := map[int]int{}
+	for range 40 {
+		codes[ask(f, "PATCH", "/api/v1/cards/1", `{"title":"Fine"}`).Code]++
+	}
+	if codes[200] < 20 || codes[200] > 22 || codes[429] == 0 {
+		t.Errorf("many changes at once: %v", codes)
+	}
+
+	f, _ = start(t, 1, 1e9)
+	if !f.enter(f.place("somebody")) || f.enter(f.place("somebody else")) {
+		t.Error("more visitors than allowed")
+	}
+	if w := ask(f, "GET", "/b/DEMO", ""); w.Code != 503 || !strings.Contains(w.Body.String(), "full") {
+		t.Errorf("a full demo: got %d", w.Code)
+	}
+
+	f, got := start(t, 10, overhead)
+	ask(f, "GET", "/b/DEMO", "")
+	*got = ""
+	if w := ask(f, "GET", "/b/DEMO", ""); w.Code != 503 || *got != "" {
+		t.Errorf("after the traffic of a month: got %d", w.Code)
+	}
+}
+
+func TestPageSaysItIsADemo(t *testing.T) {
+	f, _ := start(t, 10, 1e9)
+	w := ask(f, "GET", "/b/DEMO", "")
+	if b := w.Body.String(); !strings.Contains(b, "/demo.css") || !strings.Contains(b, source) {
+		t.Errorf("the page lacks the style or the link: %s", b)
+	}
+	if !strings.Contains(w.Header().Get("X-Robots-Tag"), "noindex") {
+		t.Error("search engines may list it")
+	}
+}

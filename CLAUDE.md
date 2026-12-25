@@ -49,6 +49,7 @@ SQLite with `BOARDIE_TEST_DATABASE=sqlite just test ./internal/app`.
   feature goes in the module first, then gets one API operation and one MCP tool. The
   other places are listed below.
 - `internal/web`: serves the built web app from `web/`.
+- `demo`: a separate program for the public demo, not part of the app (ADR-009).
 
 Every change goes through a module's `write`: the change, its card history, and one
 event are saved in one transaction. Live updates are those events.

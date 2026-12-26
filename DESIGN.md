@@ -315,6 +315,10 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
   and time, and the text in a bubble. ★ The bubble is under the face, not next to it, so
   that a comment has no indent of its own. ★ Its top left corner, by the face, is sharp, and
   the others are much rounder, so that it looks like a bubble.
+- ★ Edit and Delete are at the right of the line with the name, and only show while the
+  pointer is over the comment. They keep their room, so nothing moves. They also show when
+  the keyboard is in the comment.
+- ★ On a touch screen they are in a menu instead, behind three dots in the same place.
 - ★ The oldest comment is first. The box to write one is under the newest, and stays in
   view while it is used. When it is out of sight, a button next to the title goes to it.
 - A person's face is an icon in the main color. An agent's is the logo of its app, a

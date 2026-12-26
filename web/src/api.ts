@@ -10,10 +10,14 @@ export class Unreachable extends Error {}
 
 export interface Answer<T> { data: T; seq: number }
 
+/** How many calls that change something are on their way, and how many have ended. */
+export const changing = { now: 0, ended: 0 }
+
 /** `last` is for a call that has to arrive even if the page closes. */
 export async function call<T = void>(method: string, path: string, body?: unknown, last = false): Promise<Answer<T>> {
   let res: Response
-  const form = body instanceof FormData
+  const form = body instanceof FormData, changes = method !== 'GET'
+  if (changes) changing.now++
   try {
     res = await fetch('/api/v1' + path, {
       method, credentials: 'same-origin',
@@ -22,6 +26,8 @@ export async function call<T = void>(method: string, path: string, body?: unknow
     })
   } catch {
     throw new Unreachable()
+  } finally {
+    if (changes) { changing.now--; changing.ended++ }
   }
   // What a proxy says when the server is restarting.
   if (res.status === 502 || res.status === 503 || res.status === 504) throw new Unreachable()

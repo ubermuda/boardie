@@ -394,3 +394,33 @@ func TestKeysNeverReachSessions(t *testing.T) {
 		t.Fatalf("%+v", s)
 	}
 }
+
+// The owner's first password and asking everyone to sign in are one step, so neither can get
+// lost on the way.
+func TestAskingEveryoneWithTheFirstPassword(t *testing.T) {
+	in, owner := trusting(t)
+	laura := in.laura()
+	how := func() (v struct{ Email, LocalSignIn string }) {
+		owner.ok("GET", "/api/v1/settings/sign-in", nil, &v)
+		return v
+	}
+	with := func(name, sign string) obj {
+		b := add(name)
+		b["localSignIn"] = sign
+		return b
+	}
+	laura.fails(403, "PUT", "/api/v1/password", with("laura", "ask"))
+	if laura.session().Person.HasPassword {
+		t.Fatal("half of it was saved")
+	}
+	owner.fails(422, "PUT", "/api/v1/password", with("sam", "never"))
+	if v := how(); v.Email != "" || v.LocalSignIn != "skip" {
+		t.Fatalf("%+v", v)
+	}
+	owner.ok("PUT", "/api/v1/password", with("sam", "ask"), nil)
+	owner.want("open")
+	if v := how(); v.Email != "sam@example.com" || v.LocalSignIn != "ask" {
+		t.Fatalf("%+v", v)
+	}
+	laura.want("signed-out")
+}

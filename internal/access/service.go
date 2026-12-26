@@ -117,15 +117,28 @@ func (s *Service) setUp(ctx context.Context, a Account, p Person) (Person, error
 }
 
 // AddPassword gives the actor an email and password. The caller signs their browser back in.
-func (s *Service) AddPassword(ctx context.Context, email, password string) (Person, error) {
-	email, err := CleanEmail(email)
-	if err != nil {
-		return Person{}, err
+// The owner can change the sign-in settings with it, as in SetSignIn: it is both or neither.
+func (s *Service) AddPassword(ctx context.Context, email, password string, v *LocalSignIn, hiddenIsLocal *bool) (p Person, err error) {
+	if email, err = CleanEmail(email); err != nil {
+		return p, err
 	}
 	hash, err := hashPassword(ctx, password)
 	if err != nil {
-		return Person{}, err
+		return p, err
 	}
+	err = s.tx.InTx(ctx, func(ctx context.Context) error {
+		if p, err = s.addPassword(ctx, email, hash); err != nil || v == nil && hiddenIsLocal == nil {
+			return err
+		}
+		if _, err := s.asOwner(ctx); err != nil {
+			return err
+		}
+		return s.SetSignIn(ctx, v, hiddenIsLocal)
+	})
+	return p, err
+}
+
+func (s *Service) addPassword(ctx context.Context, email, hash string) (Person, error) {
 	return s.updateMe(ctx, func(ctx context.Context, p *Person) error {
 		if p.PasswordHash != "" {
 			return core.Conflict("There is already an email and password. Sign in with them.")

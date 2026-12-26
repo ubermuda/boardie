@@ -232,12 +232,19 @@ func (s *Server) accessRoutes(api huma.API) {
 			return s.startSession(ctx, p)
 		})
 	do(api, slow(remembered(operation("PUT", "/password", "add-password", inSession, "Add an email and password", "For somebody who had no password until now, also where they don't get in without one. Signs out every other browser. A browser that only picked the name has to be allowed by the owner first."))),
-		func(ctx context.Context, in *credentials) error {
+		func(ctx context.Context, in *struct {
+			Body struct {
+				Email         string              `json:"email" maxLength:"254"`
+				Password      string              `json:"password" maxLength:"1000"`
+				LocalSignIn   *access.LocalSignIn `json:"localSignIn,omitempty" enum:"ask,skip" doc:"Also change this, as with update-sign-in-settings. Only for the owner"`
+				HiddenIsLocal *bool               `json:"hiddenIsLocal,omitempty" doc:"Also change this, as with update-sign-in-settings. Only for the owner"`
+			}
+		}) error {
 			ctx, err := asKnown(ctx)
 			if err != nil {
 				return err
 			}
-			p, err := s.Access.AddPassword(ctx, in.Body.Email, in.Body.Password)
+			p, err := s.Access.AddPassword(ctx, in.Body.Email, in.Body.Password, in.Body.LocalSignIn, in.Body.HiddenIsLocal)
 			if err != nil {
 				return err
 			}

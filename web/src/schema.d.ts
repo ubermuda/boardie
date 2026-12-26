@@ -1303,6 +1303,17 @@ export interface components {
             /** @description It can see everything on the boards, and change nothing */
             readOnly?: boolean;
         };
+        "Add-passwordRequest": {
+            email: string;
+            /** @description Also change this, as with update-sign-in-settings. Only for the owner */
+            hiddenIsLocal?: boolean;
+            /**
+             * @description Also change this, as with update-sign-in-settings. Only for the owner
+             * @enum {string}
+             */
+            localSignIn?: "ask" | "skip";
+            password: string;
+        };
         Added: {
             agent: components["schemas"]["Agent"];
             /** @description Shown only this once */
@@ -2253,6 +2264,7 @@ export interface components {
 export type Activity = components['schemas']['Activity'];
 export type ActorRef = components['schemas']['ActorRef'];
 export type AddAgentRequest = components['schemas']['Add-agentRequest'];
+export type AddPasswordRequest = components['schemas']['Add-passwordRequest'];
 export type Added = components['schemas']['Added'];
 export type Agent = components['schemas']['Agent'];
 export type AnswerApprovalRequest = components['schemas']['Answer-approvalRequest'];
@@ -4403,7 +4415,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CredentialsBody"];
+                "application/json": components["schemas"]["Add-passwordRequest"];
             };
         };
         responses: {

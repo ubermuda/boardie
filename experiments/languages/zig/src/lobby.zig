@@ -18,9 +18,10 @@ pub const max_head = 16 << 10;
 pub const max_small = 64 << 10;
 /// Somebody could send a small request in a great many pieces.
 const max_pieces = 4 * max_small;
-/// What unfinished requests may take together, and answers that nobody took yet.
-const max_partial = 32 << 20;
-const max_sending = 128 << 20;
+/// What requests may take together that are unfinished or wait for their turn, and answers that nobody
+/// took yet.
+const max_waiting = 32 << 20;
+const max_sending = 96 << 20;
 
 pub const Connection = struct {
     stream: Io.net.Stream,
@@ -295,7 +296,9 @@ const Place = enum {
     fn events(p: Place) u32 {
         return switch (p) {
             .sending => linux.EPOLL.OUT,
-            .ready, .later => 0,
+            .ready => 0,
+            // Whoever sent it may leave.
+            .later => linux.EPOLL.RDHUP,
             else => linux.EPOLL.IN | linux.EPOLL.RDHUP,
         };
     }
@@ -491,7 +494,7 @@ pub const Lobby = struct {
                 b.remove(c);
                 b.settle(c);
             },
-            .ready, .later => b.end(c), // it broke
+            .ready, .later => b.end(c), // it broke, or they left
             .leaving => if (c.receive(&b.room) == null) b.end(c),
             .idle, .partial => {
                 if (!c.fill(gpa, &b.room)) return b.end(c);
@@ -576,7 +579,10 @@ pub const Lobby = struct {
             if (time - c.since < 120_000) break;
             if (c.big or c.file_size > 0) b.end(c);
         }
-        while (b.lines.get(.partial).size > max_partial) b.end(b.lines.get(.partial).first.?);
+        for ([_]Place{ .partial, .later, .ready }) |p| while (b.lines.get(p).first) |c| {
+            if (b.lines.get(.partial).size + b.lines.get(.later).size + b.lines.get(.ready).size <= max_waiting) break;
+            b.end(c);
+        };
         while (b.lines.get(.sending).size > max_sending) b.end(b.lines.get(.sending).first.?);
         while (b.count > b.most) {
             var oldest: ?*Connection = null;

@@ -23,7 +23,7 @@ on all of them:
 A message that nobody opens keeps counting. Another window in front of the board doesn't
 count as leaving, because the two may be next to each other. What comes in then stays new.
 
-"Recent changes" in the menu on the bird opens the same message with everything from the
+"Recent changes" in the menu on the board name opens the same message with everything from the
 last 7 days, and a line where reading stopped. Opening it counts as reading too.
 
 Only what agents and scripts did is told. What the person did isn't, whichever device it

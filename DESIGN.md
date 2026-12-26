@@ -91,8 +91,9 @@ radio buttons, and the loading ring are always circles.
 - ★ Without a board name, "Boardie" is there instead. It looks the same as a board name.
 - ★ The board name has a cog, because it opens the settings of that board. Switching boards
   is what the bird does.
-- ★ The cog is dimmed until the pointer is on the name or the cog. It is also at full
-  strength with the keyboard on it and while its menu is open, and always on a touch screen.
+- ★ The cog is hidden until the pointer is on the name. It also shows with the keyboard on it
+  and while its menu is open, and always on a touch screen. It keeps its place while hidden,
+  so nothing moves when it appears.
 - Board name and its menu on the left, everything else on the right.
 - In a window of its own, the title bar or status bar above it has the same color, in the
   theme picked in the app.
@@ -438,7 +439,7 @@ radio buttons, and the loading ring are always circles.
 - Closed it is one line with the number of changes. The number goes up without moving
   anything. It slides open upwards from behind the line, which stays where it is, and
   closes the same way.
-- ★ "Recent changes" in the menu on the bird opens the same message, also when nothing is
+- ★ "Recent changes" in the menu on the board name opens the same message, also when nothing is
   new. It has that name in its line instead of a number. What is new comes first, then a
   thin line that says "You stopped reading here", and then the rest. Without anything new
   there is no such line. "Show older" at the end goes further back.

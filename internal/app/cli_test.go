@@ -156,6 +156,15 @@ func TestCommandLine(t *testing.T) {
 		}
 	}
 	worked(t, "", "card", "show", "COVID-19")
+	// The same code can be on another Boardie.
+	for _, args := range [][]string{
+		{"card", "edit", "https://other.example.com/b/YARD-1", "--title", "Wrong"}, {"card", "delete", "https://other.example.com/b/YARD-1", "--yes"},
+		{"board", "show", "http://127.0.0.1:1/b/YARD"},
+	} {
+		refused(t, 2, "this command works on "+in.url, args...)
+	}
+	worked(t, "", "card", "add", "https://other.example.com/article", "-l", "Beds", "-b", "GRDN")
+	worked(t, "", "card", "show", "https://other.example.com/article") // only a title
 	refused(t, 3, "no board called", "board", "show", in.url+"/b/YARD-1")
 	refused(t, 3, "no card called", "card", "show", in.url+"/b/YARD")
 	worked(t, "", "card", "move", "YARD-2", "--first")

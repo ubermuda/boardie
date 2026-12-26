@@ -93,7 +93,8 @@ boardie card delete "Fix login" --yes
 
 - Boards, lists, and cards can be given by name, ID, or link, and boards and cards also
   by code, such as `WEB` and `WEB-42`. A name that fits more than one is an error, which
-  lists what to use instead.
+  lists what to use instead. So is a link to another Boardie than the one you are signed
+  in to.
 - Several cards that are moved at once keep the order you give them in. If one can't be
   moved, none is.
 - `--replace` changes one piece of a description, and fails when that text isn't there

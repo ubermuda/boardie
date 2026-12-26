@@ -149,7 +149,7 @@ func (s *Server) accessRoutes(api huma.API) {
 		})
 	do(api, open(operation("DELETE", "/session", "sign-out", inSession, "Sign out", "")),
 		func(ctx context.Context, _ *none) error { return s.sessions.Destroy(ctx) })
-	do(api, slow(open(operation("POST", "/password/forgot", "forgot-password", inSession, "Email a link to choose a new password", "The answer is the same whether or not the address is right."))),
+	do(api, slow(open(operation("POST", "/password/forgot", "forgot-password", inSession, "Email a link to choose a new password", "At most one every 5 minutes. The answer is the same whether or not the address is right."))),
 		func(ctx context.Context, in *struct {
 			Body struct {
 				Email string `json:"email" maxLength:"254"`

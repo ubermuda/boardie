@@ -6,7 +6,19 @@ INSERT INTO account (owner_id, email, password_hash, local_sign_in, oidc_issuer,
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
 
 -- name: UpdateAccount :exec
-UPDATE account SET email = $1, password_hash = $2, local_sign_in = $3, oidc_issuer = $4, oidc_subject = $5, reset_hash = $6, reset_until = $7, hidden_is_local = $8;
+UPDATE account SET email = $1, password_hash = $2, local_sign_in = $3, oidc_issuer = $4, oidc_subject = $5, hidden_is_local = $6;
+
+-- name: AddResetLink :exec
+INSERT INTO reset_links (hash, until) VALUES ($1, $2);
+
+-- name: HasResetLink :one
+SELECT EXISTS (SELECT 1 FROM reset_links WHERE hash = sqlc.arg(hash) AND until > sqlc.arg(now));
+
+-- name: DeleteResetLinks :exec
+DELETE FROM reset_links;
+
+-- name: PruneResetLinks :exec
+DELETE FROM reset_links WHERE until <= sqlc.arg(now);
 
 -- name: Secret :one
 INSERT INTO secrets (name, value) VALUES ($1, $2)

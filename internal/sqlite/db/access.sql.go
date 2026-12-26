@@ -13,7 +13,7 @@ import (
 )
 
 const account = `-- name: Account :one
-SELECT only_one, owner_id, email, password_hash, local_sign_in, oidc_issuer, oidc_subject, reset_hash, reset_until, created_at, hidden_is_local FROM account
+SELECT only_one, owner_id, email, password_hash, local_sign_in, oidc_issuer, oidc_subject, created_at, hidden_is_local FROM account
 `
 
 func (q *Queries) Account(ctx context.Context) (Account, error) {
@@ -27,12 +27,24 @@ func (q *Queries) Account(ctx context.Context) (Account, error) {
 		&i.LocalSignIn,
 		&i.OidcIssuer,
 		&i.OidcSubject,
-		&i.ResetHash,
-		&i.ResetUntil,
 		&i.CreatedAt,
 		&i.HiddenIsLocal,
 	)
 	return i, err
+}
+
+const addResetLink = `-- name: AddResetLink :exec
+INSERT INTO reset_links (hash, until) VALUES (?1, ?2)
+`
+
+type AddResetLinkParams struct {
+	Hash  []byte
+	Until time.Time
+}
+
+func (q *Queries) AddResetLink(ctx context.Context, arg AddResetLinkParams) error {
+	_, err := q.db.ExecContext(ctx, addResetLink, arg.Hash, arg.Until)
+	return err
 }
 
 const agent = `-- name: Agent :one
@@ -140,6 +152,15 @@ func (q *Queries) DeleteAgent(ctx context.Context, arg DeleteAgentParams) (int64
 	return result.RowsAffected()
 }
 
+const deleteResetLinks = `-- name: DeleteResetLinks :exec
+DELETE FROM reset_links
+`
+
+func (q *Queries) DeleteResetLinks(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, deleteResetLinks)
+	return err
+}
+
 const deleteSession = `-- name: DeleteSession :execrows
 DELETE FROM sessions WHERE token = ?1
 `
@@ -178,6 +199,22 @@ func (q *Queries) FindSession(ctx context.Context, arg FindSessionParams) ([]byt
 	var data []byte
 	err := row.Scan(&data)
 	return data, err
+}
+
+const hasResetLink = `-- name: HasResetLink :one
+SELECT EXISTS (SELECT 1 FROM reset_links WHERE hash = ?1 AND until > ?2)
+`
+
+type HasResetLinkParams struct {
+	Hash []byte
+	Now  time.Time
+}
+
+func (q *Queries) HasResetLink(ctx context.Context, arg HasResetLinkParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasResetLink, arg.Hash, arg.Now)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const insertAccount = `-- name: InsertAccount :exec
@@ -240,6 +277,15 @@ func (q *Queries) InsertAgent(ctx context.Context, arg InsertAgentParams) error 
 		arg.Icon,
 		arg.ReadOnly,
 	)
+	return err
+}
+
+const pruneResetLinks = `-- name: PruneResetLinks :exec
+DELETE FROM reset_links WHERE until <= ?1
+`
+
+func (q *Queries) PruneResetLinks(ctx context.Context, now time.Time) error {
+	_, err := q.db.ExecContext(ctx, pruneResetLinks, now)
 	return err
 }
 
@@ -371,7 +417,7 @@ func (q *Queries) TouchAgent(ctx context.Context, arg TouchAgentParams) error {
 }
 
 const updateAccount = `-- name: UpdateAccount :exec
-UPDATE account SET email = ?1, password_hash = ?2, local_sign_in = ?3, oidc_issuer = ?4, oidc_subject = ?5, reset_hash = ?6, reset_until = ?7, hidden_is_local = ?8
+UPDATE account SET email = ?1, password_hash = ?2, local_sign_in = ?3, oidc_issuer = ?4, oidc_subject = ?5, hidden_is_local = ?6
 `
 
 type UpdateAccountParams struct {
@@ -380,8 +426,6 @@ type UpdateAccountParams struct {
 	LocalSignIn   string
 	OidcIssuer    string
 	OidcSubject   string
-	ResetHash     []byte
-	ResetUntil    *time.Time
 	HiddenIsLocal bool
 }
 
@@ -392,8 +436,6 @@ func (q *Queries) UpdateAccount(ctx context.Context, arg UpdateAccountParams) er
 		arg.LocalSignIn,
 		arg.OidcIssuer,
 		arg.OidcSubject,
-		arg.ResetHash,
-		arg.ResetUntil,
 		arg.HiddenIsLocal,
 	)
 	return err

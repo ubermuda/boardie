@@ -119,6 +119,9 @@ boardie watch Website --only comments --by people --json
 # cards that come into one list, or leave another
 boardie watch Website --into "To do" --out-of Blocked
 
+# ticked and changed checklist items
+boardie watch Website --only item.updated
+
 # stop after the next new comment, so that an agent can react to it
 boardie watch Website --only comment.created --by people --once --json
 ```
@@ -144,12 +147,14 @@ the exit codes above.
 
 ### Wait until it is quiet
 
-Someone who adds a card often types its description next, or moves it again. `--quiet 60`
-waits until nothing happened for 60 seconds, then shows everything as one result:
+Someone who adds a card often types its description next, or moves it again. `--quiet 15`
+waits until nothing happened for 15 seconds, then shows everything as one result:
 
 ```sh
-boardie watch Website --into "To do" --quiet 60 --once --json
+boardie watch Website --into "To do" --quiet 15 --once --json
 ```
+
+The number is up to you: 10 is often enough for comments, and 15 for the rest.
 
 - More changes to the same cards make it wait longer. Other changes on the board don't.
 - `--into` and `--out-of` leave out moves that came to nothing: a card that was moved away

@@ -60,7 +60,8 @@ and --out-of add up: a change is shown when one of them fits. --by applies to al
 --quiet waits until nothing happened for that many seconds, then shows everything
 as one result. More changes to the same cards make it wait longer. A card that was
 moved away and back, or only passed through a list, is left out of --into and
---out-of, so use it to skip moves that somebody corrects right away.
+--out-of, so use it to skip moves that somebody corrects right away. 10 seconds is
+often enough for comments, and 15 for the rest.
 
 Every change has a number, which comes first on its line, and is "seq" with
 --json. Give the last one you saw to --since to continue after it. Without
@@ -156,7 +157,7 @@ func (a *app) watch() *cobra.Command {
 		`boardie watch Website
 boardie watch Website --only comments --by people --json
 boardie watch Website --only comment.created --by people --once --json --since 812
-boardie watch Website --into "To do" --out-of Blocked --quiet 60 --once --json --remember website.seq`,
+boardie watch Website --into "To do" --out-of Blocked --quiet 15 --once --json --remember website.seq`,
 		cobra.MaximumNArgs(1), func(ctx context.Context, args []string) error {
 			for _, o := range only {
 				if types, ok := watchable[o]; ok {
@@ -174,7 +175,7 @@ boardie watch Website --into "To do" --out-of Blocked --quiet 60 --once --json -
 				return fail(exitUsage, "--since takes the number of a change, such as 812.")
 			}
 			if quiet < 0 || c.Flags().Changed("quiet") && quiet == 0 {
-				return fail(exitUsage, "--quiet takes a number of seconds, such as 60.")
+				return fail(exitUsage, "--quiet takes a number of seconds, such as 15.")
 			}
 			w.quiet = time.Duration(quiet) * time.Second
 			if c.Flags().Changed("remember") {

@@ -444,7 +444,7 @@ func (s *Server) tools(srv *toolbox) {
 		})
 
 	// Checklists
-	add(srv, changes, "create_checklist", "Add a checklist", "Adds a checklist to a card, with its items.",
+	add(srv, changes, "create_checklist", "Add a checklist", "Adds a checklist to a card, with its items. Also the way to ask the person for several things: they tick each one.",
 		func(ctx context.Context, in struct {
 			CardID core.ID  `json:"cardId" jsonschema:"ID or code, such as HOME-42"`
 			Name   string   `json:"name,omitempty" jsonschema:"Checklist when left out"`

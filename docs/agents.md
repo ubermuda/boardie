@@ -124,9 +124,13 @@ the address from the internet over HTTPS.
 
 They can use the [command line](cli.md) instead of MCP. `/agents.md` in the app tells
 any agent what this app is and how to connect, and needs no sign-in. With
-[`boardie watch`](cli.md#watch-for-changes), an agent can wait for your comments, or
-for a card that you move to a list, and react soon after. Agents know this and may offer
-it. It needs an app that keeps running on your computer.
+[`boardie watch`](cli.md#watch-for-changes), an agent can wait until you comment, tick a
+checklist item, or move a card to a list, and react soon after. Agents know this and may
+offer it. It needs an app that keeps running on your computer. How long it waits for you to
+finish is a number in that command, so ask your agent to change it if it is too slow.
+
+When a card needs several things from you, agents are told to add a checklist that you can
+tick, instead of a comment.
 
 There is also a [small skill](../skills/boardie/SKILL.md) for the command line. The
 commands below get the newest one. Settings and `/agents.md` have the address of the

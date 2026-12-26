@@ -5,9 +5,7 @@ package web
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"embed"
-	"encoding/base64"
 	"encoding/json"
 	"html"
 	"io/fs"
@@ -16,6 +14,7 @@ import (
 	"path"
 	"regexp"
 	"strings"
+	"sync/atomic"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/klauspost/compress/gzhttp"
@@ -31,14 +30,23 @@ var built embed.FS
 type Site struct {
 	api     *api.Server
 	files   fs.FS
-	index   string // the page, split where the server adds to it
-	policy  string
-	assets  map[string]string // name without its hash → address
 	present bool
+
+	own, other *look // other is nil without another address for the files
+	shown      atomic.Pointer[look]
+	warned     bool
+}
+
+// look is the page, with its files at one address.
+type look struct {
+	index  string // the page, split where the server adds to it
+	policy string
+	assets map[string]string // name without its hash → address
+	sums   map[string]string // address → what the browser checks, for another address
 }
 
 var (
-	inline  = regexp.MustCompile(`(?s)<script>(.*?)</script>`)
+	inline  = regexp.MustCompile(`(?s)<script(?: type="importmap")?>(.*?)</script>`)
 	hashed  = regexp.MustCompile(`^(.+)-[A-Za-z0-9_-]{8}(\.\w+)$`)
 	title   = regexp.MustCompile(`<title>.*?</title>`)
 	bootTag = regexp.MustCompile(`(<script type="application/json" id="boot">).*?(</script>)`)
@@ -46,28 +54,36 @@ var (
 
 func New(a *api.Server) *Site {
 	files, _ := fs.Sub(built, "dist")
-	s := &Site{api: a, files: files, assets: map[string]string{}}
+	s := &Site{api: a, files: files, own: &look{}}
+	s.shown.Store(s.own)
 	b, err := fs.ReadFile(files, "index.html")
 	if err != nil {
 		return s
 	}
-	s.present, s.index = true, string(b)
+	s.present = true
 	// An iPhone shows an icon small in its share sheet, and fills the tile only with
 	// a picture. The address has to be a whole one.
-	s.index = strings.Replace(s.index, "<!--head-->", `<meta property="og:image" content="`+html.EscapeString(a.Config.URL)+`/icon-maskable-512.png"><!--head-->`, 1)
-	s.policy = "default-src 'none'; script-src 'self'"
-	for _, m := range inline.FindAllStringSubmatch(s.index, -1) {
-		sum := sha256.Sum256([]byte(m[1]))
-		s.policy += " 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
-	}
-	s.policy += "; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
-	names, _ := fs.Glob(files, "assets/*")
-	for _, n := range names {
-		if m := hashed.FindStringSubmatch(path.Base(n)); m != nil {
-			s.assets[m[1]+m[2]] = "/" + n
+	index := strings.Replace(string(b), "<!--head-->", `<meta property="og:image" content="`+html.EscapeString(a.Config.URL)+`/icon-maskable-512.png"><!--head-->`, 1)
+	*s.own = look{index: index, policy: policy(index, ""), assets: s.addresses("")}
+	if at := a.Config.AssetsURL; at != "" {
+		index, sums := s.elsewhere(index, at)
+		s.other = &look{index: index, policy: policy(index, at), assets: s.addresses(at), sums: map[string]string{}}
+		for name, sum := range sums {
+			s.other.sums[at+"/assets/"+name] = sum
 		}
 	}
 	return s
+}
+
+func (s *Site) addresses(at string) map[string]string {
+	out := map[string]string{}
+	names, _ := fs.Glob(s.files, "assets/*")
+	for _, n := range names {
+		if m := hashed.FindStringSubmatch(path.Base(n)); m != nil {
+			out[m[1]+m[2]] = at + "/" + n
+		}
+	}
+	return out
 }
 
 var pages = []string{"/", "/b/{code}", "/archive", "/settings", "/settings/{tab}", "/setup", "/sign-in", "/reset", "/approve"}
@@ -122,17 +138,25 @@ func (s *Site) page(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Something went wrong on the server. Try again.", http.StatusInternalServerError)
 		return
 	}
+	l := s.shown.Load()
+	if strings.Contains(r.URL.RawQuery, ownFiles) {
+		l = s.own
+	}
 	var head bytes.Buffer
-	head.WriteString(`<link rel="preload" as="font" type="font/woff2" crossorigin href="` + s.assets["figtree-latin-wght-normal.woff2"] + `">`)
+	head.WriteString(`<link rel="preload" as="font" type="font/woff2" crossorigin href="` + l.assets["figtree-latin-wght-normal.woff2"] + `">`)
 	for _, part := range parts(b, r.URL.Path) {
-		if at := s.assets[part+".js"]; at != "" {
-			head.WriteString(`<link rel="modulepreload" crossorigin href="` + at + `">`)
+		if at := l.assets[part+".js"]; at != "" {
+			head.WriteString(`<link rel="modulepreload" crossorigin href="` + at + `"`)
+			if sum := l.sums[at]; sum != "" {
+				head.WriteString(` integrity="` + sum + `"`)
+			}
+			head.WriteString(">")
 		}
 	}
 	if name != "" {
 		name += " · "
 	}
-	page := strings.Replace(s.index, "<!--head-->", head.String(), 1)
+	page := strings.Replace(l.index, "<!--head-->", head.String(), 1)
 	page = title.ReplaceAllLiteralString(page, "<title>"+html.EscapeString(name)+"Boardie</title>")
 	// JSON for HTML has no < in it, so it can't end the script early.
 	page = bootTag.ReplaceAllStringFunc(page, func(t string) string {
@@ -140,7 +164,7 @@ func (s *Site) page(w http.ResponseWriter, r *http.Request) {
 		return m[1] + string(data) + m[2]
 	})
 	h.Set("Content-Type", "text/html; charset=utf-8")
-	h.Set("Content-Security-Policy", s.policy)
+	h.Set("Content-Security-Policy", l.policy)
 	w.WriteHeader(status)
 	w.Write([]byte(page))
 }

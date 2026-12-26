@@ -30,6 +30,10 @@ type Config struct {
 	MaxUploadMB   int64  `env:"MAX_UPLOAD_MB" envDefault:"25"`
 	RequestsLimit int    `env:"REQUESTS_PER_MINUTE" envDefault:"3000"`
 
+	// AssetsURL is another address with the files of the web app, such as a CDN. Pages
+	// load them from there while it has the same ones as the server.
+	AssetsURL string `env:"ASSETS_URL"`
+
 	// Releases answers with the latest release, in the form GitHub uses.
 	Releases string `env:"RELEASES_URL" envDefault:"https://api.github.com/repos/ubermuda/boardie/releases/latest"`
 
@@ -76,6 +80,13 @@ func (c *Config) Finish() error {
 		return fmt.Errorf("%sURL can’t have a path: the app needs its own host name", Prefix)
 	}
 	c.Base, c.URL = u, u.String()
+	if c.AssetsURL != "" {
+		a, err := url.Parse(strings.TrimRight(c.AssetsURL, "/"))
+		if err != nil || a.Scheme != "https" && a.Hostname() != "localhost" && a.Hostname() != "127.0.0.1" || a.Host == "" || a.RawQuery != "" || a.Fragment != "" || strings.ContainsAny(a.String(), "\"'<>;, ") {
+			return fmt.Errorf("%sASSETS_URL must be a full address such as https://files.example.com", Prefix)
+		}
+		c.AssetsURL = a.String()
+	}
 	c.Proxies = nil
 	for _, s := range c.TrustedProxies {
 		if s = strings.TrimSpace(s); s == "" {

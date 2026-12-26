@@ -28,6 +28,7 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [ADR-012](adr-012-files-know-their-install.md) | Each install only cleans up its own files |
 | [ADR-013](adr-013-github-signs-releases.md) | GitHub signs the releases, without a key |
 | [ADR-014](adr-014-first-cards-first.md) | A large board shows the cards on the screen first, then adds the rest |
+| [ADR-015](adr-015-files-on-a-cdn.md) | The files of the web app can come from a CDN, off by default |
 
 ## Product
 

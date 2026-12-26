@@ -102,7 +102,9 @@ func New(ctx context.Context, c config.Config, version string) (*App, error) {
 	a.API.Mount(r)
 	a.API.MountOIDC(r)
 	a.API.MountMCP(r, mcpserver.New(a.Boards, a.Files, a.Access, c.URL, version))
-	web.New(a.API).Mount(r)
+	site := web.New(a.API)
+	site.Mount(r)
+	a.started = append(a.started, site.Run)
 	a.Handler = r
 	return a, nil
 }

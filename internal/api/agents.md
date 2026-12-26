@@ -32,6 +32,9 @@ descriptions and comments of its cards, `find_cards` finds cards by their text, 
 `update_cards` changes, moves, and comments on one or more cards at once. It can also
 change one piece of a description. If one change fails, none is made.
 
+A file can be 3 MB at most over MCP, in both directions. `get_attachment` says how to
+download a larger one, and `boardie file add HOME-42 report.pdf` attaches it.
+
 ### The command line, if you work in a shell
 
 Check that it is there with `boardie --version`. Then:

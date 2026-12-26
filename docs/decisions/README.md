@@ -29,6 +29,7 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [ADR-013](adr-013-github-signs-releases.md) | GitHub signs the releases, without a key |
 | [ADR-014](adr-014-first-cards-first.md) | A large board shows the cards on the screen first, then adds the rest |
 | [ADR-015](adr-015-files-on-a-cdn.md) | The files of the web app can come from a CDN, off by default |
+| [ADR-016](adr-016-small-files-over-mcp.md) | A file can be 3 MB at most over MCP |
 
 ## Product
 

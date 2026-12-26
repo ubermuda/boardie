@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -60,6 +61,9 @@ func TestPages(t *testing.T) {
 	}
 	stranger.head = nil
 	_, _, plain := stranger.send("GET", unknown, nil)
+	if !regexp.MustCompile(`<meta property="og:image" content="https?://[^/"]+/icon-maskable-512\.png">`).Match(plain) {
+		t.Error("no picture for sharing")
+	}
 	for _, at := range []string{board, card} {
 		status, _, body := stranger.send("GET", at, nil)
 		if status != 200 || string(body) != string(plain) || strings.Contains(string(body), "Secret") {

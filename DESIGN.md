@@ -195,7 +195,8 @@ radio buttons, and the loading ring are always circles.
 - Where the background isn't ours, such as a home screen, it sits on the
   last color. The home screen always has the light one.
 - Android cuts the icon to its own shape, so that one has a smaller bird that stays inside
-  every shape.
+  every shape. It is also the picture for sharing a page, because an iPhone shows an icon
+  small in the middle of a white tile, and only a picture fills it.
 - ★ It winks now and then on setup and sign-in, and flaps its wing once when "You're
   connected" opens. Everywhere else in the app it is still, also in the bar and the browser
   tab, where it is too small for it.

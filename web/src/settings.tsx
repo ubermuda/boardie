@@ -7,6 +7,7 @@ import { Choose } from './choose'
 import { harnesses, skill, skillRef, type Step } from './harnesses'
 import { path } from './router'
 import { canEdit, loadAgents, online, problem, run, session, shownAgents, track } from './store'
+import { seasonal, setSeasonal } from './seasons'
 import { setTheme, theme, type Theme } from './theme'
 import { toast } from './toast'
 import type { Agent, SignInSettings, Updates } from './types'
@@ -331,7 +332,12 @@ function ChangePassword({ close, leave }: { close: () => void; leave: () => void
 /* Appearance */
 
 const themes: { id: Theme; label: string }[] = [{ id: 'system', label: 'Match my device' }, { id: 'light', label: 'Light' }, { id: 'dark', label: 'Dark' }]
-const Appearance = () => <Seg class="themes" label="Theme" options={themes} value={theme.value} pick={setTheme} />
+const Appearance = () => (
+  <div class="rows">
+    <Seg class="themes" label="Theme" options={themes} value={theme.value} pick={setTheme} />
+    <div class="row"><div class="mid"><h3 id="seasonal">Seasonal surprises</h3><p class="hint">Small extras for the time of year, such as snow in winter.</p></div><button class="switch" role="switch" aria-checked={seasonal.value} aria-labelledby="seasonal" onClick={() => setSeasonal(!seasonal.value)}><span /></button></div>
+  </div>
+)
 
 /* Updates */
 

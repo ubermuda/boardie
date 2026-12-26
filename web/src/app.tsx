@@ -1,3 +1,4 @@
+import { Snowflake } from 'lucide'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Page } from './bar'
 import { BoardMenu, BoardScreen } from './board'
@@ -5,9 +6,10 @@ import { BoardsScreen } from './boards'
 import { dismiss, fresh, lines, watch } from './recap'
 import { fromCli, path, rename } from './router'
 import { boardID, boardOf, boardPath, cardID, cardPath, installed, isCard, isID, loadBoard, loadCard, online, run, session, settled, shownBoard } from './store'
+import { season, seasonal, snowing, toggleSnow } from './seasons'
 import { Switcher } from './switcher'
 import { shownToast } from './toast'
-import { Act, Ask, Close, Dialog, Down, later, plural, question, State, Wait } from './ui'
+import { Act, Ask, Close, Dialog, Down, icon, later, plural, question, State, Wait } from './ui'
 
 const CardDialog = later(() => import('./card').then((m) => m.CardDialog))
 const Archive = later(() => import('./archive').then((m) => m.ArchiveScreen))
@@ -57,6 +59,8 @@ function Find({ id, card }: { id: string; card: boolean }) {
   return missing ? <Page><div class="wrap"><h1>This {card ? 'card' : 'board'} doesn’t exist</h1><p class="hint big">It may have been deleted. <a href="/">See your boards</a></p></div></Page> : <main class="lists"><Wait /></main>
 }
 
+const Flake = icon(Snowflake, 20)
+
 function Bar({ board, at }: { board: string | undefined; at: string }) {
   const [keys, setKeys] = useState(false)
   useEffect(() => {
@@ -73,6 +77,7 @@ function Bar({ board, at }: { board: string | undefined; at: string }) {
       <Switcher board={board} />
       {board && <><BoardMenu key={board} id={board} /><State id={board} /></>}
       <div class="gap" />
+      {seasonal.value && !season() && <button class="flake" aria-label="Let it snow" aria-pressed={snowing.value} data-tip="Let it snow" onClick={toggleSnow}><Flake /></button>}
       <a class="wide" href="/" aria-current={here('')}>Boards</a>
       <a href="/archive" aria-current={here('archive')} onPointerEnter={Archive.preload}>Archive</a>
       <button class="wide" onClick={() => setKeys(true)}>Shortcuts</button>

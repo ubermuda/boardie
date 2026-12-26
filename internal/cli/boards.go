@@ -343,7 +343,7 @@ func (a *app) archiving(kind, path string, find func(context.Context, string) (f
 		case "board":
 			what += ", with everything on it,"
 		case "list":
-			what += ", with its cards,"
+			what += ", with its cards, also those that were archived earlier,"
 		}
 		if err := a.sure(what); err != nil {
 			return err

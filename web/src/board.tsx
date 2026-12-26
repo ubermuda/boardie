@@ -7,6 +7,7 @@ import { cardContext, CardMenu, cardMenu, held, menuAt } from './cardmenu'
 import { numberOf } from './codes'
 import { cancel, drag, dropped, ghost, missed, over, press } from './drag'
 import { fold, settle } from './folds'
+import { letters } from './keyboard'
 import { Cards, Name, Panel, Row } from './lists'
 import { recall, recent } from './recap'
 import { byPosition, canEdit, expectCard, loadBoard, run, shownBoard, states, touched, type ShownBoard, type Touch } from './store'
@@ -264,7 +265,7 @@ function keys(e: KeyboardEvent, id: string) {
   const b = shownBoard(id).peek()
   if (!b) return
   const on = t.closest<HTMLElement>('[data-card]')?.dataset.card
-  const open = b.lists.filter((l) => !l.collapsed), k = e.key.toLowerCase()
+  const open = b.lists.filter((l) => !l.collapsed), k = letters.value || e.key.length > 1 ? e.key.toLowerCase() : ''
   const li = open.findIndex((l) => b.cards.get(l.id)!.some((c) => c.id === on))
   const cards = li >= 0 ? b.cards.get(open[li]!.id)! : [], i = cards.findIndex((c) => c.id === on)
   if (k === 'n' && open.length) { e.preventDefault(); menu.value = null; adding.value = (open[li] ?? open[0]!).id; return }

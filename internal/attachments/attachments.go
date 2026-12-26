@@ -175,10 +175,10 @@ func (s *Service) Delete(ctx context.Context, id core.ID) error {
 		if a, err = s.find(ctx, id); err != nil {
 			return err
 		}
-		if err := s.cards.FileRemoved(ctx, a.CardID, a.Name, core.Gone("attachment", id)); err != nil {
+		if err := s.cards.FileRemoved(ctx, a.CardID, a.Name, core.Gone("attachment", a.ID)); err != nil {
 			return err
 		}
-		return s.store.DeleteAttachment(ctx, id)
+		return s.store.DeleteAttachment(ctx, a.ID)
 	})
 	if err == nil {
 		s.remove(ctx, a)

@@ -608,14 +608,14 @@ func (s *Service) MoveList(ctx context.Context, id core.ID, to Placement) (l Lis
 		if l, err = w.activeList(ctx, id); err != nil {
 			return err
 		}
-		if to.After != nil && *to.After == id {
+		if to.After != nil && to.After.Clean() == l.ID {
 			return nil
 		}
 		siblings, err := s.store.Lists(ctx, l.BoardID)
 		if err != nil {
 			return err
 		}
-		siblings = slices.DeleteFunc(siblings, func(x List) bool { return x.ID == id })
+		siblings = slices.DeleteFunc(siblings, func(x List) bool { return x.ID == l.ID })
 		if l.Position, err = place(siblings, to); err != nil {
 			return err
 		}

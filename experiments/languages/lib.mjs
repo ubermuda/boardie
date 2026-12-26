@@ -16,7 +16,7 @@ export async function start(name, port, { data, cores, env = {} } = {}) {
   mkdirSync(data + '/files', { recursive: true })
   const command = cores ? ['taskset', '-c', cores, program(name)] : [program(name)]
   const began = process.hrtime.bigint()
-  const child = spawn(command[0], command.slice(1), { stdio: ['ignore', 'ignore', process.env.LOG ? 'inherit' : 'ignore'], env: { PATH: process.env.PATH, GOMEMLIMIT: '32MiB', ...env, BOARDIE_URL: `http://localhost:${port}`, BOARDIE_LISTEN: `127.0.0.1:${port}`, BOARDIE_DATABASE_URL: `sqlite:${data}/boardie.db`, BOARDIE_FILES: data + '/files', BOARDIE_REQUESTS_PER_MINUTE: '100000000' } })
+  const child = spawn(command[0], command.slice(1), { stdio: ['ignore', 'ignore', process.env.LOG ? 'inherit' : 'ignore'], env: { PATH: process.env.PATH, GOMEMLIMIT: '32MiB', BOARDIE_URL: `http://localhost:${port}`, BOARDIE_LISTEN: `127.0.0.1:${port}`, BOARDIE_DATABASE_URL: `sqlite:${data}/boardie.db`, BOARDIE_FILES: data + '/files', BOARDIE_REQUESTS_PER_MINUTE: '100000000', ...env } })
   const kill = () => child.kill('SIGKILL')
   process.on('exit', kill)
   let died = false

@@ -23,7 +23,8 @@ const files = {
 }
 const plan = disk ? [['edit', 1], ['edit', 16]] : [['page50', 1], ['page1000', 1], ['page5000', 1], ['card', 1], ['find', 1], ['edit', 1], ['move', 1], ['page1000', 16], ['card', 16], ['edit', 16]]
 
-const load = (...a) => spawn('taskset', ['-c', '2,3', out + '/load', String(port), k.cookie, ...a.map(String)], { stdio: ['pipe', 'pipe', 'inherit'] })
+let cookie = ''
+const load = (...a) => spawn('taskset', ['-c', '2,3', out + '/load', String(port), cookie, ...a.map(String)], { stdio: ['pipe', 'pipe', 'inherit'] })
 const ask = async (...a) => { const p = load(...a), all = []; for await (const l of createInterface(p.stdout)) all.push(JSON.parse(l)); if (!all.length) throw new Error('no answer'); return all }
 /** Processor time of a program so far, in ms. */
 const cpu = (pid) => { const f = readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1].split(' '); return (+f[11] + +f[12]) * 10 }
@@ -34,6 +35,7 @@ for (let round = 1; round <= rounds; round++) {
   for (const name of names.map((n) => [Math.random(), n]).sort().map((x) => x[1])) {
     const save = (what, v) => (!only || only.includes(what.split(' ')[0]) || !v.n) && appendFileSync(results, JSON.stringify({ name, round, disk: !!disk, what, ...v }) + '\n')
     const [program, limit = 32] = name.split('@')
+    cookie = k.cookies?.[program] ?? k.cookie
     const s = await start(program, port, { cores: '0,1', env: { GOMEMLIMIT: limit + 'MiB' }, data: disk ? undefined : `/dev/shm/languages-${name}` })
     save('start', { ms: s.started })
     await sleep(1000)

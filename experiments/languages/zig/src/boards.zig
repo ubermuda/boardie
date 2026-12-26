@@ -1123,8 +1123,9 @@ pub const Boards = struct {
             break :value value;
         };
         // Still under the lock, so events are told in order.
-        for (t.said.items) |s| b.hub.tell(r.io, try live.Said.make(b.hub.gpa, s.about, s.payload));
+        // Before the news, which somebody whose access has just ended may not hear.
         if (t.recheck) b.hub.recheck(r.io);
+        for (t.said.items) |s| b.hub.tell(r.io, try live.Said.make(b.hub.gpa, s.about, s.payload));
         return .{ .value = value, .seq = t.seq };
     }
 

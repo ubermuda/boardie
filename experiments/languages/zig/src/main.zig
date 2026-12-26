@@ -9,6 +9,8 @@ const m = @import("model.zig");
 const rules = @import("rules.zig");
 const store = @import("store.zig");
 const live = @import("live.zig");
+const following = @import("stream.zig");
+const Stream = following.Stream;
 const boards = @import("boards.zig");
 const web = @import("web.zig");
 const network = @import("network.zig");
@@ -42,7 +44,7 @@ pub const version = build.version;
 const max_body = 1 << 20;
 
 /// Who a request comes from.
-const Visitor = struct {
+pub const Visitor = struct {
     actor: ?boards.Actor = null,
     /// Who is at the browser. Agents and scripts don't have it.
     person: ?store.Person = null,
@@ -55,7 +57,7 @@ const Visitor = struct {
     how: enum { nobody, key, session } = .nobody,
 
     /// Whether the same access still holds.
-    fn holds(v: Visitor, now: Visitor) bool {
+    pub fn holds(v: Visitor, now: Visitor) bool {
         return now.actor != null and v.how == now.how and eql(u8, v.actor.?.person, now.actor.?.person);
     }
 };
@@ -405,6 +407,7 @@ pub const App = struct {
     /// Work that nobody waits for.
     behind: Io.Group = .init,
     web: web.Web,
+    streams: *following.Streams = undefined,
     /// How long a stream says nothing at most. Access is checked again then too.
     heartbeat: Io.Duration = .fromSeconds(15),
     /// Requests that are being answered, not counting streams.
@@ -433,7 +436,7 @@ pub const App = struct {
                 .proxies = config.proxies,
                 .gateways = if (config.only_local) &.{} else try network.gateways(a, io),
             },
-            .boards = .{ .db = undefined, .hub = .{ .gpa = gpa } },
+            .boards = .{ .db = undefined, .hub = try .init(gpa) },
             .access = undefined,
             .attachments = undefined,
             .updates = undefined,
@@ -481,6 +484,7 @@ pub const App = struct {
             break :both six.listen(app.io, .{ .reuse_address = true }) catch
                 try (try Io.net.IpAddress.parse("0.0.0.0", port)).listen(app.io, .{ .reuse_address = true });
         };
+        app.streams = try .start(app, all);
         try all.concurrent(app.io, accept, .{ app, server, all });
         try all.concurrent(app.io, tidy, .{app});
         try all.concurrent(app.io, updates.Updates.run, .{ &app.updates, app.io });
@@ -495,8 +499,7 @@ pub const App = struct {
             if (app.busy.load(.acquire) == 0) break;
             app.io.sleep(.fromMilliseconds(100), .awake) catch break;
         }
-        // What is being saved is finished first.
-        app.boards.db.writing.lockUncancelable(app.io);
+        app.boards.db.close(app.io);
     }
 
     fn tidy(app: *App) void {
@@ -529,7 +532,7 @@ pub const App = struct {
         }
     }
 
-    fn takeArena(app: *App) std.heap.ArenaAllocator {
+    pub fn takeArena(app: *App) std.heap.ArenaAllocator {
         app.arenas_lock.lockUncancelable(app.io);
         defer app.arenas_lock.unlock(app.io);
         if (app.arenas_len == 0) return .init(app.gpa);
@@ -537,7 +540,7 @@ pub const App = struct {
         return app.arenas[app.arenas_len];
     }
 
-    fn giveArena(app: *App, used: std.heap.ArenaAllocator) void {
+    pub fn giveArena(app: *App, used: std.heap.ArenaAllocator) void {
         var arena = used;
         _ = arena.reset(.{ .retain_with_limit = 1 << 20 });
         app.arenas_lock.lockUncancelable(app.io);
@@ -559,8 +562,9 @@ pub const App = struct {
         }
     }
 
-    fn connection(app: *App, stream: Io.net.Stream) void {
-        defer stream.close(app.io);
+    pub fn connection(app: *App, stream: Io.net.Stream) void {
+        var mine = true;
+        defer if (mine) stream.close(app.io);
         var in: [16 << 10]u8 = undefined;
         var out: [16 << 10]u8 = undefined;
         var reader: Patient = undefined;
@@ -579,7 +583,10 @@ pub const App = struct {
             if (app.stopping.load(.acquire)) return;
             _ = app.busy.fetchAdd(1, .acq_rel);
             defer _ = app.busy.fetchSub(1, .acq_rel);
-            app.handle(&request, &reader, peer) catch return;
+            app.handle(&request, &reader, peer) catch |e| {
+                mine = e != error.Taken;
+                return;
+            };
         }
         lastWords(app.io, stream);
     }
@@ -589,7 +596,7 @@ pub const App = struct {
         stream.shutdown(io, .send) catch return;
         var room: [16 << 10]u8 = undefined;
         var polls = [_]std.posix.pollfd{.{ .fd = stream.socket.handle, .events = std.posix.POLL.IN, .revents = 0 }};
-        for (0..64) |_| {
+        for (0..1024) |_| {
             if ((std.posix.poll(&polls, 500) catch return) == 0) return;
             if ((std.posix.read(stream.socket.handle, &room) catch return) == 0) return;
         }
@@ -628,8 +635,7 @@ pub const App = struct {
 
     fn handle(app: *App, http: *std.http.Server.Request, from: *Patient, peer: network.Address) !void {
         var arena = app.takeArena();
-        var given = false;
-        defer if (!given) app.giveArena(arena);
+        defer app.giveArena(arena);
         const a = arena.allocator();
         const target = try a.dupe(u8, http.head.target);
         const mark = std.mem.findScalar(u8, target, '?') orelse target.len;
@@ -652,16 +658,14 @@ pub const App = struct {
             return request.respond(204, "", &.{});
         }
         if (method == .GET and eql(u8, path, "/api/v1/events")) {
-            var s = app.follow(&r, h, query, peer) catch |e| return failure(&r, &request, e);
-            // Of what came with the request, nothing else is needed any more.
-            defer s.leave();
-            request.safe = try s.keep.allocator().dupe(std.http.Header, request.safe);
-            given = true;
-            app.giveArena(arena);
-            // It isn't waited for.
-            _ = app.busy.fetchSub(1, .acq_rel);
-            defer _ = app.busy.fetchAdd(1, .acq_rel);
-            return s.run(&request);
+            const s = app.follow(&r, h, query, peer) catch |e| return failure(&r, &request, e);
+            s.greet(http, request.safe) catch |e| {
+                s.leave();
+                return e;
+            };
+            s.socket = from.inner.stream;
+            app.streams.adopt(s);
+            return error.Taken;
         }
         if (method == .POST) if (uploadTo(path)) |card| {
             const reply = app.receive(&r, &request, card, query, h, peer) catch |e| {
@@ -945,7 +949,7 @@ pub const App = struct {
     // Who a request comes from
 
     /// A key is judged on its own: one that doesn't work never falls back to a session. When it is refused, the reason is in the request.
-    fn identify(app: *App, r: *Request, h: Headers, visit: network.Visit) E!Visitor {
+    pub fn identify(app: *App, r: *Request, h: Headers, visit: network.Visit) E!Visitor {
         if (h.authorization.len > 0) {
             const actor = app.checkKey(r, h.bearer(), true) catch |e| {
                 return if (e == error.Known and r.status != 500) .{ .failed = true } else e;
@@ -1303,10 +1307,10 @@ pub const App = struct {
 
     // The live stream
 
-    fn follow(app: *App, r: *Request, h: Headers, q: Query, peer: network.Address) E!Stream {
+    fn follow(app: *App, r: *Request, h: Headers, q: Query, peer: network.Address) E!*Stream {
         // Listening starts first, so nothing falls between that and what is read.
-        var news = app.boards.hub.follow(app.io);
-        errdefer news.leave(app.io);
+        const news = app.boards.hub.join(app.io);
+        errdefer app.boards.hub.leave(app.io);
         const v = (try app.enter(r, "GET", q, h, "", peer, true)).v;
         if (v.failed) return stranger(r);
         const actor = v.actor orelse return stranger(r);
@@ -1323,9 +1327,10 @@ pub const App = struct {
         const k = keep.allocator();
         const headers = try h.copy(k);
         const owner, const who, const kept_board = .{ try k.dupe(u8, actor.owner), try k.dupe(u8, actor.person), try k.dupe(u8, on) };
-        return .{
+        const s = try k.create(Stream);
+        s.* = .{
             .app = app,
-            .keep = keep,
+            .keep = undefined,
             .headers = headers,
             .peer = peer,
             .visitor = .{ .how = v.how, .actor = .{ .owner = owner, .person = who } },
@@ -1334,8 +1339,11 @@ pub const App = struct {
             .automated = actor.automated(),
             .board = kept_board,
             .after = from,
-            .news = news,
+            .checks = news.checks,
+            .gaps = news.gaps,
         };
+        s.keep = keep.state;
+        return s;
     }
 };
 
@@ -1347,165 +1355,6 @@ fn isPage(p: []const u8) bool {
     const names: std.StaticStringMap(void) = comptime .initComptime(.{ .{"/"}, .{"/archive"}, .{"/settings"}, .{"/setup"}, .{"/sign-in"}, .{"/reset"}, .{"/approve"} });
     return names.has(p) or std.mem.startsWith(u8, p, "/b/") or std.mem.startsWith(u8, p, "/settings/") or std.mem.startsWith(u8, p, "/join/");
 }
-
-const Stream = struct {
-    app: *App,
-    keep: std.heap.ArenaAllocator,
-    headers: Headers,
-    peer: network.Address,
-    visitor: Visitor,
-    owner: m.Id,
-    person: m.Id,
-    automated: bool,
-    /// The only one that is followed, or empty.
-    board: m.Id,
-    after: i64,
-    news: live.Follower,
-    /// The boards that the person is on. Somebody can be put on one or taken off it at any time. An
-    /// event says so, and is always before the ones that depend on it.
-    on: []const [36]u8 = &.{},
-
-    fn leave(s: *Stream) void {
-        s.news.leave(s.app.io);
-        s.app.gpa.free(s.on);
-        s.keep.deinit();
-    }
-
-    fn look(s: *Stream) !void {
-        var arena = s.app.takeArena();
-        defer s.app.giveArena(arena);
-        var r: Request = .{ .io = s.app.io, .a = arena.allocator() };
-        const c = try s.app.boards.db.read(&r);
-        defer s.app.boards.db.done(&r, c);
-        const all = try store.boardsOf(c, &r, s.person);
-        const on = try s.app.gpa.alloc([36]u8, all.len);
-        for (all, on) |b, *o| o.* = b.board[0..36].*;
-        s.app.gpa.free(s.on);
-        s.on = on;
-    }
-
-    fn wants(s: *const Stream, e: live.About) bool {
-        if (e.to.len > 0) {
-            if (!boards.among(e.to, s.person)) return false;
-        } else if (e.board.len > 0) {
-            for (s.on) |*b| {
-                if (eql(u8, b, e.board)) break;
-            } else return false;
-        }
-        // Agents only follow boards, and only the devices of a person need to know what was seen.
-        if (s.automated and (e.board.len == 0 or e.seen)) return false;
-        return s.board.len == 0 or eql(u8, s.board, e.board);
-    }
-
-    /// Passes an event on when it is for whoever follows, and says whether it was the last one.
-    fn tell(s: *Stream, w: *Io.Writer, e: live.About, payload: []const u8) !bool {
-        s.after = e.seq;
-        if (e.boards) try s.look();
-        if (!s.wants(e)) return false;
-        try w.print("event: change\nid: {d}\ndata: {s}\n\n", .{ e.seq, payload });
-        return e.removed and s.board.len > 0;
-    }
-
-    fn run(s: *Stream, request: *const App.Incoming) !void {
-        const io = s.app.io;
-        const headers = try std.mem.concat(s.keep.allocator(), std.http.Header, &.{ request.safe, &.{
-            .{ .name = "content-type", .value = "text/event-stream" },
-            .{ .name = "cache-control", .value = "no-store" },
-            .{ .name = "x-accel-buffering", .value = "no" },
-        } });
-        var body = try request.http.respondStreaming(&.{}, .{ .respond_options = .{ .extra_headers = headers } });
-        const w = &body.writer;
-        try s.look();
-        try s.greet(w);
-        try body.flush();
-        var checked: Io.Clock.Timestamp = .now(io, .awake);
-        var said = checked;
-        var behind = true;
-        while (true) {
-            if (checked.untilNow(io).raw.nanoseconds >= s.app.heartbeat.nanoseconds) {
-                if (!try s.welcome()) return body.end();
-                checked = .now(io, .awake);
-            }
-            if (behind) {
-                behind = switch (try s.catchUp(w)) {
-                    .done => false,
-                    .more => true,
-                    .over => return body.end(),
-                };
-            } else switch (s.news.hear(io, said.addDuration(.{ .raw = s.app.heartbeat, .clock = .awake }))) {
-                .nothing => try w.writeAll("event: ping\ndata: {}\n\n"),
-                .check => {
-                    if (!try s.welcome()) return body.end();
-                    checked = .now(io, .awake);
-                    continue;
-                },
-                .behind => {
-                    behind = true;
-                    continue;
-                },
-                .said => |e| {
-                    defer e.drop(s.app.gpa);
-                    if (e.about.seq <= s.after) continue;
-                    if (e.about.seq != s.after + 1) {
-                        behind = true;
-                        continue;
-                    }
-                    if (!s.wants(e.about) and !e.about.boards) {
-                        s.after = e.about.seq;
-                        continue;
-                    }
-                    if (try s.tell(w, e.about, e.payload)) return body.end();
-                },
-            }
-            try body.flush();
-            said = .now(io, .awake);
-        }
-    }
-
-    fn greet(s: *Stream, w: *Io.Writer) !void {
-        var arena = s.app.takeArena();
-        defer s.app.giveArena(arena);
-        var r: Request = .{ .io = s.app.io, .a = arena.allocator() };
-        const c = try s.app.boards.db.read(&r);
-        defer s.app.boards.db.done(&r, c);
-        try w.print("event: ping\ndata: {{\"seq\":{d},\"version\":\"" ++ version ++ "\"}}\n\n", .{try store.lastSeq(c, &r, s.owner)});
-    }
-
-    /// Whether whoever follows still may.
-    fn welcome(s: *Stream) !bool {
-        if (s.app.stopping.load(.acquire)) return false;
-        var arena = s.app.takeArena();
-        defer s.app.giveArena(arena);
-        var r: Request = .{ .io = s.app.io, .a = arena.allocator() };
-        return s.visitor.holds(try s.app.identify(&r, s.headers, s.headers.visit(s.peer)));
-    }
-
-    /// Sends events from the database, and says whether there may be more.
-    fn catchUp(s: *Stream, w: *Io.Writer) !enum { done, more, over } {
-        var arena = s.app.takeArena();
-        defer s.app.giveArena(arena);
-        var r: Request = .{ .io = s.app.io, .a = arena.allocator() };
-        const rows, const last = read: {
-            const c = try s.app.boards.db.read(&r);
-            defer s.app.boards.db.done(&r, c);
-            break :read .{ try store.eventsSince(c, &r, s.owner, s.after, 50), try store.lastSeq(c, &r, s.owner) };
-        };
-        if (if (rows.len > 0) rows[0].seq != s.after + 1 else last != s.after) {
-            s.after = last;
-            // One of those that are gone may have said so.
-            try s.look();
-            try w.print("event: reset\ndata: {{\"seq\":{d}}}\n\n", .{last});
-            return .more;
-        }
-        for (rows) |row| {
-            const Head = struct { seq: i64 = 0, type: []const u8 = "", boardId: ?[]const u8 = null, to: ?[]const []const u8 = null, seen: ?m.Seen = null };
-            var e = std.json.parseFromSliceLeaky(Head, r.a, row.payload, .{ .ignore_unknown_fields = true }) catch return r.internal("event {d} can't be read", .{row.seq});
-            e.seq = row.seq;
-            if (try s.tell(w, .of(e), if (e.to == null) row.payload else try m.eventToSend(r.a, row.payload))) return .over;
-        }
-        return if (rows.len == 50) .more else .done;
-    }
-};
 
 test {
     _ = rules;

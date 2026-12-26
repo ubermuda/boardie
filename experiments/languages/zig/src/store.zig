@@ -32,6 +32,16 @@ pub const Db = struct {
         return .{ .address = address, .gpa = gpa, .writer = try .open(gpa, address, true) };
     }
 
+    /// Lets what is being saved finish, and nothing after it. The last connection to an SQLite
+    /// file that closes puts everything in that one file. PostgreSQL notices by itself.
+    pub fn close(d: *Db, io: Io) void {
+        d.writing.lockUncancelable(io);
+        d.lock.lockUncancelable(io);
+        if (d.writer != .sqlite) return;
+        for (d.idle[0..d.idle_len]) |c| c.close();
+        d.writer.close();
+    }
+
     /// Whether the database answers.
     pub fn ping(d: *Db, r: R) E!void {
         const c = try d.read(r);

@@ -1,4 +1,6 @@
-// Fills an install once, with the Go server. Every server then starts from a copy of it.
+// Fills an install once, with the Go server. Every server then starts from a copy of it. Other servers
+// keep sessions in their own way, so each one that is named signs in once:
+//   node seed.mjs zig
 import { cpSync, rmSync } from 'node:fs'
 import { out, remember, start } from './lib.mjs'
 
@@ -28,5 +30,13 @@ for (let k = 0; k < 2; k++) {
 for (let i = 0; i < 20; i++) await must('POST', `/api/v1/cards/${full}/comments`, { text: `A comment of a normal length, number ${i}. It says what happened, and what is next.` })
 await s.stop()
 cpSync(out + '/filling', out + '/seed', { recursive: true })
-remember({ boards, cookie, key: agent.key, full })
+const cookies = {}
+for (const name of process.argv.slice(2)) {
+  const o = await start(name, 8200, { data: out + '/filling' })
+  const r = await o.send('POST', '/api/v1/session', { email: 'sam@example.com', password: 'correct horse battery' })
+  cookies[name] = r.headers['set-cookie'].map((c) => c.split(';')[0]).join('; ')
+  await o.stop()
+  cpSync(out + '/filling', out + '/seed', { recursive: true })
+}
+remember({ boards, cookie, cookies, key: agent.key, full })
 process.exit(0)

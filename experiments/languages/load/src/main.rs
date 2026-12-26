@@ -1,6 +1,8 @@
 //! Asks a server for things and measures how long the answers take. Used by ../bench.mjs.
 //!   load <port> <cookie> requests <connections> <seconds> <lines with method, path and body>
 //!   load <port> <cookie> live <followers> <events> <path to follow> <lines as above>
+//!   load <port> <cookie> crowd <requests a second> <seconds> <lines to follow> <lines as above>
+//! A line that begins with "key=... " asks with that key instead of the cookie.
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::{Duration, Instant};
@@ -105,9 +107,13 @@ impl Client {
 }
 
 fn request(port: &str, cookie: &str, line: &str) -> Vec<u8> {
+    let (who, line) = match line.strip_prefix("key=").and_then(|l| l.split_once(' ')) {
+        Some((key, rest)) => (format!("Authorization: Bearer {key}"), rest),
+        None => (format!("Cookie: {cookie}\r\nSec-Fetch-Site: same-origin"), line),
+    };
     let mut p = line.splitn(3, ' ');
     let (method, path, body) = (p.next().unwrap(), p.next().unwrap(), p.next().unwrap_or(""));
-    let mut r = format!("{method} {path} HTTP/1.1\r\nHost: localhost:{port}\r\nAccept-Encoding: gzip, deflate, br\r\nCookie: {cookie}\r\nSec-Fetch-Site: same-origin\r\n");
+    let mut r = format!("{method} {path} HTTP/1.1\r\nHost: localhost:{port}\r\nAccept-Encoding: gzip, deflate, br\r\n{who}\r\n");
     if !body.is_empty() {
         r += &format!("Content-Type: application/json\r\nContent-Length: {}\r\n", body.len());
     }
@@ -155,6 +161,9 @@ async fn main() {
         }
         report(times, began.elapsed().as_secs_f64(), size);
         return;
+    }
+    if a[2] == "crowd" {
+        return crowd(&port, count, a[4].parse().unwrap(), lines(&a[5]), lines(&a[6])).await;
     }
     // Follows the live stream many times, makes changes, and measures until each follower has each.
     let (events, path, all) = (a[4].parse::<usize>().unwrap(), &a[5], lines(&a[6]));
@@ -204,4 +213,83 @@ async fn main() {
     let seconds = began.elapsed().as_secs_f64();
     report(each, seconds, 0);
     report(last, seconds, 0);
+}
+
+/// Many people with a page open, each their own, while requests come in at a steady pace. A change
+/// has the moment it was made in its text, so whoever hears of it knows how long that took.
+async fn crowd(port: &str, pace: usize, seconds: f64, follow: Arc<Vec<Vec<u8>>>, ask: Arc<Vec<Vec<u8>>>) {
+    let start = Instant::now();
+    let (tell, mut told) = mpsc::unbounded_channel::<Option<f64>>();
+    let opening = Arc::new(tokio::sync::Semaphore::new(64));
+    for i in 0..follow.len() {
+        let (port, follow, tell, opening) = (port.to_string(), follow.clone(), tell.clone(), opening.clone());
+        tokio::spawn(async move {
+            let turn = opening.acquire().await.unwrap();
+            let mut c = Client { s: TcpStream::connect(format!("127.0.0.1:{port}")).await.unwrap(), buf: vec![0; 4096], len: 0 };
+            c.s.write_all(&follow[i]).await.unwrap();
+            assert_eq!(c.head().await.0, 200);
+            let (mut ready, mut turn) = (false, Some(turn));
+            loop {
+                while let Some(i) = find(&c.buf[..c.len], b"\n\n") {
+                    if let Some(at) = find(&c.buf[..i], b"made at ") {
+                        let made: f64 = std::str::from_utf8(&c.buf[at + 8..at + 16]).unwrap().parse().unwrap();
+                        tell.send(Some(start.elapsed().as_secs_f64() * 1e3 - made)).unwrap();
+                    } else if !ready {
+                        ready = true;
+                        turn.take();
+                        tell.send(None).unwrap();
+                    }
+                    c.take(i + 2);
+                }
+                c.more().await;
+            }
+        });
+    }
+    for _ in 0..follow.len() {
+        assert!(told.recv().await.unwrap().is_none());
+    }
+    println!("ready");
+    std::io::stdin().read_line(&mut String::new()).unwrap();
+    let (jobs, work) = async_queue(pace * 60);
+    let mut tasks = vec![];
+    for _ in 0..64 {
+        let (port, ask, work) = (port.to_string(), ask.clone(), work.clone());
+        tasks.push(tokio::spawn(async move {
+            let (mut c, mut times) = (Client::new(&port).await, vec![]);
+            loop {
+                let Some((n, due)) = work.lock().await.recv().await else { return times };
+                let mut r = ask[n % ask.len()].clone();
+                if let Some(i) = find(&r, b"########") {
+                    r[i..i + 8].copy_from_slice(format!("{:08}", (due - start).as_millis()).as_bytes());
+                }
+                assert!(c.ask(&r).await.status < 300, "{}", String::from_utf8_lossy(&r));
+                // From when it was due: waiting for the ones before it counts too.
+                times.push(due.elapsed().as_secs_f64() * 1e3);
+            }
+        }));
+    }
+    let began = Instant::now();
+    for n in 0..(pace as f64 * seconds) as usize {
+        let due = began + Duration::from_secs_f64(n as f64 / pace as f64);
+        tokio::time::sleep_until(due.into()).await;
+        jobs.send((n, due)).await.unwrap();
+    }
+    drop(jobs);
+    let mut times = vec![];
+    for t in tasks {
+        times.append(&mut t.await.unwrap());
+    }
+    report(times, began.elapsed().as_secs_f64(), 0);
+    let mut heard = vec![];
+    while let Ok(Some(Some(t))) = tokio::time::timeout(Duration::from_secs(2), told.recv()).await {
+        heard.push(t);
+    }
+    report(heard, 0.0, 0);
+}
+
+type Job = (usize, Instant);
+
+fn async_queue(room: usize) -> (mpsc::Sender<Job>, Arc<tokio::sync::Mutex<mpsc::Receiver<Job>>>) {
+    let (jobs, work) = mpsc::channel(room);
+    (jobs, Arc::new(tokio::sync::Mutex::new(work)))
 }

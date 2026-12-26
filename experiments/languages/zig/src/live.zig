@@ -1,6 +1,7 @@
 //! Passes events on to whoever follows them.
 const std = @import("std");
 const Io = std.Io;
+const linux = std.os.linux;
 
 /// What decides who gets an event.
 pub const About = struct {
@@ -65,7 +66,7 @@ pub const Hub = struct {
     const room = 256;
 
     gpa: std.mem.Allocator,
-    ring: [room]?*Said = @splat(null),
+    ring_of: [room]?*Said = @splat(null),
     /// How many have been told.
     count: u64 = 0,
     followers: usize = 0,
@@ -74,25 +75,56 @@ pub const Hub = struct {
     /// How often there was something new that isn't in the ring.
     gaps: u64 = 0,
     lock: Io.Mutex = .init,
-    news: Io.Condition = .init,
+    /// Rings when there is something to hear.
+    bell: i32,
+
+    pub fn init(gpa: std.mem.Allocator) !Hub {
+        const bell = linux.eventfd(0, linux.EFD.CLOEXEC | linux.EFD.NONBLOCK);
+        if (linux.errno(bell) != .SUCCESS) return error.SystemResources;
+        return .{ .gpa = gpa, .bell = @intCast(bell) };
+    }
+
+    pub fn ring(h: *Hub) void {
+        const one: u64 = 1;
+        _ = linux.write(h.bell, std.mem.asBytes(&one), 8);
+    }
+
+    /// Makes the bell ring again for what comes after this.
+    pub fn silence(h: *Hub) void {
+        var n: u64 = 0;
+        _ = linux.read(h.bell, std.mem.asBytes(&n), 8);
+    }
 
     /// Takes over the event.
     pub fn tell(h: *Hub, io: Io, s: *Said) void {
         h.lock.lockUncancelable(io);
         defer h.lock.unlock(io);
-        const slot = &h.ring[h.count % room];
+        const slot = &h.ring_of[h.count % room];
         h.count += 1;
         if (slot.*) |old| old.drop(h.gpa);
         slot.* = null;
         if (h.followers == 0) return s.drop(h.gpa);
         slot.* = s;
-        h.news.broadcast(io);
+        h.ring();
     }
 
-    pub fn follow(h: *Hub, io: Io) Follower {
+    /// Says that somebody follows, so that what is new is kept.
+    pub fn join(h: *Hub, io: Io) Follower {
         h.lock.lockUncancelable(io);
         defer h.lock.unlock(io);
         h.followers += 1;
+        return .{ .hub = h, .next = h.count, .checks = h.checks, .gaps = h.gaps };
+    }
+
+    pub fn leave(h: *Hub, io: Io) void {
+        h.lock.lockUncancelable(io);
+        defer h.lock.unlock(io);
+        h.followers -= 1;
+    }
+
+    pub fn listen(h: *Hub, io: Io) Follower {
+        h.lock.lockUncancelable(io);
+        defer h.lock.unlock(io);
         return .{ .hub = h, .next = h.count, .checks = h.checks, .gaps = h.gaps };
     }
 
@@ -101,7 +133,7 @@ pub const Hub = struct {
         h.lock.lockUncancelable(io);
         defer h.lock.unlock(io);
         h.checks += 1;
-        h.news.broadcast(io);
+        h.ring();
     }
 
     /// Makes everyone who follows look in the database, because another server saved something.
@@ -109,7 +141,7 @@ pub const Hub = struct {
         h.lock.lockUncancelable(io);
         defer h.lock.unlock(io);
         h.gaps += 1;
-        h.news.broadcast(io);
+        h.ring();
     }
 };
 
@@ -119,20 +151,13 @@ pub const Follower = struct {
     checks: u64,
     gaps: u64,
 
-    fn quiet(f: *const Follower) bool {
-        return f.next == f.hub.count and f.checks == f.hub.checks and f.gaps == f.hub.gaps;
-    }
+    pub const Heard = union(enum) { said: *Said, behind, check };
 
-    pub const Heard = union(enum) { said: *Said, behind, nothing, check };
-
-    /// Waits for the next event until a moment.
-    pub fn hear(f: *Follower, io: Io, until: Io.Clock.Timestamp) Heard {
+    /// What is new, if there is something.
+    pub fn hear(f: *Follower, io: Io) ?Heard {
         const h = f.hub;
         h.lock.lockUncancelable(io);
         defer h.lock.unlock(io);
-        while (f.quiet()) h.news.waitTimeout(io, &h.lock, .{ .deadline = until }) catch {
-            if (f.quiet()) return .nothing;
-        };
         if (f.checks != h.checks) {
             f.checks = h.checks;
             return .check;
@@ -142,15 +167,10 @@ pub const Follower = struct {
             f.next = h.count;
             return .behind;
         }
+        if (f.next == h.count) return null;
         defer f.next += 1;
-        const s = h.ring[f.next % Hub.room] orelse return .behind;
+        const s = h.ring_of[f.next % Hub.room] orelse return .behind;
         _ = s.users.fetchAdd(1, .monotonic);
         return .{ .said = s };
-    }
-
-    pub fn leave(f: *Follower, io: Io) void {
-        f.hub.lock.lockUncancelable(io);
-        defer f.hub.lock.unlock(io);
-        f.hub.followers -= 1;
     }
 };

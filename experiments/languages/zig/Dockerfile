@@ -1,5 +1,5 @@
 # The Zig server as an image. The program is made first, for the kind of Linux that is in the image:
-#   zig build -Doptimize=fast -Dtarget=x86_64-linux-musl -Dweb=<path to internal/web/dist> -p ../out/image
+#   zig build -Doptimize=safe -Dtarget=x86_64-linux-musl -Dweb=<path to internal/web/dist> -p ../out/image
 #   docker build -f Dockerfile -t boardie-zig ../out/image/bin
 FROM postgres:18-alpine AS postgres
 RUN mkdir -p /out/lib /out/data/files /out/data/db && cp $(ldd /usr/local/lib/libpq.so.5 | sed -n 's/.*=> \(\/usr[^ ]*\) .*/\1/p') /usr/local/lib/libpq.so.5 /out/lib/

@@ -189,7 +189,8 @@ pub fn main(init: std.process.Init) !void {
     if (setlocale(0, "C.UTF-8") == null) return error.NoUtf8;
     // Every connection has a thread.
     var threaded: Io.Threaded = .init(gpa, .{ .stack_size = 1 << 20 });
-    const p: Program = .{ .io = threaded.io(), .a = a, .gpa = gpa, .env = init.environ_map };
+    var calls: Io.VTable = undefined;
+    const p: Program = .{ .io = @import("old.zig").fit(threaded.io(), &calls), .a = a, .gpa = gpa, .env = init.environ_map };
     const args = try init.minimal.args.toSlice(a);
     const Command = enum { serve, @"reset-password", copy, backup, restore, health, version };
     const command = if (args.len > 1) std.meta.stringToEnum(Command, args[1]) orelse {

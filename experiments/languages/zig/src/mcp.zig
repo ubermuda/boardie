@@ -127,6 +127,7 @@ pub fn answer(app: *App, r: R, actor: boards.Actor, http: []const u8, h: main.He
     if (!std.ascii.startsWithIgnoreCase(h.@"content-type", "application/json")) return plain(415, "Content-Type must be 'application/json'\n");
     if (std.mem.find(u8, h.accept, "*/*") == null and (std.mem.find(u8, h.accept, "application/json") == null or std.mem.find(u8, h.accept, "text/event-stream") == null))
         return plain(400, "Accept must contain both 'application/json' and 'text/event-stream'\n");
+    if (try rules.tangled(r.a, body)) return plain(413, "The message has too much in it.\n");
     const x = std.json.parseFromSliceLeaky(Message, r.a, body, .{ .ignore_unknown_fields = true }) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return plain(400, "The body must be one JSON-RPC message.\n"),

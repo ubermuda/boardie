@@ -428,7 +428,11 @@ pub const Streams = struct {
             const socket = s.socket;
             t.forget(s);
             s.leave();
-            return t.group.concurrent(t.app.io, App.connection, .{ t.app, socket }) catch socket.close(t.app.io);
+            _ = t.app.open.fetchAdd(1, .acq_rel);
+            return t.group.concurrent(t.app.io, App.connection, .{ t.app, socket }) catch {
+                t.app.left();
+                socket.close(t.app.io);
+            };
         }
         if (s.behind) t.mend(s);
     }

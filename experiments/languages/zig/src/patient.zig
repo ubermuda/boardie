@@ -26,8 +26,8 @@ pub const Patient = struct {
     fn wait(r: *Io.Reader) Io.Reader.Error!void {
         const inner: *Io.net.Stream.Reader = @alignCast(@fieldParentPtr("interface", r));
         const p: *Patient = @alignCast(@fieldParentPtr("inner", inner));
-        const until = p.until orelse return;
-        const left = until.untilNow(p.inner.io).raw.toMilliseconds(); // negative when there is time
+        // Negative when there is time. Somebody who may take as long as they need still can't stop.
+        const left = if (p.until) |until| until.untilNow(p.inner.io).raw.toMilliseconds() else -60_000;
         if (left >= 0) return error.ReadFailed;
         var polls = [_]std.posix.pollfd{.{ .fd = p.inner.stream.socket.handle, .events = std.posix.POLL.IN, .revents = 0 }};
         if ((std.posix.poll(&polls, @intCast(-left)) catch return error.ReadFailed) == 0) return error.ReadFailed;

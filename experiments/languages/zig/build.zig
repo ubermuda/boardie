@@ -75,7 +75,7 @@ fn images(b: *std.Build, m: *std.Build.Module, libraries: std.Build.LazyPath) vo
     const about = b.addConfigHeader(.{ .style = .{ .cmake = jpeg.path(b, "src/jversion.h.in") }, .include_path = "jversion.h" }, .{ .COPYRIGHT_YEAR = .@"1991-2026" });
     for ([_]*std.Build.Step.ConfigHeader{ config, internal, about }) |h| m.addConfigHeader(h);
     m.addIncludePath(jpeg.path(b, "src"));
-    m.addCSourceFile(.{ .file = b.path("src/image.c") });
+    m.addCSourceFiles(.{ .files = &.{ "src/image.c", "src/stat.c" } });
     m.addCSourceFiles(.{ .root = jpeg, .flags = &.{"-fno-sanitize=undefined"}, .files = &.{
         "src/jcapimin.c", "src/wrapper/jcapistd-8.c", "src/wrapper/jcapistd-12.c", "src/wrapper/jcapistd-16.c",
         "src/wrapper/jccoefct-8.c", "src/wrapper/jccoefct-12.c", "src/wrapper/jccolor-8.c", "src/wrapper/jccolor-12.c",

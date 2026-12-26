@@ -14,6 +14,9 @@ does all that the Go server does, for a comparison of two complete servers: see 
 - `load/`: asks for things and measures.
 - `check.mjs`: makes the same 194 calls to the Go server and another one, and compares every answer, the
   live stream, and what is in the database afterwards.
+- `broken.mjs`: sends the server what no program would send, over a raw socket: 102 requests with
+  the answer each should get, the same ones cut off early, thousands with random damage, and crowds of
+  connections that stop halfway. The server has to go on, without using too much memory.
 - `bench.mjs` and `report.mjs`: the measurements.
 - `hosted.mjs`: what it takes to run Boardie for many others: 1,000 people on one server with
   PostgreSQL, or a small server for each.
@@ -24,9 +27,10 @@ Build the web app first (`npm run build` in `web/`). Programs go in `out/bin/<na
 
     go build -trimpath -ldflags "-s -w" -o experiments/languages/out/bin/go ./cmd/boardie   # in the repository
     cargo build --release                                                                    # in rust/ and load/
-    ./libraries && zig build -Doptimize=fast -Dweb=<path to internal/web/dist>                # in zig/, Zig 0.17.1
+    ./libraries && zig build -Doptimize=safe -Dweb=<path to internal/web/dist>                # in zig/, Zig 0.17.1
     node seed.mjs zig
     node check.mjs zig
+    node broken.mjs zig 20000
     node bench.mjs 5 go zig && node report.mjs
     POSTGRES=postgres://postgres@127.0.0.1:5432 node hosted.mjs many 2 go@200 zig
     node hosted.mjs small go zig
@@ -51,6 +55,8 @@ own commands. It takes over a database that the Go server made. It uses no Zig l
 one, so what a library does in Go had to be written here:
 
 - `stream.zig`: live updates for everybody with one thread, through epoll, so it only runs on Linux.
+- `body.zig`: reads what a request sends along. The standard library's reader can be made to crash.
+- `old.zig` and `stat.c`: what Linux before 4.11 needs, which the standard library doesn't run on.
 - `postgres.zig`: talks to PostgreSQL through libpq, which it loads when it starts.
 - `oidc.zig`: OpenID Connect, with the check of signatures. The cryptography is the standard library's.
 - `oauth.zig`: gives agents their codes and tokens.
@@ -69,8 +75,14 @@ What is not the same:
 - Codes for boards from names in other than Western and Central European letters.
 - Email: only the usual ways to sign in to a mail server.
 - `licenses.txt` lists what is in the Go server, not the C libraries.
-- **Nobody has reviewed its security.** In Go, reading memory that was given back is impossible. Here it
-  happened twice during the work, both times in the live updates.
+- It refuses more than Go does, to keep its memory small: 1,000 connections at a time besides those that
+  follow, 10,000 that follow, and 128 MB for all large requests and answers together. Without signing in,
+  64 KB is the most a request can send.
+- **It is less safe than Go.** In Go, reading memory that was given back is impossible. Here it happened
+  twice during the work, both times in the live updates. A first review found four ways to stop the server
+  from outside, three of them without signing in, and looking further found a few more. They are fixed, and
+  `broken.mjs` tests them. The program is built with safety checks (`safe`): a wrong index or a number that
+  gets too large stops it, instead of going on with the wrong memory. That doesn't catch everything.
 
 Of Go's tests of the app, 74 of 76 pass on it with SQLite, and 75 with PostgreSQL. The others read the log
 of the Go program, or need a second server on one SQLite file.

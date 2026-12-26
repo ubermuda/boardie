@@ -22,11 +22,15 @@ pub fn read(r: R, in: *Io.Reader, content_type: []const u8, files: *Files, most:
     errdefer if (found) form.file.drop(r.io);
     // What comes before the first part means nothing. That part has no new line before it.
     try skipLine(r, in, mark[2..]);
-    while (true) {
+    var parts: usize = 0;
+    while (true) : (parts += 1) {
         var disposition: []const u8 = "";
-        while (true) {
+        var lines: usize = 0;
+        if (parts == 20) return r.fail(422, "There is too much in that form.", .{});
+        while (true) : (lines += 1) {
             const line = std.mem.trimEnd(u8, in.takeDelimiterInclusive('\n') catch |e| return wrong(r, e), "\r\n");
             if (line.len == 0) break;
+            if (lines == 20) return r.fail(422, "There is too much in that form.", .{});
             const colon = std.mem.findScalar(u8, line, ':') orelse continue;
             if (std.ascii.eqlIgnoreCase(line[0..colon], "content-disposition")) disposition = try r.a.dupe(u8, line[colon + 1 ..]);
         }

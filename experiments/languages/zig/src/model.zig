@@ -49,7 +49,7 @@ pub const Time = struct {
 
     /// As Go writes it: without zeros at the end of the fraction.
     pub fn text(t: Time, b: *[27]u8) []const u8 {
-        const secs = @divFloor(t.us, 1_000_000);
+        const secs = @max(0, @divFloor(t.us, 1_000_000)); // nothing here is older than 1970
         const micros = @mod(t.us, 1_000_000);
         const day: std.time.epoch.EpochDay = .{ .day = @intCast(@divFloor(secs, 86_400)) };
         const rest = @mod(secs, 86_400);

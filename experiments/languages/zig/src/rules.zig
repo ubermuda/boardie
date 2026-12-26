@@ -196,6 +196,8 @@ fn cased(a: Allocator, s: []const u8, comptime change: fn (c_uint) callconv(.c) 
         const end = @min(i + n, s.len);
         if (n == 1) {
             try out.append(a, if (change == towlower) std.ascii.toLower(s[i]) else std.ascii.toUpper(s[i]));
+        } else if (end < i + n) {
+            try out.appendSlice(a, s[i..end]); // half of a character
         } else if (std.unicode.utf8Decode(s[i..end])) |c| {
             var b: [4]u8 = undefined;
             try out.appendSlice(a, b[0 .. std.unicode.utf8Encode(@intCast(change(c)), &b) catch unreachable]);
@@ -239,6 +241,48 @@ pub fn json(a: Allocator, v: anytype) Allocator.Error![]const u8 {
     return std.json.Stringify.valueAlloc(a, v, .{ .emit_null_optional_fields = false });
 }
 
+/// Whether some JSON has so much in it, or so deep, that reading it would take far more memory than it is
+/// long. What isn't JSON is left to whoever reads it.
+pub fn tangled(a: Allocator, text: []const u8) Allocator.Error!bool {
+    var s: std.json.Scanner = .initCompleteInput(a, text);
+    defer s.deinit();
+    var n: usize = 0;
+    while (true) switch (s.next() catch |e| return if (e == error.OutOfMemory) error.OutOfMemory else false) {
+        .end_of_document => return false,
+        .array_end, .object_end => {},
+        else => {
+            n += 1;
+            if (n > 50_000 or s.stackHeight() > 100) return true;
+        },
+    };
+}
+
+test "half of a character" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    for ([_][]const u8{ "a\xe2", "a\xe2\x80", "\xf0\x9f\x90", "\xc3", "\x80a", "\xff" }) |s| {
+        try std.testing.expectEqualStrings(s, try lower(arena.allocator(), s));
+        _ = try freeCode(arena.allocator(), s, &.{});
+        _ = try excerpt(arena.allocator(), s);
+        _ = trim(s);
+    }
+}
+
+test tangled {
+    const t = std.testing;
+    try t.expect(!try tangled(t.allocator, "{\"a\":[1,2,{\"b\":null}]}"));
+    try t.expect(!try tangled(t.allocator, "[1,"));
+    try t.expect(!try tangled(t.allocator, ""));
+    const deep: [101]u8 = @splat('[');
+    try t.expect(try tangled(t.allocator, &deep));
+    try t.expect(!try tangled(t.allocator, deep[1..]));
+    var many: [100_002]u8 = @splat('0');
+    many[0] = '[';
+    for (1..50_001) |i| many[i * 2] = ',';
+    try t.expect(try tangled(t.allocator, &many));
+    try t.expect(!try tangled(t.allocator, many[0..99_998]));
+}
+
 // Codes
 
 pub fn isBoardCode(s: []const u8) bool {
@@ -271,7 +315,7 @@ fn codeFor(a: Allocator, name: []const u8) Allocator.Error![]const u8 {
     var i: usize = 0;
     while (i <= big.len) {
         const n = if (i < big.len) std.unicode.utf8ByteSequenceLength(big[i]) catch 1 else 1;
-        const c: u21 = if (i < big.len) std.unicode.utf8Decode(big[i..@min(i + n, big.len)]) catch ' ' else ' ';
+        const c: u21 = if (i + n <= big.len) std.unicode.utf8Decode(big[i..][0..n]) catch ' ' else ' ';
         i += n;
         switch (c) {
             '\'', '’', 0x300...0x36f => continue,

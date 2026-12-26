@@ -74,7 +74,11 @@ async function run(name, port) {
   const seq = (await s.send('GET', '/api/v1/boards/' + B.id)).json.seq
   const ends = [follow(s, '?after=' + seq, (e) => told.push(e)), follow(s, `?after=${seq - 60}&board=${big.code}`, (e) => some.push(e)), follow(s, '?after=99999999', (e) => reset.push(e))]
   await sleep(200)
-  for (const [method, path, body, headers] of calls) {
+  // Each server keeps sessions in its own way.
+  const signed = await s.send('POST', '/api/v1/session', { email: 'sam@example.com', password: 'correct horse battery' }, { headers: { Authorization: '' } })
+  const cookie = signed.headers['set-cookie'].map((c) => c.split(';')[0]).join('; ')
+  for (const [method, path, body, given] of calls) {
+    const headers = given?.Cookie === k.cookie ? { ...given, Cookie: cookie } : given
     const r = await s.send(method, path, body, { headers })
     const boot = /id="boot">(.*?)<\/script>/s.exec(r.text)
     const h = Object.fromEntries(['content-type', 'boardie-seq', 'cache-control', 'x-content-type-options', 'referrer-policy', 'x-frame-options', 'cross-origin-opener-policy', 'www-authenticate', 'content-security-policy', 'content-encoding'].map((x) => [x, r.headers[x]]))

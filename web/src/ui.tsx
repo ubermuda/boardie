@@ -84,6 +84,7 @@ export function Pop({ close, children, class: c = '', style }: { close: () => vo
 export function Opener({ open, icon: Icon = Plus, button, class: c = '', children, ...rest }: { open: boolean; icon?: typeof Plus | undefined; button: Ref<HTMLButtonElement>; class?: string; children: ComponentChildren } & Record<string, unknown>) {
   const ref = useRef<HTMLSpanElement>(null), was = useRef(open)
   // A plus is a cross that is turned, so both icons turn on the same spot and look like one.
+  // They make a whole turn first.
   useLayoutEffect(() => {
     if (was.current === open) return
     was.current = open
@@ -92,9 +93,9 @@ export function Opener({ open, icon: Icon = Plus, button, class: c = '', childre
     for (const x of both) for (const a of x.getAnimations({ subtree: true })) a.cancel()
     const left = both.map((x) => x.firstElementChild!.getBoundingClientRect().left)
     both.forEach((x, i) => {
-      const time = { duration: 180, easing: 'ease-in-out', direction: i === +open ? 'normal' : 'reverse' } as const
+      const time = { duration: 380, easing: 'ease-in-out', direction: i === +open ? 'normal' : 'reverse' } as const
       x.animate({ visibility: ['visible', 'visible'], translate: [left[1 - i]! - left[i]! + 'px', '0px'] }, time)
-      x.firstElementChild!.animate({ rotate: [i ? '-45deg' : '45deg', '0deg'], opacity: [0, 1] }, time)
+      x.firstElementChild!.animate({ rotate: [i ? '-405deg' : '405deg', '0deg'], opacity: [0, 1] }, time)
       // One label is gone before the other comes, so that they are never on top of each other.
       x.lastElementChild!.animate({ opacity: [0, 0, 1] }, time)
     })

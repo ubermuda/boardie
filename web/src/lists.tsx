@@ -107,6 +107,23 @@ export class Cards extends Component<{ children: ComponentChildren }> {
   override render() { return <div class="cards" ref={(el) => { this.box = el }}>{this.props.children}</div> }
 }
 
+/** The board scrolls along with a list that opens, only as far as it takes to show all of it. On a phone, `settle` does that. */
+function follow(el: HTMLElement, wide: number, opening?: Animation) {
+  if (matchMedia('(max-width: 680px)').matches) return
+  const row = el.parentElement!, box = row.getBoundingClientRect(), { left } = el.getBoundingClientRect(), pad = getComputedStyle(row)
+  const from = row.scrollLeft, by = Math.min(left - box.left - parseFloat(pad.paddingLeft), Math.max(0, left + wide - box.right + parseFloat(pad.paddingRight)))
+  let at = from
+  const step = () => {
+    // Somebody scrolls, or closes it again.
+    if (row.scrollLeft !== at || opening?.playState === 'idle') return
+    const part = opening?.effect!.getComputedTiming().progress ?? 1
+    row.scrollLeft = from + by * part
+    at = row.scrollLeft
+    if (part < 1) requestAnimationFrame(step)
+  }
+  if (by) step()
+}
+
 interface Size { w: number; h: number; old: HTMLElement[]; top: number }
 
 /** One list. It folds and unfolds, with what is in it at its own width all the time. */
@@ -128,6 +145,7 @@ export class Panel extends Component<{ shut: boolean } & HTMLAttributes<HTMLElem
   override componentDidUpdate(old: { shut: boolean }, __: unknown, was: Size | null) {
     const el = this.el, id = this.props['data-list']
     if (id && old.shut !== this.props.shut && !drag.peek()) settle(id, fold + 20)
+    if (el && old.shut && !this.props.shut && calm.matches) follow(el, el.offsetWidth)
     if (!was || !el) return
     this.folding?.cancel()
     el.querySelector(':scope > .leaving')?.remove()
@@ -138,6 +156,7 @@ export class Panel extends Component<{ shut: boolean } & HTMLAttributes<HTMLElem
     el.style.setProperty('--w', w + 'px')
     el.classList.add('folding')
     const a = this.folding = el.animate({ width: [was.w + 'px', w + 'px'], height: [was.h + 'px', h + 'px'] }, { duration: fold, easing: 'ease-in-out' })
+    if (old.shut) follow(el, w, a)
     for (const x of el.children) x.animate({ opacity: [0, 1] }, { duration: fold, easing: 'ease-out' })
     let past: HTMLElement | null = null
     if (was.old.length) {

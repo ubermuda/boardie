@@ -72,7 +72,10 @@ pub fn addMyself(c: *Call) E!Reply {
     try slow(c);
     const in = try c.take(Access.Face);
     try mayPick(c);
-    return signin.enter(c, try c.app.boards.write(c.r, Access.addMyself, .{in}));
+    const d = try c.app.boards.change(c.r, .{ .owner = "" }, "", Access.addMyself, .{in});
+    var reply = try signin.enter(c, d.value);
+    reply.seq = d.seq;
+    return reply;
 }
 
 pub fn picture(c: *Call, id: []const u8) E!Reply {

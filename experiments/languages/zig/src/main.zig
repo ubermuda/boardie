@@ -724,8 +724,8 @@ pub const App = struct {
     /// Takes a file. Who sends it is known before anything of it is read.
     fn receive(app: *App, r: *Request, request: *const Incoming, card: []const u8, q: Query, h: Headers, peer: network.Address) upload.Problem!Reply {
         const c = try app.enter(r, "POST", q, h, "", peer, true);
-        if (c.v.failed) return error.Known;
-        const actor = c.v.actor orelse return r.fail(401, "Sign in, or use a valid key.", .{});
+        if (c.v.failed) return stranger(r);
+        const actor = c.v.actor orelse return stranger(r);
         try actor.mayChange(r);
         const x = &app.attachments;
         request.from.allow(null); // a file gets all the time it needs
@@ -744,8 +744,8 @@ pub const App = struct {
     /// Takes a picture of whoever sends it.
     fn receiveFace(app: *App, r: *Request, request: *const Incoming, q: Query, h: Headers, peer: network.Address) upload.Problem!Reply {
         var c = try app.enter(r, "PUT", q, h, "", peer, true);
-        if (c.v.failed) return error.Known;
-        const actor = c.v.actor orelse return r.fail(401, "Sign in, or use a valid key.", .{});
+        if (c.v.failed) return stranger(r);
+        const actor = c.v.actor orelse return stranger(r);
         try actor.mayChange(r);
         try signin.person(&c);
         const most = 20 << 20;
@@ -865,7 +865,6 @@ pub const App = struct {
             .errors = if (r.wrong) |w| &.{.{ .message = w }} else null,
         });
         try r.headers.append(r.a, .{ .name = "content-type", .value = "application/problem+json" });
-        if (r.status == 401 and !eql(u8, request.http.head.target, "/mcp")) try r.headers.append(r.a, .{ .name = "www-authenticate", .value = "Bearer" });
         try request.respond(r.status, body, r.headers.items);
     }
 
@@ -1059,6 +1058,13 @@ pub const App = struct {
         return nothing(r);
     }
 
+    /// Refuses whoever isn't known, or whose key was refused, for the reason that is in the request.
+    fn stranger(r: *Request) E {
+        if (r.message.len == 0) r.fail(401, "Sign in, or use a valid key.", .{}) catch {};
+        if (r.status == 401) try r.header("www-authenticate", "Bearer");
+        return error.Known;
+    }
+
     fn nothing(r: *Request) E {
         return r.fail(404, "There is nothing at this address.", .{});
     }
@@ -1076,10 +1082,10 @@ pub const App = struct {
         const r, const q, const body = .{ c.r, c.q, c.body };
         const at = Route.find(method, path);
         const found, const id = .{ at.route, at.id };
-        if (c.v.failed) return error.Known;
+        if (c.v.failed) return stranger(r);
         if (found == .@"GET /session") return json(r, try session(c));
         const public = found != null and found.?.public();
-        if (c.v.actor == null and !public) return r.fail(401, "Sign in, or use a valid key.", .{});
+        if (c.v.actor == null and !public) return stranger(r);
         const actor = c.v.actor orelse boards.Actor{ .owner = "" };
         if (!eql(u8, method, "GET")) try actor.mayChange(r);
         if (found) |f| for (f.needsId(), [_][]const u8{ id, at.second }) |needs, x| if (needs and try rules.parseId(r.a, x) == null) return r.unfit(422, "expected string to be RFC 4122 uuid");
@@ -1302,8 +1308,8 @@ pub const App = struct {
         var news = app.boards.hub.follow(app.io);
         errdefer news.leave(app.io);
         const v = (try app.enter(r, "GET", q, h, "", peer, true)).v;
-        if (v.failed) return error.Known;
-        const actor = v.actor orelse return r.fail(401, "Sign in, or use a valid key.", .{});
+        if (v.failed) return stranger(r);
+        const actor = v.actor orelse return stranger(r);
         const c = try app.boards.db.read(r);
         defer app.boards.db.done(r, c);
         const board = try q.get(r.a, "board");

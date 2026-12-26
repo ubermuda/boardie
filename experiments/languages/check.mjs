@@ -55,7 +55,19 @@ const calls = [
   ['PATCH', '/api/v1/cards/' + id(200), { title: 'By the person' }, { Cookie: k.cookie, Authorization: '', 'Boardie-Client': 'me' }],
   // Who may do what
   ['GET', '/api/v1/boards', undefined, { Authorization: 'Bearer nonsense' }], ['GET', '/api/v1/boards', undefined, { Authorization: '' }], ['GET', '/api/v1/boards', undefined, { Authorization: '', Cookie: 'boardie=wrong' }], ['GET', '/api/v1/session', undefined, { Authorization: '', Cookie: k.cookie }], ['GET', '/api/v1/nothing'],
+  // Several people. {person} is whoever was invited last, and {code} is their link.
+  ['GET', '/api/v1/people'], ['PATCH', '/api/v1/me', { name: 'Robin' }], ...[
+    ['GET', '/api/v1/people'], ['PATCH', '/api/v1/me', { name: '  Sam   Doe ' }], ['PATCH', '/api/v1/me', { color: 'teal' }], ['PATCH', '/api/v1/me', { color: 'pink' }], ['PATCH', '/api/v1/me', { name: '' }], ['PATCH', '/api/v1/me', { name: 'x'.repeat(41) }],
+    ['POST', '/api/v1/invites', { name: 'Kim' }], ['POST', '/api/v1/invites', { name: 'sam doe' }], ['GET', '/api/v1/people'], ['GET', '/api/v1/invites/{code}'], ['GET', '/api/v1/invites/nothing'],
+    ['PUT', `/api/v1/boards/${B.id}/people/{person}`, { role: 'read' }], ['PUT', `/api/v1/boards/${B.id}/people/{person}`, { role: 'write' }], ['PUT', `/api/v1/boards/${B.id}/people/{person}`, { role: 'write' }], ['PUT', `/api/v1/boards/${B.id}/people/${id(9)}`, { role: 'read' }], ['PUT', `/api/v1/boards/${B.id}/people/x`, { role: 'read' }], ['PUT', `/api/v1/boards/${B.id}/people/{person}`, { role: 'boss' }],
+    ['GET', '/api/v1/boards'], ['GET', '/api/v1/boards/' + B.id], ['POST', '/api/v1/people/{person}/invite'], ['POST', '/api/v1/invites/{code}/join', { email: 'kim', password: 'long enough for this' }], ['POST', '/api/v1/invites/{code}/join', { email: 'kim@example.com', password: 'short' }], ['POST', '/api/v1/invites/{code}/join', { name: 'Kim Lee', email: 'sam@example.com', password: 'long enough for this' }],
+    ['PUT', `/api/v1/boards/${big.code}/people/{person}`, { role: 'admin' }], ['DELETE', `/api/v1/boards/${B.id}/people/{person}`], ['DELETE', `/api/v1/boards/${B.id}/people/{person}`], ['GET', `/api/v1/boards/${B.id}/activity`],
+    ['POST', '/api/v1/people', { name: 'Lou' }], ['POST', '/api/v1/people/{person}/pick', {}], ['GET', '/api/v1/people/{person}/picture/x'], ['DELETE', '/api/v1/me/picture'],
+    ['DELETE', '/api/v1/people/{person}'], ['DELETE', '/api/v1/people/{person}'], ['GET', '/api/v1/people'], ['GET', '/api/v1/settings/sign-in'], ['PATCH', '/api/v1/settings/sign-in', { localSignIn: 'skip' }], ['GET', '/api/v1/agents'], ['GET', '/api/v1/updates'],
+  ].map((c) => [c[0], c[1], c[2], { Cookie: k.cookie, Authorization: '' }]),
+  ['GET', '/api/v1/session', undefined, { Authorization: '' }], ['POST', '/api/v1/people', { name: 'Lou' }, { Authorization: '' }], ['POST', '/api/v1/people', { name: 'LOU', color: 'lime' }, { Authorization: '' }],
   // Pages
+  ['GET', '/join/x', undefined, { Authorization: '' }], ['GET', '/', undefined, { Authorization: '' }], ['GET', '/settings/you', undefined, { Authorization: '', Cookie: k.cookie }],
   ['GET', '/', undefined, { Authorization: '', Cookie: k.cookie }], ['GET', '/b/' + big.code, undefined, { Authorization: '', Cookie: k.cookie }], ['GET', '/b/' + big.codes[7], undefined, { Authorization: '', Cookie: k.cookie }], ['GET', '/b/NOPE', undefined, { Authorization: '', Cookie: k.cookie }], ['GET', '/b/' + big.code, undefined, { Authorization: '' }], ['GET', '/icon.svg'], ['GET', '/manifest.json'], ['GET', '/assets/none.js'],
 ]
 
@@ -77,23 +89,27 @@ async function run(name, port) {
   // Each server keeps sessions in its own way.
   const signed = await s.send('POST', '/api/v1/session', { email: 'sam@example.com', password: 'correct horse battery' }, { headers: { Authorization: '' } })
   const cookie = signed.headers['set-cookie'].map((c) => c.split(';')[0]).join('; ')
-  for (const [method, path, body, given] of calls) {
+  const last = { person: '', code: '' }
+  for (const [method, asked, body, given] of calls) {
+    const path = asked.replace(/\{(\w+)\}/g, (_, x) => last[x])
     const headers = given?.Cookie === k.cookie ? { ...given, Cookie: cookie } : given
     const r = await s.send(method, path, body, { headers })
+    if (r.json?.url && r.json.person) Object.assign(last, { person: r.json.person.id, code: r.json.url.split('/').pop() })
     const boot = /id="boot">(.*?)<\/script>/s.exec(r.text)
     const h = Object.fromEntries(['content-type', 'boardie-seq', 'cache-control', 'x-content-type-options', 'referrer-policy', 'x-frame-options', 'cross-origin-opener-policy', 'www-authenticate', 'content-security-policy', 'content-encoding'].map((x) => [x, r.headers[x]]))
     // What is wrong with a body that doesn't fit is worded by a library.
     const worded = r.status >= 400 && r.json?.errors
-    log.push(plain(seen, JSON.stringify({ call: `${method} ${path} ${JSON.stringify(body)?.slice(0, 200) ?? ''}`, status: r.status, h, json: worded ? 'errors' : sorted(r.json), boot: boot ? sorted(JSON.parse(boot[1])) : undefined, page: r.json ? undefined : r.text.replace(boot?.[0], '').replaceAll(String(port), 'PORT') })))
+    log.push(plain(seen, JSON.stringify({ call: `${method} ${asked} ${JSON.stringify(body)?.slice(0, 200) ?? ''}`, status: r.status, h, json: worded ? 'errors' : sorted(r.json), boot: boot ? sorted(JSON.parse(boot[1])) : undefined, page: r.json ? undefined : r.text.replace(boot?.[0], '').replaceAll(String(port), 'PORT') }).replaceAll(last.code || 'no code yet', 'CODE').replaceAll(`localhost:${port}`, 'HOST')))
   }
   await sleep(300)
   ends.forEach((e) => e())
   const events = [...told, ...some, ...reset].map((e) => plain(seen, JSON.stringify({ ...e, data: e.data && sorted(JSON.parse(e.data))})))
   await s.stop()
   const db = new DatabaseSync(s.data + '/boardie.db'), rows = []
-  for (const t of ['boards', 'board_codes', 'lists', 'cards', 'checklists', 'checklist_items', 'comments', 'card_history', 'streams', 'events']) for (const r of db.prepare(`SELECT * FROM ${t} ORDER BY ${t === 'events' ? 'seq' : 'rowid'}`.replace('streams ORDER BY rowid', 'streams')).all()) {
+  for (const t of ['boards', 'board_codes', 'lists', 'cards', 'checklists', 'checklist_items', 'comments', 'card_history', 'streams', 'events', 'people', 'board_people', 'unseen']) for (const r of db.prepare(`SELECT * FROM ${t} ORDER BY ${t === 'events' ? 'seq' : 'rowid'}`.replace(/(streams|board_people|unseen) ORDER BY rowid/, '$1')).all()) {
     if (r.payload) r.payload = sorted(JSON.parse(r.payload))
-    for (const c of ['created_at', 'at', 'archived_at', 'edited_at']) if (typeof r[c] === 'number' && r[c] / 1000 > Date.parse(began)) r[c] = 'NOW'
+    for (const c of ['created_at', 'at', 'archived_at', 'edited_at', 'last_active_at', 'invite_until', 'removed_at']) if (typeof r[c] === 'number' && r[c] / 1000 > Date.parse(began)) r[c] = 'NOW'
+    for (const c of ['password_hash', 'invite_hash']) if (r[c]) r[c] = 'SECRET'
     rows.push(plain(seen, t + ' ' + JSON.stringify(r)))
   }
   if (db.prepare('PRAGMA integrity_check').get().integrity_check !== 'ok') throw new Error('the database is damaged')

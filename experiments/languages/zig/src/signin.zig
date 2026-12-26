@@ -46,6 +46,7 @@ pub fn enter(c: *Call, p: store.Person) E!Reply {
 
 /// Starts a session, and lets the browser keep it.
 pub fn begin(c: *Call, s: access.Session) E!void {
+    try c.r.header("cache-control", "no-cache=\"Set-Cookie\"");
     const token = try c.app.access.startSession(c.r, c.session(), s);
     try c.keep(c.app.cookie, token, if (s.person.len > 0) access.session_time else 3600);
 }
@@ -72,6 +73,7 @@ pub fn signIn(c: *Call) E!Reply {
 pub fn signOut(c: *Call) E!Reply {
     if (c.session().len > 0) {
         try c.app.boards.write(c.r, Access.endSession, .{c.session()});
+        try c.r.header("cache-control", "no-cache=\"Set-Cookie\"");
         try c.keep(c.app.cookie, "", 0);
     }
     return done;

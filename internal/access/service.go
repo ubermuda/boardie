@@ -302,7 +302,12 @@ func (s *Service) ChangePassword(ctx context.Context, current, next string, paus
 	} else if !ok {
 		return Person{}, core.Invalid("The current password isn’t right.")
 	}
+	checked := p.PasswordHash
 	return s.setPassword(ctx, p.ID, next, func(ctx context.Context, p *Person) error {
+		// It may have been reset since, by somebody who no longer trusts whoever has the old one.
+		if p.PasswordHash != checked {
+			return core.Invalid("The current password isn’t right.")
+		}
 		return s.pause(ctx, *p, func(all []Agent) ([]Agent, error) {
 			var out []Agent
 			for _, id := range pause {

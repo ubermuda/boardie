@@ -514,3 +514,66 @@ func TestAnInviteEndsWithTheFirstWayToSignIn(t *testing.T) {
 		t.Fatal("Noor can't sign in")
 	}
 }
+
+// during does something right after a person was read.
+type during struct {
+	access.Store
+	do func()
+}
+
+func (d *during) Person(ctx context.Context, id core.ID) (access.Person, error) {
+	p, err := d.Store.Person(ctx, id)
+	if do := d.do; do != nil {
+		d.do = nil
+		do()
+	}
+	return p, err
+}
+
+// Somebody with the old password starts to change it, and the person resets it meanwhile.
+func TestAResetWinsOverAChangeUnderWay(t *testing.T) {
+	in := start(t)
+	in.setUp()
+	db := in.app.DB
+	store := &during{Store: db}
+	service := access.NewService(store, db, db, in.app.Boards, nil, in.url)
+	owner, err := service.Person(t.Context(), in.owner())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.do = func() {
+		link, err := in.app.Access.NewResetLink(t.Context(), email)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, token, _ := strings.Cut(link, "#")
+		in.from(outside).ok("POST", "/api/v1/password/reset", obj{"token": token, "password": "from the reset"}, nil)
+	}
+	if _, err := service.ChangePassword(core.WithActor(t.Context(), owner.Actor()), password, "from the old one", nil); core.KindOf(err) != core.KindInvalid {
+		t.Errorf("the change: %v", err)
+	}
+	c := in.from(outside)
+	c.fails(401, "POST", "/api/v1/session", obj{"email": email, "password": "from the old one"})
+	c.ok("POST", "/api/v1/session", obj{"email": email, "password": "from the reset"}, nil)
+}
+
+// A sign-in with the old password that began before a reset doesn't outlive it.
+func TestAResetEndsASignInUnderWay(t *testing.T) {
+	in := start(t)
+	in.setUp()
+	before, err := in.app.Access.CheckPassword(t.Context(), email, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	link, err := in.app.Access.NewResetLink(t.Context(), email)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, token, _ := strings.Cut(link, "#")
+	in.from(outside).ok("POST", "/api/v1/password/reset", obj{"token": token, "password": "from the reset"}, nil)
+	// The session is started with the round from before, and every request compares it.
+	after, err := in.app.Access.Person(t.Context(), before.ID)
+	if err != nil || after.Round == before.Round {
+		t.Fatalf("%v, round %d and %d", err, before.Round, after.Round)
+	}
+}

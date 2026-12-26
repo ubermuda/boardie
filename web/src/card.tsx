@@ -1,4 +1,4 @@
-import { Archive, ChevronRight } from 'lucide'
+import { Archive, ChevronRight, Pencil, Trash } from 'lucide'
 import { signal } from '@preact/signals'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
@@ -8,6 +8,7 @@ import {
 } from './actions'
 import { get } from './api'
 import { Bar } from './bar'
+import { Menu } from './cardmenu'
 import { Choose } from './choose'
 import { keep, keepDescription, kept, keptDescription } from './drafts'
 import { Markdown } from './markdown'
@@ -17,13 +18,13 @@ import { boardPath, canEdit, loadCard, loadHistory, problem, run, session, shown
 import { toast } from './toast'
 import type { Attachment, Comment, HistoryEntry, Item } from './types'
 import { Viewer } from './viewer'
-import { Act, Auto, Clip, Close, Dialog, Edit, Face, focus, icon, Person, plural, Plus, question, size, Speech, State, Text, Time, useLeave, Wait, who } from './ui'
+import { Act, Auto, Clip, Close, Dialog, Dots, Edit, Face, focus, icon, Person, plural, Plus, question, size, Speech, State, Text, Time, useLeave, Wait, who } from './ui'
 
 /** Opened from the Home Screen of an iPhone. Other browsers don't have this. */
 const inApp = !!(navigator as { standalone?: boolean }).standalone
 /** What the server lets a browser show. */
 const isPicture = (a: Attachment) => /^image\/(jpeg|png|gif|webp)$/.test(a.type)
-const Box = icon(Archive), Side = icon(ChevronRight, 16, 2)
+const Box = icon(Archive), Pen = icon(Pencil), Bin = icon(Trash), Side = icon(ChevronRight, 16, 2)
 // Whether the sidebar is only icons, remembered in this browser.
 const strip = signal(localStorage.getItem('stripCard') === 'y')
 const sure = (title: string, text: string, label: string, yes: () => void) => { question.value = { title, text, label, yes } }
@@ -79,6 +80,7 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
         </div>
         <Bar />
       </div>
+      <CommentMenu />
     </Dialog>
     {file && <Viewer key={file.id} a={file} picture={isPicture(file)} inApp={inApp} close={() => window.history.back()} />}
   </>
@@ -290,6 +292,26 @@ function Comments({ id, all }: { id: string; all: Comment[] }) {
   )
 }
 
+// With a finger a comment has a menu instead of its buttons. Some phones say that they can hover.
+const touch = matchMedia('(hover: none), (pointer: coarse)').matches
+const commentMenu = signal<{ id: string; button: HTMLElement; keys: boolean; edit: () => void; remove: () => void } | null>(null)
+
+/** Outside of what scrolls, which would cut it off and fade it. */
+function CommentMenu() {
+  const m = commentMenu.value
+  if (!m) return null
+  const r = m.button.getBoundingClientRect()
+  const close = () => { commentMenu.value = null; m.button.focus({ preventScroll: true }) }
+  return (
+    <div class="veil" onClick={(e) => { if (e.target === e.currentTarget) close() }}>
+      <Menu x={r.right - 190} y={r.bottom + 6} above={r.top - 6} label="Options for this comment" take={m.keys || 'menu'} close={close}>
+        <button class="item" role="menuitem" onClick={() => { close(); m.edit() }}><Pen />Edit</button>
+        <button class="item" role="menuitem" onClick={() => { close(); m.remove() }}><Bin />Delete</button>
+      </Menu>
+    </div>
+  )
+}
+
 function CommentLine({ card, m }: { card: string; m: Comment }) {
   const [draft, show] = useState(() => kept(m.id) || null), old = useRef(draft !== null)
   const set = (v: string | null) => { show(v); keep(m.id, v === m.text ? '' : v ?? '') }
@@ -299,6 +321,10 @@ function CommentLine({ card, m }: { card: string; m: Comment }) {
     set(null)
     if (t !== m.text) updateComment(m.id, t).then((ok) => { if (!ok && !kept(m.id)) set(t) })
   }
+  const edit = () => { old.current = false; set(m.text) }
+  const remove = () => sure('Delete this comment?', 'This can’t be undone.', 'Delete', () => deleteComment(card, m.id))
+  // Somebody else can delete the comment while its menu is open.
+  useEffect(() => () => { if (commentMenu.peek()?.id === m.id) commentMenu.value = null }, [])
   const name = who(m.author)
   return (
     <article class="cm">
@@ -306,7 +332,9 @@ function CommentLine({ card, m }: { card: string; m: Comment }) {
       <div>
         <div class="cmh"><strong>{name}</strong>{m.author.automated && <Auto />}<Time at={m.createdAt} />{m.editedAt && <span class="hint">Edited</span>}<State id={m.id} /></div>
         {draft === null
-          ? <><div class="say"><Markdown text={m.text} /></div><div class="cma"><button aria-label="Edit comment" onClick={() => { old.current = false; set(m.text) }}>Edit</button><button aria-label="Delete comment" onClick={() => sure('Delete this comment?', 'This can’t be undone.', 'Delete', () => deleteComment(card, m.id))}>Delete</button></div></>
+          ? <><div class="say"><Markdown text={m.text} /></div>{touch
+            ? <button class="ico cma" aria-label="Options for this comment" aria-haspopup="menu" aria-expanded={commentMenu.value?.id === m.id} onClick={(e) => { commentMenu.value = { id: m.id, button: e.currentTarget, keys: !e.detail, edit, remove } }}><Dots /></button>
+            : <div class="cma"><button aria-label="Edit comment" onClick={edit}>Edit</button><button aria-label="Delete comment" onClick={remove}>Delete</button></div>}</>
           : <><textarea class="field" aria-label="Edit comment" data-kept ref={old.current ? undefined : focus} rows={3} value={draft} onInput={(e) => set(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save(); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (draft === m.text) set(null) } }} />
             <div class="acts" style="margin-top:8px"><button class="btn sm" onClick={save}>Save</button><button class="btn sm sec" onClick={() => set(null)}>Cancel</button></div></>}
       </div>

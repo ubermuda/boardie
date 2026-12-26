@@ -26,9 +26,11 @@ const instructions = `Boardie is a kanban board app. A board has lists, a list h
 
 Start with list_boards, then get_board, which can read a single list, or find_cards. Give boards and cards by code, such as HOME-42, and lists by ID or name. To change several cards, or to comment on a card and move it, use update_cards once. Everything you change shows on the person's screen right away, under your name. The person may have given you read-only access: then the tools that change something are refused, and only they can change that.
 
+When a card needs the person to try, decide, or do more than one thing, add a checklist with create_checklist, not a list in a comment: one thing per item, with what should happen. They tick the items.
+
 Prefer archiving to deleting: the archive can be undone, deleting can't. Only things in the archive can be deleted.
 
-You can also notice the person's comments soon after they are written, and answer them on the card. This needs the boardie command line, signed in on their computer, and something there that keeps running "boardie watch" and wakes you. The person may not know this, so offer it when it would help, and set it up only after they say yes. How to do it: %s/agents.md`
+You can also notice soon when the person comments, ticks an item, or moves a card, and react to it. This needs the boardie command line, signed in on their computer, and something there that keeps running "boardie watch" and wakes you. The person may not know this, so offer it when it would help, and set it up only after they say yes. How to do it: %s/agents.md`
 
 type Server struct {
 	boards *boards.Service

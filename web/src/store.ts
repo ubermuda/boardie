@@ -501,7 +501,9 @@ function layer<T extends Row>(t: Table<T>, kind: string, pending: Op[], fits: (v
 export const byPosition = (a: { position: string; id: string }, b: { position: string; id: string }) =>
   a.position < b.position ? -1 : a.position > b.position ? 1 : a.id < b.id ? -1 : 1
 
-export interface ShownBoard { board: Board; role: Role; people: Member[]; lists: List[]; cards: Map<string, Card[]> }
+export interface ShownBoard { board: Board; role: Role; people: Member[]; lists: List[]; cards: Map<string, Card[]>
+  /** The cards that lists show. The others are older, and `older` has how many there are, also while they are shown. */
+  seen: Map<string, Card[]>; older: Map<string, number> }
 export interface ShownCard {
   card: Card; description: string; checklists: { checklist: Checklist; items: Item[] }[]
   comments: Comment[]; history: HistoryEntry[]; attachments: Attachment[]; moreHistory: boolean
@@ -520,14 +522,30 @@ function one<T extends Row>(row: T, kind: string, pending: Op[]): T {
   return layer(new Map([[row.id, row]]), kind, pending, () => false).get(row.id) ?? row
 }
 
+/** Lists whose older cards are shown too, until the page is loaded again. */
+export const opened = signal<readonly string[]>([])
+/** The last cards that came into a list, when it shows only those. The server has the same rule in recent.go. */
+export function lastCards(l: List, cards: Card[]): Card[] {
+  if (!l.showLast) return cards
+  const since = (c: Card) => Date.parse(c.inListSince)
+  if (l.showDays) return cards.filter((c) => since(c) > Date.now() - l.showLast * 864e5)
+  const last = new Set([...cards].sort((a, b) => since(b) - since(a) || (a.id < b.id ? 1 : -1)).slice(0, l.showLast))
+  return cards.filter((c) => last.has(c))
+}
+
 export const shownBoard = cached((id): ShownBoard | null => {
   const b = boards.get(id), pending = ops.value
   if (!b) return null
   const lists = [...layer(b.lists, 'list', pending, (l) => l.boardId === id).values()].filter((l) => !l.archivedAt).map(folded).sort(byPosition)
   const by = new Map<string, Card[]>(lists.map((l) => [l.id, []]))
   for (const c of layer(b.cards, 'card', pending, (c) => c.boardId === id).values()) if (!c.archivedAt) by.get(c.listId)?.push(c)
-  for (const l of by.values()) l.sort(byPosition)
-  return { board: one(b.board, 'board', pending), role: b.role, people: b.people, lists, cards: by }
+  const seen = new Map<string, Card[]>(), older = new Map<string, number>()
+  for (const l of lists) {
+    const all = by.get(l.id)!.sort(byPosition), last = lastCards(l, all)
+    older.set(l.id, all.length - last.length)
+    seen.set(l.id, opened.value.includes(l.id) ? all : last)
+  }
+  return { board: one(b.board, 'board', pending), role: b.role, people: b.people, lists, cards: by, seen, older }
 })
 
 export const shownCard = cached((id): ShownCard | null => {

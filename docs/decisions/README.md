@@ -53,6 +53,7 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [PDR-020](pdr-020-last-100-descriptions.md) | A card keeps its last 100 earlier descriptions |
 | [PDR-021](pdr-021-several-people.md) | Several people, and boards that are private until they are shared |
 | [PDR-022](pdr-022-one-assignee.md) | A card is assigned to one person or agent |
+| [PDR-023](pdr-023-older-cards.md) | A list can show only its last cards, and hides the older ones |
 
 ## When to write one
 

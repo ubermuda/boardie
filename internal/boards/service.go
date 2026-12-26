@@ -635,6 +635,8 @@ type NewList struct {
 	Name      string
 	Color     string
 	CardLimit int
+	ShowLast  int
+	ShowDays  bool
 	Placement Placement
 }
 
@@ -652,7 +654,7 @@ func (s *Service) CreateList(ctx context.Context, board core.ID, n NewList) (l L
 			return err
 		}
 		l = List{ID: id, BoardID: b.ID}
-		if err := l.apply(ListPatch{Name: &n.Name, Color: &n.Color, CardLimit: &n.CardLimit}); err != nil {
+		if err := l.apply(ListPatch{Name: &n.Name, Color: &n.Color, CardLimit: &n.CardLimit, ShowLast: &n.ShowLast, ShowDays: &n.ShowDays}); err != nil {
 			return err
 		}
 		siblings, err := s.store.Lists(ctx, b.ID)
@@ -673,6 +675,8 @@ type ListPatch struct {
 	Name      *string
 	Color     *string
 	CardLimit *int
+	ShowLast  *int
+	ShowDays  *bool
 	Collapsed *bool
 }
 
@@ -693,6 +697,15 @@ func (l *List) apply(p ListPatch) (err error) {
 			return core.Invalid("The card limit must be between 0 and %d. 0 means no limit.", maxCardLimit)
 		}
 		l.CardLimit = *p.CardLimit
+	}
+	if p.ShowLast != nil {
+		if *p.ShowLast < 0 || *p.ShowLast > maxCardLimit {
+			return core.Invalid("The number of cards or days to show must be between 0 and %d. 0 shows all cards.", maxCardLimit)
+		}
+		l.ShowLast = *p.ShowLast
+	}
+	if p.ShowDays != nil {
+		l.ShowDays = *p.ShowDays
 	}
 	if p.Collapsed != nil {
 		l.Collapsed = *p.Collapsed
@@ -717,6 +730,9 @@ func (s *Service) UpdateList(ctx context.Context, id core.ID, p ListPatch) (l Li
 		}
 		if l.CardLimit != was.CardLimit {
 			w.tell("changed the card limit of the list " + short(l.Name))
+		}
+		if l.ShowLast != was.ShowLast || l.ShowDays != was.ShowDays {
+			w.tell("changed which cards the list " + short(l.Name) + " shows")
 		}
 		w.setList(l)
 		return s.store.UpdateList(ctx, l)

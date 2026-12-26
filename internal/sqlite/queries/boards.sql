@@ -98,17 +98,17 @@ SELECT * FROM lists WHERE board_id = ?1 AND archived_at IS NULL ORDER BY positio
 SELECT l.* FROM lists l JOIN board_people m ON m.board_id = l.board_id WHERE m.person_id = ?1 AND l.id = ?2;
 
 -- name: InsertList :exec
-INSERT INTO lists (id, board_id, name, color, card_limit, collapsed, position) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7);
+INSERT INTO lists (id, board_id, name, color, card_limit, collapsed, position, show_last, show_days) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9);
 
 -- name: UpdateList :exec
-UPDATE lists SET name = ?2, color = ?3, card_limit = ?4, collapsed = ?5, position = ?6, archived_at = ?7 WHERE id = ?1;
+UPDATE lists SET name = ?2, color = ?3, card_limit = ?4, collapsed = ?5, position = ?6, archived_at = ?7, show_last = ?8, show_days = ?9 WHERE id = ?1;
 
 -- name: DeleteList :exec
 DELETE FROM lists WHERE id = ?1;
 
 -- name: Cards :many
 SELECT c.id, CAST(b.code || '-' || c.number AS text) AS code, c.board_id, c.list_id, c.title, CAST(c.description <> '' AS boolean) AS has_description, c.position,
-       c.items_done, c.items_total, c.comment_count, c.attachment_count, c.created_at, c.archived_at,
+       c.items_done, c.items_total, c.comment_count, c.attachment_count, c.created_at, c.in_list_since, c.archived_at,
        c.assignee_agent, g.name AS agent_name, g.color AS agent_color, g.icon AS agent_icon, a.id AS assignee_person, a.name AS person_name, a.color AS person_color, a.picture AS person_picture
 FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id
     LEFT JOIN agents g ON g.id = c.assignee_agent LEFT JOIN people a ON a.id = coalesce(g.person_id, c.assignee_person)
@@ -117,7 +117,7 @@ ORDER BY c.position, c.id;
 
 -- name: Card :one
 SELECT c.id, CAST(b.code || '-' || c.number AS text) AS code, c.board_id, c.list_id, c.title, CAST(c.description <> '' AS boolean) AS has_description, c.position,
-       c.items_done, c.items_total, c.comment_count, c.attachment_count, c.created_at, c.archived_at,
+       c.items_done, c.items_total, c.comment_count, c.attachment_count, c.created_at, c.in_list_since, c.archived_at,
        c.assignee_agent, g.name AS agent_name, g.color AS agent_color, g.icon AS agent_icon, a.id AS assignee_person, a.name AS person_name, a.color AS person_color, a.picture AS person_picture
 FROM cards c JOIN boards b ON b.id = c.board_id JOIN board_people m ON m.board_id = c.board_id
     LEFT JOIN agents g ON g.id = c.assignee_agent LEFT JOIN people a ON a.id = coalesce(g.person_id, c.assignee_person)
@@ -126,7 +126,7 @@ WHERE m.person_id = ?1 AND c.id = ?2;
 -- name: FindCards :many
 -- Every word has to be somewhere on the card. Those with all of them in the title come first.
 SELECT c.id, CAST(b.code || '-' || c.number AS text) AS code, c.board_id, c.list_id, c.title, CAST(c.description <> '' AS boolean) AS has_description, c.position,
-       c.items_done, c.items_total, c.comment_count, c.attachment_count, c.created_at, c.archived_at,
+       c.items_done, c.items_total, c.comment_count, c.attachment_count, c.created_at, c.in_list_since, c.archived_at,
        c.assignee_agent, g.name AS agent_name, g.color AS agent_color, g.icon AS agent_icon, a.id AS assignee_person, a.name AS person_name, a.color AS person_color, a.picture AS person_picture, l.name AS list_name, b.name AS board_name
 FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id JOIN board_people p ON p.board_id = c.board_id
     LEFT JOIN agents g ON g.id = c.assignee_agent LEFT JOIN people a ON a.id = coalesce(g.person_id, c.assignee_person)
@@ -165,11 +165,11 @@ WHERE k.owner_id = ?1 AND k.code = ?2 AND c.number = ?3;
 UPDATE boards SET last_card = last_card + 1 WHERE id = ?1 RETURNING code, last_card;
 
 -- name: InsertCard :exec
-INSERT INTO cards (id, board_id, list_id, title, description, position, created_at, number, assignee_person, assignee_agent) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10);
+INSERT INTO cards (id, board_id, list_id, title, description, position, created_at, number, assignee_person, assignee_agent, in_list_since) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11);
 
 -- name: UpdateCard :exec
 UPDATE cards SET list_id = ?2, title = ?3, position = ?4, items_done = ?5, items_total = ?6,
-       comment_count = ?7, attachment_count = ?8, archived_at = ?9, assignee_person = ?10, assignee_agent = ?11
+       comment_count = ?7, attachment_count = ?8, archived_at = ?9, assignee_person = ?10, assignee_agent = ?11, in_list_since = ?12
 WHERE id = ?1;
 
 -- name: AssignedCards :many

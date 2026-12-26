@@ -704,7 +704,7 @@ export interface paths {
         head?: never;
         /**
          * Change a list
-         * @description Its name, color, card limit, or whether it starts collapsed.
+         * @description Its name, color, card limit, how many cards show, or whether it starts collapsed.
          */
         patch: operations["update-list"];
         trace?: never;
@@ -1359,6 +1359,11 @@ export interface components {
             hasDescription: boolean;
             id: string;
             /**
+             * Format: date-time
+             * @description When it came into its list
+             */
+            inListSince: string;
+            /**
              * Format: int64
              * @description Ticked checklist items
              */
@@ -1514,6 +1519,13 @@ export interface components {
              */
             id?: string;
             name: string;
+            /** @description Count days instead of cards */
+            showDays?: boolean;
+            /**
+             * Format: int64
+             * @description Show only the last cards, and hide the older ones
+             */
+            showLast?: number;
         };
         CredentialsBody: {
             email: string;
@@ -1639,6 +1651,11 @@ export interface components {
             hasDescription: boolean;
             id: string;
             /**
+             * Format: date-time
+             * @description When it came into its list
+             */
+            inListSince: string;
+            /**
              * Format: int64
              * @description Ticked checklist items
              */
@@ -1712,6 +1729,13 @@ export interface components {
             name: string;
             /** @description Sorts the lists of a board, compared byte by byte */
             position: string;
+            /** @description True when showLast is a number of days instead of cards */
+            showDays: boolean;
+            /**
+             * Format: int64
+             * @description The web app shows only this many cards, the last that came in, and hides the older ones. 0 shows all. The API always has all of them
+             */
+            showLast: number;
         };
         ListRef: {
             id: string;
@@ -1993,6 +2017,13 @@ export interface components {
             /** @enum {string} */
             color?: "none" | "sky" | "lime" | "amber" | "rose" | "lilac";
             name?: string;
+            /** @description Count days instead of cards */
+            showDays?: boolean;
+            /**
+             * Format: int64
+             * @description Show only the last cards, and hide the older ones. 0 shows all
+             */
+            showLast?: number;
         };
         "Update-meRequest": {
             /** @enum {string} */

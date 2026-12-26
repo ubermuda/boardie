@@ -97,9 +97,10 @@ func TestMCP(t *testing.T) {
 			var b struct {
 				ID, URL string
 				Lists   []struct {
-					ID, Name  string
-					CardLimit int
-					Cards     []struct{ ID, Title, Checklist string }
+					ID, Name             string
+					CardLimit            int
+					ShowLast, OlderCards int
+					Cards                []struct{ ID, Title, Checklist string }
 				}
 			}
 			m.call("create_board", obj{"name": "Launch", "color": "forest"}, &b)
@@ -121,6 +122,17 @@ func TestMCP(t *testing.T) {
 			if b.Lists[0].Name != "Ideas" || b.Lists[0].CardLimit != 2 || got != "Two One Three " {
 				t.Fatalf("%q in %+v", got, b.Lists[0])
 			}
+			m.call("update_list", obj{"listId": list.ID, "showLast": 1}, nil)
+			m.call("get_board", obj{"boardId": b.ID}, &b)
+			if l := b.Lists[0]; l.ShowLast != 1 || l.OlderCards != 2 || len(l.Cards) != 1 || l.Cards[0].Title != "Three" {
+				t.Fatalf("%+v", l)
+			}
+			b.Lists = nil
+			m.call("get_board", obj{"boardId": b.ID, "lists": []string{"Ideas"}}, &b)
+			if l := b.Lists[0]; l.OlderCards != 0 || len(l.Cards) != 3 {
+				t.Fatalf("%+v", l)
+			}
+			m.call("update_list", obj{"listId": list.ID, "showLast": 0}, nil)
 
 			var cl struct {
 				ID    string

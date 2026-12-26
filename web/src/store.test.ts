@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { archiveCard, assignCard, createCard, moveCard, newId, renameCard, spot } from './actions'
-import { aboutToMove, boardID, boardPath, cardID, cardPath, internals, online, problem, session, shownBoard, shownCard } from './store'
+import { aboutToMove, boardID, boardPath, cardID, cardPath, internals, lastCards, online, opened, problem, session, shownBoard, shownCard } from './store'
 import { shownToast } from './toast'
-import type { Card, Event } from './types'
+import type { Card, Event, List } from './types'
 
 const card = (id: string, listId: string, position: string, title = id): Card =>
   ({ id, listId, boardId: 'b', title, position, hasDescription: false, itemsDone: 0, itemsTotal: 0, comments: 0, attachments: 0, createdAt: '' }) as Card
@@ -228,5 +228,44 @@ describe('somebody else', () => {
   it('has a new name everywhere', () => {
     about(5, 'person.changed', [{ kind: 'person', id: 'them', value: { ...them, name: 'Samuel' } }], { boardId: undefined })
     expect(shownBoard('b').value!.people!.map((p) => p.name)).toContain('Samuel')
+  })
+})
+
+describe('a list that shows only its last cards', () => {
+  const day = 864e5, ago = (id: string, position: string, days: number) => ({ ...card(id, 'l1', position), inListSince: new Date(Date.now() - days * day).toISOString() })
+  const all = [ago('new', 'a0', 1), ago('old', 'a1', 9), ago('mid', 'a2', 3), ago('oldest', 'a3', 20)]
+  const list = (showLast: number, showDays = false) => ({ ...view().lists[0], showLast, showDays }) as List
+  const ids = (cards: Card[] | undefined) => cards?.map((c) => c.id)
+  const start = (showLast: number) => { internals.reset(); opened.value = []; internals.keepBoard({ ...view(), lists: [list(showLast), view().lists[1]], cards: [...all, card('z', 'l2', 'a0')] } as never) }
+
+  it('goes by when they came in, and keeps their order', () => {
+    expect(ids(lastCards(list(0), all))).toEqual(['new', 'old', 'mid', 'oldest'])
+    expect(ids(lastCards(list(2), all))).toEqual(['new', 'mid'])
+    expect(ids(lastCards(list(9), all))).toEqual(['new', 'old', 'mid', 'oldest'])
+    expect(ids(lastCards(list(4, true), all))).toEqual(['new', 'mid'])
+    expect(ids(lastCards(list(1, true), all))).toEqual([])
+  })
+
+  it('still has the older ones, and shows them when asked', () => {
+    start(2)
+    const b = () => shownBoard('b').value!
+    expect(ids(b().cards.get('l1'))).toHaveLength(4)
+    expect(ids(b().seen.get('l1'))).toEqual(['new', 'mid'])
+    expect(b().older.get('l1')).toBe(2)
+    opened.value = ['l1']
+    expect(ids(b().seen.get('l1'))).toEqual(['new', 'old', 'mid', 'oldest'])
+    expect(b().older.get('l1')).toBe(2)
+  })
+
+  it('takes a card where it was dropped among those that show', async () => {
+    start(2)
+    moveCard('b', 'z', 'l1', 1)
+    expect(ids(shownBoard('b').value!.cards.get('l1'))).toEqual(['new', 'old', 'z', 'mid', 'oldest'])
+    expect(ids(shownBoard('b').value!.seen.get('l1'))).toEqual(['new', 'z'])
+    await settle()
+    expect(sent[0]!.body).toEqual({ listId: 'l1', after: 'old' })
+    start(2)
+    moveCard('b', 'mid', 'l1', 0)
+    expect(ids(shownBoard('b').value!.seen.get('l1'))).toEqual(['mid', 'new'])
   })
 })

@@ -25,6 +25,8 @@ boardie item check <item-id>
 - Give boards, lists and cards by name, ID or link, and boards and cards also by code,
   such as `WEB` and `WEB-42`. If a name fits more than one, the error lists what to use.
 - Read only the list you need, with `--list`. A whole board can be long.
+- A list can show only its last cards. `board show` then leaves out the older ones and says
+  how many. With `--list` you get all of them.
 - Prefer `--replace` to a whole new description. It fails when that text isn't there
   exactly once, so you never undo what someone else changed in the meantime.
 - `--assign` takes a person on the board, one of your user's agents, or `me`, which is you. A card

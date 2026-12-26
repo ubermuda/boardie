@@ -135,7 +135,7 @@ func (a *app) boards() *cobra.Command {
 		return a.say(b, "Added board %s\n%s  %s/b/%s", b.v.Name, c, a.api.url, c)
 	})
 	add.Flags().StringVar(&code, "code", "", "short code for its cards: HOME gives HOME-1, HOME-2 (default: made from the name)")
-	add.Flags().StringVar(&color, "color", "", "blue, coral, forest, plum or graphite")
+	add.Flags().StringVar(&color, "color", "", "blue, plum, forest, coral, yellow, teal, lime, or rose")
 	add.Flags().StringArrayVar(&lists, "list", nil, "name of a list to start with; repeat for more")
 
 	var name, newCode, newColor string
@@ -152,7 +152,7 @@ func (a *app) boards() *cobra.Command {
 	})
 	edit.Flags().StringVar(&name, "name", "", "the new name")
 	edit.Flags().StringVar(&newCode, "code", "", "the new code; links with the old one keep working")
-	edit.Flags().StringVar(&newColor, "color", "", "blue, coral, forest, plum or graphite")
+	edit.Flags().StringVar(&newColor, "color", "", "blue, plum, forest, coral, yellow, teal, lime, or rose")
 	edit.MarkFlagsOneRequired("name", "code", "color")
 
 	return group("board", "List, show, add and change boards", append([]*cobra.Command{list, show, add, edit}, a.archiving("board", "/boards/", a.findBoard)...)...)

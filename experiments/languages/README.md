@@ -12,7 +12,7 @@ does all that the Go server does, for a comparison of two complete servers: see 
   translated to Go. `go-tuned` keeps prepared statements, and makes the text of an event once instead
   of once for everybody who follows.
 - `load/`: asks for things and measures.
-- `check.mjs`: makes the same 318 calls to the Go server and another one, and compares every answer, the
+- `check.mjs`: makes the same 338 calls to the Go server and another one, and compares every answer, the
   live stream, and what is in the database afterwards.
 - `broken.mjs`: sends the server what no program would send, over a raw socket: 103 requests with
   the answer each should get, the same ones cut off early, thousands with random damage, and crowds of
@@ -58,6 +58,8 @@ own commands. It takes over a database that the Go server made. It uses no Zig l
 one, so what a library does in Go had to be written here:
 
 - `stream.zig`: live updates for everybody with one thread, through epoll, so it only runs on Linux.
+- `signs.zig`: who is writing or thinking on a card right now, only in memory.
+- `browsers.zig`: which browsers are really somebody's, and who has to ask the owner.
 - `lobby.zig`: keeps all connections that wait with one thread, and gives a request to a thread once all
   of it is there. An answer that isn't taken at once goes back there too.
 - `room.zig`: the memory of a request, which gives back large pieces early.
@@ -81,6 +83,8 @@ What is not the same:
   libraries keep sessions and those tokens in their own way. Keys go on working.
 - The program for the command line (`boardie list` and so on), and `boardie openapi`, only exist in Go.
 - Codes for boards from names in other than Western and Central European letters.
+- With several servers on one PostgreSQL, a comment that comes in through another server doesn't end the sign
+  that its author is writing. It goes away by itself.
 - Email: only the usual ways to sign in to a mail server.
 - `licenses.txt` lists what is in the Go server, not the C libraries.
 - It has limits that Go doesn't have, to keep its memory small: 10,000 connections that wait, 10,000 that

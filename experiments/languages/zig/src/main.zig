@@ -22,6 +22,7 @@ const sqlite = @import("sqlite.zig");
 const migrate = @import("migrate.zig");
 const access = @import("access.zig");
 const browsers = @import("browsers.zig");
+const signs = @import("signs.zig");
 const signin = @import("signin.zig");
 const people = @import("people.zig");
 const oidc = @import("oidc.zig");
@@ -452,6 +453,8 @@ const Route = enum {
     @"PATCH /cards",
     @"PATCH /cards/*",
     @"POST /cards/*/move",
+    @"POST /cards/*/working",
+    @"DELETE /cards/*/working",
     @"POST /cards/*/archive",
     @"POST /cards/*/restore",
     @"DELETE /cards/*",
@@ -711,6 +714,7 @@ pub const App = struct {
         };
         var r: Request = .{ .io = io, .a = a };
         app.boards.db = try openDatabase(&r, gpa, config.database);
+        app.boards.signs = .{ .gpa = gpa, .hub = &app.boards.hub };
         app.access = .{ .b = &app.boards, .cookies = try access.Access.secret(&app.boards, &r, "browsers") };
         app.updates = .{ .b = &app.boards, .fetch = &app.fetch, .url = config.releases, .version = version };
         const files: Files = try .init(a, gpa, io, config.files, env);
@@ -1739,6 +1743,16 @@ pub const App = struct {
                 const to = try take(m.MoveCard, r, body);
                 return change.save(Tx.moveCard, .{ id, to.listId, m.Placement{ .after = to.after, .first = to.first } });
             },
+            .@"POST /cards/*/working" => {
+                const in = try take(struct { on: signs.On = .thinking, seconds: ?i64 = null }, r, body);
+                if (in.seconds) |n| if (n < 1 or n > signs.most) return r.unfit(422, "expected number between 1 and 1800");
+                try b.working(r, actor, id, in.on, in.seconds orelse 0);
+                return .{ .status = 204 };
+            },
+            .@"DELETE /cards/*/working" => {
+                try b.doneWorking(r, actor, id);
+                return .{ .status = 204 };
+            },
             .@"POST /cards/*/archive" => return change.save(Tx.archiveCard, .{id}),
             .@"POST /cards/*/restore" => return change.save(Tx.restoreCard, .{id}),
             .@"DELETE /cards/*" => return change.save(Tx.deleteCard, .{id}),
@@ -1923,6 +1937,7 @@ pub const App = struct {
             .visitor = .{ .how = v.how, .actor = .{ .owner = owner, .person = who } },
             .owner = owner,
             .person = who,
+            .who = try k.dupe(u8, actor.agent orelse actor.person),
             .automated = actor.automated(),
             .board = kept_board,
             .after = from,
@@ -1952,6 +1967,7 @@ test {
     _ = oauth;
     _ = mcp;
     _ = browsers;
+    _ = signs;
     _ = @import("copy.zig");
     _ = image;
     _ = upload;

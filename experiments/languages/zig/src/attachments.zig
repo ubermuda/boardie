@@ -70,7 +70,7 @@ pub const Attachments = struct {
     pub fn add(x: *Attachments, r: R, actor: boards.Actor, client: []const u8, card: []const u8, id: ?[]const u8, name: []const u8, d: *Draft) E!m.Attachment {
         const size = d.file.length(r.io) catch |e| return r.internal("reading a file: {t}", .{e});
         if (size > x.most()) return x.tooLarge(r);
-        const on = try x.b.checkCard(r, actor, card);
+        const on = (try x.b.checkCard(r, actor, card)).id;
         const chosen = try r.orNew(id);
         const key = try r.print("{s}{s}", .{ x.own, try r.newId() });
         var head: [512]u8 = undefined;

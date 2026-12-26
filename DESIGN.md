@@ -268,6 +268,9 @@ sharp corner on the faces in comments was tried and dropped.
   say what it is for. "Add a card" is replaced by its form, so nothing changes there.
 - ★ The plus turns into the X on its way to its new place, with a whole turn and 45 degrees
   more, in 380 ms. One label fades out before the other fades in.
+- A box that asks "Are you sure?" says what will happen, to each person if it differs. It has
+  no other tasks in it. What someone may have to do later is on the page, where they look
+  for it.
 - ★ The form to add a card closes when it is left empty. So do other small
   forms, and any form with text in it stays. Use `useLeave`: it waits for the mouse
   button to come up, so that nothing moves under a click.
@@ -365,6 +368,19 @@ sharp corner on the faces in comments was tried and dropped.
 - A time doesn't break over two lines.
 - ★ A robot icon marks what an agent or script did, in comments and in the history. Its
   tooltip and its name for screen readers are "Automated".
+
+### Who is writing
+
+- ★ It shows only in the open card, never on the board, and where the result will be.
+- ★ Who writes a comment, or thinks about an answer, has a comment of their own under the
+  newest one: face, name, "is writing" or "is thinking" where the time goes, and a bubble with
+  three dots. The dots are 5 px, in the main color.
+- ★ Who edits the description is on the line of its title: a small face, "Laura is editing", and
+  three dots of 3 px in gray. The large dots were too much there.
+- The dots get lighter and darker one after the other, in 1.8 seconds. With less motion they
+  stand still.
+- The bubble fades in like a comment. The finished comment takes its place without any motion.
+- When two edit the same description, both read so next to *Save*. Nothing is locked.
 
 ## Fields and dropdowns
 

@@ -5,6 +5,7 @@ const m = @import("model.zig");
 const rules = @import("rules.zig");
 const store = @import("store.zig");
 const live = @import("live.zig");
+const signs = @import("signs.zig");
 const R = *rules.Request;
 const C = *store.Connection;
 const E = rules.Request.Error;
@@ -238,7 +239,7 @@ pub const Write = struct {
         // want to know.
         if (w.board.len > 0 and w.did.items.len > 0 and w.to.len == 0)
             try store.insertUnseen(t.c, t.r, t.actor.owner, seq, w.board, if (t.actor.automated() or t.actor.person.len == 0) nobody else t.actor.person);
-        try t.said.append(t.r.a, .{ .about = .of(e), .payload = payload });
+        try t.said.append(t.r.a, .{ .about = .of(e), .payload = payload, .happened = try .of(t.r.a, e) });
         // The caller waits for this one in their live stream, so it has to get there.
         if (w.to.len == 0 or among(w.to, t.actor.person)) t.seq = seq;
     }
@@ -309,7 +310,7 @@ pub fn among(all: []const Id, id: Id) bool {
     } else false;
 }
 
-const Told = struct { about: live.About, payload: []const u8 };
+const Told = struct { about: live.About, payload: []const u8, happened: signs.Happened };
 
 /// A transaction that changes things, for one actor.
 pub const Tx = struct {
@@ -1290,6 +1291,7 @@ fn Result(comptime f: anytype) type {
 pub const Boards = struct {
     db: store.Db,
     hub: live.Hub,
+    signs: signs.Signs = undefined,
 
     /// Runs one of the changes above in a transaction, and tells who follows.
     pub fn change(b: *Boards, r: R, actor: Actor, client: []const u8, comptime f: anytype, args: anytype) E!Result(f) {
@@ -1310,6 +1312,8 @@ pub const Boards = struct {
         // Before the news, which somebody whose access has just ended may not hear.
         if (t.recheck) b.hub.recheck(r.io);
         for (t.said.items) |s| b.hub.tell(r.io, try live.Said.make(b.hub.gpa, s.about, s.payload));
+        // After the news, so that it comes before the end of the sign for it.
+        for (t.said.items) |s| b.signs.heard(r.io, s.happened);
         if (t.seq > 0) r.seq = t.seq;
         return value;
     }
@@ -1369,14 +1373,33 @@ pub const Boards = struct {
         return readCard(c, r, a, id);
     }
 
-    /// The ID of a card, unless it can't be changed.
-    pub fn checkCard(b: *Boards, r: R, a: Actor, name: []const u8) E!Id {
+    /// Shows that the actor is busy on a card, for some seconds or, without them, for as long as is usual.
+    /// It goes away by itself, and once they did what it is about.
+    pub fn working(b: *Boards, r: R, a: Actor, name: []const u8, on: signs.On, seconds: i64) E!void {
+        if (seconds < 0 or seconds > signs.most) return r.fail(422, "Say for how long, up to 30 minutes.", .{});
+        const usual: i64 = if (a.automated()) 300 else switch (on) {
+            .thinking => 300,
+            .comment => 15,
+            .description => 120,
+        };
+        try b.signs.show(r, try b.checkCard(r, a, name), a.ref(), on, if (seconds > 0) seconds else usual);
+    }
+
+    pub fn doneWorking(b: *Boards, r: R, a: Actor, name: []const u8) E!void {
+        try a.mayChange(r);
+        const c = try b.db.read(r);
+        defer b.db.done(r, c);
+        b.signs.stop(r.io, (try findCard(c, r, a, name)).id, a.agent orelse a.person);
+    }
+
+    /// A card, unless it can't be changed.
+    pub fn checkCard(b: *Boards, r: R, a: Actor, name: []const u8) E!m.Card {
         try a.mayChange(r);
         const c = try b.db.read(r);
         defer b.db.done(r, c);
         var t: Tx = .{ .c = c, .r = r, .actor = a, .client = "" };
         var w = t.begin("");
-        return (try w.activeCard(name)).id;
+        return w.activeCard(name);
     }
 
     pub fn history(b: *Boards, r: R, a: Actor, id: []const u8, before: ?Id) E![]m.HistoryEntry {

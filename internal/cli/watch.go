@@ -60,8 +60,9 @@ and --out-of add up: a change is shown when one of them fits. --by applies to al
 --quiet waits until nothing happened for that many seconds, then shows everything
 as one result. More changes to the same cards make it wait longer. A card that was
 moved away and back, or only passed through a list, is left out of --into and
---out-of, so use it to skip moves that somebody corrects right away. 10 seconds is
-often enough for comments, and 15 for the rest.
+--out-of, so use it to skip moves that somebody corrects right away. It also waits
+while a person is still writing on one of those cards. 10 seconds is often enough for
+comments, and 15 for the rest.
 
 Every change has a number, which comes first on its line, and is "seq" with
 --json. Give the last one you saw to --since to continue after it. Without
@@ -112,6 +113,8 @@ type watch struct {
 	held   []holding
 	due    time.Time // when what is held is shown, unless something happens
 	trails map[core.ID]*trail
+	// writing are the people who are busy on a card right now, by card and person.
+	writing map[[2]core.ID]bool
 }
 
 // followed are lists, as they were given and then by ID.
@@ -299,7 +302,7 @@ func (w *watch) follow(ctx context.Context) error {
 	if !strings.HasPrefix(res.Header.Get("Content-Type"), "text/event-stream") {
 		return fail(exitFailed, "%s didn't answer like Boardie does. Check the address.", c.url)
 	}
-	w.before = -1
+	w.before, w.writing = -1, map[[2]core.ID]bool{}
 	// A connection can also die without a word, for example when the computer sleeps.
 	quiet := time.AfterFunc(silence, cancel)
 	defer quiet.Stop()
@@ -336,7 +339,7 @@ func (w *watch) follow(ctx context.Context) error {
 	for {
 		var due <-chan time.Time
 		// Not before the server said what was missed.
-		if len(w.held) > 0 && w.before >= 0 {
+		if len(w.held) > 0 && w.before >= 0 && !w.unfinished() {
 			due = time.After(time.Until(w.due))
 		}
 		select {
@@ -418,6 +421,16 @@ func (w *watch) handle(event string, data []byte) error {
 	}
 	w.received = true
 	switch event {
+	case "working":
+		var s core.Sign
+		if err := json.Unmarshal(data, &s); err != nil {
+			return err
+		}
+		if by := [2]core.ID{s.CardID, s.Who.Key()}; s.On == "" {
+			delete(w.writing, by)
+		} else if !s.Who.Automated {
+			w.writing[by] = true
+		}
 	case "ping":
 		if w.after < 0 {
 			w.after = e.Seq
@@ -577,6 +590,22 @@ func (w *watch) hold(e core.Event, data []byte, m match) {
 	default:
 		w.wait(catchUp)
 	}
+}
+
+// unfinished says whether somebody is still writing on a card with changes that wait. The
+// server says when they stop, also when they only went away.
+func (w *watch) unfinished() bool {
+	if w.by == "agents" {
+		return false
+	}
+	return slices.ContainsFunc(w.held, func(h holding) bool {
+		for by := range w.writing {
+			if by[0] == h.event.CardID {
+				return true
+			}
+		}
+		return false
+	})
 }
 
 // wait puts off showing what is held for at least this long.

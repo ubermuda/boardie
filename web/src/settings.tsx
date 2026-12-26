@@ -322,22 +322,18 @@ function People() {
 const without = (p: Somebody) => !p.canSignIn && !p.invited
 /** What asking everyone to sign in means for each person, before it happens. */
 function Before({ all, yes, close }: { all: Somebody[]; yes: () => void; close: () => void }) {
-  const n = all.filter((p) => p.canSignIn).length, out = all.filter((p) => without(p) && !p.owner), soon = out.filter((p) => p.trusted), stuck = out.filter((p) => !p.trusted)
+  const n = all.filter((p) => p.canSignIn).length, out = all.filter((p) => without(p) && !p.owner)
   return (
     <Box close={close}>
       <h3>Ask everyone to sign in?</h3>
       {n > 0 && <p>{n} {n > 1 ? 'people have' : 'person has'} a password already.</p>}
-      {soon.length > 0 && <div><h3>Will add a password at their next visit</h3><p class="hint">{list(soon.map((p) => p.name))}</p></div>}
-      {stuck.length > 0 && <div><h3>Need a link or your OK</h3>{stuck.map((p) => <Stuck key={p.id} p={p} />)}</div>}
+      <div class="rows">{out.map((p) => <div key={p.id} class="row"><Mug p={p} class="s40" /><div class="mid"><div class="strong">{p.name}</div><p class="hint">{p.trusted ? 'Adds an email and password' : 'Asks you to let them in'} at their next visit</p></div></div>)}</div>
+      <p class="hint">If somebody can’t get in then, you can make them a sign-in link next to their name on this page.</p>
       <div class="acts"><button class="btn" onClick={yes}>Ask everyone</button><button class="btn sec" onClick={close}>Cancel</button></div>
     </Box>
   )
 }
 const LinkFor = ({ p, made }: { p: Somebody; made: (i: Invite) => void }) => <Act class="btn sm sec" act={async () => { const r = await run<Invite>('POST', `/people/${p.id}/invite`); if (r) made(r); return r }}>{p.invited ? 'New link' : 'Make a sign-in link'}</Act>
-function Stuck({ p }: { p: Somebody }) {
-  const [sent, set] = useState<Invite | null>(null)
-  return sent ? <Sent invite={sent} close={() => set(null)} /> : <div class="row"><div class="mid strong">{p.name}</div><LinkFor p={p} made={set} /></div>
-}
 
 /** Browsers that only picked a name, and want to add a password for it. */
 function Asks() {
@@ -376,7 +372,7 @@ function PersonLine({ p, asks, made }: { p: Somebody; asks: boolean; made: (i: I
   )
 }
 
-const Sent = ({ invite, close }: { invite: Invite; close: () => void }) => <Box><div><h3>Send this link to {invite.person.name}</h3><p class="hint">It works once, for 7 days, and can’t be shown again. Boardie doesn’t send it for you.</p></div><Code text={invite.url} first /><div class="acts"><button class="btn" onClick={close}>Done</button></div></Box>
+const Sent = ({ invite, close }: { invite: Invite; close: () => void }) => <Box><div><h3>Send this link to {invite.person.name}</h3><p class="hint">{!invite.person.invited && 'They open it, and choose an email and password. '}It works once, for 7 days, and can’t be shown again. Boardie doesn’t send it for you.</p></div><Code text={invite.url} first /><div class="acts"><button class="btn" onClick={close}>Done</button></div></Box>
 /** To invite somebody to one board. `children` asks what they can do there, and `add` puts them on it. */
 export function Inviting({ close, leave, add, sent, children }: { close: () => void; leave: () => void; add: (person: string) => Promise<unknown>; sent: () => void; children: ComponentChildren }) {
   const [made, setMade] = useState<Invite | null>(null)

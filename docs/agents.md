@@ -148,6 +148,9 @@ checklist item, or move a card to a list, and react soon after. Agents know this
 offer it. It needs an app that keeps running on your computer. How long it waits for you to
 finish is a number in that command, so ask your agent to change it if it is too slow.
 
+An open card shows when an agent is thinking about an answer, as it shows when a person is
+writing. Agents are told to say so before they start.
+
 When a card needs several things from you, agents are told to add a checklist that you can
 tick, instead of a comment.
 

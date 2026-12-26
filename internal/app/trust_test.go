@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"crypto/rand"
 	"fmt"
 	"maps"
 	"regexp"
@@ -286,7 +287,7 @@ func (in *install) changes(t *testing.T, ids map[string]string, call func(method
 		}
 		switch {
 		case name == "name":
-			return fmt.Sprint("Eve ", tried) // nobody has it yet
+			return "Eve " + rand.Text() // nobody has it yet
 		case known[name] != nil:
 			return known[name]
 		case len(s.Enum) > 0:

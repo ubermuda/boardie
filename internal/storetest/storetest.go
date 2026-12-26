@@ -63,7 +63,7 @@ func Run(t *testing.T, open func(testing.TB) DB) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			db := open(t)
-			f := &fixture{db: db, s: boards.NewService(db, db, db), owner: core.NewID()}
+			f := &fixture{db: db, s: boards.NewService(db, db, db, live.NewSigns()), owner: core.NewID()}
 			f.ctx = f.person(t, f.owner, f.owner, "Sam")
 			f.agent = agent(f.ctx, "Claude Code")
 			fn(t, f)

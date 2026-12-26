@@ -32,7 +32,9 @@ When a card needs the person to try, decide, or do more than one thing, add a ch
 
 Prefer archiving to deleting: the archive can be undone, deleting can't. Only things in the archive can be deleted.
 
-You can also notice soon when the person comments, ticks an item, or moves a card, and react to it. This needs the boardie command line, signed in on their computer, and something there that keeps running "boardie watch" and wakes you. The person may not know this, so offer it when it would help, and set it up only after they say yes. How to do it: %s/agents.md`
+You can also notice soon when the person comments, ticks an item, or moves a card, and react to it. This needs the boardie command line, signed in on their computer, and something there that keeps running "boardie watch" and wakes you. The person may not know this, so offer it when it would help, and set it up only after they say yes. How to do it: %s/agents.md
+
+When something on a card makes you react, call working_on_card before you start to think or work, so that whoever has the card open sees that an answer is coming.`
 
 type Server struct {
 	boards *boards.Service

@@ -10,6 +10,7 @@ const m = @import("model.zig");
 const rules = @import("rules.zig");
 const store = @import("store.zig");
 const live = @import("live.zig");
+const Signs = @import("signs.zig").Signs;
 const boards = @import("boards.zig");
 const network = @import("network.zig");
 const App = main.App;
@@ -25,6 +26,8 @@ pub const Stream = struct {
     visitor: main.Visitor,
     owner: m.Id,
     person: m.Id,
+    /// The agent or script, or the person.
+    who: m.Id,
     automated: bool,
     /// The only one that is followed, or empty.
     board: m.Id,
@@ -49,6 +52,8 @@ pub const Stream = struct {
     checks: u64,
     gaps: u64,
     place: usize = 0,
+    /// What was told of who is busy on a card.
+    signs: u64 = 0,
     next: ?*Stream = null,
 
     pub fn leave(s: *Stream) void {
@@ -69,7 +74,7 @@ pub const Stream = struct {
             defer s.app.boards.db.done(&r, c);
             break :seq try store.lastSeq(c, &r, s.owner);
         };
-        try s.look();
+        s.app.gpa.free(try s.look());
         const headers = try std.mem.concat(r.a, std.http.Header, &.{ safe, &.{
             .{ .name = "content-type", .value = "text/event-stream" },
             .{ .name = "cache-control", .value = "no-store" },
@@ -87,7 +92,8 @@ pub const Stream = struct {
         s.said = s.checked;
     }
 
-    fn look(s: *Stream) !void {
+    /// Reads which boards somebody is on, and returns the ones from before. The caller frees them.
+    fn look(s: *Stream) ![]const [36]u8 {
         var arena = s.app.takeArena();
         defer s.app.giveArena(arena);
         var r: Request = .{ .io = s.app.io, .a = arena.allocator() };
@@ -96,8 +102,18 @@ pub const Stream = struct {
         const all = try store.boardsOf(c, &r, s.person);
         const on = try s.app.gpa.alloc([36]u8, all.len);
         for (all, on) |b, *o| o.* = b.board[0..36].*;
-        s.app.gpa.free(s.on);
-        s.on = on;
+        defer s.on = on;
+        return s.on;
+    }
+
+    fn reader(s: *const Stream) Signs.Reader {
+        return .{ .after = s.signs, .who = s.who, .on = s.on, .board = s.board };
+    }
+
+    /// Says who is busy on the boards that are new, and no longer on the ones that are gone.
+    fn compare(s: *Stream, before: []const [36]u8) !void {
+        defer s.app.gpa.free(before);
+        try s.app.boards.signs.moved(s.app.io, s.reader(), before, &s.waiting);
     }
 
     fn sees(s: *const Stream, board: []const u8) bool {
@@ -161,7 +177,7 @@ pub const Stream = struct {
             s.after = last;
             try s.say("event: reset\ndata: {{\"seq\":{d}}}\n\n", .{last});
             // What isn't kept any more may have been about who follows, or about who is on a board.
-            try s.look();
+            try s.compare(try s.look());
             s.over = !try s.welcome() or s.board.len > 0 and !s.sees(s.board);
             return;
         }
@@ -171,7 +187,10 @@ pub const Stream = struct {
             e.seq = row.seq;
             const about: live.About = .of(e);
             s.after = e.seq;
-            if (about.boards) try s.look();
+            const before = if (about.boards) try s.look() else null;
+            defer if (before) |x| s.compare(x) catch {
+                s.over = true;
+            };
             if (!s.wants(about)) continue;
             try s.say("event: change\nid: {d}\ndata: {s}\n\n", .{ e.seq, if (e.to == null) row.payload else try m.eventToSend(r.a, row.payload) });
             if (s.ends(about)) {
@@ -233,6 +252,8 @@ pub const Streams = struct {
     news: live.Follower,
     /// The last event that was passed on.
     last: i64 = 0,
+    /// The last change to a sign that was passed on.
+    signs: u64 = 0,
     broken: Line = .{},
     work: Io.Semaphore = .{},
     mended: Line = .{},
@@ -282,7 +303,10 @@ pub const Streams = struct {
         var due = now(io);
         while (true) {
             var events: [64]linux.epoll_event = undefined;
-            const wait: i32 = if (t.all.items.len == 0) -1 else @intCast(std.math.clamp(due - now(io), 0, std.time.ms_per_min));
+            const signs = &t.app.boards.signs;
+            const never = std.math.maxInt(i64);
+            const next_due = @min(if (t.all.items.len == 0) never else due, signs.due.load(.acquire));
+            const wait: i32 = if (next_due == never) -1 else @intCast(std.math.clamp(next_due - now(io), 0, std.time.ms_per_min));
             const n = linux.epoll_wait(t.poll, &events, events.len, wait);
             if (linux.errno(n) != .SUCCESS) continue;
             const heartbeat = t.app.heartbeat.toMilliseconds();
@@ -295,7 +319,18 @@ pub const Streams = struct {
                     t.end(s);
                 } else if (e.events & linux.EPOLL.OUT != 0) t.push(s);
             }
+            signs.tidy(io);
+            // The events that ended these are already there, and are told first.
+            const upto = signs.count.load(.acquire);
             while (t.news.hear(io)) |heard| t.pass(heard);
+            if (upto > t.signs) {
+                t.signs = upto;
+                var i = t.all.items.len;
+                while (i > 0) {
+                    i -= 1;
+                    t.tellSigns(t.all.items[i]);
+                }
+            }
             while (t.mended.take(io)) |s| {
                 due = @min(due, s.checked + heartbeat, s.said + heartbeat);
                 // It may be gone after this.
@@ -404,7 +439,17 @@ pub const Streams = struct {
         if (s.over) s.waiting.appendSlice(t.app.gpa, "0\r\n\r\n") catch return t.end(s);
         if (s.doubted and !s.over) return t.mend(s);
         if (s.waiting.items.len > 0) return t.push(s);
-        if (s.behind) t.mend(s);
+        if (s.behind) t.mend(s) else t.tellSigns(s);
+    }
+
+    /// Says what changed about who is busy, once everything else is said. It may be gone after this.
+    fn tellSigns(t: *Streams, s: *Stream) void {
+        if (s.over or s.behind or s.waiting.items.len > 0) return;
+        var out: std.ArrayList(u8) = .empty;
+        defer out.deinit(t.app.gpa);
+        t.app.boards.signs.news(t.app.io, s.reader(), t.signs, &out) catch return t.end(s);
+        s.signs = @max(s.signs, t.signs);
+        if (out.items.len > 0) t.send(s, out.items);
     }
 
     fn send(t: *Streams, s: *Stream, bytes: []const u8) void {
@@ -432,7 +477,7 @@ pub const Streams = struct {
             s.leave();
             return t.app.lobby.enter(Connection.new(t.app.gpa, socket) catch return socket.close(t.app.io));
         }
-        if (s.behind) t.mend(s);
+        if (s.behind) t.mend(s) else t.tellSigns(s);
     }
 
     fn put(s: *Stream, bytes: []const u8) !usize {

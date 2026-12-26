@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { archiveCard, assignCard, createCard, moveCard, newId, renameCard, spot } from './actions'
-import { aboutToMove, boardID, boardPath, cardID, cardPath, internals, lastCards, loadOlder, online, opened, problem, session, shownBoard, shownCard } from './store'
+import { aboutToMove, boardID, boardPath, cardID, cardPath, internals, lastCards, loadOlder, online, opened, problem, session, shownBoard, shownCard, signs, writing, wrote } from './store'
 import { shownToast } from './toast'
 import type { Card, Event, List } from './types'
 
@@ -133,6 +133,25 @@ describe('live events', () => {
     internals.keepCard({ seq: 1, card: card('x', 'l1', 'a0'), description: '', checklists: [], items: [], comments: [said('second', '2026-01-02T00:00:00Z'), said('first', '2026-01-01T00:00:00Z')], history: [], attachments: [] } as unknown as Parameters<typeof internals.keepCard>[0])
     internals.apply({ ...event(2, card('x', 'l1', 'a0')), changes: [{ kind: 'comment', id: 'third', value: said('third', '2026-01-03T00:00:00Z') }] } as unknown as Event)
     expect(shownCard('x').value!.comments.map((c) => c.id)).toEqual(['first', 'second', 'third'])
+  })
+})
+
+describe('who is writing', () => {
+  const laura = { name: 'Laura', automated: false, personId: 'p2' }, codex = { name: 'Codex', automated: true, personId: 'p2', agentId: 'a1' }
+  it('is there until their comment is', () => {
+    signs.value = [{ cardId: 'x', who: laura, on: 'comment' }, { cardId: 'x', who: codex, on: 'thinking' }, { cardId: 'y', who: laura, on: 'comment' }]
+    internals.apply({ ...event(2, card('x', 'l1', 'a0')), type: 'comment.created', actor: laura } as unknown as Event)
+    expect(signs.value.map((s) => s.cardId + s.who.name)).toEqual(['xCodex', 'yLaura'])
+    signs.value = []
+  })
+  it('is told once, and taken back only when nothing was sent', async () => {
+    writing('x', 'comment'); writing('x', 'comment')
+    wrote('x', 'description')
+    wrote('x', 'comment')
+    writing('x', 'comment')
+    wrote('x', 'comment', true)
+    await settle()
+    expect(sent.map((s) => s.method + s.path)).toEqual(['POST/cards/x/working', 'DELETE/cards/x/working', 'POST/cards/x/working'])
   })
 })
 

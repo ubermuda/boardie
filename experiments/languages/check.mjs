@@ -106,6 +106,12 @@ const calls = [
     ['zoe', 'DELETE', '/session'], ['zoe', 'GET', '/session'], ['zoe', 'PUT', '/password', { email: 'zoe@example.com', password: 'long enough for this' }], ['zoe', 'GET', '/session'], ['zoe', 'GET', '/agents'], ['zoe', 'DELETE', '/session'],
     ...['zoe', 'ada', 'eve'].map((x) => [x, 'GET', '/session']), ['sam', 'PATCH', '/settings/sign-in', { localSignIn: 'skip' }], ['eve', 'POST', '/people/{zoe}/pick', {}], ['eve', 'GET', '/session'],
   ].map(([who, method, path, body]) => [method, path[0] === '!' ? path.slice(1) : '/api/v1' + path, body, who === 'sam' ? person : who ? { Authorization: '', who } : {}]),
+  // Who is busy on a card
+  ...[
+    [person, 'POST', B.cards[0], { on: 'comment' }], [person, 'POST', B.cards[0], { on: 'comment' }], [person, 'POST', B.codes[0], { on: 'description', seconds: 900 }], [person, 'DELETE', B.cards[0]], [person, 'DELETE', B.cards[0]], [person, 'POST', big.cards[4], {}], [{}, 'POST', big.cards[4], {}], [person, 'POST', B.cards[0], { on: 'thinking', seconds: 1800 }],
+    [person, 'POST', B.cards[0], { on: 'lunch' }], [person, 'POST', B.cards[0], { seconds: 0 }], [person, 'POST', B.cards[0], { seconds: 1801 }], [person, 'POST', B.cards[0]], [person, 'POST', id(9), {}], [person, 'POST', 'x', {}], [person, 'DELETE', id(9)], [{ Authorization: '' }, 'POST', B.cards[0], {}],
+  ].map(([who, method, card, body]) => [method, `/api/v1/cards/${card}/working`, body, who]),
+  ['PATCH', '/api/v1/cards/' + B.cards[0], { title: 'By another' }], ['PATCH', '/api/v1/cards/' + B.cards[0], { title: 'By Sam' }, person], ['POST', `/api/v1/cards/${big.cards[4]}/comments`, { text: 'There it is' }], ['POST', `/api/v1/cards/${big.cards[4]}/archive`],
   // Pages
   ['GET', '/join/x', undefined, { Authorization: '' }], ['GET', '/', undefined, { Authorization: '' }], ['GET', '/settings/you', undefined, { Authorization: '', Cookie: k.cookie }],
   ['GET', '/', undefined, { Authorization: '', Cookie: k.cookie }], ['GET', '/b/' + big.code, undefined, { Authorization: '', Cookie: k.cookie }], ['GET', '/b/' + big.codes[7], undefined, { Authorization: '', Cookie: k.cookie }], ['GET', '/b/NOPE', undefined, { Authorization: '', Cookie: k.cookie }], ['GET', '/b/' + big.code, undefined, { Authorization: '' }], ['GET', '/icon.svg'], ['GET', '/manifest.json'], ['GET', '/assets/none.js'],
@@ -130,12 +136,16 @@ async function run(name, port) {
   const signed = await s.send('POST', '/api/v1/session', { email: 'sam@example.com', password: 'correct horse battery' }, { headers: { Authorization: '' } })
   const cookie = signed.headers['set-cookie'].map((c) => c.split(';')[0]).join('; ')
   const last = { person: '', code: '', from: '' }, jars = {}
+  let calmly = false
   for (const [method, asked, body, given] of calls) {
     const path = asked.replace(/\{(\w+)\}/g, (_, x) => last[x])
     const who = given?.who, jar = who && (jars[who] ??= {})
     const headers = given?.Cookie === k.cookie ? { ...given, Cookie: cookie } : jar ? { Authorization: '', Cookie: Object.entries(jar).map((x) => x.join('=')).join('; '), 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/150.0 Safari/537.36' } : given
     // Each of these is at an address of its own, so that they aren't counted as one.
     const from = jar && `127.0.0.${2 + Object.keys(jars).indexOf(who)}`
+    // So that nothing about who is busy changes again before it is told.
+    if (/working$/.test(path) || calmly) await sleep(30)
+    calmly = /working$/.test(path)
     const r = await s.send(method, path, body?.assignee === '{person}' ? { assignee: last.person } : body, { headers, from })
     if (r.json?.url && r.json.person) Object.assign(last, { person: r.json.person.id, code: r.json.url.split('/').pop() })
     if (r.json?.older?.from) last.from = r.json.older.from

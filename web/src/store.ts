@@ -7,7 +7,7 @@ import { ApiError, call, get, Unreachable, type Answer } from './api'
 import { numberOf } from './codes'
 import { folded } from './folds'
 import { path } from './router'
-import type { ActorRef, Agent, Attachment, Board, BoardSummary, BoardView, Card, CardView, Checklist, Comment, Event, HistoryEntry, Item, LatestCards, List, Me, Member, Older, PersonRef, Role, Session, Somebody } from './types'
+import type { ActorRef, Agent, Attachment, Board, BoardSummary, BoardView, Card, CardView, Checklist, Comment, Event, HistoryEntry, Item, LatestCards, List, Me, Member, Older, PersonRef, Role, Session, Sign, Somebody } from './types'
 
 type Row = { id: string }
 type Table<T extends Row> = Map<string, T>
@@ -280,6 +280,8 @@ function apply(e: Event) {
     const c = cards.get(e.cardId)
     if (c) toCard(c, e)
     if (e.type === 'card.deleted') cards.delete(e.cardId)
+    // The comment takes the place of the sign in one go.
+    if (e.type === 'comment.created') signs.value = signs.value.filter((s) => s.cardId !== e.cardId || s.on === 'description' || (s.who.agentId ?? s.who.personId) !== (e.actor.agentId ?? e.actor.personId))
     if (!mine(e.actor)) touch(e.cardId)
   }
   // Comments show the icon the agent has now, and assigned cards also its name.
@@ -358,6 +360,29 @@ async function reset(seq: number) {
   listener.missed()
 }
 
+/* Who is busy on a card right now. Only the stream knows, and nothing keeps it. */
+
+export const signs = signal<Sign[]>([])
+const signed = (s: Sign) => {
+  const who = (a: ActorRef) => a.agentId ?? a.personId
+  signs.value = [...signs.value.filter((x) => x.cardId !== s.cardId || who(x.who) !== who(s.who)), ...(s.on ? [s] : [])]
+}
+let shown = { card: '', on: '', at: 0 }
+/** Shows the others that the person is writing. It is said again every ten seconds, for as long as they go on. */
+export function writing(card: string, on: 'comment' | 'description') {
+  if (shown.card === card && shown.on === on && Date.now() - shown.at < 10_000) return
+  // There may be nobody to see it.
+  if (boards.get(boardOf(card) ?? '')?.people.length === 1 && agents && !agents.length) return
+  shown = { card, on, at: Date.now() }
+  call('POST', `/cards/${card}/working`, { on }).catch(() => {})
+}
+/** They stopped, or sent it. Once that is saved, the server knows by itself. */
+export function wrote(card: string, on: 'comment' | 'description', sent = false) {
+  if (shown.card !== card || shown.on !== on) return
+  if (!sent) call('DELETE', `/cards/${card}/working`).catch(() => {})
+  shown = { card: '', on: '', at: 0 }
+}
+
 let source: EventSource | null = null
 let retry = 0, tries = 0, quiet = 0, hidden = 0, dropped = 0
 let waiting: (() => void)[] = []
@@ -393,10 +418,12 @@ function connect() {
     const { seq, version } = JSON.parse(m.data)
     if (seq === undefined) return
     runs(version)
+    signs.value = [] // those there are come next
     connecting = false
     for (const go of arrivals.splice(0)) go(seq)
   })
   source.addEventListener('change', (m) => { alive(); apply(JSON.parse(m.data)) })
+  source.addEventListener('working', (m) => { alive(); signed(JSON.parse(m.data)) })
   source.addEventListener('reset', (m) => { alive(); reset(JSON.parse(m.data).seq) })
   source.onerror = lost
 }

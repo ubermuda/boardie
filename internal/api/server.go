@@ -44,6 +44,7 @@ type Deps struct {
 	Updates     *updates.Service
 	Gravatar    *gravatar.Service
 	Hub         *live.Hub
+	Signs       *live.Signs
 	Journal     core.Journal
 	Sessions    scs.CtxStore
 	Ping        func(context.Context) error

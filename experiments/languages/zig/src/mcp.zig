@@ -11,6 +11,7 @@ const main = @import("main.zig");
 const m = @import("model.zig");
 const rules = @import("rules.zig");
 const boards = @import("boards.zig");
+const signs = @import("signs.zig");
 const network = @import("network.zig");
 const oauth = @import("oauth.zig");
 const R = *rules.Request;
@@ -35,6 +36,8 @@ const instructions =
     \\Prefer archiving to deleting: the archive can be undone, deleting can't. Only things in the archive can be deleted.
     \\
     \\You can also notice soon when the person comments, ticks an item, or moves a card, and react to it. This needs the boardie command line, signed in on their computer, and something there that keeps running "boardie watch" and wakes you. The person may not know this, so offer it when it would help, and set it up only after they say yes. How to do it: {s}/agents.md
+    \\
+    \\When something on a card makes you react, call working_on_card before you start to think or work, so that whoever has the card open sees that an answer is coming.
 ;
 
 // Who may come in
@@ -375,6 +378,7 @@ const tools = .{
     .{ .name = "update_card", .kind = Kind.repeats, .title = "Change a card", .run = updateCard, .description = "Changes a card's title, description, or assignee. The history keeps the last 100 descriptions. To change only a part of it, use update_cards." },
     .{ .name = "update_cards", .kind = Kind.changes, .title = "Change cards", .run = updateCards, .description = "Changes, moves, assigns and comments on one or more cards in a single call, in the order given. If one change fails, none is made." },
     .{ .name = "move_card", .kind = Kind.repeats, .title = "Move a card", .run = moveCard, .description = "Moves a card within its list, or to another list of the same board." },
+    .{ .name = "working_on_card", .kind = Kind.repeats, .title = "Show that you are working on a card", .run = workingOnCard, .description = "Shows whoever has the card open that you are busy with it, right away and under your name. Use it first when something on a card makes you react and the answer takes more than a moment, so that they know it is coming. It ends once you comment on the card or change it, so if you move the card first, call this after the move. It isn't saved, and it wakes nobody." },
     .{ .name = "restore_description", .kind = Kind.repeats, .title = "Bring back an earlier description", .run = restoreDescription, .description = "Replaces a card's description with the one from before a change. The current one stays in the history." },
     // Checklists
     .{ .name = "create_checklist", .kind = Kind.changes, .title = "Add a checklist", .run = createChecklist, .description = "Adds a checklist to a card, with its items. If one item can't be saved, nothing is. Also the way to ask the person for several things: they tick each one." },
@@ -891,6 +895,24 @@ fn moveCard(x: Agent, in: struct {
     pub const about = .{ .listId = "ID or name of the list it goes to" };
 }) E!Placed {
     return .of(x, try x.save(Tx.moveCard, .{ in.cardId, in.listId, m.Placement{ .after = in.after, .first = in.first } }));
+}
+
+fn workingOnCard(x: Agent, in: struct {
+    cardId: Id,
+    minutes: i64 = 0,
+    on: []const u8 = "",
+    stop: bool = false,
+
+    pub const about = .{ .minutes = "how long to show it, 5 when left out and 30 at most; call it again to keep it longer", .on = "thinking when left out; comment or description while you write one", .stop = "stop showing it, when you won't answer after all" };
+}) E!Done {
+    const b = &x.app.boards;
+    if (in.stop) {
+        try b.doneWorking(x.r, x.actor, in.cardId);
+        return .{};
+    }
+    const on = if (in.on.len == 0) .thinking else std.meta.stringToEnum(signs.On, in.on) orelse return x.r.fail(422, "Say what you are working on: thinking, comment, or description.", .{});
+    try b.working(x.r, x.actor, in.cardId, on, in.minutes *| 60);
+    return .{};
 }
 
 fn restoreDescription(x: Agent, in: Entry) E!Placed {

@@ -23,8 +23,9 @@ can pick any name, and whoever adds the first password keeps that person for goo
 - Once everyone has to sign in, a browser still remembers somebody without a password. A
   trusted one asks for an email and password, and another one can ask the owner. Nothing
   else works there until then.
-- Before the owner asks everyone to sign in, they see who has a password, who will add one at
-  their next visit, and who needs a link or their yes.
+- Before the owner asks everyone to sign in, they see how many have a password, who will add
+  one at their next visit, and who will need their yes. The link for somebody whose browser
+  doesn't remember them is next to their name afterwards, because most people never need it.
 - A browser stays trusted for 180 days after somebody last picked who they are there. Adding a
   password, or a link from the owner, ends that for all browsers of that person.
 

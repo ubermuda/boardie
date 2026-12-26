@@ -34,6 +34,22 @@ type Event struct {
 	Changes []Change `json:"changes" doc:"New values of everything that changed. Apply them in order."`
 }
 
+// Sign says that somebody is busy on a card right now. It isn't an event: it has no
+// number, and isn't kept.
+type Sign struct {
+	CardID  ID       `json:"cardId"`
+	BoardID ID       `json:"boardId"`
+	Who     ActorRef `json:"who"`
+	On      string   `json:"on,omitempty"`
+}
+
+// What a sign can be on.
+const (
+	OnThinking    = "thinking"
+	OnComment     = "comment"
+	OnDescription = "description"
+)
+
 // ListRef names a list in an event.
 type ListRef struct {
 	ID   ID     `json:"id"`

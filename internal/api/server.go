@@ -160,7 +160,7 @@ const oops = "Something went wrong on the server. Try again."
 var statuses = map[core.ErrorKind]int{
 	core.KindInvalid: http.StatusUnprocessableEntity, core.KindUnauthorized: http.StatusUnauthorized, core.KindForbidden: http.StatusForbidden,
 	core.KindNotFound: http.StatusNotFound, core.KindConflict: http.StatusConflict, core.KindTooLarge: http.StatusRequestEntityTooLarge,
-	core.KindTooMany: http.StatusTooManyRequests, core.KindUnavailable: http.StatusFailedDependency,
+	core.KindUnavailable: http.StatusFailedDependency,
 }
 
 func answer(err error) error {

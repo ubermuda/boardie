@@ -21,6 +21,15 @@ func ParseID(s string) (ID, error) {
 	return ID(u.String()), nil
 }
 
+// Clean returns an ID the way it is saved and compared. The same one can be written
+// in capitals too. Anything else, such as a code or a name, stays as it is.
+func (id ID) Clean() ID {
+	if same, err := ParseID(string(id)); err == nil {
+		return same
+	}
+	return id
+}
+
 // OrNew returns the ID a client chose, or a new one when it chose none.
 func OrNew(id *ID) (ID, error) {
 	if id == nil || *id == "" {
@@ -44,10 +53,12 @@ func (id *ID) Scan(src any) error {
 }
 
 // Value refuses anything that isn't an ID, so a mistyped one gets a clear
-// answer wherever it came from.
+// answer wherever it came from. SQLite compares IDs as text, so they all have to be
+// written the same way.
 func (id ID) Value() (driver.Value, error) {
-	if _, err := ParseID(string(id)); err != nil {
+	same, err := ParseID(string(id))
+	if err != nil {
 		return nil, err
 	}
-	return string(id), nil
+	return string(same), nil
 }

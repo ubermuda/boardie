@@ -388,7 +388,7 @@ func (w *watch) find(ctx context.Context) error {
 		for _, ref := range f.refs {
 			// Also an ID is looked up: a list that isn't there would be waited for
 			// without end.
-			id := core.ID(ref)
+			id := core.ID(ref).Clean()
 			if !slices.ContainsFunc(all, func(l found) bool { return l.id == id }) {
 				l, err := pick("list", ref, all)
 				if err != nil {

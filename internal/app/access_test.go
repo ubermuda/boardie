@@ -489,3 +489,21 @@ func TestReference(t *testing.T) {
 	}
 	in.from(outside).fails(404, "GET", "/api/v1/nothing", nil)
 }
+
+func TestAgentIDsInCapitals(t *testing.T) {
+	in := start(t)
+	owner := in.setUp()
+	_, id := in.agent(owner, "Script")
+	ch := owner.follow("")
+	at := "/api/v1/agents/" + strings.ToUpper(id)
+	owner.ok("PATCH", at, obj{"name": "Robot"}, nil)
+	next(t, ch)
+	owner.ok("DELETE", at, nil, nil)
+	if e := next(t, ch); !strings.Contains(e.data, id) {
+		t.Fatal(e.data)
+	}
+	var left []thing
+	if owner.ok("GET", "/api/v1/agents", nil, &left); len(left) != 0 {
+		t.Fatal(left)
+	}
+}

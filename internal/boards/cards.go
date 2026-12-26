@@ -494,10 +494,10 @@ func (s *Service) DeleteChecklist(ctx context.Context, id core.ID) error {
 		if err != nil {
 			return err
 		}
-		if err := s.store.DeleteChecklist(ctx, id); err != nil {
+		if err := s.store.DeleteChecklist(ctx, k.ID); err != nil {
 			return err
 		}
-		w.gone("checklist", id)
+		w.gone("checklist", k.ID)
 		if err := w.recount(ctx, c); err != nil {
 			return err
 		}
@@ -528,11 +528,11 @@ func (s *Service) CreateItem(ctx context.Context, checklist core.ID, chosen *cor
 		}
 		last := ""
 		for _, x := range items {
-			if x.ChecklistID == checklist {
+			if x.ChecklistID == k.ID {
 				last = max(last, x.Position)
 			}
 		}
-		i = Item{ID: id, ChecklistID: checklist, CardID: c.ID, Text: text}
+		i = Item{ID: id, ChecklistID: k.ID, CardID: c.ID, Text: text}
 		if i.Position, err = between(last, ""); err != nil {
 			return err
 		}
@@ -608,10 +608,10 @@ func (s *Service) DeleteItem(ctx context.Context, id core.ID) error {
 		if err != nil {
 			return err
 		}
-		if err := s.store.DeleteItem(ctx, id); err != nil {
+		if err := s.store.DeleteItem(ctx, i.ID); err != nil {
 			return err
 		}
-		w.gone("item", id)
+		w.gone("item", i.ID)
 		if err := w.recount(ctx, c); err != nil {
 			return err
 		}
@@ -689,12 +689,12 @@ func (s *Service) DeleteComment(ctx context.Context, id core.ID) error {
 		if err != nil {
 			return err
 		}
-		if err := s.store.DeleteComment(ctx, id); err != nil {
+		if err := s.store.DeleteComment(ctx, m.ID); err != nil {
 			return err
 		}
 		c.Comments--
 		w.comment = m.ID
-		w.gone("comment", id)
+		w.gone("comment", m.ID)
 		w.setCard(c)
 		if err := s.store.UpdateCard(ctx, c); err != nil {
 			return err

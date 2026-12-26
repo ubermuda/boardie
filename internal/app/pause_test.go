@@ -151,7 +151,7 @@ func TestPausingWithThePassword(t *testing.T) {
 	one.ok("GET", "/api/v1/boards", nil, nil)
 
 	r := &reading{by: two, still: map[string]<-chan sent{"one": one.follow(""), "two": two.follow("")}}
-	owner.ok("POST", "/api/v1/password", change(second, third, id), nil)
+	owner.ok("POST", "/api/v1/password", change(second, third, strings.ToUpper(id)), nil) // IDs work in capitals too
 	r.loses(t, "one")
 	one.fails(403, "GET", "/api/v1/boards", nil)
 

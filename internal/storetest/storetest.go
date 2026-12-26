@@ -48,6 +48,7 @@ func Run(t *testing.T, open func(testing.TB) DB) {
 		"busy":          testBusy,
 		"validation":    testValidation,
 		"part":          testPart,
+		"capitals":      testCapitals,
 		"find":          testFind,
 		"batch":         testBatch,
 	} {
@@ -478,6 +479,56 @@ func testHistoryPages(t *testing.T, f *fixture) {
 	rest := must(f.s.History(f.ctx, c.ID, first[len(first)-1].ID))(t)
 	equal(t, len(rest), 5)
 	equal(t, rest[4].Text, "added this card")
+}
+
+// The same ID in capitals has to do the same with every database.
+func testCapitals(t *testing.T, f *fixture) {
+	b := f.board(t)
+	todo, doing := b.Lists[0], b.Lists[1]
+	up := func(id core.ID) core.ID { return core.ID(strings.ToUpper(string(id))) }
+	ref := func(id core.ID) *core.ID { id = up(id); return &id }
+
+	c := must(f.s.CreateCard(f.ctx, up(todo.ID), boards.NewCard{Title: "a", Board: up(b.Board.ID)}))(t)
+	k := must(f.s.CreateChecklist(f.ctx, up(c.ID), nil, "Steps"))(t)
+	for _, s := range []string{"one", "two", "three"} {
+		equal(t, must(f.s.CreateItem(f.ctx, up(k.ID), nil, s))(t).ChecklistID, k.ID)
+	}
+	items := must(f.s.Card(f.ctx, up(c.ID)))(t).Items
+	if len(items) != 3 || items[0].Position >= items[1].Position || items[1].Position >= items[2].Position {
+		t.Fatalf("items: %+v", items)
+	}
+	gone := func(id core.ID) {
+		t.Helper()
+		seq := must(f.db.LastSeq(f.ctx, f.owner))(t)
+		events, _, err := f.db.Since(f.ctx, f.owner, seq-1, 1)
+		ok(t, err)
+		equal(t, events[0].Changes[0].ID, id)
+	}
+	ok(t, f.s.DeleteItem(f.ctx, up(items[0].ID)))
+	gone(items[0].ID)
+	m := must(f.s.CreateComment(f.ctx, c.ID, nil, "x"))(t)
+	ok(t, f.s.DeleteComment(f.ctx, up(m.ID)))
+	gone(m.ID)
+	ok(t, f.s.DeleteChecklist(f.ctx, up(k.ID)))
+	gone(k.ID)
+
+	// Also where something goes.
+	f.add(t, todo.ID, "b")
+	must(f.s.CreateCard(f.ctx, todo.ID, boards.NewCard{Title: "c", Placement: boards.Placement{After: ref(c.ID)}}))(t)
+	equal(t, f.titles(t, b.Board.ID, todo.ID), "a c b")
+	must(f.s.MoveCard(f.ctx, up(c.ID), up(doing.ID), boards.Placement{}))(t)
+	equal(t, f.titles(t, b.Board.ID, doing.ID), "a")
+	must(f.s.MoveList(f.ctx, up(todo.ID), boards.Placement{After: ref(doing.ID)}))(t)
+	must(f.s.MoveList(f.ctx, up(todo.ID), boards.Placement{After: ref(todo.ID)}))(t)
+	equal(t, f.lists(t, b.Board.ID), "Doing, To do, Done")
+	must(f.s.UpdateCard(f.ctx, up(c.ID), boards.CardPatch{Description: new("one")}))(t)
+	must(f.s.UpdateCard(f.ctx, up(c.ID), boards.CardPatch{Description: new("two")}))(t)
+	h := must(f.s.Card(f.ctx, c.ID))(t).History
+	equal(t, must(f.s.PreviousDescription(f.ctx, up(h[0].ID)))(t).Text, "one")
+	equal(t, len(must(f.s.History(f.ctx, up(c.ID), up(h[1].ID)))(t)), len(h)-2)
+	ok(t, f.s.ArchiveList(f.ctx, up(todo.ID)))
+	ok(t, f.s.DeleteList(f.ctx, up(todo.ID)))
+	equal(t, f.lists(t, b.Board.ID), "Doing, Done")
 }
 
 func testOwners(t *testing.T, f *fixture) {

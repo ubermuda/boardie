@@ -16,8 +16,8 @@ import (
 	"github.com/ubermuda/boardie/internal/core"
 )
 
-// heartbeat keeps the connection open, and lets the web app notice when it is
-// gone. Access is checked again then too, because a session or token can expire
+// heartbeat is how long a stream says nothing at most. That keeps the connection
+// open, and lets the other side notice when it is gone. Access is checked again then too, because a session or token can expire
 // without anything happening. When access is taken away, that is noticed at once.
 const heartbeat = 15 * time.Second
 
@@ -25,7 +25,7 @@ const eventsDoc = `Follow every change as it happens, as [server-sent events](ht
 
 - ` + "`change`" + `: something changed. The data is an Event and the ID is its sequence number.
 - ` + "`reset`" + `: events after the one you gave are no longer kept. Load what you need again and continue from the ` + "`seq`" + ` in the data.
-- ` + "`ping`" + `: sent every 15 seconds when it is quiet. The first one comes at once, and its ` + "`seq`" + ` is the last event from before you connected. Its ` + "`version`" + ` is the version of Boardie that is running.
+- ` + "`ping`" + `: sent when there was nothing else to send for 15 seconds, also while other boards change. The first one comes at once, and its ` + "`seq`" + ` is the last event from before you connected. Its ` + "`version`" + ` is the version of Boardie that is running.
 
 To miss nothing, load a board or card first, then pass its ` + "`seq`" + ` as ` + "`after`" + `. When reconnecting, pass the last ID you saw, as ` + "`after`" + ` or in the Last-Event-ID header. Events are kept for 7 days. The stream ends as soon as you lose access.`
 
@@ -74,8 +74,10 @@ func (s *Server) stream(ctx context.Context, w http.ResponseWriter, a core.Actor
 	h.Set("Content-Type", "text/event-stream")
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Accel-Buffering", "no") // nginx
+	var said time.Time
 	send := func(format string, args ...any) bool {
-		out.SetWriteDeadline(time.Now().Add(heartbeat))
+		said = time.Now()
+		out.SetWriteDeadline(said.Add(heartbeat))
 		_, err := fmt.Fprintf(w, format, args...)
 		return err == nil
 	}
@@ -100,7 +102,7 @@ func (s *Server) stream(ctx context.Context, w http.ResponseWriter, a core.Actor
 		return
 	}
 	for {
-		wait, cancel := context.WithTimeout(ctx, heartbeat)
+		wait, cancel := context.WithDeadline(ctx, said.Add(s.Heartbeat))
 		unhook := context.AfterFunc(access, cancel)
 		events, ok, err := s.Hub.Next(wait, a.OwnerID, after)
 		unhook()
@@ -109,14 +111,12 @@ func (s *Server) stream(ctx context.Context, w http.ResponseWriter, a core.Actor
 			return
 		}
 		// Also when there is always something new to send.
-		if (access.Err() != nil || time.Since(checked) >= heartbeat) && !check() {
+		if (access.Err() != nil || time.Since(checked) >= s.Heartbeat) && !check() {
 			return
 		}
 		switch {
 		case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
-			if !send("event: ping\ndata: {}\n\n") {
-				return
-			}
+			// Nothing is new.
 		case err != nil:
 			return // the reader reconnects
 		case !ok:
@@ -146,6 +146,10 @@ func (s *Server) stream(ctx context.Context, w http.ResponseWriter, a core.Actor
 			if err != nil || !send("event: change\nid: %d\ndata: %s\n\n", e.Seq, b) {
 				return
 			}
+		}
+		// What happened may all be about something that this reader doesn't follow.
+		if time.Since(said) >= s.Heartbeat && !send("event: ping\ndata: {}\n\n") {
+			return
 		}
 		if out.Flush() != nil {
 			return

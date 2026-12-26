@@ -5,7 +5,7 @@ export const account = { email: 'owner@example.com', password: 'only-for-develop
 let cookie = ''
 export async function call(method, path, body, headers = {}) {
   const r = await fetch(base + '/api/v1' + path, { method, headers: { 'Content-Type': 'application/json', cookie, ...headers }, body: body && JSON.stringify(body) })
-  const c = r.headers.getSetCookie?.()[0]
+  const c = r.headers.getSetCookie?.().find((c) => !c.includes('-known='))
   if (c) cookie = c.split(';')[0]
   const t = await r.text()
   if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${t}`)

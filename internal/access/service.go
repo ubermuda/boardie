@@ -207,7 +207,7 @@ func (s *Service) ChangePassword(ctx context.Context, current, next string, paus
 		return s.pause(ctx, a.OwnerID, func(all []Agent) ([]Agent, error) {
 			var out []Agent
 			for _, id := range pause {
-				i := slices.IndexFunc(all, func(g Agent) bool { return g.ID == id })
+				i := slices.IndexFunc(all, func(g Agent) bool { return g.ID == id.Clean() })
 				if i < 0 {
 					return nil, notConnected()
 				}
@@ -490,7 +490,7 @@ func (s *Service) ChangeAgent(ctx context.Context, id core.ID, name, icon *strin
 		if err != nil {
 			return core.Change{}, err
 		}
-		i := slices.IndexFunc(others, func(o Agent) bool { return o.ID == id })
+		i := slices.IndexFunc(others, func(o Agent) bool { return o.ID == id.Clean() })
 		if i < 0 {
 			return core.Change{}, notConnected()
 		}
@@ -560,7 +560,7 @@ func (s *Service) pause(ctx context.Context, owner core.ID, pick func(all []Agen
 // Disconnect removes an agent's access at once. What it did stays.
 func (s *Service) Disconnect(ctx context.Context, id core.ID) error {
 	return s.writeAgent(ctx, "agent.disconnected", func(ctx context.Context, a core.Actor) (core.Change, error) {
-		return core.Gone("agent", id), s.store.DeleteAgent(ctx, a.OwnerID, id)
+		return core.Gone("agent", id.Clean()), s.store.DeleteAgent(ctx, a.OwnerID, id)
 	})
 }
 

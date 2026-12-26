@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 )
 
 // cache keeps answers of Boardie until something changes. Everybody sees the same board, so
@@ -21,12 +22,16 @@ type cache struct {
 type answer struct {
 	once   sync.Once
 	round  int
+	since  time.Time
 	status int
 	header http.Header
 	body   bytes.Buffer
 }
 
-const mostKept = 4 << 20 // bytes
+const (
+	mostKept = 4 << 20     // bytes
+	longKept = time.Minute // a page also changes when Boardie finds its files on the CDN
+)
 
 func newCache() *cache { return &cache{kept: map[string]*answer{}, files: map[string]*answer{}} }
 
@@ -77,8 +82,8 @@ func (c *cache) serve(w http.ResponseWriter, r *http.Request, next http.Handler)
 	}
 	c.mu.Lock()
 	a := in[key]
-	if a == nil {
-		a = &answer{header: http.Header{}, status: http.StatusOK, round: c.round}
+	if a == nil || !strings.HasPrefix(r.URL.Path, "/assets/") && time.Since(a.since) > longKept {
+		a = &answer{header: http.Header{}, status: http.StatusOK, round: c.round, since: time.Now()}
 		in[key] = a
 	}
 	c.mu.Unlock()

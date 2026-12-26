@@ -193,9 +193,39 @@ func (a *app) cards() *cobra.Command {
 	move.Flags().StringVarP(&saying, "comment", "c", "", "also add this comment to each card; Markdown, or - to read it from the input")
 	to.flags(move, "card")
 
+	var on string
+	var long time.Duration
+	var stop bool
+	working := a.onBoard(command("working <card>", "Show for 5 minutes that you are working on a card, until you comment on it or change it", "boardie card working WEB-42\nboardie card working WEB-42 --for 20m\nboardie card working WEB-42 --stop", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
+		c, err := a.findCard(ctx, args[0])
+		if err != nil {
+			return err
+		}
+		path := "/cards/" + string(c.id) + "/working"
+		if stop {
+			if err := do(ctx, a, "DELETE", path); err != nil {
+				return err
+			}
+			return a.say(ok, "Nobody sees any more that you are working on %s", c.name)
+		}
+		body := obj{"on": on}
+		if long != 0 {
+			body["seconds"] = int(long.Seconds())
+		}
+		if _, err := call[struct{}](ctx, a, "POST", path, body); err != nil {
+			return err
+		}
+		return a.say(ok, "Whoever has %s open sees that you are working on it", c.name)
+	}))
+	working.Flags().DurationVar(&long, "for", 0, "how long to show it, up to 30m")
+	working.Flags().StringVar(&on, "on", core.OnThinking, "what you are doing: thinking, or writing a comment or the description")
+	working.Flags().BoolVar(&stop, "stop", false, "stop showing it")
+	working.MarkFlagsMutuallyExclusive("stop", "for")
+	working.MarkFlagsMutuallyExclusive("stop", "on")
+
 	all := a.archiving("card", "/cards/", a.findCard)
 	a.onBoard(all[0])
-	return group("card", "Show, find, add, move and change cards", append([]*cobra.Command{show, find, add, edit, move}, all...)...)
+	return group("card", "Show, find, add, move and change cards", append([]*cobra.Command{show, find, add, edit, move, working}, all...)...)
 }
 
 // moveAll moves cards together, so that they stay in the order given, and either

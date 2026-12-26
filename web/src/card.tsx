@@ -14,11 +14,11 @@ import { keep, keepDescription, kept, keptDescription } from './drafts'
 import { Markdown } from './markdown'
 import { Checklist, Clock, pastIcon } from './past'
 import { back, view, viewing } from './router'
-import { boardPath, canEdit, loadCard, loadHistory, mine, problem, role, run, session, shownAgents, shownBoard, shownCard, type ShownCard } from './store'
+import { boardPath, canEdit, loadCard, loadHistory, mine, problem, role, run, session, shownAgents, signs, shownBoard, shownCard, type ShownCard, writing, wrote } from './store'
 import { toast } from './toast'
 import type { ActorRef, Attachment, Card, Comment, HistoryEntry, Item, Member } from './types'
 import { Viewer } from './viewer'
-import { Act, Auto, By, Clip, Close, Dialog, Dots, Edit, focus, icon, plural, Plus, question, size, Speech, State, Text, Time, nameOf, useLeave, Mug, Wait, who, whose, Join } from './ui'
+import { Act, Auto, Busy, By, Clip, Close, Dialog, Dots, Edit, focus, icon, plural, Plus, question, size, Speech, State, Text, Time, nameOf, list, useLeave, Mug, Wait, who, whose, Join } from './ui'
 
 /** Opened from the Home Screen of an iPhone. Other browsers don't have this. */
 const inApp = !!(navigator as { standalone?: boolean }).standalone
@@ -151,8 +151,12 @@ function Leave({ close, untouched, onKeyDown, children }: { close: () => void; u
   return <div ref={useLeave<HTMLDivElement>(close, untouched)} onKeyDown={onKeyDown}>{children}</div>
 }
 
+/** Who else is busy on the card: with its description, or with an answer. */
+const busy = (id: string, description: boolean) => signs.value.filter((s) => s.cardId === id && (s.on === 'description') === description)
+
 function DescriptionPart({ id, text, fixed, reads }: { id: string; text: string; fixed: boolean; reads: boolean }) {
   const [draft, show] = useState<string | null>(null), [old, setOld] = useState(false)
+  const others = busy(id, true).map((s) => <span key={keyOf(s.who)} class="to hint"><By a={s.who} /><span class="cut">{nameOf(s.who)} is editing</span><Busy /></span>)
   const from = useRef(''), down = useRef([0, 0] as [number, number])
   const setDraft = (v: string | null) => { show(v); keepDescription(id, v, from.current) }
   const edit = () => { from.current = text; setOld(false); setDraft(text) }
@@ -161,18 +165,21 @@ function DescriptionPart({ id, text, fixed, reads }: { id: string; text: string;
     const was = !fixed && draft === null && keptDescription(id, text)
     if (was) { from.current = was[1]; setOld(true); show(was[0]) }
   }, [fixed])
+  const cancel = () => { wrote(id, 'description'); setDraft(null) }
+  useEffect(() => () => wrote(id, 'description'), [id])
   const save = () => {
     const v = draft!
-    if (v === text) return setDraft(null)
+    if (v === text) return cancel()
     if (!canEdit()) return
+    wrote(id, 'description', true)
     setDraft(null)
     // What was written comes back when it can't be saved.
     describeCard(id, v).then((ok) => { if (!ok && !kept(id)) setDraft(v) })
   }
-  if (reads && draft === null) return text ? <section><div class="head slim"><h3 class="sect"><Text size={16} />Description</h3></div><div class="desc still read"><Markdown text={text} /></div></section> : null
+  if (reads && draft === null) return text || others.length ? <section><div class="head slim"><h3 class="sect"><Text size={16} />Description</h3>{others}</div>{text && <div class="desc still read"><Markdown text={text} /></div>}</section> : null
   return (
     <section>
-      <div class="head slim"><h3 class="sect"><Text size={16} />Description<State id={'description:' + id} /></h3>{draft === null && <button class="btn sm sec unseen" onClick={edit}>Edit description</button>}</div>
+      <div class="head slim"><h3 class="sect"><Text size={16} />Description<State id={'description:' + id} /></h3>{others}{draft === null && <button class="btn sm sec unseen" onClick={edit}>Edit description</button>}</div>
       {draft === null ? (
         // The button above is the same thing for the keyboard and screen readers.
         <div class={'desc read' + (text ? '' : ' none')} onPointerDown={(e) => { down.current = [e.clientX, e.clientY] }}
@@ -184,17 +191,17 @@ function DescriptionPart({ id, text, fixed, reads }: { id: string; text: string;
           {text ? <Markdown text={text} /> : 'Add a description'}
         </div>
       ) : (
-        <Leave close={() => setDraft(null)} untouched={() => draft === from.current} onKeyDown={(e: KeyboardEvent) => {
+        <Leave close={cancel} untouched={() => draft === from.current} onKeyDown={(e: KeyboardEvent) => {
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save() }
           // Escape would close the card and lose what was written.
-          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (draft === from.current) setDraft(null) }
+          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (draft === from.current) cancel() }
         }}>
-          <textarea class="field long" aria-label="Description" rows={7} data-kept ref={old ? undefined : focus} value={draft} onInput={(e) => setDraft(e.currentTarget.value)} />
+          <textarea class="field long" aria-label="Description" rows={7} data-kept ref={old ? undefined : focus} value={draft} onInput={(e) => { setDraft(e.currentTarget.value); writing(id, 'description') }} />
           <p class="hint" style="margin:6px 0 10px">Markdown works: **bold**, `code`, # headings and - lists.</p>
           {old && <p class="hint" style="margin-bottom:10px">You wrote this earlier, and it isn’t saved yet.</p>}
           {text !== from.current && <p class="warn">The description changed while you were writing. Saving replaces it, and the other version stays in the history.</p>}
           {/* Above the preview, which can be long. */}
-          <div class="acts"><button class="btn sm" onClick={save}>Save</button><button class="btn sm sec" onClick={() => setDraft(null)}>Cancel</button></div>
+          <div class="acts"><button class="btn sm" onClick={save}>Save</button><button class="btn sm sec" onClick={cancel}>Cancel</button>{others.length > 0 && <span class="hint">{list(busy(id, true).map((s) => nameOf(s.who)))} {others.length > 1 ? 'are' : 'is'} editing this too. Whoever saves last replaces the other version, which stays in the history.</span>}</div>
           {draft.trim() && <div class="preview" style="margin-top:14px"><p class="hint strong">Preview</p><Markdown text={draft} /></div>}
         </Leave>
       )}
@@ -288,7 +295,9 @@ function Comments({ id, all }: { id: string; all: Comment[] }) {
     return () => { el.removeEventListener('focusin', used); view.disconnect(); size.disconnect() }
   }, [reads])
   const write = () => form.current!.querySelector('textarea')!.focus()
+  useEffect(() => () => wrote(id, 'comment'), [id])
   const shut = () => {
+    wrote(id, 'comment')
     setOpen(false)
     // The keys scroll the card again.
     form.current!.closest<HTMLElement>('.body')!.focus({ preventScroll: true })
@@ -297,19 +306,22 @@ function Comments({ id, all }: { id: string; all: Comment[] }) {
     e.preventDefault()
     const t = text.trim()
     if (!t || !canEdit()) return
+    wrote(id, 'comment', true)
     set('')
     shut()
     sent.current = Date.now()
     createComment(id, t).then((ok) => { if (!ok) { if (!kept('c' + id)) set(t); setOpen(true) } })
   }
-  if (reads && !all.length) return null
+  const others = busy(id, false)
+  if (reads && !all.length && !others.length) return null
   return (
     <section>
       <div class="head slim"><h3 class="sect"><Speech size={16} />Comments</h3>{!seen && !reads && <button class="btn sm sec" onClick={write}>Write a comment</button>}</div>
       {all.map((m) => <CommentLine key={m.id} card={id} m={m} />)}
+      {others.map(({ who: a, on }) => <article key={keyOf(a)} class="cm now"><By a={a} /><div><div class="cmh"><strong>{who(a)}</strong><Whose a={a} />{a.automated && <Auto />}<span class="hint">{on === 'comment' ? 'is writing' : 'is thinking'}</span></div><div class="say"><Busy /></div></div></article>)}
       {!reads && <form class={'addc' + (open ? ' open' : '')} ref={form} onSubmit={post} onKeyDown={(e) => { if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); shut() } }}>
         <Mug p={session.value.person!} class="s28" />
-        <textarea class="field" aria-label="Write a comment" data-kept placeholder="Write a comment" rows={open ? 3 : 1} value={text} onFocus={() => setOpen(true)} onInput={(e) => set(e.currentTarget.value)}
+        <textarea class="field" aria-label="Write a comment" data-kept placeholder="Write a comment" rows={open ? 3 : 1} value={text} onFocus={() => setOpen(true)} onInput={(e) => { set(e.currentTarget.value); if (e.currentTarget.value.trim()) writing(id, 'comment'); else wrote(id, 'comment') }}
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) post(e) }} />
         {/* Always there, so that they stay right under the box while it opens and closes. */}
         <div class="post"><div class="acts"><button class="btn sm" type="submit">Post</button><button class="btn sm sec" type="button" onClick={() => { set(''); shut() }}>Cancel</button></div></div>

@@ -491,6 +491,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cards/{id}/working": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Show that you are working on a card
+         * @description Whoever has the card open sees it at once, with your name. It isn’t saved. It goes away by itself after a while, and once you did what it is about. Call it again to keep it longer.
+         */
+        post: operations["show-working"];
+        /** Stop showing that you are working on a card */
+        delete: operations["stop-working"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/checklists/{id}": {
         parameters: {
             query?: never;
@@ -556,6 +577,7 @@ export interface paths {
          * @description Follow every change as it happens, as [server-sent events](https://developer.mozilla.org/docs/Web/API/Server-sent_events).
          *
          *     - `change`: something changed. The data is an Event and the ID is its sequence number.
+         *     - `working`: somebody is busy on a card right now, or not any more. The data has `cardId`, `boardId`, `who`, and `on`: `thinking`, `comment`, or `description`. Without `on` they stopped. It isn’t a change: it has no ID, and isn’t kept. After connecting you get the ones there are, so forget those from before. You don’t get your own.
          *     - `reset`: events after the one you gave are no longer kept. Load what you need again and continue from the `seq` in the data.
          *     - `ping`: sent when there was nothing else to send for 15 seconds, also while other boards change. The first one comes at once, and its `seq` is the last event from before you connected. Its `version` is the version of Boardie that is running.
          *
@@ -2036,6 +2058,19 @@ export interface components {
              */
             role: "read" | "write" | "admin";
         };
+        "Show-workingRequest": {
+            /**
+             * @description What you are busy with. The sign for a comment goes away once you add one, the one for the description once you change the card, and thinking with any change to the card.
+             * @default thinking
+             * @enum {string}
+             */
+            on: "thinking" | "comment" | "description";
+            /**
+             * Format: int64
+             * @description How long to show it. Without it, that is 5 minutes for agents and scripts. For a person it is 15 seconds with a comment, and 2 minutes with the description.
+             */
+            seconds?: number;
+        };
         SignInSettings: {
             /** @description Yours, and empty without a password */
             email: string;
@@ -2278,6 +2313,7 @@ export type ResetPasswordRequest = components['schemas']['Reset-passwordRequest'
 export type Seen = components['schemas']['Seen'];
 export type Session = components['schemas']['Session'];
 export type ShareBoardRequest = components['schemas']['Share-boardRequest'];
+export type ShowWorkingRequest = components['schemas']['Show-workingRequest'];
 export type SignInSettings = components['schemas']['SignInSettings'];
 export type SkipAccountRequest = components['schemas']['Skip-accountRequest'];
 export type Somebody = components['schemas']['Somebody'];
@@ -3399,6 +3435,70 @@ export interface operations {
         };
     };
     "restore-card": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID or code of the card */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "show-working": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID or code of the card */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Show-workingRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "stop-working": {
         parameters: {
             query?: never;
             header?: never;

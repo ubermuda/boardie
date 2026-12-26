@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"reflect"
@@ -14,6 +13,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 
 	"github.com/ubermuda/boardie/internal/core"
+	"github.com/ubermuda/boardie/internal/live"
 )
 
 // heartbeat is how long a stream says nothing at most. That keeps the connection
@@ -24,6 +24,7 @@ const heartbeat = 15 * time.Second
 const eventsDoc = `Follow every change as it happens, as [server-sent events](https://developer.mozilla.org/docs/Web/API/Server-sent_events).
 
 - ` + "`change`" + `: something changed. The data is an Event and the ID is its sequence number.
+- ` + "`working`" + `: somebody is busy on a card right now, or not any more. The data has ` + "`cardId`, `boardId`, `who`" + `, and ` + "`on`" + `: ` + "`thinking`, `comment`, or `description`" + `. Without ` + "`on`" + ` they stopped. It isn’t a change: it has no ID, and isn’t kept. After connecting you get the ones there are, so forget those from before. You don’t get your own.
 - ` + "`reset`" + `: events after the one you gave are no longer kept. Load what you need again and continue from the ` + "`seq`" + ` in the data.
 - ` + "`ping`" + `: sent when there was nothing else to send for 15 seconds, also while other boards change. The first one comes at once, and its ` + "`seq`" + ` is the last event from before you connected. Its ` + "`version`" + ` is the version of Boardie that is running.
 
@@ -112,11 +113,50 @@ func (s *Server) stream(ctx context.Context, w http.ResponseWriter, a core.Actor
 	if !send("event: ping\ndata: {\"seq\":%d,\"version\":%q}\n\n", now, s.Version) || out.Flush() != nil {
 		return
 	}
+	// told are the signs that the reader has. Only what is different is sent.
+	told := map[live.SignKey]core.Sign{}
+	var signs context.Context
+	signed := func() bool {
+		all, changed := s.Signs.Now()
+		signs = changed
+		shown := func(is core.Sign) bool {
+			return sees(is.BoardID) && (board == "" || is.BoardID == board) && !a.Ref().Is(is.Who)
+		}
+		say := func(is core.Sign) bool {
+			b, err := json.Marshal(is)
+			return err == nil && send("event: working\ndata: %s\n\n", b)
+		}
+		before := len(told)
+		for k, was := range told {
+			if is, ok := all[k]; !ok || !shown(is.Sign) {
+				delete(told, k)
+				was.On = ""
+				if !say(was) {
+					return false
+				}
+			}
+		}
+		more := false
+		for k, is := range all {
+			if shown(is.Sign) && told[k].On != is.On {
+				told[k], more = is.Sign, true
+				if !say(is.Sign) {
+					return false
+				}
+			}
+		}
+		return !more && len(told) == before || out.Flush() == nil
+	}
 	for {
+		if !signed() {
+			return
+		}
 		wait, cancel := context.WithDeadline(ctx, said.Add(s.Heartbeat))
-		unhook := context.AfterFunc(access, cancel)
+		unhook, unsign := context.AfterFunc(access, cancel), context.AfterFunc(signs, cancel)
 		events, ok, err := s.Hub.Next(wait, a.OwnerID, after)
 		unhook()
+		unsign()
+		woken := wait.Err() != nil
 		cancel()
 		if ctx.Err() != nil {
 			return
@@ -126,8 +166,8 @@ func (s *Server) stream(ctx context.Context, w http.ResponseWriter, a core.Actor
 			return
 		}
 		switch {
-		case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
-			// Nothing is new.
+		case err != nil && woken:
+			// Nothing is new, or it is read again.
 		case err != nil:
 			return // the reader reconnects
 		case !ok:

@@ -228,6 +228,22 @@ func (s *Server) boardRoutes(api huma.API) {
 		}) (boards.Card, error) {
 			return b().MoveCard(ctx, in.ID, in.Body.ListID, in.Body.to())
 		})
+	do(api, operation("POST", "/cards/{id}/working", "show-working", inCards, "Show that you are working on a card", "Whoever has the card open sees it at once, with your name. It isn’t saved. It goes away by itself after a while, and once you did what it is about. Call it again to keep it longer."),
+		func(ctx context.Context, in *struct {
+			ByCard
+			Body struct {
+				On      string `json:"on,omitempty" enum:"thinking,comment,description" default:"thinking" doc:"What you are busy with. The sign for a comment goes away once you add one, the one for the description once you change the card, and thinking with any change to the card."`
+				Seconds int    `json:"seconds,omitempty" minimum:"1" maximum:"1800" doc:"How long to show it. Without it, that is 5 minutes for agents and scripts. For a person it is 15 seconds with a comment, and 2 minutes with the description."`
+			}
+		}) error {
+			_, err := b().Working(ctx, in.ID, in.Body.On, time.Duration(in.Body.Seconds)*time.Second)
+			return err
+		})
+	do(api, operation("DELETE", "/cards/{id}/working", "stop-working", inCards, "Stop showing that you are working on a card", ""),
+		func(ctx context.Context, in *ByCard) error {
+			_, err := b().DoneWorking(ctx, in.ID)
+			return err
+		})
 	do(api, operation("POST", "/cards/{id}/archive", "archive-card", inArch, "Archive a card", ""),
 		func(ctx context.Context, in *ByCard) error { return b().ArchiveCard(ctx, in.ID) })
 	do(api, operation("POST", "/cards/{id}/restore", "restore-card", inArch, "Restore a card", ""),

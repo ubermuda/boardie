@@ -479,6 +479,20 @@ func (s *Server) tools(srv *toolbox) {
 			c, err := s.boards.MoveCard(ctx, in.CardID, in.ListID, in.to())
 			return s.placed(c), err
 		})
+	add(srv, repeats, "working_on_card", "Show that you are working on a card", "Shows whoever has the card open that you are busy with it, right away and under your name. Use it first when something on a card makes you react and the answer takes more than a moment, so that they know it is coming. It ends once you comment on the card or change it, so if you move the card first, call this after the move. It isn't saved, and it wakes nobody.",
+		func(ctx context.Context, in struct {
+			CardID  core.ID `json:"cardId" jsonschema:"ID or code, such as HOME-42"`
+			Minutes int     `json:"minutes,omitempty" jsonschema:"how long to show it, 5 when left out and 30 at most; call it again to keep it longer"`
+			On      string  `json:"on,omitempty" jsonschema:"thinking when left out; comment or description while you write one"`
+			Stop    bool    `json:"stop,omitempty" jsonschema:"stop showing it, when you won't answer after all"`
+		}) (done, error) {
+			if in.Stop {
+				_, err := s.boards.DoneWorking(ctx, in.CardID)
+				return ok(err)
+			}
+			_, err := s.boards.Working(ctx, in.CardID, in.On, time.Duration(in.Minutes)*time.Minute)
+			return ok(err)
+		})
 	add(srv, repeats, "restore_description", "Bring back an earlier description", "Replaces a card's description with the one from before a change. The current one stays in the history.",
 		func(ctx context.Context, in entryID) (placedCard, error) {
 			c, err := s.boards.RestoreDescription(ctx, in.HistoryID)

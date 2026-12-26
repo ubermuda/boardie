@@ -166,6 +166,8 @@ export const Heads = ({ people, most = 4 }: { people: PersonRef[]; most?: number
 /** Everyone on a board, except whoever is looking at it. */
 export const others = (all: PersonRef[] | undefined) => (all ?? []).filter((p) => p.id !== session.value.person?.id)
 export const list = (names: string[]) => new Intl.ListFormat('en').format(names)
+/** Three dots that breathe: somebody is busy. */
+export const Busy = () => <span class="busy"><i /><i /><i /></span>
 /** Marks what an agent or script did. */
 export const Auto = () => <span class="bot" data-tip="Automated"><Robot label="Automated" /></span>
 /** Two or three short choices. The marker slides to the one that is picked. */

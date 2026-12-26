@@ -16,7 +16,7 @@ func TestCodesEverywhere(t *testing.T) {
 	bodies := map[string]obj{
 		"get-board": nil, "get-activity": nil, "see-activity": {"after": 0, "through": 1}, "update-board": {"color": "plum"}, "create-list": {"name": "More"},
 		"archive-board": nil, "restore-board": nil, "delete-board": nil,
-		"get-card": nil, "update-card": {"title": "New"}, "archive-card": nil, "restore-card": nil, "delete-card": nil,
+		"get-card": nil, "update-card": {"title": "New"}, "show-working": obj{}, "stop-working": nil, "archive-card": nil, "restore-card": nil, "delete-card": nil,
 		"move-card": {"after": "-1"}, "get-card-history": nil, "create-checklist": {"name": "Steps"}, "create-comment": {"text": "Hi"},
 		"attach-file": nil, "share-board": {"role": "write"}, "unshare-board": nil,
 	}

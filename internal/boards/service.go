@@ -16,10 +16,11 @@ type Service struct {
 	store   Store
 	tx      core.Transactor
 	journal core.Journal
+	signs   Signs
 }
 
-func NewService(store Store, tx core.Transactor, journal core.Journal) *Service {
-	return &Service{store: store, tx: tx, journal: journal}
+func NewService(store Store, tx core.Transactor, journal core.Journal, signs Signs) *Service {
+	return &Service{store: store, tx: tx, journal: journal, signs: signs}
 }
 
 // write is one change being made: who makes it, and what it does.

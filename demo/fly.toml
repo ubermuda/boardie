@@ -7,8 +7,10 @@ app = "boardie-demo"
 primary_region = "iad"
 
 [env]
-  DEMO_VISITORS = "200"
-  DEMO_TRAFFIC_GB = "20"
+  DEMO_VISITORS = "3000"
+  DEMO_TRAFFIC_CENTS = "200"
+  # Without this, or while the files there are of another version, they come from the server.
+  DEMO_ASSETS_URL = "https://boardie-assets.pages.dev"
 
 [[mounts]]
   source = "demo"
@@ -21,8 +23,8 @@ primary_region = "iad"
   min_machines_running = 1
   [http_service.concurrency]
     type = "connections"
-    hard_limit = 600
-    soft_limit = 500
+    hard_limit = 6500
+    soft_limit = 6000
   [[http_service.checks]]
     path = "/healthz"
     interval = "30s"

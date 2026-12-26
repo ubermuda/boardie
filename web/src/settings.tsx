@@ -459,7 +459,7 @@ function News() {
       <div class="row split"><div class="mid"><h3>{version === 'dev' ? 'Built from source' : `Boardie ${spoken(version)}`}</h3><p class="hint" role="status">{found}{checkedAt && ` Checked ${when(checkedAt).replace(/^./, (c) => c.toLowerCase())}.`}</p></div><Act class="btn sm sec" act={check}>Check for updates</Act></div>
       {latest && (u.newer || version === 'dev') && <Box asked={false}>
         <div><h3>What’s new in {latest.version}</h3><p class="hint">{when(latest.publishedAt)}. <a href={latest.url} target="_blank" rel="noreferrer">See it on GitHub</a></p></div>
-        {latest.notes && <Markdown text={latest.notes} />}
+        {latest.notes && <div class="read"><Markdown text={latest.notes} /></div>}
         <div><h3>How to update</h3><p>Run this in the folder where you installed Boardie. It makes a backup first.</p><Code text={'scripts/backup && docker compose pull && docker compose up -d'} />
           <p class="hint under">Not using Docker Compose? <a href={repo + '/blob/main/docs/install.md#update'} target="_blank" rel="noreferrer">The install guide</a> has the other ways.</p></div>
       </Box>}

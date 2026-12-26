@@ -73,14 +73,19 @@ type filter struct {
 	proxy    *httputil.ReverseProxy
 	writes   *rate.Limiter // of everybody together
 
+	live *live
+	kept *cache
+
 	mu            sync.Mutex
 	places        map[string]*place
-	live          int
+	open          int // pages
 	cards, others int
 }
 
 func newFilter(b *boardie, used *traffic, visitors int) *filter {
 	f := &filter{b: b, used: used, visitors: visitors, places: map[string]*place{}, writes: rate.NewLimiter(4, 40)}
+	f.live, f.kept = newLive(b, used), newCache()
+	f.live.changed = f.kept.changed
 	to := &url.URL{Scheme: "http", Host: inside}
 	f.proxy = &httputil.ReverseProxy{
 		FlushInterval: -1,
@@ -195,7 +200,7 @@ func sorry(w http.ResponseWriter, title, text string) {
 const off = "This is turned off in the demo."
 
 func (f *filter) ServeHTTP(to http.ResponseWriter, r *http.Request) {
-	w := &counted{ResponseWriter: to, used: f.used, empty: r.Method == http.MethodHead}
+	w := &counted{ResponseWriter: to, used: f.used, price: priceFor(r), empty: r.Method == http.MethodHead}
 	to.Header().Set("X-Robots-Tag", "noindex, nofollow, noarchive")
 	if r.URL.Path == "/healthz" {
 		to.WriteHeader(http.StatusNoContent)
@@ -205,7 +210,7 @@ func (f *filter) ServeHTTP(to http.ResponseWriter, r *http.Request) {
 		sorry(to, "The demo is closed until next month", "It has used up its traffic for this month.")
 		return
 	}
-	f.used.add(overhead)
+	f.used.add(overhead, w.price)
 
 	f.mu.Lock()
 	p := f.place(from(r))
@@ -262,20 +267,40 @@ func (f *filter) ServeHTTP(to http.ResponseWriter, r *http.Request) {
 			refuse(w, http.StatusTooManyRequests, "The demo is full right now.")
 			return
 		}
-		defer f.leave(p)
-		// The server's limit for reading a request must not end the stream.
-		http.NewResponseController(to).SetReadDeadline(noDeadline)
+		if err := f.live.join(to, r, func() { f.leave(p) }); err != nil {
+			slog.Warn("a visitor couldn't follow the board", "error", err)
+			f.leave(p)
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+		return
 	case strings.HasPrefix(r.URL.Path, "/b/"):
 		f.mu.Lock()
-		full := f.live >= f.visitors
+		full := f.open >= f.visitors
 		f.mu.Unlock()
 		if full {
 			sorry(w, "The demo is full right now", "Try again in a few minutes.")
 			return
 		}
-		r.Header.Set("X-Demo-Encoding", r.Header.Get("Accept-Encoding"))
+		zip := ""
+		if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			zip = "gzip"
+		}
+		r.Header.Set("X-Demo-Encoding", zip)
+		r.Header.Set("Accept-Encoding", zip)
 		r.Header.Set("X-Demo-Host", r.Host)
 	}
+	if method == http.MethodGet && r.Method != http.MethodHead {
+		f.kept.serve(w, r, http.HandlerFunc(f.pass))
+		return
+	}
+	f.pass(w, r)
+	if method != http.MethodGet {
+		f.kept.changed() // so that who made a change sees it at once
+	}
+}
+
+// pass asks Boardie.
+func (f *filter) pass(w http.ResponseWriter, r *http.Request) {
 	if err := f.b.wait(r.Context()); err != nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
@@ -286,10 +311,10 @@ func (f *filter) ServeHTTP(to http.ResponseWriter, r *http.Request) {
 func (f *filter) enter(p *place) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.live >= f.visitors || p.live >= perPlace {
+	if f.open >= f.visitors || p.live >= perPlace {
 		return false
 	}
-	f.live++
+	f.open++
 	p.live++
 	return true
 }
@@ -297,7 +322,7 @@ func (f *filter) enter(p *place) bool {
 func (f *filter) leave(p *place) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.live--
+	f.open--
 	p.live--
 }
 

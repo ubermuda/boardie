@@ -44,5 +44,7 @@ export default defineConfig({
   // The tests use DOMPurify as it is shipped.
   test: { server: { deps: { inline: ['dompurify'] } } },
   build: { outDir: '../internal/web/dist', emptyOutDir: true, target: 'es2023', assetsInlineLimit: 0, modulePreload: false },
+  // The font is next to the styles, also when both come from another address (BOARDIE_ASSETS_URL).
+  experimental: { renderBuiltUrl: (_, { hostType }) => hostType === 'css' ? { relative: true } : undefined },
   server: { proxy: { '^/(api|auth|oauth|mcp|files|\\.well-known)(/|$)': { target: process.env.BOARDIE_SERVER ?? 'http://127.0.0.1:8090', changeOrigin: false } } },
 })

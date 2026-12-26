@@ -245,10 +245,10 @@ function AddKey({ close, leave, made }: { close: () => void; leave: () => void; 
 
 const networks = [['ask', 'Ask everyone to sign in', 'As on any other network.'], ['skip', 'No sign-in', 'Anyone on your local network picks who they are, or adds themselves. Only people with a password have to enter it.']] as const
 /** With `hidden`, no sign-in also counts visits as local that Docker hides, and says so. */
-export function Networks({ value, pick, only, hidden }: { value: string; pick: (v: 'ask' | 'skip') => void; only?: boolean; hidden?: boolean }) {
-  return <>{networks.map(([id, label, text]) => <Option key={id} on={value === id} off={!!only && value !== id} pick={() => pick(id)}><span class="strong">{label}{value === id && <State id="networks" />}</span><span class="hint">{hidden && id === 'skip' ? 'Anyone who can reach the app picks who they are, even from a public network, because Docker hides where visits come from.' : text}</span></Option>)}</>
+export function Networks({ value, pick, hidden }: { value: string; pick: (v: 'ask' | 'skip') => void; hidden?: boolean }) {
+  return <>{networks.map(([id, label, text]) => <Option key={id} on={value === id} pick={() => pick(id)}><span class="strong">{label}{value === id && <State id="networks" />}</span><span class="hint">{hidden && id === 'skip' ? 'Anyone who can reach the app picks who they are, even from a public network, because Docker hides where visits come from.' : text}</span></Option>)}</>
 }
-const Option = ({ on, off, pick, children }: { on: boolean; off?: boolean; pick: () => void; children: ComponentChildren }) => <button type="button" class="opt" aria-pressed={on} disabled={off} onClick={pick}><span class="dot" /><span>{children}</span></button>
+const Option = ({ on, pick, children }: { on: boolean; pick: () => void; children: ComponentChildren }) => <button type="button" class="opt" aria-pressed={on} onClick={pick}><span class="dot" /><span>{children}</span></button>
 
 const fromPublic = (hiddenIsLocal: boolean) => hiddenIsLocal ? 'Visits from a public network need sign-in, unless Docker hides where they come from.' : 'Visits from a public network always need sign-in.'
 /** One thing to turn on or off. `id` is also what says that it is being saved. */
@@ -277,19 +277,27 @@ function useSignIn() {
 
 function People() {
   const all = shownPeople.value, { s, set, load } = useSignIn()
-  const [inviting, setInviting] = useState<Invite | 'form' | null>(null), opener = useRef<HTMLButtonElement>(null)
+  const [inviting, setInviting] = useState<Invite | 'form' | null>(null), opener = useRef<HTMLButtonElement>(null), [next, setNext] = useState<(() => void) | null>(null)
   useEffect(() => { loadPeople().catch(() => { problem.value = 'The people couldn’t be loaded. Try again.' }) }, [])
   if (!s || !all) return <Wait />
-  const pick = async (v: 'ask' | 'skip') => {
-    set({ ...s, localSignIn: v })
-    if (!await run('PATCH', '/settings/sign-in', { localSignIn: v }, 'networks')) set(s)
-  }
-  const hide = async (on: boolean) => {
-    set({ ...s, hiddenIsLocal: on })
-    if (!await run('PATCH', '/settings/sign-in', { hiddenIsLocal: on }, 'hidden-visits')) return set(s)
-    load() // whether this connection counts as local
-  }
   const closed = !s.email && !s.oidcLinked, close = () => { setInviting(null); opener.current?.focus() }
+  const save = async (v: Partial<SignInSettings>, id: string) => {
+    set((now) => ({ ...now!, ...v }))
+    await run('PATCH', '/settings/sign-in', v, id)
+    load() // also whether this connection counts as local
+    loadPeople().catch(() => {})
+  }
+  // The owner needs a way in first, and gets the form for it right there.
+  const strict = (v: Partial<SignInSettings>, id: string) => { if (closed) setNext(() => () => save(v, id)); else save(v, id) }
+  const pick = (v: 'ask' | 'skip') => {
+    setNext(null)
+    if (v === s.localSignIn) return
+    if (v === 'skip') return save({ localSignIn: v }, 'networks')
+    const out = all.filter((p) => !p.canSignIn && !p.invited && p.id !== session.value.person!.id), ask = () => strict({ localSignIn: v }, 'networks')
+    if (!out.length) return ask()
+    question.value = { title: 'Ask everyone to sign in?', text: `${list(out.map((p) => p.name))} ${out.length > 1 ? 'have' : 'has'} no password, so they can’t get in until you make a sign-in link for them.`, label: 'Ask everyone', safe: true, yes: ask }
+  }
+  const hide = (on: boolean) => { setNext(null); (on ? save : strict)({ hiddenIsLocal: on }, 'hidden-visits') }
   return <>
     <p class="soft">Everyone who uses this Boardie. They see the boards they make, and the ones that are shared with them.</p>
     <div class="acts"><Opener open={inviting === 'form'} icon={Join} button={opener} disabled={!!inviting && inviting !== 'form'} onClick={() => setInviting(inviting ? null : 'form')}>Invite someone</Opener></div>
@@ -298,9 +306,10 @@ function People() {
     <div class="rows">
       {all.map((p) => <PersonLine key={p.id} p={p} asks={s.localSignIn !== 'skip'} made={setInviting} />)}
       {s.notLocal === 'proxy' && <div class="row"><p class="alert">Boardie doesn’t know the reverse proxy in front of it, so everyone behind it counts as one visitor and has to sign in. List its address in BOARDIE_TRUSTED_PROXIES, and have it send X-Forwarded-For.</p></div>}
-      <div class="row"><div class="mid"><h3>On your local network</h3><p class="hint">{fromPublic(s.localSignIn === 'skip' && s.hiddenIsLocal)}{closed && ' To ask everyone to sign in, first add an email and password for yourself, under “You”.'}{why[s.notLocal!] && <><br />{why[s.notLocal!]}</>}</p>
-        <div class="opts"><Networks value={s.localSignIn === 'unset' ? 'ask' : s.localSignIn} pick={pick} only={closed} /></div>
-        {s.localSignIn === 'skip' && (s.hiddenIsLocal || s.notLocal === 'hidden') && <HiddenVisits on={s.hiddenIsLocal} off={closed && s.hiddenIsLocal} set={hide} />}</div></div>
+      <div class="row"><div class="mid"><h3>On your local network</h3><p class="hint">{fromPublic(s.localSignIn === 'skip' && s.hiddenIsLocal)}{why[s.notLocal!] && <><br />{why[s.notLocal!]}</>}</p>
+        <div class="opts"><Networks value={s.localSignIn === 'unset' ? 'ask' : s.localSignIn} pick={pick} /></div>
+        {next && <AddPassword first close={() => setNext(null)} leave={() => {}} done={next} />}
+        {s.localSignIn === 'skip' && (s.hiddenIsLocal || s.notLocal === 'hidden') && <HiddenVisits on={s.hiddenIsLocal} set={hide} />}</div></div>
     </div>
   </>
 }
@@ -318,7 +327,7 @@ function PersonLine({ p, asks, made }: { p: Somebody; asks: boolean; made: (i: I
     : <>{p.email || !p.canSignIn && `No password, so ${asks ? 'they can’t sign in' : 'only on your local network'}`}{(p.email || !p.canSignIn) && <br />}{me ? 'This is you' : active(p)}</>
   return (
     <div class="row agent"><Mug p={p} class="s40" /><div class="mid"><div class="strong">{p.name}{p.owner && <Tag>Owner</Tag>}{p.invited && <Tag>Invited</Tag>}</div><p class="hint">{about}</p></div>
-      {!me && <div class="acts">{(p.invited || asks && !p.canSignIn) && <Act class="btn sm sec" act={again}>{p.invited ? 'New link' : 'Make a link'}</Act>}<button class="btn sm sec" aria-label={`Remove ${p.name}`} onClick={remove}>Remove</button></div>}</div>
+      {!me && <div class="acts">{(p.invited || asks && !p.canSignIn) && <Act class="btn sm sec" act={again}>{p.invited ? 'New link' : 'Make a sign-in link'}</Act>}<button class="btn sm sec" aria-label={`Remove ${p.name}`} onClick={remove}>Remove</button></div>}</div>
   )
 }
 
@@ -459,17 +468,18 @@ function Gravatar({ email: own, close }: { email: string | undefined; close: () 
   )
 }
 
-function AddPassword({ close, leave, done }: { close: () => void; leave: () => void; done: () => void }) {
+/** `first` is for what can only change once this is there. */
+function AddPassword({ first, close, leave, done }: { first?: boolean; close: () => void; leave: () => void; done: () => void }) {
   const [email, setEmail] = useState(''), [password, setPassword] = useState('')
   const { send, busy, alert } = useForm()
   return (
     <Box close={close} leave={leave}>
-      <p>With these you can sign in from any network. From then on, each new device asks for them, also on your local network.</p>
+      <p>{first ? 'First add an email and password for yourself, so that you can still get in. The change is made once they are saved.' : 'With these you can sign in from any network. From then on, each new device asks for them, also on your local network.'}</p>
       <form class="stack" onSubmit={async (e) => { e.preventDefault(); if (await send(() => call('PUT', '/password', { email, password }))) { setMe({ hasPassword: true } as Partial<Me>); done(); close(); toast('Email and password added', 'done') } }}>
         <div><label class="l" for="ae">Email</label><input class="field" id="ae" type="email" autocomplete="username" ref={focus} value={email} onInput={(e) => setEmail(e.currentTarget.value)} /></div>
         <div><label class="l" for="ap">Password</label><input class="field" id="ap" type="password" autocomplete="new-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} /><p class="hint under">At least 10 characters.</p></div>
         {alert}
-        <div class="acts"><button class="btn" type="submit" {...saving(busy)}>Add</button></div>
+        <div class="acts"><button class="btn" type="submit" {...saving(busy)}>Add</button>{first && <button class="btn sec" type="button" onClick={close}>Cancel</button>}</div>
       </form>
     </Box>
   )

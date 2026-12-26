@@ -580,8 +580,11 @@ the faces in comments.
   off until then.
 - Click a name to rename it, so a row only has the buttons to pause and to disconnect.
 - ★ Somebody who already uses Boardie adds their own password, so the owner has no button for
-  that. Only while everyone has to sign in, a person without a password gets *Make a link*,
-  since they couldn't get in otherwise.
+  that. Only while everyone has to sign in, a person without a password gets *Make a sign-in
+  link*, since they couldn't get in otherwise.
+- ★ A choice that needs something else first isn't turned off. It can be clicked, and asks for
+  that right there: *Ask everyone to sign in* opens the form for the owner's own email and
+  password, and is done once they are saved. Before that it says who has no password yet.
 - ★ When a person or agent was last active is on a line of its own.
 - The access of an agent is the first thing on the line under its name, with a small arrow.
   It opens a menu, so it needs no button. An eye stands for read-only, and a

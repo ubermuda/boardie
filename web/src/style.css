@@ -127,7 +127,7 @@ body:not(.dragging) .card:active { background: color-mix(in oklab, var(--act) 9%
 .whoami { display: flex; align-items: center; gap: 12px; padding: 8px 10px 10px; line-height: 20px }
 /* Who is on a board. */
 .srow { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 0 } .srow + .srow { border-top: 1px solid var(--line) } .srow .mid { line-height: 20px } .srow .choose { width: 172px; flex: none } .srow .choose .btn { min-height: 40px; padding: 0 12px; font-size: 14px }
-.sws { display: flex; gap: 5px; margin-bottom: 14px } .sws.wide { flex-wrap: wrap; width: 168px; gap: 8px; margin-bottom: 8px } .sw { flex: none; width: 36px; height: 36px; border-radius: var(--r-small); border: 2px solid var(--line); display: inline-grid; place-items: center } .sw[aria-pressed=true] { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--ink) }
+.sws { display: flex; gap: 5px; margin-bottom: 14px } .sws.wide { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 8px } .wide > .sw { width: auto } .sw { flex: none; width: 36px; height: 36px; border-radius: var(--r-small); border: 2px solid var(--line); display: inline-grid; place-items: center } .sw[aria-pressed=true] { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--ink) }
 
 /* Pages */
 .page { flex: 1; overflow-y: auto; --panel: light-dark(#ffffffa6, #ffffff12) } .wrap { max-width: 1040px; margin: 0 auto; padding: 32px max(20px, var(--right)) 60px max(20px, var(--left)) } .wrap.thin { max-width: 780px }

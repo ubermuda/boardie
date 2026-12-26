@@ -14,7 +14,7 @@ import (
 )
 
 const allBoardPeople = `-- name: AllBoardPeople :many
-SELECT m.board_id, m.role, p.id, p.owner_id, p.name, p.named, p.color, p.picture, p.email, p.password_hash, p.oidc_issuer, p.oidc_subject, p.round, p.invite_hash, p.invite_until, p.created_at, p.last_active_at, p.removed_at FROM board_people mine JOIN board_people m ON m.board_id = mine.board_id JOIN people p ON p.id = m.person_id
+SELECT m.board_id, m.role, p.id, p.owner_id, p.name, p.named, p.color, p.picture, p.email, p.password_hash, p.oidc_issuer, p.oidc_subject, p.round, p.invite_hash, p.invite_until, p.created_at, p.last_active_at, p.removed_at, p.quiet FROM board_people mine JOIN board_people m ON m.board_id = mine.board_id JOIN people p ON p.id = m.person_id
 WHERE mine.person_id = ?1 ORDER BY p.created_at, p.id
 `
 
@@ -53,6 +53,7 @@ func (q *Queries) AllBoardPeople(ctx context.Context, personID core.ID) ([]AllBo
 			&i.Person.CreatedAt,
 			&i.Person.LastActiveAt,
 			&i.Person.RemovedAt,
+			&i.Person.Quiet,
 		); err != nil {
 			return nil, err
 		}
@@ -239,7 +240,7 @@ func (q *Queries) BoardByCode(ctx context.Context, arg BoardByCodeParams) (core.
 }
 
 const boardPeople = `-- name: BoardPeople :many
-SELECT m.board_id, m.role, p.id, p.owner_id, p.name, p.named, p.color, p.picture, p.email, p.password_hash, p.oidc_issuer, p.oidc_subject, p.round, p.invite_hash, p.invite_until, p.created_at, p.last_active_at, p.removed_at FROM board_people m JOIN people p ON p.id = m.person_id
+SELECT m.board_id, m.role, p.id, p.owner_id, p.name, p.named, p.color, p.picture, p.email, p.password_hash, p.oidc_issuer, p.oidc_subject, p.round, p.invite_hash, p.invite_until, p.created_at, p.last_active_at, p.removed_at, p.quiet FROM board_people m JOIN people p ON p.id = m.person_id
 WHERE m.board_id = ?1 ORDER BY p.created_at, p.id
 `
 
@@ -277,6 +278,7 @@ func (q *Queries) BoardPeople(ctx context.Context, boardID core.ID) ([]BoardPeop
 			&i.Person.CreatedAt,
 			&i.Person.LastActiveAt,
 			&i.Person.RemovedAt,
+			&i.Person.Quiet,
 		); err != nil {
 			return nil, err
 		}
@@ -378,7 +380,7 @@ func (q *Queries) BoardsOf(ctx context.Context, personID core.ID) ([]BoardsOfRow
 
 const card = `-- name: Card :one
 SELECT c.id, CAST(b.code || '-' || c.number AS text) AS code, c.board_id, c.list_id, c.title, CAST(c.description <> '' AS boolean) AS has_description, c.position,
-       c.items_done, c.items_total, c.comment_count, c.attachment_count, c.created_at, c.archived_at,
+       c.items_done, c.items_total, c.comment_count, c.attachment_count, c.created_at, c.in_list_since, c.archived_at,
        c.assignee_agent, g.name AS agent_name, g.color AS agent_color, g.icon AS agent_icon, a.id AS assignee_person, a.name AS person_name, a.color AS person_color, a.picture AS person_picture
 FROM cards c JOIN boards b ON b.id = c.board_id JOIN board_people m ON m.board_id = c.board_id
     LEFT JOIN agents g ON g.id = c.assignee_agent LEFT JOIN people a ON a.id = coalesce(g.person_id, c.assignee_person)
@@ -403,6 +405,7 @@ type CardRow struct {
 	CommentCount    int64
 	AttachmentCount int64
 	CreatedAt       time.Time
+	InListSince     time.Time
 	ArchivedAt      *time.Time
 	AssigneeAgent   *core.ID
 	AgentName       *string
@@ -430,6 +433,7 @@ func (q *Queries) Card(ctx context.Context, arg CardParams) (CardRow, error) {
 		&i.CommentCount,
 		&i.AttachmentCount,
 		&i.CreatedAt,
+		&i.InListSince,
 		&i.ArchivedAt,
 		&i.AssigneeAgent,
 		&i.AgentName,
@@ -481,7 +485,7 @@ func (q *Queries) CardPositionAfter(ctx context.Context, arg CardPositionAfterPa
 
 const cards = `-- name: Cards :many
 SELECT c.id, CAST(b.code || '-' || c.number AS text) AS code, c.board_id, c.list_id, c.title, CAST(c.description <> '' AS boolean) AS has_description, c.position,
-       c.items_done, c.items_total, c.comment_count, c.attachment_count, c.created_at, c.archived_at,
+       c.items_done, c.items_total, c.comment_count, c.attachment_count, c.created_at, c.in_list_since, c.archived_at,
        c.assignee_agent, g.name AS agent_name, g.color AS agent_color, g.icon AS agent_icon, a.id AS assignee_person, a.name AS person_name, a.color AS person_color, a.picture AS person_picture
 FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id
     LEFT JOIN agents g ON g.id = c.assignee_agent LEFT JOIN people a ON a.id = coalesce(g.person_id, c.assignee_person)
@@ -502,6 +506,7 @@ type CardsRow struct {
 	CommentCount    int64
 	AttachmentCount int64
 	CreatedAt       time.Time
+	InListSince     time.Time
 	ArchivedAt      *time.Time
 	AssigneeAgent   *core.ID
 	AgentName       *string
@@ -535,6 +540,7 @@ func (q *Queries) Cards(ctx context.Context, boardID core.ID) ([]CardsRow, error
 			&i.CommentCount,
 			&i.AttachmentCount,
 			&i.CreatedAt,
+			&i.InListSince,
 			&i.ArchivedAt,
 			&i.AssigneeAgent,
 			&i.AgentName,
@@ -757,6 +763,25 @@ func (q *Queries) CommentsSize(ctx context.Context, cardID core.ID) (int64, erro
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const countCards = `-- name: CountCards :one
+SELECT count(*) FROM cards c
+WHERE c.list_id = ?1 AND c.archived_at IS NULL
+    AND c.in_list_since <= ?2 AND (c.in_list_since < ?2 OR c.id <= ?3)
+`
+
+type CountCardsParams struct {
+	List core.ID
+	At   time.Time
+	ID   core.ID
+}
+
+func (q *Queries) CountCards(ctx context.Context, arg CountCardsParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countCards, arg.List, arg.At, arg.ID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const deleteBoard = `-- name: DeleteBoard :exec
@@ -1017,7 +1042,7 @@ func (q *Queries) ExistingCards(ctx context.Context, ids []core.ID) ([]core.ID, 
 
 const findCards = `-- name: FindCards :many
 SELECT c.id, CAST(b.code || '-' || c.number AS text) AS code, c.board_id, c.list_id, c.title, CAST(c.description <> '' AS boolean) AS has_description, c.position,
-       c.items_done, c.items_total, c.comment_count, c.attachment_count, c.created_at, c.archived_at,
+       c.items_done, c.items_total, c.comment_count, c.attachment_count, c.created_at, c.in_list_since, c.archived_at,
        c.assignee_agent, g.name AS agent_name, g.color AS agent_color, g.icon AS agent_icon, a.id AS assignee_person, a.name AS person_name, a.color AS person_color, a.picture AS person_picture, l.name AS list_name, b.name AS board_name
 FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id JOIN board_people p ON p.board_id = c.board_id
     LEFT JOIN agents g ON g.id = c.assignee_agent LEFT JOIN people a ON a.id = coalesce(g.person_id, c.assignee_person)
@@ -1051,6 +1076,7 @@ type FindCardsRow struct {
 	CommentCount    int64
 	AttachmentCount int64
 	CreatedAt       time.Time
+	InListSince     time.Time
 	ArchivedAt      *time.Time
 	AssigneeAgent   *core.ID
 	AgentName       *string
@@ -1092,6 +1118,7 @@ func (q *Queries) FindCards(ctx context.Context, arg FindCardsParams) ([]FindCar
 			&i.CommentCount,
 			&i.AttachmentCount,
 			&i.CreatedAt,
+			&i.InListSince,
 			&i.ArchivedAt,
 			&i.AssigneeAgent,
 			&i.AgentName,
@@ -1238,7 +1265,7 @@ func (q *Queries) InsertBoard(ctx context.Context, arg InsertBoardParams) error 
 }
 
 const insertCard = `-- name: InsertCard :exec
-INSERT INTO cards (id, board_id, list_id, title, description, position, created_at, number, assignee_person, assignee_agent) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+INSERT INTO cards (id, board_id, list_id, title, description, position, created_at, number, assignee_person, assignee_agent, in_list_since) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
 `
 
 type InsertCardParams struct {
@@ -1252,6 +1279,7 @@ type InsertCardParams struct {
 	Number         int64
 	AssigneePerson *core.ID
 	AssigneeAgent  *core.ID
+	InListSince    time.Time
 }
 
 func (q *Queries) InsertCard(ctx context.Context, arg InsertCardParams) error {
@@ -1266,6 +1294,7 @@ func (q *Queries) InsertCard(ctx context.Context, arg InsertCardParams) error {
 		arg.Number,
 		arg.AssigneePerson,
 		arg.AssigneeAgent,
+		arg.InListSince,
 	)
 	return err
 }
@@ -1401,7 +1430,7 @@ func (q *Queries) InsertItem(ctx context.Context, arg InsertItemParams) error {
 }
 
 const insertList = `-- name: InsertList :exec
-INSERT INTO lists (id, board_id, name, color, card_limit, collapsed, position) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+INSERT INTO lists (id, board_id, name, color, card_limit, collapsed, position, show_last, show_days) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
 `
 
 type InsertListParams struct {
@@ -1412,6 +1441,8 @@ type InsertListParams struct {
 	CardLimit int64
 	Collapsed bool
 	Position  string
+	ShowLast  int64
+	ShowDays  bool
 }
 
 func (q *Queries) InsertList(ctx context.Context, arg InsertListParams) error {
@@ -1423,6 +1454,8 @@ func (q *Queries) InsertList(ctx context.Context, arg InsertListParams) error {
 		arg.CardLimit,
 		arg.Collapsed,
 		arg.Position,
+		arg.ShowLast,
+		arg.ShowDays,
 	)
 	return err
 }
@@ -1536,8 +1569,104 @@ func (q *Queries) LastSeq(ctx context.Context, ownerID core.ID) (int64, error) {
 	return column_1, err
 }
 
+const latestCards = `-- name: LatestCards :many
+SELECT c.id, CAST(b.code || '-' || c.number AS text) AS code, c.board_id, c.list_id, c.title, CAST(c.description <> '' AS boolean) AS has_description, c.position,
+       c.items_done, c.items_total, c.comment_count, c.attachment_count, c.created_at, c.in_list_since, c.archived_at,
+       c.assignee_agent, g.name AS agent_name, g.color AS agent_color, g.icon AS agent_icon, a.id AS assignee_person, a.name AS person_name, a.color AS person_color, a.picture AS person_picture
+FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id
+    LEFT JOIN agents g ON g.id = c.assignee_agent LEFT JOIN people a ON a.id = coalesce(g.person_id, c.assignee_person)
+WHERE c.list_id = ?1 AND c.archived_at IS NULL AND c.in_list_since > ?2
+    AND c.in_list_since <= ?3 AND (c.in_list_since < ?3 OR c.id <= ?4)
+ORDER BY c.in_list_since DESC, c.id DESC LIMIT ?5
+`
+
+type LatestCardsParams struct {
+	List  core.ID
+	After time.Time
+	At    time.Time
+	ID    core.ID
+	Max   int64
+}
+
+type LatestCardsRow struct {
+	ID              core.ID
+	Code            string
+	BoardID         core.ID
+	ListID          core.ID
+	Title           string
+	HasDescription  bool
+	Position        string
+	ItemsDone       int64
+	ItemsTotal      int64
+	CommentCount    int64
+	AttachmentCount int64
+	CreatedAt       time.Time
+	InListSince     time.Time
+	ArchivedAt      *time.Time
+	AssigneeAgent   *core.ID
+	AgentName       *string
+	AgentColor      *string
+	AgentIcon       *string
+	AssigneePerson  *core.ID
+	PersonName      *string
+	PersonColor     *string
+	PersonPicture   *string
+}
+
+func (q *Queries) LatestCards(ctx context.Context, arg LatestCardsParams) ([]LatestCardsRow, error) {
+	rows, err := q.db.QueryContext(ctx, latestCards,
+		arg.List,
+		arg.After,
+		arg.At,
+		arg.ID,
+		arg.Max,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LatestCardsRow
+	for rows.Next() {
+		var i LatestCardsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.BoardID,
+			&i.ListID,
+			&i.Title,
+			&i.HasDescription,
+			&i.Position,
+			&i.ItemsDone,
+			&i.ItemsTotal,
+			&i.CommentCount,
+			&i.AttachmentCount,
+			&i.CreatedAt,
+			&i.InListSince,
+			&i.ArchivedAt,
+			&i.AssigneeAgent,
+			&i.AgentName,
+			&i.AgentColor,
+			&i.AgentIcon,
+			&i.AssigneePerson,
+			&i.PersonName,
+			&i.PersonColor,
+			&i.PersonPicture,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const list = `-- name: List :one
-SELECT l.id, l.board_id, l.name, l.color, l.card_limit, l.collapsed, l.position, l.archived_at FROM lists l JOIN board_people m ON m.board_id = l.board_id WHERE m.person_id = ?1 AND l.id = ?2
+SELECT l.id, l.board_id, l.name, l.color, l.card_limit, l.collapsed, l.position, l.archived_at, l.show_last, l.show_days FROM lists l JOIN board_people m ON m.board_id = l.board_id WHERE m.person_id = ?1 AND l.id = ?2
 `
 
 type ListParams struct {
@@ -1557,6 +1686,8 @@ func (q *Queries) List(ctx context.Context, arg ListParams) (List, error) {
 		&i.Collapsed,
 		&i.Position,
 		&i.ArchivedAt,
+		&i.ShowLast,
+		&i.ShowDays,
 	)
 	return i, err
 }
@@ -1625,7 +1756,7 @@ func (q *Queries) ListCommentsSize(ctx context.Context, listID core.ID) (int64, 
 }
 
 const lists = `-- name: Lists :many
-SELECT id, board_id, name, color, card_limit, collapsed, position, archived_at FROM lists WHERE board_id = ?1 AND archived_at IS NULL ORDER BY position, id
+SELECT id, board_id, name, color, card_limit, collapsed, position, archived_at, show_last, show_days FROM lists WHERE board_id = ?1 AND archived_at IS NULL ORDER BY position, id
 `
 
 func (q *Queries) Lists(ctx context.Context, boardID core.ID) ([]List, error) {
@@ -1646,6 +1777,8 @@ func (q *Queries) Lists(ctx context.Context, boardID core.ID) ([]List, error) {
 			&i.Collapsed,
 			&i.Position,
 			&i.ArchivedAt,
+			&i.ShowLast,
+			&i.ShowDays,
 		); err != nil {
 			return nil, err
 		}
@@ -1814,7 +1947,7 @@ func (q *Queries) UpdateBoard(ctx context.Context, arg UpdateBoardParams) error 
 
 const updateCard = `-- name: UpdateCard :exec
 UPDATE cards SET list_id = ?2, title = ?3, position = ?4, items_done = ?5, items_total = ?6,
-       comment_count = ?7, attachment_count = ?8, archived_at = ?9, assignee_person = ?10, assignee_agent = ?11
+       comment_count = ?7, attachment_count = ?8, archived_at = ?9, assignee_person = ?10, assignee_agent = ?11, in_list_since = ?12
 WHERE id = ?1
 `
 
@@ -1830,6 +1963,7 @@ type UpdateCardParams struct {
 	ArchivedAt      *time.Time
 	AssigneePerson  *core.ID
 	AssigneeAgent   *core.ID
+	InListSince     time.Time
 }
 
 func (q *Queries) UpdateCard(ctx context.Context, arg UpdateCardParams) error {
@@ -1845,6 +1979,7 @@ func (q *Queries) UpdateCard(ctx context.Context, arg UpdateCardParams) error {
 		arg.ArchivedAt,
 		arg.AssigneePerson,
 		arg.AssigneeAgent,
+		arg.InListSince,
 	)
 	return err
 }
@@ -1894,7 +2029,7 @@ func (q *Queries) UpdateItem(ctx context.Context, arg UpdateItemParams) error {
 }
 
 const updateList = `-- name: UpdateList :exec
-UPDATE lists SET name = ?2, color = ?3, card_limit = ?4, collapsed = ?5, position = ?6, archived_at = ?7 WHERE id = ?1
+UPDATE lists SET name = ?2, color = ?3, card_limit = ?4, collapsed = ?5, position = ?6, archived_at = ?7, show_last = ?8, show_days = ?9 WHERE id = ?1
 `
 
 type UpdateListParams struct {
@@ -1905,6 +2040,8 @@ type UpdateListParams struct {
 	Collapsed  bool
 	Position   string
 	ArchivedAt *time.Time
+	ShowLast   int64
+	ShowDays   bool
 }
 
 func (q *Queries) UpdateList(ctx context.Context, arg UpdateListParams) error {
@@ -1916,6 +2053,8 @@ func (q *Queries) UpdateList(ctx context.Context, arg UpdateListParams) error {
 		arg.Collapsed,
 		arg.Position,
 		arg.ArchivedAt,
+		arg.ShowLast,
+		arg.ShowDays,
 	)
 	return err
 }

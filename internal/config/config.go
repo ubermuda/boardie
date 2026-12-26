@@ -37,6 +37,9 @@ type Config struct {
 	// Releases answers with the latest release, in the form GitHub uses.
 	Releases string `env:"RELEASES_URL" envDefault:"https://api.github.com/repos/ubermuda/boardie/releases/latest"`
 
+	// Gravatar has pictures of people by the hash of their email address.
+	Gravatar string `env:"GRAVATAR_URL" envDefault:"https://gravatar.com/avatar/"`
+
 	SMTP SMTP `envPrefix:"SMTP_"`
 	OIDC OIDC `envPrefix:"OIDC_"`
 

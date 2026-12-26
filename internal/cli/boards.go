@@ -104,7 +104,8 @@ func (a *app) boards() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		v, err := call[boards.BoardView](ctx, a, "GET", "/boards/"+string(b.id)+"?"+url.Values{"list": only, "include": {strings.Join(with, ",")}}.Encode(), nil)
+		q := url.Values{"list": only, "include": {strings.Join(with, ",")}, "recent": {strconv.FormatBool(!a.json)}}
+		v, err := call[boards.BoardView](ctx, a, "GET", "/boards/"+string(b.id)+"?"+q.Encode(), nil)
 		if err != nil || a.json {
 			return a.sayIf(err, v)
 		}
@@ -192,7 +193,13 @@ func (a *app) showBoard(v boards.BoardView, me core.ID) {
 				cards = append(cards, c)
 			}
 		}
-		n := count(len(cards), "card")
+		older := 0
+		for _, o := range v.Older {
+			if o.ListID == l.ID {
+				older = o.Count
+			}
+		}
+		n := count(len(cards)+older, "card")
 		if l.CardLimit > 0 {
 			n += fmt.Sprintf(", limit %d", l.CardLimit)
 		}
@@ -209,6 +216,9 @@ func (a *app) showBoard(v boards.BoardView, me core.ID) {
 					a.comment(m, me, "    ")
 				}
 			}
+		}
+		if older > 0 {
+			a.line("  and %s, see them with --list %q", count(older, "older card"), l.Name)
 		}
 	}
 }
@@ -245,7 +255,7 @@ func archivedMark(yes bool) string {
 }
 
 func (a *app) lists() *cobra.Command {
-	var color, limit string
+	var color, limit, last string
 	var at place
 	add := a.onBoard(command("add <name>", "Add a list to a board", "boardie list add Review --board Website --after Doing", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
 		b, err := a.findBoard(ctx, a.board)
@@ -253,7 +263,7 @@ func (a *app) lists() *cobra.Command {
 			return err
 		}
 		body := obj{"name": args[0]}
-		if err := listFlags(body, color, limit); err != nil {
+		if err := listFlags(body, color, limit, last); err != nil {
 			return err
 		}
 		if err := at.add(ctx, body, a.findList); err != nil {
@@ -267,12 +277,13 @@ func (a *app) lists() *cobra.Command {
 	}))
 	add.Flags().StringVar(&color, "color", "", "sky, lime, amber, rose, lilac or none")
 	add.Flags().StringVar(&limit, "limit", "", "how many cards it should hold at most")
+	add.Flags().StringVar(&last, "show-last", "", showLast)
 	at.flags(add, "list")
 
-	var name, newColor, newLimit string
-	edit := a.onBoard(command("edit <list>", "Change a list's name, color or card limit", "boardie list edit Doing --limit 3", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
+	var name, newColor, newLimit, newLast string
+	edit := a.onBoard(command("edit <list>", "Change a list's name, color, card limit, or how many cards show", "boardie list edit Doing --limit 3\nboardie list edit Done --show-last 7d", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
 		body := some(obj{"name": name})
-		if err := listFlags(body, newColor, newLimit); err != nil {
+		if err := listFlags(body, newColor, newLimit, newLast); err != nil {
 			return err
 		}
 		l, err := a.findList(ctx, args[0])
@@ -288,7 +299,8 @@ func (a *app) lists() *cobra.Command {
 	edit.Flags().StringVar(&name, "name", "", "the new name")
 	edit.Flags().StringVar(&newColor, "color", "", "sky, lime, amber, rose, lilac or none")
 	edit.Flags().StringVar(&newLimit, "limit", "", "how many cards it should hold at most; 0 for no limit")
-	edit.MarkFlagsOneRequired("name", "color", "limit")
+	edit.Flags().StringVar(&newLast, "show-last", "", showLast)
+	edit.MarkFlagsOneRequired("name", "color", "limit", "show-last")
 
 	var to place
 	move := a.onBoard(command("move <list>", "Move a list on its board; without a flag it goes last", "boardie list move Review --after Doing", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
@@ -313,7 +325,9 @@ func (a *app) lists() *cobra.Command {
 	return group("list", "Add, move and change the lists on a board", append([]*cobra.Command{add, edit, move}, all...)...)
 }
 
-func listFlags(body obj, color, limit string) error {
+const showLast = "show only the last cards, such as 20, or 7d for those of the last 7 days; 0 for all"
+
+func listFlags(body obj, color, limit, last string) error {
 	if color != "" {
 		body["color"] = color
 	}
@@ -323,6 +337,14 @@ func listFlags(body obj, color, limit string) error {
 			return fail(exitUsage, "--limit takes a number, such as 3, or 0 for no limit.")
 		}
 		body["cardLimit"] = n
+	}
+	if last != "" {
+		number, days := strings.CutSuffix(last, "d")
+		n, err := strconv.Atoi(number)
+		if err != nil || n < 0 {
+			return fail(exitUsage, "--show-last takes a number of cards, such as 20, or of days, such as 7d, or 0 for all.")
+		}
+		body["showLast"], body["showDays"] = n, days
 	}
 	return nil
 }

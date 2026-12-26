@@ -152,7 +152,13 @@ the faces in comments.
   gives the focus back. Typing goes to the item that starts with it. A board or a list has a dot in its color instead of an icon, and
   the one that is open has the background of something selected.
 - ★ In the menu of a list, *Move left* and *Move right* are side by side, and so are *Collapse*
-  and *Archive list*.
+  and *Archive list*. Lines separate its color, its limits, and those actions.
+- When a list hides its older cards, a quiet line above the cards says how many, with a clock.
+  It is a button that shows them in their places, and then hides them again. It shows 100 at a
+  time, and then *Show more* is next to it.
+- ★ The number next to the name of a list is "20 of 134" while older cards are hidden, and "3/5"
+  with a card limit, which goes first when a list has both. From 1,000 up it is short, such as
+  "20 of 1.2k". The tooltip and screen readers have all of it in words.
 - When a menu doesn't fit, the boards in it scroll, and what is under the line stays.
 - After a click nothing stays focused where it can't be seen, or a stray Space would press
   it again. After a key, the focus stays with what was used.
@@ -250,6 +256,10 @@ the faces in comments.
 ## Forms
 
 - ★ A form to add something hides behind a button: "Add a card", "Add an item".
+- ★ A "New" or "Add" button that stays while its form is open shows an X and "Close" then,
+  and a click closes the form. Use `Opener`: it keeps its width, so it stays under the
+  pointer. The form has no Cancel button next to it, and a title when its first field doesn't
+  say what it is for. "Add a card" is replaced by its form, so nothing changes there.
 - ★ The form to add a card closes when it is left empty. So do other small
   forms, and any form with text in it stays. Use `useLeave`: it waits for the mouse
   button to come up, so that nothing moves under a click.
@@ -396,6 +406,8 @@ the faces in comments.
   or the keyboard is on the icon, and always on touch screens. Focus elsewhere in the
   list doesn't show it, because a card has that after its window closes. Its space is
   always there, so nothing shifts.
+- ★ When a list that expands doesn't fit in view, the board scrolls along with it in one
+  motion, only as far as it takes to show the whole list.
 - ★ In a collapsed list, the space under the name is the same as at its sides. A long
   name stays on one line and is cut off.
 
@@ -453,6 +465,15 @@ the faces in comments.
 - None of it for people who ask their device for less motion. A button that only starts
   motion isn't there for them.
 
+## Messages
+
+- ★ All messages have the same width, 380 px, so that their edges line up in the corner and the
+  buttons stay in the same place. A long text gets more lines. On a phone they fill the width.
+  Opening "While you were away" only makes it taller.
+- ★ Each one starts with an icon that says what it is about. When it also shows that something is
+  being saved, that takes the place of the icon.
+- The icon is gray, and red when something didn't work.
+
 ## New version message
 
 - ★ It is a toast in the bottom right corner. It stays until it is closed, because it can
@@ -462,11 +483,14 @@ the faces in comments.
 - ★ In light mode it is light, because black was too aggressive. All messages have the
   surface and the shadow of a menu, in light and in dark mode.
 - The other messages stay at the bottom in the middle, with the same look. When one of
-  them shows on a window under 1,400 px, this one moves up to make room.
+  them shows on a window under 1,220 px, this one moves up to make room.
 - On a phone it is as wide as the screen, less the margins.
 - An open dialog covers it, because it is never urgent. So does the keyboard of a phone.
 - ★ After an update, a page that is still open suggests a reload. It says so in the same
   message, which takes the place of the one about a new version.
+- ★ That message also links to the release notes of the version.
+- The link is before the button, on the same line. It opens GitHub in a new tab, because the
+  settings only show the notes of a version that isn't installed yet.
 - It never reloads by itself. The button first waits until everything is saved, and asks when
   there is text on the page that isn't.
 
@@ -492,11 +516,12 @@ the faces in comments.
   thin line that says "You stopped reading here", and then the rest. Without anything new
   there is no such line. "Show older" at the end goes further back.
 - It tells what agents, scripts, and other people did, and never what the person did.
+- ★ Each person can turn the message off in the settings. "Recent changes" still opens it.
 - ★ When more comes in, it lights up like a card that an agent changed, with the same
   color and times. Open, only the lines with something new do, or the heading when they are
   folded away. More in a row keeps the light on instead of flashing again. In a tab in the
   background it waits until somebody can see it.
-- Open it is 420 px wide and scrolls when it gets taller than 62% of the window.
+- Open it scrolls when it gets taller than 62% of the window.
 - ★ There are two views, and a switch in the top right corner: by what happened, which is
   the first one shown, and by card. The browser remembers the choice.
 - ★ Switching between them fades from one to the other, in 180 ms, while the message slides
@@ -540,7 +565,7 @@ the faces in comments.
 - ★ A box slides out from under its button and pushes down what is below it, and
   slides back when it closes. When one box takes over from another, they fade
   into each other and only the height moves.
-- The button of an open box is highlighted, and a second click closes the box.
+- The button of an open box is highlighted and says "Close", see [Forms](#forms).
   One box is open at a time.
 - Forms open in place, in a gray box where they were asked for, not in a
   dialog. A box that opens scrolls into view and has the focus. Escape closes it
@@ -647,6 +672,10 @@ the faces in comments.
   picture from `docs/images/bird.svg` and `bird-dark.svg`, so a new bird only has to go there.
 - ★ The form for a new board slides in above what is on the page, also when that is the bird.
 - ★ In the settings *You* comes first, then *People*, then *Agents and scripts*.
+- ★ To change their picture, a person clicks their face in the settings. A pencil covers it
+  while the pointer is on it. On a touch screen a small one always shows at its edge. A menu
+  opens: upload a picture, use a Gravatar, or go back to a color. Gravatar asks for the
+  address in a box, which starts with the one they sign in with.
 - An invite is a plain address to send to somebody, and is only shown once.
 
 ## Emails

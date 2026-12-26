@@ -127,14 +127,15 @@ func (s *Server) peopleRoutes(api huma.API) {
 			}
 			return out, err
 		})
-	add(api, operation("PATCH", "/me", "update-me", inPeople, "Change your name or color", "What is left out stays as it is. Your past changes and comments get the new name too."),
+	add(api, operation("PATCH", "/me", "update-me", inPeople, "Change your name, color, or messages", "What is left out stays as it is. Your past changes and comments get the new name too."),
 		func(ctx context.Context, in *struct {
 			Body struct {
 				Name  *string `json:"name,omitempty" maxLength:"200"`
 				Color *string `json:"color,omitempty" enum:"blue,rose,green,violet,teal,orange,amber,lime"`
+				Recap *bool   `json:"recap,omitempty" doc:"Show a message in the web app about what changed while you were away"`
 			}
 		}) (core.PersonRef, error) {
-			p, err := s.Access.ChangeMe(ctx, in.Body.Name, in.Body.Color)
+			p, err := s.Access.ChangeMe(ctx, in.Body.Name, in.Body.Color, in.Body.Recap)
 			return p.PersonRef, err
 		})
 	picture := operation("PUT", "/me/picture", "set-my-picture", inPeople, "Use a picture instead of the color", "Sent as a form, with the file in it. Boardie keeps a small square version.")
@@ -157,6 +158,38 @@ func (s *Server) peopleRoutes(api huma.API) {
 		p, err := s.Access.SetPicture(ctx, small)
 		return p.PersonRef, err
 	})
+	add(api, operation("POST", "/me/picture/gravatar", "use-my-gravatar", inPeople, "Use your Gravatar", "The server gets the picture from Gravatar once, with a hash of the email address, and keeps a small square version. Do it again to get a newer one."),
+		func(ctx context.Context, in *struct {
+			Body struct {
+				Email string `json:"email,omitempty" maxLength:"254" doc:"The address you use at Gravatar. It isn't kept. Without it, the one you sign in with is used."`
+			}
+		}) (core.PersonRef, error) {
+			if err := person(ctx); err != nil {
+				return core.PersonRef{}, err
+			}
+			email := in.Body.Email
+			if email == "" {
+				p, err := s.Access.Person(ctx, visitor(ctx).Actor.PersonID)
+				if err != nil {
+					return core.PersonRef{}, err
+				}
+				email = p.Email
+			}
+			email, err := access.CleanEmail(email)
+			if err != nil {
+				return core.PersonRef{}, err
+			}
+			f, err := s.Gravatar.Picture(ctx, email)
+			if err != nil {
+				return core.PersonRef{}, err
+			}
+			small, err := s.Attachments.Square(ctx, f)
+			if err != nil {
+				return core.PersonRef{}, err
+			}
+			p, err := s.Access.SetPicture(ctx, small)
+			return p.PersonRef, err
+		})
 	add(api, operation("DELETE", "/me/picture", "remove-my-picture", inPeople, "Go back to the color", ""),
 		func(ctx context.Context, _ *none) (core.PersonRef, error) {
 			p, err := s.Access.SetPicture(ctx, nil)

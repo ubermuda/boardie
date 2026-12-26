@@ -24,6 +24,7 @@ import (
 	"github.com/ubermuda/boardie/internal/boards"
 	"github.com/ubermuda/boardie/internal/config"
 	"github.com/ubermuda/boardie/internal/core"
+	"github.com/ubermuda/boardie/internal/gravatar"
 	"github.com/ubermuda/boardie/internal/live"
 	"github.com/ubermuda/boardie/internal/oauth"
 	"github.com/ubermuda/boardie/internal/room"
@@ -41,6 +42,7 @@ type Deps struct {
 	OAuth       *oauth.Service
 	Attachments *attachments.Service
 	Updates     *updates.Service
+	Gravatar    *gravatar.Service
 	Hub         *live.Hub
 	Journal     core.Journal
 	Sessions    scs.CtxStore

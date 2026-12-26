@@ -42,6 +42,10 @@ type Store interface {
 
 	// Cards returns the cards of a board that are not archived, nor in an archived list.
 	Cards(ctx context.Context, board core.ID) ([]Card, error)
+	// LatestCards returns those of a list that are not archived, the one that came in last
+	// first. CountCards says how many there are from a card on.
+	LatestCards(ctx context.Context, list core.ID, q Latest) ([]Card, error)
+	CountCards(ctx context.Context, list core.ID, from Latest) (int, error)
 	Card(ctx context.Context, person, id core.ID) (Card, error)
 	// CardByCode finds a card by its number and a code its board has or had.
 	CardByCode(ctx context.Context, owner core.ID, board string, number int) (core.ID, error)

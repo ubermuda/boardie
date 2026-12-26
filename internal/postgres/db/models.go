@@ -83,6 +83,7 @@ type Card struct {
 	Number          int32
 	AssigneePerson  *core.ID
 	AssigneeAgent   *core.ID
+	InListSince     time.Time
 }
 
 type CardHistory struct {
@@ -147,6 +148,8 @@ type List struct {
 	Collapsed  bool
 	Position   string
 	ArchivedAt *time.Time
+	ShowLast   int32
+	ShowDays   bool
 }
 
 type OauthChallenge struct {
@@ -203,6 +206,7 @@ type Person struct {
 	CreatedAt    time.Time
 	LastActiveAt *time.Time
 	RemovedAt    *time.Time
+	Quiet        bool
 }
 
 type Picture struct {

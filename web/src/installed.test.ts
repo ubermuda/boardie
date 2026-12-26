@@ -38,6 +38,13 @@ it('notices another version, newer or older, until the first one is back', async
   expect(installed.value).toBe(null)
 })
 
+it('links to the release notes of a published version only', async () => {
+  const { notesOf } = await open('0.8.0')
+  expect(notesOf('0.9.0')).toBe('https://github.com/ubermuda/boardie/releases/tag/v0.9.0')
+  expect(notesOf('0.9.0-beta.1')).toBe('https://github.com/ubermuda/boardie/releases/tag/v0.9.0-beta.1')
+  for (const built of ['0.9.0+4', 'dev', undefined]) expect(notesOf(built)).toBe(false)
+})
+
 it('stays closed until there is yet another version', async () => {
   const { installed } = await open('0.8.0')
   hello('0.9.0')

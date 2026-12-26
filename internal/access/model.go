@@ -37,6 +37,7 @@ type Person struct {
 	InviteUntil  *time.Time
 	CreatedAt    time.Time
 	LastActiveAt *time.Time
+	Quiet        bool // no message about what changed while they were away
 }
 
 // CanSignIn says whether there is any way to sign in.

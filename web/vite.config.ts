@@ -14,12 +14,27 @@ const lighter: Plugin = {
     // It loads what a later file needs along with it. The server's page already names those files.
     if (id.includes('vite/preload-helper')) return 'export const __vitePreload = (load) => load()'
     if (id.includes('marked.esm')) {
-      // How Markdown worked long ago, for those who ask for it. markdown.tsx doesn't.
-      const less = code.replaceAll('this.options.pedantic', 'false').replace(/,pedantic:\w+(?=\})/g, '')
+      // The choices that markdown.tsx makes, so that what the others need can go.
+      const fixed = Object.entries({ pedantic: false, silent: false, gfm: true, breaks: true, extensions: null, hooks: null })
+      let less = fixed.reduce((all, [name, value]) => all.replaceAll('this.options.' + name, String(value)), code).replace(/,pedantic:\w+(?=\})/g, '')
       // What puts the parts together for any options, and an instance of that. markdown.tsx uses the parts.
       const name = (part: string) => new RegExp(`(\\w+) as ${part}\\b`).exec(code)?.[1], end = less.indexOf(`var ${name('Marked')}=class`)
       if (code.length - less.length < 400 || end < 0) throw new Error('marked is no longer built as it was. Look at what vite.config.ts leaves out.')
-      return { code: less.slice(0, end) + `export{${['Lexer', 'Parser', 'Renderer', 'getDefaults'].map((n) => `${name(n)} as ${n}`)}}`, map: null }
+      less = less.slice(0, end) + `export{${['Lexer', 'Parser', 'Renderer', 'getDefaults'].map((n) => `${name(n)} as ${n}`)}}`
+      // Patterns that nothing refers to any more. The build can't tell that making one does nothing else.
+      for (let before = 0; before !== less.length;) {
+        before = less.length
+        const gone = this.parse(less).body.flatMap((line) => line.type === 'VariableDeclaration' ? line.declarations : [])
+          .filter(({ id, init }) => id.type === 'Identifier' && init && 'end' in init && less.match(new RegExp(`(?<![\\w$.])${id.name.replace('$', '\\$')}(?![\\w$])`, 'g'))?.length === 1)
+        for (const { init } of gone.reverse()) less = less.slice(0, init!.start) + '0' + less.slice(init!.end)
+      }
+      return { code: less, map: null }
+    }
+    if (id.includes('fractional-indexing')) {
+      // The checks of an alphabet that nobody passes, and what errors say. actions.ts catches them all.
+      const less = code.replace(/validate(Int)?Digits\(\w+\);/g, '').replace(/throw new Error\((?:"[^"]*"|[^()])*\)/g, 'throw 0')
+      if (code.length - less.length < 400) throw new Error('fractional-indexing is no longer built as it was. Look at what vite.config.ts leaves out.')
+      return { code: less, map: null }
     }
     // Left there by DOMPurify's own build. Without these lines nothing refers to it.
     if (/dompurify.*purify\.es/.test(id)) {
@@ -36,13 +51,19 @@ const lighter: Plugin = {
   },
 }
 
-/** The font without the digits for fractions, which nothing here uses. */
+/** The font without what nothing here uses: the digits for fractions, the heaviest weights,
+ *  letters that style.css has the browser take from another file, and where accents go on
+ *  letters that have no form with one. Browsers place those themselves. */
 const font: Plugin = {
   name: 'font',
   async buildStart() {
     const name = 'figtree-latin-wght-normal.woff2'
-    const every = String.fromCodePoint(...Array.from({ length: 0xd800 }, (_, i) => i), 0xfeff, 0xfffd) // as far as the font has it
-    writeFileSync(here('node_modules/' + name), await subset(readFileSync(here('node_modules/@fontsource-variable/figtree/files/' + name)), every, { targetFormat: 'woff2', keepFeatures: ['ccmp', 'locl', 'rvrn', 'kern', 'mark', 'mkmk', 'tnum'] }))
+    const range = /unicode-range: ([^}]*)/.exec(readFileSync(here('src/style.css'), 'utf8'))![1]!
+    const every = range.match(/[\dA-F]+(-[\dA-F]+)?/g)!.map((r) => {
+      const [from, to = from] = r.split('-').map((x) => parseInt(x, 16))
+      return String.fromCodePoint(...Array.from({ length: to! - from! + 1 }, (_, i) => from! + i))
+    }).join('')
+    writeFileSync(here('node_modules/' + name), await subset(readFileSync(here('node_modules/@fontsource-variable/figtree/files/' + name)), every, { targetFormat: 'woff2', keepFeatures: ['ccmp', 'locl', 'rvrn', 'kern', 'tnum'], variationAxes: { wght: { min: 300, max: 800 } } }))
   },
 }
 
@@ -60,8 +81,8 @@ const bird: Plugin = {
 // The Go server embeds the result.
 export default defineConfig({
   plugins: [lighter, font, bird],
-  // The tests use DOMPurify as it is shipped.
-  test: { server: { deps: { inline: ['dompurify'] } } },
+  // The tests use these as they are shipped.
+  test: { server: { deps: { inline: ['dompurify', 'fractional-indexing', 'marked'] } } },
   build: { outDir: '../internal/web/dist', emptyOutDir: true, target: 'es2023', assetsInlineLimit: 0, modulePreload: false },
   // The font is next to the styles, also when both come from another address (BOARDIE_ASSETS_URL).
   experimental: { renderBuiltUrl: (_, { hostType }) => hostType === 'css' ? { relative: true } : undefined },

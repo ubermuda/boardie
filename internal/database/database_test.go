@@ -39,7 +39,7 @@ func fill(t *testing.T, d database.DB) {
 		values []any
 	}{
 		{"account (only_one, owner_id, local_sign_in, created_at, hidden_is_local)", []any{true, owner, "ask", at, true}},
-		{"people (id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at)", []any{owner, owner, text, true, "rose", "p", text, "h", "i", "s", 3, bin, at, at, at, nil}},
+		{"people (id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet)", []any{owner, owner, text, true, "rose", "p", text, "h", "i", "s", 3, bin, at, at, at, nil, true}},
 		{"pictures (person_id, data)", []any{owner, bin}},
 		{"reset_links (hash, person_id, until)", []any{bin, owner, at}},
 		{"secrets (name, value)", []any{"key", bin}},
@@ -48,8 +48,8 @@ func fill(t *testing.T, d database.DB) {
 		{"boards (id, owner_id, name, color, created_at, archived_at, code, last_card)", []any{board, owner, text, "blue", at, nil, "ABC", 42}},
 		{"board_codes (owner_id, code, board_id)", []any{owner, "ABC", board}},
 		{"board_people (board_id, person_id, role)", []any{board, owner, "admin"}},
-		{"lists (id, board_id, name, color, card_limit, collapsed, position, archived_at)", []any{list, board, text, "", 5, true, "a0", at}},
-		{"cards (id, board_id, list_id, title, description, position, items_done, items_total, comment_count, attachment_count, created_at, archived_at, number)", []any{card, board, list, text, text, "a0", 1, 2, 3, 4, at, at, 42}},
+		{"lists (id, board_id, name, color, card_limit, collapsed, position, archived_at, show_last, show_days)", []any{list, board, text, "", 5, true, "a0", at, 20, true}},
+		{"cards (id, board_id, list_id, title, description, position, items_done, items_total, comment_count, attachment_count, created_at, archived_at, number, in_list_since)", []any{card, board, list, text, text, "a0", 1, 2, 3, 4, at, at, 42, at}},
 		{"checklists (id, card_id, name, position)", []any{checklist, card, text, "a0"}},
 		{"checklist_items (id, checklist_id, card_id, text, done, position)", []any{id[6], checklist, card, text, false, "a1"}},
 		{"comments (id, card_id, author_name, author_automated, text, created_at, edited_at, author_agent, author_color, author_icon, author_person)", []any{id[7], card, text, true, text, at, at, agent, "rose", "claude", owner}},

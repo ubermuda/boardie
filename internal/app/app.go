@@ -18,6 +18,7 @@ import (
 	"github.com/ubermuda/boardie/internal/config"
 	"github.com/ubermuda/boardie/internal/core"
 	"github.com/ubermuda/boardie/internal/database"
+	"github.com/ubermuda/boardie/internal/gravatar"
 	"github.com/ubermuda/boardie/internal/live"
 	"github.com/ubermuda/boardie/internal/mail"
 	"github.com/ubermuda/boardie/internal/mcpserver"
@@ -93,7 +94,7 @@ func New(ctx context.Context, c config.Config, version string) (*App, error) {
 		hidden = gateways()
 	}
 	a.API = api.New(api.Deps{
-		Config: c, Version: version, Boards: a.Boards, Access: a.Access, OAuth: grants, Attachments: a.Files, Updates: a.Updates, Hub: a.Hub, Journal: d,
+		Config: c, Version: version, Boards: a.Boards, Access: a.Access, OAuth: grants, Attachments: a.Files, Updates: a.Updates, Gravatar: gravatar.New(c.Gravatar), Hub: a.Hub, Journal: d,
 		Network:  access.Network{Base: c.Base, Proxies: c.Proxies, Gateways: hidden},
 		Sessions: d.Sessions(), Ping: d.Ping, Stopping: stopping, BrowserSecret: browsers,
 	})

@@ -49,6 +49,7 @@ type Me struct {
 	Owner       bool `json:"owner" doc:"This Boardie is yours, so you decide who else uses it"`
 	Named       bool `json:"named" doc:"False until the owner has said what their name is"`
 	HasPassword bool `json:"hasPassword"`
+	Recap       bool `json:"recap" doc:"The web app shows a message about what changed while they were away"`
 }
 
 // Who is somebody to pick on the local network.
@@ -81,7 +82,7 @@ func (s *Server) Session(ctx context.Context) (Session, error) {
 				return out, err
 			}
 		}
-		out.Person = &Me{PersonRef: p.PersonRef, Owner: p.Owner(), Named: p.Named, HasPassword: p.PasswordHash != ""}
+		out.Person = &Me{PersonRef: p.PersonRef, Owner: p.Owner(), Named: p.Named, HasPassword: p.PasswordHash != "", Recap: !p.Quiet}
 		out.OIDCLinked = s.oidcLinked(p)
 		if !p.Named {
 			if out.HadBoards, err = s.Boards.HasAny(ctx, p.ID); err != nil {

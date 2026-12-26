@@ -6,7 +6,7 @@ import { Choose } from './choose'
 import { go } from './router'
 import { loadPeople, problem, run, session, shownBoard, shownPeople } from './store'
 import type { Role } from './types'
-import { Act, Close, Dialog, icon, Mug, Plus, question, State, Join, later } from './ui'
+import { Act, Close, Dialog, icon, Mug, Opener, question, State, Join, later } from './ui'
 
 const roles = [
   { id: 'read', name: 'Read-only', text: 'See everything, change nothing', icon: icon(Eye) },
@@ -23,7 +23,7 @@ export function Share({ id, close }: { id: string; close: () => void }) {
   const b = shownBoard(id).value, all = shownPeople.value, me = session.value.person!
   // What was picked shows at once, until the server's answer is here.
   const [picked, setPicked] = useState<Record<string, Role | ''>>({}), [adding, setAdding] = useState<{ keys: boolean } | null>(null)
-  const [inviting, setInviting] = useState<Role | null>(null)
+  const [inviting, setInviting] = useState<Role | null>(null), [sent, setSent] = useState(false)
   const add = useRef<HTMLButtonElement>(null)
   useEffect(() => setPicked({}), [b?.people])
   useEffect(() => { loadPeople().catch(() => { problem.value = 'The people couldn’t be loaded. Try again.' }) }, [])
@@ -58,10 +58,10 @@ export function Share({ id, close }: { id: string; close: () => void }) {
           </div>
         )
       })}</div>
-      {admin ? (more.length > 0 || me.owner) && <div><button class="btn sec" ref={add} aria-haspopup="menu" aria-expanded={!!adding} onClick={(e) => setAdding({ keys: !e.detail })}><Plus />Add someone</button></div>
+      {admin ? (more.length > 0 || me.owner) && <div><Opener open={!!inviting && !sent} class="sec" button={add} disabled={sent} aria-haspopup={inviting ? undefined : 'menu'} aria-expanded={!!inviting || !!adding} onClick={(e: MouseEvent) => inviting ? setInviting(null) : setAdding({ keys: !e.detail })}>Add someone</Opener></div>
         : <Act class="btn sec" quiet act={async () => leave()}>Leave this board</Act>}
       {admin && on.length < 2 && !more.length && !me.owner && <p>Nobody else uses this Boardie yet.</p>}
-      {inviting && <Inviting close={() => { setInviting(null); shut() }} leave={() => setInviting(null)} add={(person) => set(person, inviting)}>
+      {inviting && <Inviting sent={() => setSent(true)} close={() => { setInviting(null); setSent(false); setTimeout(shut) }} leave={() => setInviting(null)} add={(person) => set(person, inviting)}>
         <div><p class="l">Access</p><Choose label="Access" value={inviting} options={roles} pick={(to) => setInviting(to as Role)} /></div>
       </Inviting>}
       <p class="hint">Someone’s agents can do what that person can do here, and never more.</p>

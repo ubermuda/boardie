@@ -159,7 +159,7 @@ export interface paths {
         put?: never;
         /**
          * Create a board
-         * @description It starts with the lists To do, Doing and Done, unless you name others.
+         * @description It starts with the lists To do, Doing and Done, unless you name others. Done then shows only its last 20 cards.
          */
         post: operations["create-board"];
         delete?: never;
@@ -704,7 +704,7 @@ export interface paths {
         head?: never;
         /**
          * Change a list
-         * @description Its name, color, card limit, or whether it starts collapsed.
+         * @description Its name, color, card limit, how many cards show, or whether it starts collapsed.
          */
         patch: operations["update-list"];
         trace?: never;
@@ -736,7 +736,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Get the latest cards of a list
+         * @description The front of its cards, 100 at a time, by when they came into the list.
+         */
+        get: operations["latest-cards"];
         put?: never;
         /** Add a card */
         post: operations["create-card"];
@@ -794,7 +798,7 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Change your name or color
+         * Change your name, color, or messages
          * @description What is left out stays as it is. Your past changes and comments get the new name too.
          */
         patch: operations["update-me"];
@@ -816,6 +820,26 @@ export interface paths {
         post?: never;
         /** Go back to the color */
         delete: operations["remove-my-picture"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/picture/gravatar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Use your Gravatar
+         * @description The server gets the picture from Gravatar once, with a hash of the email address, and keeps a small square version. Do it again to get a newer one.
+         */
+        post: operations["use-my-gravatar"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1329,6 +1353,8 @@ export interface components {
             /** @description Of the cards that have one, when asked for */
             descriptions?: components["schemas"]["Description"][];
             lists: components["schemas"]["List"][];
+            /** @description What lists left out, when only recent cards were asked for */
+            older?: components["schemas"]["Older"][];
             /** @description Everyone on it, you included */
             people: components["schemas"]["Member"][];
             /**
@@ -1358,6 +1384,11 @@ export interface components {
             createdAt: string;
             hasDescription: boolean;
             id: string;
+            /**
+             * Format: date-time
+             * @description When it came into its list
+             */
+            inListSince: string;
             /**
              * Format: int64
              * @description Ticked checklist items
@@ -1514,6 +1545,13 @@ export interface components {
              */
             id?: string;
             name: string;
+            /** @description Count days instead of cards */
+            showDays?: boolean;
+            /**
+             * Format: int64
+             * @description Show only the last cards, and hide the older ones
+             */
+            showLast?: number;
         };
         CredentialsBody: {
             email: string;
@@ -1639,6 +1677,11 @@ export interface components {
             hasDescription: boolean;
             id: string;
             /**
+             * Format: date-time
+             * @description When it came into its list
+             */
+            inListSince: string;
+            /**
              * Format: int64
              * @description Ticked checklist items
              */
@@ -1695,6 +1738,17 @@ export interface components {
             name?: string;
             password?: string;
         };
+        LatestCards: {
+            /** @description The one that came into the list last is first */
+            cards: components["schemas"]["Card"][];
+            /** @description What comes after these, unless that was all */
+            older?: components["schemas"]["Older"];
+            /**
+             * Format: int64
+             * @description Last event included
+             */
+            seq: number;
+        };
         List: {
             /** Format: date-time */
             archivedAt?: string;
@@ -1712,6 +1766,13 @@ export interface components {
             name: string;
             /** @description Sorts the lists of a board, compared byte by byte */
             position: string;
+            /** @description True when showLast is a number of days instead of cards */
+            showDays: boolean;
+            /**
+             * Format: int64
+             * @description The web app shows only this many cards, the last that came in, and hides the older ones. 0 shows all. The API has all of them, unless you ask for recent ones
+             */
+            showLast: number;
         };
         ListRef: {
             id: string;
@@ -1733,6 +1794,8 @@ export interface components {
             owner: boolean;
             /** @description Changes with their picture. Left out when they have none */
             picture?: string;
+            /** @description The web app shows a message about what changed while they were away */
+            recap: boolean;
         };
         Member: {
             /**
@@ -1767,6 +1830,16 @@ export interface components {
         Notice: {
             url: string;
             version: string;
+        };
+        Older: {
+            /**
+             * Format: int64
+             * @description How many
+             */
+            count: number;
+            /** @description Where they start. Pass it on to get them */
+            from: string;
+            listId: string;
         };
         PersonRef: {
             /**
@@ -1993,11 +2066,20 @@ export interface components {
             /** @enum {string} */
             color?: "none" | "sky" | "lime" | "amber" | "rose" | "lilac";
             name?: string;
+            /** @description Count days instead of cards */
+            showDays?: boolean;
+            /**
+             * Format: int64
+             * @description Show only the last cards, and hide the older ones. 0 shows all
+             */
+            showLast?: number;
         };
         "Update-meRequest": {
             /** @enum {string} */
             color?: "blue" | "rose" | "green" | "violet" | "teal" | "orange" | "amber" | "lime";
             name?: string;
+            /** @description Show a message in the web app about what changed while you were away */
+            recap?: boolean;
         };
         "Update-sign-in-settingsRequest": {
             /** @description Count every visit as local when Docker hides where it comes from. If the app can be reached from a public network, those visitors count as local too */
@@ -2020,6 +2102,10 @@ export interface components {
             latest?: components["schemas"]["Release"];
             /** @description The latest release is newer than this version. Always false when it isn’t known which release this version is based on. */
             newer: boolean;
+        };
+        "Use-my-gravatarRequest": {
+            /** @description The address you use at Gravatar. It isn't kept. Without it, the one you sign in with is used. */
+            email?: string;
         };
         Who: {
             /**
@@ -2087,6 +2173,7 @@ export type Invited = components['schemas']['Invited'];
 export type InviteRequest = components['schemas']['InviteRequest'];
 export type Item = components['schemas']['Item'];
 export type JoinRequest = components['schemas']['JoinRequest'];
+export type LatestCards = components['schemas']['LatestCards'];
 export type List = components['schemas']['List'];
 export type ListRef = components['schemas']['ListRef'];
 export type Me = components['schemas']['Me'];
@@ -2094,6 +2181,7 @@ export type Member = components['schemas']['Member'];
 export type MoveCardRequest = components['schemas']['Move-cardRequest'];
 export type Next = components['schemas']['Next'];
 export type Notice = components['schemas']['Notice'];
+export type Older = components['schemas']['Older'];
 export type PersonRef = components['schemas']['PersonRef'];
 export type PickPersonRequest = components['schemas']['Pick-personRequest'];
 export type Placement = components['schemas']['Placement'];
@@ -2120,6 +2208,7 @@ export type UpdateMeRequest = components['schemas']['Update-meRequest'];
 export type UpdateSignInSettingsRequest = components['schemas']['Update-sign-in-settingsRequest'];
 export type UpdateUpdatesRequest = components['schemas']['Update-updatesRequest'];
 export type Updates = components['schemas']['Updates'];
+export type UseMyGravatarRequest = components['schemas']['Use-my-gravatarRequest'];
 export type Who = components['schemas']['Who'];
 export type $defs = Record<string, never>;
 export interface operations {
@@ -2509,6 +2598,8 @@ export interface operations {
                 include?: ("descriptions" | "comments")[];
                 /** @description Only this list, by ID or name. Repeat it for more */
                 list?: string[];
+                /** @description Leave out the older cards of lists that show only their last ones. A list that you ask for by name always has all of them */
+                recent?: boolean;
             };
             header?: never;
             path: {
@@ -3766,6 +3857,40 @@ export interface operations {
             };
         };
     };
+    "latest-cards": {
+        parameters: {
+            query?: {
+                /** @description What older said, on the board or in the answer before. Without it, it starts with the latest card */
+                from?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LatestCards"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "create-card": {
         parameters: {
             query?: never;
@@ -3942,6 +4067,39 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonRef"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "use-my-gravatar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Use-my-gravatarRequest"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {

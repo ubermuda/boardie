@@ -43,8 +43,11 @@ type (
 		Name      string  `json:"name"`
 		Color     string  `json:"color,omitempty"`
 		CardLimit int     `json:"cardLimit,omitempty"`
+		ShowLast  int     `json:"showLast,omitempty" jsonschema:"only this many cards show, the last that came in, or those of this many days with showDays"`
+		ShowDays  bool    `json:"showDays,omitempty"`
 		Collapsed bool    `json:"collapsed,omitempty"`
 		Cards     []front `json:"cards,omitempty" jsonschema:"in the order shown, from top to bottom"`
+		Older     int     `json:"olderCards,omitempty" jsonschema:"how many older cards are left out here. Ask for this list in lists to get them too"`
 	}
 	front struct {
 		Code           string    `json:"code" jsonschema:"works as its ID"`
@@ -173,7 +176,7 @@ func people(all []boards.Member) (names []string) {
 }
 
 func toList(l boards.List) list {
-	return list{ID: l.ID, Name: l.Name, Color: l.Color, CardLimit: l.CardLimit, Collapsed: l.Collapsed}
+	return list{ID: l.ID, Name: l.Name, Color: l.Color, CardLimit: l.CardLimit, ShowLast: l.ShowLast, ShowDays: l.ShowDays, Collapsed: l.Collapsed}
 }
 
 func (s *Server) placed(c boards.Card) placedCard {
@@ -241,14 +244,14 @@ func (s *Server) tools(srv *toolbox) {
 			}
 			return out, err
 		})
-	add(srv, reads, "get_board", "Get a board", "Shows a board, or only some of its lists, with the cards in them. get_card shows everything on one card.",
+	add(srv, reads, "get_board", "Get a board", "Shows a board, or only some of its lists, with the cards in them. A list can leave out its older cards, unless you ask for it in lists. get_card shows everything on one card.",
 		func(ctx context.Context, in struct {
 			BoardID      core.ID  `json:"boardId" jsonschema:"ID or code, such as HOME"`
 			Lists        []string `json:"lists,omitempty" jsonschema:"only these lists, by ID or name"`
 			Descriptions bool     `json:"descriptions,omitempty" jsonschema:"also the cards' descriptions"`
 			Comments     bool     `json:"comments,omitempty" jsonschema:"also the texts of the comments"`
 		}) (wholeBoard, error) {
-			v, err := s.boards.BoardPart(ctx, in.BoardID, boards.Part{Lists: in.Lists, Descriptions: in.Descriptions, Comments: in.Comments})
+			v, err := s.boards.BoardPart(ctx, in.BoardID, boards.Part{Lists: in.Lists, Descriptions: in.Descriptions, Comments: in.Comments, Recent: true})
 			if err != nil {
 				return wholeBoard{}, err
 			}
@@ -264,6 +267,9 @@ func (s *Server) tools(srv *toolbox) {
 			}
 			for _, m := range v.Comments {
 				said[m.CardID] = append(said[m.CardID], toComment(ctx, m))
+			}
+			for _, o := range v.Older {
+				out.Lists[at[o.ListID]].Older = o.Count
 			}
 			for _, c := range v.Cards {
 				f := front{Code: c.Code, Title: c.Title, Assignee: assignee(ctx, c), Description: texts[c.ID], CommentTexts: said[c.ID], Attachments: c.Attachments}
@@ -384,19 +390,23 @@ func (s *Server) tools(srv *toolbox) {
 			Name      string  `json:"name"`
 			Color     string  `json:"color,omitempty" jsonschema:"none, sky, lime, amber, rose or lilac"`
 			CardLimit int     `json:"cardLimit,omitempty" jsonschema:"the list is highlighted when it has more cards than this"`
+			ShowLast  int     `json:"showLast,omitempty" jsonschema:"show only the last cards, for a list such as Done. The older ones are hidden, not archived"`
+			ShowDays  bool    `json:"showDays,omitempty" jsonschema:"showLast counts days instead of cards"`
 		}) (list, error) {
-			l, err := s.boards.CreateList(ctx, in.BoardID, boards.NewList{Name: in.Name, Color: in.Color, CardLimit: in.CardLimit, Placement: in.to()})
+			l, err := s.boards.CreateList(ctx, in.BoardID, boards.NewList{Name: in.Name, Color: in.Color, CardLimit: in.CardLimit, ShowLast: in.ShowLast, ShowDays: in.ShowDays, Placement: in.to()})
 			return toList(l), err
 		})
-	add(srv, repeats, "update_list", "Change a list", "Changes a list's name, color, card limit, or whether it starts collapsed.",
+	add(srv, repeats, "update_list", "Change a list", "Changes a list's name, color, card limit, how many cards show, or whether it starts collapsed.",
 		func(ctx context.Context, in struct {
 			ListID    core.ID `json:"listId"`
 			Name      *string `json:"name,omitempty"`
 			Color     *string `json:"color,omitempty" jsonschema:"none, sky, lime, amber, rose or lilac"`
 			CardLimit *int    `json:"cardLimit,omitempty" jsonschema:"0 removes the limit"`
+			ShowLast  *int    `json:"showLast,omitempty" jsonschema:"show only the last cards, for a list such as Done. The older ones are hidden, not archived. 0 shows all"`
+			ShowDays  *bool   `json:"showDays,omitempty" jsonschema:"showLast counts days instead of cards"`
 			Collapsed *bool   `json:"collapsed,omitempty" jsonschema:"for browsers that have not shown the list yet, the others remember their own"`
 		}) (list, error) {
-			l, err := s.boards.UpdateList(ctx, in.ListID, boards.ListPatch{Name: in.Name, Color: in.Color, CardLimit: in.CardLimit, Collapsed: in.Collapsed})
+			l, err := s.boards.UpdateList(ctx, in.ListID, boards.ListPatch{Name: in.Name, Color: in.Color, CardLimit: in.CardLimit, ShowLast: in.ShowLast, ShowDays: in.ShowDays, Collapsed: in.Collapsed})
 			return toList(l), err
 		})
 	add(srv, repeats, "move_list", "Move a list", "Moves a list to another place on its board.",

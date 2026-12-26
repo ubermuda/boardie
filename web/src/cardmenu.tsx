@@ -82,13 +82,13 @@ export function Menu({ x, y, other, above, width, page, label, take, close, chil
 
 export function CardMenu({ b, rename, follow }: { b: ShownBoard; rename: (id: string) => void; follow: (id: string) => void }) {
   const m = cardMenu.value
-  const list = m && b.lists.find((l) => b.cards.get(l.id)!.some((c) => c.id === m.id))
+  const list = m && b.lists.find((l) => b.seen.get(l.id)!.some((c) => c.id === m.id))
   // Somebody else can archive the card meanwhile.
   return list ? <Shown key={`${m.id} ${m.x} ${m.y}`} b={b} list={list.id} m={m} rename={rename} follow={follow} /> : null
 }
 
 function Shown({ b, list, m, rename, follow }: { b: ShownBoard; list: string; m: NonNullable<typeof cardMenu.value>; rename: (id: string) => void; follow: (id: string) => void }) {
-  const { id } = m, cards = b.cards.get(list)!, i = cards.findIndex((c) => c.id === id)
+  const { id } = m, cards = b.seen.get(list)!, i = cards.findIndex((c) => c.id === id)
   const [sub, setSub] = useState<{ x: number; y: number; other: number; keys: boolean } | null>(null)
   const parent = useRef<HTMLButtonElement>(null), timer = useRef(0)
   const close = () => { cardMenu.value = null; if (!m.finger) document.querySelector<HTMLElement>(`[data-card="${id}"]`)?.focus({ preventScroll: true }) }
@@ -104,7 +104,7 @@ function Shown({ b, list, m, rename, follow }: { b: ShownBoard; list: string; m:
   const back = () => { setSub(null); parent.current?.focus() }
   const copy = () => {
     const no = () => { problem.value = 'The link couldn’t be copied. Open the card and copy its address.' }
-    navigator.clipboard?.writeText(location.origin + cardPath(id)).then(() => toast('Link copied'), no) ?? no()
+    navigator.clipboard?.writeText(location.origin + cardPath(id)).then(() => toast('Link copied', 'link'), no) ?? no()
   }
   const item = (Icon: typeof Open, text: string, act: () => void, off = false) => <button class="item" role="menuitem" disabled={off} onClick={act} onPointerEnter={elsewhere}><Icon />{text}</button>
   const paged = !!m.finger && !!sub

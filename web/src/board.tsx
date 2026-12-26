@@ -10,10 +10,10 @@ import { fold, settle } from './folds'
 import { letters } from './keyboard'
 import { Cards, Name, Panel, Row } from './lists'
 import { recall, recent } from './recap'
-import { byPosition, canEdit, expectCard, loadAgents, loadBoard, shownAgents, role, run, shownBoard, states, touched, type ShownBoard, type Touch } from './store'
+import { byPosition, canEdit, expectCard, loadAgents, loadBoard, loadOlder, opened, shownAgents, role, run, shownBoard, states, touched, type ShownBoard, type Touch } from './store'
 import { toast } from './toast'
 import type { Card, List } from './types'
-import { Act, By, Check, Clip, Cog, Dots, Edit, focus, Fold, Heads, icon, later, list as names, Mark, nameOf, others, plural, Plus, Pop, question, saving, Speech, State, Text, useLeave, Wait } from './ui'
+import { Act, By, Check, Clip, Cog, Dots, Edit, focus, Fold, Heads, icon, later, list as names, Mark, nameOf, others, plural, Plus, Pop, question, saving, Seg, Speech, State, Text, useLeave, Wait } from './ui'
 
 const Past = icon(Clock), Box = icon(Archive), Give = icon(Out), Group = icon(Users), Look = icon(Eye, 14), Left = icon(ArrowLeft), Right = icon(ArrowRight)
 const Share = later(() => import('./rest').then((m) => m.Share))
@@ -79,22 +79,22 @@ function Lists({ b }: { b: ShownBoard }) {
   // when somebody archives the list meanwhile.
   const on = adding.value, before = useRef<List[]>([])
   // A new card goes below all the others, so then they have to be there.
-  const room = useRoom(Math.max(0, ...[...b.cards.values()].map((c) => c.length)), !!on)
+  const room = useRoom(Math.max(0, ...[...b.seen.values()].map((c) => c.length)), !!on)
   const gone = on && typed.trim() && !b.lists.some((l) => l.id === on) ? before.current.find((l) => l.id === on) : undefined
   const lists = gone ? [...b.lists, gone].sort(byPosition) : b.lists
   before.current = lists
   useEffect(() => settle(b.board.id, b.lists), [b])
   // What is in the hand can be archived by somebody else.
   const lost = !!d && (d.kind === 'list' ? !b.lists.some((l) => l.id === d.id) : ![...b.cards.values()].some((cs) => cs.some((c) => c.id === d.id)))
-  useEffect(() => { if (lost) { toast(`${d!.title} was archived meanwhile`); cancel() } }, [lost])
+  useEffect(() => { if (lost) { toast(`${d!.title} was archived meanwhile`, 'archived'); cancel() } }, [lost])
   const space = () => <div key="hole" class="hole" style={`width:${d!.w}px;height:${Math.min(d!.h, 260)}px`} />
   for (const l of lists) {
-    if (l === gone) { out.push(<Column key={l.id} list={l} cards={[]} room={room} index={0} last moving={false} gone />); continue }
+    if (l === gone) { out.push(<Column key={l.id} list={l} cards={[]} count={{ all: 0, older: 0, away: 0 }} room={room} index={0} last moving={false} gone />); continue }
     const i = b.lists.indexOf(l)
     const moving = d?.kind === 'list' && d.id === l.id
     if (!moving && hole === at) out.push(space())
     if (!moving) at++
-    out.push(<Column key={l.id} list={l} cards={b.cards.get(l.id)!} room={room} index={i} last={i === b.lists.length - 1} moving={moving} />)
+    out.push(<Column key={l.id} list={l} cards={b.seen.get(l.id)!} count={b.counts.get(l.id)!} room={room} index={i} last={i === b.lists.length - 1} moving={moving} />)
   }
   if (d?.kind === 'list' && hole >= at) out.push(space())
   return (
@@ -106,7 +106,10 @@ function Lists({ b }: { b: ShownBoard }) {
   )
 }
 
-function Column({ list: l, cards, room, index, last, moving, gone }: { list: List; cards: Card[]; room: number; index: number; last: boolean; moving: boolean; gone?: boolean }) {
+/** 1,234 is 1.2k. */
+const short = (n: number) => n < 1000 ? n : Math.floor(n / 100) / 10 + 'k'
+
+function Column({ list: l, cards, count: { all, older, away }, room, index, last, moving, gone }: { list: List; cards: Card[]; count: { all: number; older: number; away: number }; room: number; index: number; last: boolean; moving: boolean; gone?: boolean }) {
   const hole = useComputed(() => over.value?.list === l.id ? over.value.index : -1).value
   const aim = useComputed(() => drag.value?.kind === 'card' && over.value?.list === l.id).value
   const lifted = useComputed(() => drag.value?.kind === 'card' && cards.some((c) => c.id === drag.value!.id) ? drag.value.id : '').value
@@ -114,7 +117,11 @@ function Column({ list: l, cards, room, index, last, moving, gone }: { list: Lis
   const isRenaming = useComputed(() => renaming.value === l.id).value
   const menuOpen = useComputed(() => menu.value === l.id).value
   const isAdding = useComputed(() => adding.value === l.id).value
-  const hot = touched.value, saves = states.value
+  const hot = touched.value, saves = states.value, open = opened.value.includes(l.id)
+  const said = l.cardLimit ? `${plural(all, 'card')}, limit ${l.cardLimit}` : cards.length < all ? `${cards.length} of ${plural(all, 'card')}` : plural(all, 'card')
+  // When a recent card leaves, an older one takes its place.
+  const lacks = away > 0 && !l.showDays && cards.length < l.showLast
+  useEffect(() => { if (lacks) loadOlder(l.boardId, l.id) }, [lacks, cards.length])
   // It stays open while somebody is busy in it, and collapses after that.
   const shut = l.collapsed && !gone && !isAdding && !isRenaming && !menuOpen
   const down = (e: PointerEvent) => { if (!gone && !reads()) press(e, 'list', l.boardId) }
@@ -123,7 +130,7 @@ function Column({ list: l, cards, room, index, last, moving, gone }: { list: Lis
 
   if (shut) return (
     <Panel shut data-lc={l.color} data-list={l.id} data-title={l.name} data-shut="y" data-aim={aim ? 'y' : undefined} style={moving ? 'display:none' : ''}>
-      <button class="open" onPointerDown={down} onClick={collapse} aria-label={`Expand ${l.name}`}><span>{cards.length}</span><span class="side"><Name text={l.name} /></span></button><State id={l.id} />
+      <button class="open" onPointerDown={down} onClick={collapse} aria-label={`Expand ${l.name}`}><span>{short(all)}</span><span class="side"><Name text={l.name} /></span></button><State id={l.id} />
     </Panel>
   )
   const items: JSX.Element[] = []
@@ -136,17 +143,21 @@ function Column({ list: l, cards, room, index, last, moving, gone }: { list: Lis
   }
   if (hole >= n) space()
   return (
-    <Panel shut={false} data-lc={l.color} data-list={gone ? undefined : l.id} data-title={l.name} data-over={l.cardLimit > 0 && cards.length > l.cardLimit ? 'y' : 'n'} aria-label={l.name} style={moving ? 'display:none' : ''}>
+    <Panel shut={false} data-lc={l.color} data-list={gone ? undefined : l.id} data-title={l.name} data-over={l.cardLimit > 0 && all > l.cardLimit ? 'y' : 'n'} aria-label={l.name} style={moving ? 'display:none' : ''}>
       <div class="lh" onPointerDown={down}>
         {isRenaming
           ? <Edit aria-label="List name" take={focus} value={l.name} save={(name) => updateList(l.id, { name })} done={() => { renaming.value = null }} />
           : reads() ? <span class="name still"><Name text={l.name} /></span> : <button class="name" data-tip="Rename" onClick={() => { if (!gone && !dropped() && canEdit()) renaming.value = l.id }}><Name text={l.name} /></button>}
-        <span class="num" aria-label={l.cardLimit ? `${plural(cards.length, 'card')}, limit ${l.cardLimit}` : plural(cards.length, 'card')}>{l.cardLimit ? `${cards.length} of ${l.cardLimit}` : cards.length}</span>
+        <span class="num" role="img" aria-label={said} data-tip={said}>{l.cardLimit ? `${all}/${l.cardLimit}` : cards.length < all ? `${cards.length} of ${short(all)}` : short(all)}</span>
         <State id={l.id} />
         {!gone && <button class="ico fold" aria-label={`Collapse ${l.name}`} data-tip="Collapse" onClick={collapse}><Fold /></button>}
         {!gone && !reads() && <button class="ico" aria-label={`Options for ${l.name}`} aria-expanded={menuOpen} onClick={() => { menu.value = menuOpen ? null : l.id }}><Dots /></button>}
       </div>
       {menuOpen && <ListMenu list={l} index={index} last={last} collapse={collapse} />}
+      {older > 0 && <div class="older">
+        <Act class="item" quiet aria-expanded={open} act={async () => { if (!open && older === away) await loadOlder(l.boardId, l.id); opened.value = open ? opened.value.filter((x) => x !== l.id) : [...opened.value, l.id] }}><Past />{open ? 'Hide older cards' : `Show ${away > 100 ? `100 of ${short(older)}` : older} older card${older === 1 ? '' : 's'}`}</Act>
+        {open && away > 0 && <Act class="item" quiet act={() => loadOlder(l.boardId, l.id)}>Show more</Act>}
+      </div>}
       <Cards>{items}{isAdding && <AddCard list={l} gone={!!gone} />}</Cards><Bar />
       {!isAdding && !reads() && <button class="item add" onClick={() => { adding.value = l.id }}><Plus />Add a card</button>}
     </Panel>
@@ -155,15 +166,23 @@ function Column({ list: l, cards, room, index, last, moving, gone }: { list: Lis
 
 function ListMenu({ list: l, index, last, collapse }: { list: List; index: number; last: boolean; collapse: (e: MouseEvent) => void }) {
   const close = () => { menu.value = null }
+  const enter = (e: { key: string; currentTarget: HTMLInputElement }) => { if (e.key === 'Enter') { e.currentTarget.blur(); close() } }
+  const typedNumber = (e: { currentTarget: HTMLInputElement }) => Math.min(9999, Math.max(0, parseInt(e.currentTarget.value, 10) || 0))
   return (
     <Pop close={close} style="top:48px;right:6px;width:268px">
       <p class="lab">Color</p>
       <div class="sws">{listColors.map((c) => <button key={c} class="sw" data-lc={c} aria-label={c === 'none' ? 'No color' : c} aria-pressed={l.color === c} onClick={() => updateList(l.id, { color: c })}>{c === 'none' ? '–' : ''}</button>)}</div>
       <label class="l" for="limit">Card limit</label>
       <input class="field" id="limit" type="number" min="0" inputMode="numeric" placeholder="No limit" defaultValue={l.cardLimit ? String(l.cardLimit) : ''}
-        onKeyDown={(e) => { if (e.key === 'Enter') { e.currentTarget.blur(); close() } }}
-        onChange={(e) => { const n = Math.min(9999, Math.max(0, parseInt(e.currentTarget.value, 10) || 0)); if (n !== l.cardLimit) updateList(l.id, { cardLimit: n }) }} />
-      <p class="hint" style="margin:6px 0 8px">Past the limit the list is outlined. You can still add cards.</p>
+        onKeyDown={enter}
+        onChange={(e) => { const n = typedNumber(e); if (n !== l.cardLimit) updateList(l.id, { cardLimit: n }) }} />
+      <p class="hint" style="margin:6px 0 14px">Past the limit the list is outlined. You can still add cards.</p>
+      <label class="l" for="last">Show only the last</label>
+      <div class="last">
+        <input class="field" id="last" type="number" min="0" inputMode="numeric" placeholder="All" defaultValue={l.showLast ? String(l.showLast) : ''} onKeyDown={enter} onChange={(e) => { const n = typedNumber(e); if (n !== l.showLast) updateList(l.id, { showLast: n }) }} />
+        <Seg label="Count" options={[{ id: 'cards', label: 'Cards' }, { id: 'days', label: 'Days' }]} value={l.showDays ? 'days' : 'cards'} pick={(id) => updateList(l.id, { showDays: id === 'days' })} />
+      </div>
+      <p class="hint" style="margin:6px 0 8px">Older cards are hidden, not archived.</p>
       <div class="abreast">
         <button class="item" disabled={!index} onClick={() => moveList(l.boardId, l.id, index - 1)}><Left />Move left</button>
         <button class="item" disabled={last} onClick={() => moveList(l.boardId, l.id, index + 1)}><Right />Move right</button>
@@ -300,8 +319,8 @@ function keys(e: KeyboardEvent, id: string) {
   if (!b) return
   const on = t.closest<HTMLElement>('[data-card]')?.dataset.card
   const open = b.lists.filter((l) => !l.collapsed), k = letters.value || e.key.length > 1 ? e.key.toLowerCase() : ''
-  const li = open.findIndex((l) => b.cards.get(l.id)!.some((c) => c.id === on))
-  const cards = li >= 0 ? b.cards.get(open[li]!.id)! : [], i = cards.findIndex((c) => c.id === on)
+  const li = open.findIndex((l) => b.seen.get(l.id)!.some((c) => c.id === on))
+  const cards = li >= 0 ? b.seen.get(open[li]!.id)! : [], i = cards.findIndex((c) => c.id === on)
   if (k === 'm' && i >= 0) { e.preventDefault(); return menuAt(cardEl(on!)!) }
   if (reads() && (e.shiftKey || !k.startsWith('arrow'))) return
   if (k === 'n' && open.length) { e.preventDefault(); menu.value = null; adding.value = (open[li] ?? open[0]!).id; return }
@@ -312,7 +331,7 @@ function keys(e: KeyboardEvent, id: string) {
   }
   if (!k.startsWith('arrow')) return
   if (i < 0) {
-    const first = open.map((l) => b.cards.get(l.id)![0]).find(Boolean)
+    const first = open.map((l) => b.seen.get(l.id)![0]).find(Boolean)
     if (first && t === document.body) { e.preventDefault(); cardEl(first.id)?.focus() }
     return
   }
@@ -326,11 +345,11 @@ function keys(e: KeyboardEvent, id: string) {
   const step = k === 'arrowleft' ? -1 : 1
   if (e.shiftKey) {
     const to = open[li + step]
-    if (to) { wantFocus = on!; moveCard(id, on!, to.id, Math.min(i, b.cards.get(to.id)!.length)) }
+    if (to) { wantFocus = on!; moveCard(id, on!, to.id, Math.min(i, b.seen.get(to.id)!.length)) }
     return
   }
   for (let j = li + step; open[j]; j += step) {
-    const other = b.cards.get(open[j]!.id)!
+    const other = b.seen.get(open[j]!.id)!
     if (other.length) return cardEl(other[Math.min(i, other.length - 1)]!.id)?.focus()
   }
 }

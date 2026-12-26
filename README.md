@@ -36,6 +36,7 @@ to do those well:
 - Cards that you can assign to a person or an agent
 - Short codes and links for boards and cards, such as `HOME-42`
 - List colors, card limits, and collapsible lists
+- Lists that show only their last cards, such as those of the last 7 days
 - Markdown descriptions, checklists, comments, and file attachments
 - A history of every change to a card
 - An archive for cards, lists, and boards
@@ -252,9 +253,9 @@ The server is written in Go and the web app in TypeScript with Preact.
 things look and behave, and [docs/decisions](docs/decisions/README.md) what was decided
 and why.
 
-Bug reports and pull requests are welcome. For anything big, open an
-[issue](https://github.com/ubermuda/boardie/issues) first. GitHub runs the checks on
-every pull request, with PostgreSQL 15 to 19 and SQLite.
+Bug reports are welcome: open an [issue](https://github.com/ubermuda/boardie/issues).
+Boardie doesn't accept pull requests from others for now. GitHub runs the checks on every
+change, with PostgreSQL 15 to 19 and SQLite.
 
 ## License
 

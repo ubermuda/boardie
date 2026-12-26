@@ -396,7 +396,7 @@ function You() {
       </Menu>
     </div>}
     <div class="rows">
-      <div class="row split"><div class="mid"><h3>Email and password</h3><p class="hint">{s.email || (s.oidcLinked || !picks ? 'Not set up' : `Not set up, so anyone on this network can pick “${me.name}”. With a password only you can, and you can sign in from any other network.`)}</p></div><Opener open={changing} class="sm sec" icon={s.email ? null : undefined} button={opener} onClick={() => setChanging(!changing)}>{s.email ? 'Change password' : 'Add'}</Opener></div>
+      <div class="row split"><div class="mid"><h3>Email and password</h3><p class="hint">{s.email || (s.oidcLinked || !picks ? 'Not set up' : `Not set up, so anyone on this network can pick “${me.name}”. With a password only you can, and you can sign in from any other network.`)}</p></div><Opener open={changing} class="sm sec" icon={s.email ? Pen : undefined} button={opener} onClick={() => setChanging(!changing)}>{s.email ? 'Change password' : 'Add'}</Opener></div>
       {changing && (s.email ? <ChangePassword close={close} leave={shut} /> : <AddPassword close={close} leave={shut} done={load} />)}
       {name && <div class="row"><div class="mid"><h3>{name}</h3><p class="hint">{s.oidcLinked ? 'Connected' : 'Not connected yet'}</p></div>
         {s.oidcLinked ? <button class="btn sm sec" onClick={unlink}>Disconnect</button> : <Act class="btn sm sec" act={link}>Connect</Act>}</div>}

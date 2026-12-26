@@ -263,6 +263,8 @@ the faces in comments.
   and a click closes the form. Use `Opener`: it keeps its width, so it stays under the
   pointer. The form has no Cancel button next to it, and a title when its first field doesn't
   say what it is for. "Add a card" is replaced by its form, so nothing changes there.
+- ★ The plus turns into the X in 180 ms, on its way to its new place. One label fades out
+  before the other fades in.
 - ★ The form to add a card closes when it is left empty. So do other small
   forms, and any form with text in it stays. Use `useLeave`: it waits for the mouse
   button to come up, so that nothing moves under a click.

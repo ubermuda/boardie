@@ -20,8 +20,8 @@ export const Down = icon(ChevronDown, 16, 2)
 export const Cog = icon(Settings)
 export const Fold = icon(ChevronsRightLeft, 20, 1.7)
 export const Dots = icon(Ellipsis, 20, 2.6)
-/** The bird. Its blue is lighter in the dark, whichever way that was chosen. */
-export const bird = { box: '108 125 1010 1010', body: 'M492 498C490.3 336.1 605.2 189.4 762.1 189.4C860.5 189.4 933.4 237.9 983.6 321.6C999.6 328.5 1081.3 360.9 1087.6 364.4C1096.7 369.4 1104.4 375.9 1104.4 387.1C1104.4 396.8 1099.2 402 1093.1 407.1C1085.6 413.5 1044.7 438.3 1031.9 447.9C1007.1 466.5 992.4 488.6 992.4 520.1C992.4 560.1 993.4 599.9 993.4 640.1C993.4 726.6 981.9 805.6 935.1 880.4C864.3 993.7 715.3 1071.4 582.9 1071.4C467.4 1071.4 354.6 1008.3 297 881C344 904 381 917 435 917C556 917 722 828 722 691C722 626 679 574 622 548C582 529 534 516 492 498Z', wing: 'M247.1 425.6C273.2 425.6 294.5 432.8 317.6 444.4C375.1 473.1 418.1 499.4 480.4 525.9C521.2 543.2 575.9 559.4 609.4 574.9C655.2 596.1 691.9 637.8 691.9 690.1C691.9 804.3 548.2 887.4 434.9 887.4C257.2 887.4 121.6 690.5 121.6 556.9C121.6 484 177.3 425.6 247.1 425.6Z' }
+/** The bird. Its blue is lighter in the dark, whichever way that was chosen. Whole numbers are close enough at this size. */
+export const bird = { box: '108 125 1010 1010', body: 'M492 498C490 336 605 189 762 189C860 189 933 238 984 322C1000 328 1081 361 1088 364C1097 369 1104 376 1104 387C1104 397 1099 402 1093 407C1086 414 1045 438 1032 448C1007 466 992 489 992 520C992 560 993 600 993 640C993 727 982 806 935 880C864 994 715 1071 583 1071C467 1071 355 1008 297 881C344 904 381 917 435 917C556 917 722 828 722 691C722 626 679 574 622 548C582 529 534 516 492 498Z', wing: 'M247 426C273 426 294 433 318 444C375 473 418 499 480 526C521 543 576 559 609 575C655 596 692 638 692 690C692 804 548 887 435 887C257 887 122 690 122 557C122 484 177 426 247 426Z' }
 /** `flaps` is once, when it appears. */
 export const Logo = ({ size = 26, flaps = false }: { size?: number; flaps?: boolean }) => <svg class={'logo' + (flaps ? ' flaps' : '')} width={size} height={size} viewBox={bird.box} aria-hidden="true"><path fill-rule="evenodd" d={bird.body + 'M783.9 374.6a50.2 50.2 0 1 0 100.4 0a50.2 50.2 0 1 0 -100.4 0Z'} /><path d={bird.wing} /></svg>
 export const Text = icon(TextAlignStart)
@@ -81,9 +81,26 @@ export function Pop({ close, children, class: c = '', style }: { close: () => vo
 }
 
 /** A button that opens a form under it, and closes it again. Its width stays the same, so it stays under the pointer. */
-export const Opener = ({ open, icon: Icon = Plus, button, class: c = '', children, ...rest }: { open: boolean; icon?: typeof Plus | null; button: Ref<HTMLButtonElement>; class?: string; children: ComponentChildren } & Record<string, unknown>) => (
-  <button class={'btn opens ' + c} ref={button} data-open={open} aria-expanded={open} {...rest}><span>{Icon && <Icon />}{children}</span><span><Shut />Close</span></button>
-)
+export function Opener({ open, icon: Icon = Plus, button, class: c = '', children, ...rest }: { open: boolean; icon?: typeof Plus | undefined; button: Ref<HTMLButtonElement>; class?: string; children: ComponentChildren } & Record<string, unknown>) {
+  const ref = useRef<HTMLSpanElement>(null), was = useRef(open)
+  // A plus is a cross that is turned, so both icons turn on the same spot and look like one.
+  useLayoutEffect(() => {
+    if (was.current === open) return
+    was.current = open
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const both = [ref.current!, ref.current!.nextElementSibling!]
+    for (const x of both) for (const a of x.getAnimations({ subtree: true })) a.cancel()
+    const left = both.map((x) => x.firstElementChild!.getBoundingClientRect().left)
+    both.forEach((x, i) => {
+      const time = { duration: 180, easing: 'ease-in-out', direction: i === +open ? 'normal' : 'reverse' } as const
+      x.animate({ visibility: ['visible', 'visible'], translate: [left[1 - i]! - left[i]! + 'px', '0px'] }, time)
+      x.firstElementChild!.animate({ rotate: [i ? '-45deg' : '45deg', '0deg'], opacity: [0, 1] }, time)
+      // One label is gone before the other comes, so that they are never on top of each other.
+      x.lastElementChild!.animate({ opacity: [0, 0, 1] }, time)
+    })
+  }, [open])
+  return <button class={'btn opens ' + c} ref={button} data-open={open} aria-expanded={open} {...rest}><span ref={ref}><Icon /><span>{children}</span></span><span><Shut /><span>Close</span></span></button>
+}
 
 /** A text box that saves when it is left or on Enter, and Escape puts it back. */
 export function Edit({ value, save, done, multiline, take: outer, ...rest }: { take?: (el: HTMLElement | null) => void; value: string; save: (v: string) => void; done?: () => void; multiline?: boolean } & Record<string, unknown>) {

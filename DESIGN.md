@@ -81,9 +81,10 @@ Corners are variables at the top of `web/src/style.css`. Always use those:
 | `--r-button` | Buttons, tabs, list names | 8 px |
 | `--r-small` | Menu items, color swatches, items | 6 px |
 | `--r-tiny` | Tags, keys, progress bars | 4 px |
+| `--r-bubble` | Comments, except their top left corner | 20 px |
 
-What sits inside something never has larger corners than what is around it. Faces,
-radio buttons, and the loading ring are always circles.
+What sits inside something never has larger corners than what is around it, except the
+bubble of a comment. Faces, radio buttons, and the loading ring are always circles.
 
 ## The bar
 
@@ -312,7 +313,8 @@ radio buttons, and the loading ring are always circles.
 
 - ★ Comments need real design, not a plain list. Each has a round face, the name
   and time, and the text in a bubble. ★ The bubble is under the face, not next to it, so
-  that a comment has no indent of its own.
+  that a comment has no indent of its own. ★ Its top left corner, by the face, is sharp, and
+  the others are much rounder, so that it looks like a bubble.
 - ★ The oldest comment is first. The box to write one is under the newest, and stays in
   view while it is used. When it is out of sight, a button next to the title goes to it.
 - A person's face is an icon in the main color. An agent's is the logo of its app, a

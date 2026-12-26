@@ -87,6 +87,9 @@ still needs a connection to your server.
 - **Mac:** in Safari, choose "Add to Dock" in the File menu.
 - **Chrome and Edge on a computer:** click the install icon in the address bar.
 
+After two days, Boardie suggests this once in each browser. It is also under Settings,
+Appearance.
+
 Chrome and Edge only install it from an HTTPS address, or from `localhost`. The app may ask
 you to sign in once more, because it can keep its own sign-in.
 

@@ -412,6 +412,12 @@ radio buttons, and the loading ring are always circles.
 - It never reloads by itself. The button first waits until everything is saved, and asks when
   there is text on the page that isn't.
 
+- When there is nothing about a version, it can suggest installing the app, once somebody
+  has used Boardie for two days in that browser. Closing it or trying to install is an
+  answer, and it never comes back there. Appearance in the settings keeps the same offer.
+- It only shows where installing works. Where the browser can't be asked to do it, as on an
+  iPhone, it says which buttons to use.
+
 ## What changed while away
 
 - ★ It is a message in the bottom right corner that opens up, with the look of the new

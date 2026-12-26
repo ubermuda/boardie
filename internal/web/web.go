@@ -230,5 +230,10 @@ func (s *Site) asset(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Site) file(w http.ResponseWriter, r *http.Request) {
+	switch path.Ext(r.URL.Path) {
+	case ".svg", ".png":
+		// The browser asks for an icon with every page. A new one may come a day later.
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+	}
 	http.ServeFileFS(w, r, s.files, strings.TrimPrefix(r.URL.Path, "/"))
 }

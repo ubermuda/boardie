@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/ubermuda/boardie/internal/config"
+	"github.com/ubermuda/boardie/internal/database"
+	"github.com/ubermuda/boardie/internal/database/dbtest"
 )
 
 type person struct {
@@ -324,4 +326,68 @@ func TestPictures(t *testing.T) {
 	in.from(outside).fails(401, "GET", at, nil)
 	owner.ok("DELETE", "/api/v1/me/picture", nil, nil)
 	owner.fails(404, "GET", at, nil)
+}
+
+// Whoever falls behind too far has missed who was taken off a board.
+func TestSharingAfterMissedEvents(t *testing.T) {
+	address := dbtest.URL(t)
+	in, owner := trusting(t, func(c *config.Config) { c.Database = address })
+	laura := in.laura()
+	b, at := owner.board("Plans"), ""
+	at = "/api/v1/boards/" + b.Board.ID + "/people/" + laura.session().Person.ID
+	owner.ok("PUT", at, obj{"role": "read"}, nil)
+	hers, board := laura.follow(""), laura.follow("?board="+b.Board.ID)
+
+	db, err := database.Open(t.Context(), address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	tx, err := db.Load(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{"DELETE FROM board_people WHERE role = 'read'", "UPDATE streams SET seq = seq + 5"} {
+		if _, err := tx.ExecContext(t.Context(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	owner.ok("PATCH", "/api/v1/boards/"+b.Board.ID, obj{"name": "Secret"}, nil)
+	for _, ch := range []<-chan sent{hers, board} {
+		if e := next(t, ch); e.event != "reset" {
+			t.Fatalf("%+v", e)
+		}
+	}
+	ends(t, board)
+	own := laura.board("Mine")
+	if e := next(t, hers); !strings.Contains(e.data, own.Board.ID) {
+		t.Fatal(e.data)
+	}
+}
+
+func TestAgentsHearWhatTheyMayDoOnABoard(t *testing.T) {
+	in, owner := trusting(t)
+	laura := in.laura()
+	b := owner.board("Plans")
+	bot, _ := in.agent(laura, "Codex")
+	type board struct {
+		ReadOnly bool
+		People   []string
+	}
+	for _, role := range []string{"read", "write"} {
+		owner.ok("PUT", "/api/v1/boards/"+b.Board.ID+"/people/"+laura.session().Person.ID, obj{"role": role}, nil)
+		var one board
+		var all struct{ Boards []board }
+		m := bot.mcp("2026-07-28")
+		m.call("get_board", obj{"boardId": b.Board.ID}, &one)
+		m.call("list_boards", nil, &all)
+		for _, v := range append(all.Boards, one) {
+			if v.ReadOnly != (role == "read") || len(v.People) != 2 {
+				t.Errorf("%s: %+v", role, v)
+			}
+		}
+	}
 }

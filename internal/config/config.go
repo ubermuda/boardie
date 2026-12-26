@@ -28,7 +28,7 @@ type Config struct {
 	// Files is where attachments go: a folder, or s3://bucket?region=...
 	Files         string `env:"FILES" envDefault:"/data/files"`
 	MaxUploadMB   int64  `env:"MAX_UPLOAD_MB" envDefault:"25"`
-	RequestsLimit int    `env:"REQUESTS_PER_MINUTE" envDefault:"600"`
+	RequestsLimit int    `env:"REQUESTS_PER_MINUTE" envDefault:"3000"`
 
 	// Releases answers with the latest release, in the form GitHub uses.
 	Releases string `env:"RELEASES_URL" envDefault:"https://api.github.com/repos/ubermuda/boardie/releases/latest"`

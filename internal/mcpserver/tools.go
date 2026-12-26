@@ -242,6 +242,7 @@ func (s *Server) tools(srv *toolbox) {
 				return wholeBoard{}, err
 			}
 			out, at := s.board(v.Board), map[core.ID]int{}
+			out.ReadOnly, out.People = v.Role == core.Read, people(v.People)
 			for i, l := range v.Lists {
 				at[l.ID] = i
 				out.Lists = append(out.Lists, toList(l))

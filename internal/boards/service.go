@@ -463,6 +463,15 @@ func (s *Service) activity(ctx context.Context, id core.ID, events func(ctx cont
 	return v, err
 }
 
+// unused refuses a chosen ID when something of what had it before is still kept. Otherwise the
+// history of a deleted board, or the files of a deleted card, would turn up in the new one.
+func unused(leftovers bool, err error) error {
+	if err == nil && leftovers {
+		return core.Conflict("That ID was used before. Choose another one.")
+	}
+	return err
+}
+
 type NewBoard struct {
 	ID    *core.ID
 	Name  string
@@ -514,6 +523,11 @@ func (s *Service) CreateBoard(ctx context.Context, n NewBoard) (b Board, err err
 		w.board, w.role = b.ID, core.Admin
 		if err := s.store.InsertBoard(ctx, w.owner, b); err != nil {
 			return err
+		}
+		if n.ID != nil {
+			if err := unused(s.store.BoardLeftovers(ctx, w.owner, id)); err != nil {
+				return err
+			}
 		}
 		if err := s.store.SetBoardPerson(ctx, b.ID, w.person, core.Admin); err != nil {
 			return err

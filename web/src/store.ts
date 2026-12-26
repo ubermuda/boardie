@@ -3,7 +3,7 @@
 // server hasn't confirmed yet. Screens show both, so a change appears at once,
 // and disappears by itself when saving it fails.
 import { computed, effect, signal, type ReadonlySignal } from '@preact/signals'
-import { ApiError, call, get, Unreachable, type Answer } from './api'
+import { ApiError, call, get, Unreachable, type Answer, changing } from './api'
 import { numberOf } from './codes'
 import { folded } from './folds'
 import { path } from './router'
@@ -444,9 +444,10 @@ function lost() {
   if (!dropped) dropped = window.setTimeout(() => { online.value = false }, 1500)
   retry = window.setTimeout(async () => {
     try {
-      const s = await get<Session>('/session')
-      // Somebody else can be picked in another tab.
-      if (s.state !== 'open' || s.person?.id !== session.value.person?.id) return location.reload()
+      const { ended } = changing, s = await get<Session>('/session')
+      // Somebody else can be picked in another tab. A new password ends the stream before its
+      // answer signs this browser back in, and a reload then would lose what comes next.
+      if (s.state !== 'open' || s.person?.id !== session.value.person?.id) return changing.now || changing.ended !== ended ? lost() : location.reload()
       connect()
     } catch { lost() }
   }, Math.min(10_000, 250 * 2 ** tries++))

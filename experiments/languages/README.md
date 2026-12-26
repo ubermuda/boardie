@@ -12,8 +12,9 @@ does all that the Go server does, for a comparison of two complete servers: see 
   translated to Go. `go-tuned` keeps prepared statements, and makes the text of an event once instead
   of once for everybody who follows.
 - `load/`: asks for things and measures.
-- `check.mjs`: makes the same 338 calls to the Go server and another one, and compares every answer, the
+- `check.mjs`: makes the same 352 calls to the Go server and another one, and compares every answer, the
   live stream, and what is in the database afterwards.
+- `moment.mjs`: connects agents under a picked name while that person adds their first password.
 - `broken.mjs`: sends the server what no program would send, over a raw socket: 103 requests with
   the answer each should get, the same ones cut off early, thousands with random damage, and crowds of
   connections that stop halfway. The server has to go on, also for others, without using too much

@@ -117,15 +117,28 @@ func (s *Service) setUp(ctx context.Context, a Account, p Person) (Person, error
 }
 
 // AddPassword gives the actor an email and password. The caller signs their browser back in.
-func (s *Service) AddPassword(ctx context.Context, email, password string) (Person, error) {
-	email, err := CleanEmail(email)
-	if err != nil {
-		return Person{}, err
+// The owner can change the sign-in settings with it, as in SetSignIn: it is both or neither.
+func (s *Service) AddPassword(ctx context.Context, email, password string, v *LocalSignIn, hiddenIsLocal *bool) (p Person, err error) {
+	if email, err = CleanEmail(email); err != nil {
+		return p, err
 	}
 	hash, err := hashPassword(ctx, password)
 	if err != nil {
-		return Person{}, err
+		return p, err
 	}
+	err = s.tx.InTx(ctx, func(ctx context.Context) error {
+		if p, err = s.addPassword(ctx, email, hash); err != nil || v == nil && hiddenIsLocal == nil {
+			return err
+		}
+		if _, err := s.asOwner(ctx); err != nil {
+			return err
+		}
+		return s.SetSignIn(ctx, v, hiddenIsLocal)
+	})
+	return p, err
+}
+
+func (s *Service) addPassword(ctx context.Context, email, hash string) (Person, error) {
 	return s.updateMe(ctx, func(ctx context.Context, p *Person) error {
 		if p.PasswordHash != "" {
 			return core.Conflict("There is already an email and password. Sign in with them.")
@@ -220,7 +233,12 @@ func (s *Service) updateMe(ctx context.Context, fn func(ctx context.Context, p *
 	if a.Automated() {
 		return Person{}, core.Forbidden("Only a person can do this.")
 	}
-	return s.update(ctx, a.PersonID, fn)
+	return s.update(ctx, a.PersonID, func(ctx context.Context, p *Person) error {
+		if ended(ctx, *p) {
+			return core.Unauthorized("Sign in first.")
+		}
+		return fn(ctx, p)
+	})
 }
 
 func canGetIn(a Account, p Person) error {
@@ -692,6 +710,11 @@ func (s *Service) writeAgent(ctx context.Context, event string, fn func(context.
 	return s.tx.InTx(ctx, func(ctx context.Context) error {
 		if err := s.journal.Lock(ctx, a.OwnerID); err != nil {
 			return err
+		}
+		if p, err := s.store.Person(ctx, a.PersonID); err != nil {
+			return err
+		} else if ended(ctx, p) {
+			return core.Unauthorized("Sign in first.")
 		}
 		c, err := fn(ctx, a)
 		if err != nil {

@@ -439,3 +439,48 @@ func TestFilesOfAnotherDatabase(t *testing.T) {
 		there(moved, a)
 	}
 }
+
+// What is left of something deleted must not turn up in something new with the same ID.
+func TestDeletedIDsAreNotUsedAgain(t *testing.T) {
+	in := start(t)
+	owner := in.setUp()
+	board, card := "0198c0de-2222-7000-8000-000000000001", "0198c0de-2222-7000-8000-000000000002"
+	remove := func(path string) {
+		owner.ok("POST", path+"/archive", nil, nil)
+		owner.ok("DELETE", path, nil, nil)
+	}
+	status := func(path string, body any) int { n, _, _ := owner.send("POST", path, body); return n }
+
+	var other struct{ ID string }
+	owner.ok("POST", "/api/v1/boards", map[string]any{"name": "Other"}, &other)
+	var b struct{ Lists []struct{ ID string } }
+	owner.ok("GET", "/api/v1/boards/"+other.ID, nil, &b)
+	cards := "/api/v1/lists/" + b.Lists[0].ID + "/cards"
+	owner.ok("POST", cards, map[string]any{"id": card, "title": "Secret"}, nil)
+	owner.upload(card, "", "secret.txt", []byte("secret"))
+	again := func(path string, body any, want string) {
+		if n, _, got := owner.send("POST", path, body); n != 409 || !strings.Contains(string(got), want) {
+			t.Errorf("%s again: %d %s", path, n, got)
+		}
+	}
+	again(cards, map[string]any{"id": card, "title": "Again"}, "That card already exists.")
+	remove("/api/v1/cards/" + card)
+	if n := status(cards, map[string]any{"id": card, "title": "New"}); n != 409 {
+		var v struct{ Attachments []struct{ Name string } }
+		owner.ok("GET", "/api/v1/cards/"+card, nil, &v)
+		t.Errorf("a card: %d, with %v", n, v)
+	}
+
+	owner.ok("POST", "/api/v1/boards", map[string]any{"id": board, "name": "Secret plans"}, nil)
+	again("/api/v1/boards", map[string]any{"id": board, "name": "Again"}, "That board already exists.")
+	remove("/api/v1/boards/" + board)
+	if n := status("/api/v1/boards", map[string]any{"id": board, "name": "New"}); n != 409 {
+		var v struct{ Events []struct{ Did []string } }
+		owner.ok("GET", "/api/v1/boards/"+board+"/activity", nil, &v)
+		t.Errorf("a board: %d, with %v", n, v)
+	}
+
+	// An ID that was never used is fine.
+	owner.ok("POST", "/api/v1/boards", map[string]any{"id": "0198c0de-2222-7000-8000-000000000003", "name": "New"}, nil)
+	owner.ok("POST", cards, map[string]any{"id": "0198c0de-2222-7000-8000-000000000004", "title": "New"}, nil)
+}

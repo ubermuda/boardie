@@ -82,6 +82,12 @@ INSERT INTO board_codes (owner_id, code, board_id) VALUES (?1, ?2, ?3)
 ON CONFLICT (owner_id, code) DO UPDATE SET board_id = board_codes.board_id
 RETURNING board_id;
 
+-- name: BoardLeftovers :one
+SELECT CAST(EXISTS (SELECT 1 FROM events WHERE owner_id = sqlc.arg(owner_id) AND payload ->> 'boardId' = CAST(sqlc.arg(board) AS text)) AS boolean) AS used;
+
+-- name: CardLeftovers :one
+SELECT CAST(EXISTS (SELECT 1 FROM attachments WHERE card_id = ?1) AS boolean) AS used;
+
 -- name: InsertBoard :exec
 INSERT INTO boards (id, owner_id, code, name, color, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6);
 

@@ -47,6 +47,20 @@ func thisBrowser(ctx context.Context) Browser {
 	return b
 }
 
+type roundKey struct{}
+
+// WithRound says which round the browser's session was in when its request came in. A person
+// can get a way to sign in while the request is under way, which ends that round.
+func WithRound(ctx context.Context, p Person) context.Context {
+	return context.WithValue(ctx, roundKey{}, Person{PersonRef: core.PersonRef{ID: p.ID}, Round: p.Round})
+}
+
+// ended says whether the session of this request, as this person, has ended since it came in.
+func ended(ctx context.Context, p Person) bool {
+	was, _ := ctx.Value(roundKey{}).(Person)
+	return was.ID == p.ID && was.Round != p.Round
+}
+
 func (s *Service) browsers(ctx context.Context, fits func(Browser) bool) ([]Browser, error) {
 	all, err := s.store.Browsers(ctx, core.Now().Add(-BrowserTime))
 	return slices.DeleteFunc(all, func(b Browser) bool { return !fits(b) }), err
@@ -55,6 +69,9 @@ func (s *Service) browsers(ctx context.Context, fits func(Browser) bool) ([]Brow
 // Standing is what this browser is to a person, or empty when it only picked them. Whoever
 // can sign in had to, so there it is always trusted.
 func (s *Service) Standing(ctx context.Context, p Person) (BrowserState, error) {
+	if ended(ctx, p) {
+		return "", nil
+	}
 	if p.CanSignIn() {
 		return Trusted, nil
 	}

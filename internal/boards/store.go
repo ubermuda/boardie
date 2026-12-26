@@ -30,6 +30,10 @@ type Store interface {
 	// returns the board it belongs to.
 	ClaimCode(ctx context.Context, owner, board core.ID, code string) (core.ID, error)
 	Codes(ctx context.Context, owner core.ID) ([]string, error)
+	// BoardLeftovers says whether events of a board with this ID are still kept, also after
+	// it was deleted, and CardLeftovers whether attachments of a card are.
+	BoardLeftovers(ctx context.Context, owner, id core.ID) (bool, error)
+	CardLeftovers(ctx context.Context, id core.ID) (bool, error)
 	InsertBoard(ctx context.Context, owner core.ID, b Board) error
 	UpdateBoard(ctx context.Context, b Board) error
 	DeleteBoard(ctx context.Context, id core.ID) error

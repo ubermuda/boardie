@@ -30,6 +30,7 @@ type provider struct {
 	challenge string
 	nonce     string
 	invite    string // to come in with
+	during    func() // happens while the server waits for its answer
 	stop      func()
 }
 
@@ -64,6 +65,9 @@ func startProvider(t *testing.T) *provider {
 			http.Error(w, "no", http.StatusBadRequest)
 			return
 		}
+		if p.during != nil {
+			p.during()
+		}
 		claims := obj{"iss": p.url, "sub": p.subject, "aud": "boardie", "nonce": p.nonce, "iat": time.Now().Unix(), "exp": time.Now().Add(time.Minute).Unix()}
 		if p.wrong != "" {
 			claims[p.wrong] = "wrong"
@@ -84,6 +88,12 @@ func (p *provider) visit(c *client, link bool) string { return p.visitThen(c, li
 
 func (p *provider) visitThen(c *client, link bool, next string) string {
 	c.in.t.Helper()
+	return p.back(c, p.start(c, link, next))
+}
+
+// start returns the state to come back with.
+func (p *provider) start(c *client, link bool, next string) string {
+	c.in.t.Helper()
 	var v struct{ URL string }
 	c.ok("POST", "/api/v1/oidc/start", obj{"link": link, "next": next, "invite": p.invite}, &v)
 	u, _ := url.Parse(v.URL)
@@ -92,7 +102,12 @@ func (p *provider) visitThen(c *client, link bool, next string) string {
 	if q.Get("redirect_uri") != c.in.url+"/auth/oidc/callback" || q.Get("code_challenge_method") != "S256" {
 		c.in.t.Fatal(v.URL)
 	}
-	_, h, _ := c.send("GET", "/auth/oidc/callback?code=the-code&state="+q.Get("state"), nil)
+	return q.Get("state")
+}
+
+func (p *provider) back(c *client, state string) string {
+	c.in.t.Helper()
+	_, h, _ := c.send("GET", "/auth/oidc/callback?code=the-code&state="+state, nil)
 	return h.Get("Location")
 }
 

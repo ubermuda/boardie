@@ -603,9 +603,14 @@ pub const Call = struct {
         return c.app.giveCookie(c.r, name, value, seconds);
     }
 
-    /// What this visitor is counted by.
-    pub fn counted(c: *const Call) E![]const u8 {
-        return c.app.counted(c.r, c.h, c.visit);
+    /// What attempts are counted by, such as guesses of a password: the person who signed in, or else the
+    /// address.
+    pub fn attempts(c: *const Call) E![]const u8 {
+        if (c.v.person) |p| if (p.canSignIn()) return c.r.print("person {s}", .{p.ref.id});
+        if (c.app.access.knownBrowser(c.h.cookieNamed(c.app.known_cookie))) |id| {
+            if (try access.Access.signedInBefore(c.r, id)) |person| return c.r.print("person {s}", .{person});
+        }
+        return c.app.addressOf(c.r, c.visit);
     }
 
     /// What events that come of this are marked with.
@@ -1498,8 +1503,10 @@ pub const App = struct {
         r.browser = .{ .agent = h.@"user-agent" };
         const p = (if (token.len > 0) try app.access.whoseSession(r, token) else null) orelse {
             if (r.browser.key.len > 0 and !try app.trusts(r, v)) v.known = try app.access.remembered(r);
+            if (v.known) |k| r.browser.person, r.browser.round = .{ k.ref.id, k.round };
             return v;
         };
+        r.browser.person, r.browser.round = .{ p.ref.id, p.round };
         // Whoever only picked a name is that person where people can pick.
         if (!p.canSignIn() and !try app.trusts(r, v)) {
             v.known = p;
@@ -1530,7 +1537,19 @@ pub const App = struct {
     /// Tells visitors apart: by browser when it signed in before, and by address otherwise.
     pub fn counted(app: *App, r: *Request, h: Headers, visit: network.Visit) E![]const u8 {
         if (app.access.knownBrowser(h.cookieNamed(app.known_cookie))) |id| return r.print("browser {s}", .{id});
+        return app.addressOf(r, visit);
+    }
+
+    fn addressOf(app: *App, r: *Request, visit: network.Visit) E![]const u8 {
         return app.network.client(visit)[0].counted(try r.a.create([32]u8));
+    }
+
+    /// Gives a browser that is signed in its cookie, once for each person.
+    fn remember(app: *App, r: *Request, h: Headers, p: store.Person) E!void {
+        if (app.access.knownBrowser(h.cookieNamed(app.known_cookie))) |id| {
+            if (!p.canSignIn() or eql(u8, try access.Access.signedInBefore(r, id) orelse "", p.ref.id)) return;
+        }
+        try app.giveCookie(r, app.known_cookie, try app.access.newBrowser(r, p), access.known_time);
     }
 
     /// Whether somebody is linked to the provider that is set up now.
@@ -1546,8 +1565,7 @@ pub const App = struct {
         if (h.authorization.len == 0) {
             if (h.foreign(method)) return r.fail(403, "This request came from another website.", .{});
             if (app.network.unknownProxy(visit)) app.warnOfProxy(visit.peer);
-            if (v.how == .session and app.access.knownBrowser(h.cookieNamed(app.known_cookie)) == null)
-                try app.giveCookie(r, app.known_cookie, try app.access.newBrowser(r), access.known_time);
+            if (v.how == .session) try app.remember(r, h, v.person.?);
             if (v.person) |p| try app.access.here(r, p);
         }
         const who = if (v.actor != null and v.actor.?.automated()) v.actor.?.agent.? else try app.counted(r, h, visit);

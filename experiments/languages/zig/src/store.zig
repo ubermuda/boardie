@@ -234,6 +234,16 @@ pub fn insertBoard(c: C, r: R, owner: Id, b: m.Board) E!void {
     return c.insert(r, "board", "INSERT INTO boards (id, owner_id, code, name, color, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)", .{ b.id, owner, b.code, b.name, b.color, b.createdAt });
 }
 
+/// Whether events of a board with this ID are still kept, also after it was deleted.
+pub fn boardLeftovers(c: C, r: R, owner: Id, id: Id) E!bool {
+    return try c.maybe(r, i64, "SELECT seq FROM events WHERE owner_id = ?1 AND payload ->> 'boardId' = ?2 LIMIT 1", .{ owner, id }) != null;
+}
+
+/// Whether attachments of a card with this ID are still kept, also after it was deleted.
+pub fn cardLeftovers(c: C, r: R, id: Id) E!bool {
+    return try c.maybe(r, Id, "SELECT id FROM attachments WHERE card_id = ?1 LIMIT 1", .{id}) != null;
+}
+
 pub fn deleteBoard(c: C, r: R, id: Id) E!void {
     _ = try c.run(r, "DELETE FROM boards WHERE id = ?1", .{id});
 }

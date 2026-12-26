@@ -95,9 +95,13 @@ const calls = [
   // The message about what changed, and pictures from Gravatar
   ['PATCH', '/api/v1/me', { recap: false }, person], ['GET', '/api/v1/session', undefined, person], ['PATCH', '/api/v1/me', { recap: true }, person], ['PATCH', '/api/v1/me', { recap: 'no' }, person], ['PATCH', '/api/v1/me', { recap: false }, person],
   ...[{}, { email: ' SAM@example.com ' }, ...['moved', 'away', 'round', 'ill', 'text', 'large', 'nobody'].map((x) => ({ email: x + '@example.com' })), { email: 'nothing' }, { email: 'x'.repeat(300) }, { other: 1 }].map((body) => ['POST', '/api/v1/me/picture/gravatar', body, person]), ['POST', '/api/v1/me/picture/gravatar', {}],
+  // An ID that was used before
+  ...['Used', 'Again'].flatMap((name) => [['POST', '/api/v1/boards', { id: id(77), name }], ['POST', '/api/v1/boards', { id: id(77), name }], ['POST', `/api/v1/boards/${id(77)}/archive`], ['DELETE', `/api/v1/boards/${id(77)}`]]),
   // Who may add a first password. Zoe is new, and Eve picks her name.
   ...[
-    ['zoe', 'POST', '/people', { name: 'Zoe' }], ['zoe', 'GET', '/session'], ['zoe', 'POST', '/me/ask'], ['eve', 'POST', '/people/{zoe}/pick', {}], ['eve', 'GET', '/session'], ['eve', 'PUT', '/password', { email: 'eve@example.com', password: 'long enough for this' }],
+    ['zoe', 'POST', '/people', { name: 'Zoe' }], ['zoe', 'GET', '/session'], ['zoe', 'POST', '/me/ask'],
+    ...[['zoe', 'ask'], ['zoe', 'never'], ['zoe', undefined, true], ['zoe', undefined, 'yes']].map(([who, localSignIn, hiddenIsLocal]) => [who, 'PUT', '/password', { email: 'zoe@example.com', password: 'long enough for this', localSignIn, hiddenIsLocal }]), ['zoe', 'PUT', '/password', { email: 'nothing', password: 'long enough for this', localSignIn: null }], ['zoe', 'GET', '/session'],
+    ['eve', 'POST', '/people/{zoe}/pick', {}], ['eve', 'GET', '/session'], ['eve', 'PUT', '/password', { email: 'eve@example.com', password: 'long enough for this' }],
     ['zoe', 'POST', '/agents', { name: 'Codex' }], ['eve', 'POST', '/agents', { name: 'Script' }], ['eve', 'POST', '/me/ask'], ['eve', 'POST', '/me/ask'], ['eve', 'GET', '/session'], ['eve', 'GET', '/people/asks'], ['eve', 'POST', `/people/asks/${id(9)}`, { allow: true }], ['', 'POST', '/me/ask'], ['', 'GET', '/people/asks'],
     ['sam', 'GET', '/session'], ['sam', 'GET', '/people/asks'], ['sam', 'POST', `/people/asks/${id(9)}`, { allow: true }], ['sam', 'POST', '/people/asks/x', { allow: true }], ['sam', 'POST', '/people/asks/{ask}', { allow: 'yes' }], ['sam', 'POST', '/people/asks/{ask}', { allow: false }], ['sam', 'POST', '/people/asks/{ask}', { allow: false }],
     ['eve', 'GET', '/session'], ['eve', 'PATCH', '/me', { name: 'Zoe' }], ['eve', 'PUT', '/password', { email: 'eve@example.com', password: 'long enough for this' }], ['eve', 'POST', '/me/ask'], ['sam', 'GET', '/people/asks'], ['sam', 'POST', '/people/asks/{ask}', { allow: true }], ['sam', 'GET', '/people/asks'],

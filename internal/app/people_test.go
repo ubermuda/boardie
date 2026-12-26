@@ -9,7 +9,9 @@ import (
 	"image/png"
 	"mime/multipart"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -500,4 +502,44 @@ func TestGravatar(t *testing.T) {
 	in.from(outside).fails(401, "POST", at, obj{"email": "sam@example.com"})
 	srv.Close()
 	owner.fails(424, "POST", at, obj{})
+}
+
+// Whoever is signed in could try the password of somebody else, and leave out the cookie that
+// says so to seem new each time.
+func TestAttemptsCountForThePerson(t *testing.T) {
+	in, owner := trusting(t)
+	owner.ok("PUT", "/api/v1/password", obj{"email": email, "password": password}, nil)
+	right, wrong := obj{"email": email, "password": password}, obj{"email": email, "password": "wrong password"}
+	id, code := owner.invite("Laura")
+	member := in.from("198.51.100.4")
+	member.ok("POST", "/api/v1/invites/"+code+"/join", obj{"email": "laura@example.com", "password": password}, nil)
+	picked := in.from("192.168.1.31")
+	picked.ok("POST", "/api/v1/people", obj{"name": "Noor"}, nil)
+
+	for name, c := range map[string]*client{"with a password": member, "without one": picked} {
+		at, _ := url.Parse(in.url)
+		last := 0
+		for range 25 {
+			var keep []*http.Cookie
+			for _, k := range c.http.Jar.Cookies(at) {
+				if !strings.HasSuffix(k.Name, "-known") {
+					keep = append(keep, k)
+				}
+			}
+			c.http.Jar, _ = cookiejar.New(nil)
+			c.http.Jar.SetCookies(at, keep)
+			c.ok("GET", "/api/v1/session", nil, nil) // a new cookie
+			last, _, _ = c.send("POST", "/api/v1/session", wrong)
+		}
+		if last != 429 {
+			t.Errorf("somebody %s has attempts without end: %d", name, last)
+		}
+	}
+
+	// Nobody else loses theirs, and another browser of the same person doesn't have more.
+	owner.ok("DELETE", "/api/v1/session", nil, nil)
+	owner.ok("POST", "/api/v1/session", right, nil)
+	if owner.session().Person.ID == id {
+		t.Fatal("it is Laura")
+	}
 }

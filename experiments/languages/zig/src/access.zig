@@ -213,7 +213,13 @@ pub const Access = struct {
     /// Who the actor is, to change that.
     fn myself(t: *Tx) E!store.Person {
         if (t.actor.automated()) return t.r.fail(403, "Only a person can do this.", .{});
-        return store.thePerson(t.c, t.r, t.actor.person);
+        return stillHere(t);
+    }
+
+    /// Who the actor is, unless their sessions ended while the request was under way.
+    fn stillHere(t: *Tx) E!store.Person {
+        const p = try store.thePerson(t.c, t.r, t.actor.person);
+        return if (browsers.ended(t.r, p)) t.r.fail(401, "Sign in first.", .{}) else p;
     }
 
     /// What somebody will look like: a name that nobody else has, and a color.
@@ -416,12 +422,13 @@ pub const Access = struct {
     // Signing in
 
     /// Gives the actor an email and password.
-    pub fn addPassword(x: *Access, r: R, a: boards.Actor, email: []const u8, password: []const u8) E!store.Person {
+    /// The owner can change how people sign in with it: it is both or neither.
+    pub fn addPassword(x: *Access, r: R, a: boards.Actor, email: []const u8, password: []const u8, sign_in: SignInPatch) E!store.Person {
         const clean = try cleanEmail(r, email);
-        return x.b.change(r, a, "", putPassword, .{ clean, try x.hashPassword(r, password) });
+        return x.b.change(r, a, "", putPassword, .{ clean, try x.hashPassword(r, password), sign_in });
     }
 
-    fn putPassword(t: *Tx, email: []const u8, hashed: []const u8) E!store.Person {
+    fn putPassword(t: *Tx, email: []const u8, hashed: []const u8, sign_in: SignInPatch) E!store.Person {
         const a = try open(t);
         var p = try myself(t);
         if (p.password_hash.len > 0) return t.r.fail(409, "There is already an email and password. Sign in with them.", .{});
@@ -430,7 +437,11 @@ pub const Access = struct {
         p.password_hash = hashed;
         // Elsewhere it may be somebody who only picked this name.
         try store.endSessions(t.c, t.r, p.ref.id);
-        return save(t, a, p);
+        const saved = try save(t, a, p);
+        if (sign_in.localSignIn == null and sign_in.hiddenIsLocal == null) return saved;
+        if (!saved.owns()) return t.r.fail(403, "Only the owner of this Boardie can do that.", .{});
+        try setSignIn(t, sign_in);
+        return saved;
     }
 
     /// The person that the email and password are from.
@@ -621,9 +632,16 @@ pub const Access = struct {
         return token;
     }
 
-    fn replaceSession(t: *Tx, before: []const u8, token: []const u8, s: Session) E!void {
+    fn replaceSession(t: *Tx, before: []const u8, token: []const u8, new: Session) E!void {
         const r = t.r;
-        if (before.len > 0) try endSession(t, before);
+        var s = new;
+        if (before.len > 0) {
+            // Somebody may still come back from a provider.
+            if (s.trip == null) if (try keptSession(t.c, r, before)) |was| {
+                s.trip = was.trip;
+            };
+            try endSession(t, before);
+        }
         var b: [43]u8 = undefined;
         const data = try rules.json(r.a, s);
         try store.saveSession(t.c, r, sessionKey(&b, token), data, .{ .us = r.now().us + @as(i64, s.lasts()) * 1_000_000 });
@@ -672,9 +690,19 @@ pub const Access = struct {
         return if (std.crypto.timing_safe.eql([43]u8, cookie[dot + 1 ..][0..43].*, x.signed(cookie[0..dot]))) cookie[0..dot] else null;
     }
 
-    pub fn newBrowser(x: *Access, r: R) E![]const u8 {
-        const id = try secretText(r);
+    /// Whoever leaves out this cookie gets a new one, but stays the same person. So it ends with the person
+    /// who signed in there, whose attempts are counted. It doesn't for those who only picked a name, because
+    /// anyone can be many of them.
+    pub fn newBrowser(x: *Access, r: R, p: store.Person) E![]const u8 {
+        const fresh = try secretText(r);
+        const id = if (p.canSignIn()) try r.print("{s}_{s}", .{ fresh, p.ref.id }) else fresh;
         return r.print("{s}.{s}", .{ id, &x.signed(id) });
+    }
+
+    /// The person who signed in there, from what the cookie says about the browser.
+    pub fn signedInBefore(r: R, browser: []const u8) E!?[]const u8 {
+        if (browser.len <= 37 or browser[browser.len - 37] != '_') return null;
+        return rules.parseId(r.a, browser[browser.len - 36 ..]);
     }
 
     // Agents and scripts
@@ -741,10 +769,11 @@ pub const Access = struct {
     }
 
     fn connect(t: *Tx, n: New, key_hash: ?[]const u8) E!m.Agent {
+        const p = try stillHere(t);
         const all = try store.agents(t.c, t.r, t.actor.person);
         try free(t.r, all, n.name, null);
         const g: m.Agent = .{ .id = try t.r.newId(), .name = n.name, .color = try nextColor(t.r, all), .icon = n.icon, .kind = n.kind, .keyEnding = n.keyEnding, .createdAt = t.r.now(), .readOnly = n.readOnly, .paused = false };
-        const trusted = try browsers.trusts(t.c, t.r, try store.thePerson(t.c, t.r, t.actor.person));
+        const trusted = try browsers.trusts(t.c, t.r, p);
         try store.insertAgent(t.c, t.r, t.actor.person, g, key_hash, !trusted);
         var w = t.begin("agent.connected");
         w.to = &.{t.actor.person};
@@ -755,6 +784,7 @@ pub const Access = struct {
 
     pub fn changeAgent(t: *Tx, id: []const u8, p: AgentPatch) E!m.Agent {
         const r = t.r;
+        _ = try stillHere(t);
         const all = try store.agents(t.c, r, t.actor.person);
         const i = try find(r, all, id);
         var g = all[i];
@@ -800,6 +830,7 @@ pub const Access = struct {
 
     /// Removes an agent's access at once. What it did stays.
     pub fn disconnect(t: *Tx, id: []const u8) E!void {
+        _ = try stillHere(t);
         const clean = try rules.clean(t.r.a, id);
         try t.takeBack(clean);
         if (try store.deleteAgent(t.c, t.r, t.actor.person, clean) == 0) return t.r.fail(404, disconnected, .{});

@@ -11,11 +11,17 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/ubermuda/boardie/internal/access"
 )
 
 // A browser that has signed in keeps a cookie that says so, also after signing out. It gives
 // no access. Its requests and attempts are counted on their own instead of by address, so
 // that others at the same address can't use up its share.
+//
+// Attempts, such as guesses of a password, count for the person instead: whoever leaves out the
+// cookie gets a new one, but stays the same person. So the ID ends with the person who signed
+// in there. It doesn't for those who only picked a name, because anyone can be many of them.
 
 const knownTime = 400 * 24 * time.Hour // the longest that browsers keep a cookie
 
@@ -35,6 +41,12 @@ func (s *Server) knownBrowser(r *http.Request) (id string, ok bool) {
 	}
 	id, signature, _ := strings.Cut(c.Value, ".")
 	return id, hmac.Equal([]byte(signature), []byte(s.sign(id)))
+}
+
+// signedInBefore returns the ID of the person in the ID of a browser, if any.
+func signedInBefore(browser string) string {
+	_, person, _ := strings.Cut(browser, "_")
+	return person
 }
 
 // browserName says which browser it is in words. Others may claim to be any, so it is only a hint.
@@ -59,12 +71,16 @@ func browserName(agent string) string {
 	return name + " on " + on
 }
 
-// remember gives a browser that is signed in its cookie, once.
-func (s *Server) remember(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.knownBrowser(r); ok {
+// remember gives a browser that is signed in its cookie, once for each person.
+func (s *Server) remember(w http.ResponseWriter, r *http.Request, p access.Person) {
+	id, ok := s.knownBrowser(r)
+	if ok && (!p.CanSignIn() || signedInBefore(id) == string(p.ID)) {
 		return
 	}
-	id := rand.Text()
+	id = rand.Text()
+	if p.CanSignIn() {
+		id += "_" + string(p.ID)
+	}
 	http.SetCookie(w, &http.Cookie{
 		Name: s.knownCookie(), Value: id + "." + s.sign(id), Path: "/", MaxAge: int(knownTime.Seconds()),
 		HttpOnly: true, Secure: s.sessions.Cookie.Secure, SameSite: http.SameSiteLaxMode,

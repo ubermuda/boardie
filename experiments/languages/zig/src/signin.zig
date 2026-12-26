@@ -15,6 +15,7 @@ const Reply = main.Reply;
 const E = rules.Request.Error;
 
 const Credentials = struct { email: []const u8, password: []const u8 };
+const First = struct { email: []const u8, password: []const u8, localSignIn: ?access.LocalSignIn = null, hiddenIsLocal: ?bool = null };
 const Forgot = struct { email: []const u8 };
 const Reset = struct { token: []const u8, email: []const u8 = "", password: []const u8, pauseAgents: bool = false };
 const Change = struct { current: []const u8, password: []const u8, pauseAgents: []const m.Id = &.{} };
@@ -23,7 +24,7 @@ const done: Reply = .{ .status = 204 };
 
 /// Guessing passwords is slowed down.
 pub fn slow(c: *Call) E!void {
-    try c.app.guesses.check(c.r, try c.counted(), "Too many attempts. Wait a minute and try again.");
+    try c.app.guesses.check(c.r, try c.attempts(), "Too many attempts. Wait a minute and try again.");
 }
 
 /// Refuses agents and scripts. What gives or takes away access needs it.
@@ -116,8 +117,8 @@ pub fn signOut(c: *Call) E!Reply {
 pub fn addPassword(c: *Call) E!Reply {
     try slow(c);
     const me = try known(c);
-    const in = try c.take(Credentials);
-    return enter(c, try c.app.access.addPassword(c.r, me, in.email, in.password));
+    const in = try c.take(First);
+    return enter(c, try c.app.access.addPassword(c.r, me, in.email, in.password, .{ .localSignIn = in.localSignIn, .hiddenIsLocal = in.hiddenIsLocal }));
 }
 
 /// Asks the owner to trust this browser.

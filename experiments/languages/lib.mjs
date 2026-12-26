@@ -9,10 +9,10 @@ export const out = process.env.OUT ?? new URL('./out/', import.meta.url).pathnam
 /** Programs to compare: out/bin/<name>. */
 export const program = (name) => `${out}/bin/${name}`
 
-export async function start(name, port, { data, cores, env = {} } = {}) {
+export async function start(name, port, { data, cores, env = {}, empty = false } = {}) {
   data ??= `${out}/run/${name}-${port}`
   rmSync(data, { recursive: true, force: true })
-  if (existsSync(out + '/seed')) cpSync(out + '/seed', data, { recursive: true })
+  if (!empty && existsSync(out + '/seed')) cpSync(out + '/seed', data, { recursive: true })
   mkdirSync(data + '/files', { recursive: true })
   const command = cores ? ['taskset', '-c', cores, program(name)] : [program(name)]
   const began = process.hrtime.bigint()

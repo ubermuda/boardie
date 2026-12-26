@@ -280,18 +280,21 @@ function useSignIn() {
 
 function People() {
   const all = shownPeople.value, { s, set, load } = useSignIn()
-  const [inviting, setInviting] = useState<Invite | 'form' | null>(null), opener = useRef<HTMLButtonElement>(null), [next, setNext] = useState<(() => void) | null>(null), [asking, setAsking] = useState(false)
+  const [inviting, setInviting] = useState<Invite | 'form' | null>(null), opener = useRef<HTMLButtonElement>(null), [next, setNext] = useState<Partial<SignInSettings> | null>(null), [asking, setAsking] = useState(false)
   useEffect(() => { loadPeople().catch(() => { problem.value = 'The people couldn’t be loaded. Try again.' }) }, [])
   if (!s || !all) return <Wait />
   const closed = !s.email && !s.oidcLinked, close = () => { setInviting(null); opener.current?.focus() }
   const save = async (v: Partial<SignInSettings>, id: string) => {
     set((now) => ({ ...now!, ...v }))
     await run('PATCH', '/settings/sign-in', v, id)
+    again()
+  }
+  const again = () => {
     load() // also whether this connection counts as local
     loadPeople().catch(() => {})
   }
   // The owner needs a way in first, and gets the form for it right there.
-  const strict = (v: Partial<SignInSettings>, id: string) => { if (closed) setNext(() => () => save(v, id)); else save(v, id) }
+  const strict = (v: Partial<SignInSettings>, id: string) => { if (closed) setNext(v); else save(v, id) }
   const pick = (v: 'ask' | 'skip') => {
     setNext(null); setAsking(false)
     if (v === s.localSignIn) return
@@ -313,7 +316,7 @@ function People() {
       <div class="row"><div class="mid"><h3>On your local network</h3><p class="hint">{fromPublic(s.localSignIn === 'skip' && s.hiddenIsLocal)}{why[s.notLocal!] && <><br />{why[s.notLocal!]}</>}</p>
         <div class="opts"><Networks value={s.localSignIn === 'unset' ? 'ask' : s.localSignIn} pick={pick} /></div>
         {asking && <Before all={all} yes={ask} close={() => setAsking(false)} />}
-        {next && <AddPassword first close={() => setNext(null)} leave={() => {}} done={next} />}
+        {next && <AddPassword first={next} close={() => setNext(null)} leave={() => {}} done={again} />}
         {s.localSignIn === 'skip' && (s.hiddenIsLocal || s.notLocal === 'hidden') && <HiddenVisits on={s.hiddenIsLocal} set={hide} />}</div></div>
     </div>
   </>
@@ -510,14 +513,14 @@ function Gravatar({ email: own, close }: { email: string | undefined; close: () 
 }
 
 /** `first` is for what can only change once this is there. */
-function AddPassword({ first, close, leave, done }: { first?: boolean; close: () => void; leave: () => void; done: () => void }) {
+function AddPassword({ first, close, leave, done }: { /** What only works with a way to sign in, so it is saved together with that. */ first?: Partial<SignInSettings>; close: () => void; leave: () => void; done: () => void }) {
   const [email, setEmail] = useState(''), [password, setPassword] = useState('')
   const { send, busy, alert } = useForm()
   if (!session.value.person!.trusted) return <Box close={close}><Vouch /></Box>
   return (
     <Box close={close} leave={leave}>
-      <p>{first ? 'First add an email and password for yourself, so that you can still get in. The change is made once they are saved.' : 'With these you can sign in from any network. From then on, each new device asks for them, also on your local network.'}</p>
-      <form class="stack" onSubmit={async (e) => { e.preventDefault(); if (await send(() => call('PUT', '/password', { email, password }))) { setMe({ hasPassword: true }); done(); close(); toast('Email and password added', 'done') } }}>
+      <p>{first ? 'First add an email and password for yourself, so that you can still get in. Your choice is saved with them.' : 'With these you can sign in from any network. From then on, each new device asks for them, also on your local network.'}</p>
+      <form class="stack" onSubmit={async (e) => { e.preventDefault(); if (await send(() => call('PUT', '/password', { email, password, ...first }))) { setMe({ hasPassword: true }); done(); close(); toast('Email and password added', 'done') } }}>
         <Email value={email} set={setEmail} first />
         <Password value={password} set={setPassword} fresh />
         {alert}

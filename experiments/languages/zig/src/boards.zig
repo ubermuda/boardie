@@ -351,6 +351,12 @@ pub const Tx = struct {
 
     // Boards
 
+    /// Refuses a chosen ID when something of what had it before is still kept. Otherwise the history of a
+    /// deleted board, or the files of a deleted card, would turn up in the new one.
+    fn unused(r: R, leftovers: bool) E!void {
+        if (leftovers) return r.fail(409, "That ID was used before. Choose another one.", .{});
+    }
+
     pub fn createBoard(t: *Tx, n: m.NewBoard) E!m.Board {
         const c, const r, const owner = .{ t.c, t.r, t.actor.owner };
         const lists = n.lists orelse &[_][]const u8{ "To do", "Doing", "Done" };
@@ -365,6 +371,7 @@ pub const Tx = struct {
         w.board = b.id;
         w.role = .admin;
         try store.insertBoard(c, r, owner, b);
+        if (n.id != null) try unused(r, try store.boardLeftovers(c, r, owner, b.id));
         try store.setBoardPerson(c, r, b.id, t.actor.person, .admin);
         try t.claim(b.id, b.code);
         try w.set("board", b.id, b);
@@ -608,6 +615,7 @@ pub const Tx = struct {
         };
         x.assignee = try t.somebody(l.boardId, n.assignee);
         x.code = try store.insertCard(t.c, r, x, n.description);
+        if (n.id != null) try unused(r, try store.cardLeftovers(t.c, r, id));
         try w.setCard(x);
         try w.history(x.id, null, "added this card", .{});
         if (x.assignee) |to| try w.history(x.id, null, "{s}", .{try t.assigned(null, to)});

@@ -230,6 +230,21 @@ func (s *Server) clientKey(r *http.Request) string {
 	if id, ok := s.knownBrowser(r); ok {
 		return "browser " + id
 	}
+	return s.addressKey(r)
+}
+
+// attemptKey is like clientKey, but by person. See browsers.go.
+func (s *Server) attemptKey(r *http.Request) string {
+	if p := visitor(r.Context()).Person; p.CanSignIn() {
+		return "person " + string(p.ID)
+	}
+	if id, ok := s.knownBrowser(r); ok && signedInBefore(id) != "" {
+		return "person " + signedInBefore(id)
+	}
+	return s.addressKey(r)
+}
+
+func (s *Server) addressKey(r *http.Request) string {
 	a, _ := s.Network.Client(r)
 	return httprate.CanonicalizeIP(a.String())
 }

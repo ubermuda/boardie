@@ -266,8 +266,8 @@ sharp corner on the faces in comments was tried and dropped.
   and a click closes the form. Use `Opener`: it keeps its width, so it stays under the
   pointer. The form has no Cancel button next to it, and a title when its first field doesn't
   say what it is for. "Add a card" is replaced by its form, so nothing changes there.
-- ★ The plus turns into the X on its way to its new place, with a whole turn and 45 degrees
-  more, in 380 ms. One label fades out before the other fades in.
+- ★ The plus turns into the X on its way to its new place, by 135 degrees in 220 ms. A whole
+  turn was too much. One label fades out before the other fades in.
 - A box that asks "Are you sure?" says what will happen, to each person if it differs. It has
   no other tasks in it. What someone may have to do later is on the page, where they look
   for it.
@@ -446,9 +446,9 @@ sharp corner on the faces in comments was tried and dropped.
   in 180 ms. Every such switch is `Seg` in `web/src/ui.tsx`.
 - ★ Another theme fades in over 250 ms, on the whole page at once.
 - Menus slide 8 px out of where they were opened, while they fade in.
-- ★ On a phone the lists of *Move to* are a second page of the card's menu. It slides in
-  from the right and pushes the first one out, and *Back* slides them the other way. The
-  menu takes the size of the new page at the same time, all in 240 ms.
+- ★ On a phone, what *Move to* and *Assign to* open is a second page of the card's menu. It
+  slides in from the right and pushes the first one out, and *Back* slides them the other way.
+  The menu takes the size of the new page at the same time, all in 240 ms.
 - What takes the place of something else, such as the history of a card or a text that
   becomes a field, just changes. So do errors, and more lines at the end of a list.
 - ★ The highlight fades in and out. A new card only fades in, at its full size and in its
@@ -698,7 +698,9 @@ sharp corner on the faces in comments was tried and dropped.
   Laura". The whole line opens the menu to change it. With nobody it says "Assign to
   someone", and it isn't there for a person who is alone and has no agents.
 - That menu has the person first, then the others on the board, and the person's agents under
-  a line. *Nobody* is last, and only when there is somebody to take off.
+  a line. *Nobody* is last, and only when there is somebody
+- ★ *Assign to* in the menu of a card on the board opens the same list next to it. It is left
+  out when there is nobody else to choose. to take off.
 - ★ Without any board the bird sings and flutters, as in the README. The build makes that
   picture from `docs/images/bird.svg` and `bird-dark.svg`, so a new bird only has to go there.
 - ★ The form for a new board slides in above what is on the page, also when that is the bird.

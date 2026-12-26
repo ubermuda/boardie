@@ -32,7 +32,13 @@ pub const Request = struct {
     seq: i64 = 0,
     /// The browser it comes from: what its session goes by, which nobody else gets to see, and what
     /// it says it is. Requests with a key have none.
-    browser: struct { key: []const u8 = "", agent: []const u8 = "" } = .{},
+    browser: struct {
+        key: []const u8 = "",
+        agent: []const u8 = "",
+        /// Who it was when the request came in, and the round their sessions were in.
+        person: []const u8 = "",
+        round: i64 = 0,
+    } = .{},
 
     pub const Error = error{ Known, OutOfMemory };
 

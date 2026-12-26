@@ -77,7 +77,7 @@ pub fn answer(c: *Call, id: []const u8) E!Reply {
 
 /// Trying names and codes is slowed down.
 fn slow(c: *Call) E!void {
-    try c.app.arrivals.check(c.r, try c.counted(), "Too many attempts. Wait a minute and try again.");
+    try c.app.arrivals.check(c.r, try c.attempts(), "Too many attempts. Wait a minute and try again.");
 }
 
 /// Refuses visits from where people have to sign in.

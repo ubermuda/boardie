@@ -25,9 +25,16 @@ fn all(c: C, r: R) E![]store.Browser {
     return store.browsers(c, r, ago(r, browser_time));
 }
 
+/// Whether the session of this request, as this person, has ended since it came in. Somebody can get a
+/// way to sign in while a request is under way, and then it isn't known to be theirs any more.
+pub fn ended(r: R, p: store.Person) bool {
+    return eql(u8, r.browser.person, p.ref.id) and r.browser.round != p.round;
+}
+
 /// What this browser is to a person, or nothing when it only picked them. Whoever can sign in had to,
 /// so there it is always trusted.
 pub fn standing(c: C, r: R, p: store.Person) E!?State {
+    if (ended(r, p)) return null;
     if (p.canSignIn()) return .trusted;
     if (r.browser.key.len == 0) return null;
     for (try all(c, r)) |b| if (eql(u8, b.key, r.browser.key) and eql(u8, b.person, p.ref.id)) return b.state;

@@ -1,20 +1,20 @@
-import { Archive, Ban, ChevronRight, Pencil, Trash } from 'lucide'
+import { Archive, ChevronRight, Pencil, Trash } from 'lucide'
 import { signal } from '@preact/signals'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import {
-  archiveCard, assignCard, attach, createChecklist, createComment, createItem, deleteAttachment, deleteChecklist, deleteComment, deleteItem, describeCard,
+  archiveCard, attach, createChecklist, createComment, createItem, deleteAttachment, deleteChecklist, deleteComment, deleteItem, describeCard,
   moveCard, renameCard, renameChecklist, restoreDescription, updateComment, updateItem,
 } from './actions'
 import { get } from './api'
 import { Bar } from './bar'
-import { Copy, copyLink, Menu } from './cardmenu'
+import { assignees, Copy, copyLink, keyOf, Menu } from './cardmenu'
 import { Choose } from './choose'
 import { keep, keepDescription, kept, keptDescription } from './drafts'
 import { Markdown } from './markdown'
 import { Checklist, Clock, pastIcon } from './past'
 import { back, view, viewing } from './router'
-import { boardPath, canEdit, loadCard, loadHistory, mine, problem, role, run, session, shownAgents, signs, shownBoard, shownCard, type ShownCard, writing, wrote } from './store'
+import { boardPath, canEdit, loadCard, loadHistory, mine, problem, role, run, session, signs, shownBoard, shownCard, type ShownCard, writing, wrote } from './store'
 import { toast } from './toast'
 import type { ActorRef, Attachment, Card, Comment, HistoryEntry, Item, Member } from './types'
 import { Viewer } from './viewer'
@@ -24,7 +24,7 @@ import { Act, Auto, Busy, By, Clip, Close, Dialog, Dots, Edit, focus, icon, plur
 const inApp = !!(navigator as { standalone?: boolean }).standalone
 /** What the server lets a browser show. */
 const isPicture = (a: Attachment) => /^image\/(jpeg|png|gif|webp)$/.test(a.type)
-const Box = icon(Archive), Pen = icon(Pencil), Bin = icon(Trash), Side = icon(ChevronRight, 16, 2), Nobody = icon(Ban)
+const Box = icon(Archive), Pen = icon(Pencil), Bin = icon(Trash), Side = icon(ChevronRight, 16, 2)
 // Whether the sidebar is only icons, remembered in this browser.
 const strip = signal(localStorage.getItem('stripCard') === 'y')
 const sure = (title: string, text: string, label: string, yes: () => void) => { question.value = { title, text, label, yes } }
@@ -87,22 +87,12 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
   </>
 }
 
-const keyOf = (a: ActorRef | undefined) => a?.agentId ?? a?.personId ?? ''
 /** The line under the title. There is nothing to choose for somebody on their own. */
 function Assignee({ c, people, fixed }: { c: Card; people: Member[]; fixed: boolean }) {
-  const a = c.assignee, me = session.value.person!
-  const all: ActorRef[] = [
-    ...people.map((p) => ({ automated: false, name: p.name, personId: p.id, color: p.color, picture: p.picture })).sort((x, y) => +mine(y) - +mine(x)),
-    ...(shownAgents.value ?? []).map((g) => ({ automated: true, name: g.name, personId: me.id, for: me.name, agentId: g.id, color: g.color, icon: g.icon })),
-  ]
+  const a = c.assignee, options = fixed ? null : assignees(c, people)
   const say = a ? <><By a={a} /><span class="cut">Assigned to <b>{mine(a) ? 'you' : nameOf(a)}</b></span></> : <><Join />Assign to someone</>
-  if (fixed || !a && all.length < 2) return a ? <div class="has give">{say}</div> : null
-  // Somebody else's agent, which only they can choose.
-  if (a && !all.some((x) => keyOf(x) === keyOf(a))) all.push(a)
-  return (
-    <div class="give"><Choose plain label="Assignee" value={keyOf(a)} say={say} mark={<State id={'who:' + c.id} />} pick={(id) => assignCard(c.id, all.find((x) => keyOf(x) === id))}
-      options={[...all.map((x, i) => ({ id: keyOf(x), name: nameOf(x) === 'You' ? `${x.name} (you)` : nameOf(x), face: <By a={x} />, apart: x.automated && !all[i - 1]?.automated })), ...(a ? [{ id: '', name: 'Nobody', icon: Nobody, apart: true }] : [])]} /></div>
-  )
+  if (!options) return a ? <div class="has give">{say}</div> : null
+  return <div class="give"><Choose plain label="Assignee" value={keyOf(a)} say={say} mark={<State id={'who:' + c.id} />} pick={(id) => options.find((o) => o.id === id)!.pick()} options={options} /></div>
 }
 
 /** Archived, everything is still in its place, and can't be used. Who can only read sees no buttons that they can't use. */

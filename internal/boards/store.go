@@ -19,7 +19,7 @@ type Store interface {
 	// AllBoardPeople has everyone on each board that a person is on.
 	AllBoardPeople(ctx context.Context, person core.ID) (map[core.ID][]Member, error)
 	// BoardsOf returns the boards a person is on, archived ones too, and whether nobody
-	// else is an admin there.
+	// else is an admin there. Somebody who hasn't come in yet doesn't count.
 	BoardsOf(ctx context.Context, person core.ID) (map[core.ID]bool, error)
 	SetBoardPerson(ctx context.Context, board, person core.ID, role core.Role) error
 	RemoveBoardPerson(ctx context.Context, board, person core.ID) error

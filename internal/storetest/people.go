@@ -217,6 +217,16 @@ func testPeople(t *testing.T, f *fixture) {
 	equal(t, must(f.s.SetPerson(ctx, b.Board.ID, noor.ID, core.Admin))(t).Invited, true)
 	fails(t, f.s.RemovePerson(ctx, b.Board.ID, f.owner), core.KindConflict) // nobody could manage it yet
 
+	// So when Lea is removed, the owner gets her board, although Noor is an admin of it too.
+	lea, two := f.with(t, b.Board.ID, "Lea", core.Read)
+	plans := must(f.s.CreateBoard(lea, boards.NewBoard{Name: "Hers"}))(t).ID
+	must(f.s.SetPerson(lea, plans, noor.ID, core.Admin))(t)
+	equal(t, must(f.s.ManagedAlone(ctx, two))(t), 1)
+	ok(t, f.s.Leave(ctx, two))
+	ok(t, db.RemovePerson(ctx, two, now))
+	equal(t, must(f.s.Board(ctx, plans))(t).Role, core.Admin)
+	equal(t, must(f.s.ManagedAlone(ctx, noor.ID))(t), 0)
+
 	ok(t, db.SetInvite(ctx, noor.ID, nil, nil))
 	got.Name, got.Email, got.PasswordHash, got.OIDCIssuer, got.OIDCSubject = "Noor B", "Noor@example.com", "hash", "https://id", "7"
 	ok(t, db.UpdatePerson(ctx, got))

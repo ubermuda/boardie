@@ -166,12 +166,19 @@ fn allBoardPeople(c: C, r: R, person: Id) E![]OnBoard {
 /// A board that a person is on, and whether nobody else is an admin there.
 pub const Of = struct { board: Id, alone: bool };
 
+/// The boards of a person, and whether nobody else is an admin there. Somebody who was invited and
+/// hasn't come in yet can't manage a board.
 pub fn boardsOf(c: C, r: R, person: Id) E![]Of {
     return c.all(r, Of,
         \\SELECT m.board_id, m.role = 'admin' AND NOT EXISTS (
-        \\    SELECT 1 FROM board_people o WHERE o.board_id = m.board_id AND o.person_id <> m.person_id AND o.role = 'admin')
+        \\    SELECT 1 FROM board_people o JOIN people p ON p.id = o.person_id
+        \\    WHERE o.board_id = m.board_id AND o.person_id <> m.person_id AND o.role = 'admin' AND (p.invite_hash IS NULL OR p.last_active_at IS NOT NULL))
         \\FROM board_people m WHERE m.person_id = ?1 ORDER BY m.board_id
     , .{person});
+}
+
+pub fn peopleOn(c: C, r: R, on: Id) E![]Id {
+    return c.all(r, Id, "SELECT person_id FROM board_people WHERE board_id = ?1", .{on});
 }
 
 pub fn setBoardPerson(c: C, r: R, on: Id, person: Id, role: m.Role) E!void {

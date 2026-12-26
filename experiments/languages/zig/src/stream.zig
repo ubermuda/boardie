@@ -34,7 +34,7 @@ pub const Stream = struct {
     after: i64,
     /// The boards that the person is on. Somebody can be put on one or taken off it at any time. An
     /// event says so, and is always before the ones that depend on it.
-    on: []const [36]u8 = &.{},
+    on: Signs.Boards = .{},
 
     socket: Io.net.Stream = undefined,
     /// What the connection didn't take yet.
@@ -59,7 +59,7 @@ pub const Stream = struct {
     pub fn leave(s: *Stream) void {
         s.app.boards.hub.leave(s.app.io);
         const gpa = s.app.gpa;
-        gpa.free(s.on);
+        gpa.free(s.on.on);
         s.waiting.deinit(gpa);
         s.keep.promote(gpa).deinit();
     }
@@ -74,7 +74,7 @@ pub const Stream = struct {
             defer s.app.boards.db.done(&r, c);
             break :seq try store.lastSeq(c, &r, s.owner);
         };
-        s.app.gpa.free(try s.look());
+        s.app.gpa.free((try s.look()).on);
         const headers = try std.mem.concat(r.a, std.http.Header, &.{ safe, &.{
             .{ .name = "content-type", .value = "text/event-stream" },
             .{ .name = "cache-control", .value = "no-store" },
@@ -93,7 +93,8 @@ pub const Stream = struct {
     }
 
     /// Reads which boards somebody is on, and returns the ones from before. The caller frees them.
-    fn look(s: *Stream) ![]const [36]u8 {
+    fn look(s: *Stream) !Signs.Boards {
+        const upto = s.app.boards.signs.count.load(.acquire);
         var arena = s.app.takeArena();
         defer s.app.giveArena(arena);
         var r: Request = .{ .io = s.app.io, .a = arena.allocator() };
@@ -102,22 +103,22 @@ pub const Stream = struct {
         const all = try store.boardsOf(c, &r, s.person);
         const on = try s.app.gpa.alloc([36]u8, all.len);
         for (all, on) |b, *o| o.* = b.board[0..36].*;
-        defer s.on = on;
+        defer s.on = .{ .on = on, .upto = upto };
         return s.on;
     }
 
     fn reader(s: *const Stream) Signs.Reader {
-        return .{ .after = s.signs, .who = s.who, .on = s.on, .board = s.board };
+        return .{ .after = s.signs, .who = s.who, .person = s.person, .boards = s.on, .board = s.board };
     }
 
     /// Says who is busy on the boards that are new, and no longer on the ones that are gone.
-    fn compare(s: *Stream, before: []const [36]u8) !void {
-        defer s.app.gpa.free(before);
+    fn compare(s: *Stream, before: Signs.Boards) !void {
+        defer s.app.gpa.free(before.on);
         try s.app.boards.signs.moved(s.app.io, s.reader(), before, &s.waiting);
     }
 
     fn sees(s: *const Stream, board: []const u8) bool {
-        for (s.on) |*b| if (eql(u8, b, board)) return true;
+        for (s.on.on) |*b| if (eql(u8, b, board)) return true;
         return false;
     }
 
@@ -254,6 +255,12 @@ pub const Streams = struct {
     last: i64 = 0,
     /// The last change to a sign that was passed on.
     signs: u64 = 0,
+    /// The last one to look up who is on the board for, and whether that is under way.
+    upto: u64 = 0,
+    looking: bool = false,
+    asked: std.atomic.Value(bool) = .init(false),
+    /// The last one for which it was looked up.
+    looked: std.atomic.Value(u64) = .init(0),
     broken: Line = .{},
     work: Io.Semaphore = .{},
     mended: Line = .{},
@@ -279,6 +286,14 @@ pub const Streams = struct {
         const io = t.app.io;
         while (true) {
             t.work.waitUncancelable(io);
+            if (t.asked.swap(false, .acquire)) {
+                t.lookUp() catch {
+                    std.log.err("who is on a board can't be read", .{});
+                    io.sleep(.fromSeconds(1), .awake) catch {};
+                    t.ask();
+                };
+                continue;
+            }
             const s = t.broken.take(io) orelse continue;
             // Many can be waiting, and those who left in the meantime need nothing any more.
             if (gone(s)) {
@@ -291,6 +306,29 @@ pub const Streams = struct {
             t.mended.add(io, s);
             t.app.boards.hub.ring();
         }
+    }
+
+    fn ask(t: *Streams) void {
+        t.asked.store(true, .release);
+        t.work.post(t.app.io);
+    }
+
+    /// Reads who is on the boards where signs changed, once for everybody who follows.
+    fn lookUp(t: *Streams) !void {
+        var arena = t.app.takeArena();
+        defer t.app.giveArena(arena);
+        var r: Request = .{ .io = t.app.io, .a = arena.allocator() };
+        const signs = &t.app.boards.signs;
+        for (try signs.changed(&r, t.signs, t.upto)) |board| {
+            const people = people: {
+                const c = try t.app.boards.db.read(&r);
+                defer t.app.boards.db.done(&r, c);
+                break :people try store.peopleOn(c, &r, board);
+            };
+            try signs.seenBy(r.io, board, people, t.signs, t.upto);
+        }
+        t.looked.store(t.upto, .release);
+        t.app.boards.hub.ring();
     }
 
     fn control(t: *Streams, what: u32, fd: i32, events: u32, s: ?*Stream) !void {
@@ -321,15 +359,20 @@ pub const Streams = struct {
             }
             signs.tidy(io);
             // The events that ended these are already there, and are told first.
-            const upto = signs.count.load(.acquire);
+            const upto = t.looked.load(.acquire);
             while (t.news.hear(io)) |heard| t.pass(heard);
             if (upto > t.signs) {
                 t.signs = upto;
+                t.looking = false;
                 var i = t.all.items.len;
                 while (i > 0) {
                     i -= 1;
                     t.tellSigns(t.all.items[i]);
                 }
+            }
+            if (!t.looking and signs.count.load(.acquire) > t.signs) {
+                t.upto, t.looking = .{ signs.count.load(.acquire), true };
+                t.ask();
             }
             while (t.mended.take(io)) |s| {
                 due = @min(due, s.checked + heartbeat, s.said + heartbeat);

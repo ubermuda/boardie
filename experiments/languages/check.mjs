@@ -109,6 +109,9 @@ const calls = [
     ...['zoe', 'ada', 'eve'].flatMap((x) => [[x, 'GET', '/session'], [x, 'GET', '/boards'], [x, 'PATCH', '/me', { name: 'Eve' }], [x, 'GET', '!/']]), ['ada', 'POST', '/me/ask'], ['ada', 'PUT', '/password', { email: 'eve@example.com', password: 'long enough for this' }], ['nobody', 'POST', '/me/ask'],
     ['zoe', 'DELETE', '/session'], ['zoe', 'GET', '/session'], ['zoe', 'PUT', '/password', { email: 'zoe@example.com', password: 'long enough for this' }], ['zoe', 'GET', '/session'], ['zoe', 'GET', '/agents'], ['zoe', 'DELETE', '/session'],
     ...['zoe', 'ada', 'eve'].map((x) => [x, 'GET', '/session']), ['sam', 'PATCH', '/settings/sign-in', { localSignIn: 'skip' }], ['eve', 'POST', '/people/{zoe}/pick', {}], ['eve', 'GET', '/session'],
+    // Lea's board goes to the owner when Lea is removed, because the other admin never came in.
+    ['lea', 'POST', '/people', { name: 'Lea' }], ['lea', 'GET', '/session'], ['lea', 'POST', '/boards', { id: id(78), name: 'Hers' }], ['sam', 'POST', '/invites', { name: 'Noor' }], ['lea', 'PUT', `/boards/${id(78)}/people/{person}`, { role: 'admin' }],
+    ['sam', 'GET', `/boards/${id(78)}`], ['sam', 'DELETE', '/people/{lea}'], ['sam', 'GET', `/boards/${id(78)}`], ['sam', 'GET', '/boards'],
   ].map(([who, method, path, body]) => [method, path[0] === '!' ? path.slice(1) : '/api/v1' + path, body, who === 'sam' ? person : who ? { Authorization: '', who } : {}]),
   // Who is busy on a card
   ...[
@@ -154,7 +157,7 @@ async function run(name, port) {
     if (r.json?.url && r.json.person) Object.assign(last, { person: r.json.person.id, code: r.json.url.split('/').pop() })
     if (r.json?.older?.from) last.from = r.json.older.from
     if (jar) for (const c of r.headers['set-cookie'] ?? []) { const [name, value] = c.split(';')[0].split('='); if (/Max-Age=0|1970/.test(c)) delete jar[name]; else jar[name] = value }
-    if (who === 'zoe' && r.json?.person) last.zoe = r.json.person.id
+    if (['zoe', 'lea'].includes(who) && r.json?.person) last[who] = r.json.person.id
     if (path.endsWith('/people/asks') && r.json?.[0]) last.ask = r.json[0].id
     const boot = /id="boot">(.*?)<\/script>/s.exec(r.text)
     const h = Object.fromEntries(['content-type', 'boardie-seq', 'cache-control', 'x-content-type-options', 'referrer-policy', 'x-frame-options', 'cross-origin-opener-policy', 'www-authenticate', 'content-security-policy', 'content-encoding'].map((x) => [x, r.headers[x]]))

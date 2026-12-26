@@ -474,3 +474,43 @@ func TestAFirstPasswordEndsWhatIsUnderWay(t *testing.T) {
 		t.Fatal("something was saved")
 	}
 }
+
+// A link that nobody used would let whoever has it replace how the person signs in.
+func TestAnInviteEndsWithTheFirstWayToSignIn(t *testing.T) {
+	p := startProvider(t)
+	in, owner := trusting(t, p.set)
+	link := func(id string) string {
+		var v struct{ URL string }
+		owner.ok("POST", "/api/v1/people/"+id+"/invite", nil, &v)
+		return "/api/v1/invites/" + v.URL[strings.LastIndex(v.URL, "/")+1:]
+	}
+	refused := func(at string) {
+		t.Helper()
+		eve := in.from(outside)
+		eve.fails(404, "GET", at, nil)
+		eve.fails(404, "POST", at+"/join", add("eve"))
+		eve.want("signed-out")
+	}
+
+	laura := in.laura()
+	at := link(laura.session().Person.ID)
+	laura.ok("PUT", "/api/v1/password", add("laura"), nil)
+	refused(at)
+	if owner.people()["Laura"].InviteUntil != nil {
+		t.Fatal("the link is still there")
+	}
+	laura.want("open")
+	in.from(outside).ok("POST", "/api/v1/session", add("laura"), nil)
+
+	noor := in.from("192.168.1.31")
+	noor.ok("POST", "/api/v1/people", obj{"name": "Noor"}, nil)
+	at = link(noor.session().Person.ID)
+	p.subject = "noor"
+	if to := p.visit(noor, true); to != connected {
+		t.Fatal(to)
+	}
+	refused(at)
+	if again := in.from(outside); p.visit(again, false) != "/" || again.session().Person.Name != "Noor" {
+		t.Fatal("Noor can't sign in")
+	}
+}

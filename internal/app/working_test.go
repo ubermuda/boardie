@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ubermuda/boardie/internal/core"
 )
 
 type sign struct {
@@ -167,5 +169,29 @@ func TestWatchWaitsForWriters(t *testing.T) {
 	say("Second")
 	if s := w.result().told(); s != "comment.created WEB-1, comment.created WEB-1" {
 		t.Error(s)
+	}
+}
+
+// The event that takes somebody off a board can come after a sign from there.
+func TestSignsStopWithTheAccess(t *testing.T) {
+	in, sam := trusting(t)
+	laura := in.laura()
+	first, second := sam.board("Plans"), sam.board("Garden")
+	id := laura.session().Person.ID
+	at := map[string]string{}
+	for _, b := range []boardView{first, second} {
+		var card thing
+		sam.ok("POST", "/api/v1/lists/"+b.Lists[0].ID+"/cards", obj{"title": "Card"}, &card)
+		sam.ok("PUT", "/api/v1/boards/"+b.Board.ID+"/people/"+id, obj{"role": "write"}, nil)
+		at[b.Board.ID] = "/api/v1/cards/" + card.ID + "/working"
+	}
+	hers := laura.follow("")
+	if err := in.app.DB.RemoveBoardPerson(t.Context(), core.ID(first.Board.ID), core.ID(id)); err != nil { // without the event
+		t.Fatal(err)
+	}
+	sam.ok("POST", at[first.Board.ID], obj{"on": "comment"}, nil)
+	sam.ok("POST", at[second.Board.ID], obj{"on": "comment"}, nil)
+	if s := laura.sign(hers, "Sam", "comment"); s.BoardID != second.Board.ID {
+		t.Fatalf("she hears of a board she isn't on: %+v", s)
 	}
 }

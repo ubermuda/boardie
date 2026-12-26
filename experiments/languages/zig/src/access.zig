@@ -201,7 +201,11 @@ pub const Access = struct {
     /// Saves a change to somebody, and returns what they are then.
     fn save(t: *Tx, a: store.Account, p: store.Person) E!store.Person {
         // Until now anybody could pick them, and connect something that keeps its access.
-        if (p.canSignIn() and !(try store.thePerson(t.c, t.r, p.ref.id)).canSignIn()) try pause(t, try store.pickedAgents(t.c, t.r, p.ref.id));
+        if (p.canSignIn() and !(try store.thePerson(t.c, t.r, p.ref.id)).canSignIn()) {
+            try pause(t, try store.pickedAgents(t.c, t.r, p.ref.id));
+            // A link they didn't use would replace how they sign in now.
+            try store.setInvite(t.c, t.r, p.ref.id, null, null);
+        }
         try canGetIn(t.r, a, p);
         store.updatePerson(t.c, t.r, p) catch |e| {
             return if (e == error.Known and t.r.status == 409) t.r.fail(409, "Somebody else here already uses that to sign in.", .{}) else e;
@@ -355,7 +359,7 @@ pub const Access = struct {
 
     fn invited(c: *store.Connection, r: R, code: []const u8) E!store.Person {
         const p = try store.personByInvite(c, r, &hash(code));
-        if (p == null or p.?.invite_until.?.us < r.now().us) return r.fail(404, "This link has expired or was already used. Ask for a new one.", .{});
+        if (p == null or p.?.invite_until.?.us < r.now().us or p.?.canSignIn()) return r.fail(404, "This link has expired or was already used. Ask for a new one.", .{});
         return p.?;
     }
 

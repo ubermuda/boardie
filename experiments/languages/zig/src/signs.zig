@@ -39,6 +39,8 @@ const Sign = struct {
     until: i64,
     /// The start of what is told, up to the person.
     text: []const u8,
+    /// Who was on the board after the last change.
+    people: []const [36]u8 = &.{},
 
     fn print(s: *const Sign, gpa: Allocator, out: *std.ArrayList(u8), ended: bool) Allocator.Error!void {
         const head = "event: working\ndata: ";
@@ -206,6 +208,7 @@ pub const Signs = struct {
                 x.forgotten = @max(x.forgotten, s.last);
                 std.debug.assert(x.by_key.remove(keyOf(&s.card, &s.who)));
                 x.gpa.free(s.text);
+                x.gpa.free(s.people);
                 x.gpa.destroy(s);
                 continue;
             }
@@ -223,20 +226,56 @@ pub const Signs = struct {
         x.due.store(next, .release);
     }
 
+    /// The boards with changes after one number and up to another.
+    pub fn changed(x: *Signs, r: *rules.Request, after: u64, upto: u64) Allocator.Error![]const m.Id {
+        x.lock.lockUncancelable(r.io);
+        defer x.lock.unlock(r.io);
+        var out: std.ArrayList(m.Id) = .empty;
+        next: for (x.all.items) |s| {
+            if (s.last <= after or s.last > upto) continue;
+            for (out.items) |b| if (eql(u8, b, &s.board)) continue :next;
+            try out.append(r.a, try r.a.dupe(u8, &s.board));
+        }
+        return out.items;
+    }
+
+    /// Notes who is on a board, for its changes after one number and up to another.
+    pub fn seenBy(x: *Signs, io: Io, board: m.Id, people: []const m.Id, after: u64, upto: u64) Allocator.Error!void {
+        x.lock.lockUncancelable(io);
+        defer x.lock.unlock(io);
+        for (x.all.items) |s| {
+            if (s.last <= after or s.last > upto or !eql(u8, board, &s.board)) continue;
+            const all = try x.gpa.alloc([36]u8, people.len);
+            for (people, all) |p, *o| o.* = p[0..36].*;
+            x.gpa.free(s.people);
+            s.people = all;
+        }
+    }
+
+    /// The boards that somebody is on, and the number of the last change before that was read. Signs come
+    /// at once, but the event that takes them off a board may still be on its way. So for later changes
+    /// it matters who was on the board then.
+    pub const Boards = struct { on: []const [36]u8 = &.{}, upto: u64 = 0 };
+
     /// What somebody was told of signs, and which ones they get to see.
     pub const Reader = struct {
         /// The number of the last change they know of.
         after: u64 = 0,
         /// Who it is. They don't hear of themselves.
         who: m.Id,
-        /// The boards they are on.
-        on: []const [36]u8,
+        /// The person that is, or whose agent it is.
+        person: m.Id,
+        boards: Boards,
         /// The only one they follow, or empty.
         board: m.Id,
 
-        fn sees(d: Reader, on: []const [36]u8, s: *const Sign) bool {
+        fn sees(d: Reader, b: Boards, s: *const Sign) bool {
             if (d.board.len > 0 and !eql(u8, d.board, &s.board) or eql(u8, d.who, &s.who)) return false;
-            for (on) |*b| if (eql(u8, b, &s.board)) return true;
+            return has(b.on, &s.board) and (s.last <= b.upto or has(s.people, d.person));
+        }
+
+        fn has(all: []const [36]u8, id: []const u8) bool {
+            for (all) |*x| if (eql(u8, x, id)) return true;
             return false;
         }
     };
@@ -252,20 +291,20 @@ pub const Signs = struct {
         while (i > 0 and x.all.items[i - 1].last > d.after) i -= 1;
         for (x.all.items[i..]) |s| {
             if (s.last > upto) break;
-            if (s.ended and s.first > d.after or !d.sees(d.on, s)) continue;
+            if (s.ended and s.first > d.after or !d.sees(d.boards, s)) continue;
             try s.print(x.gpa, out, s.ended);
         }
     }
 
     /// Writes what is different for somebody who is on other boards than before.
-    pub fn moved(x: *Signs, io: Io, d: Reader, before: []const [36]u8, out: *std.ArrayList(u8)) Allocator.Error!void {
+    pub fn moved(x: *Signs, io: Io, d: Reader, before: Boards, out: *std.ArrayList(u8)) Allocator.Error!void {
         if (d.after == 0) return;
         x.lock.lockUncancelable(io);
         defer x.lock.unlock(io);
         for (x.all.items) |s| {
             // They hear of what comes after that anyway.
             if (s.last > d.after) break;
-            const did, const does = .{ d.sees(before, s), d.sees(d.on, s) };
+            const did, const does = .{ d.sees(before, s), d.sees(d.boards, s) };
             if (did != does and !s.ended) try s.print(x.gpa, out, did);
         }
     }
@@ -286,7 +325,8 @@ test "signs" {
     }.of;
     var card = std.mem.zeroInit(m.Card, .{ .id = id(1), .boardId = id(2) });
     const boards_on = [_][36]u8{id(2)[0..36].*};
-    var sam: Signs.Reader = .{ .who = id(3), .on = &boards_on, .board = "" };
+    const on: Signs.Boards = .{ .on = &boards_on, .upto = 1000 };
+    var sam: Signs.Reader = .{ .who = id(3), .person = id(3), .boards = on, .board = "" };
     const laura: m.ActorRef = .{ .name = "Laura", .automated = false, .personId = id(4) };
     const hears = struct {
         fn hears(s: *Signs, d: *Signs.Reader, words: []const []const u8) !void {
@@ -305,7 +345,7 @@ test "signs" {
     x.stop(t.io, id(1), id(4));
     try hears(&x, &sam, &.{"\"}}"});
     // An end is nothing to whoever never heard of the sign.
-    var late: Signs.Reader = .{ .who = id(3), .on = &boards_on, .board = "" };
+    var late: Signs.Reader = .{ .who = id(3), .person = id(3), .boards = on, .board = "" };
     try hears(&x, &late, &.{});
     // Two at once, and one that goes away by itself.
     try x.show(&r, card, laura, .thinking, 0);
@@ -316,17 +356,30 @@ test "signs" {
     try hears(&x, &sam, &.{id(1)});
     // Somebody who is taken off the board, and put on it again.
     var out: std.ArrayList(u8) = .empty;
-    sam.on = &.{};
-    try x.moved(t.io, sam, &boards_on, &out);
+    sam.boards = .{};
+    try x.moved(t.io, sam, on, &out);
     try t.expectEqual(1, std.mem.count(u8, out.items, "\"}}"));
-    sam.on = &boards_on;
-    try x.moved(t.io, sam, &.{}, &out);
+    sam.boards = on;
+    try x.moved(t.io, sam, .{}, &out);
     try t.expectEqual(1, std.mem.count(u8, out.items, "thinking"));
     // What Laura was thinking about, but not what she did before.
     x.heard(t.io, .{ .type = "card.updated", .at = .{ .us = 0 }, .who = id(4), .card = id(5), .board = id(2) });
     try hears(&x, &sam, &.{});
     x.heard(t.io, .{ .type = "card.updated", .at = r.now(), .who = id(4), .card = id(5), .board = id(2) });
     try hears(&x, &sam, &.{id(5)});
+    // It isn't known yet that Sam was taken off the board, and then Sam is on it.
+    sam.boards.upto = 0;
+    try x.show(&r, card, laura, .comment, 15);
+    try hears(&x, &sam, &.{});
+    x.stop(t.io, id(5), id(4));
+    try hears(&x, &sam, &.{});
+    try x.show(&r, card, laura, .comment, 15);
+    const from, const upto = .{ sam.after, x.count.load(.acquire) };
+    try t.expectEqual(1, (try x.changed(&r, from, upto)).len);
+    try t.expectEqual(0, (try x.changed(&r, upto, upto)).len);
+    try x.seenBy(t.io, id(2), &.{ id(4), id(3) }, from, upto);
+    try hears(&x, &sam, &.{id(5)});
+    x.stop(t.io, id(5), id(4));
     // The ends are forgotten, and whoever missed them starts again.
     for (x.all.items) |s| s.until = 0;
     x.due.store(0, .release);

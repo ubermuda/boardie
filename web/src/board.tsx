@@ -167,9 +167,9 @@ function ListMenu({ list: l, index, last, collapse }: { list: List; index: numbe
       <div class="abreast">
         <button class="item" disabled={!index} onClick={() => moveList(l.boardId, l.id, index - 1)}><Left />Move left</button>
         <button class="item" disabled={last} onClick={() => moveList(l.boardId, l.id, index + 1)}><Right />Move right</button>
+        <button class="item" onClick={collapse}><Fold size={16} />Collapse</button>
+        <button class="item" onClick={() => { close(); question.value = { title: `Archive ${l.name}?`, text: 'The list and its cards leave the board. You can bring them back from the archive.', label: 'Archive', safe: true, yes: () => { if (adding.peek() === l.id) adding.value = null; archiveList(l.boardId, l.id) } } }}><Box />Archive list</button>
       </div>
-      <button class="item" onClick={collapse}><Fold size={16} />Collapse</button>
-      <button class="item" onClick={() => { close(); question.value = { title: `Archive ${l.name}?`, text: 'The list and its cards leave the board. You can bring them back from the archive.', label: 'Archive', safe: true, yes: () => { if (adding.peek() === l.id) adding.value = null; archiveList(l.boardId, l.id) } } }}><Box />Archive list</button>
     </Pop>
   )
 }

@@ -79,7 +79,8 @@ pub const Body = struct {
         return all[0 .. all.len - 2];
     }
 
-    fn size(text: []const u8) !u64 {
+    /// The size at the start of a piece.
+    pub fn size(text: []const u8) !u64 {
         const digits = std.mem.trimEnd(u8, text[0 .. std.mem.findScalar(u8, text, ';') orelse text.len], " \t");
         if (digits.len == 0 or digits.len > 15) return error.NotABody;
         for (digits) |c| if (!std.ascii.isHex(c)) return error.NotABody;

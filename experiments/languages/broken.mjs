@@ -1,18 +1,30 @@
 // Sends requests that no program would send, over a raw connection, and checks that the server
 // refuses them, keeps answering, and doesn't use up its memory.
 //   node broken.mjs zig [rounds of random damage]
+// DATABASE is the address of a PostgreSQL database with a copy of seed/boardie.db, to use that instead.
 import { readFileSync } from 'node:fs'
 import net from 'node:net'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { known, start } from './lib.mjs'
 
 const name = process.argv[2], rounds = Number(process.argv[3] ?? 3000), k = known()
-const s = await start(name, 8470, { env: { BOARDIE_REQUESTS_PER_MINUTE: '100000000' } })
+const s = await start(name, 8470, { env: { BOARDIE_REQUESTS_PER_MINUTE: '100000000', ...(process.env.DATABASE && { BOARDIE_DATABASE_URL: process.env.DATABASE }) } })
 s.key = k.key
 let wrong = 0
 const problem = (...x) => { wrong++; console.log('WRONG', ...x) }
 const memory = () => Math.round(Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${s.pid}/status`, 'utf8'))[1]) / 1024)
 const alive = () => s.send('GET', '/api/v1/boards/' + k.boards[50].id).then((r) => r.status === 200, () => false)
+
+// Somebody else, who has to get through whatever the others do.
+const cookie = async (path, body, was) => {
+  const r = await s.send('POST', '/api/v1' + path, body, { headers: { Authorization: '', ...(was && { Cookie: was }) } })
+  return { ...r, cookie: r.headers['set-cookie']?.map((x) => x.split(';')[0]).join('; ') }
+}
+const sam = await cookie('/session', { email: 'sam@example.com', password: 'correct horse battery' })
+const invite = await cookie('/invites', { name: 'Kim ' + Date.now() }, sam.cookie)
+if (!invite.json?.url) problem('nobody could be invited', sam.status, sam.text, invite.status, invite.text)
+const kim = await cookie(`/invites/${invite.json.url.split('/').pop()}/join`, { name: 'Kim ' + Date.now(), color: 'green', email: `kim${Date.now()}@example.com`, password: 'another good password' })
+if (!kim.cookie) problem('nobody else could join', kim.status, kim.text)
 
 /** Sends bytes, and returns everything that comes back until the server is done, or quiet for a while. */
 const raw = (sent, quiet = 1000, leave = false) => new Promise((ok) => {
@@ -81,6 +93,7 @@ const cases = {
   'lists in lists, not signed in': [sized(post, '['.repeat(60_000)), 413],
   'lists in lists, when an app introduces itself': [sized(`POST /oauth/register HTTP/1.1\r\n${H}${json}`, '{"redirect_uris":' + '['.repeat(16_000)), 400],
   'lists in lists, over MCP': [sized(mcp, '{"jsonrpc":"2.0","id":1,"method":"ping","params":{"a":' + '['.repeat(4_000_000)), 413],
+  'a great many lines, over MCP': [sized(mcp, '{"jsonrpc":"2.0","id":1,"method":"ping","params":{"a":"' + 'a line\\n'.repeat(60_000) + '"}}'), 200],
   'a great many values, over MCP': [sized(mcp, '{"jsonrpc":"2.0","id":1,"method":"ping","params":{"a":[' + '0,'.repeat(2_000_000) + '0]}}'), 413],
   'a large message': [sized(mcp, '{"jsonrpc":"2.0","id":1,"method":"ping","params":{"a":"' + 'a'.repeat(4_000_000) + '"}}'), 200],
   'a message that is too large': [sized(mcp, '{"jsonrpc":"2.0","id":1,"method":"ping","params":{"a":"' + 'a'.repeat(36_000_000) + '"}}'), 413],
@@ -145,30 +158,62 @@ for (let i = 0; i < rounds; i += 50) {
 }
 console.log(rounds, 'requests with random damage,', memory(), 'MB')
 
-// Many who start something and never finish it.
+const as = `${H}Cookie: ${kim.cookie}\r\nConnection: close\r\n`
+// With a new connection each time.
+const visits = [
+  [`GET / HTTP/1.1\r\n${H}Connection: close\r\n\r\n`, 200],
+  [sized(`POST /api/v1/session HTTP/1.1\r\n${H}${json}Connection: close\r\n`, '{"email":"kim@example.com","password":""}'), 'any'],
+  [`GET /api/v1/boards HTTP/1.1\r\n${as}\r\n`, 200],
+  [sized(`POST /api/v1/boards HTTP/1.1\r\n${as}${json}`, JSON.stringify({ name: 'Mine', description: 'a'.repeat(90_000) })), 'any'],
+]
+const gone = [503, undefined]
+
+// Many who start something and never finish it, and come back when they are sent away.
 const crowd = async (about, n, sent, most, reads = true) => {
-  const all = []
-  for (let i = 0; i < n; i++) {
+  const all = new Set()
+  let over = false, back = 0
+  const come = () => {
     const c = net.connect(s.port, '127.0.0.1')
-    c.on('error', () => {})
+    all.add(c)
+    c.on('error', () => {}).on('close', () => { all.delete(c); if (!over) { back++; setTimeout(come, 50) } })
     c.write(sent, 'latin1')
     if (reads) c.resume()
-    all.push(c)
+  }
+  for (let i = 0; i < n; i++) {
+    come()
     if (i % 100 === 99) await sleep(20)
   }
   await sleep(1500)
-  const now = memory(), open = all.filter((c) => !c.destroyed && c.readyState === 'open').length
+  let slowest = 0, failed = 0
+  for (let i = 0; i < 80; i++) {
+    const [ask, want] = visits[i % visits.length], began = Date.now()
+    const [got] = statuses(await raw(ask, 5000))
+    if (want === 'any' ? gone.includes(got) : got !== want) failed++
+    slowest = Math.max(slowest, Date.now() - began)
+  }
+  if (failed) problem(`${about}: ${failed} of 80 visits by somebody else failed`)
+  const now = memory()
   if (now > most) problem(`${about}: ${now} MB, and ${most} is the most it should be`)
-  console.log(`${about}: ${n} connections, of which ${open} stay open, ${now} MB`)
+  console.log(`${about}: ${n} connections, which came back ${back} times, ${now} MB. Others wait ${slowest} ms at most`)
+  over = true
   for (const c of all) c.destroy()
   for (let i = 0; !await alive(); i++) if (i > 100) { problem(about + ': the server doesn’t answer any more'); process.exit(1) } else await sleep(100)
 }
-const most = 200
-await crowd('nothing', 4000, '', most)
-await crowd('stalled when signing in', 1500, `${post}Content-Length: 1048576\r\n\r\n` + ' '.repeat(1_000_000), most)
+const most = 200, spaces = ' '.repeat(1_000_000)
+const file = `POST /api/v1/cards/${k.boards[50].cards[0]}/attachments HTTP/1.1\r\n${H}${key}Content-Type: multipart/form-data; boundary=x\r\nContent-Length: 9000000\r\n\r\n--x\r\nContent-Disposition: form-data; name="file"; filename="a"\r\n\r\n`
+await crowd('nothing', 1100, '', most)
+await crowd('nothing, from a great many', 9000, '', most)
+await crowd('half a request', 1100, `GET / HTTP/1.1\r\n${H}`, most)
+await crowd('stalled when signing in', 1100, `${post}Content-Length: 1048576\r\n\r\n` + spaces, most)
 await crowd('stalled with less', 1500, `${post}Content-Length: 65536\r\n\r\n` + ' '.repeat(65_000), most)
+await crowd('stalled in pieces', 1500, `${post}${chunked}\r\n` + '1\r\na\r\n'.repeat(20_000), most)
+await crowd('stalled when told to go on', 1500, `${post}Expect: 100-continue\r\nContent-Length: 65536\r\n\r\n`, most)
 await crowd('stalled with many headers', 1500, `${post}${'Via: a\r\n'.repeat(1900)}Content-Length: 65536\r\n\r\n` + ' '.repeat(65_000), most)
-await crowd('stalled by an agent', 300, `${mcp}Content-Length: 4000000\r\n\r\n` + ' '.repeat(3_900_000), 300)
+await crowd('stalled by an agent', 1100, `${mcp}Content-Length: 4000000\r\n\r\n` + ' '.repeat(3_900_000), 300)
+await crowd('stalled by an agent, in pieces', 1100, `${mcp}${chunked}\r\n3d0900\r\n${spaces}`, 300)
+await crowd('stalled files', 1100, file + spaces, 300)
+await crowd('the source that nobody takes', 1500, `GET /source.tar.gz HTTP/1.1\r\n${H}\r\n`, most, false)
+await crowd('a page that nobody takes', 1500, `GET /api/openapi.json HTTP/1.1\r\n${H}\r\n`.repeat(20), 300, false)
 await crowd('a large board that nobody takes', 600, `GET /api/v1/boards/${k.boards[5000]?.id ?? k.boards[1000].id} HTTP/1.1\r\n${H}${key}\r\n`, 300, false)
 
 await s.stop()

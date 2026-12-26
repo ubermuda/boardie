@@ -13,6 +13,7 @@ const live = @import("live.zig");
 const boards = @import("boards.zig");
 const network = @import("network.zig");
 const App = main.App;
+const Connection = @import("lobby.zig").Connection;
 const Request = rules.Request;
 
 pub const Stream = struct {
@@ -59,7 +60,7 @@ pub const Stream = struct {
     }
 
     /// The beginning of the answer, still by the thread of the connection.
-    pub fn greet(s: *Stream, http: *std.http.Server.Request, safe: []const std.http.Header) !void {
+    pub fn greet(s: *Stream, http: *std.http.Server.Request, safe: []const std.http.Header, from: *Connection) !void {
         var arena = s.app.takeArena();
         defer s.app.giveArena(arena);
         var r: Request = .{ .io = s.app.io, .a = arena.allocator() };
@@ -79,7 +80,9 @@ pub const Stream = struct {
         try s.say("event: ping\ndata: {{\"seq\":{d},\"version\":\"" ++ main.version ++ "\"}}\n\n", .{seq});
         try http.server.out.writeAll(s.waiting.items);
         try http.server.out.flush();
+        // What the connection didn't take yet.
         s.waiting.clearAndFree(s.app.gpa);
+        try s.waiting.appendSlice(s.app.gpa, from.rest.items[from.sent..]);
         s.checked = now(s.app.io);
         s.said = s.checked;
     }
@@ -224,7 +227,6 @@ pub const Streams = struct {
     const patience = 64 << 10;
 
     app: *App,
-    group: *Io.Group,
     poll: i32,
     /// The streams that this thread takes care of. The others are with those who mend.
     all: std.ArrayList(*Stream) = .empty,
@@ -239,7 +241,7 @@ pub const Streams = struct {
         const t = try app.gpa.create(Streams);
         const poll = linux.epoll_create1(linux.EPOLL.CLOEXEC);
         if (linux.errno(poll) != .SUCCESS) return error.SystemResources;
-        t.* = .{ .app = app, .group = group, .poll = @intCast(poll), .news = app.boards.hub.listen(app.io) };
+        t.* = .{ .app = app, .poll = @intCast(poll), .news = app.boards.hub.listen(app.io) };
         try t.control(linux.EPOLL.CTL_ADD, app.boards.hub.bell, linux.EPOLL.IN, null);
         try group.concurrent(app.io, run, .{t});
         for (0..menders) |_| try group.concurrent(app.io, mendAll, .{t});
@@ -428,11 +430,7 @@ pub const Streams = struct {
             const socket = s.socket;
             t.forget(s);
             s.leave();
-            _ = t.app.open.fetchAdd(1, .acq_rel);
-            return t.group.concurrent(t.app.io, App.connection, .{ t.app, socket }) catch {
-                t.app.left();
-                socket.close(t.app.io);
-            };
+            return t.app.lobby.enter(Connection.new(t.app.gpa, socket) catch return socket.close(t.app.io));
         }
         if (s.behind) t.mend(s);
     }

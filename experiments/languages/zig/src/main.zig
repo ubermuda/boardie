@@ -9,6 +9,7 @@ const eql = std.mem.eql;
 const m = @import("model.zig");
 const rules = @import("rules.zig");
 const store = @import("store.zig");
+const Room = @import("room.zig");
 const live = @import("live.zig");
 const following = @import("stream.zig");
 const Stream = following.Stream;
@@ -29,6 +30,8 @@ const upload = @import("upload.zig");
 const Body = @import("body.zig").Body;
 const image = @import("image.zig");
 const Patient = @import("patient.zig").Patient;
+const lobby = @import("lobby.zig");
+const Connection = lobby.Connection;
 const updates = @import("updates.zig");
 const reference = @import("reference.zig");
 const Mailer = @import("mail.zig").Mailer;
@@ -46,13 +49,27 @@ const Tx = boards.Tx;
 pub const version = build.version;
 const max_body = 1 << 20;
 /// Nobody needs more than this to sign in, and it is all that somebody unknown may send.
-const max_unknown_body = 64 << 10;
-/// Files that agents send as text have to fit too. The same as in the Go server's library.
-const max_message = 4 << 20;
-/// What large requests and answers may take together while they are on their way.
-const max_held = 128 << 20;
-/// Each connection has a thread. Those that follow a board don't count, because they have none.
-const max_connections = 1000;
+const max_unknown_body = lobby.max_small;
+/// A file that agents send as text has to fit too, and what is around it.
+const max_message = mcp.max_file * 4 / 3 + (256 << 10);
+/// What large requests may take together while they come in. There is more for what is made of them.
+const max_held = 96 << 20;
+/// The most of that for one person with their agents, and how many large requests they may send at once.
+const max_held_each = max_held / 4;
+const max_large_each = 32;
+/// Large requests of everybody. The other threads are for the rest, which never keeps one waiting.
+const max_large = max_threads * 3 / 4;
+/// Files that agents read may take this together.
+const max_files = 4 * mcp.max_file;
+/// How long a large request waits for others, in ms.
+const patience = 15_000;
+/// What all requests that are being answered may take in memory.
+const max_made = 192 << 20;
+/// Requests that are being answered at a time. Connections that wait have no thread, see lobby.zig.
+pub const max_threads = 256;
+/// Up to here, a thread waits a little for the next request itself, which is faster.
+const relaxed = 64;
+const max_waiting = 10_000;
 const max_streams = 10_000;
 
 /// Who a request comes from.
@@ -151,7 +168,7 @@ pub const Headers = struct {
     }
 
     /// What a line says, if it is the header with that name.
-    fn of(line: []const u8, name: []const u8) ?[]const u8 {
+    pub fn of(line: []const u8, name: []const u8) ?[]const u8 {
         if (line.len <= name.len or line[name.len] != ':' or !std.ascii.eqlIgnoreCase(line[0..name.len], name)) return null;
         return std.mem.trim(u8, line[name.len + 1 ..], " \t");
     }
@@ -192,6 +209,67 @@ pub const Headers = struct {
         if (h.origin.len == 0) return false;
         const at = std.mem.find(u8, h.origin, "://") orelse return true;
         return !eql(u8, h.origin[at + 3 ..], h.host);
+    }
+};
+
+/// Memory that has a limit for everybody together. A few very large boards at once could otherwise take
+/// all there is, and the system would end the server.
+const Counted = struct {
+    gpa: Allocator,
+    size: std.atomic.Value(usize) = .init(0),
+
+    fn allocator(x: *Counted) Allocator {
+        return .{ .ptr = x, .vtable = &.{ .alloc = alloc, .resize = resize, .remap = remap, .free = free } };
+    }
+
+    fn grow(x: *Counted, by: usize) bool {
+        if (x.size.fetchAdd(by, .monotonic) + by <= max_made) return true;
+        _ = x.size.fetchSub(by, .monotonic);
+        return false;
+    }
+
+    fn alloc(ptr: *anyopaque, len: usize, alignment: std.mem.Alignment, at: usize) ?[*]u8 {
+        const x: *Counted = @ptrCast(@alignCast(ptr));
+        if (!x.grow(len)) return null;
+        return x.gpa.rawAlloc(len, alignment, at) orelse {
+            _ = x.size.fetchSub(len, .monotonic);
+            return null;
+        };
+    }
+
+    fn resize(ptr: *anyopaque, memory: []u8, alignment: std.mem.Alignment, len: usize, at: usize) bool {
+        const x: *Counted = @ptrCast(@alignCast(ptr));
+        if (len > memory.len and !x.grow(len - memory.len)) return false;
+        const done = x.gpa.rawResize(memory, alignment, len, at);
+        if (done == (len < memory.len)) _ = x.size.fetchSub(if (done) memory.len - len else len -| memory.len, .monotonic);
+        return done;
+    }
+
+    fn remap(ptr: *anyopaque, memory: []u8, alignment: std.mem.Alignment, len: usize, at: usize) ?[*]u8 {
+        const x: *Counted = @ptrCast(@alignCast(ptr));
+        if (len > memory.len and !x.grow(len - memory.len)) return null;
+        const done = x.gpa.rawRemap(memory, alignment, len, at);
+        if ((done != null) == (len < memory.len)) _ = x.size.fetchSub(if (done != null) memory.len - len else len -| memory.len, .monotonic);
+        return done;
+    }
+
+    fn free(ptr: *anyopaque, memory: []u8, alignment: std.mem.Alignment, at: usize) void {
+        const x: *Counted = @ptrCast(@alignCast(ptr));
+        x.gpa.rawFree(memory, alignment, at);
+        _ = x.size.fetchSub(memory.len, .monotonic);
+    }
+
+    test Counted {
+        const t = std.testing;
+        var x: Counted = .{ .gpa = t.allocator };
+        const a = x.allocator();
+        var list: std.ArrayList(u8) = .empty;
+        for (0..5000) |_| try list.appendSlice(a, "abc");
+        list.shrinkAndFree(a, 10);
+        try t.expect(x.size.load(.monotonic) == list.capacity);
+        try t.expectError(error.OutOfMemory, a.alloc(u8, max_made));
+        list.deinit(a);
+        try t.expectEqual(0, x.size.load(.monotonic));
     }
 };
 
@@ -438,18 +516,29 @@ pub const App = struct {
     behind: Io.Group = .init,
     web: web.Web,
     streams: *following.Streams = undefined,
+    lobby: *lobby.Lobby = undefined,
     /// How long a stream says nothing at most. Access is checked again then too.
     heartbeat: Io.Duration = .fromSeconds(15),
     /// Requests that are being answered, not counting streams.
     busy: std.atomic.Value(u32) = .init(0),
     stopping: std.atomic.Value(bool) = .init(false),
-    /// Connections that have a thread.
+    /// Threads that answer requests.
     open: std.atomic.Value(u32) = .init(0),
     /// Bytes of large requests and answers that are on their way.
     held: std.atomic.Value(usize) = .init(0),
+    /// Who sends large requests, by the ID of the person.
+    large: std.AutoHashMapUnmanaged([36]u8, Large) = .empty,
+    large_lock: Io.Mutex = .init,
+    larges: u32 = 0,
+    files_held: usize = 0,
+    /// Whether a request that takes very much memory is being answered. Only one may at a time.
+    big: std.atomic.Value(bool) = .init(false),
+    /// Where requests get their memory.
+    made: Counted,
+    streams_most: usize = max_streams,
 
     /// Memory of earlier requests, for the next ones.
-    arenas: [4]std.heap.ArenaAllocator = undefined,
+    arenas: [4]Room = undefined,
     arenas_len: usize = 0,
     arenas_lock: Io.Mutex = .init,
 
@@ -460,6 +549,7 @@ pub const App = struct {
         app.* = .{
             .io = io,
             .gpa = gpa,
+            .made = .{ .gpa = gpa },
             .config = config,
             .cookie = if (config.https) "__Host-boardie" else "boardie",
             .known_cookie = if (config.https) "__Host-boardie-known" else "boardie-known",
@@ -511,15 +601,19 @@ pub const App = struct {
         const port = try std.fmt.parseInt(u16, listen[colon + 1 ..], 10);
         const server = try app.gpa.create(Io.net.Server);
         server.* = if (colon > 0)
-            try (try Io.net.IpAddress.parse(std.mem.trim(u8, listen[0..colon], "[]"), port)).listen(app.io, .{ .reuse_address = true })
+            try (try Io.net.IpAddress.parse(std.mem.trim(u8, listen[0..colon], "[]"), port)).listen(app.io, .{ .reuse_address = true, .kernel_backlog = 1024 })
         else both: {
             // Every address of this machine, of both kinds where it has them.
             const six: Io.net.IpAddress = try .parse("::", port);
-            break :both six.listen(app.io, .{ .reuse_address = true }) catch
-                try (try Io.net.IpAddress.parse("0.0.0.0", port)).listen(app.io, .{ .reuse_address = true });
+            break :both six.listen(app.io, .{ .reuse_address = true, .kernel_backlog = 1024 }) catch
+                try (try Io.net.IpAddress.parse("0.0.0.0", port)).listen(app.io, .{ .reuse_address = true, .kernel_backlog = 1024 });
         };
         app.streams = try .start(app, all);
-        try all.concurrent(app.io, accept, .{ app, server, all });
+        // Each connection is an open file. Some have to be left for everything else.
+        const files = openFiles() -| 200;
+        app.streams_most = @min(max_streams, files / 2);
+        app.lobby = try .start(app, all, @min(max_waiting, files / 2));
+        try all.concurrent(app.io, accept, .{ app, server });
         try all.concurrent(app.io, tidy, .{app});
         try all.concurrent(app.io, updates.Updates.run, .{ &app.updates, app.io });
         if (app.config.assets.len > 0) {
@@ -534,7 +628,7 @@ pub const App = struct {
         app.stopping.store(true, .release);
         app.boards.hub.recheck(app.io);
         for (0..100) |_| {
-            if (app.busy.load(.acquire) == 0) break;
+            if (app.busy.load(.acquire) == 0 and app.lobby.sending.load(.acquire) == 0) break;
             app.io.sleep(.fromMilliseconds(100), .awake) catch break;
         }
         app.boards.db.close(app.io);
@@ -570,17 +664,17 @@ pub const App = struct {
         }
     }
 
-    pub fn takeArena(app: *App) std.heap.ArenaAllocator {
+    pub fn takeArena(app: *App) Room {
         app.arenas_lock.lockUncancelable(app.io);
         defer app.arenas_lock.unlock(app.io);
-        if (app.arenas_len == 0) return .init(app.gpa);
+        if (app.arenas_len == 0) return .init(app.made.allocator());
         app.arenas_len -= 1;
         return app.arenas[app.arenas_len];
     }
 
-    pub fn giveArena(app: *App, used: std.heap.ArenaAllocator) void {
+    pub fn giveArena(app: *App, used: Room) void {
         var arena = used;
-        _ = arena.reset(.{ .retain_with_limit = 1 << 20 });
+        arena.reset();
         app.arenas_lock.lockUncancelable(app.io);
         defer app.arenas_lock.unlock(app.io);
         if (app.arenas_len == app.arenas.len) return arena.deinit();
@@ -588,7 +682,18 @@ pub const App = struct {
         app.arenas_len += 1;
     }
 
-    fn accept(app: *App, server: *Io.net.Server, all: *Io.Group) void {
+    /// How many files and connections this program can have open. It asks for as many as it may.
+    fn openFiles() usize {
+        var limit = std.posix.getrlimit(.NOFILE) catch return 1024;
+        if (limit.cur < limit.max) {
+            const now = limit.cur;
+            limit.cur = @min(limit.max, 1 << 20);
+            std.posix.setrlimit(.NOFILE, limit) catch return @intCast(now);
+        }
+        return @intCast(@min(limit.cur, 1 << 20));
+    }
+
+    fn accept(app: *App, server: *Io.net.Server) void {
         while (true) {
             const stream = server.accept(app.io) catch |e| {
                 std.log.err("accepting a connection: {t}", .{e});
@@ -598,77 +703,112 @@ pub const App = struct {
             std.posix.setsockopt(stream.socket.handle, std.posix.IPPROTO.TCP, std.posix.TCP.NODELAY, std.mem.asBytes(&@as(c_int, 1))) catch {};
             // Somebody who takes nothing for a minute has left, or wants to use up the memory.
             std.posix.setsockopt(stream.socket.handle, std.posix.IPPROTO.TCP, linux.TCP.USER_TIMEOUT, std.mem.asBytes(&@as(c_int, 60_000))) catch {};
-            if (app.open.fetchAdd(1, .acq_rel) < max_connections) {
-                if (all.concurrent(app.io, connection, .{ app, stream })) continue else |_| {}
-            }
-            app.left();
-            const full = "HTTP/1.1 503 Service Unavailable\r\ncontent-length: 0\r\nretry-after: 5\r\nconnection: close\r\n\r\n";
-            _ = linux.sendto(stream.socket.handle, full, full.len, linux.MSG.DONTWAIT | linux.MSG.NOSIGNAL, null, 0);
-            stream.close(app.io);
+            app.lobby.enter(Connection.new(app.gpa, stream) catch {
+                stream.close(app.io);
+                continue;
+            });
         }
     }
 
     pub fn left(app: *App) void {
         _ = app.open.fetchSub(1, .acq_rel);
+        app.lobby.next();
     }
 
-    /// Waits for a request. The more connections there are, the shorter one may stay open for nothing.
-    /// This doesn't use the memory that a request needs.
-    fn waits(app: *App, stream: Io.net.Stream, first: bool) bool {
-        var polls = [_]std.posix.pollfd{.{ .fd = stream.socket.handle, .events = std.posix.POLL.IN, .revents = 0 }};
-        const since = Io.Clock.awake.now(app.io).toMilliseconds();
-        while (true) {
-            const open = app.open.load(.monotonic);
-            const most: i64 = if (first) 10_000 else if (open < max_connections / 4) 120_000 else if (open < max_connections / 2) 30_000 else 5_000;
-            const over = Io.Clock.awake.now(app.io).toMilliseconds() - since;
-            if (over >= most) return false;
-            if ((std.posix.poll(&polls, @intCast(@min(most - over, 5_000))) catch return false) > 0) return true;
-        }
-    }
-
-    pub fn connection(app: *App, stream: Io.net.Stream) void {
+    /// Answers a request that is complete, and those that follow soon.
+    pub fn connection(app: *App, c: *Connection) void {
         defer app.left();
-        if (!app.waits(stream, true)) return stream.close(app.io);
-        if (app.talk(stream)) stream.close(app.io);
-    }
-
-    /// Answers one request after the other. Returns false when somebody else has the connection now.
-    noinline fn talk(app: *App, stream: Io.net.Stream) bool {
-        var in: [16 << 10]u8 = undefined;
-        var out: [16 << 10]u8 = undefined;
-        var reader: Patient = undefined;
-        reader.init(stream, app.io, &in);
-        var writer = stream.writer(app.io, &out);
-        var http: std.http.Server = .init(reader.reader(), &writer.interface);
-        const peer: network.Address = .from(stream.socket.address);
-        while (http.reader.state == .ready) {
-            if (reader.reader().bufferedLen() == 0 and !app.waits(stream, false)) return true;
-            reader.allow(10);
-            var request = http.receiveHead() catch return true;
-            reader.allow(30);
-            if (app.stopping.load(.acquire)) return true;
-            _ = app.busy.fetchAdd(1, .acq_rel);
-            defer _ = app.busy.fetchSub(1, .acq_rel);
-            app.handle(&request, &reader, peer) catch |e| {
-                // Not in one step: Zig 0.17.1 gets that wrong in a debug build, because of the counting above.
-                if (e == error.Taken) return false;
-                return true;
-            };
+        while (true) {
+            const said = app.talk(c);
+            if (!c.answering()) app.sent(c);
+            switch (said) {
+                .later => break,
+                .taken => return c.free(app),
+                .gone => return c.close(app),
+                .last => c.last = true,
+                .next => {},
+            }
+            if (c.last or c.answering()) break;
+            var found = c.look();
+            if (found == .more and app.open.load(.monotonic) <= relaxed) {
+                if (!soon(c, app.gpa)) return c.close(app);
+                found = c.look();
+            }
+            if (found != .ready) break;
         }
-        lastWords(app.io, stream);
-        return true;
+        app.lobby.enter(c);
     }
 
-    /// Closing while something is still coming in would also throw away the answer, before it is read.
-    fn lastWords(io: Io, stream: Io.net.Stream) void {
-        stream.shutdown(io, .send) catch return;
+    /// Waits a little for more. False when the other side left.
+    noinline fn soon(c: *Connection, gpa: Allocator) bool {
+        var polls = [_]std.posix.pollfd{.{ .fd = c.stream.socket.handle, .events = std.posix.POLL.IN, .revents = 0 }};
+        if ((std.posix.poll(&polls, 1000) catch return false) == 0) return true;
         var room: [16 << 10]u8 = undefined;
-        var polls = [_]std.posix.pollfd{.{ .fd = stream.socket.handle, .events = std.posix.POLL.IN, .revents = 0 }};
-        const until = Io.Clock.awake.now(io).toMilliseconds() + 5000;
-        while (Io.Clock.awake.now(io).toMilliseconds() < until) {
-            if ((std.posix.poll(&polls, 500) catch return) == 0) return;
-            if ((std.posix.read(stream.socket.handle, &room) catch return) == 0) return;
+        return c.fill(gpa, &room);
+    }
+
+    noinline fn talk(app: *App, c: *Connection) enum { next, last, gone, taken, later } {
+        const now = Io.Clock.awake.now(app.io).toMilliseconds();
+        const again = c.asked != null;
+        if (c.asked == null) c.asked = now;
+        if (c.needs_much and !c.big) {
+            if (app.big.swap(true, .acq_rel)) {
+                if (now - c.asked.? < patience) {
+                    c.later = true;
+                    return .later;
+                }
+            } else c.big = true;
         }
+        // The rest of a large request is still to come.
+        c.got.ensureTotalCapacity(app.gpa, lobby.max_head) catch return .gone;
+        var reader: Patient = undefined;
+        reader.init(c.stream, app.io, c.got.allocatedSlice());
+        const in = reader.reader();
+        in.end = c.got.items.len;
+        var room: [16 << 10]u8 = undefined;
+        var out: lobby.Outgoing = .init(c, app.gpa, &room);
+        out.from = &reader;
+        out.again = again;
+        out.last_try = now - c.asked.? >= patience;
+        var http: std.http.Server = .init(in, &out.writer);
+        reader.allow(30);
+        var request = http.receiveHead() catch return .gone;
+        if (app.stopping.load(.acquire)) return .gone;
+        _ = app.busy.fetchAdd(1, .acq_rel);
+        defer _ = app.busy.fetchSub(1, .acq_rel);
+        app.handle(&request, &reader, &out) catch |e| {
+            // All requests together take too much memory. This one can be sent again.
+            if (e == error.Later or (e == error.OutOfMemory and mayRepeat(&request) and !out.saved and !out.began() and !reader.used and !out.last_try and c.tries < 10)) {
+                if (e == error.OutOfMemory) c.needs_much = true;
+                if (c.big) c.tries += 1;
+                c.later = true;
+                return .later;
+            }
+            if (e == error.OutOfMemory and !out.began()) {
+                request.head.keep_alive = false;
+                request.head.expect = null;
+                request.respond("{\"title\":\"Service Unavailable\",\"status\":503,\"detail\":\"" ++ too_busy ++ "\"}", .{ .status = .service_unavailable, .extra_headers = &.{ .{ .name = "content-type", .value = "application/problem+json" }, .{ .name = "retry-after", .value = "5" } } }) catch return .gone;
+                return .last;
+            }
+            // Not in one step: Zig 0.17.1 gets that wrong in a debug build, because of the counting above.
+            if (e == error.Taken) return .taken;
+            return .gone;
+        };
+        if (http.reader.state != .ready or !request.head.keep_alive) return .last;
+        const left_over = in.buffered();
+        std.mem.copyForwards(u8, c.got.allocatedSlice(), left_over);
+        c.got.items.len = left_over.len;
+        c.scan = .{};
+        c.asked = null;
+        c.needs_much = false;
+        c.tries = 0;
+        return .next;
+    }
+
+    /// What can start again after running out of memory halfway. What is saved for it is known.
+    fn mayRepeat(request: *const std.http.Server.Request) bool {
+        const target = request.head.target;
+        return eql(u8, target, "/mcp") or (request.head.method == .GET and std.mem.startsWith(u8, target, "/api/v1/"));
     }
 
     /// What every answer says to browsers.
@@ -693,6 +833,7 @@ pub const App = struct {
         http: *std.http.Server.Request,
         safe: []const std.http.Header,
         from: *Patient,
+        out: *lobby.Outgoing,
 
         /// Reads what nobody read, so that another request can follow. The library would do that too, but
         /// crashes when the sender stops halfway. When it is a lot, the connection ends after the answer.
@@ -726,7 +867,8 @@ pub const App = struct {
         }
     };
 
-    fn handle(app: *App, http: *std.http.Server.Request, from: *Patient, peer: network.Address) !void {
+    fn handle(app: *App, http: *std.http.Server.Request, from: *Patient, out: *lobby.Outgoing) !void {
+        const peer: network.Address = .from(out.c.stream.socket.address);
         var arena = app.takeArena();
         defer app.giveArena(arena);
         const a = arena.allocator();
@@ -740,16 +882,17 @@ pub const App = struct {
         const query: Query = .{ .text = target[@min(mark + 1, target.len)..] };
         const h: Headers = try .read(a, http);
         const method = http.head.method;
-        var request: Incoming = .{ .http = http, .safe = try app.safeHeaders(a, path, h.host), .from = from };
+        var request: Incoming = .{ .http = http, .safe = try app.safeHeaders(a, path, h.host), .from = from, .out = out };
 
         if (eql(u8, path, "/healthz")) {
-            var r: Request = .{ .io = app.io, .a = a };
+            var r: Request = .{ .io = app.io, .a = a, .again = out.again };
             const plain: std.http.Header = .{ .name = "content-type", .value = "text/plain; charset=utf-8" };
             app.boards.db.ping(&r) catch return request.respond(503, "The database doesn’t answer.\n", &.{plain});
             return request.respond(200, "ok", &.{plain});
         }
         if (!std.mem.startsWith(u8, path, "/api/") and !isPage(path) and !eql(u8, path, "/api") and !eql(u8, path, "/agents.md") and !eql(u8, path, oidc.callback) and !forAgents(path) and !eql(u8, path, "/mcp") and !(build.testing and eql(u8, path, "/testing"))) return app.file(a, &request, path, h);
-        var r: Request = .{ .io = app.io, .a = a };
+        var r: Request = .{ .io = app.io, .a = a, .again = out.again };
+        defer out.saved = r.saved;
         if (build.testing and eql(u8, path, "/testing")) {
             try app.testing(&r, query);
             return request.respond(204, "", &.{});
@@ -757,7 +900,7 @@ pub const App = struct {
         if (method == .GET and eql(u8, path, "/api/v1/events")) {
             const s = app.follow(&r, h, query, peer) catch |e| return failure(&r, &request, e);
             request.leaveUnread();
-            s.greet(http, request.safe) catch |e| {
+            s.greet(http, request.safe, out.c) catch |e| {
                 s.leave();
                 return e;
             };
@@ -786,18 +929,16 @@ pub const App = struct {
         // is sent as text.
         const agent: ?boards.Actor = if (eql(u8, path, "/mcp")) mcp.who(app, &r, h, peer) catch |e| return failure(&r, &request, e) else null;
         if (agent != null) from.allow(120);
-        var held: usize = 0;
-        defer app.letGo(held);
-        const body = app.read(&r, &request, h, peer, agent != null, &held) catch |e| {
+        var held: Held = .{ .out = request.out };
+        defer app.letGo(&held);
+        const body = app.read(&r, &request, h, peer, agent, &held) catch |e| {
             if (e == error.Gone) return e;
             request.http.head.keep_alive = false;
             return failure(&r, &request, if (e == error.OutOfMemory) error.OutOfMemory else error.Known);
         };
-        const reply = (if (agent) |x| mcp.answer(app, &r, x, @tagName(method), h, body) else app.answer(&r, @tagName(method), path, query, h, body, peer)) catch |e| return failure(&r, &request, e);
+        const reply = (if (agent) |x| mcp.answer(app, &r, x, @tagName(method), h, body, &held) else app.answer(&r, @tagName(method), path, query, h, body, peer)) catch |e| return failure(&r, &request, e);
 
         if (reply.file) |f| return sendFile(&r, &request, f, h);
-        // Somebody can take long to receive it.
-        if (reply.body.len > max_unknown_body) app.hold(&r, arena.queryCapacity(), &held) catch |e| return failure(&r, &request, e);
         return send(&r, &request, reply, h);
     }
 
@@ -826,18 +967,22 @@ pub const App = struct {
 
     /// Reads what comes with a request. Large ones are only for those who are known, and all of them
     /// together have a limit too, because somebody can start many and never finish them.
-    fn read(app: *App, r: *Request, request: *const Incoming, h: Headers, peer: network.Address, agent: bool, held: *usize) (E || error{Gone})![]const u8 {
+    fn read(app: *App, r: *Request, request: *const Incoming, h: Headers, peer: network.Address, agent: ?boards.Actor, held: *Held) (E || error{Gone})![]const u8 {
         const head = &request.http.head;
         const pieces = head.transfer_encoding != .none;
         const length = if (pieces) null else head.content_length orelse 0;
-        var most: usize = if (agent) max_message else max_unknown_body;
-        if (!agent and (pieces or length.? > most)) {
+        var most: usize = if (agent != null) max_message else max_unknown_body;
+        var who: ?boards.Actor = agent;
+        if (agent == null and (pieces or length.? > most)) {
             var asked: Request = .{ .io = r.io, .a = r.a };
-            const known = if (app.identify(&asked, h, h.visit(peer))) |v| v.actor != null and !v.failed else |e| if (e == error.OutOfMemory) return error.OutOfMemory else false;
-            if (known) most = max_body else if (h.authorization.len > 0 or h.cookieNamed(app.cookie).len > 0) return stranger(r);
+            if (app.identify(&asked, h, h.visit(peer))) |v| {
+                if (!v.failed) who = v.actor;
+            } else |e| if (e == error.OutOfMemory) return error.OutOfMemory;
+            if (who != null) most = max_body else if (h.authorization.len > 0 or h.cookieNamed(app.cookie).len > 0) return stranger(r);
         }
-        if ((length orelse 0) > most) return r.fail(413, "The request is too large.", .{});
-        if (most > max_unknown_body and (length orelse most) > max_unknown_body) try app.hold(r, @intCast(length orelse most), held);
+        const too_large = if (agent != null) "This message is too large. " ++ mcp.too_much else "The request is too large.";
+        if ((length orelse 0) > most) return r.fail(413, "{s}", .{too_large});
+        if (most > max_unknown_body and (length orelse most) > max_unknown_body) try app.hold(r, who.?.person, @intCast(length orelse most), held);
         var body = Body.init(request.http, &.{}, most) catch return error.Gone;
         if (length) |n| {
             const all = try r.a.alloc(u8, @intCast(n));
@@ -847,24 +992,78 @@ pub const App = struct {
         }
         return body.reader.allocRemaining(r.a, .unlimited) catch |e| {
             if (e == error.OutOfMemory) return error.OutOfMemory;
-            return if (body.too_large) r.fail(413, "The request is too large.", .{}) else r.fail(400, "The request isn’t complete.", .{});
+            return if (body.too_large) r.fail(413, "{s}", .{too_large}) else r.fail(400, "The request isn’t complete.", .{});
         };
     }
 
-    /// Counts what a large request or answer takes, unless there is too much already.
-    fn hold(app: *App, r: *Request, size: usize, held: *usize) E!void {
-        if (app.held.fetchAdd(size, .acq_rel) + size <= max_held) {
-            held.* += size;
-            return;
+    /// What one person sends that is large.
+    const Large = struct { requests: u32 = 0, size: usize = 0 };
+    /// What a request has to give back.
+    pub const Held = struct {
+        out: *lobby.Outgoing,
+        person: [36]u8 = undefined,
+        requests: u32 = 0,
+        size: usize = 0,
+    };
+
+    /// Counts what a large request takes. Nobody gets all of it, because whoever sends one can stop
+    /// halfway. When there is too much already, the request starts again a little later.
+    fn hold(app: *App, r: *Request, person: []const u8, size: usize, held: *Held) E!void {
+        app.large_lock.lockUncancelable(app.io);
+        defer app.large_lock.unlock(app.io);
+        const all = app.held.load(.monotonic);
+        const its = app.large.get(person[0..36].*) orelse Large{};
+        if (its.requests == max_large_each or app.larges == max_large or its.size + size > max_held_each or all + size > max_held) {
+            r.later = held.out.canWait(r);
+            try r.header("retry-after", "5");
+            return r.fail(503, too_busy, .{});
         }
-        app.letGo(size);
-        try r.header("retry-after", "5");
-        return r.fail(503, "The server is busy. Wait a moment and try again.", .{});
+        try app.large.put(app.gpa, person[0..36].*, .{ .requests = its.requests + 1, .size = its.size + size });
+        app.larges += 1;
+        app.held.store(all + size, .monotonic);
+        held.* = .{ .out = held.out, .person = person[0..36].*, .requests = 1, .size = size };
     }
 
-    fn letGo(app: *App, size: usize) void {
-        _ = app.held.fetchSub(size, .acq_rel);
+    fn letGo(app: *App, held: *Held) void {
+        if (held.requests == 0) return;
+        app.large_lock.lockUncancelable(app.io);
+        defer app.large_lock.unlock(app.io);
+        const its = app.large.getPtr(held.person).?;
+        its.requests -= 1;
+        its.size -= held.size;
+        app.larges -= 1;
+        app.held.store(app.held.load(.monotonic) - held.size, .monotonic);
+        if (its.requests == 0) _ = app.large.remove(held.person);
+        held.requests = 0;
     }
+
+    /// Takes room for a file that an agent reads, until the answer was sent. It is in memory as a whole, a
+    /// few times over.
+    pub fn holdFile(app: *App, r: *Request, size: usize, held: *Held) E!void {
+        app.large_lock.lockUncancelable(app.io);
+        defer app.large_lock.unlock(app.io);
+        if (app.files_held + size > max_files) {
+            r.later = held.out.canWait(r);
+            return r.fail(503, "Other large files are being sent right now. Wait a moment and try again.", .{});
+        }
+        app.files_held += size;
+        held.out.c.file_size = size;
+    }
+
+    /// Gives back what is kept until an answer was sent.
+    pub fn sent(app: *App, c: *Connection) void {
+        if (c.big) {
+            c.big = false;
+            app.big.store(false, .release);
+        }
+        if (c.file_size == 0) return;
+        app.large_lock.lockUncancelable(app.io);
+        defer app.large_lock.unlock(app.io);
+        app.files_held -= c.file_size;
+        c.file_size = 0;
+    }
+
+    const too_busy = "The server is busy. Wait a moment and try again.";
 
     /// What Go's tests do inside its app. This isn't in a normal build.
     fn testing(app: *App, r: *Request, asked: Query) !void {
@@ -895,6 +1094,9 @@ pub const App = struct {
         const actor = c.v.actor orelse return stranger(r);
         try actor.mayChange(r);
         const x = &app.attachments;
+        var held: Held = .{ .out = request.out };
+        defer app.letGo(&held);
+        try app.hold(r, actor.person, 0, &held);
         request.from.allow(null); // a file gets all the time it needs
         // A form is a little longer than the file in it.
         if (request.http.head.content_length) |n| if (n > x.most() + (1 << 20)) return x.tooLarge(r);
@@ -917,6 +1119,9 @@ pub const App = struct {
         try signin.person(&c);
         const most = 20 << 20;
         if (request.http.head.content_length) |n| if (n > most) return r.fail(413, "The request is too large.", .{});
+        var held: Held = .{ .out = request.out };
+        defer app.letGo(&held);
+        try app.hold(r, actor.person, 0, &held);
         request.from.allow(null);
         const room = try r.a.alloc(u8, 32 << 10);
         var body = Body.init(request.http, room, most + (1 << 20)) catch return error.Gone;
@@ -929,7 +1134,8 @@ pub const App = struct {
     /// run what is in it.
     fn sendFile(r: *Request, request: *const Incoming, f: File, h: Headers) !void {
         const io = r.io;
-        defer f.from.close(io);
+        var given = false;
+        defer if (!given) f.from.close(io);
         const size = try f.from.length(io);
         const picture = image.Kind.of(f.about.type) != null;
         const tag = try r.print("\"{s}\"", .{f.about.id});
@@ -961,17 +1167,14 @@ pub const App = struct {
         var all: std.ArrayList(std.http.Header) = .empty;
         try all.appendSlice(r.a, request.safe);
         try all.appendSlice(r.a, r.headers.items);
-        var out: [16 << 10]u8 = undefined;
         request.leaveUnread();
-        var body = try request.http.respondStreaming(&out, .{ .content_length = to - from, .respond_options = .{ .status = status, .extra_headers = all.items } });
-        var room: [32 << 10]u8 = undefined;
-        while (from < to) {
-            const n = try f.from.readPositional(io, &.{room[0..@intCast(@min(room.len, to - from))]}, from);
-            if (n == 0) return error.EndOfStream;
-            try body.writer.writeAll(room[0..n]);
-            from += n;
-        }
-        try body.end();
+        // The connection sends the file itself, for as long as that takes.
+        var body = try request.http.respondStreaming(&.{}, .{ .content_length = to - from, .respond_options = .{ .status = status, .extra_headers = all.items } });
+        try body.http_protocol_output.flush();
+        if (request.http.head.method == .HEAD or from == to) return;
+        const c = request.out.c;
+        c.file = .{ .from = f.from, .at = @intCast(from), .end = to };
+        given = true;
     }
 
     /// The part of a file that is asked for. More than one part at a time gets all of it.
@@ -1017,6 +1220,7 @@ pub const App = struct {
 
     fn failure(r: *Request, request: *const Incoming, e: E) !void {
         if (e == error.OutOfMemory) return e;
+        if (r.later) return error.Later;
         const Problem = struct { title: []const u8, status: u16, detail: []const u8, errors: ?[]const struct { message: []const u8 } };
         const status: std.http.Status = @fromBackingInt(@intCast(r.status));
         const body = try rules.json(r.a, Problem{
@@ -1042,6 +1246,7 @@ pub const App = struct {
             // The browser asks for an icon with every page. A new one may come a day later.
             headers.appendAssumeCapacity(.{ .name = "cache-control", .value = "public, max-age=86400" });
         }
+        request.out.still = f.bytes;
         if (f.encoding) |e| headers.appendAssumeCapacity(.{ .name = "content-encoding", .value = e });
         try request.respond(200, f.bytes, headers.items);
     }
@@ -1475,7 +1680,7 @@ pub const App = struct {
         // Listening starts first, so nothing falls between that and what is read.
         const news = app.boards.hub.join(app.io);
         errdefer app.boards.hub.leave(app.io);
-        if (app.boards.hub.followers > max_streams) return r.fail(503, "The server is busy. Wait a moment and try again.", .{});
+        if (app.boards.hub.followers > app.streams_most) return r.fail(503, "The server is busy. Wait a moment and try again.", .{});
         const v = (try app.enter(r, "GET", q, h, "", peer, true)).v;
         if (v.failed) return stranger(r);
         const actor = v.actor orelse return stranger(r);
@@ -1535,6 +1740,9 @@ test {
     _ = Body;
     _ = @import("old.zig");
     _ = cdn;
+    _ = lobby;
+    _ = Counted;
+    _ = Room;
     _ = Config;
     _ = @import("attachments.zig");
     _ = @import("mail.zig");

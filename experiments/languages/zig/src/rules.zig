@@ -22,6 +22,12 @@ pub const Request = struct {
     wrong: ?[]const u8 = null,
     /// More headers for the answer, such as cookies.
     headers: std.ArrayList(std.http.Header) = .empty,
+    /// Whether it may go well later, when others are done.
+    later: bool = false,
+    /// Whether something was saved, so that it can't start again.
+    saved: bool = false,
+    /// Whether it did start again, so that it isn't counted twice.
+    again: bool = false,
 
     pub const Error = error{ Known, OutOfMemory };
 
@@ -238,7 +244,61 @@ fn nth(s: []const u8, n: usize) ?usize {
 
 /// The JSON of a value. What isn't there is left out.
 pub fn json(a: Allocator, v: anytype) Allocator.Error![]const u8 {
-    return std.json.Stringify.valueAlloc(a, v, .{ .emit_null_optional_fields = false });
+    const Whole = struct {
+        fn write(x: @TypeOf(v), w: *Io.Writer) Io.Writer.Error!void {
+            return std.json.Stringify.value(x, .{ .emit_null_optional_fields = false }, w);
+        }
+    };
+    return written(a, v, Whole.write);
+}
+
+/// What a function writes. Something large is counted first and then written again, because text that
+/// grows needs up to three times the memory.
+pub fn written(a: Allocator, v: anytype, comptime write: anytype) Allocator.Error![]const u8 {
+    const small = 256 << 10;
+    var part: Io.Writer.Allocating = .init(a);
+    var beginning: Short = .{ .to = &part, .writer = .{ .vtable = &.{ .drain = Short.drain }, .buffer = &.{} }, .left = small };
+    if (write(v, &beginning.writer)) |_| return part.toOwnedSlice() else |_| if (beginning.left > 0) return error.OutOfMemory;
+    part.deinit();
+    var room: [4096]u8 = undefined;
+    var count: Io.Writer.Discarding = .init(&room);
+    write(v, &count.writer) catch return error.OutOfMemory;
+    const all = try a.alloc(u8, @intCast(count.fullCount()));
+    var w: Io.Writer = .fixed(all);
+    write(v, &w) catch return error.OutOfMemory;
+    return w.buffered();
+}
+
+/// Passes on what is written, up to a limit.
+const Short = struct {
+    to: *Io.Writer.Allocating,
+    left: usize,
+    writer: Io.Writer,
+
+    fn drain(w: *Io.Writer, data: []const []const u8, splat: usize) Io.Writer.Error!usize {
+        const s: *Short = @alignCast(@fieldParentPtr("writer", w));
+        const n = Io.Writer.countSplat(data, splat);
+        if (n > s.left) {
+            s.left = 0;
+            return error.WriteFailed;
+        }
+        s.left -= n;
+        try s.to.writer.writeSplatAll(@constCast(data), splat);
+        return n;
+    }
+};
+
+test json {
+    const t = std.testing;
+    for ([_]usize{ 0, 10, 300_000 }) |n| {
+        const text = try t.allocator.alloc(u8, n);
+        defer t.allocator.free(text);
+        @memset(text, '\n');
+        const got = try json(t.allocator, .{ .a = @as([]const u8, text), .b = 1 });
+        defer t.allocator.free(got);
+        try t.expectEqual(n * 2 + 14, got.len);
+        try t.expect(std.mem.endsWith(u8, got, "\",\"b\":1}"));
+    }
 }
 
 /// Whether some JSON has so much in it, or so deep, that reading it would take far more memory than it is
@@ -250,6 +310,8 @@ pub fn tangled(a: Allocator, text: []const u8) Allocator.Error!bool {
     while (true) switch (s.next() catch |e| return if (e == error.OutOfMemory) error.OutOfMemory else false) {
         .end_of_document => return false,
         .array_end, .object_end => {},
+        // Pieces of one text or number, such as before each new line.
+        .partial_number, .partial_string, .partial_string_escaped_1, .partial_string_escaped_2, .partial_string_escaped_3, .partial_string_escaped_4 => {},
         else => {
             n += 1;
             if (n > 50_000 or s.stackHeight() > 100) return true;
@@ -273,6 +335,10 @@ test tangled {
     try t.expect(!try tangled(t.allocator, "{\"a\":[1,2,{\"b\":null}]}"));
     try t.expect(!try tangled(t.allocator, "[1,"));
     try t.expect(!try tangled(t.allocator, ""));
+    var lines: [120_002]u8 = @splat('\\');
+    for (1..60_001) |i| lines[i * 2] = 'n';
+    lines[0], lines[lines.len - 1] = .{ '"', '"' };
+    try t.expect(!try tangled(t.allocator, &lines));
     const deep: [101]u8 = @splat('[');
     try t.expect(try tangled(t.allocator, &deep));
     try t.expect(!try tangled(t.allocator, deep[1..]));

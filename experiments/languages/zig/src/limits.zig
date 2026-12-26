@@ -21,7 +21,7 @@ pub const Limit = struct {
         const left = left: {
             l.lock.lockUncancelable(r.io);
             defer l.lock.unlock(r.io);
-            break :left try l.count(now, who);
+            break :left try l.count(now, who, r.again);
         };
         try r.header("x-ratelimit-limit", try r.print("{d}", .{l.most}));
         try r.header("x-ratelimit-reset", try r.print("{d}", .{now + 60 - @mod(now - l.start, 60)}));
@@ -31,8 +31,8 @@ pub const Limit = struct {
         return r.fail(429, problem, .{});
     }
 
-    /// How many are left after this one, or null when it is too much.
-    fn count(l: *Limit, clock: i64, who: []const u8) error{OutOfMemory}!?u64 {
+    /// How many are left after this one, or null when it is too much. One that starts again was counted.
+    fn count(l: *Limit, clock: i64, who: []const u8, again: bool) error{OutOfMemory}!?u64 {
         const seconds = clock - l.start;
         const minute = @divFloor(seconds, 60);
         if (minute != l.minute) {
@@ -43,6 +43,7 @@ pub const Limit = struct {
         }
         const share: u64 = @intCast(60 - @mod(seconds, 60));
         const had = ((l.before.get(who) orelse 0) * share + 30) / 60 + (l.now.get(who) orelse 0);
+        if (again) return l.most -| had;
         if (had >= l.most) return null;
         if (l.now.getPtr(who)) |n| {
             n.* += 1;
@@ -67,11 +68,12 @@ test "a limit" {
         l.forget(&l.now);
         l.forget(&l.before);
     }
-    for (0..10) |_| try std.testing.expect(try l.count(600, "a") != null);
-    try std.testing.expect(try l.count(601, "a") == null);
-    try std.testing.expect(try l.count(601, "b") != null);
+    for (0..10) |_| try std.testing.expect(try l.count(600, "a", false) != null);
+    try std.testing.expect(try l.count(601, "a", false) == null);
+    try std.testing.expect(try l.count(601, "b", false) != null);
+    for (0..20) |_| try std.testing.expectEqual(9, (try l.count(601, "b", true)).?);
     // Half of the minute before still counts.
-    for (0..5) |_| try std.testing.expect(try l.count(690, "a") != null);
-    try std.testing.expect(try l.count(690, "a") == null);
-    try std.testing.expect(try l.count(900, "a") != null);
+    for (0..5) |_| try std.testing.expect(try l.count(690, "a", false) != null);
+    try std.testing.expect(try l.count(690, "a", false) == null);
+    try std.testing.expect(try l.count(900, "a", false) != null);
 }

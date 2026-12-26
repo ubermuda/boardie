@@ -7,6 +7,8 @@ pub const Patient = struct {
     inner: Io.net.Stream.Reader,
     real: *const Io.Reader.VTable,
     until: ?Io.Clock.Timestamp = null,
+    /// Whether anything was read.
+    used: bool = false,
 
     pub fn init(p: *Patient, stream: Io.net.Stream, io: Io, buffer: []u8) void {
         p.* = .{ .inner = stream.reader(io, buffer), .real = undefined };
@@ -44,6 +46,7 @@ pub const Patient = struct {
         try wait(r);
         const inner: *Io.net.Stream.Reader = @alignCast(@fieldParentPtr("interface", r));
         const p: *Patient = @alignCast(@fieldParentPtr("inner", inner));
+        p.used = true;
         return p.real.readVec(r, to);
     }
 };

@@ -6,8 +6,8 @@ live updates, for the same database, API, and web app. The Rust version stops th
 does all that the Go server does, for a comparison of two complete servers: see below.
 
 - `rust/`: axum, tokio, and rusqlite.
-- `zig/`: the standard library and a few C libraries (SQLite, libpq, and three for pictures), with a
-  thread for each connection, and one thread for all live updates.
+- `zig/`: the standard library and a few C libraries (SQLite, libpq, and three for pictures),
+  with threads for requests, one for all connections that wait, and one for all live updates.
 - `patches/`: other versions of the Go server. `go-c` uses the C version of SQLite in place of the one
   translated to Go. `go-tuned` keeps prepared statements, and makes the text of an event once instead
   of once for everybody who follows.
@@ -16,7 +16,8 @@ does all that the Go server does, for a comparison of two complete servers: see 
   live stream, and what is in the database afterwards.
 - `broken.mjs`: sends the server what no program would send, over a raw socket: 102 requests with
   the answer each should get, the same ones cut off early, thousands with random damage, and crowds of
-  connections that stop halfway. The server has to go on, without using too much memory.
+  connections that stop halfway. The server has to go on, also for others, without using too much
+  memory. `DATABASE` makes it use a copy of the data in PostgreSQL.
 - `assets.mjs`: pages that load their files from another address (`BOARDIE_ASSETS_URL`).
 - `bench.mjs` and `report.mjs`: the measurements.
 - `hosted.mjs`: what it takes to run Boardie for many others: 1,000 people on one server with
@@ -57,6 +58,9 @@ own commands. It takes over a database that the Go server made. It uses no Zig l
 one, so what a library does in Go had to be written here:
 
 - `stream.zig`: live updates for everybody with one thread, through epoll, so it only runs on Linux.
+- `lobby.zig`: keeps all connections that wait with one thread, and gives a request to a thread once all
+  of it is there. An answer that isn't taken at once goes back there too.
+- `room.zig`: the memory of a request, which gives back large pieces early.
 - `body.zig`: reads what a request sends along. The standard library's reader can be made to crash.
 - `cdn.zig`: lets pages load their files from another address.
 - `old.zig` and `stat.c`: what Linux before 4.11 needs, which the standard library doesn't run on.
@@ -78,9 +82,10 @@ What is not the same:
 - Codes for boards from names in other than Western and Central European letters.
 - Email: only the usual ways to sign in to a mail server.
 - `licenses.txt` lists what is in the Go server, not the C libraries.
-- It refuses more than Go does, to keep its memory small: 1,000 connections at a time besides those that
-  follow, 10,000 that follow, and 128 MB for all large requests and answers together. Without signing in,
-  64 KB is the most a request can send.
+- It has limits that Go doesn't have, to keep its memory small: 10,000 connections that wait, 10,000 that
+  follow, 256 requests at a time, and 192 MB for all of them together. Too large for that moment means
+  waiting up to 15 seconds, and then the answer to try again. When too many wait, the oldest have to go.
+  Without signing in, 64 KB is the most a request can send.
 - **It is less safe than Go.** In Go, reading memory that was given back is impossible. Here it happened
   twice during the work, both times in the live updates. A first review found four ways to stop the server
   from outside, three of them without signing in, and looking further found a few more. They are fixed, and

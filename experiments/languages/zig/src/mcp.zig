@@ -58,6 +58,11 @@ pub fn who(app: *App, r: R, h: main.Headers, peer: network.Address) E!boards.Act
     return r.fail(401, "Connect with a key, or by asking the person whose boards you need.", .{});
 }
 
+/// MCP has no way to send a file in pieces, so it is in memory as a whole, a few times over.
+pub const max_file = 3 << 20;
+const max_text = std.fmt.comptimePrint("{d}", .{max_file >> 20});
+pub const too_much = "A file can be " ++ max_text ++ " MB at most over MCP. Attach a larger one with the command line: boardie file add <card> <path>. Or ask the person to attach it.";
+
 // The protocol
 
 const Message = struct { jsonrpc: []const u8 = "", id: ?Value = null, method: []const u8 = "", params: Value = .null };
@@ -78,15 +83,19 @@ const Session = struct {
     id: Value,
     /// Whether it speaks the latest version, where every answer says who gives it.
     new: bool,
+    held: *App.Held,
 
     fn problem(s: Session, status: u16, code: i64, message: []const u8) E!Reply {
         return .{ .status = status, .kind = "application/json", .body = try rules.json(s.r.a, .{ .jsonrpc = @as([]const u8, "2.0"), .id = s.id, .@"error" = .{ .code = code, .message = message } }) };
     }
 
     fn result(s: Session, v: anytype) E!Reply {
-        var out: std.Io.Writer.Allocating = .init(s.r.a);
-        s.write(&out.writer, v) catch return error.OutOfMemory;
-        return .{ .kind = "application/json", .body = out.written() };
+        const Whole = struct {
+            fn write(x: struct { Session, @TypeOf(v) }, w: *std.Io.Writer) std.Io.Writer.Error!void {
+                return x[0].write(w, x[1]);
+            }
+        };
+        return .{ .kind = "application/json", .body = try rules.written(s.r.a, .{ s, v }, Whole.write) };
     }
 
     fn write(s: Session, out: *std.Io.Writer, v: anytype) !void {
@@ -116,7 +125,7 @@ const Session = struct {
 const server = .{ .name = @as([]const u8, "boardie"), .title = @as([]const u8, "Boardie"), .version = @as([]const u8, main.version) };
 const capabilities = .{ .tools = .{ .listChanged = true } };
 
-pub fn answer(app: *App, r: R, actor: boards.Actor, http: []const u8, h: main.Headers, body: []const u8) E!Reply {
+pub fn answer(app: *App, r: R, actor: boards.Actor, http: []const u8, h: main.Headers, body: []const u8, held: *App.Held) E!Reply {
     if (!eql(u8, http, "POST")) {
         try r.headers.append(r.a, .{ .name = "allow", .value = "POST" });
         return plain(405, "Method Not Allowed\n");
@@ -127,6 +136,8 @@ pub fn answer(app: *App, r: R, actor: boards.Actor, http: []const u8, h: main.He
     if (!std.ascii.startsWithIgnoreCase(h.@"content-type", "application/json")) return plain(415, "Content-Type must be 'application/json'\n");
     if (std.mem.find(u8, h.accept, "*/*") == null and (std.mem.find(u8, h.accept, "application/json") == null or std.mem.find(u8, h.accept, "text/event-stream") == null))
         return plain(400, "Accept must contain both 'application/json' and 'text/event-stream'\n");
+    // No version of the protocol here has that. All the answers would be in memory together.
+    if (std.mem.startsWith(u8, std.mem.trimStart(u8, body, " \t\r\n"), "[")) return plain(400, "Send one call at a time.\n");
     if (try rules.tangled(r.a, body)) return plain(413, "The message has too much in it.\n");
     const x = std.json.parseFromSliceLeaky(Message, r.a, body, .{ .ignore_unknown_fields = true }) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
@@ -134,7 +145,7 @@ pub fn answer(app: *App, r: R, actor: boards.Actor, http: []const u8, h: main.He
     };
     // What needs no answer, such as that the agent is ready.
     const id = x.id orelse return .{ .status = 202 };
-    const s: Session = .{ .app = app, .r = r, .actor = actor, .id = id, .new = new };
+    const s: Session = .{ .app = app, .r = r, .actor = actor, .id = id, .new = new, .held = held };
     if (!eql(u8, x.jsonrpc, "2.0") or (id != .integer and id != .string)) return plain(400, "The body must be one JSON-RPC message.\n");
     const params: std.json.ObjectMap = if (x.params == .object) x.params.object else .empty;
 
@@ -198,9 +209,9 @@ const Contents = union(enum) {
 const Said = struct { type: []const u8 = "text", text: []const u8 };
 
 fn call(s: Session, comptime tool: anytype, given: Value) E!Reply {
-    const x: Agent = .{ .app = s.app, .r = s.r, .actor = s.actor };
+    const x: Agent = .{ .app = s.app, .r = s.r, .actor = s.actor, .held = s.held };
     const out = run(x, tool, given) catch |e| {
-        if (e != error.Known) return e;
+        if (e != error.Known or s.r.later) return e;
         const why = if (s.r.status == 500) "something went wrong on the server, try again" else s.r.message;
         s.r.status = 200;
         return s.result(.{ .content = &[_]Said{.{ .text = why }}, .isError = true });
@@ -374,8 +385,8 @@ const tools = .{
     .{ .name = "delete_checklist_item", .kind = Kind.destroys, .title = "Delete a checklist item", .run = deleteItem, .description = "Deletes a checklist item, for good." },
     // Comments
     .{ .name = "add_comment", .kind = Kind.changes, .title = "Add a comment", .run = addComment, .description = "Adds a comment to a card. To also move the card, use update_cards." },
-    .{ .name = "get_attachment", .kind = Kind.reads, .title = "Get an attachment", .run = getAttachment, .description = "Shows what is in an attachment: an image, text, or the file itself." },
-    .{ .name = "attach_file", .kind = Kind.changes, .title = "Attach a file", .run = attachFile, .description = "Attaches a file to a card. Give what is in it as text, or as base64 for anything else." },
+    .{ .name = "get_attachment", .kind = Kind.reads, .title = "Get an attachment", .run = getAttachment, .description = "Shows what is in an attachment: an image, text, or the file itself. At most " ++ max_text ++ " MB; for a larger one it says how to download it." },
+    .{ .name = "attach_file", .kind = Kind.changes, .title = "Attach a file", .run = attachFile, .description = "Attaches a file to a card, of at most " ++ max_text ++ " MB. Give what is in it as text, or as base64 for anything else." },
     .{ .name = "delete_attachment", .kind = Kind.destroys, .title = "Remove an attachment", .run = deleteAttachment, .description = "Removes an attachment from its card, for good." },
     .{ .name = "update_comment", .kind = Kind.repeats, .title = "Edit a comment", .run = updateComment, .description = "Replaces the text of a comment." },
     .{ .name = "delete_comment", .kind = Kind.destroys, .title = "Delete a comment", .run = deleteComment, .description = "Deletes a comment, for good." },
@@ -390,6 +401,7 @@ const Agent = struct {
     app: *App,
     r: R,
     actor: boards.Actor,
+    held: *App.Held,
 
     fn save(x: Agent, comptime f: anytype, args: anytype) E!@typeInfo(@typeInfo(@TypeOf(f)).@"fn".return_type.?).error_union.payload {
         return (try x.app.boards.change(x.r, x.actor, "", f, args)).value;
@@ -908,6 +920,14 @@ fn getAttachment(x: Agent, in: struct {
     const a, const file = try x.app.attachments.open(r, x.actor, in.attachmentId, small);
     defer file.close(r.io);
     const size = file.length(r.io) catch |e| return r.internal("reading a file: {t}", .{e});
+    if (size > max_file) return r.fail(413, "This file is {d:.1} MB, and over MCP it can be " ++ max_text ++ " MB at most.{s} To get all of it, use the command line: boardie file get {s}. Or download {s}/api/v1/attachments/{s}/file with your key, in the header \"Authorization: Bearer <key>\". A sign-in that is only for MCP doesn’t work there.", .{
+        @as(f64, @floatFromInt(size)) / (1 << 20),
+        if (!small and a.hasPreview) " To only look at it, call get_attachment again with small set to true." else "",
+        in.attachmentId,
+        x.app.config.url,
+        in.attachmentId,
+    });
+    try x.app.holdFile(r, @max(@as(usize, @intCast(size)), 64 << 10), x.held);
     const data = try r.a.alloc(u8, @intCast(size));
     if ((file.readPositionalAll(r.io, data, 0) catch 0) < data.len) return r.internal("reading a file", .{});
     if (small or image.Kind.of(a.type) != null) return .{ .image = .{ .data = try based(r, data), .mimeType = if (small) "image/jpeg" else a.type } };
@@ -937,6 +957,7 @@ fn attachFile(x: Agent, in: struct {
         const room = try r.a.alloc(u8, decoder.calcSizeUpperBound(b.len));
         data = room[0 .. decoder.decode(room, b) catch return r.fail(422, "That isn’t valid base64.", .{})];
     };
+    if (data.len > max_file) return r.fail(413, too_much, .{});
     if (data.len > x.app.attachments.most()) return x.app.attachments.tooLarge(r);
     var d = try x.app.attachments.files.draft(r);
     defer d.drop(r.io);

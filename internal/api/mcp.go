@@ -15,7 +15,7 @@ import (
 // MountMCP adds what agents connect to. A browser's session or a place on the
 // local network is never enough there: agents always have a name.
 func (s *Server) MountMCP(r chi.Router, h http.Handler) {
-	r.With(s.identifyAgent, s.limit, s.agentsOnly).Handle("/mcp", h)
+	r.With(s.identifyAgent, s.limit, s.agentsOnly, s.room.Share).Handle("/mcp", h)
 	r.Group(func(r chi.Router) {
 		r.Use(s.limit)
 		s.OAuth.Mount(r)

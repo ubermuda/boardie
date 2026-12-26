@@ -6,10 +6,22 @@ import (
 	"strings"
 
 	"github.com/ubermuda/boardie/internal/core"
+	"github.com/ubermuda/boardie/internal/room"
 )
 
 func (s *Service) Card(ctx context.Context, id core.ID) (v CardView, err error) {
 	a, err := core.ActorFrom(ctx)
+	if err != nil {
+		return v, err
+	}
+	// Everything else on a card is small, but it can have any number of comments.
+	if id, err = s.cardID(ctx, a.OwnerID, id); err != nil {
+		return v, err
+	}
+	n, err := s.store.CommentsSize(ctx, id)
+	if err == nil {
+		err = room.Take(ctx, n)
+	}
 	if err != nil {
 		return v, err
 	}

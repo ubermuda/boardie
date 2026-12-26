@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ubermuda/boardie/internal/core"
+	"github.com/ubermuda/boardie/internal/room"
 )
 
 type Service struct {
@@ -165,6 +166,11 @@ func (s *Service) BoardPart(ctx context.Context, id core.ID, p Part) (v BoardVie
 	if err != nil {
 		return v, err
 	}
+	if p.Descriptions || p.Comments {
+		if err := s.roomFor(ctx, a.OwnerID, id, p); err != nil {
+			return v, err
+		}
+	}
 	err = s.tx.InSnapshot(ctx, func(ctx context.Context) error {
 		if v.Board, err = s.board(ctx, a.OwnerID, id); err != nil {
 			return err
@@ -179,19 +185,11 @@ func (s *Service) BoardPart(ctx context.Context, id core.ID, p Part) (v BoardVie
 			return err
 		}
 		if len(p.Lists) > 0 {
-			var chosen []List
-			for _, ref := range p.Lists {
-				l, err := pickList(v.Lists, ref)
-				if err != nil {
-					return err
-				}
-				if !slices.Contains(chosen, l) {
-					chosen = append(chosen, l)
-				}
+			if v.Lists, err = pickLists(v.Lists, p.Lists); err != nil {
+				return err
 			}
-			v.Lists = chosen
 			v.Cards = slices.DeleteFunc(v.Cards, func(c Card) bool {
-				return !slices.ContainsFunc(chosen, func(l List) bool { return l.ID == c.ListID })
+				return !slices.ContainsFunc(v.Lists, func(l List) bool { return l.ID == c.ListID })
 			})
 		}
 		for _, l := range v.Lists {
@@ -213,6 +211,59 @@ func (s *Service) BoardPart(ctx context.Context, id core.ID, p Part) (v BoardVie
 		return nil
 	})
 	return v, err
+}
+
+// mostText is how much text can be read from the cards of a board at once, in bytes.
+const mostText = 5 << 20
+
+// roomFor waits until the server has room for the texts on a board, because there can be
+// any number of them.
+func (s *Service) roomFor(ctx context.Context, owner, board core.ID, p Part) error {
+	b, err := s.board(ctx, owner, board)
+	if err != nil {
+		return err
+	}
+	lists, err := s.store.Lists(ctx, b.ID)
+	if err == nil && len(p.Lists) > 0 {
+		lists, err = pickLists(lists, p.Lists)
+	}
+	if err != nil {
+		return err
+	}
+	all := int64(0)
+	for _, l := range lists {
+		if p.Descriptions {
+			n, err := s.store.DescriptionsSize(ctx, l.ID)
+			if err != nil {
+				return err
+			}
+			all += n
+		}
+		if p.Comments {
+			n, err := s.store.ListCommentsSize(ctx, l.ID)
+			if err != nil {
+				return err
+			}
+			all += n
+		}
+	}
+	if all > mostText {
+		return core.TooLarge("These cards have %.1f MB of text, and %d MB is the most to read at once. Choose fewer lists, or read the cards one by one.", float64(all)/(1<<20), mostText>>20)
+	}
+	return room.Take(ctx, all)
+}
+
+func pickLists(all []List, refs []string) (chosen []List, err error) {
+	for _, ref := range refs {
+		l, err := pickList(all, ref)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Contains(chosen, l) {
+			chosen = append(chosen, l)
+		}
+	}
+	return chosen, nil
 }
 
 // pickList finds a list of a board by its ID or name, and never guesses.

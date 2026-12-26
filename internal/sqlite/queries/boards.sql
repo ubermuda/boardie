@@ -110,6 +110,16 @@ SELECT id, description FROM cards WHERE list_id = ?1 AND archived_at IS NULL AND
 SELECT m.* FROM comments m JOIN cards c ON c.id = m.card_id
 WHERE c.list_id = ?1 AND c.archived_at IS NULL ORDER BY m.created_at, m.id;
 
+-- name: DescriptionsSize :one
+SELECT CAST(coalesce(sum(length(CAST(description AS BLOB))), 0) AS INTEGER) FROM cards WHERE list_id = ?1 AND archived_at IS NULL AND description <> '';
+
+-- name: ListCommentsSize :one
+SELECT CAST(coalesce(sum(length(CAST(m.text AS BLOB))), 0) AS INTEGER) FROM comments m JOIN cards c ON c.id = m.card_id
+WHERE c.list_id = ?1 AND c.archived_at IS NULL;
+
+-- name: CommentsSize :one
+SELECT CAST(coalesce(sum(length(CAST(text AS BLOB))), 0) AS INTEGER) FROM comments WHERE card_id = ?1;
+
 -- name: CardByCode :one
 SELECT c.id FROM board_codes k JOIN cards c ON c.board_id = k.board_id
 WHERE k.owner_id = ?1 AND k.code = ?2 AND c.number = ?3;

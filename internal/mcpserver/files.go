@@ -13,6 +13,7 @@ import (
 
 	"github.com/ubermuda/boardie/internal/attachments"
 	"github.com/ubermuda/boardie/internal/core"
+	"github.com/ubermuda/boardie/internal/room"
 )
 
 func toFile(a attachments.Attachment) file {
@@ -80,7 +81,7 @@ func (s *Server) content(ctx context.Context, id core.ID, small bool) (mcp.Conte
 	if r.Size() > mostFile {
 		return nil, s.download(a)
 	}
-	if err := forFile(ctx, r.Size()); err != nil {
+	if err := room.Take(ctx, r.Size()); err != nil {
 		return nil, err
 	}
 	data := make([]byte, r.Size())

@@ -274,8 +274,10 @@ radio buttons, and the loading ring are always circles.
 ## Dialogs and sections
 
 - ★ What is in a section is indented by its icon, so it lines up with the title.
-  Only the icon is in the left margin. ★ On a phone nothing is indented: all of it starts
-  at the left edge, and a comment's text is under the face instead of next to it.
+  Only the icon is in the left margin, with the faces of comments and the icons of the
+  history under it. ★ So a comment has no indent of its own. ★ On a phone nothing is
+  indented: all of it starts at the left edge, and a comment's text is under the face
+  instead of next to it.
 - ★ A second view, like a card's history, replaces the content of the dialog.
   Don't stack windows, except to ask a question or to look at an attachment. Unsaved text
   is kept behind it.

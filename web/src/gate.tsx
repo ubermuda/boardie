@@ -7,7 +7,7 @@ import { ApiError, call, get } from './api'
 import { Drift } from './drift'
 import { fromCli } from './router'
 import { session } from './store'
-import { about, Access, type Hue, Hues, hues, Networks, shownWhere, Tick } from './settings'
+import { about, active, Access, type Hue, Hues, hues, Networks, shownWhere, Tick } from './settings'
 import type { Agent, Asking, Invited, Session, SignInSettings } from './types'
 import { Act, bird, focus, icon, Logo, Mug, saving, Wait } from './ui'
 
@@ -326,7 +326,7 @@ function Approve() {
       <p class="hint">After this you go back to <strong>{ask.site}</strong>. Only connect it if you just asked for this.</p>
       <Access reads={reads} set={setReads} />
       <div><label class="l" for="an">Name</label><input class="field" id="an" maxLength={80} value={name} onInput={(e) => setName(e.currentTarget.value)} /><p class="hint" style="margin-top:6px">{shownWhere(reads)}</p></div>
-      {same ? <div><p role="alert" class="alert">Another connection is already called “{same.name}”. Choose another name.</p><p class="hint">{about(same)}</p></div> : alert}
+      {same ? <div><p role="alert" class="alert">Another connection is already called “{same.name}”. Choose another name.</p><p class="hint">{about(same)}<br />{active(same)}</p></div> : alert}
       <div class="acts even"><Act class="btn" disabled={busy} act={() => answer(true)}>Connect</Act><Act class="btn sec" disabled={busy} act={() => answer(false)}>Cancel</Act></div>
     </section>
   )

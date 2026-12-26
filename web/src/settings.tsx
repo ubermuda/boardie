@@ -130,8 +130,8 @@ function Code({ text, first }: { text: string; first?: boolean }) {
   )
 }
 
-const active = (a: { lastActiveAt?: string | undefined }) => a.lastActiveAt ? 'Last active: ' + when(a.lastActiveAt).replace(/^./, (c) => c.toLowerCase()) : 'Not used yet'
-export const about = (a: Agent) => `${a.kind === 'key' ? `Uses a key ending in ${a.keyEnding}` : 'Approved in the browser'}. ${active(a)}`
+export const active = (a: { lastActiveAt?: string | undefined }) => a.lastActiveAt ? 'Last active: ' + when(a.lastActiveAt).replace(/^./, (c) => c.toLowerCase()) : 'Not used yet'
+export const about = (a: Agent) => a.kind === 'key' ? `Uses a key ending in ${a.keyEnding}` : 'Approved in the browser'
 
 const intoView = (el: HTMLElement | null) => el?.parentElement!.scrollIntoView({ block: 'nearest' })
 
@@ -193,7 +193,7 @@ function AgentLine({ a }: { a: Agent }) {
       {draft !== null ? <input class="nm" aria-label="Name" aria-invalid={!!error} ref={start} maxLength={80} autocomplete="off" value={draft} onInput={(e) => setDraft(e.currentTarget.value)} onBlur={save}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); byKey.current = true; save() } if (e.key === 'Escape') { e.preventDefault(); byKey.current = true; stop() } }} />
         : <><button class="nm" ref={button} data-tip="Click to rename" onClick={edit}>{name}</button><State id={a.id} /></>}
-      {error ? <p role="alert" class="alert">{error}</p> : <div class="hint has">{paused && <span class="strong">Paused</span>}<Choose plain label={`Access of ${name}`} value={readOnly ? 'read' : 'full'} options={[...kinds]} pick={(id) => set({ readOnly: id === 'read' })} /><span>{about(a)}</span></div>}</div>
+      {error ? <p role="alert" class="alert">{error}</p> : <div class="hint has">{paused && <span class="strong">Paused</span>}<Choose plain label={`Access of ${name}`} value={readOnly ? 'read' : 'full'} options={[...kinds]} pick={(id) => set({ readOnly: id === 'read' })} /><span>{about(a)}</span></div>}<p class="hint">{active(a)}</p></div>
       <div class="acts"><button class="btn sm sec" aria-label={`${paused ? 'Resume' : 'Pause'} ${name}`} onClick={() => set({ paused: !paused })}>{paused ? <Go /> : <Stop />}{paused ? 'Resume' : 'Pause'}</button>
       <button class="btn sm sec" onClick={cut}>Disconnect</button></div>
     </div>
@@ -296,7 +296,7 @@ function People() {
     {inviting === 'form' && <InviteForm close={close} leave={() => setInviting((i) => i === 'form' ? null : i)} made={setInviting} />}
     {inviting && inviting !== 'form' && <Sent key={inviting.url} invite={inviting} close={close} />}
     <div class="rows">
-      {all.map((p) => <PersonLine key={p.id} p={p} made={setInviting} />)}
+      {all.map((p) => <PersonLine key={p.id} p={p} asks={s.localSignIn !== 'skip'} made={setInviting} />)}
       {s.notLocal === 'proxy' && <div class="row"><p class="alert">Boardie doesn’t know the reverse proxy in front of it, so everyone behind it counts as one visitor and has to sign in. List its address in BOARDIE_TRUSTED_PROXIES, and have it send X-Forwarded-For.</p></div>}
       <div class="row"><div class="mid"><h3>On your local network</h3><p class="hint">{fromPublic(s.localSignIn === 'skip' && s.hiddenIsLocal)}{closed && ' To ask everyone to sign in, first add an email and password for yourself, under “You”.'}{why[s.notLocal!] && <><br />{why[s.notLocal!]}</>}</p>
         <div class="opts"><Networks value={s.localSignIn === 'unset' ? 'ask' : s.localSignIn} pick={pick} only={closed} /></div>
@@ -307,17 +307,18 @@ function People() {
 
 const Tag = ({ children }: { children: ComponentChildren }) => <span class="tag">{children}</span>
 
-function PersonLine({ p, made }: { p: Somebody; made: (i: Invite) => void }) {
+/** With `asks`, everyone has to sign in, so somebody without a password needs a link to get in again. */
+function PersonLine({ p, asks, made }: { p: Somebody; asks: boolean; made: (i: Invite) => void }) {
   const me = p.id === session.value.person!.id
   const again = async () => { const r = await run<Invite>('POST', `/people/${p.id}/invite`); if (r) made(r); return r }
   const boards = p.onlyAdminOf ? ` ${plural(p.onlyAdminOf, 'board')} that only ${p.name} manages ${p.onlyAdminOf === 1 ? 'becomes' : 'become'} yours.` : ''
   const remove = () => { question.value = { title: `Remove ${p.name}?`, text: p.invited ? 'Their link stops working.' : `${p.name} and their agents lose access right away. Their comments and changes stay, under the same name.${boards}`, label: 'Remove', wait: true, yes: async () => { if (await run('DELETE', '/people/' + p.id)) { toast(`${p.name} is removed`, 'deleted'); loadPeople().catch(() => {}) } } } }
   const until = p.inviteUntil && new Date(p.inviteUntil)
   const about = p.invited ? until && +until > Date.now() ? `The link works until ${until.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}` : 'The link doesn’t work any more'
-    : [p.email || (p.canSignIn ? '' : 'No password, so only on your local network'), me ? 'This is you' : active(p)].filter(Boolean).join('. ')
+    : <>{p.email || !p.canSignIn && `No password, so ${asks ? 'they can’t sign in' : 'only on your local network'}`}{(p.email || !p.canSignIn) && <br />}{me ? 'This is you' : active(p)}</>
   return (
     <div class="row agent"><Mug p={p} class="s40" /><div class="mid"><div class="strong">{p.name}{p.owner && <Tag>Owner</Tag>}{p.invited && <Tag>Invited</Tag>}</div><p class="hint">{about}</p></div>
-      {!me && <div class="acts">{!p.canSignIn && <Act class="btn sm sec" act={again}>{p.invited ? 'New link' : 'Make a link'}</Act>}<button class="btn sm sec" aria-label={`Remove ${p.name}`} onClick={remove}>Remove</button></div>}</div>
+      {!me && <div class="acts">{(p.invited || asks && !p.canSignIn) && <Act class="btn sm sec" act={again}>{p.invited ? 'New link' : 'Make a link'}</Act>}<button class="btn sm sec" aria-label={`Remove ${p.name}`} onClick={remove}>Remove</button></div>}</div>
   )
 }
 

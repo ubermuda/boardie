@@ -579,6 +579,10 @@ the faces in comments.
   shown again, so only its Done button closes it, and the buttons above it are
   off until then.
 - Click a name to rename it, so a row only has the buttons to pause and to disconnect.
+- ★ Somebody who already uses Boardie adds their own password, so the owner has no button for
+  that. Only while everyone has to sign in, a person without a password gets *Make a link*,
+  since they couldn't get in otherwise.
+- ★ When a person or agent was last active is on a line of its own.
 - The access of an agent is the first thing on the line under its name, with a small arrow.
   It opens a menu, so it needs no button. An eye stands for read-only, and a
   pencil for full access.

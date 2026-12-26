@@ -1,4 +1,4 @@
-# ADR-012: GitHub signs the releases, without a key
+# ADR-013: GitHub signs the releases, without a key
 
 - Status: Accepted
 - Date: 2026-12-26

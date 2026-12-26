@@ -69,7 +69,7 @@ export const updateBoard = (id: string, set: Partial<Pick<Board, 'name' | 'color
 export function archiveBoard(id: string) {
   if (!canEdit()) return
   change('Archiving the board', [{ kind: 'board', id, set: { archivedAt: now() } }], () => call('POST', `/boards/${id}/archive`))
-  toast('Board archived', () => { change('Restoring the board', [{ kind: 'board', id, set: { archivedAt: undefined } }], () => call('POST', `/boards/${id}/restore`)) }, id)
+  toast('Board archived', 'archived', () => { change('Restoring the board', [{ kind: 'board', id, set: { archivedAt: undefined } }], () => call('POST', `/boards/${id}/restore`)) }, id)
 }
 
 /* Lists */
@@ -95,7 +95,7 @@ export function archiveList(boardId: string, id: string) {
   const index = board(boardId)?.lists.findIndex((l) => l.id === id) ?? -1
   const kept = cardsOf(boardId, id)
   change('Archiving the list', [{ kind: 'list', id, set: { archivedAt: now() } }], () => call('POST', `/lists/${id}/archive`))
-  toast('List archived', () => {
+  toast('List archived', 'archived', () => {
     const at = spot(board(boardId)?.lists ?? [], index)
     change('Restoring the list', [{ kind: 'list', id, set: { archivedAt: undefined, position: at.position } }, ...kept.map((c): Edit => ({ kind: 'card', id: c.id, make: c }))], async () => {
       await call('POST', `/lists/${id}/restore`)
@@ -127,8 +127,8 @@ export function archiveCard(boardId: string, id: string) {
   let home: { listId: string; index: number } | null = null
   if (b) for (const [listId, cards] of b.cards) { const index = cards.findIndex((c) => c.id === id); if (index >= 0) home = { listId, index } }
   change('Archiving the card', [{ kind: 'card', id, set: { archivedAt: now() } }], () => call('POST', `/cards/${id}/archive`))
-  toast('Card archived', () => {
-    if (!home || !board(boardId)?.cards.has(home.listId)) { change('Restoring the card', [], () => call('POST', `/cards/${id}/restore`)).then((ok) => { if (ok) toast('The card is back') }); return }
+  toast('Card archived', 'archived', () => {
+    if (!home || !board(boardId)?.cards.has(home.listId)) { change('Restoring the card', [], () => call('POST', `/cards/${id}/restore`)).then((ok) => { if (ok) toast('The card is back', 'back') }); return }
     const { listId, index } = home, at = spot(cardsOf(boardId, listId), index)
     change('Restoring the card', [{ kind: 'card', id, set: { archivedAt: undefined, listId, position: at.position } }], async () => {
       await call('POST', `/cards/${id}/restore`)
@@ -150,7 +150,7 @@ function remove(text: string, what: string, edits: Edit[], path: string) {
   if (!canEdit()) return
   const at = 'gone:' + edits[0]!.id
   change(what, edits, () => call('DELETE', path), { at })
-  toast(text, undefined, at)
+  toast(text, 'deleted', undefined, at)
 }
 
 /* Checklists. The numbers on the front of the card change along. */

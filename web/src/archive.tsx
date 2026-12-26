@@ -42,9 +42,9 @@ export function ArchiveScreen() {
     return () => { old = true; clearTimeout(t) }
   }, [tab, version])
   const gone = (a: ArchivedItem) => setItems((was) => was?.filter((x) => x.id !== a.id) ?? null)
-  const restore = async (a: ArchivedItem) => { const ok = await run('POST', `/${path[a.type]}/${a.id}/restore`); if (ok) { gone(a); toast(`${a.name} is back`) } return ok }
+  const restore = async (a: ArchivedItem) => { const ok = await run('POST', `/${path[a.type]}/${a.id}/restore`); if (ok) { gone(a); toast(`${a.name} is back`, 'back') } return ok }
   const remove = (a: ArchivedItem) => {
-    question.value = { title: `Delete ${a.name}?`, text: along(a), label: 'Delete', wait: true, yes: async () => { if (await run('DELETE', `/${path[a.type]}/${a.id}`)) { gone(a); toast(`${a.name} is deleted`) } } }
+    question.value = { title: `Delete ${a.name}?`, text: along(a), label: 'Delete', wait: true, yes: async () => { if (await run('DELETE', `/${path[a.type]}/${a.id}`)) { gone(a); toast(`${a.name} is deleted`, 'deleted') } } }
   }
   return (
     <Page><div class="wrap thin">

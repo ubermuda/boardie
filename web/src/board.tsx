@@ -86,7 +86,7 @@ function Lists({ b }: { b: ShownBoard }) {
   useEffect(() => settle(b.board.id, b.lists), [b])
   // What is in the hand can be archived by somebody else.
   const lost = !!d && (d.kind === 'list' ? !b.lists.some((l) => l.id === d.id) : ![...b.cards.values()].some((cs) => cs.some((c) => c.id === d.id)))
-  useEffect(() => { if (lost) { toast(`${d!.title} was archived meanwhile`); cancel() } }, [lost])
+  useEffect(() => { if (lost) { toast(`${d!.title} was archived meanwhile`, 'archived'); cancel() } }, [lost])
   const space = () => <div key="hole" class="hole" style={`width:${d!.w}px;height:${Math.min(d!.h, 260)}px`} />
   for (const l of lists) {
     if (l === gone) { out.push(<Column key={l.id} list={l} cards={[]} room={room} index={0} last moving={false} gone />); continue }

@@ -9,7 +9,7 @@ import { letters, setLetters } from './keyboard'
 import { leave, Out, Switch } from './me'
 import { About, apple, install, offer, title } from './install'
 import { go } from './router'
-import { canEdit, loadAgents, loadPeople, online, problem, run, session, setMe, shownAgents, shownPeople, track } from './store'
+import { canEdit, loadAgents, loadPeople, online, problem, repo, run, session, setMe, shownAgents, shownPeople, track } from './store'
 import { seasonal, setSeasonal } from './seasons'
 import { setTheme, theme, type Theme } from './theme'
 import { toast } from './toast'
@@ -39,7 +39,6 @@ export function SettingsScreen({ tab }: { tab: string }) {
   )
 }
 
-export const repo = 'https://github.com/ubermuda/boardie'
 /** 0.1.1+3 is three changes after 0.1.1. */
 const spoken = (v: string) => v.replace(/\+(\d+)$/, (_, n) => ` + ${plural(+n, 'change')}`)
 function Version() {
@@ -122,7 +121,7 @@ const CodeStep = ({ s }: { s: Step }) => <div><p>{s.say}</p><Code text={s.code} 
 /** Something to copy. A command breaks between words, or after a slash when one word is wider than the box. The rest of a long line is indented. */
 function Code({ text, first }: { text: string; first?: boolean }) {
   const [copied, setCopied] = useState(false), code = useRef<HTMLPreElement>(null)
-  const blocked = () => { getSelection()?.selectAllChildren(code.current!); toast('Copying was blocked. The text is selected, so you can copy it yourself.') }
+  const blocked = () => { getSelection()?.selectAllChildren(code.current!); toast('Copying was blocked. The text is selected, so you can copy it yourself.', 'problem') }
   const copy = () => navigator.clipboard?.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000) }, blocked) ?? blocked()
   return (
     <div class="code"><pre ref={code} tabIndex={0}>{text.split('\n').map((line, i) => <div key={i}>{line.match(/^\s+|\S+\s*/g)?.map((word, j) => <span key={j}>{word.split(/(?<=[^/]\/)(?=[^/])/).map((bit, k) => <Fragment key={k}>{k > 0 && <wbr />}{bit}</Fragment>)}</span>)}</div>)}</pre>
@@ -187,7 +186,7 @@ function AgentLine({ a }: { a: Agent }) {
     const failed = await work
     if (failed) { left.current = false; at.current = 1e4; setSent(''); setError(failed); setDraft(v) }
   }
-  const cut = () => { question.value = { title: `Disconnect ${name}?`, text: 'It will lose access right away. Its past changes and comments will stay.', label: 'Disconnect', wait: true, yes: async () => { if (await run('DELETE', '/agents/' + a.id)) toast(`${name} is disconnected`) } } }
+  const cut = () => { question.value = { title: `Disconnect ${name}?`, text: 'It will lose access right away. Its past changes and comments will stay.', label: 'Disconnect', wait: true, yes: async () => { if (await run('DELETE', '/agents/' + a.id)) toast(`${name} is disconnected`, 'done') } } }
   return (
     <div class={paused ? 'row agent paused' : 'row agent'}><FaceButton a={a} name={name} /><div class="mid">
       {draft !== null ? <input class="nm" aria-label="Name" aria-invalid={!!error} ref={start} maxLength={80} autocomplete="off" value={draft} onInput={(e) => setDraft(e.currentTarget.value)} onBlur={save}
@@ -306,7 +305,7 @@ function PersonLine({ p, made }: { p: Somebody; made: (i: Invite) => void }) {
   const me = p.id === session.value.person!.id
   const again = async () => { const r = await run<Invite>('POST', `/people/${p.id}/invite`); if (r) made(r); return r }
   const boards = p.onlyAdminOf ? ` ${plural(p.onlyAdminOf, 'board')} that only ${p.name} manages ${p.onlyAdminOf === 1 ? 'becomes' : 'become'} yours.` : ''
-  const remove = () => { question.value = { title: `Remove ${p.name}?`, text: p.invited ? 'Their link stops working.' : `${p.name} and their agents lose access right away. Their comments and changes stay, under the same name.${boards}`, label: 'Remove', wait: true, yes: async () => { if (await run('DELETE', '/people/' + p.id)) { toast(`${p.name} is removed`); loadPeople().catch(() => {}) } } } }
+  const remove = () => { question.value = { title: `Remove ${p.name}?`, text: p.invited ? 'Their link stops working.' : `${p.name} and their agents lose access right away. Their comments and changes stay, under the same name.${boards}`, label: 'Remove', wait: true, yes: async () => { if (await run('DELETE', '/people/' + p.id)) { toast(`${p.name} is removed`, 'deleted'); loadPeople().catch(() => {}) } } } }
   const until = p.inviteUntil && new Date(p.inviteUntil)
   const about = p.invited ? until && +until > Date.now() ? `The link works until ${until.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}` : 'The link doesn’t work any more'
     : [p.email || (p.canSignIn ? '' : 'No password, so only on your local network'), me ? 'This is you' : active(p)].filter(Boolean).join('. ')
@@ -353,7 +352,7 @@ function You() {
   useEffect(() => {
     loadAgents().catch(() => { problem.value = 'Your agents and scripts couldn’t be loaded. Try again.' })
     const result = new URLSearchParams(location.search).get('oidc')
-    if (result) { if (result === 'connected') toast(`${name} is connected`); else problem.value = `Connecting ${name} didn’t work. Try again.`; history.replaceState(history.state, '', location.pathname) }
+    if (result) { if (result === 'connected') toast(`${name} is connected`, 'done'); else problem.value = `Connecting ${name} didn’t work. Try again.`; history.replaceState(history.state, '', location.pathname) }
   }, [])
   if (!s) return <Wait />
   const change = async (v: Partial<Pick<Me, 'name'> & { color: Hue }>) => {
@@ -373,7 +372,7 @@ function You() {
   const link = async () => { const r = await run<{ url: string }>('POST', '/oidc/start', { link: true }); if (r) location.assign(r.url); return r }
   const unlink = () => {
     if (!s.email && s.localSignIn !== 'skip') { problem.value = `You couldn’t get in without ${name}. Add an email and password first.`; return }
-    question.value = { title: `Disconnect ${name}?`, text: s.email ? `You won’t be able to sign in with ${name} until you connect it again. You are signed out in every other browser.` : `You have no password, so you will only get in on your local network. ${s.local ? 'You are signed out in browsers on a public network.' : 'This browser isn’t on it, so you are signed out here too.'}`, label: 'Disconnect', wait: true, yes: async () => { if (await run('DELETE', '/oidc')) { if (!s.email) return location.reload(); await load(); toast(`${name} is disconnected`) } } }
+    question.value = { title: `Disconnect ${name}?`, text: s.email ? `You won’t be able to sign in with ${name} until you connect it again. You are signed out in every other browser.` : `You have no password, so you will only get in on your local network. ${s.local ? 'You are signed out in browsers on a public network.' : 'This browser isn’t on it, so you are signed out here too.'}`, label: 'Disconnect', wait: true, yes: async () => { if (await run('DELETE', '/oidc')) { if (!s.email) return location.reload(); await load(); toast(`${name} is disconnected`, 'done') } } }
   }
   return <>
     <div class="that"><Mug p={me} class="s64" /><div><label class="l" for="me">Name<State id="me" /></label><Edit id="me" maxLength={80} autocomplete="off" value={me.name} save={(v) => change({ name: v })} /><p class="hint under">Others see it next to what you change.</p></div></div>
@@ -395,7 +394,7 @@ function AddPassword({ close, leave, done }: { close: () => void; leave: () => v
   return (
     <Box close={close} leave={leave}>
       <p>With these you can sign in from any network. From then on, each new device asks for them, also on your local network.</p>
-      <form class="stack" onSubmit={async (e) => { e.preventDefault(); if (await send(() => call('PUT', '/password', { email, password }))) { setMe({ hasPassword: true } as Partial<Me>); done(); close(); toast('Email and password added') } }}>
+      <form class="stack" onSubmit={async (e) => { e.preventDefault(); if (await send(() => call('PUT', '/password', { email, password }))) { setMe({ hasPassword: true } as Partial<Me>); done(); close(); toast('Email and password added', 'done') } }}>
         <div><label class="l" for="ae">Email</label><input class="field" id="ae" type="email" autocomplete="username" ref={focus} value={email} onInput={(e) => setEmail(e.currentTarget.value)} /></div>
         <div><label class="l" for="ap">Password</label><input class="field" id="ap" type="password" autocomplete="new-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} /><p class="hint under">At least 10 characters.</p></div>
         {alert}
@@ -419,8 +418,8 @@ function ChangePassword({ close, leave }: { close: () => void; leave: () => void
     if (!await send(() => call('POST', '/password', { current, password, pauseAgents: pause.map((a) => a.id) }))) return
     close()
     const n = pause.length
-    if (agents.length) toast(`Password changed. ${!n ? 'Your agents and scripts still have access' : `${n > 3 ? `${n} agents and scripts` : list(pause.map((a) => a.name))} ${n > 1 ? 'are' : 'is'} paused`}.`, () => go('/settings/agents'), undefined, 'Check them')
-    else toast('Password changed. You are signed out in every other browser.')
+    if (agents.length) toast(`Password changed. ${!n ? 'Your agents and scripts still have access' : `${n > 3 ? `${n} agents and scripts` : list(pause.map((a) => a.name))} ${n > 1 ? 'are' : 'is'} paused`}.`, 'done', () => go('/settings/agents'), undefined, 'Check them')
+    else toast('Password changed. You are signed out in every other browser.', 'done')
   }
   const { send, busy, alert } = useForm()
   return (

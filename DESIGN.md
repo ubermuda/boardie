@@ -453,6 +453,15 @@ the faces in comments.
 - None of it for people who ask their device for less motion. A button that only starts
   motion isn't there for them.
 
+## Messages
+
+- ★ All messages have the same width, 380 px, so that their edges line up in the corner and the
+  buttons stay in the same place. A long text gets more lines. On a phone they fill the width.
+  Opening "While you were away" only makes it taller.
+- ★ Each one starts with an icon that says what it is about. When it also shows that something is
+  being saved, that takes the place of the icon.
+- The icon is gray, and red when something didn't work.
+
 ## New version message
 
 - ★ It is a toast in the bottom right corner. It stays until it is closed, because it can
@@ -462,11 +471,14 @@ the faces in comments.
 - ★ In light mode it is light, because black was too aggressive. All messages have the
   surface and the shadow of a menu, in light and in dark mode.
 - The other messages stay at the bottom in the middle, with the same look. When one of
-  them shows on a window under 1,400 px, this one moves up to make room.
+  them shows on a window under 1,220 px, this one moves up to make room.
 - On a phone it is as wide as the screen, less the margins.
 - An open dialog covers it, because it is never urgent. So does the keyboard of a phone.
 - ★ After an update, a page that is still open suggests a reload. It says so in the same
   message, which takes the place of the one about a new version.
+- ★ That message also links to the release notes of the version.
+- The link is before the button, on the same line. It opens GitHub in a new tab, because the
+  settings only show the notes of a version that isn't installed yet.
 - It never reloads by itself. The button first waits until everything is saved, and asks when
   there is text on the page that isn't.
 
@@ -496,7 +508,7 @@ the faces in comments.
   color and times. Open, only the lines with something new do, or the heading when they are
   folded away. More in a row keeps the light on instead of flashing again. In a tab in the
   background it waits until somebody can see it.
-- Open it is 420 px wide and scrolls when it gets taller than 62% of the window.
+- Open it scrolls when it gets taller than 62% of the window.
 - ★ There are two views, and a switch in the top right corner: by what happened, which is
   the first one shown, and by card. The browser remembers the choice.
 - ★ Switching between them fades from one to the other, in 180 ms, while the message slides

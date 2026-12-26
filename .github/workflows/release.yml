@@ -5,7 +5,7 @@ name: Release
 on:
   push: { tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+-*"] }
   workflow_dispatch:
-  pull_request: { paths: [.github/workflows/release.yml, .goreleaser.yaml, Dockerfile] }
+  pull_request: { paths: [.github/workflows/release.yml, .goreleaser.yaml, Dockerfile, .github/tools/Dockerfile] }
 env:
   PUBLISH: ${{ github.event_name == 'push' }}
 permissions:
@@ -26,10 +26,15 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write # the two below are for signing
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
+      - run: echo "image=$(scripts/image buildkit)" >>"$GITHUB_OUTPUT"
+        id: buildkit
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with: { driver-opts: "image=${{ steps.buildkit.outputs.image }}" }
       - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         id: meta
         with:
@@ -45,6 +50,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: build
         with:
           context: .
           platforms: linux/amd64,linux/arm64
@@ -54,6 +60,14 @@ jobs:
           build-args: |
             VERSION=${{ env.PUBLISH == 'true' && steps.meta.outputs.version || 'dev' }}
             COMMIT=${{ github.sha }}
+      # Signs it as this workflow, with a certificate from GitHub, so there is no key to keep.
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        if: env.PUBLISH == 'true'
+        with:
+          subject-name: ghcr.io/${{ github.repository }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
 
   # Last, so that a release never points at an image that isn't there.
   release:
@@ -63,14 +77,25 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: write
+      id-token: write # the two below are for signing
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0, persist-credentials: false }
+      - run: scripts/image server | sed 's/golang:\(.*\)@.*/version=\1/' >>"$GITHUB_OUTPUT"
+        id: go
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with: { go-version: 1.27.5, cache: false }
+        with: { go-version: "${{ steps.go.outputs.version }}", cache: false }
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: v2.20.7
           args: release --clean ${{ env.PUBLISH == 'false' && '--snapshot' || '' }}
         env:
           GITHUB_TOKEN: ${{ env.PUBLISH == 'true' && secrets.GITHUB_TOKEN || '' }}
+      # The release is a draft until its downloads are signed.
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        if: env.PUBLISH == 'true'
+        with: { subject-checksums: dist/checksums.txt }
+      - run: gh release edit "$GITHUB_REF_NAME" --draft=false
+        if: env.PUBLISH == 'true'
+        env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }

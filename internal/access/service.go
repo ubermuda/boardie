@@ -188,8 +188,9 @@ func (s *Service) SetSignIn(ctx context.Context, v *LocalSignIn, hiddenIsLocal *
 	})
 }
 
-// ChangePassword also signs out every browser. The caller signs its own back in.
-func (s *Service) ChangePassword(ctx context.Context, current, next string) error {
+// ChangePassword also signs out every browser. The caller signs its own back in. The
+// agents and scripts in pause are paused with it, or nothing changes at all.
+func (s *Service) ChangePassword(ctx context.Context, current, next string, pause []core.ID) error {
 	a, err := s.store.Account(ctx)
 	if err != nil {
 		return err
@@ -202,16 +203,28 @@ func (s *Service) ChangePassword(ctx context.Context, current, next string) erro
 	} else if !ok {
 		return core.Invalid("The current password isn’t right.")
 	}
-	return s.setPassword(ctx, next, func(context.Context, *Account) error { return nil })
+	return s.setPassword(ctx, next, func(ctx context.Context, a *Account) error {
+		return s.pause(ctx, a.OwnerID, func(all []Agent) ([]Agent, error) {
+			var out []Agent
+			for _, id := range pause {
+				i := slices.IndexFunc(all, func(g Agent) bool { return g.ID == id.Clean() })
+				if i < 0 {
+					return nil, notConnected()
+				}
+				out = append(out, all[i])
+			}
+			return out, nil
+		})
+	})
 }
 
-func (s *Service) setPassword(ctx context.Context, password string, allowed func(context.Context, *Account) error) error {
+func (s *Service) setPassword(ctx context.Context, password string, also func(context.Context, *Account) error) error {
 	hash, err := hashPassword(ctx, password)
 	if err != nil {
 		return err
 	}
 	return s.update(ctx, func(ctx context.Context, a *Account) error {
-		if err := allowed(ctx, a); err != nil {
+		if err := also(ctx, a); err != nil {
 			return err
 		}
 		a.PasswordHash = hash
@@ -294,8 +307,9 @@ func (s *Service) SendReset(ctx context.Context, email string) error {
 }
 
 // ResetPassword sets a new password with the secret from a reset link. An
-// install without an email needs one too.
-func (s *Service) ResetPassword(ctx context.Context, token, email, password string) error {
+// install without an email needs one too. It can pause all agents and scripts, but
+// not some: whoever has the link isn't signed in, so nobody told them the names.
+func (s *Service) ResetPassword(ctx context.Context, token, email, password string, pauseAgents bool) error {
 	return s.setPassword(ctx, password, func(ctx context.Context, a *Account) error {
 		ok, err := s.store.HasResetLink(ctx, hash(token), core.Now())
 		if err != nil {
@@ -305,9 +319,14 @@ func (s *Service) ResetPassword(ctx context.Context, token, email, password stri
 			return core.Invalid("This link has expired or was already used. Ask for a new one.")
 		}
 		if a.Email == "" {
-			a.Email, err = cleanEmail(email)
+			if a.Email, err = cleanEmail(email); err != nil {
+				return err
+			}
 		}
-		return err
+		if !pauseAgents {
+			return nil
+		}
+		return s.pause(ctx, a.OwnerID, func(all []Agent) ([]Agent, error) { return all, nil })
 	})
 }
 
@@ -452,9 +471,10 @@ func (s *Service) ApproveAgent(ctx context.Context, name, app string, readOnly b
 	})
 }
 
-// ChangeAgent changes the name shown next to future changes, the icon, and whether it
-// can only read, which holds from its next request. What is nil stays as it is.
-func (s *Service) ChangeAgent(ctx context.Context, id core.ID, name, icon *string, readOnly *bool) (g Agent, err error) {
+// ChangeAgent changes the name shown next to future changes, the icon, whether it can
+// only read, which holds from its next request, and whether it is paused, which also
+// ends what it follows. What is nil stays as it is.
+func (s *Service) ChangeAgent(ctx context.Context, id core.ID, name, icon *string, readOnly, paused *bool) (g Agent, err error) {
 	if name != nil {
 		clean, err := cleanName(*name)
 		if err != nil {
@@ -472,7 +492,7 @@ func (s *Service) ChangeAgent(ctx context.Context, id core.ID, name, icon *strin
 		}
 		i := slices.IndexFunc(others, func(o Agent) bool { return o.ID == id.Clean() })
 		if i < 0 {
-			return core.Change{}, core.NotFound("That agent or script isn’t connected.")
+			return core.Change{}, notConnected()
 		}
 		g = others[i]
 		if name != nil {
@@ -496,9 +516,45 @@ func (s *Service) ChangeAgent(ctx context.Context, id core.ID, name, icon *strin
 				return core.Change{}, err
 			}
 		}
+		if paused != nil {
+			g.Paused = *paused
+			if err := s.store.SetAgentPaused(ctx, id, g.Paused); err != nil {
+				return core.Change{}, err
+			}
+		}
 		return core.Set("agent", g.ID, g), nil
 	})
 	return g, err
+}
+
+func notConnected() error { return core.NotFound("That agent or script isn’t connected.") }
+
+// pause pauses the agents that pick returns, as part of a change to the account. It is
+// always the person who does that.
+func (s *Service) pause(ctx context.Context, owner core.ID, pick func(all []Agent) ([]Agent, error)) error {
+	all, err := s.store.Agents(ctx, owner)
+	if err != nil {
+		return err
+	}
+	picked, err := pick(all)
+	if err != nil {
+		return err
+	}
+	var changes []core.Change
+	for _, g := range picked {
+		if g.Paused {
+			continue
+		}
+		g.Paused = true
+		if err := s.store.SetAgentPaused(ctx, g.ID, true); err != nil {
+			return err
+		}
+		changes = append(changes, core.Set("agent", g.ID, g))
+	}
+	if len(changes) == 0 {
+		return nil
+	}
+	return core.Publish(ctx, s.journal, Person(owner), core.Event{Type: "agent.changed", Changes: changes})
 }
 
 // Disconnect removes an agent's access at once. What it did stays.
@@ -547,6 +603,10 @@ func (s *Service) active(ctx context.Context, owner core.ID, g Agent, err error)
 	}
 	if err != nil {
 		return core.Actor{}, err
+	}
+	// Not a sign-in problem: one that is told to sign in again would lose what it has.
+	if g.Paused {
+		return core.Actor{}, core.Forbidden("The owner has paused your access. Only they can resume it, in Settings, under “Agents and scripts”.")
 	}
 	if now := core.Now(); g.LastActiveAt == nil || now.Sub(*g.LastActiveAt) > time.Minute {
 		if err := s.store.TouchAgent(ctx, g.ID, now); err != nil {

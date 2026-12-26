@@ -388,7 +388,7 @@ func (s *Server) tools(srv *toolbox) {
 			c, err := s.boards.CreateCard(ctx, in.ListID, boards.NewCard{Board: in.BoardID, Title: in.Title, Description: in.Description, Placement: in.to()})
 			return s.placed(c), err
 		})
-	add(srv, repeats, "update_card", "Change a card", "Changes a card's title or description. The description from before stays in the history. To change only a part of it, use update_cards.",
+	add(srv, repeats, "update_card", "Change a card", "Changes a card's title or description. The history keeps the last 100 descriptions. To change only a part of it, use update_cards.",
 		func(ctx context.Context, in struct {
 			CardID      core.ID `json:"cardId" jsonschema:"ID or code, such as HOME-42"`
 			Title       *string `json:"title,omitempty"`

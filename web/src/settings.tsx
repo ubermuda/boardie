@@ -1,4 +1,4 @@
-import { Contrast, Eye, Lock, Pencil, RefreshCw, SquareTerminal } from 'lucide'
+import { Contrast, Eye, Lock, Pause, Pencil, Play, RefreshCw, SquareTerminal } from 'lucide'
 import { Fragment, type ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ApiError, call, get } from './api'
@@ -8,7 +8,7 @@ import { anyKept, forget } from './drafts'
 import { harnesses, skill, skillRef, type Step } from './harnesses'
 import { letters, setLetters } from './keyboard'
 import { About, apple, install, offer, title } from './install'
-import { path } from './router'
+import { go, path } from './router'
 import { canEdit, loadAgents, online, problem, run, session, shownAgents, track } from './store'
 import { seasonal, setSeasonal } from './seasons'
 import { setTheme, theme, type Theme } from './theme'
@@ -133,7 +133,8 @@ function Code({ text, first }: { text: string; first?: boolean }) {
   )
 }
 
-export const about = (a: Agent) => `${a.kind === 'key' ? `Uses a key ending in ${a.keyEnding}` : 'Approved in the browser'}. ${a.lastActiveAt ? 'Last active: ' + when(a.lastActiveAt).replace(/^./, (c) => c.toLowerCase()) : 'Not used yet'}`
+const active = (a: Agent) => a.lastActiveAt ? 'Last active: ' + when(a.lastActiveAt).replace(/^./, (c) => c.toLowerCase()) : 'Not used yet'
+export const about = (a: Agent) => `${a.kind === 'key' ? `Uses a key ending in ${a.keyEnding}` : 'Approved in the browser'}. ${active(a)}`
 
 const intoView = (el: HTMLElement | null) => el?.parentElement!.scrollIntoView({ block: 'nearest' })
 
@@ -154,16 +155,18 @@ function FaceButton({ a, name }: { a: Agent; name: string }) {
   )
 }
 
+const Stop = icon(Pause), Go = icon(Play)
+
 function AgentLine({ a }: { a: Agent }) {
   const [draft, setDraft] = useState<string | null>(null), [error, setError] = useState('')
   // The new name shows at once, until the server's answer is here.
   const [sent, setSent] = useState('')
   const at = useRef(1e4), byKey = useRef(false), button = useRef<HTMLButtonElement>(null), left = useRef(false)
   useEffect(() => setSent(''), [a.name])
-  // So does another access.
-  const [reads, setReads] = useState(a.readOnly)
-  useEffect(() => setReads(a.readOnly), [a.readOnly])
-  const allow = async (id: string) => { if (!canEdit()) return; setReads(id === 'read'); if (!await run('PATCH', '/agents/' + a.id, { readOnly: id === 'read' }, a.id)) setReads(a.readOnly) }
+  // So does another access, and pausing.
+  const [mine, setMine] = useState<Partial<Agent>>({}), { readOnly, paused } = { ...a, ...mine }
+  useEffect(() => setMine({}), [a])
+  const set = async (v: Partial<Agent>) => { if (!canEdit()) return; setMine(v); if (!await run('PATCH', '/agents/' + a.id, v, a.id)) setMine({}) }
   useEffect(() => { if (draft === null && byKey.current) { byKey.current = false; button.current?.focus() } }, [draft])
   const name = sent || a.name
   const start = (el: HTMLInputElement | null) => { if (el && !el.dataset.met && (!error || document.activeElement === document.body)) { focus(el); el.setSelectionRange(at.current, at.current) } }
@@ -189,12 +192,13 @@ function AgentLine({ a }: { a: Agent }) {
   }
   const cut = () => { question.value = { title: `Disconnect ${name}?`, text: 'It will lose access right away. Its past changes and comments will stay.', label: 'Disconnect', wait: true, yes: async () => { if (await run('DELETE', '/agents/' + a.id)) toast(`${name} is disconnected`) } } }
   return (
-    <div class="row"><FaceButton a={a} name={name} /><div class="mid">
+    <div class={paused ? 'row agent paused' : 'row agent'}><FaceButton a={a} name={name} /><div class="mid">
       {draft !== null ? <input class="nm" aria-label="Name" aria-invalid={!!error} ref={start} maxLength={80} autocomplete="off" value={draft} onInput={(e) => setDraft(e.currentTarget.value)} onBlur={save}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); byKey.current = true; save() } if (e.key === 'Escape') { e.preventDefault(); byKey.current = true; stop() } }} />
         : <><button class="nm" ref={button} data-tip="Click to rename" onClick={edit}>{name}</button><State id={a.id} /></>}
-      {error ? <p role="alert" class="alert">{error}</p> : <div class="hint has"><Choose plain label={`Access of ${name}`} value={reads ? 'read' : 'full'} options={[...kinds]} pick={allow} /><span>{about(a)}</span></div>}</div>
-      <button class="btn sm sec" onClick={cut}>Disconnect</button>
+      {error ? <p role="alert" class="alert">{error}</p> : <div class="hint has">{paused && <span class="strong">Paused</span>}<Choose plain label={`Access of ${name}`} value={readOnly ? 'read' : 'full'} options={[...kinds]} pick={(id) => set({ readOnly: id === 'read' })} /><span>{about(a)}</span></div>}</div>
+      <div class="acts"><button class="btn sm sec" aria-label={`${paused ? 'Resume' : 'Pause'} ${name}`} onClick={() => set({ paused: !paused })}>{paused ? <Go /> : <Stop />}{paused ? 'Resume' : 'Pause'}</button>
+      <button class="btn sm sec" onClick={cut}>Disconnect</button></div>
     </div>
   )
 }
@@ -268,6 +272,7 @@ function SignIn() {
   const load = () => call<SignInSettings>('GET', '/settings/sign-in').then((a) => set(a.data), () => { problem.value = 'The settings couldn’t be loaded. Try again.' })
   useEffect(() => {
     load()
+    loadAgents().catch(() => { problem.value = 'Your agents and scripts couldn’t be loaded. Try again.' })
     const result = new URLSearchParams(location.search).get('oidc')
     if (result) { if (result === 'connected') toast(`${session.value.oidcName} is connected`); else problem.value = `Connecting ${session.value.oidcName} didn’t work. Try again.`; history.replaceState(history.state, '', location.pathname) }
   }, [])
@@ -323,15 +328,33 @@ function AddPassword({ close, leave, done }: { close: () => void; leave: () => v
   )
 }
 
+/** Something to tick, with a line of text under it. */
+export const Tick = ({ on, some, set, label, hint, face }: { on: boolean; /** Not all of what it stands for is ticked. */ some?: boolean; set: (on: boolean) => void; label: string; hint?: string; face?: ComponentChildren }) => (
+  // Without a value while it is off, an untouched form still counts as empty.
+  <label class="pickone"><input class="check" type="checkbox" checked={on} indeterminate={some} value={on ? 'on' : ''} onChange={(e) => set(e.currentTarget.checked)} />{face}<span><span class="strong">{label}</span>{hint && <span class="hint">{hint}</span>}</span></label>
+)
+
 function ChangePassword({ close, leave }: { close: () => void; leave: () => void }) {
-  const [current, setCurrent] = useState(''), [password, setPassword] = useState('')
+  const [current, setCurrent] = useState(''), [password, setPassword] = useState(''), [ids, setIds] = useState<string[]>([])
+  const agents = (shownAgents.value ?? []).filter((a) => !a.paused), pause = agents.filter((a) => ids.includes(a.id))
+  const save = async (e: Event) => {
+    e.preventDefault()
+    if (!await send(() => call('POST', '/password', { current, password, pauseAgents: pause.map((a) => a.id) }))) return
+    close()
+    const n = pause.length
+    if (agents.length) toast(`Password changed. ${!n ? 'Your agents and scripts still have access' : `${n > 3 ? `${n} agents and scripts` : new Intl.ListFormat('en').format(pause.map((a) => a.name))} ${n > 1 ? 'are' : 'is'} paused`}.`, () => go('/settings'), undefined, 'Check them')
+    else toast('Password changed. Other browsers were signed out.')
+  }
   const { send, busy, alert } = useForm()
   return (
     <Box close={close} leave={leave}>
-      <form class="stack" onSubmit={async (e) => { e.preventDefault(); if (await send(() => call('POST', '/password', { current, password }))) { close(); toast('Password changed. Other browsers were signed out.') } }}>
+      <form class="stack" onSubmit={save}>
         <input type="text" autocomplete="username" hidden />
         <div><label class="l" for="pc">Current password</label><input class="field" id="pc" type="password" autocomplete="current-password" ref={focus} value={current} onInput={(e) => setCurrent(e.currentTarget.value)} /></div>
-        <div><label class="l" for="pn">New password</label><input class="field" id="pn" type="password" autocomplete="new-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} /><p class="hint under">At least 10 characters.</p></div>
+        <div><label class="l" for="pn">New password</label><input class="field" id="pn" type="password" autocomplete="new-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} /><p class="hint under">At least 10 characters. Every other browser is signed out.</p></div>
+        {agents.length > 0 && <div role="group" aria-labelledby="pp"><p class="l" id="pp">Pause agents and scripts</p><p class="hint">They keep their access, unless you pause them here. Do that if someone else may have gotten in. You can resume them at any time.</p>
+          {agents.length > 1 && <Tick on={pause.length === agents.length} some={pause.length > 0 && pause.length < agents.length} set={(on) => setIds(on ? agents.map((a) => a.id) : [])} label={`All ${agents.length}`} />}
+          <div class="picks">{agents.map((a) => <Tick key={a.id} on={ids.includes(a.id)} set={(on) => setIds(on ? [...ids, a.id] : ids.filter((id) => id !== a.id))} face={<Face name={a.name} color={a.color} icon={a.icon} />} label={a.name} hint={active(a)} />)}</div></div>}
         {alert}
         <div class="acts"><button class="btn" type="submit" {...saving(busy)}>Save</button><button class="btn sec" type="button" onClick={close}>Cancel</button></div>
       </form>

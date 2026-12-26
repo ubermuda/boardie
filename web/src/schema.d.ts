@@ -44,7 +44,7 @@ export interface paths {
         head?: never;
         /**
          * Change an agent or script
-         * @description Changes its name, its icon, or its access. What is left out stays as it is. Its past changes keep the old name.
+         * @description Changes its name, its icon, or its access, or pauses it. What is left out stays as it is. Its past changes keep the old name.
          */
         patch: operations["rename-agent"];
         trace?: never;
@@ -334,7 +334,7 @@ export interface paths {
         head?: never;
         /**
          * Change a card
-         * @description Its title or description. The description from before is kept in the history.
+         * @description Its title or description. The description from before is kept in the history, which has the last 100 of them.
          */
         patch: operations["update-card"];
         trace?: never;
@@ -555,7 +555,7 @@ export interface paths {
         };
         /**
          * Get an earlier description
-         * @description For history entries that have hasPrevious.
+         * @description For history entries that have hasPrevious. Each card keeps its last 100.
          */
         get: operations["get-earlier-description"];
         put?: never;
@@ -748,7 +748,7 @@ export interface paths {
         put: operations["add-password"];
         /**
          * Change the password
-         * @description Signs out every other browser.
+         * @description Signs out every other browser. Agents and scripts keep their access, except those you pause with it.
          */
         post: operations["change-password"];
         delete?: never;
@@ -991,6 +991,8 @@ export interface components {
             /** Format: date-time */
             lastActiveAt?: string;
             name: string;
+            /** @description It is refused everywhere until the owner resumes it. It keeps its key, and everything else */
+            paused: boolean;
             /** @description It can see everything on the boards, and change nothing */
             readOnly: boolean;
         };
@@ -1162,6 +1164,8 @@ export interface components {
         "Change-passwordRequest": {
             current: string;
             password: string;
+            /** @description IDs of the agents and scripts to pause */
+            pauseAgents?: string[];
         };
         ChangedCard: {
             card: components["schemas"]["Card"];
@@ -1461,6 +1465,8 @@ export interface components {
              */
             icon?: "letter" | "claude" | "codex" | "gemini" | "grok" | "cursor" | "opencode" | "pi" | "copilot" | "robot" | "terminal" | "code" | "clock" | "server" | "database" | "home" | "mail" | "wrench" | "bug" | "rocket" | "sparkles";
             name?: string;
+            /** @description A paused one is refused everywhere at once, and keeps its key. Resuming it gives back the access it had */
+            paused?: boolean;
             /** @description Whether it can only see the boards, or change them too. It holds from its next request */
             readOnly?: boolean;
         };
@@ -1474,6 +1480,8 @@ export interface components {
             /** @description Needed when the install has none */
             email?: string;
             password: string;
+            /** @description Also pause all agents and scripts */
+            pauseAgents?: boolean;
             token: string;
         };
         Seen: {

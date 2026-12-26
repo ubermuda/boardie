@@ -1,5 +1,7 @@
 commit := `git rev-parse HEAD`
 version := `scripts/version`
+go := `scripts/image server`
+export BOARDIE_GO_IMAGE := go
 
 # List the commands
 default:
@@ -11,8 +13,12 @@ check:
 
 # Rebuild the files made from the database queries and the API
 generate:
-    docker run --rm -v "$PWD":/src -w /src sqlc/sqlc:1.32.0 generate
+    docker run --rm -v "$PWD":/src -w /src "$(scripts/image sqlc)" generate
     scripts/go run ./cmd/boardie openapi > web/openapi.json
+
+# Look for known vulnerabilities, here and in the last published version. Runs every week on GitHub
+vulnerabilities *part:
+    scripts/vulnerabilities {{part}}
 
 # Run Go tests, for example: just test ./internal/app -run TestAgents
 test *args="./...":
@@ -40,13 +46,13 @@ start-over: web
 build version=version: web
     docker run --rm -v "$PWD":/src -w /src -v boardie-gomod:/go/pkg/mod -v boardie-gocache:/root/.cache/go-build -e CGO_ENABLED=0 \
         -e GOOS={{ if os() == "macos" { "darwin" } else { os() } }} -e GOARCH={{ if arch() == "aarch64" { "arm64" } else { "amd64" } }} \
-        golang:1.27.5 go build -trimpath -buildvcs=false -ldflags "-s -w -X github.com/ubermuda/boardie/internal/build.Version={{version}} -X github.com/ubermuda/boardie/internal/build.Commit={{commit}}" -o bin/boardie ./cmd/boardie
+        {{go}} go build -trimpath -buildvcs=false -ldflags "-s -w -X github.com/ubermuda/boardie/internal/build.Version={{version}} -X github.com/ubermuda/boardie/internal/build.Commit={{commit}}" -o bin/boardie ./cmd/boardie
 
 # Build the command line tool for this computer and put it in ~/.local/bin
 install-cli to="~/.local/bin" version=version:
     docker run --rm -v "$PWD":/src -w /src -v boardie-gomod:/go/pkg/mod -v boardie-gocache:/root/.cache/go-build -e CGO_ENABLED=0 \
         -e GOOS={{ if os() == "macos" { "darwin" } else { os() } }} -e GOARCH={{ if arch() == "aarch64" { "arm64" } else { "amd64" } }} \
-        golang:1.27.5 go build -trimpath -buildvcs=false -ldflags "-s -w -X github.com/ubermuda/boardie/internal/build.Version={{version}} -X github.com/ubermuda/boardie/internal/build.Commit={{commit}}" -o bin/cli/boardie ./cmd/cli
+        {{go}} go build -trimpath -buildvcs=false -ldflags "-s -w -X github.com/ubermuda/boardie/internal/build.Version={{version}} -X github.com/ubermuda/boardie/internal/build.Commit={{commit}}" -o bin/cli/boardie ./cmd/cli
     mkdir -p {{to}}
     install -m 755 bin/cli/boardie {{to}}/boardie
     @echo "Installed. Next: boardie login http://localhost:8090"

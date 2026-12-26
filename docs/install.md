@@ -181,6 +181,9 @@ app only opens on your local network.
 Without email, run `docker compose exec app boardie reset-password` for a link that
 works once.
 
+Agents and scripts keep their access when the password changes, unless you
+[pause them](agents.md#pausing-one) with it.
+
 ## Update
 
 ```sh
@@ -202,6 +205,20 @@ asks GitHub for the latest release and sends nothing about your install. Boardie
 installs an update by itself. "0.1.1 + 3 changes" is a copy that `just` built from
 code that is newer than that release. A Docker image you build yourself doesn't know
 which release it is based on, so there you only see what the latest one is.
+
+### Check the signature
+
+Images of versions after 0.13.0 are signed by GitHub. The signature shows that an image was
+built from this repository's code and not changed since. To check one, use the
+[GitHub command line](https://cli.github.com), signed in with any account:
+
+```sh
+gh attestation verify oci://ghcr.io/ubermuda/boardie:latest --repo ubermuda/boardie
+```
+
+It fails when there is no valid signature. This is optional, and Boardie runs without it.
+
+### Go back
 
 The database is brought up to date when the app starts. To go back to an older
 version, restore the backup you made before updating.

@@ -1,0 +1,24 @@
+# Looks every week for known vulnerabilities in the code and in the last published
+# version. When it fails, GitHub sends an email to whoever last changed the schedule.
+name: Known vulnerabilities
+on:
+  schedule: [{ cron: "23 6 * * 1" }]
+  workflow_dispatch:
+  pull_request: { paths: [.github/workflows/vulnerabilities.yml, scripts/vulnerabilities, .github/tools/Dockerfile] }
+permissions:
+  contents: read
+jobs:
+  look:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix: { part: [go, npm, image] }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.part == 'npm'
+        with: { node-version: 26 }
+      - run: scripts/vulnerabilities ${{ matrix.part }}

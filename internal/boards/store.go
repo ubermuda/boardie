@@ -71,6 +71,9 @@ type Store interface {
 	// History returns entries newest first, starting below before when it is set.
 	History(ctx context.Context, card core.ID, before core.ID, limit int) ([]HistoryEntry, error)
 	InsertHistory(ctx context.Context, h HistoryEntry, previous *string) error
+	// ForgetDescriptions removes all but the newest descriptions kept with the
+	// history of a card. The entries themselves stay.
+	ForgetDescriptions(ctx context.Context, card core.ID, keep int) error
 	// PreviousDescription returns the card and text kept with a history entry.
 	PreviousDescription(ctx context.Context, owner, entry core.ID) (card core.ID, text string, err error)
 

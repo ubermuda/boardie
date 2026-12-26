@@ -52,6 +52,11 @@ func (s *Server) agentsOnly(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		// Asking for access again wouldn't help one that is paused.
+		if core.KindOf(v.Failed) == core.KindForbidden {
+			writeError(w, http.StatusForbidden, v.Failed.Error())
+			return
+		}
 		// This tells agents where to ask for access.
 		challenge, problem := `Bearer resource_metadata="`+s.Config.URL+oauth.ResourcePath+`"`, "Connect with a key, or by asking the person who owns the boards."
 		if v.Failed != nil {

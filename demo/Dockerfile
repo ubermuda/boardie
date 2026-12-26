@@ -1,7 +1,7 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1.29@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # The program of the demo, on top of the published Boardie image.
 ARG BOARDIE=0.13.0
-FROM golang:1.27.5 AS demo
+FROM golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS demo
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download

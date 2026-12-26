@@ -48,7 +48,7 @@ func (q *Queries) AddResetLink(ctx context.Context, arg AddResetLinkParams) erro
 }
 
 const agent = `-- name: Agent :one
-SELECT id, owner_id, name, kind, key_hash, key_ending, created_at, last_active_at, color, icon, read_only FROM agents WHERE id = ?1
+SELECT id, owner_id, name, kind, key_hash, key_ending, created_at, last_active_at, color, icon, read_only, paused FROM agents WHERE id = ?1
 `
 
 func (q *Queries) Agent(ctx context.Context, id core.ID) (Agent, error) {
@@ -66,12 +66,13 @@ func (q *Queries) Agent(ctx context.Context, id core.ID) (Agent, error) {
 		&i.Color,
 		&i.Icon,
 		&i.ReadOnly,
+		&i.Paused,
 	)
 	return i, err
 }
 
 const agentByKey = `-- name: AgentByKey :one
-SELECT id, owner_id, name, kind, key_hash, key_ending, created_at, last_active_at, color, icon, read_only FROM agents WHERE key_hash = ?1
+SELECT id, owner_id, name, kind, key_hash, key_ending, created_at, last_active_at, color, icon, read_only, paused FROM agents WHERE key_hash = ?1
 `
 
 func (q *Queries) AgentByKey(ctx context.Context, keyHash []byte) (Agent, error) {
@@ -89,12 +90,13 @@ func (q *Queries) AgentByKey(ctx context.Context, keyHash []byte) (Agent, error)
 		&i.Color,
 		&i.Icon,
 		&i.ReadOnly,
+		&i.Paused,
 	)
 	return i, err
 }
 
 const agents = `-- name: Agents :many
-SELECT id, owner_id, name, kind, key_hash, key_ending, created_at, last_active_at, color, icon, read_only FROM agents WHERE owner_id = ?1 ORDER BY created_at, id
+SELECT id, owner_id, name, kind, key_hash, key_ending, created_at, last_active_at, color, icon, read_only, paused FROM agents WHERE owner_id = ?1 ORDER BY created_at, id
 `
 
 func (q *Queries) Agents(ctx context.Context, ownerID core.ID) ([]Agent, error) {
@@ -118,6 +120,7 @@ func (q *Queries) Agents(ctx context.Context, ownerID core.ID) ([]Agent, error) 
 			&i.Color,
 			&i.Icon,
 			&i.ReadOnly,
+			&i.Paused,
 		); err != nil {
 			return nil, err
 		}
@@ -354,6 +357,20 @@ type SetAgentIconParams struct {
 
 func (q *Queries) SetAgentIcon(ctx context.Context, arg SetAgentIconParams) error {
 	_, err := q.db.ExecContext(ctx, setAgentIcon, arg.ID, arg.Icon)
+	return err
+}
+
+const setAgentPaused = `-- name: SetAgentPaused :exec
+UPDATE agents SET paused = ?2 WHERE id = ?1
+`
+
+type SetAgentPausedParams struct {
+	ID     core.ID
+	Paused bool
+}
+
+func (q *Queries) SetAgentPaused(ctx context.Context, arg SetAgentPausedParams) error {
+	_, err := q.db.ExecContext(ctx, setAgentPaused, arg.ID, arg.Paused)
 	return err
 }
 

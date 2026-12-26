@@ -66,5 +66,8 @@ UPDATE comments SET author_icon = sqlc.arg(icon) WHERE author_agent = sqlc.arg(i
 -- name: SetAgentReadOnly :exec
 UPDATE agents SET read_only = $2 WHERE id = $1;
 
+-- name: SetAgentPaused :exec
+UPDATE agents SET paused = $2 WHERE id = $1;
+
 -- name: RenameAgent :exec
 UPDATE agents SET name = $2 WHERE id = $1;

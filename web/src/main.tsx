@@ -1,4 +1,5 @@
 import './style.css'
+import './choose' // Two later files use it. Here it is smaller than as one of its own.
 import { render } from 'preact'
 import { App, preload } from './app'
 import { watchKeyboard } from './keyboard'

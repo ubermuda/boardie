@@ -38,6 +38,16 @@ func TestPages(t *testing.T) {
 	if status, _, body := owner.send("GET", card, nil); status != 200 || !strings.Contains(string(body), "<title>Hidden &amp; card · Boardie</title>") {
 		t.Errorf("card page: %d", status)
 	}
+	// The page names the later files it needs, so that they load at once.
+	owner.ok("PATCH", "/api/v1/settings/sign-in", map[string]any{"localSignIn": "ask"}, nil)
+	for at, parts := range map[string][]string{card: {"rest"}, "/archive": {"rest"}, "/settings": {"settings"}, "/reset": {"gate", "settings"}} {
+		_, _, body := owner.send("GET", at, nil)
+		for _, part := range parts {
+			if !strings.Contains(string(body), `<link rel="modulepreload" crossorigin href="/assets/`+part+"-") {
+				t.Errorf("%s doesn't name %s", at, part)
+			}
+		}
+	}
 	// These are the only addresses: codes, and all under /b/.
 	for _, at := range []string{unknown, card + "9", "/b/not-a-code", "/b/" + b.Board.ID, "/b/" + v.Cards[0].ID, "/c/" + v.Cards[0].Code, "/c/" + v.Cards[0].ID} {
 		if status, _, body := owner.send("GET", at, nil); status != 404 || strings.Contains(string(body), "Hidden") {

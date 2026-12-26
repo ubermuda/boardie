@@ -102,7 +102,11 @@ func connect(path string, write bool) (*sql.DB, error) {
 	} else {
 		q.Add("_pragma", "query_only(ON)")
 	}
-	return sql.Open("sqlite", fileURL(path)+"?"+q.Encode())
+	c, err := sqlite.NewConnector(fileURL(path) + "?" + q.Encode())
+	if err != nil {
+		return nil, err
+	}
+	return sql.OpenDB(keeping{c}), nil
 }
 
 func fileURL(path string) string { return "file:" + (&url.URL{Path: path}).EscapedPath() }

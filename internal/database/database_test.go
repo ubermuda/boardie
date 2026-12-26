@@ -38,7 +38,8 @@ func fill(t *testing.T, d database.DB) {
 		table  string
 		values []any
 	}{
-		{"account (only_one, owner_id, email, password_hash, local_sign_in, oidc_issuer, oidc_subject, reset_hash, reset_until, created_at, hidden_is_local)", []any{true, owner, text, "h", "ask", "", "", bin, at, at, true}},
+		{"account (only_one, owner_id, email, password_hash, local_sign_in, oidc_issuer, oidc_subject, created_at, hidden_is_local)", []any{true, owner, text, "h", "ask", "", "", at, true}},
+		{"reset_links (hash, until)", []any{bin, at}},
 		{"secrets (name, value)", []any{"key", bin}},
 		{"sessions (token, data, expires)", []any{"token", bin, at}},
 		{"agents (id, owner_id, name, kind, key_hash, key_ending, created_at, last_active_at, color, icon, read_only)", []any{agent, owner, text, "key", bin, "abcd", at, nil, "rose", "claude", true}},
@@ -153,15 +154,23 @@ func query(t *testing.T, tx *sql.Tx, q string) [][]any {
 	return out
 }
 
+// copied leaves out what each database has of its own.
+func copied(rows []string) []string {
+	return slices.DeleteFunc(slices.Clone(rows), func(r string) bool { return strings.HasPrefix(r, "install ") })
+}
+
 func TestCopy(t *testing.T) {
 	first := dbtest.Open(t, pgtest.URL(t))
 	fill(t, first)
 	want, wantColumns := everything(t, first)
+	want = copied(want)
+	before, _ := everything(t, first)
+	installs := slices.DeleteFunc(before, func(r string) bool { return !strings.HasPrefix(r, "install ") })
 	tables := map[string]bool{}
 	for _, r := range want {
 		tables[strings.Fields(r)[0]] = true
 	}
-	if len(tables) != len(wantColumns) {
+	if len(tables) != len(wantColumns)-1 { // without install
 		t.Fatalf("rows in %d of %d tables, add the new table to fill", len(tables), len(wantColumns))
 	}
 	from := first
@@ -170,7 +179,13 @@ func TestCopy(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, columns := everything(t, to)
+		all, columns := everything(t, to)
+		got := copied(all)
+		if install := slices.DeleteFunc(all, func(r string) bool { return !strings.HasPrefix(r, "install ") }); len(install) != 1 || slices.Contains(installs, install[0]) {
+			t.Fatalf("the copy has the ID of another install, or not one: %v", install)
+		} else {
+			installs = append(installs, install[0])
+		}
 		if !slices.Equal(columns, wantColumns) {
 			t.Fatalf("the tables differ:\n%s\n\n%s", strings.Join(columns, "\n"), strings.Join(wantColumns, "\n"))
 		}

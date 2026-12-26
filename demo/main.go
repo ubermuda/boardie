@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
@@ -43,7 +44,11 @@ func main() {
 func run() error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	used, err := openTraffic(text("DEMO_TRAFFIC_FILE", "/data/traffic.json"), number("DEMO_TRAFFIC_GB", 20)*1e9)
+	kept := text("DEMO_TRAFFIC_FILE", "/data/traffic.json")
+	if err := leaveRoot(kept); err != nil {
+		return err
+	}
+	used, err := openTraffic(kept, number("DEMO_TRAFFIC_GB", 20)*1e9)
 	if err != nil {
 		return err
 	}
@@ -83,6 +88,22 @@ func run() error {
 			return used.save()
 		}
 	}
+}
+
+const nobody = 65532 // Boardie's own user in its image
+
+// leaveRoot gives the folder of a file to an ordinary user, and goes on as that user. A new
+// Fly.io disk belongs to root, so the container has to start as root.
+func leaveRoot(file string) error {
+	if os.Geteuid() != 0 {
+		return nil
+	}
+	for _, path := range []string{filepath.Dir(file), file} {
+		if err := os.Chown(path, nobody, nobody); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return errors.Join(syscall.Setgroups(nil), syscall.Setgid(nobody), syscall.Setuid(nobody))
 }
 
 // untilNext is the time until the clock shows a whole hour, or a whole number

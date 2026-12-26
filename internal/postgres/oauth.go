@@ -11,8 +11,13 @@ import (
 
 var _ oauth.Store = (*DB)(nil)
 
+// SaveClient also makes room by removing old ones that were never approved.
 func (d *DB) SaveClient(ctx context.Context, id string, metadata []byte, at time.Time) error {
-	return d.q(ctx).InsertOAuthClient(ctx, db.InsertOAuthClientParams{ID: id, Metadata: metadata, CreatedAt: at})
+	q := d.q(ctx)
+	if err := q.InsertOAuthClient(ctx, db.InsertOAuthClientParams{ID: id, Metadata: metadata, CreatedAt: at}); err != nil {
+		return err
+	}
+	return q.PruneOAuthClients(ctx)
 }
 
 func (d *DB) Client(ctx context.Context, id string) ([]byte, time.Time, error) {
@@ -24,8 +29,13 @@ func (d *DB) ApproveClient(ctx context.Context, id string) error {
 	return d.q(ctx).ApproveOAuthClient(ctx, id)
 }
 
+// SaveRequest also makes room by removing old ones.
 func (d *DB) SaveRequest(ctx context.Context, id, query string, until time.Time) error {
-	return d.q(ctx).InsertOAuthRequest(ctx, db.InsertOAuthRequestParams{ID: id, Query: query, ExpiresAt: until})
+	q := d.q(ctx)
+	if err := q.InsertOAuthRequest(ctx, db.InsertOAuthRequestParams{ID: id, Query: query, ExpiresAt: until}); err != nil {
+		return err
+	}
+	return q.PruneOAuthRequests(ctx)
 }
 
 func (d *DB) Request(ctx context.Context, id string) (string, error) {

@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/ubermuda/boardie/internal/config"
 )
 
 // A page has its title and data only for someone who may see them, and
@@ -78,6 +80,22 @@ func TestPages(t *testing.T) {
 		status, _, body := stranger.send("GET", at, nil)
 		if status != 200 || string(body) != string(plain) || strings.Contains(string(body), "Secret") {
 			t.Errorf("a stranger can tell something about %s: %d", at, status)
+		}
+	}
+}
+
+// Only an install with a name of its own on https tells browsers to stay there.
+func TestStrictTransport(t *testing.T) {
+	for address, want := range map[string]bool{"https://boards.example.com": true, "https://nas.example.com:8443": false, "http://nas.example.com": false} {
+		in := start(t, func(c *config.Config) { c.URL = address })
+		c := in.from(outside)
+		_, c.host, _ = strings.Cut(address, "://")
+		_, h, _ := c.send("GET", "/", nil)
+		if got := h.Get("Strict-Transport-Security") != ""; got != want {
+			t.Errorf("%s: got %v", address, got)
+		}
+		if _, h, _ = in.from(outside).send("GET", "/", nil); h.Get("Strict-Transport-Security") != "" {
+			t.Errorf("%s: also at another address", address)
 		}
 	}
 }

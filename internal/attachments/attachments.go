@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"gocloud.dev/blob"
+	"gocloud.dev/gcerrors"
 
 	"github.com/ubermuda/boardie/internal/core"
 )
@@ -41,6 +42,8 @@ type Store interface {
 	CardsWithAttachments(ctx context.Context, after core.ID) ([]core.ID, error)
 	DeleteCardAttachments(ctx context.Context, card core.ID) error
 	UsedFileKeys(ctx context.Context, keys []string) ([]string, error)
+	// InstallID is never the same in two databases, unless one is a backup of the other.
+	InstallID(ctx context.Context) (core.ID, error)
 }
 
 // Cards is what this module needs from the boards.
@@ -57,16 +60,36 @@ type Service struct {
 	tx    core.Transactor
 	cards Cards
 	files *blob.Bucket
-	most  int64 // bytes
+	own   string // what the keys of files from this install start with
+	bin   string // where they go when nothing uses them any more
+	most  int64  // bytes
 	turn  chan struct{}
 }
 
-func NewService(store Store, tx core.Transactor, cards Cards, files *blob.Bucket, mostMB int64) *Service {
-	return &Service{store: store, tx: tx, cards: cards, files: files, most: mostMB << 20, turn: make(chan struct{}, 1)}
+func NewService(ctx context.Context, store Store, tx core.Transactor, cards Cards, files *blob.Bucket, mostMB int64) (*Service, error) {
+	id, err := store.InstallID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &Service{
+		store: store, tx: tx, cards: cards, files: files, most: mostMB << 20, turn: make(chan struct{}, 1),
+		own: under + string(id) + "/", bin: trash + string(id) + "/",
+	}, nil
 }
 
-// Only this module's files are under here, so nothing else is ever cleaned up.
-const under = "attachments/"
+// The files of an install are in attachments/<its ID>/. Another database, such as an
+// empty or an old one, can be started with the same files. It has another ID, so it
+// leaves alone what it doesn't know. Files from before 0.13 have no ID in their key, and
+// nobody knows whose they are, so they only go together with their attachment.
+//
+// Nothing is deleted at once: it waits in trash/<ID of who put it there>/<key>.
+const (
+	under = "attachments/"
+	trash = "trash/"
+
+	keepFresh = 24 * time.Hour      // for a file that nothing uses yet
+	keepTrash = 30 * 24 * time.Hour // for a file that nothing uses any more
+)
 
 func previewKey(key string) string { return key + ".preview.jpg" }
 
@@ -108,7 +131,7 @@ func (s *Service) Add(ctx context.Context, card core.ID, id *core.ID, name strin
 	if card, err = s.cards.CheckCard(ctx, card); err != nil {
 		return a, err
 	}
-	a = Attachment{CardID: card, Name: cleanName(name), Size: size, CreatedAt: core.Now(), Key: under + string(core.NewID())}
+	a = Attachment{CardID: card, Name: cleanName(name), Size: size, CreatedAt: core.Now(), Key: s.own + string(core.NewID())}
 	if a.ID, err = core.OrNew(id); err != nil {
 		return a, err
 	}
@@ -127,7 +150,7 @@ func (s *Service) Add(ctx context.Context, card core.ID, id *core.ID, name strin
 	kept := false
 	defer func() {
 		if !kept {
-			s.remove(ctx, a)
+			s.undo(ctx, a)
 		}
 	}()
 	if err = s.files.Upload(ctx, a.Key, file, &blob.WriterOptions{ContentType: a.Type}); err != nil {
@@ -195,27 +218,80 @@ func (s *Service) Open(ctx context.Context, id core.ID, preview bool) (Attachmen
 	return a, r, err
 }
 
-// remove deletes the stored files. What it misses, Sweep finds later.
-func (s *Service) remove(ctx context.Context, a Attachment) {
+// undo deletes the files of an attachment that was never saved.
+func (s *Service) undo(ctx context.Context, a Attachment) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	s.files.Delete(ctx, a.Key)
+	s.files.Delete(ctx, previewKey(a.Key))
+}
+
+// remove puts the stored files in the trash. The attachment is gone already, so a
+// failure is only logged.
+func (s *Service) remove(ctx context.Context, a Attachment) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	keys := []string{a.Key}
 	if a.HasPreview {
-		s.files.Delete(ctx, previewKey(a.Key))
+		keys = append(keys, previewKey(a.Key))
+	}
+	for _, k := range keys {
+		if err := s.move(ctx, k, s.bin+k); err != nil {
+			slog.Warn("putting a file in the trash failed", "file", k, "error", err)
+		}
 	}
 }
 
+// move is a copy, so the file counts as new in its new place. One that isn't there is
+// no error.
+func (s *Service) move(ctx context.Context, from, to string) error {
+	err := s.files.Copy(ctx, to, from, nil)
+	if err == nil {
+		err = s.files.Delete(ctx, from)
+	}
+	if gcerrors.Code(err) == gcerrors.NotFound {
+		return nil
+	}
+	return err
+}
+
 // Sweep removes attachments of deleted cards, and files that nothing uses. New
-// files are left alone, because they may still be on their way to a card.
+// files are left alone, because they may still be on their way to a card. Files in the
+// trash come back when they are used after all, which happens after a backup of the
+// database is restored.
 func (s *Service) Sweep(ctx context.Context) error {
+	if err := s.sweepCards(ctx); err != nil {
+		return err
+	}
+	now := time.Now()
+	err := s.eachFile(ctx, s.own, func(o *blob.ListObject, used bool) error {
+		if used || !o.ModTime.Before(now.Add(-keepFresh)) {
+			return nil
+		}
+		slog.Info("nothing uses a file, so it goes in the trash", "file", o.Key)
+		return s.move(ctx, o.Key, s.bin+o.Key)
+	})
+	if err != nil {
+		return err
+	}
+	return s.eachFile(ctx, trash, func(o *blob.ListObject, used bool) error {
+		switch {
+		case used:
+			slog.Info("a file is used again, so it comes back from the trash", "file", o.Key)
+			return s.move(ctx, o.Key, original(o.Key))
+		case strings.HasPrefix(o.Key, s.bin) && o.ModTime.Before(now.Add(-keepTrash)):
+			return s.files.Delete(ctx, o.Key)
+		}
+		return nil
+	})
+}
+
+func (s *Service) sweepCards(ctx context.Context) error {
 	after := core.ID("00000000-0000-0000-0000-000000000000")
 	for {
 		cards, err := s.store.CardsWithAttachments(ctx, after)
-		if err != nil {
+		if err != nil || len(cards) == 0 {
 			return err
-		}
-		if len(cards) == 0 {
-			break
 		}
 		after = cards[len(cards)-1]
 		there, err := s.cards.ExistingCards(ctx, cards)
@@ -238,48 +314,42 @@ func (s *Service) Sweep(ctx context.Context) error {
 			}
 		}
 	}
-	return s.sweepFiles(ctx, time.Now().Add(-24*time.Hour))
 }
 
-func (s *Service) sweepFiles(ctx context.Context, before time.Time) error {
-	list := s.files.List(&blob.ListOptions{Prefix: under})
-	var batch []string
-	flush := func() error {
+// original is the key that a file had before it went in the trash.
+func original(key string) string {
+	if in, ok := strings.CutPrefix(key, trash); ok {
+		_, key, _ = strings.Cut(in, "/")
+	}
+	return key
+}
+
+// eachFile goes through the files whose key starts with prefix, and says whether an
+// attachment uses each of them.
+func (s *Service) eachFile(ctx context.Context, prefix string, do func(o *blob.ListObject, used bool) error) error {
+	list := s.files.List(&blob.ListOptions{Prefix: prefix})
+	for {
+		var batch []*blob.ListObject
+		var keys []string
+		for len(batch) < 200 {
+			o, err := list.Next(ctx)
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if err != nil {
+				return err
+			}
+			batch, keys = append(batch, o), append(keys, strings.TrimSuffix(original(o.Key), ".preview.jpg"))
+		}
 		if len(batch) == 0 {
 			return nil
-		}
-		keys := make([]string, len(batch))
-		for i, k := range batch {
-			keys[i] = strings.TrimSuffix(k, ".preview.jpg")
 		}
 		used, err := s.store.UsedFileKeys(ctx, keys)
 		if err != nil {
 			return err
 		}
-		for i, k := range batch {
-			if !slices.Contains(used, keys[i]) {
-				if err := s.files.Delete(ctx, k); err != nil {
-					return err
-				}
-				slog.Info("removed a file that nothing used", "file", k)
-			}
-		}
-		batch = batch[:0]
-		return nil
-	}
-	for {
-		o, err := list.Next(ctx)
-		if errors.Is(err, io.EOF) {
-			return flush()
-		}
-		if err != nil {
-			return err
-		}
-		if !o.ModTime.Before(before) {
-			continue
-		}
-		if batch = append(batch, o.Key); len(batch) == 200 {
-			if err := flush(); err != nil {
+		for i, o := range batch {
+			if err := do(o, slices.Contains(used, keys[i])); err != nil {
 				return err
 			}
 		}

@@ -150,7 +150,7 @@ why:
 | `BOARDIE_ONLY_LOCAL` | `false` | Count visits that Docker hides as local, see above |
 | `BOARDIE_FILES` | `/data/files` | Folder for attachments, or an S3 bucket |
 | `BOARDIE_MAX_UPLOAD_MB` | `25` | Largest attachment |
-| `BOARDIE_REQUESTS_PER_MINUTE` | `600` | Limit for each agent, script, or browser. Browsers that never signed in are counted by address |
+| `BOARDIE_REQUESTS_PER_MINUTE` | `600` | Limit for each agent, script, or browser, counting everything it asks for. Browsers that never signed in are counted by address |
 | `BOARDIE_SMTP_HOST`, `_PORT`, `_USERNAME`, `_PASSWORD`, `_FROM` | port `587` | To email a link when you forget your password |
 | `BOARDIE_RELEASES_URL` | this project on GitHub | Where to ask for the latest release, such as for a fork |
 | `BOARDIE_OIDC_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_NAME` | | To also sign in with OpenID Connect |

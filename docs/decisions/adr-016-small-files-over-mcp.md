@@ -16,10 +16,9 @@ ever need.
   `get_attachment` answers with the command and the address to download it, and with the
   small version if it is an image. The API and the command line send files in pieces, so
   there `BOARDIE_MAX_UPLOAD_MB` is the only limit.
-- All files that are read over MCP at the same time can be 12 MB together, and large
-  messages from agents about 17 MB. The others wait up to 15 seconds, and are then told to
-  try again. A file counts until its answer is sent, because a slow reader keeps it in
-  memory. That can take 2 minutes at most.
+- Files that are read share the memory for large answers (ADR-017), so about three of the
+  largest at once. Large messages from agents can be about 17 MB together. The others wait
+  for up to 15 seconds, and are then told to try again.
 - Several calls in one message are refused. No supported version of the protocol has that.
 
 With these limits the server stayed under 250 MB in every test, on both databases.

@@ -279,6 +279,53 @@ func TestLargeFilesOverMCP(t *testing.T) {
 	agent.fails(400, "POST", "/mcp", []any{call, call})
 }
 
+// The other fields of the form never count as much as the file.
+func TestOddUploads(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	in := start(t)
+	owner := in.setUp()
+	var b struct {
+		ID    string
+		Lists []thing
+	}
+	owner.ok("POST", "/api/v1/boards", obj{"name": "Files"}, &b)
+	owner.ok("GET", "/api/v1/boards/"+b.ID, nil, &b)
+	var card thing
+	owner.ok("POST", "/api/v1/lists/"+b.Lists[0].ID+"/cards", obj{"title": "With files"}, &card)
+	at := "/api/v1/cards/" + card.ID + "/attachments"
+	if status, a := owner.upload(card.ID, "", "empty.txt", nil); status != 200 || a.Size != 0 || a.Name != "empty.txt" {
+		t.Fatalf("%d %+v", status, a)
+	}
+	if status, _ := owner.upload(card.ID, strings.Repeat("a", 500_000), "x.txt", []byte("x")); status != 422 {
+		t.Fatalf("a long ID got %d", status)
+	}
+	if status, _ := owner.upload("0198c0de-1111-7000-8000-000000000009", "", "x.txt", []byte("x")); status != 404 {
+		t.Fatalf("without a card got %d", status)
+	}
+	owner.fails(422, "POST", at, obj{"file": "x"})
+	for name, body := range map[string]string{
+		"no file":  "--x\r\nContent-Disposition: form-data; name=\"id\"\r\n\r\n\r\n--x--\r\n",
+		"cut off":  "--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a\"\r\n\r\nabc",
+		"no parts": "nothing",
+	} {
+		req := owner.request("POST", at, nil)
+		req.Body, req.ContentLength = io.NopCloser(strings.NewReader(body)), int64(len(body))
+		req.Header.Set("Content-Type", "multipart/form-data; boundary=x")
+		res, err := owner.http.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		said, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if res.StatusCode != 422 || !strings.Contains(string(said), "the field “file”") {
+			t.Fatalf("%s: %d %s", name, res.StatusCode, said)
+		}
+	}
+	if left, _ := filepath.Glob(filepath.Join(os.TempDir(), "upload-*")); len(left) > 0 {
+		t.Fatalf("still there: %v", left)
+	}
+}
+
 func age(t *testing.T, file string, by time.Duration) {
 	t.Helper()
 	if err := os.Chtimes(file, time.Now(), time.Now().Add(-by)); err != nil {

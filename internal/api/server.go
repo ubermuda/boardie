@@ -5,8 +5,10 @@ package api
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/alexedwards/scs/v2"
@@ -160,7 +162,7 @@ const oops = "Something went wrong on the server. Try again."
 var statuses = map[core.ErrorKind]int{
 	core.KindInvalid: http.StatusUnprocessableEntity, core.KindUnauthorized: http.StatusUnauthorized, core.KindForbidden: http.StatusForbidden,
 	core.KindNotFound: http.StatusNotFound, core.KindConflict: http.StatusConflict, core.KindTooLarge: http.StatusRequestEntityTooLarge,
-	core.KindTooMany: http.StatusTooManyRequests, core.KindUnavailable: http.StatusFailedDependency,
+	core.KindUnavailable: http.StatusFailedDependency,
 }
 
 func answer(err error) error {
@@ -249,9 +251,16 @@ func compressed(next http.Handler) http.Handler {
 }
 
 // Secure adds the headers every answer needs.
-func Secure(next http.Handler) http.Handler {
+func (s *Server) Secure(next http.Handler) http.Handler {
+	// A browser remembers this for the host name on every port. With a port in the address,
+	// something else on that name may well use plain http.
+	base := s.Config.Base
+	strict := base.Scheme == "https" && base.Port() == ""
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
+		if strict && strings.EqualFold(r.Host, base.Host) {
+			h.Set("Strict-Transport-Security", "max-age=2592000") // 30 days from the last visit
+		}
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("X-Frame-Options", "DENY")
@@ -262,6 +271,40 @@ func Secure(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+var bodyTime = 30 * time.Second
+
+// InTime ends requests whose body takes too long to arrive. Uploads get all the time they
+// need, once it is known who sends them.
+func InTime(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ContentLength != 0 {
+			c := http.NewResponseController(w)
+			c.SetReadDeadline(time.Now().Add(bodyTime))
+			r.Body = &timed{ReadCloser: r.Body, c: c}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// takeTime lets a request take as long as it needs to arrive.
+func takeTime(w http.ResponseWriter) {
+	http.NewResponseController(w).SetReadDeadline(time.Time{})
+}
+
+type timed struct {
+	io.ReadCloser
+	c *http.ResponseController
+}
+
+// Read removes the limit once everything is there, because it would also end a long answer.
+func (t *timed) Read(b []byte) (int, error) {
+	n, err := t.ReadCloser.Read(b)
+	if err == io.EOF {
+		t.c.SetReadDeadline(time.Time{})
+	}
+	return n, err
 }
 
 // Recover answers a crash in one request without stopping the server.

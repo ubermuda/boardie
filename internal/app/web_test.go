@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/ubermuda/boardie/internal/config"
 )
 
 // A page has its title and data only for someone who may see them, and
@@ -38,6 +40,16 @@ func TestPages(t *testing.T) {
 	if status, _, body := owner.send("GET", card, nil); status != 200 || !strings.Contains(string(body), "<title>Hidden &amp; card · Boardie</title>") {
 		t.Errorf("card page: %d", status)
 	}
+	// The page names the later files it needs, so that they load at once.
+	owner.ok("PATCH", "/api/v1/settings/sign-in", map[string]any{"localSignIn": "ask"}, nil)
+	for at, parts := range map[string][]string{card: {"rest"}, "/archive": {"rest"}, "/settings": {"settings"}, "/reset": {"gate", "settings"}} {
+		_, _, body := owner.send("GET", at, nil)
+		for _, part := range parts {
+			if !strings.Contains(string(body), `<link rel="modulepreload" crossorigin href="/assets/`+part+"-") {
+				t.Errorf("%s doesn't name %s", at, part)
+			}
+		}
+	}
 	// These are the only addresses: codes, and all under /b/.
 	for _, at := range []string{unknown, card + "9", "/b/not-a-code", "/b/" + b.Board.ID, "/b/" + v.Cards[0].ID, "/c/" + v.Cards[0].Code, "/c/" + v.Cards[0].ID} {
 		if status, _, body := owner.send("GET", at, nil); status != 404 || strings.Contains(string(body), "Hidden") {
@@ -68,6 +80,22 @@ func TestPages(t *testing.T) {
 		status, _, body := stranger.send("GET", at, nil)
 		if status != 200 || string(body) != string(plain) || strings.Contains(string(body), "Secret") {
 			t.Errorf("a stranger can tell something about %s: %d", at, status)
+		}
+	}
+}
+
+// Only an install with a name of its own on https tells browsers to stay there.
+func TestStrictTransport(t *testing.T) {
+	for address, want := range map[string]bool{"https://boards.example.com": true, "https://nas.example.com:8443": false, "http://nas.example.com": false} {
+		in := start(t, func(c *config.Config) { c.URL = address })
+		c := in.from(outside)
+		_, c.host, _ = strings.Cut(address, "://")
+		_, h, _ := c.send("GET", "/", nil)
+		if got := h.Get("Strict-Transport-Security") != ""; got != want {
+			t.Errorf("%s: got %v", address, got)
+		}
+		if _, h, _ = in.from(outside).send("GET", "/", nil); h.Get("Strict-Transport-Security") != "" {
+			t.Errorf("%s: also at another address", address)
 		}
 	}
 }

@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"html"
 	"io"
 	"log/slog"
 	"net"
@@ -111,7 +112,7 @@ func newFilter(b *boardie, used *traffic, visitors int) *filter {
 	return f
 }
 
-// page adds the style of the demo to a page, and compresses it.
+// page adds the style and the address of the demo to a page, and compresses it.
 func page(r *http.Response) error {
 	b, err := io.ReadAll(r.Body)
 	r.Body.Close()
@@ -120,6 +121,8 @@ func page(r *http.Response) error {
 	}
 	b = bytes.Replace(b, []byte("</head>"), []byte(`<link rel="stylesheet" href="/demo.css"></head>`), 1)
 	b = bytes.Replace(b, []byte("</body>"), []byte(`<a class="get" href="`+source+`" target="_blank" rel="noopener">Get Boardie on GitHub</a></body>`), 1)
+	// The picture for links to the page has a whole address, which Boardie makes from its own.
+	b = bytes.ReplaceAll(b, []byte(`content="http://`+inside+`/`), []byte(`content="https://`+html.EscapeString(r.Request.Header.Get("X-Demo-Host"))+`/`))
 	if strings.Contains(r.Request.Header.Get("X-Demo-Encoding"), "gzip") {
 		var small bytes.Buffer
 		z := gzip.NewWriter(&small)
@@ -271,6 +274,7 @@ func (f *filter) ServeHTTP(to http.ResponseWriter, r *http.Request) {
 			return
 		}
 		r.Header.Set("X-Demo-Encoding", r.Header.Get("Accept-Encoding"))
+		r.Header.Set("X-Demo-Host", r.Host)
 	}
 	if err := f.b.wait(r.Context()); err != nil {
 		w.WriteHeader(http.StatusServiceUnavailable)

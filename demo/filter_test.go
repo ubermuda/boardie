@@ -17,7 +17,7 @@ func start(t *testing.T, visitors int, maxTraffic int64) (*filter, *string) {
 		b, _ := io.ReadAll(r.Body)
 		got = r.Method + " " + r.URL.RequestURI() + " " + r.Header.Get("Authorization") + " " + string(b)
 		w.Header().Set("Content-Type", "text/html")
-		io.WriteString(w, "<head></head><body></body>")
+		io.WriteString(w, `<head><meta property="og:image" content="http://`+inside+`/icon-maskable-512.png"></head><body></body>`)
 	}))
 	t.Cleanup(behind.Close)
 	used, err := openTraffic(filepath.Join(t.TempDir(), "traffic.json"), maxTraffic)
@@ -170,6 +170,9 @@ func TestPageSaysItIsADemo(t *testing.T) {
 	w := ask(f, "GET", "/b/DEMO", "")
 	if b := w.Body.String(); !strings.Contains(b, "/demo.css") || !strings.Contains(b, source) {
 		t.Errorf("the page lacks the style or the link: %s", b)
+	}
+	if b := w.Body.String(); !strings.Contains(b, `content="https://example.com/icon-maskable-512.png"`) {
+		t.Errorf("the picture for links has another address: %s", b)
 	}
 	if !strings.Contains(w.Header().Get("X-Robots-Tag"), "noindex") {
 		t.Error("search engines may list it")

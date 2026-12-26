@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 type Heard = (e: { data: string }) => void
-let on: Record<string, Heard>
+let on: Record<string, Heard>, leave: (e: { preventDefault: () => void }) => void
+/** Whether the browser asks before it closes the page. */
+const asks = () => { let asked = false; leave({ preventDefault: () => { asked = true } }); return asked }
 const hello = (version?: string) => on.ping!({ data: JSON.stringify({ seq: 1, version }) })
 
 async function open(version: string) {
@@ -12,6 +14,8 @@ async function open(version: string) {
 }
 
 beforeEach(() => {
+  leave = () => {}
+  vi.stubGlobal('addEventListener', (what: string, go: typeof leave) => { if (what === 'beforeunload') leave = go })
   for (const x of ['window', 'document']) vi.stubGlobal(x, Object.assign(Object.create(globalThis), { addEventListener() {} }))
   vi.stubGlobal('EventSource', class { constructor() { on = {} } addEventListener(what: string, go: Heard) { on[what] = go } close() {} })
 })
@@ -44,15 +48,18 @@ it('stays closed until there is yet another version', async () => {
   expect(installed.value).toEqual({ version: '0.9.1' })
 })
 
-it('waits until everything is saved', async () => {
+it('asks before closing, and waits with a reload, until everything is saved', async () => {
   const { change, settled } = await open('0.8.0')
   hello('0.9.0')
+  expect(asks()).toBe(false)
   let save = (_: { data: undefined; seq: number }) => {}, ready = false
   change('The card', [], () => new Promise((go) => { save = go }))
   settled().then(() => { ready = true })
   await vi.waitFor(() => expect(save.length).toBe(1))
   await new Promise((go) => setTimeout(go, 20))
   expect(ready).toBe(false)
+  expect(asks()).toBe(true)
   save({ data: undefined, seq: 1 })
   await vi.waitFor(() => expect(ready).toBe(true))
+  expect(asks()).toBe(false)
 })

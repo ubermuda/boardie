@@ -16,7 +16,7 @@ brew install ubermuda/tap/boardie
 Without Homebrew, this puts it in `~/.local/bin`, which has to be on your `PATH`:
 
 ```sh
-version=0.12.1
+version=0.13.0
 system=$(uname -s | tr A-Z a-z)_$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
 mkdir -p ~/.local/bin
 curl -fL "https://github.com/ubermuda/boardie/releases/download/v$version/boardie-cli_${version}_$system.tar.gz" | tar -xz -C ~/.local/bin boardie
@@ -110,7 +110,8 @@ boardie card delete "Fix login" --yes
 
 - Boards, lists, and cards can be given by name, ID, or link, and boards and cards also
   by code, such as `WEB` and `WEB-42`. A name that fits more than one is an error, which
-  lists what to use instead.
+  lists what to use instead. So is a link to another Boardie than the one you are signed
+  in to.
 - Several cards that are moved at once keep the order you give them in. If one can't be
   moved, none is.
 - `--replace` changes one piece of a description, and fails when that text isn't there

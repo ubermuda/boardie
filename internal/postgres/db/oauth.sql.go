@@ -271,9 +271,11 @@ func (q *Queries) PruneOAuthGrants(ctx context.Context) error {
 }
 
 const pruneOAuthRequests = `-- name: PruneOAuthRequests :exec
-DELETE FROM oauth_requests WHERE expires_at < now()
+DELETE FROM oauth_requests WHERE oauth_requests.expires_at < now()
+    OR id NOT IN (SELECT r.id FROM oauth_requests r ORDER BY r.expires_at DESC LIMIT 1000)
 `
 
+// Only the newest are kept.
 func (q *Queries) PruneOAuthRequests(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, pruneOAuthRequests)
 	return err

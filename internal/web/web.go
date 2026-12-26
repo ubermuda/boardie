@@ -190,10 +190,8 @@ func parts(b boot, at string) []string {
 	switch {
 	case b.Session.State != "open" || b.Session.AskLocal || at == "/reset" || at == "/approve":
 		return []string{"gate", "settings"}
-	case b.Card != nil:
-		return []string{"card"}
-	case at == "/archive":
-		return []string{"archive"}
+	case b.Card != nil || at == "/archive":
+		return []string{"rest"}
 	case strings.HasPrefix(at, "/settings"):
 		return []string{"settings"}
 	}

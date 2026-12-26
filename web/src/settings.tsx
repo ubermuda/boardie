@@ -16,7 +16,7 @@ import { logos, pictures } from './faces'
 import { Act, Down, Face, focus, icon, later, plural, Plus, Pop, question, saving, State, useLeave, Wait, when, Seg } from './ui'
 
 // The sign-in page uses parts of this file, and doesn't need this one.
-const Markdown = later(() => import('./markdown').then((m) => m.Markdown))
+const Markdown = later(() => import('./rest').then((m) => m.Markdown))
 const parts = [['', 'Agents and scripts', icon(SquareTerminal, 18)], ['sign-in', 'Sign-in', icon(Lock, 18)], ['appearance', 'Appearance', icon(Contrast, 18)], ['updates', 'Updates', icon(RefreshCw, 18)]] as const
 
 const inView = (tab: HTMLElement | null) => tab?.scrollIntoView({ block: 'nearest', inline: 'center' })

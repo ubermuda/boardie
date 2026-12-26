@@ -1,5 +1,8 @@
-import { expect, test } from 'vitest'
-import { land, shaken, type Pile } from './snow'
+import { expect, test, vi } from 'vitest'
+import type { Pile } from './snow'
+
+vi.stubGlobal('localStorage', { getItem: () => null })
+const { land } = await import('./snow')
 
 test('snow spreads over the list, and never gets higher than there is room for', () => {
   const pile: Pile = { h: [], now: [] }
@@ -10,13 +13,4 @@ test('snow spreads over the list, and never gets higher than there is room for',
   expect(Math.max(...pile.h)).toBeLessThan(16)
   expect(pile.h[50]).toBeGreaterThan(6)
   expect(pile.h[0]).toBeLessThan(6)
-})
-
-test('one bump is not a shake', () => {
-  const hard = shaken()
-  expect(hard(30, 0)).toBe(false)
-  expect(hard(30, 20)).toBe(false) // still the same one
-  expect(hard(5, 300)).toBe(false)
-  expect(hard(30, 1500)).toBe(false)
-  expect(hard(20, 1700)).toBe(true)
 })

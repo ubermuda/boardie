@@ -84,6 +84,8 @@ radio buttons, and the loading ring are always circles.
   "All boards", so "Boards" can disappear on a phone. The bird is still a link to them, for
   a new tab.
 - ★ All the links are on the right: Boards, Archive, Shortcuts, Settings.
+- ★ An extra for the season is an icon before the links, which turns it on and off. While it
+  is on, the icon has the same background as the page that is open.
 - ★ The board name is close to the bird: 16 px, or 10 px on a phone.
 - ★ Without a board name, "Boardie" is there instead. It looks the same as a board name.
 - ★ The board name has a cog, because it opens the settings of that board. Switching boards
@@ -388,7 +390,10 @@ radio buttons, and the loading ring are always circles.
 - No motion for a whole page except the theme, for more than four things at the same
   moment, or for a card that was just dropped. At most eight cards glide at a time. A list that scrolls only fades, so that what you read
   stays where it is.
-- None of it for people who ask their device for less motion.
+- What an extra for the season draws lies over the page and takes no clicks. It can move for
+  as long as it is on, because somebody turned it on. Nothing turns itself on.
+- None of it for people who ask their device for less motion. A button that only starts
+  motion isn't there for them.
 
 ## New version message
 
@@ -477,6 +482,7 @@ radio buttons, and the loading ring are always circles.
 - A problem with a name shows under it, and the field stays open.
 - A command breaks between words, and the rest of a long line is indented. A
   word wider than its box breaks after a slash. Copy buttons are gray.
+- ★ One switch in Appearance turns all the extras for the seasons off.
 - Two or three short choices are a row of buttons in one gray bar, like the
   theme. Choices that need explaining are boxes with a radio button.
 - On a phone the menu is a row of tabs without icons, the content isn't

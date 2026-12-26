@@ -1,10 +1,11 @@
-// Snow. Six quick taps on the bird start it. It falls for a while, piles up on the lists,
-// and melts in the end. A finger or the mouse wipes a pile away, and shaking a
-// phone throws everything off.
-const step = 3 // px of a list for each height in its pile
-const falls = 120, ends = 200 // seconds, and what lies there melts in between
+// Snow, for as long as the button in the bar is on. It falls on every page and piles up on
+// the lists. A finger or the mouse wipes a pile away. Turned off, it fades out.
+import { snowing } from './seasons'
 
-interface Flake { x: number; y: number; r: number; vx: number; vy: number; sway: number; /** Falls in front of the lists, instead of on them. */ front: boolean; /** Seconds left, for what was thrown. */ life?: number }
+const shade = '#98abcc99' // around the snow, or it can't be seen on white
+const step = 3 // px of a list for each height in its pile
+
+interface Flake { x: number; y: number; r: number; vx: number; vy: number; /** Falls in front of the lists, instead of on them. */ front: boolean; /** Seconds left, for what was thrown. */ life?: number }
 /** `h` is how high it is, and `now` how high it looks, a moment behind. */
 export interface Pile { h: number[]; now: number[] }
 
@@ -25,97 +26,72 @@ export function land({ h }: Pile, i: number, n: number, much: number) {
   }
 }
 
-/** Says true for the second hard push within a second. Putting a phone down is only one. */
-export function shaken() {
-  let last = -Infinity
-  return (force: number, now: number) => {
-    if (force < 13 || now - last < 100) return false
-    const again = now - last < 1000
-    last = now
-    return again
-  }
-}
-
 const some = (from: number, to: number) => from + Math.random() * (to - from)
-let on = false
 
-/** `motion` is done once the phone was asked if we may feel it move. After a no it never tells. */
-export function snow(motion: Promise<unknown>) {
-  if (on) return
-  on = true
+export function snow() {
   const canvas = document.createElement('canvas'), c = canvas.getContext('2d')!
-  canvas.setAttribute('aria-hidden', 'true')
-  // Over the bar and the lists, and under menus. The colors are read back for drawing.
-  canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:25;pointer-events:none;color:light-dark(#fff,#e6ecf6);outline-color:light-dark(#a9bbd899,#8494b099)'
+  // Over the bar and the lists, and under menus. Like the button, it hides with less motion.
+  canvas.className = 'flake'
   document.querySelector('.kb')!.append(canvas)
 
-  let flakes: Flake[] = [], time = 0, last = performance.now(), due = 0, over = false
+  let flakes: Flake[] = [], last = performance.now(), due = 0
   const piles = new Map<string, Pile>()
-  const off = new AbortController(), how = { signal: off.signal, passive: true, capture: true }
+  const off = new AbortController()
 
   const lists = () => [...document.querySelectorAll<HTMLElement>('[data-list]')].map((el) => ({ id: el.dataset.list!, r: el.getBoundingClientRect() }))
 
-  /** Takes the snow off a list between two places, and throws it. */
-  const clear = (id: string, r: DOMRect, from: number, to: number, vx: number) => {
-    const p = piles.get(id)
-    if (!p) return
-    for (let i = Math.max(0, Math.ceil((from - r.left) / step)); i <= (to - r.left) / step && i * step < r.width; i++) {
-      for (let up = p.now[i] ?? 0; up > some(0, 5); up -= 5) flakes.push({ x: r.left + i * step, y: r.top - up, r: some(1.2, 3), vx: vx + some(-70, 70), vy: -some(20, 150), sway: 0, front: true, life: some(.5, 1.3) })
-      p.h[i] = p.now[i] = 0
-    }
-  }
-
+  const wide = 18 // px around a finger or the mouse
   let was: { x: number; y: number; at: number } | null = null
-  const wipe = ({ clientX: x, clientY: y }: { clientX: number; clientY: number }, wide: number) => {
-    const now = performance.now(), from = was && now - was.at < 100 ? was : { x, y, at: now - 16 }
-    was = { x, y, at: now }
-    const speed = (x - from.x) / Math.max(8, now - from.at) * 300
-    for (const { id, r } of lists()) if (Math.max(y, from.y) > r.top - 14 - wide && Math.min(y, from.y) < r.top + wide / 2) clear(id, r, Math.min(x, from.x) - wide, Math.max(x, from.x) + wide, speed)
-  }
-  addEventListener('pointermove', (e) => { if (e.pointerType !== 'touch') wipe(e, 12) }, how)
-  // A pointer event stops when the finger scrolls. These don't.
-  for (const kind of ['touchstart', 'touchmove'] as const) addEventListener(kind, (e) => wipe(e.changedTouches[0]!, 22), how)
+  // Pointer events stop when the finger scrolls. Those for a touch don't.
+  for (const kind of ['mousemove', 'touchstart', 'touchmove'] as const) addEventListener(kind, (e) => {
+    const { clientX: x, clientY: y } = 'touches' in e ? e.changedTouches[0]! : e
+    // Everything on the way from the last place, or a quick one would leave snow behind.
+    const from = was && e.timeStamp - was.at < 100 ? was : { x, y }
+    was = { x, y, at: e.timeStamp }
+    for (const { id, r } of lists()) {
+      const p = piles.get(id)
+      if (!p || Math.max(y, from.y) < r.top - 14 - wide || Math.min(y, from.y) > r.top + wide / 2) continue
+      for (let i = 0; i * step < r.width; i++) {
+        const at = r.left + i * step
+        if (at < Math.min(x, from.x) - wide || at > Math.max(x, from.x) + wide) continue
+        for (let up = p.now[i] ?? 0; up > some(0, 5); up -= 5) flakes.push({ x: at, y: r.top - up, r: some(1.2, 3), vx: (x - from.x) * 15 + some(-70, 70), vy: -some(20, 150), front: true, life: some(.5, 1.3) })
+        p.h[i] = p.now[i] = 0
+      }
+    }
+  }, { signal: off.signal, capture: true })
 
-  const hard = shaken()
-  const feel = (e: DeviceMotionEvent) => {
-    const a = e.acceleration
-    if (over || !a || !hard(Math.hypot(a.x!, a.y!, a.z!), performance.now())) return
-    over = true
-    const way = Math.random() < .5 ? -160 : 160
-    for (const { id, r } of lists()) clear(id, r, 0, innerWidth, way)
-    piles.clear()
-    for (const f of flakes) if (!f.life) Object.assign(f, { vx: way * some(.5, 3), vy: some(-250, 250), front: true, life: some(.4, 1.1) })
-  }
-  const listen = () => { if (!off.signal.aborted) addEventListener('devicemotion', feel, how) }
-  motion.then(listen, listen)
-
-  const end = () => { off.abort(); canvas.remove(); on = false }
+  const forget = snowing.subscribe((yes) => {
+    if (yes) return
+    off.abort()
+    canvas.animate({ opacity: 0 }, 400).finished.then(() => canvas.remove())
+  })
 
   const frame = (now: number) => {
-    // Another page took its place.
-    if (!canvas.isConnected || !document.querySelector('.lists')) return end()
+    if (!canvas.isConnected) {
+      forget()
+      // Signed out, and not turned off. By now it can be on again.
+      if (!off.signal.aborted) snowing.value = false
+      return
+    }
     const t = Math.min(now - last, 50) / 1000, w = canvas.clientWidth, h = canvas.clientHeight, sharp = Math.min(devicePixelRatio, 2)
     last = now
-    time += t
-    const falling = !over && time < falls
-    if (falling) for (due += t * w * .028; due > 1; due--) {
+    for (due += t * w * .028; due > 1; due--) {
       const r = some(1.1, 2.7)
-      flakes.push({ x: some(-20, w + 20), y: -5, r, vx: some(-8, 8), vy: 25 + r * 28, sway: some(0, 6), front: Math.random() < .5 })
+      flakes.push({ x: some(0, w), y: -5, r, vx: 0, vy: 25 + r * 28, front: Math.random() < .5 })
     }
 
     const at = lists()
     flakes = flakes.filter((f) => {
       if (f.life) { f.life -= t; f.vy += 520 * t; if (f.life <= 0) return false }
-      f.x += (f.vx + (f.sway && 14 * Math.sin(time * 1.3 + f.sway))) * t
+      f.x += (f.vx + 14 * Math.sin(now / 800 + f.r * 9)) * t
       f.y += f.vy * t
       if (!f.front) for (const { id, r } of at) {
         if (f.x < r.left || f.x >= r.right) continue
         const n = Math.floor(r.width / step), i = Math.min(n - 1, Math.floor((f.x - r.left) / step))
-        const p = piles.get(id), top = r.top - (p?.now[i] ?? 0)
-        if (f.y < top) continue
+        const pile = piles.get(id) ?? { h: [], now: [] }
+        if (f.y < r.top - (pile.now[i] ?? 0)) continue
         // The list came to it from the side.
         if (f.y > r.top + 12) { f.front = true; break }
-        const pile = p ?? { h: [], now: [] }
         piles.set(id, pile)
         land(pile, i, n, f.r * f.r * 2.5)
         return false
@@ -127,25 +103,20 @@ export function snow(motion: Promise<unknown>) {
     canvas.width = w * sharp
     canvas.height = h * sharp
     c.scale(sharp, sharp)
-    const { color, outlineColor } = getComputedStyle(canvas)
-    c.fillStyle = color
-    c.strokeStyle = outlineColor
+    c.fillStyle = '#fff'
+    c.strokeStyle = c.shadowColor = shade
     c.beginPath()
     for (const f of flakes) { const r = f.r * Math.min(1, (f.life ?? 1) * 3); c.moveTo(f.x + r, f.y); c.arc(f.x, f.y, r, 0, 7) }
     c.stroke()
     c.fill()
 
     // An outline would also be there where no snow lies.
-    c.shadowColor = outlineColor
     c.shadowBlur = 3 * sharp
     for (const { id, r } of at) {
       const p = piles.get(id)
       if (!p) continue
       const n = Math.floor(r.width / step), high = (i: number) => p.now[i] ?? 0
-      for (let i = 0; i < n; i++) {
-        if (time > falls) p.h[i] = Math.max(0, (p.h[i] ?? 0) - t / 5)
-        p.now[i] = high(i) + ((p.h[i] ?? 0) - high(i)) * Math.min(1, t * 5)
-      }
+      for (let i = 0; i < n; i++) p.now[i] = high(i) + ((p.h[i] ?? 0) - high(i)) * t * 5
       // It follows the round corners of the list: over the top of the snow, and back under it.
       c.beginPath()
       for (let i = -n; i <= n; i++) {
@@ -155,7 +126,6 @@ export function snow(motion: Promise<unknown>) {
       c.fill()
     }
 
-    if (!falling && !flakes.length && (over || time > ends)) return end()
     requestAnimationFrame(frame)
   }
   requestAnimationFrame(frame)

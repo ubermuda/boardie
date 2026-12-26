@@ -300,7 +300,7 @@ func testArchive(t *testing.T, f *fixture) {
 
 	items := must(f.s.Archived(f.ctx, "", time.Time{}, 0))(t)
 	equal(t, len(items), 2)
-	if items[0].Type != "list" || items[0].Count != 2 || items[0].Earlier != 1 || !slices.Equal(items[0].EarlierNames, []string{"a"}) || items[1].Earlier != 0 || items[1].ListName != "To do" || items[1].BoardName != "Work" {
+	if items[0].Type != "list" || items[0].Count != 1 || items[0].Earlier != 1 || !slices.Equal(items[0].EarlierNames, []string{"a"}) || items[1].Earlier != 0 || items[1].ListName != "To do" || items[1].BoardName != "Work" {
 		t.Fatalf("archive: %+v", items)
 	}
 	equal(t, len(must(f.s.Archived(f.ctx, "card", time.Time{}, 0))(t)), 1)

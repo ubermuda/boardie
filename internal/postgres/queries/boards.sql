@@ -222,7 +222,7 @@ SELECT kind::text, id::uuid, code::text, name::text, board_id::uuid, board_name:
     WHERE b.owner_id = $1 AND c.archived_at IS NOT NULL
     UNION ALL
     SELECT 'list', l.id, '', l.name, b.id, b.name, '',
-           (SELECT count(*) FROM cards c WHERE c.list_id = l.id),
+           (SELECT count(*) FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NULL),
            (SELECT count(*) FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NOT NULL),
            ARRAY(SELECT c.title FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NOT NULL ORDER BY c.archived_at DESC, c.id LIMIT 3), l.archived_at
     FROM lists l JOIN boards b ON b.id = l.board_id

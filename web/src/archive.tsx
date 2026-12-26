@@ -9,17 +9,20 @@ import { Act, plural, question, Wait } from './ui'
 const tabs = [['', 'Everything'], ['card', 'Cards'], ['list', 'Lists'], ['board', 'Boards']] as const
 const path = { card: 'cards', list: 'lists', board: 'boards' } as const
 
-const from = (a: ArchivedItem) => a.type === 'card' ? `Card from ${a.listName}, ${a.boardName}` : a.type === 'list' ? `List with ${plural(a.count, 'card')}${a.earlier ? ` (${a.earlier} archived earlier)` : ''}, ${a.boardName}` : `Board with ${plural(a.count, 'list')}`
+/** With those that were archived before their list. */
+const cards = (a: Pick<ArchivedItem, 'count' | 'earlier'>) => a.count + a.earlier
+const from = (a: ArchivedItem) => a.type === 'card' ? `Card from ${a.listName}, ${a.boardName}` : a.type === 'list' ? `List with ${plural(cards(a), 'card')}${a.earlier ? ` (${a.earlier} archived earlier)` : ''}, ${a.boardName}` : `Board with ${plural(a.count, 'list')}`
 
 const forGood = 'This can’t be undone.'
 /** What goes along when it is deleted. */
 export function along(a: Pick<ArchivedItem, 'type' | 'count' | 'earlier' | 'earlierNames'>) {
   if (a.type === 'board') return `Everything on this board goes too, also what was archived earlier. ${forGood}`
-  if (!a.count) return forGood
+  const all = cards(a)
+  if (!all) return forGood
   const names = (a.earlierNames ?? []).map((t) => `“${t.length > 60 ? t.slice(0, 60) + '…' : t}”`), more = a.earlier - names.length
   if (more > 0) names.push(`${more} more`)
-  const last = names.pop(), all = names.length > 1 ? `${names.join(', ')}, and ${last}` : names.length ? `${names[0]} and ${last}` : last
-  return `Its ${plural(a.count, 'card')} ${a.count === 1 ? 'goes' : 'go'} too.${a.earlier ? ` ${a.earlier === a.count ? a.count === 1 ? 'It' : 'All of them' : a.earlier} ${a.earlier === 1 ? 'was' : 'were'} archived earlier: ${all}.` : ''} ${forGood}`
+  const last = names.pop(), which = names.length > 1 ? `${names.join(', ')}, and ${last}` : names.length ? `${names[0]} and ${last}` : last
+  return `Its ${plural(all, 'card')} ${all === 1 ? 'goes' : 'go'} too.${a.earlier ? ` ${a.count ? a.earlier : all === 1 ? 'It' : 'All of them'} ${a.earlier === 1 ? 'was' : 'were'} archived earlier: ${which}.` : ''} ${forGood}`
 }
 
 export function ArchiveScreen() {

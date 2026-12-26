@@ -330,7 +330,19 @@ func TestForgottenPassword(t *testing.T) {
 	if !strings.Contains(m, "<"+email+">") || token == nil {
 		t.Fatal(m)
 	}
+	// Asking again sends nothing for a while, and the link in the email keeps working. So it
+	// does when another one is made on the server.
+	c.ok("POST", "/api/v1/password/forgot", obj{"email": email}, nil)
+	link, err := in.app.Access.NewResetLink(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
 	c.ok("POST", "/api/v1/password/reset", obj{"token": token[1], "password": "a brand new one"}, nil)
+	// Using one ends them all.
+	_, other, _ := strings.Cut(link, "#")
+	for _, used := range []string{token[1], other} {
+		c.fails(422, "POST", "/api/v1/password/reset", obj{"token": used, "password": "one more password"})
+	}
 	in.from(outside).ok("POST", "/api/v1/session", obj{"email": email, "password": "a brand new one"}, nil)
 	select {
 	case m := <-mails:

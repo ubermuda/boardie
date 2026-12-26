@@ -941,6 +941,7 @@ func (q *Queries) InsertComment(ctx context.Context, arg InsertCommentParams) er
 
 const insertEvent = `-- name: InsertEvent :exec
 INSERT INTO events (owner_id, seq, payload, created_at, seen) VALUES ($1, $2, $3, $4, $5)
+RETURNING pg_notify('events', owner_id::text || ' ' || seq)
 `
 
 type InsertEventParams struct {
@@ -951,6 +952,7 @@ type InsertEventParams struct {
 	Seen      bool
 }
 
+// Also tells who listens. PostgreSQL delivers that when the transaction commits, and never if it doesn't.
 func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) error {
 	_, err := q.db.Exec(ctx, insertEvent,
 		arg.OwnerID,

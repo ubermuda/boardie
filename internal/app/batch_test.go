@@ -91,6 +91,18 @@ func TestSeveralCards(t *testing.T) {
 		t.Fatalf("%+v", found)
 	}
 
+	// Lists are read once for a batch, but each board has its own, and a card can move twice.
+	agent.ok("POST", "/api/v1/boards", obj{"name": "Garden", "code": "GRDN"}, nil)
+	m.call("create_card", obj{"boardId": "GRDN", "listId": "to do", "title": "Dig"}, nil)
+	agent.ok("PATCH", "/api/v1/cards", obj{"cards": []obj{{"cardId": "GRDN-1", "listId": "Doing"}, {"cardId": "HOME-2", "listId": "Done"}, {"cardId": "GRDN-1", "listId": "Done"}, {"cardId": "HOME-2", "listId": "Doing"}}}, &out)
+	if len(out) != 2 || out[0].ListName != "Done" || out[1].ListName != "Doing" {
+		t.Fatalf("%+v", out)
+	}
+	m.call("get_board", obj{"boardId": "GRDN", "lists": []string{"done"}}, &b)
+	if len(b.Lists) != 1 || len(b.Lists[0].Cards) != 1 || b.Lists[0].Cards[0].Code != "GRDN-1" {
+		t.Fatalf("%+v", b)
+	}
+
 	// The command line.
 	cliHome(t)
 	t.Setenv("BOARDIE_URL", in.url)

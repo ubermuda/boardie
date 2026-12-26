@@ -177,11 +177,7 @@ func (d *DB) Append(ctx context.Context, owner core.ID, e core.Event) (core.Even
 	if err != nil {
 		return e, err
 	}
-	if err := q.InsertEvent(ctx, db.InsertEventParams{OwnerID: owner, Seq: seq, Payload: payload, CreatedAt: e.At, Seen: !e.Unseen()}); err != nil {
-		return e, err
-	}
-	// PostgreSQL delivers this when the transaction commits, and never if it doesn't.
-	return e, q.NotifyEvent(ctx, string(owner)+" "+strconv.FormatInt(seq, 10))
+	return e, q.InsertEvent(ctx, db.InsertEventParams{OwnerID: owner, Seq: seq, Payload: payload, CreatedAt: e.At, Seen: !e.Unseen()})
 }
 
 func (d *DB) Since(ctx context.Context, owner core.ID, seq int64, limit int) ([]core.Event, bool, error) {

@@ -42,6 +42,7 @@ func (s *Service) UpdateCards(ctx context.Context, all []CardChange) (out []Chan
 	if err != nil {
 		return nil, err
 	}
+	s = s.once()
 	err = s.tx.InTx(ctx, func(ctx context.Context) error {
 		at := map[core.ID]int{}
 		for _, ch := range all {
@@ -81,6 +82,61 @@ func (s *Service) UpdateCards(ctx context.Context, all []CardChange) (out []Chan
 		return nil, err
 	}
 	return out, nil
+}
+
+// once is a service for one batch, which takes the lock and reads each board and
+// list a single time. That holds because a batch changes only cards, and nobody
+// else can change anything while it has the lock.
+func (s *Service) once() *Service {
+	return &Service{
+		store:   &onceStore{Store: s.store, board: map[core.ID]Board{}, lists: map[core.ID][]List{}, list: map[core.ID]List{}},
+		tx:      s.tx,
+		journal: &onceJournal{Journal: s.journal},
+	}
+}
+
+type onceStore struct {
+	Store
+	board map[core.ID]Board
+	lists map[core.ID][]List // by board
+	list  map[core.ID]List
+}
+
+func (o *onceStore) Board(ctx context.Context, owner, id core.ID) (Board, error) {
+	return remember(o.board, id, func() (Board, error) { return o.Store.Board(ctx, owner, id) })
+}
+
+func (o *onceStore) Lists(ctx context.Context, board core.ID) ([]List, error) {
+	return remember(o.lists, board, func() ([]List, error) { return o.Store.Lists(ctx, board) })
+}
+
+func (o *onceStore) List(ctx context.Context, owner, id core.ID) (List, error) {
+	return remember(o.list, id, func() (List, error) { return o.Store.List(ctx, owner, id) })
+}
+
+func remember[T any](known map[core.ID]T, id core.ID, read func() (T, error)) (T, error) {
+	if v, ok := known[id]; ok {
+		return v, nil
+	}
+	v, err := read()
+	if err == nil {
+		known[id] = v
+	}
+	return v, err
+}
+
+type onceJournal struct {
+	core.Journal
+	locked bool
+}
+
+func (o *onceJournal) Lock(ctx context.Context, owner core.ID) error {
+	if o.locked {
+		return nil
+	}
+	err := o.Journal.Lock(ctx, owner)
+	o.locked = err == nil
+	return err
 }
 
 func (s *Service) updateOne(ctx context.Context, ch CardChange) (id core.ID, said *Comment, err error) {

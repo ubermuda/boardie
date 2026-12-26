@@ -16,7 +16,7 @@ brew install ubermuda/tap/boardie
 Without Homebrew, this puts it in `~/.local/bin`, which has to be on your `PATH`:
 
 ```sh
-version=0.12.1
+version=0.13.0
 system=$(uname -s | tr A-Z a-z)_$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
 mkdir -p ~/.local/bin
 curl -fL "https://github.com/ubermuda/boardie/releases/download/v$version/boardie-cli_${version}_$system.tar.gz" | tar -xz -C ~/.local/bin boardie

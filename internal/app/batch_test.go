@@ -129,3 +129,35 @@ func TestSeveralCards(t *testing.T) {
 		t.Fatal(j, err)
 	}
 }
+
+// TestVeryLargeBoard checks that so much text is only read in parts.
+func TestVeryLargeBoard(t *testing.T) {
+	in := start(t)
+	owner := in.setUp()
+	agent, _ := in.agent(owner, "Claude Code")
+	m := agent.mcp("2026-07-28")
+	m.call("create_board", obj{"name": "Home"}, nil)
+	text := strings.Repeat("é", 190_000)
+	for _, list := range []string{"to do", "done"} {
+		for range 7 {
+			m.call("create_card", obj{"boardId": "HOME", "listId": list, "title": "Long", "description": text}, nil)
+		}
+	}
+	m.fails("Choose fewer lists", "get_board", obj{"boardId": "HOME", "descriptions": true})
+	owner.fails(413, "GET", "/api/v1/boards/HOME?include=descriptions,comments", nil)
+	m.call("get_board", obj{"boardId": "HOME", "comments": true}, nil)
+	var b struct {
+		Lists []struct {
+			Cards []struct{ Description string }
+		}
+	}
+	m.call("get_board", obj{"boardId": "HOME", "lists": []string{"done"}, "descriptions": true}, &b)
+	if len(b.Lists) != 1 || len(b.Lists[0].Cards) != 7 || b.Lists[0].Cards[6].Description != text {
+		t.Fatal("the texts of one list are missing")
+	}
+	var v struct{ Descriptions []struct{ Text string } }
+	owner.ok("GET", "/api/v1/boards/HOME?include=descriptions&list=done", nil, &v)
+	if len(v.Descriptions) != 7 {
+		t.Fatalf("got %d", len(v.Descriptions))
+	}
+}

@@ -15,6 +15,7 @@ const (
 	KindConflict
 	KindTooLarge
 	KindUnavailable // something this server depends on
+	KindBusy        // the same will work in a moment
 )
 
 // Error is a failure that is safe to show to the person or agent who caused it.
@@ -36,6 +37,7 @@ func NotFound(format string, a ...any) error     { return newError(KindNotFound,
 func Conflict(format string, a ...any) error     { return newError(KindConflict, format, a) }
 func TooLarge(format string, a ...any) error     { return newError(KindTooLarge, format, a) }
 func Unavailable(format string, a ...any) error  { return newError(KindUnavailable, format, a) }
+func Busy(format string, a ...any) error         { return newError(KindBusy, format, a) }
 
 // KindOf returns the kind of a core error, or 0 for any other error.
 func KindOf(err error) ErrorKind {

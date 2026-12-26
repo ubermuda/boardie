@@ -47,7 +47,7 @@ func New(b *boards.Service, f *attachments.Service, a *access.Service, url, vers
 	t := &toolbox{Server: srv, reading: map[string]bool{}}
 	s.tools(t)
 	srv.AddReceivingMiddleware(meet(a), t.refuse)
-	return newRoom().limit(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{
+	return limit(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{
 		// Each request stands on its own, so restarts go unnoticed. Whoever
 		// calls needs a key, so requests through a local proxy are fine.
 		Stateless: true, JSONResponse: true, DisableLocalhostProtection: true, PropagateRequestCancellation: true,

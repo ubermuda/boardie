@@ -49,6 +49,11 @@ type Store interface {
 	// Descriptions and ListComments are about the cards in a list that are not archived.
 	Descriptions(ctx context.Context, list core.ID) ([]Description, error)
 	ListComments(ctx context.Context, list core.ID) ([]Comment, error)
+	// DescriptionsSize and ListCommentsSize say how many bytes those have to read, and
+	// CommentsSize is the same for Comments.
+	DescriptionsSize(ctx context.Context, list core.ID) (int64, error)
+	ListCommentsSize(ctx context.Context, list core.ID) (int64, error)
+	CommentsSize(ctx context.Context, card core.ID) (int64, error)
 	ExistingCards(ctx context.Context, ids []core.ID) ([]core.ID, error)
 
 	Checklists(ctx context.Context, card core.ID) ([]Checklist, error)

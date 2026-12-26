@@ -26,6 +26,7 @@ import (
 	"github.com/ubermuda/boardie/internal/core"
 	"github.com/ubermuda/boardie/internal/live"
 	"github.com/ubermuda/boardie/internal/oauth"
+	"github.com/ubermuda/boardie/internal/room"
 	"github.com/ubermuda/boardie/internal/updates"
 )
 
@@ -55,12 +56,13 @@ type Server struct {
 	sessions  *scs.SessionManager
 	oidc      oidcClient
 	proxies   proxies
+	room      *room.Room
 	requests  *httprate.RateLimiter
 	huma      huma.API
 }
 
 func New(d Deps) *Server {
-	s := &Server{Deps: d, Heartbeat: heartbeat}
+	s := &Server{Deps: d, Heartbeat: heartbeat, room: room.New()}
 	m := scs.New()
 	m.Store = d.Sessions
 	m.HashTokenInStore = true
@@ -87,7 +89,7 @@ func New(d Deps) *Server {
 func (s *Server) Mount(r chi.Router) {
 	r.Get("/healthz", s.health)
 	r.Group(func(r chi.Router) {
-		r.Use(s.Identify, s.limit, receipts, compressed)
+		r.Use(s.Identify, s.limit, s.room.Share, receipts, compressed)
 		s.register(r)
 	})
 	r.Get("/agents.md", s.agentsGuide())
@@ -170,7 +172,7 @@ const oops = "Something went wrong on the server. Try again."
 var statuses = map[core.ErrorKind]int{
 	core.KindInvalid: http.StatusUnprocessableEntity, core.KindUnauthorized: http.StatusUnauthorized, core.KindForbidden: http.StatusForbidden,
 	core.KindNotFound: http.StatusNotFound, core.KindConflict: http.StatusConflict, core.KindTooLarge: http.StatusRequestEntityTooLarge,
-	core.KindUnavailable: http.StatusFailedDependency,
+	core.KindUnavailable: http.StatusFailedDependency, core.KindBusy: http.StatusServiceUnavailable,
 }
 
 func answer(err error) error {

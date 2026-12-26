@@ -486,6 +486,17 @@ func (q *Queries) Comments(ctx context.Context, cardID core.ID) ([]Comment, erro
 	return items, nil
 }
 
+const commentsSize = `-- name: CommentsSize :one
+SELECT (coalesce(sum(octet_length(text)), 0))::bigint FROM comments WHERE card_id = $1
+`
+
+func (q *Queries) CommentsSize(ctx context.Context, cardID core.ID) (int64, error) {
+	row := q.db.QueryRow(ctx, commentsSize, cardID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const deleteBoard = `-- name: DeleteBoard :exec
 DELETE FROM boards WHERE id = $1
 `
@@ -578,6 +589,17 @@ func (q *Queries) Descriptions(ctx context.Context, listID core.ID) ([]Descripti
 		return nil, err
 	}
 	return items, nil
+}
+
+const descriptionsSize = `-- name: DescriptionsSize :one
+SELECT (coalesce(sum(octet_length(description)), 0))::bigint FROM cards WHERE list_id = $1 AND archived_at IS NULL AND description <> ''
+`
+
+func (q *Queries) DescriptionsSize(ctx context.Context, listID core.ID) (int64, error) {
+	row := q.db.QueryRow(ctx, descriptionsSize, listID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const eventsSince = `-- name: EventsSince :many
@@ -1210,6 +1232,18 @@ func (q *Queries) ListComments(ctx context.Context, listID core.ID) ([]Comment, 
 		return nil, err
 	}
 	return items, nil
+}
+
+const listCommentsSize = `-- name: ListCommentsSize :one
+SELECT (coalesce(sum(octet_length(m.text)), 0))::bigint FROM comments m JOIN cards c ON c.id = m.card_id
+WHERE c.list_id = $1 AND c.archived_at IS NULL
+`
+
+func (q *Queries) ListCommentsSize(ctx context.Context, listID core.ID) (int64, error) {
+	row := q.db.QueryRow(ctx, listCommentsSize, listID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const lists = `-- name: Lists :many

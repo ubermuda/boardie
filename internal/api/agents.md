@@ -80,9 +80,9 @@ boardie checklist add HOME-42 "For you to try" --item "Sign in on Safari: your b
 ## Notice what the owner does soon
 
 With `boardie watch` you can notice within seconds that the owner commented, ticked an item,
-or changed or moved a card, and react to it. They may not know that this is possible, so
-offer it when it would help, for example when a card waits for them. Set it up only after
-they say yes.
+added a file, or changed or moved a card, and react to it. They may not know that this is
+possible, so offer it when it would help, for example when a card waits for them. Set it up
+only after they say yes.
 
 It needs two things, also if you are connected over MCP:
 
@@ -100,19 +100,22 @@ For comments:
 boardie watch HOME --only comment.created --by people --quiet 10 --once --json --remember ~/.boardie-home-comments
 ```
 
-For cards that come into one list or leave another, and for ticked items and edited cards
-anywhere on the board:
+For cards that come into or leave the lists you name, and for edits, checklists, and files on
+any card. Repeat `--into` and `--out-of` for each list that matters. A card that is archived
+leaves its list too:
 
 ```sh
-boardie watch HOME --into "To do" --out-of Waiting --only item.updated,card.updated --by people --quiet 15 --once --json --remember ~/.boardie-home-cards
+boardie watch HOME --into "To do" --into Doing --out-of "To do" --out-of Doing --out-of Waiting --only card.updated,checklists,files --by people --quiet 15 --once --json --remember ~/.boardie-home-cards
 ```
 
 Each ends when something happened and it was then quiet for that many seconds, and prints
 the changes in `events`. Change the number if the owner finds it too slow or too hasty.
-React, then run the same command again: it continues after what it showed last, so you miss
-nothing in between. Use another `--remember` file for each command. If `type` is `reset`,
-older changes are gone: read the board again before you continue. A card that was moved away
-and straight back isn't in `events`. `boardie watch --help` explains the rest.
+React, then run the same command again: it continues after what it showed last, also with what
+happened in between. It saves its place when it prints a result, not when you have dealt with
+it. If you may be stopped in between, use `--since <number>` instead of `--remember`, and save
+the `seq` of a result only when you are done with it. Use another `--remember` file for each
+command. If `type` is `reset`, older changes are gone: read the board again before you
+continue. A card that was moved away and straight back isn't in `events`. `boardie watch --help` explains the rest.
 
 ## Good manners
 

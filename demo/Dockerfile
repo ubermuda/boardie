@@ -10,7 +10,8 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /demo .
 
 FROM ghcr.io/ubermuda/boardie:${BOARDIE}
 COPY --from=demo /demo /usr/local/bin/demo
-# A new Fly.io disk belongs to root, and Boardie's own user couldn't write to it.
+# A new Fly.io disk belongs to root. The program gives it to Boardie's own user, and goes on
+# as that user before it does anything else.
 USER 0
 ENV GOMEMLIMIT=60MiB
 HEALTHCHECK NONE

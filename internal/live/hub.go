@@ -12,8 +12,11 @@ import (
 )
 
 const (
-	kept  = 1024 // recent events held in memory for each owner
-	batch = 500
+	// Recent events held in memory for each owner. Older ones come from the database.
+	kept     = 1024
+	keptSize = 8 << 20
+	// batch is small because an event can have a whole description in it.
+	batch = 50
 )
 
 type Hub struct {
@@ -113,7 +116,7 @@ func (h *Hub) pull(ctx context.Context, owner core.ID, t *topic) {
 			t.events = nil
 		}
 		t.events = append(t.events, events...)
-		if n := len(t.events) - kept; n > 0 {
+		if n := tooMany(t.events); n > 0 {
 			t.events = append([]core.Event(nil), t.events[n:]...)
 		}
 		t.last = events[len(events)-1].Seq
@@ -129,6 +132,21 @@ func (h *Hub) pull(ctx context.Context, owner core.ID, t *topic) {
 			return
 		}
 	}
+}
+
+// tooMany returns how many of the oldest events have to go.
+func tooMany(events []core.Event) int {
+	size := 0
+	for i := len(events) - 1; i >= 0; i-- {
+		size += 512 // roughly, for everything but the new values
+		for _, c := range events[i].Changes {
+			size += 64 + len(c.Value)
+		}
+		if size > keptSize || len(events)-i > kept {
+			return i + 1
+		}
+	}
+	return 0
 }
 
 func (h *Hub) topic(ctx context.Context, owner core.ID) (*topic, error) {

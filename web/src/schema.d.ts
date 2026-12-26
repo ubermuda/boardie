@@ -768,7 +768,7 @@ export interface paths {
         put?: never;
         /**
          * Email a link to choose a new password
-         * @description The answer is the same whether or not the address is right.
+         * @description At most one every 5 minutes. The answer is the same whether or not the address is right.
          */
         post: operations["forgot-password"];
         delete?: never;

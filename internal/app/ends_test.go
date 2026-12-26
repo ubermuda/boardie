@@ -89,7 +89,7 @@ func TestStreamsEndWithAccess(t *testing.T) {
 		r.still["owner"] = owner.follow("")
 		r.change(t)
 
-		link, err := in.app.Access.NewResetLink(t.Context())
+		link, err := in.app.Access.NewResetLink(t.Context(), "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -106,7 +106,10 @@ func TestStreamsEndWithAccess(t *testing.T) {
 		owner := in.setUp()
 		set := func(v obj) { t.Helper(); owner.ok("PATCH", "/api/v1/settings/sign-in", v, nil) }
 		set(obj{"localSignIn": "skip", "hiddenIsLocal": true})
-		r := begin(t, in, owner, map[string]*client{"owner": owner, "near": in.from(home), "hidden": in.from(docker)})
+		near, hidden := in.from(home), in.from(docker)
+		near.ok("POST", "/api/v1/people", obj{"name": "Laura"}, nil)
+		hidden.pick("Laura")
+		r := begin(t, in, near, map[string]*client{"near": near, "hidden": hidden})
 		set(obj{"hiddenIsLocal": false})
 		r.loses(t, "hidden")
 		set(obj{"localSignIn": "ask"})

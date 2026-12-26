@@ -18,7 +18,7 @@ func TestCodesEverywhere(t *testing.T) {
 		"archive-board": nil, "restore-board": nil, "delete-board": nil,
 		"get-card": nil, "update-card": {"title": "New"}, "archive-card": nil, "restore-card": nil, "delete-card": nil,
 		"move-card": {"after": "-1"}, "get-card-history": nil, "create-checklist": {"name": "Steps"}, "create-comment": {"text": "Hi"},
-		"attach-file": nil,
+		"attach-file": nil, "share-board": {"role": "write"}, "unshare-board": nil,
 	}
 	var doc struct {
 		Paths map[string]map[string]struct{ OperationID string }
@@ -60,6 +60,14 @@ func TestCodesEverywhere(t *testing.T) {
 					ref += "-2"
 				}
 				at := "/api/v1" + strings.Replace(path, "{id}", ref, 1)
+				if strings.Contains(at, "{person}") {
+					var v struct{ Person thing }
+					owner.ok("POST", "/api/v1/invites", obj{"name": "Laura " + b.Code}, &v)
+					at = strings.Replace(at, "{person}", v.Person.ID, 1)
+					if op.OperationID == "unshare-board" {
+						owner.ok("PUT", at, obj{"role": "read"}, nil)
+					}
+				}
 				switch op.OperationID {
 				case "attach-file":
 					if status, a := owner.upload(ref, "", "a.txt", []byte("hello")); status >= 300 || a.CardID != c.ID {

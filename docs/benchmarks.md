@@ -24,12 +24,12 @@ These tests were written by the makers of Boardie. The scripts are in
 
 The other apps do much more than Boardie, and some of the difference pays for that:
 
-- **Planka:** members, due dates, a stopwatch, custom fields, and notifications.
-- **WeKan:** members, swimlanes, calendars, Gantt charts, and rules.
-- **Kanboard:** members, swimlanes, time estimates, recurring tasks, and plugins.
-- **Vikunja:** teams, sharing, list, table, and Gantt views, and CalDAV.
+- **Planka:** due dates, a stopwatch, custom fields, and notifications.
+- **WeKan:** swimlanes, calendars, Gantt charts, and rules.
+- **Kanboard:** swimlanes, time estimates, recurring tasks, and plugins.
+- **Vikunja:** teams, list, table, and Gantt views, and CalDAV.
 
-Boardie has none of these. It is made for one person. If you need them, a faster board is
+Boardie has none of these. It is made for a few people. If you need them, a faster board is
 no use to you.
 
 ## Results

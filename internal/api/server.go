@@ -120,6 +120,7 @@ func (s *Server) register(r chi.Router) {
 	s.attachmentRoutes(v1)
 	s.eventRoutes(v1)
 	s.accessRoutes(v1)
+	s.peopleRoutes(v1)
 	s.agentRoutes(v1)
 	s.approvalRoutes(v1)
 	s.updateRoutes(v1)

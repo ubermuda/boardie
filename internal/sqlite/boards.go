@@ -26,14 +26,15 @@ func each[A, B any](rows []A, err error, f func(A) B) ([]B, error) {
 	return out, nil
 }
 
-func (d *DB) Boards(ctx context.Context, owner core.ID) ([]boards.BoardSummary, error) {
-	rows, err := d.q(ctx).Boards(ctx, owner)
+func (d *DB) Boards(ctx context.Context, person core.ID) ([]boards.BoardSummary, error) {
+	rows, err := d.q(ctx).Boards(ctx, person)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]boards.BoardSummary, len(rows))
 	for i, r := range rows {
 		out[i].Board = boards.Board{ID: r.ID, Code: r.Code, Name: r.Name, Color: r.Color, CreatedAt: r.CreatedAt}
+		out[i].Role = core.Role(r.Role)
 		if err := json.Unmarshal([]byte(r.CardsPerList), &out[i].CardsPerList); err != nil {
 			return nil, err
 		}
@@ -41,9 +42,54 @@ func (d *DB) Boards(ctx context.Context, owner core.ID) ([]boards.BoardSummary, 
 	return out, nil
 }
 
-func (d *DB) Board(ctx context.Context, owner, id core.ID) (boards.Board, error) {
-	r, err := d.q(ctx).Board(ctx, db.BoardParams{OwnerID: owner, ID: id})
-	return boards.Board(r), translate(err, "board")
+func (d *DB) Board(ctx context.Context, person, id core.ID) (boards.Board, core.Role, error) {
+	r, err := d.q(ctx).Board(ctx, db.BoardParams{PersonID: person, ID: id})
+	return boards.Board{ID: r.ID, Code: r.Code, Name: r.Name, Color: r.Color, CreatedAt: r.CreatedAt, ArchivedAt: r.ArchivedAt}, core.Role(r.Role), translate(err, "board")
+}
+
+func member(role string, p db.Person) boards.Member {
+	return boards.Member{PersonRef: personRef(p), Role: core.Role(role), Invited: p.InviteHash != nil && p.LastActiveAt == nil}
+}
+
+func (d *DB) BoardPeople(ctx context.Context, board core.ID) ([]boards.Member, error) {
+	rows, err := d.q(ctx).BoardPeople(ctx, board)
+	return each(rows, err, func(r db.BoardPeopleRow) boards.Member { return member(r.Role, r.Person) })
+}
+
+func (d *DB) AllBoardPeople(ctx context.Context, person core.ID) (map[core.ID][]boards.Member, error) {
+	rows, err := d.q(ctx).AllBoardPeople(ctx, person)
+	out := map[core.ID][]boards.Member{}
+	for _, r := range rows {
+		out[r.BoardID] = append(out[r.BoardID], member(r.Role, r.Person))
+	}
+	return out, err
+}
+
+func (d *DB) BoardsOf(ctx context.Context, person core.ID) (map[core.ID]bool, error) {
+	rows, err := d.q(ctx).BoardsOf(ctx, person)
+	out := map[core.ID]bool{}
+	for _, r := range rows {
+		out[r.BoardID] = r.Alone
+	}
+	return out, err
+}
+
+func (d *DB) SetBoardPerson(ctx context.Context, board, person core.ID, role core.Role) error {
+	return d.q(ctx).SetBoardPerson(ctx, db.SetBoardPersonParams{BoardID: board, PersonID: person, Role: string(role)})
+}
+
+func (d *DB) RemoveBoardPerson(ctx context.Context, board, person core.ID) error {
+	return d.InTx(ctx, func(ctx context.Context) error {
+		if err := d.q(ctx).ForgetUnseen(ctx, db.ForgetUnseenParams{PersonID: person, BoardID: board}); err != nil {
+			return err
+		}
+		return d.q(ctx).RemoveBoardPerson(ctx, db.RemoveBoardPersonParams{BoardID: board, PersonID: person})
+	})
+}
+
+func (d *DB) PersonRef(ctx context.Context, id core.ID) (core.PersonRef, error) {
+	r, err := d.q(ctx).Person(ctx, id)
+	return personRef(r), translate(err, "person")
 }
 
 func (d *DB) BoardByCode(ctx context.Context, owner core.ID, code string) (core.ID, error) {
@@ -78,8 +124,8 @@ func (d *DB) Lists(ctx context.Context, board core.ID) ([]boards.List, error) {
 	return each(rows, err, list)
 }
 
-func (d *DB) List(ctx context.Context, owner, id core.ID) (boards.List, error) {
-	r, err := d.q(ctx).List(ctx, db.ListParams{OwnerID: owner, ID: id})
+func (d *DB) List(ctx context.Context, person, id core.ID) (boards.List, error) {
+	r, err := d.q(ctx).List(ctx, db.ListParams{PersonID: person, ID: id})
 	return list(r), translate(err, "list")
 }
 
@@ -104,8 +150,8 @@ func (d *DB) Cards(ctx context.Context, board core.ID) ([]boards.Card, error) {
 	return each(rows, err, func(r db.CardsRow) boards.Card { return card(db.CardRow(r)) })
 }
 
-func (d *DB) Card(ctx context.Context, owner, id core.ID) (boards.Card, error) {
-	r, err := d.q(ctx).Card(ctx, db.CardParams{OwnerID: owner, ID: id})
+func (d *DB) Card(ctx context.Context, person, id core.ID) (boards.Card, error) {
+	r, err := d.q(ctx).Card(ctx, db.CardParams{PersonID: person, ID: id})
 	return card(r), translate(err, "card")
 }
 
@@ -150,12 +196,12 @@ func (d *DB) LastCardPosition(ctx context.Context, list, except core.ID) (string
 	return d.q(ctx).LastCardPosition(ctx, db.LastCardPositionParams{ListID: list, ID: except})
 }
 
-func (d *DB) FindCards(ctx context.Context, owner core.ID, board *core.ID, words []string, limit int) ([]boards.FoundCard, error) {
+func (d *DB) FindCards(ctx context.Context, person core.ID, board *core.ID, words []string, limit int) ([]boards.FoundCard, error) {
 	all, err := json.Marshal(words)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := d.q(ctx).FindCards(ctx, db.FindCardsParams{OwnerID: owner, Board: board, Words: string(all), Max: int64(limit)})
+	rows, err := d.q(ctx).FindCards(ctx, db.FindCardsParams{PersonID: person, Board: board, Words: string(all), Max: int64(limit)})
 	return each(rows, err, func(r db.FindCardsRow) boards.FoundCard {
 		c := boards.Card{ID: r.ID, Code: r.Code, BoardID: r.BoardID, ListID: r.ListID, Title: r.Title, Position: r.Position, HasDescription: r.HasDescription,
 			ItemsDone: int(r.ItemsDone), ItemsTotal: int(r.ItemsTotal), Comments: int(r.CommentCount), Attachments: int(r.AttachmentCount), CreatedAt: r.CreatedAt}
@@ -172,7 +218,7 @@ func (d *DB) Descriptions(ctx context.Context, list core.ID) ([]boards.Descripti
 
 func (d *DB) ListComments(ctx context.Context, list core.ID) ([]boards.Comment, error) {
 	rows, err := d.q(ctx).ListComments(ctx, list)
-	return each(rows, err, comment)
+	return each(rows, err, func(r db.ListCommentsRow) boards.Comment { return comment(db.CommentsRow(r)) })
 }
 
 func (d *DB) ExistingCards(ctx context.Context, ids []core.ID) ([]core.ID, error) {
@@ -184,8 +230,8 @@ func (d *DB) Checklists(ctx context.Context, card core.ID) ([]boards.Checklist, 
 	return each(rows, err, func(r db.Checklist) boards.Checklist { return boards.Checklist(r) })
 }
 
-func (d *DB) Checklist(ctx context.Context, owner, id core.ID) (boards.Checklist, error) {
-	r, err := d.q(ctx).Checklist(ctx, db.ChecklistParams{OwnerID: owner, ID: id})
+func (d *DB) Checklist(ctx context.Context, person, id core.ID) (boards.Checklist, error) {
+	r, err := d.q(ctx).Checklist(ctx, db.ChecklistParams{PersonID: person, ID: id})
 	return boards.Checklist(r), translate(err, "checklist")
 }
 
@@ -206,8 +252,8 @@ func (d *DB) Items(ctx context.Context, card core.ID) ([]boards.Item, error) {
 	return each(rows, err, func(r db.ChecklistItem) boards.Item { return boards.Item(r) })
 }
 
-func (d *DB) Item(ctx context.Context, owner, id core.ID) (boards.Item, error) {
-	r, err := d.q(ctx).Item(ctx, db.ItemParams{OwnerID: owner, ID: id})
+func (d *DB) Item(ctx context.Context, person, id core.ID) (boards.Item, error) {
+	r, err := d.q(ctx).Item(ctx, db.ItemParams{PersonID: person, ID: id})
 	return boards.Item(r), translate(err, "checklist item")
 }
 
@@ -221,8 +267,10 @@ func (d *DB) UpdateItem(ctx context.Context, i boards.Item) error {
 
 func (d *DB) DeleteItem(ctx context.Context, id core.ID) error { return d.q(ctx).DeleteItem(ctx, id) }
 
-func comment(r db.Comment) boards.Comment {
-	return boards.Comment{ID: r.ID, CardID: r.CardID, Author: core.ActorRef{Name: r.AuthorName, Automated: r.AuthorAutomated, AgentID: r.AuthorAgent, Color: r.AuthorColor, Icon: r.AuthorIcon}, Text: r.Text, CreatedAt: r.CreatedAt, EditedAt: r.EditedAt}
+func comment(r db.CommentsRow) boards.Comment {
+	c := r.Comment
+	author := core.ActorRef{Name: c.AuthorName, Automated: c.AuthorAutomated, AgentID: c.AuthorAgent, Color: c.AuthorColor, Icon: c.AuthorIcon}
+	return boards.Comment{ID: c.ID, CardID: c.CardID, Author: author.Resolve(c.AuthorPerson, r.PersonName, r.PersonColor, r.PersonPicture), Text: c.Text, CreatedAt: c.CreatedAt, EditedAt: c.EditedAt}
 }
 
 func (d *DB) Comments(ctx context.Context, card core.ID) ([]boards.Comment, error) {
@@ -230,13 +278,13 @@ func (d *DB) Comments(ctx context.Context, card core.ID) ([]boards.Comment, erro
 	return each(rows, err, comment)
 }
 
-func (d *DB) Comment(ctx context.Context, owner, id core.ID) (boards.Comment, error) {
-	r, err := d.q(ctx).Comment(ctx, db.CommentParams{OwnerID: owner, ID: id})
-	return comment(r), translate(err, "comment")
+func (d *DB) Comment(ctx context.Context, person, id core.ID) (boards.Comment, error) {
+	r, err := d.q(ctx).Comment(ctx, db.CommentParams{PersonID: person, ID: id})
+	return comment(db.CommentsRow(r)), translate(err, "comment")
 }
 
 func (d *DB) InsertComment(ctx context.Context, c boards.Comment) error {
-	return translate(d.q(ctx).InsertComment(ctx, db.InsertCommentParams{ID: c.ID, CardID: c.CardID, AuthorName: c.Author.Name, AuthorAutomated: c.Author.Automated, AuthorAgent: c.Author.AgentID, AuthorColor: c.Author.Color, AuthorIcon: c.Author.Icon, Text: c.Text, CreatedAt: c.CreatedAt}), "comment")
+	return translate(d.q(ctx).InsertComment(ctx, db.InsertCommentParams{ID: c.ID, CardID: c.CardID, AuthorName: c.Author.Name, AuthorAutomated: c.Author.Automated, AuthorPerson: &c.Author.PersonID, AuthorAgent: c.Author.AgentID, AuthorColor: c.Author.Color, AuthorIcon: c.Author.Icon, Text: c.Text, CreatedAt: c.CreatedAt}), "comment")
 }
 
 func (d *DB) UpdateComment(ctx context.Context, c boards.Comment) error {
@@ -254,28 +302,28 @@ func (d *DB) History(ctx context.Context, card, before core.ID, limit int) ([]bo
 	}
 	rows, err := d.q(ctx).History(ctx, p)
 	return each(rows, err, func(r db.HistoryRow) boards.HistoryEntry {
-		return boards.HistoryEntry{ID: r.ID, CardID: r.CardID, Actor: core.ActorRef{Name: r.ActorName, Automated: r.ActorAutomated}, Text: r.Text, At: r.At, HasPrevious: r.HasPrevious}
+		return boards.HistoryEntry{ID: r.ID, CardID: r.CardID, Actor: core.ActorRef{Name: r.ActorName, Automated: r.ActorAutomated}.Resolve(r.ActorPerson, r.PersonName, r.PersonColor, r.PersonPicture), Text: r.Text, At: r.At, HasPrevious: r.HasPrevious}
 	})
 }
 
 func (d *DB) InsertHistory(ctx context.Context, h boards.HistoryEntry, previous *string) error {
-	return d.q(ctx).InsertHistory(ctx, db.InsertHistoryParams{ID: h.ID, CardID: h.CardID, ActorName: h.Actor.Name, ActorAutomated: h.Actor.Automated, Text: h.Text, At: h.At, PreviousDescription: previous})
+	return d.q(ctx).InsertHistory(ctx, db.InsertHistoryParams{ID: h.ID, CardID: h.CardID, ActorName: h.Actor.Name, ActorAutomated: h.Actor.Automated, ActorPerson: &h.Actor.PersonID, Text: h.Text, At: h.At, PreviousDescription: previous})
 }
 
 func (d *DB) ForgetDescriptions(ctx context.Context, card core.ID, keep int) error {
 	return d.q(ctx).ForgetDescriptions(ctx, db.ForgetDescriptionsParams{CardID: card, Keep: int64(keep)})
 }
 
-func (d *DB) PreviousDescription(ctx context.Context, owner, entry core.ID) (core.ID, string, error) {
-	r, err := d.q(ctx).PreviousDescription(ctx, db.PreviousDescriptionParams{OwnerID: owner, ID: entry})
+func (d *DB) PreviousDescription(ctx context.Context, person, entry core.ID) (core.ID, string, error) {
+	r, err := d.q(ctx).PreviousDescription(ctx, db.PreviousDescriptionParams{PersonID: person, ID: entry})
 	if err != nil {
 		return "", "", translate(err, "earlier description")
 	}
 	return r.CardID, *r.PreviousDescription, nil
 }
 
-func (d *DB) Archived(ctx context.Context, owner core.ID, kind string, before time.Time, limit int) ([]boards.ArchivedItem, error) {
-	rows, err := d.q(ctx).Archived(ctx, db.ArchivedParams{OwnerID: owner, OnlyKind: kind, Before: &before, Max: int64(limit)})
+func (d *DB) Archived(ctx context.Context, person core.ID, kind string, before time.Time, limit int) ([]boards.ArchivedItem, error) {
+	rows, err := d.q(ctx).Archived(ctx, db.ArchivedParams{PersonID: person, OnlyKind: kind, Before: &before, Max: int64(limit)})
 	out, err := each(rows, err, func(r db.ArchivedRow) boards.ArchivedItem {
 		return boards.ArchivedItem{Type: r.Kind, ID: r.ID, Code: r.Code, Name: r.Name, BoardID: r.BoardID, BoardName: r.BoardName, ListName: r.ListName, Count: int(r.Count), Earlier: int(r.Earlier), ArchivedAt: *r.ArchivedAt}
 	})

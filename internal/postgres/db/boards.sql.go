@@ -12,30 +12,81 @@ import (
 	"github.com/ubermuda/boardie/internal/core"
 )
 
+const allBoardPeople = `-- name: AllBoardPeople :many
+SELECT m.board_id, m.role, p.id, p.owner_id, p.name, p.named, p.color, p.picture, p.email, p.password_hash, p.oidc_issuer, p.oidc_subject, p.round, p.invite_hash, p.invite_until, p.created_at, p.last_active_at, p.removed_at FROM board_people mine JOIN board_people m ON m.board_id = mine.board_id JOIN people p ON p.id = m.person_id
+WHERE mine.person_id = $1 ORDER BY p.created_at, p.id
+`
+
+type AllBoardPeopleRow struct {
+	BoardID core.ID
+	Role    string
+	Person  Person
+}
+
+// Everyone on the boards of one person.
+func (q *Queries) AllBoardPeople(ctx context.Context, personID core.ID) ([]AllBoardPeopleRow, error) {
+	rows, err := q.db.Query(ctx, allBoardPeople, personID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AllBoardPeopleRow
+	for rows.Next() {
+		var i AllBoardPeopleRow
+		if err := rows.Scan(
+			&i.BoardID,
+			&i.Role,
+			&i.Person.ID,
+			&i.Person.OwnerID,
+			&i.Person.Name,
+			&i.Person.Named,
+			&i.Person.Color,
+			&i.Person.Picture,
+			&i.Person.Email,
+			&i.Person.PasswordHash,
+			&i.Person.OidcIssuer,
+			&i.Person.OidcSubject,
+			&i.Person.Round,
+			&i.Person.InviteHash,
+			&i.Person.InviteUntil,
+			&i.Person.CreatedAt,
+			&i.Person.LastActiveAt,
+			&i.Person.RemovedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const archived = `-- name: Archived :many
 SELECT kind::text, id::uuid, code::text, name::text, board_id::uuid, board_name::text, list_name::text, count::int, earlier::int, earlier_names::text[], archived_at::timestamptz FROM (
     SELECT 'card' AS kind, c.id, b.code || '-' || c.number AS code, c.title AS name, b.id AS board_id, b.name AS board_name, l.name AS list_name, 0 AS count, 0 AS earlier, '{}'::text[] AS earlier_names, c.archived_at
-    FROM cards c JOIN boards b ON b.id = c.board_id JOIN lists l ON l.id = c.list_id
-    WHERE b.owner_id = $1 AND c.archived_at IS NOT NULL
+    FROM cards c JOIN boards b ON b.id = c.board_id JOIN lists l ON l.id = c.list_id JOIN board_people p ON p.board_id = b.id
+    WHERE p.person_id = $1 AND p.role <> 'read' AND c.archived_at IS NOT NULL
     UNION ALL
     SELECT 'list', l.id, '', l.name, b.id, b.name, '',
            (SELECT count(*) FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NULL),
            (SELECT count(*) FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NOT NULL),
            ARRAY(SELECT c.title FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NOT NULL ORDER BY c.archived_at DESC, c.id LIMIT 3), l.archived_at
-    FROM lists l JOIN boards b ON b.id = l.board_id
-    WHERE b.owner_id = $1 AND l.archived_at IS NOT NULL
+    FROM lists l JOIN boards b ON b.id = l.board_id JOIN board_people p ON p.board_id = b.id
+    WHERE p.person_id = $1 AND p.role <> 'read' AND l.archived_at IS NOT NULL
     UNION ALL
     SELECT 'board', b.id, b.code, b.name, b.id, b.name, '',
            (SELECT count(*) FROM lists l WHERE l.board_id = b.id AND l.archived_at IS NULL), 0, '{}', b.archived_at
-    FROM boards b
-    WHERE b.owner_id = $1 AND b.archived_at IS NOT NULL
+    FROM boards b JOIN board_people p ON p.board_id = b.id
+    WHERE p.person_id = $1 AND p.role = 'admin' AND b.archived_at IS NOT NULL
 ) a
 WHERE ($2::text = '' OR kind = $2) AND archived_at < $3::timestamptz
 ORDER BY archived_at DESC LIMIT $4
 `
 
 type ArchivedParams struct {
-	OwnerID  core.ID
+	PersonID core.ID
 	OnlyKind string
 	Before   time.Time
 	Max      int32
@@ -55,9 +106,10 @@ type ArchivedRow struct {
 	ArchivedAt   time.Time
 }
 
+// Only what this person can bring back.
 func (q *Queries) Archived(ctx context.Context, arg ArchivedParams) ([]ArchivedRow, error) {
 	rows, err := q.db.Query(ctx, archived,
-		arg.OwnerID,
+		arg.PersonID,
 		arg.OnlyKind,
 		arg.Before,
 		arg.Max,
@@ -93,12 +145,13 @@ func (q *Queries) Archived(ctx context.Context, arg ArchivedParams) ([]ArchivedR
 }
 
 const board = `-- name: Board :one
-SELECT id, code, name, color, created_at, archived_at FROM boards WHERE owner_id = $1 AND id = $2
+SELECT b.id, b.code, b.name, b.color, b.created_at, b.archived_at, m.role FROM boards b JOIN board_people m ON m.board_id = b.id
+WHERE m.person_id = $1 AND b.id = $2
 `
 
 type BoardParams struct {
-	OwnerID core.ID
-	ID      core.ID
+	PersonID core.ID
+	ID       core.ID
 }
 
 type BoardRow struct {
@@ -108,10 +161,11 @@ type BoardRow struct {
 	Color      string
 	CreatedAt  time.Time
 	ArchivedAt *time.Time
+	Role       string
 }
 
 func (q *Queries) Board(ctx context.Context, arg BoardParams) (BoardRow, error) {
-	row := q.db.QueryRow(ctx, board, arg.OwnerID, arg.ID)
+	row := q.db.QueryRow(ctx, board, arg.PersonID, arg.ID)
 	var i BoardRow
 	err := row.Scan(
 		&i.ID,
@@ -120,6 +174,7 @@ func (q *Queries) Board(ctx context.Context, arg BoardParams) (BoardRow, error) 
 		&i.Color,
 		&i.CreatedAt,
 		&i.ArchivedAt,
+		&i.Role,
 	)
 	return i, err
 }
@@ -140,13 +195,63 @@ func (q *Queries) BoardByCode(ctx context.Context, arg BoardByCodeParams) (core.
 	return board_id, err
 }
 
+const boardPeople = `-- name: BoardPeople :many
+SELECT m.board_id, m.role, p.id, p.owner_id, p.name, p.named, p.color, p.picture, p.email, p.password_hash, p.oidc_issuer, p.oidc_subject, p.round, p.invite_hash, p.invite_until, p.created_at, p.last_active_at, p.removed_at FROM board_people m JOIN people p ON p.id = m.person_id
+WHERE m.board_id = $1 ORDER BY p.created_at, p.id
+`
+
+type BoardPeopleRow struct {
+	BoardID core.ID
+	Role    string
+	Person  Person
+}
+
+func (q *Queries) BoardPeople(ctx context.Context, boardID core.ID) ([]BoardPeopleRow, error) {
+	rows, err := q.db.Query(ctx, boardPeople, boardID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BoardPeopleRow
+	for rows.Next() {
+		var i BoardPeopleRow
+		if err := rows.Scan(
+			&i.BoardID,
+			&i.Role,
+			&i.Person.ID,
+			&i.Person.OwnerID,
+			&i.Person.Name,
+			&i.Person.Named,
+			&i.Person.Color,
+			&i.Person.Picture,
+			&i.Person.Email,
+			&i.Person.PasswordHash,
+			&i.Person.OidcIssuer,
+			&i.Person.OidcSubject,
+			&i.Person.Round,
+			&i.Person.InviteHash,
+			&i.Person.InviteUntil,
+			&i.Person.CreatedAt,
+			&i.Person.LastActiveAt,
+			&i.Person.RemovedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const boards = `-- name: Boards :many
-SELECT b.id, b.code, b.name, b.color, b.created_at,
+SELECT b.id, b.code, b.name, b.color, b.created_at, m.role,
        coalesce((SELECT array_agg(n.cards ORDER BY n.position)
                  FROM (SELECT l.position, (SELECT count(*) FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NULL) AS cards
                        FROM lists l WHERE l.board_id = b.id AND l.archived_at IS NULL) n), '{}')::int[] AS cards_per_list
-FROM boards b
-WHERE b.owner_id = $1 AND b.archived_at IS NULL
+FROM boards b JOIN board_people m ON m.board_id = b.id
+WHERE m.person_id = $1 AND b.archived_at IS NULL
 ORDER BY b.created_at, b.id
 `
 
@@ -156,11 +261,12 @@ type BoardsRow struct {
 	Name         string
 	Color        string
 	CreatedAt    time.Time
+	Role         string
 	CardsPerList []int32
 }
 
-func (q *Queries) Boards(ctx context.Context, ownerID core.ID) ([]BoardsRow, error) {
-	rows, err := q.db.Query(ctx, boards, ownerID)
+func (q *Queries) Boards(ctx context.Context, personID core.ID) ([]BoardsRow, error) {
+	rows, err := q.db.Query(ctx, boards, personID)
 	if err != nil {
 		return nil, err
 	}
@@ -174,8 +280,40 @@ func (q *Queries) Boards(ctx context.Context, ownerID core.ID) ([]BoardsRow, err
 			&i.Name,
 			&i.Color,
 			&i.CreatedAt,
+			&i.Role,
 			&i.CardsPerList,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const boardsOf = `-- name: BoardsOf :many
+SELECT m.board_id, CAST(m.role = 'admin' AND NOT EXISTS (
+    SELECT 1 FROM board_people o WHERE o.board_id = m.board_id AND o.person_id <> m.person_id AND o.role = 'admin') AS boolean) AS alone
+FROM board_people m WHERE m.person_id = $1 ORDER BY m.board_id
+`
+
+type BoardsOfRow struct {
+	BoardID core.ID
+	Alone   bool
+}
+
+func (q *Queries) BoardsOf(ctx context.Context, personID core.ID) ([]BoardsOfRow, error) {
+	rows, err := q.db.Query(ctx, boardsOf, personID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BoardsOfRow
+	for rows.Next() {
+		var i BoardsOfRow
+		if err := rows.Scan(&i.BoardID, &i.Alone); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -189,13 +327,13 @@ func (q *Queries) Boards(ctx context.Context, ownerID core.ID) ([]BoardsRow, err
 const card = `-- name: Card :one
 SELECT c.id, (b.code || '-' || c.number)::text AS code, c.board_id, c.list_id, c.title, (c.description <> '')::boolean AS has_description, c.position,
        c.items_done, c.items_total, c.comment_count, c.attachment_count, c.created_at, c.archived_at
-FROM cards c JOIN boards b ON b.id = c.board_id
-WHERE b.owner_id = $1 AND c.id = $2
+FROM cards c JOIN boards b ON b.id = c.board_id JOIN board_people m ON m.board_id = c.board_id
+WHERE m.person_id = $1 AND c.id = $2
 `
 
 type CardParams struct {
-	OwnerID core.ID
-	ID      core.ID
+	PersonID core.ID
+	ID       core.ID
 }
 
 type CardRow struct {
@@ -215,7 +353,7 @@ type CardRow struct {
 }
 
 func (q *Queries) Card(ctx context.Context, arg CardParams) (CardRow, error) {
-	row := q.db.QueryRow(ctx, card, arg.OwnerID, arg.ID)
+	row := q.db.QueryRow(ctx, card, arg.PersonID, arg.ID)
 	var i CardRow
 	err := row.Scan(
 		&i.ID,
@@ -330,17 +468,17 @@ func (q *Queries) Cards(ctx context.Context, boardID core.ID) ([]CardsRow, error
 }
 
 const checklist = `-- name: Checklist :one
-SELECT k.id, k.card_id, k.name, k.position FROM checklists k JOIN cards c ON c.id = k.card_id JOIN boards b ON b.id = c.board_id
-WHERE b.owner_id = $1 AND k.id = $2
+SELECT k.id, k.card_id, k.name, k.position FROM checklists k JOIN cards c ON c.id = k.card_id JOIN board_people m ON m.board_id = c.board_id
+WHERE m.person_id = $1 AND k.id = $2
 `
 
 type ChecklistParams struct {
-	OwnerID core.ID
-	ID      core.ID
+	PersonID core.ID
+	ID       core.ID
 }
 
 func (q *Queries) Checklist(ctx context.Context, arg ChecklistParams) (Checklist, error) {
-	row := q.db.QueryRow(ctx, checklist, arg.OwnerID, arg.ID)
+	row := q.db.QueryRow(ctx, checklist, arg.PersonID, arg.ID)
 	var i Checklist
 	err := row.Scan(
 		&i.ID,
@@ -424,57 +562,81 @@ func (q *Queries) Codes(ctx context.Context, ownerID core.ID) ([]string, error) 
 }
 
 const comment = `-- name: Comment :one
-SELECT m.id, m.card_id, m.author_name, m.author_automated, m.text, m.created_at, m.edited_at, m.author_agent, m.author_color, m.author_icon FROM comments m JOIN cards c ON c.id = m.card_id JOIN boards b ON b.id = c.board_id
-WHERE b.owner_id = $1 AND m.id = $2
+SELECT m.id, m.card_id, m.author_name, m.author_automated, m.text, m.created_at, m.edited_at, m.author_agent, m.author_color, m.author_icon, m.author_person, p.name AS person_name, p.color AS person_color, p.picture AS person_picture
+FROM comments m JOIN cards c ON c.id = m.card_id JOIN board_people b ON b.board_id = c.board_id LEFT JOIN people p ON p.id = m.author_person
+WHERE b.person_id = $1 AND m.id = $2
 `
 
 type CommentParams struct {
-	OwnerID core.ID
-	ID      core.ID
+	PersonID core.ID
+	ID       core.ID
 }
 
-func (q *Queries) Comment(ctx context.Context, arg CommentParams) (Comment, error) {
-	row := q.db.QueryRow(ctx, comment, arg.OwnerID, arg.ID)
-	var i Comment
+type CommentRow struct {
+	Comment       Comment
+	PersonName    *string
+	PersonColor   *string
+	PersonPicture *string
+}
+
+func (q *Queries) Comment(ctx context.Context, arg CommentParams) (CommentRow, error) {
+	row := q.db.QueryRow(ctx, comment, arg.PersonID, arg.ID)
+	var i CommentRow
 	err := row.Scan(
-		&i.ID,
-		&i.CardID,
-		&i.AuthorName,
-		&i.AuthorAutomated,
-		&i.Text,
-		&i.CreatedAt,
-		&i.EditedAt,
-		&i.AuthorAgent,
-		&i.AuthorColor,
-		&i.AuthorIcon,
+		&i.Comment.ID,
+		&i.Comment.CardID,
+		&i.Comment.AuthorName,
+		&i.Comment.AuthorAutomated,
+		&i.Comment.Text,
+		&i.Comment.CreatedAt,
+		&i.Comment.EditedAt,
+		&i.Comment.AuthorAgent,
+		&i.Comment.AuthorColor,
+		&i.Comment.AuthorIcon,
+		&i.Comment.AuthorPerson,
+		&i.PersonName,
+		&i.PersonColor,
+		&i.PersonPicture,
 	)
 	return i, err
 }
 
 const comments = `-- name: Comments :many
-SELECT id, card_id, author_name, author_automated, text, created_at, edited_at, author_agent, author_color, author_icon FROM comments WHERE card_id = $1 ORDER BY created_at, id
+SELECT m.id, m.card_id, m.author_name, m.author_automated, m.text, m.created_at, m.edited_at, m.author_agent, m.author_color, m.author_icon, m.author_person, p.name AS person_name, p.color AS person_color, p.picture AS person_picture
+FROM comments m LEFT JOIN people p ON p.id = m.author_person WHERE m.card_id = $1 ORDER BY m.created_at, m.id
 `
 
-func (q *Queries) Comments(ctx context.Context, cardID core.ID) ([]Comment, error) {
+type CommentsRow struct {
+	Comment       Comment
+	PersonName    *string
+	PersonColor   *string
+	PersonPicture *string
+}
+
+func (q *Queries) Comments(ctx context.Context, cardID core.ID) ([]CommentsRow, error) {
 	rows, err := q.db.Query(ctx, comments, cardID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Comment
+	var items []CommentsRow
 	for rows.Next() {
-		var i Comment
+		var i CommentsRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.CardID,
-			&i.AuthorName,
-			&i.AuthorAutomated,
-			&i.Text,
-			&i.CreatedAt,
-			&i.EditedAt,
-			&i.AuthorAgent,
-			&i.AuthorColor,
-			&i.AuthorIcon,
+			&i.Comment.ID,
+			&i.Comment.CardID,
+			&i.Comment.AuthorName,
+			&i.Comment.AuthorAutomated,
+			&i.Comment.Text,
+			&i.Comment.CreatedAt,
+			&i.Comment.EditedAt,
+			&i.Comment.AuthorAgent,
+			&i.Comment.AuthorColor,
+			&i.Comment.AuthorIcon,
+			&i.Comment.AuthorPerson,
+			&i.PersonName,
+			&i.PersonColor,
+			&i.PersonPicture,
 		); err != nil {
 			return nil, err
 		}
@@ -651,19 +813,19 @@ func (q *Queries) EventsTold(ctx context.Context, arg EventsToldParams) ([][]byt
 }
 
 const eventsUnseen = `-- name: EventsUnseen :many
-SELECT (payload - 'changes')::jsonb AS payload FROM events
-WHERE owner_id = $1 AND NOT seen AND payload->>'boardId' = $3::text
-ORDER BY seq DESC LIMIT $2
+SELECT (e.payload - 'changes')::jsonb AS payload FROM unseen u JOIN events e ON e.owner_id = u.owner_id AND e.seq = u.seq
+WHERE u.person_id = $1 AND u.board_id = $2
+ORDER BY u.seq DESC LIMIT $3
 `
 
 type EventsUnseenParams struct {
-	OwnerID core.ID
-	Limit   int32
-	Board   string
+	PersonID core.ID
+	BoardID  core.ID
+	Max      int32
 }
 
 func (q *Queries) EventsUnseen(ctx context.Context, arg EventsUnseenParams) ([][]byte, error) {
-	rows, err := q.db.Query(ctx, eventsUnseen, arg.OwnerID, arg.Limit, arg.Board)
+	rows, err := q.db.Query(ctx, eventsUnseen, arg.PersonID, arg.BoardID, arg.Max)
 	if err != nil {
 		return nil, err
 	}
@@ -709,8 +871,8 @@ func (q *Queries) ExistingCards(ctx context.Context, ids []core.ID) ([]core.ID, 
 const findCards = `-- name: FindCards :many
 SELECT c.id, (b.code || '-' || c.number)::text AS code, c.board_id, c.list_id, c.title, (c.description <> '')::boolean AS has_description, c.position,
        c.items_done, c.items_total, c.comment_count, c.attachment_count, c.created_at, c.archived_at, l.name AS list_name, b.name AS board_name
-FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id
-WHERE b.owner_id = $1 AND ($2::uuid IS NULL OR c.board_id = $2)
+FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id JOIN board_people p ON p.board_id = c.board_id
+WHERE p.person_id = $1 AND ($2::uuid IS NULL OR c.board_id = $2)
   AND c.archived_at IS NULL AND l.archived_at IS NULL AND b.archived_at IS NULL
   AND NOT EXISTS (SELECT 1 FROM unnest($3::text[]) AS w(word)
     WHERE strpos(lower(c.title), w.word) = 0 AND strpos(lower(c.description), w.word) = 0
@@ -721,10 +883,10 @@ LIMIT $4
 `
 
 type FindCardsParams struct {
-	OwnerID core.ID
-	Board   *core.ID
-	Words   []string
-	Max     int32
+	PersonID core.ID
+	Board    *core.ID
+	Words    []string
+	Max      int32
 }
 
 type FindCardsRow struct {
@@ -748,7 +910,7 @@ type FindCardsRow struct {
 // Every word has to be somewhere on the card. Those with all of them in the title come first.
 func (q *Queries) FindCards(ctx context.Context, arg FindCardsParams) ([]FindCardsRow, error) {
 	rows, err := q.db.Query(ctx, findCards,
-		arg.OwnerID,
+		arg.PersonID,
 		arg.Board,
 		arg.Words,
 		arg.Max,
@@ -805,11 +967,26 @@ func (q *Queries) ForgetDescriptions(ctx context.Context, arg ForgetDescriptions
 	return err
 }
 
+const forgetUnseen = `-- name: ForgetUnseen :exec
+DELETE FROM unseen WHERE person_id = $1 AND board_id = $2
+`
+
+type ForgetUnseenParams struct {
+	PersonID core.ID
+	BoardID  core.ID
+}
+
+func (q *Queries) ForgetUnseen(ctx context.Context, arg ForgetUnseenParams) error {
+	_, err := q.db.Exec(ctx, forgetUnseen, arg.PersonID, arg.BoardID)
+	return err
+}
+
 const history = `-- name: History :many
-SELECT id, card_id, actor_name, actor_automated, text, at, (previous_description IS NOT NULL)::boolean AS has_previous
-FROM card_history
-WHERE card_id = $1 AND ($2::uuid IS NULL OR id < $2::uuid)
-ORDER BY id DESC LIMIT $3
+SELECT h.id, h.card_id, h.actor_name, h.actor_automated, h.actor_person, h.text, h.at, (h.previous_description IS NOT NULL)::boolean AS has_previous,
+       p.name AS person_name, p.color AS person_color, p.picture AS person_picture
+FROM card_history h LEFT JOIN people p ON p.id = h.actor_person
+WHERE h.card_id = $1 AND ($2::uuid IS NULL OR h.id < $2::uuid)
+ORDER BY h.id DESC LIMIT $3
 `
 
 type HistoryParams struct {
@@ -823,9 +1000,13 @@ type HistoryRow struct {
 	CardID         core.ID
 	ActorName      string
 	ActorAutomated bool
+	ActorPerson    *core.ID
 	Text           string
 	At             time.Time
 	HasPrevious    bool
+	PersonName     *string
+	PersonColor    *string
+	PersonPicture  *string
 }
 
 func (q *Queries) History(ctx context.Context, arg HistoryParams) ([]HistoryRow, error) {
@@ -842,9 +1023,13 @@ func (q *Queries) History(ctx context.Context, arg HistoryParams) ([]HistoryRow,
 			&i.CardID,
 			&i.ActorName,
 			&i.ActorAutomated,
+			&i.ActorPerson,
 			&i.Text,
 			&i.At,
 			&i.HasPrevious,
+			&i.PersonName,
+			&i.PersonColor,
+			&i.PersonPicture,
 		); err != nil {
 			return nil, err
 		}
@@ -935,7 +1120,8 @@ func (q *Queries) InsertChecklist(ctx context.Context, arg InsertChecklistParams
 }
 
 const insertComment = `-- name: InsertComment :exec
-INSERT INTO comments (id, card_id, author_name, author_automated, author_agent, author_color, author_icon, text, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+INSERT INTO comments (id, card_id, author_name, author_automated, author_person, author_agent, author_color, author_icon, text, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 `
 
 type InsertCommentParams struct {
@@ -943,6 +1129,7 @@ type InsertCommentParams struct {
 	CardID          core.ID
 	AuthorName      string
 	AuthorAutomated bool
+	AuthorPerson    *core.ID
 	AuthorAgent     *core.ID
 	AuthorColor     string
 	AuthorIcon      string
@@ -956,6 +1143,7 @@ func (q *Queries) InsertComment(ctx context.Context, arg InsertCommentParams) er
 		arg.CardID,
 		arg.AuthorName,
 		arg.AuthorAutomated,
+		arg.AuthorPerson,
 		arg.AuthorAgent,
 		arg.AuthorColor,
 		arg.AuthorIcon,
@@ -966,7 +1154,7 @@ func (q *Queries) InsertComment(ctx context.Context, arg InsertCommentParams) er
 }
 
 const insertEvent = `-- name: InsertEvent :exec
-INSERT INTO events (owner_id, seq, payload, created_at, seen) VALUES ($1, $2, $3, $4, $5)
+INSERT INTO events (owner_id, seq, payload, created_at) VALUES ($1, $2, $3, $4)
 RETURNING pg_notify('events', owner_id::text || ' ' || seq)
 `
 
@@ -975,7 +1163,6 @@ type InsertEventParams struct {
 	Seq       int64
 	Payload   []byte
 	CreatedAt time.Time
-	Seen      bool
 }
 
 // Also tells who listens. PostgreSQL delivers that when the transaction commits, and never if it doesn't.
@@ -985,13 +1172,12 @@ func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) error 
 		arg.Seq,
 		arg.Payload,
 		arg.CreatedAt,
-		arg.Seen,
 	)
 	return err
 }
 
 const insertHistory = `-- name: InsertHistory :exec
-INSERT INTO card_history (id, card_id, actor_name, actor_automated, text, at, previous_description) VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO card_history (id, card_id, actor_name, actor_automated, actor_person, text, at, previous_description) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 `
 
 type InsertHistoryParams struct {
@@ -999,6 +1185,7 @@ type InsertHistoryParams struct {
 	CardID              core.ID
 	ActorName           string
 	ActorAutomated      bool
+	ActorPerson         *core.ID
 	Text                string
 	At                  time.Time
 	PreviousDescription *string
@@ -1010,6 +1197,7 @@ func (q *Queries) InsertHistory(ctx context.Context, arg InsertHistoryParams) er
 		arg.CardID,
 		arg.ActorName,
 		arg.ActorAutomated,
+		arg.ActorPerson,
 		arg.Text,
 		arg.At,
 		arg.PreviousDescription,
@@ -1069,18 +1257,42 @@ func (q *Queries) InsertList(ctx context.Context, arg InsertListParams) error {
 	return err
 }
 
+const insertUnseen = `-- name: InsertUnseen :exec
+INSERT INTO unseen (person_id, board_id, owner_id, seq)
+SELECT m.person_id, m.board_id, $1, $2 FROM board_people m
+WHERE m.board_id = $3 AND m.person_id <> $4
+`
+
+type InsertUnseenParams struct {
+	OwnerID      core.ID
+	Seq          int64
+	BoardID      core.ID
+	ExceptPerson core.ID
+}
+
+// For everyone on the board but one.
+func (q *Queries) InsertUnseen(ctx context.Context, arg InsertUnseenParams) error {
+	_, err := q.db.Exec(ctx, insertUnseen,
+		arg.OwnerID,
+		arg.Seq,
+		arg.BoardID,
+		arg.ExceptPerson,
+	)
+	return err
+}
+
 const item = `-- name: Item :one
-SELECT i.id, i.checklist_id, i.card_id, i.text, i.done, i.position FROM checklist_items i JOIN cards c ON c.id = i.card_id JOIN boards b ON b.id = c.board_id
-WHERE b.owner_id = $1 AND i.id = $2
+SELECT i.id, i.checklist_id, i.card_id, i.text, i.done, i.position FROM checklist_items i JOIN cards c ON c.id = i.card_id JOIN board_people m ON m.board_id = c.board_id
+WHERE m.person_id = $1 AND i.id = $2
 `
 
 type ItemParams struct {
-	OwnerID core.ID
-	ID      core.ID
+	PersonID core.ID
+	ID       core.ID
 }
 
 func (q *Queries) Item(ctx context.Context, arg ItemParams) (ChecklistItem, error) {
-	row := q.db.QueryRow(ctx, item, arg.OwnerID, arg.ID)
+	row := q.db.QueryRow(ctx, item, arg.PersonID, arg.ID)
 	var i ChecklistItem
 	err := row.Scan(
 		&i.ID,
@@ -1152,16 +1364,16 @@ func (q *Queries) LastSeq(ctx context.Context, ownerID core.ID) (int64, error) {
 }
 
 const list = `-- name: List :one
-SELECT l.id, l.board_id, l.name, l.color, l.card_limit, l.collapsed, l.position, l.archived_at FROM lists l JOIN boards b ON b.id = l.board_id WHERE b.owner_id = $1 AND l.id = $2
+SELECT l.id, l.board_id, l.name, l.color, l.card_limit, l.collapsed, l.position, l.archived_at FROM lists l JOIN board_people m ON m.board_id = l.board_id WHERE m.person_id = $1 AND l.id = $2
 `
 
 type ListParams struct {
-	OwnerID core.ID
-	ID      core.ID
+	PersonID core.ID
+	ID       core.ID
 }
 
 func (q *Queries) List(ctx context.Context, arg ListParams) (List, error) {
-	row := q.db.QueryRow(ctx, list, arg.OwnerID, arg.ID)
+	row := q.db.QueryRow(ctx, list, arg.PersonID, arg.ID)
 	var i List
 	err := row.Scan(
 		&i.ID,
@@ -1177,30 +1389,42 @@ func (q *Queries) List(ctx context.Context, arg ListParams) (List, error) {
 }
 
 const listComments = `-- name: ListComments :many
-SELECT m.id, m.card_id, m.author_name, m.author_automated, m.text, m.created_at, m.edited_at, m.author_agent, m.author_color, m.author_icon FROM comments m JOIN cards c ON c.id = m.card_id
+SELECT m.id, m.card_id, m.author_name, m.author_automated, m.text, m.created_at, m.edited_at, m.author_agent, m.author_color, m.author_icon, m.author_person, p.name AS person_name, p.color AS person_color, p.picture AS person_picture
+FROM comments m JOIN cards c ON c.id = m.card_id LEFT JOIN people p ON p.id = m.author_person
 WHERE c.list_id = $1 AND c.archived_at IS NULL ORDER BY m.created_at, m.id
 `
 
-func (q *Queries) ListComments(ctx context.Context, listID core.ID) ([]Comment, error) {
+type ListCommentsRow struct {
+	Comment       Comment
+	PersonName    *string
+	PersonColor   *string
+	PersonPicture *string
+}
+
+func (q *Queries) ListComments(ctx context.Context, listID core.ID) ([]ListCommentsRow, error) {
 	rows, err := q.db.Query(ctx, listComments, listID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Comment
+	var items []ListCommentsRow
 	for rows.Next() {
-		var i Comment
+		var i ListCommentsRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.CardID,
-			&i.AuthorName,
-			&i.AuthorAutomated,
-			&i.Text,
-			&i.CreatedAt,
-			&i.EditedAt,
-			&i.AuthorAgent,
-			&i.AuthorColor,
-			&i.AuthorIcon,
+			&i.Comment.ID,
+			&i.Comment.CardID,
+			&i.Comment.AuthorName,
+			&i.Comment.AuthorAutomated,
+			&i.Comment.Text,
+			&i.Comment.CreatedAt,
+			&i.Comment.EditedAt,
+			&i.Comment.AuthorAgent,
+			&i.Comment.AuthorColor,
+			&i.Comment.AuthorIcon,
+			&i.Comment.AuthorPerson,
+			&i.PersonName,
+			&i.PersonColor,
+			&i.PersonPicture,
 		); err != nil {
 			return nil, err
 		}
@@ -1279,13 +1503,13 @@ func (q *Queries) NotifyEvent(ctx context.Context, payload string) error {
 
 const previousDescription = `-- name: PreviousDescription :one
 SELECT h.card_id, h.previous_description::text AS text
-FROM card_history h JOIN cards c ON c.id = h.card_id JOIN boards b ON b.id = c.board_id
-WHERE b.owner_id = $1 AND h.id = $2 AND h.previous_description IS NOT NULL
+FROM card_history h JOIN cards c ON c.id = h.card_id JOIN board_people m ON m.board_id = c.board_id
+WHERE m.person_id = $1 AND h.id = $2 AND h.previous_description IS NOT NULL
 `
 
 type PreviousDescriptionParams struct {
-	OwnerID core.ID
-	ID      core.ID
+	PersonID core.ID
+	ID       core.ID
 }
 
 type PreviousDescriptionRow struct {
@@ -1294,7 +1518,7 @@ type PreviousDescriptionRow struct {
 }
 
 func (q *Queries) PreviousDescription(ctx context.Context, arg PreviousDescriptionParams) (PreviousDescriptionRow, error) {
-	row := q.db.QueryRow(ctx, previousDescription, arg.OwnerID, arg.ID)
+	row := q.db.QueryRow(ctx, previousDescription, arg.PersonID, arg.ID)
 	var i PreviousDescriptionRow
 	err := row.Scan(&i.CardID, &i.Text)
 	return i, err
@@ -1309,29 +1533,58 @@ func (q *Queries) PruneEvents(ctx context.Context, createdAt time.Time) error {
 	return err
 }
 
+const removeBoardPerson = `-- name: RemoveBoardPerson :exec
+DELETE FROM board_people WHERE board_id = $1 AND person_id = $2
+`
+
+type RemoveBoardPersonParams struct {
+	BoardID  core.ID
+	PersonID core.ID
+}
+
+func (q *Queries) RemoveBoardPerson(ctx context.Context, arg RemoveBoardPersonParams) error {
+	_, err := q.db.Exec(ctx, removeBoardPerson, arg.BoardID, arg.PersonID)
+	return err
+}
+
 const seeEvents = `-- name: SeeEvents :execrows
-UPDATE events SET seen = true
-WHERE owner_id = $1 AND NOT seen AND seq > $2 AND seq <= $3 AND payload->>'boardId' = $4::text
+DELETE FROM unseen WHERE person_id = $1 AND board_id = $2 AND seq > $3 AND seq <= $4
 `
 
 type SeeEventsParams struct {
-	OwnerID core.ID
-	After   int64
-	Through int64
-	Board   string
+	PersonID core.ID
+	BoardID  core.ID
+	After    int64
+	Through  int64
 }
 
 func (q *Queries) SeeEvents(ctx context.Context, arg SeeEventsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, seeEvents,
-		arg.OwnerID,
+		arg.PersonID,
+		arg.BoardID,
 		arg.After,
 		arg.Through,
-		arg.Board,
 	)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setBoardPerson = `-- name: SetBoardPerson :exec
+INSERT INTO board_people (board_id, person_id, role) VALUES ($1, $2, $3)
+ON CONFLICT (board_id, person_id) DO UPDATE SET role = excluded.role
+`
+
+type SetBoardPersonParams struct {
+	BoardID  core.ID
+	PersonID core.ID
+	Role     string
+}
+
+func (q *Queries) SetBoardPerson(ctx context.Context, arg SetBoardPersonParams) error {
+	_, err := q.db.Exec(ctx, setBoardPerson, arg.BoardID, arg.PersonID, arg.Role)
+	return err
 }
 
 const setDescription = `-- name: SetDescription :exec

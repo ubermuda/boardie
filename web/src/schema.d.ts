@@ -270,6 +270,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/boards/{id}/people/{person}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Share a board with somebody, or change what they can do there
+         * @description Only for admins of the board. Agents and scripts can't share.
+         */
+        put: operations["share-board"];
+        post?: never;
+        /**
+         * Remove somebody from a board
+         * @description Only for admins of the board, or to leave it yourself. A board always keeps an admin.
+         */
+        delete: operations["unshare-board"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/boards/{id}/restore": {
         parameters: {
             query?: never;
@@ -535,7 +559,7 @@ export interface paths {
          *     - `reset`: events after the one you gave are no longer kept. Load what you need again and continue from the `seq` in the data.
          *     - `ping`: sent when there was nothing else to send for 15 seconds, also while other boards change. The first one comes at once, and its `seq` is the last event from before you connected. Its `version` is the version of Boardie that is running.
          *
-         *     To miss nothing, load a board or card first, then pass its `seq` as `after`. When reconnecting, pass the last ID you saw, as `after` or in the Last-Event-ID header. Events are kept for 7 days. The stream ends as soon as you lose access.
+         *     To miss nothing, load a board or card first, then pass its `seq` as `after`. When reconnecting, pass the last ID you saw, as `after` or in the Last-Event-ID header. Events are kept for 7 days. You only get what happens on boards you are on, and the last thing about one you are taken off is `board.removed`. The stream ends as soon as you lose access.
          */
         get: operations["follow-events"];
         put?: never;
@@ -577,6 +601,66 @@ export interface paths {
         put?: never;
         /** Bring back an earlier description */
         post: operations["restore-description"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Invite somebody
+         * @description Only for the owner. Answers with a link, which Boardie doesn't send by itself.
+         */
+        post: operations["invite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invites/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * See who an invite is for
+         * @description Doesn't use it up.
+         */
+        get: operations["get-invite"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invites/{code}/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Come in with an invite
+         * @description The link stops working. Starts a browser session.
+         */
+        post: operations["join"];
         delete?: never;
         options?: never;
         head?: never;
@@ -696,6 +780,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change your name or color
+         * @description What is left out stays as it is. Your past changes and comments get the new name too.
+         */
+        patch: operations["update-me"];
+        trace?: never;
+    };
+    "/api/v1/me/picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Use a picture instead of the color
+         * @description Sent as a form, with the file in it. Boardie keeps a small square version.
+         */
+        put: operations["set-my-picture"];
+        post?: never;
+        /** Go back to the color */
+        delete: operations["remove-my-picture"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/oidc": {
         parameters: {
             query?: never;
@@ -708,7 +833,7 @@ export interface paths {
         post?: never;
         /**
          * Unlink OpenID Connect
-         * @description Signs out every other browser. Without a password it signs out this one too, and the install only opens on the local network.
+         * @description Signs out every other browser. Without a password you only get in on the local network from then on.
          */
         delete: operations["unlink-oidc"];
         options?: never;
@@ -743,7 +868,7 @@ export interface paths {
         get?: never;
         /**
          * Add an email and password
-         * @description For an install that was set up without an account.
+         * @description For somebody who only picked who they are until now. Signs out every other browser.
          */
         put: operations["add-password"];
         /**
@@ -794,6 +919,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List everyone who uses this Boardie
+         * @description The owner first. Boards can be shared with any of them, also before they come in with their invite.
+         */
+        get: operations["list-people"];
+        put?: never;
+        /**
+         * Add yourself
+         * @description On the local network, when people don't have to sign in there. Starts a browser session.
+         */
+        post: operations["add-yourself"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/people/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove somebody
+         * @description Only for the owner. They and their agents and scripts lose access right away. Their comments and changes stay, under the same name. Boards that only they were an admin of go to the owner.
+         */
+        delete: operations["remove-person"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/people/{id}/invite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a new link for somebody
+         * @description Only for the owner, and for somebody who can't sign in. The link they had stops working.
+         */
+        post: operations["invite-again"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/people/{id}/pick": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say who you are
+         * @description On the local network, when people don't have to sign in there. Starts a browser session. Whoever has a password has to enter it.
+         */
+        post: operations["pick-person"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/people/{id}/picture/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get somebody's picture
+         * @description The version is what their picture field says. On the local network, it works before anyone is picked too.
+         */
+        get: operations["get-picture"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/session": {
         parameters: {
             query?: never;
@@ -832,7 +1061,7 @@ export interface paths {
         head?: never;
         /**
          * Turn sign-in on the local network on or off
-         * @description Visits from a public network always need sign-in, unless hiddenIsLocal is on and Docker hides them. Without an account it can't be turned on, because nobody could sign in. What is left out stays as it is.
+         * @description Visits from a public network always need sign-in, unless hiddenIsLocal is on and Docker hides them. Only for the owner, and only once they can sign in themselves. What is left out stays as it is.
          */
         patch: operations["update-sign-in-settings"];
         trace?: never;
@@ -847,8 +1076,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Create the first account
-         * @description Works once, on a new install.
+         * Set up an install where everyone signs in
+         * @description Works once, on a new install. Whoever does it is the owner.
          */
         post: operations["create-account"];
         delete?: never;
@@ -868,7 +1097,7 @@ export interface paths {
         put?: never;
         /**
          * Go without an account
-         * @description Works once, on a new install, from the local network. Turns sign-in off there: anyone on that network can then do anything, settings included. Nobody gets in from a public network. When Docker hides where this visit comes from, it only works with hiddenIsLocal.
+         * @description Works once, on a new install, from the local network. Turns sign-in off there: people on that network pick who they are, or add themselves. Starts a browser session. Nobody gets in from a public network. When Docker hides where this visit comes from, it only works with hiddenIsLocal.
          */
         post: operations["skip-account"];
         delete?: never;
@@ -950,12 +1179,18 @@ export interface components {
             agentId?: string;
             /** @description True for agents and scripts */
             automated: boolean;
-            /** @description Its color. Not in card history */
+            /** @description Its color. Not in card history for agents and scripts */
             color?: string;
+            /** @description With an agent or script: the name of the person it belongs to */
+            for?: string;
             /** @description Its icon, if it has one. Not in card history */
             icon?: string;
             /** @description Name of the person, agent or script */
             name: string;
+            /** @description The person, or whose agent or script it is */
+            personId?: string;
+            /** @description With a person: changes with their picture, and left out when they have none */
+            picture?: string;
         };
         "Add-agentRequest": {
             name: string;
@@ -991,7 +1226,7 @@ export interface components {
             /** Format: date-time */
             lastActiveAt?: string;
             name: string;
-            /** @description It is refused everywhere until the owner resumes it. It keeps its key, and everything else */
+            /** @description It is refused everywhere until it is resumed. It keeps its key, and everything else */
             paused: boolean;
             /** @description It can see everything on the boards, and change nothing */
             readOnly: boolean;
@@ -1078,6 +1313,13 @@ export interface components {
             createdAt: string;
             id: string;
             name: string;
+            /** @description Everyone on it, you included */
+            people: components["schemas"]["Member"][];
+            /**
+             * @description What you may do on it
+             * @enum {string}
+             */
+            role: "read" | "write" | "admin";
         };
         BoardView: {
             board: components["schemas"]["Board"];
@@ -1087,6 +1329,13 @@ export interface components {
             /** @description Of the cards that have one, when asked for */
             descriptions?: components["schemas"]["Description"][];
             lists: components["schemas"]["List"][];
+            /** @description Everyone on it, you included */
+            people: components["schemas"]["Member"][];
+            /**
+             * @description What you may do on it
+             * @enum {string}
+             */
+            role: "read" | "write" | "admin";
             /**
              * Format: int64
              * @description Last event included. Follow the event stream from here.
@@ -1157,7 +1406,7 @@ export interface components {
         Change: {
             id: string;
             /** @enum {string} */
-            kind: "board" | "list" | "card" | "description" | "checklist" | "item" | "comment" | "history" | "attachment" | "agent" | "update";
+            kind: "board" | "list" | "card" | "description" | "checklist" | "item" | "comment" | "history" | "attachment" | "agent" | "update" | "person" | "member";
             /** @description The new value. Absent when it is gone. */
             value?: unknown;
         };
@@ -1347,6 +1596,14 @@ export interface components {
             /** @description What happened, for example card.moved */
             type: string;
         };
+        Face: {
+            /**
+             * @description Without one, they get one that few others have
+             * @enum {string}
+             */
+            color?: "blue" | "rose" | "green" | "violet" | "teal" | "orange" | "amber" | "lime";
+            name: string;
+        };
         "Forgot-passwordRequest": {
             email: string;
         };
@@ -1395,6 +1652,21 @@ export interface components {
             /** @description Reads after the name, for example: moved this card to Done */
             text: string;
         };
+        Invite: {
+            person: components["schemas"]["Somebody"];
+            /** @description Shown only this once. It works for 7 days, and stops working when they come in */
+            url: string;
+        };
+        Invited: {
+            /** @description Whose Boardie it is */
+            by: string;
+            color: string;
+            name: string;
+        };
+        InviteRequest: {
+            /** @description They can still change it */
+            name: string;
+        };
         Item: {
             cardId: string;
             checklistId: string;
@@ -1402,6 +1674,13 @@ export interface components {
             id: string;
             position: string;
             text: string;
+        };
+        JoinRequest: {
+            /** @enum {string} */
+            color?: "blue" | "rose" | "green" | "violet" | "teal" | "orange" | "amber" | "lime";
+            email: string;
+            name?: string;
+            password: string;
         };
         List: {
             /** Format: date-time */
@@ -1426,6 +1705,40 @@ export interface components {
             /** @description Its name at the time */
             name: string;
         };
+        Me: {
+            /**
+             * @description What they picked for their avatar
+             * @enum {string}
+             */
+            color: "blue" | "rose" | "green" | "violet" | "teal" | "orange" | "amber" | "lime";
+            hasPassword: boolean;
+            id: string;
+            name: string;
+            /** @description False until the owner has said what their name is */
+            named: boolean;
+            /** @description This Boardie is yours, so you decide who else uses it */
+            owner: boolean;
+            /** @description Changes with their picture. Left out when they have none */
+            picture?: string;
+        };
+        Member: {
+            /**
+             * @description What they picked for their avatar
+             * @enum {string}
+             */
+            color: "blue" | "rose" | "green" | "violet" | "teal" | "orange" | "amber" | "lime";
+            id: string;
+            /** @description True until they come in with their invite */
+            invited?: boolean;
+            name: string;
+            /** @description Changes with their picture. Left out when they have none */
+            picture?: string;
+            /**
+             * @description What they may do there: only look, also change cards and lists, or also share, rename, archive, and delete the board
+             * @enum {string}
+             */
+            role: "read" | "write" | "admin";
+        };
         "Move-cardRequest": {
             /** @description Put it right after this one, by ID. For cards, a code works too */
             after?: string;
@@ -1441,6 +1754,20 @@ export interface components {
         Notice: {
             url: string;
             version: string;
+        };
+        PersonRef: {
+            /**
+             * @description What they picked for their avatar
+             * @enum {string}
+             */
+            color: "blue" | "rose" | "green" | "violet" | "teal" | "orange" | "amber" | "lime";
+            id: string;
+            name: string;
+            /** @description Changes with their picture. Left out when they have none */
+            picture?: string;
+        };
+        "Pick-personRequest": {
+            password?: string;
         };
         Placement: {
             /** @description Put it right after this one, by ID. For cards, a code works too */
@@ -1477,7 +1804,7 @@ export interface components {
             old: string;
         };
         "Reset-passwordRequest": {
-            /** @description Needed when the install has none */
+            /** @description Needed when you have none yet */
             email?: string;
             password: string;
             /** @description Also pause all agents and scripts */
@@ -1501,34 +1828,44 @@ export interface components {
             commit?: string;
             /** Format: int64 */
             maxUploadMb: number;
-            /** @description The install has no email and password */
+            /** @description Nobody here has an email and password */
             noPassword?: boolean;
             /**
              * @description During setup: why this visit doesn't count as local
              * @enum {string}
              */
             notLocal?: "outside" | "proxy" | "hidden" | "address";
-            /** @description That provider is linked, so it can be used to sign in */
+            /** @description Somebody linked that provider, so it can be used to sign in */
             oidcLinked?: boolean;
             /** @description Name of the OpenID Connect provider, when one is set up */
             oidcName?: string;
+            /** @description With who: those to pick from */
+            people?: components["schemas"]["Who"][];
+            /** @description Who you are, or whose agent or script */
+            person?: components["schemas"]["Me"];
             /** @description This agent or script can see everything on the boards, and change nothing */
             readOnly?: boolean;
             /** @description False when somebody built this version themselves */
             released: boolean;
-            /** @description False when let in because sign-in is off on the local network */
-            signedIn: boolean;
             /**
-             * @description setup: there is no account yet. open: the boards can be used.
+             * @description setup: nobody uses this install yet. who: people here can pick who they are, without signing in. open: the boards can be used.
              * @enum {string}
              */
-            state: "setup" | "signed-out" | "open";
-            /** @description A new version to tell the person about */
+            state: "setup" | "signed-out" | "who" | "open";
+            /** @description A new version to tell the owner about */
             update?: components["schemas"]["Notice"];
             /** @description Such as 1.2.3, or 1.2.3+4 with 4 changes after that release. dev when that isn’t known. */
             version: string;
         };
+        "Share-boardRequest": {
+            /**
+             * @description read: see everything. write: also add, change, and delete cards and lists. admin: also share, rename, archive, and delete the board
+             * @enum {string}
+             */
+            role: "read" | "write" | "admin";
+        };
         SignInSettings: {
+            /** @description Yours, and empty without a password */
             email: string;
             /** @description Visits count as local when Docker hides where they come from */
             hiddenIsLocal: boolean;
@@ -1541,19 +1878,60 @@ export interface components {
              * @enum {string}
              */
             notLocal?: "outside" | "proxy" | "hidden" | "address";
+            /** @description The OpenID Connect provider is linked to you */
             oidcLinked: boolean;
         };
         "Skip-accountRequest": {
             /** @description Count every visit as local when Docker hides where it comes from. If the app can be reached from a public network, those visitors can get in too */
             hiddenIsLocal?: boolean;
         };
+        Somebody: {
+            /** @description False when they only get in on the local network. Only for the owner */
+            canSignIn?: boolean;
+            /**
+             * @description What they picked for their avatar
+             * @enum {string}
+             */
+            color: "blue" | "rose" | "green" | "violet" | "teal" | "orange" | "amber" | "lime";
+            /** @description Only for the owner */
+            email?: string;
+            id: string;
+            /** @description They have a link, and haven't come in yet */
+            invited?: boolean;
+            /**
+             * Format: date-time
+             * @description How long their link works. Only for the owner
+             */
+            inviteUntil?: string;
+            /**
+             * Format: date-time
+             * @description Only for the owner
+             */
+            lastActiveAt?: string;
+            name: string;
+            /**
+             * Format: int64
+             * @description How many boards would go to the owner if they were removed. Only for the owner
+             */
+            onlyAdminOf?: number;
+            /** @description This Boardie is theirs */
+            owner: boolean;
+            /** @description Changes with their picture. Left out when they have none */
+            picture?: string;
+        };
         Start: {
             /** @description Send the browser here */
             url: string;
         };
         "Start-oidcRequest": {
-            /** @description Link it to the account instead of signing in */
+            /** @description With an invite: your color */
+            color?: string;
+            /** @description The code of an invite to come in with */
+            invite?: string;
+            /** @description Link it to yourself instead of signing in */
             link?: boolean;
+            /** @description With an invite: your name */
+            name?: string;
             /** @description The page of the app to open after signing in, such as /settings */
             next?: string;
         };
@@ -1597,6 +1975,11 @@ export interface components {
             color?: "none" | "sky" | "lime" | "amber" | "rose" | "lilac";
             name?: string;
         };
+        "Update-meRequest": {
+            /** @enum {string} */
+            color?: "blue" | "rose" | "green" | "violet" | "teal" | "orange" | "amber" | "lime";
+            name?: string;
+        };
         "Update-sign-in-settingsRequest": {
             /** @description Count every visit as local when Docker hides where it comes from. If the app can be reached from a public network, those visitors count as local too */
             hiddenIsLocal?: boolean;
@@ -1618,6 +2001,23 @@ export interface components {
             latest?: components["schemas"]["Release"];
             /** @description The latest release is newer than this version. Always false when it isn’t known which release this version is based on. */
             newer: boolean;
+        };
+        Who: {
+            /**
+             * @description What they picked for their avatar
+             * @enum {string}
+             */
+            color: "blue" | "rose" | "green" | "violet" | "teal" | "orange" | "amber" | "lime";
+            id: string;
+            /** @description They have to sign in */
+            locked: boolean;
+            name: string;
+            /** @description False until the owner has said what their name is */
+            named: boolean;
+            /** @description They only sign in with the OpenID Connect provider, and have no password */
+            oidc?: boolean;
+            /** @description Changes with their picture. Left out when they have none */
+            picture?: string;
         };
     };
     responses: never;
@@ -1658,16 +2058,25 @@ export type DismissUpdateRequest = components['schemas']['Dismiss-updateRequest'
 export type ErrorDetail = components['schemas']['ErrorDetail'];
 export type ErrorModel = components['schemas']['ErrorModel'];
 export type Event = components['schemas']['Event'];
+export type Face = components['schemas']['Face'];
 export type ForgotPasswordRequest = components['schemas']['Forgot-passwordRequest'];
 export type Found = components['schemas']['Found'];
 export type FoundCard = components['schemas']['FoundCard'];
 export type HistoryEntry = components['schemas']['HistoryEntry'];
+export type Invite = components['schemas']['Invite'];
+export type Invited = components['schemas']['Invited'];
+export type InviteRequest = components['schemas']['InviteRequest'];
 export type Item = components['schemas']['Item'];
+export type JoinRequest = components['schemas']['JoinRequest'];
 export type List = components['schemas']['List'];
 export type ListRef = components['schemas']['ListRef'];
+export type Me = components['schemas']['Me'];
+export type Member = components['schemas']['Member'];
 export type MoveCardRequest = components['schemas']['Move-cardRequest'];
 export type Next = components['schemas']['Next'];
 export type Notice = components['schemas']['Notice'];
+export type PersonRef = components['schemas']['PersonRef'];
+export type PickPersonRequest = components['schemas']['Pick-personRequest'];
 export type Placement = components['schemas']['Placement'];
 export type Release = components['schemas']['Release'];
 export type RenameAgentRequest = components['schemas']['Rename-agentRequest'];
@@ -1675,8 +2084,10 @@ export type Replacement = components['schemas']['Replacement'];
 export type ResetPasswordRequest = components['schemas']['Reset-passwordRequest'];
 export type Seen = components['schemas']['Seen'];
 export type Session = components['schemas']['Session'];
+export type ShareBoardRequest = components['schemas']['Share-boardRequest'];
 export type SignInSettings = components['schemas']['SignInSettings'];
 export type SkipAccountRequest = components['schemas']['Skip-accountRequest'];
+export type Somebody = components['schemas']['Somebody'];
 export type Start = components['schemas']['Start'];
 export type StartOidcRequest = components['schemas']['Start-oidcRequest'];
 export type UpdateBoardRequest = components['schemas']['Update-boardRequest'];
@@ -1686,9 +2097,11 @@ export type UpdateChecklistRequest = components['schemas']['Update-checklistRequ
 export type UpdateCommentRequest = components['schemas']['Update-commentRequest'];
 export type UpdateItemRequest = components['schemas']['Update-itemRequest'];
 export type UpdateListRequest = components['schemas']['Update-listRequest'];
+export type UpdateMeRequest = components['schemas']['Update-meRequest'];
 export type UpdateSignInSettingsRequest = components['schemas']['Update-sign-in-settingsRequest'];
 export type UpdateUpdatesRequest = components['schemas']['Update-updatesRequest'];
 export type Updates = components['schemas']['Updates'];
+export type Who = components['schemas']['Who'];
 export type $defs = Record<string, never>;
 export interface operations {
     "list-agents": {
@@ -2300,6 +2713,74 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["List"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "share-board": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID or code of the board */
+                id: string;
+                person: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Share-boardRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Member"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "unshare-board": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID or code of the board */
+                id: string;
+                person: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -3012,6 +3493,103 @@ export interface operations {
             };
         };
     };
+    invite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InviteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invite"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-invite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invited"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    join: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JoinRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "delete-item": {
         parameters: {
             query?: never;
@@ -3268,6 +3846,104 @@ export interface operations {
             };
         };
     };
+    "update-me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Update-meRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonRef"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "set-my-picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonRef"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "remove-my-picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonRef"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "unlink-oidc": {
         parameters: {
             query?: never;
@@ -3440,6 +4116,191 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Somebody"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "add-yourself": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Face"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "remove-person": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "invite-again": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invite"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "pick-person": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["Pick-personRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                version: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                };
             };
             /** @description Error */
             default: {

@@ -13,19 +13,19 @@ import (
 )
 
 const (
-	sessionTime  = 180 * 24 * time.Hour
-	sessionOwner = "owner"
+	sessionTime = 180 * 24 * time.Hour
+	// What a session keeps: the ID of the person, whose key is from when there was only the
+	// owner, and their round.
+	sessionPerson = "owner"
+	sessionRound  = "round"
 )
 
 // Visitor is who a request comes from.
 type Visitor struct {
-	Actor core.Actor // empty when nobody
-	// SignedIn is false for someone let in by the local network setting, unless
-	// there is no way to sign in. Then everyone on that network is the owner.
-	SignedIn bool
-	// Local is known for browsers that aren't signed in.
-	Local bool
-	// NotLocal is why Local is false, for browsers that aren't signed in.
+	Actor  core.Actor    // empty when nobody
+	Person access.Person // who is at the browser, empty for agents, scripts, and nobody
+	// Local says whether a browser is on the local network, and NotLocal why not.
+	Local    bool
 	NotLocal string
 	// Failed is why a key was refused.
 	Failed error
@@ -43,7 +43,7 @@ func visitor(ctx context.Context) Visitor {
 var sameOrigin = http.NewCrossOriginProtection()
 
 // Identify finds out who a request comes from. A key is judged on its own: one
-// that doesn't work never falls back to a session or the local network.
+// that doesn't work never falls back to a session.
 func (s *Server) Identify(next http.Handler) http.Handler {
 	proceed := func(w http.ResponseWriter, r *http.Request, v Visitor) {
 		ctx := context.WithValue(r.Context(), visitorKey{}, v)
@@ -58,7 +58,7 @@ func (s *Server) Identify(next http.Handler) http.Handler {
 			s.sessions.ErrorFunc(w, r, err)
 			return
 		}
-		if s.sessions.GetString(r.Context(), sessionOwner) != "" {
+		if v.Person.ID != "" {
 			s.remember(w, r)
 		}
 		proceed(w, r, v)
@@ -100,34 +100,57 @@ func Bearer(header string) (string, bool) {
 	return strings.TrimSpace(key), ok && strings.EqualFold(scheme, "Bearer")
 }
 
-func (s *Server) browser(r *http.Request) (Visitor, error) {
+func (s *Server) browser(r *http.Request) (v Visitor, err error) {
 	ctx := r.Context()
-	if owner := s.sessions.GetString(ctx, sessionOwner); owner != "" {
-		token := s.sessions.Token(ctx)
-		return Visitor{Actor: access.Person(core.ID(owner)), SignedIn: true, Still: func(context.Context) bool {
-			// A fresh context, because the request's holds the session as it was.
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			ctx, err := s.sessions.Load(ctx, token)
-			return err == nil && s.sessions.GetString(ctx, sessionOwner) == owner
-		}}, nil
+	v.Local, v.NotLocal = s.Network.Local(r)
+	id, round := core.ID(s.sessions.GetString(ctx, sessionPerson)), s.sessions.GetInt(ctx, sessionRound)
+	if id == "" {
+		return v, nil
 	}
-	local, reason := s.Network.Local(r)
-	if !local && reason != access.HiddenAddress {
-		return Visitor{NotLocal: reason}, nil
+	in := func(ctx context.Context) (access.Person, bool, error) {
+		p, err := s.Access.Person(ctx, id)
+		if core.KindOf(err) == core.KindNotFound || err == nil && p.Round != round {
+			return p, false, nil
+		}
+		if err != nil || p.CanSignIn() {
+			return p, err == nil, err
+		}
+		ok, err := s.trusts(ctx, v)
+		return p, ok, err
+	}
+	p, ok, err := in(ctx)
+	if err != nil || !ok {
+		return v, err
+	}
+	if err := s.Access.Active(ctx, p); err != nil {
+		return v, err
+	}
+	token := s.sessions.Token(ctx)
+	v.Person, v.Actor = p, p.Actor()
+	v.Still = func(context.Context) bool {
+		// A fresh context, because the request's holds the session as it was.
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		ctx, err := s.sessions.Load(ctx, token)
+		if err != nil || core.ID(s.sessions.GetString(ctx, sessionPerson)) != id || s.sessions.GetInt(ctx, sessionRound) != round {
+			return false
+		}
+		_, ok, err := in(ctx)
+		return err == nil && ok
+	}
+	return v, nil
+}
+
+// trusts says whether people can pick who they are where a visit comes from.
+func (s *Server) trusts(ctx context.Context, v Visitor) (bool, error) {
+	if !v.Local && v.NotLocal != access.HiddenAddress {
+		return false, nil
 	}
 	a, err := s.Access.Account(ctx)
 	if core.KindOf(err) == core.KindNotFound {
-		return Visitor{Local: local, NotLocal: reason}, nil
+		return false, nil
 	}
-	in := func(a access.Account) bool { return a.LocalSignIn == access.Skip && (local || a.HiddenIsLocal) }
-	if err != nil || !in(a) {
-		return Visitor{NotLocal: reason}, err
-	}
-	return Visitor{Actor: access.Person(a.OwnerID), SignedIn: !a.CanSignIn(), Local: true, Still: func(ctx context.Context) bool {
-		a, err := s.Access.Account(ctx)
-		return err == nil && in(a)
-	}}, nil
+	return err == nil && a.LocalSignIn == access.Skip && (v.Local || a.HiddenIsLocal), err
 }
 
 // Operations marked public work without signing in.
@@ -157,23 +180,34 @@ func (s *Server) guard(ctx huma.Context, next func(huma.Context)) {
 	next(ctx)
 }
 
-// signedIn refuses agents, scripts and people let in by the local network
-// setting. Settings that give or take away access need it.
-func signedIn(ctx context.Context) error {
-	v := visitor(ctx)
-	if v.Actor.Automated() {
-		return core.Forbidden("Only a signed-in person can do this.")
+// person refuses agents and scripts. What gives or takes away access needs it.
+func person(ctx context.Context) error {
+	a := visitor(ctx).Actor
+	if a.PersonID == "" {
+		return core.Unauthorized("Sign in first.")
 	}
-	if !v.SignedIn {
-		return core.Unauthorized("Sign in to change this.")
+	if a.Automated() {
+		return core.Forbidden("Only a person can do this.")
 	}
 	return nil
 }
 
-func (s *Server) startSession(ctx context.Context, owner core.ID) error {
+// owner refuses everyone but the owner. What is about the whole install needs it.
+func owner(ctx context.Context) error {
+	if err := person(ctx); err != nil {
+		return err
+	}
+	if !visitor(ctx).Person.Owner() {
+		return core.Forbidden("Only the owner of this Boardie can do this.")
+	}
+	return nil
+}
+
+func (s *Server) startSession(ctx context.Context, p access.Person) error {
 	if err := s.sessions.RenewToken(ctx); err != nil {
 		return err
 	}
-	s.sessions.Put(ctx, sessionOwner, string(owner))
-	return nil
+	s.sessions.Put(ctx, sessionPerson, string(p.ID))
+	s.sessions.Put(ctx, sessionRound, p.Round)
+	return s.Access.Active(ctx, p)
 }

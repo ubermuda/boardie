@@ -18,6 +18,7 @@ Create a key in Settings, under Agents and scripts, and send it with every reque
 
     curl -H "Authorization: Bearer YOUR_KEY" https://your-address/api/v1/boards
 
+- A key belongs to a person, and sees the boards that person sees. What it can do on each goes by what they can do there.
 - IDs are UUIDs. You can choose the ID of what you create.
 - Answers to changes carry a Boardie-Seq header: the sequence number of the event the change became.
 - Send any name of up to 64 characters as Boardie-Client, and events caused by your changes repeat it as client.
@@ -27,7 +28,9 @@ Create a key in Settings, under Agents and scripts, and send it with every reque
 var apiTags = []*huma.Tag{
 	{Name: inBoards}, {Name: inLists}, {Name: inCards}, {Name: inArch, Description: "Cards, lists and boards can only be deleted once they are archived."},
 	{Name: "Live updates"},
-	{Name: inAgents, Description: "Only for a signed-in person, not for keys."},
+	{Name: inSharing, Description: "A board is private until it is shared."},
+	{Name: inPeople, Description: "Everyone who uses this install. Changing anything is only for a person, not for keys."},
+	{Name: inAgents, Description: "Your own. Only for a person, not for keys."},
 	{Name: inSession, Description: "Used by the web app."},
 	{Name: inUpdates, Description: "Only for a person, not for keys."},
 }

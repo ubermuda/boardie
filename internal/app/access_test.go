@@ -11,14 +11,44 @@ import (
 	"time"
 
 	"github.com/ubermuda/boardie/internal/config"
+	"github.com/ubermuda/boardie/internal/core"
 )
 
 type session struct {
 	State      string
-	SignedIn   bool
+	People     []who
+	Person     who
 	AskLocal   bool
 	OIDCLinked bool
 	NoPassword bool
+}
+
+type who struct {
+	ID, Name, Color, Picture            string
+	Owner, Named, Locked, OIDC, Invited bool
+	HasPassword                         bool
+}
+
+func (in *install) owner() core.ID {
+	in.t.Helper()
+	a, err := in.app.Access.Account(in.t.Context())
+	if err != nil {
+		in.t.Fatal(err)
+	}
+	return a.OwnerID
+}
+
+// pick says who a browser on the local network is.
+func (c *client) pick(name string) *client {
+	c.in.t.Helper()
+	for _, p := range c.session().People {
+		if p.Name == name {
+			c.ok("POST", "/api/v1/people/"+p.ID+"/pick", nil, nil)
+			return c
+		}
+	}
+	c.in.t.Fatalf("there is no %s in %+v", name, c.session())
+	return c
 }
 
 func (c *client) session() (s session) {
@@ -27,30 +57,30 @@ func (c *client) session() (s session) {
 	return s
 }
 
-func (c *client) want(state string, signedIn bool) {
+func (c *client) want(state string) {
 	c.in.t.Helper()
-	if s := c.session(); s.State != state || s.SignedIn != signedIn {
-		c.in.t.Fatalf("session is %+v, want %s, signed in %v", s, state, signedIn)
+	if s := c.session(); s.State != state {
+		c.in.t.Fatalf("session is %+v, want %s", s, state)
 	}
 }
 
 func TestFirstRunAndSignIn(t *testing.T) {
 	in := start(t)
 	c := in.from(outside)
-	c.want("setup", false)
+	c.want("setup")
 	c.fails(422, "POST", "/api/v1/setup", map[string]any{"email": "nope", "password": password})
 	c.fails(422, "POST", "/api/v1/setup", map[string]any{"email": email, "password": "short"})
-	in.setUp().want("open", true)
-	c.want("signed-out", false)
+	in.setUp().want("open")
+	c.want("signed-out")
 	// Only the first account is ever created.
 	c.fails(409, "POST", "/api/v1/setup", map[string]any{"email": "eve@example.com", "password": password})
 	c.fails(401, "POST", "/api/v1/session", map[string]any{"email": email, "password": "wrong password"})
 	c.fails(401, "POST", "/api/v1/session", map[string]any{"email": "eve@example.com", "password": password})
-	c.want("signed-out", false)
+	c.want("signed-out")
 	c.ok("POST", "/api/v1/session", map[string]any{"email": "Sam@Example.com ", "password": password}, nil)
-	c.want("open", true)
+	c.want("open")
 	c.ok("DELETE", "/api/v1/session", nil, nil)
-	c.want("signed-out", false)
+	c.want("signed-out")
 }
 
 func TestGuessingIsSlowedDown(t *testing.T) {
@@ -73,7 +103,7 @@ func TestKnownBrowsersHaveTheirOwnAttempts(t *testing.T) {
 	defer slog.SetDefault(was)
 	in := start(t, func(c *config.Config) { c.TrustedProxies = nil })
 	owner := in.setUp()
-	owner.want("open", true)
+	owner.want("open")
 	owner.ok("DELETE", "/api/v1/session", nil, nil)
 	right, wrong := obj{"email": email, "password": password}, obj{"email": email, "password": "wrong password"}
 
@@ -83,7 +113,7 @@ func TestKnownBrowsersHaveTheirOwnAttempts(t *testing.T) {
 	}
 	stranger.fails(429, "POST", "/api/v1/session", right)
 	owner.ok("POST", "/api/v1/session", right, nil)
-	owner.want("open", true)
+	owner.want("open")
 	owner.ok("DELETE", "/api/v1/session", nil, nil)
 
 	// It gives no access, can't be made up, and has the same limit.
@@ -108,6 +138,7 @@ func TestNothingWorksWithoutSigningIn(t *testing.T) {
 	open := map[string]bool{
 		"get-session": true, "create-account": true, "skip-account": true, "sign-in": true, "sign-out": true,
 		"forgot-password": true, "reset-password": true, "start-oidc": true,
+		"pick-person": true, "add-yourself": true, "get-invite": true, "join": true, "get-picture": true,
 	}
 	var doc struct {
 		Paths map[string]map[string]struct{ OperationID string }
@@ -121,7 +152,7 @@ func TestNothingWorksWithoutSigningIn(t *testing.T) {
 				continue
 			}
 			checked++
-			path := strings.ReplaceAll(path, "{id}", id)
+			path := strings.NewReplacer("{id}", id, "{person}", id).Replace(path)
 			for name, c := range map[string]*client{
 				"stranger": in.from(outside), "neighbour": in.from(home), "bad key": in.withKey("kb_nope"), "no kind of key": in.withKey("nope"),
 			} {
@@ -154,12 +185,21 @@ func TestLocalNetwork(t *testing.T) {
 		t.Fatal("the first run should ask about the local network")
 	}
 	near := in.from(home)
-	near.want("signed-out", false) // until the person chooses
+	near.want("signed-out") // until the person chooses
 	owner.ok("PATCH", "/api/v1/settings/sign-in", map[string]any{"localSignIn": "skip"}, nil)
 	if owner.session().AskLocal {
 		t.Fatal("it was chosen")
 	}
-	near.want("open", false)
+	// There, people say who they are. The owner has a password, so that takes more.
+	near.want("who")
+	near.fails(401, "GET", "/api/v1/boards", nil)
+	if s := near.session(); len(s.People) != 1 || !s.People[0].Locked || s.People[0].ID != string(in.owner()) {
+		t.Fatalf("%+v", s)
+	}
+	near.fails(401, "POST", "/api/v1/people/"+string(in.owner())+"/pick", nil)
+	near.fails(401, "POST", "/api/v1/people/"+string(in.owner())+"/pick", obj{"password": "wrong password"})
+	near.ok("POST", "/api/v1/people", obj{"name": "Laura"}, nil)
+	near.want("open")
 	var b struct{ ID string }
 	near.ok("POST", "/api/v1/boards", map[string]any{"name": "Home"}, &b)
 
@@ -178,14 +218,16 @@ func TestLocalNetwork(t *testing.T) {
 	bad.key = "kb_nope"
 	bad.fails(401, "GET", "/api/v1/boards", nil)
 
-	// What gives or takes away access needs signing in.
-	near.fails(401, "GET", "/api/v1/agents", nil)
-	near.fails(401, "POST", "/api/v1/agents", map[string]any{"name": "Sneaky"})
-	near.fails(401, "PATCH", "/api/v1/settings/sign-in", map[string]any{"localSignIn": "ask"})
-	near.fails(401, "GET", "/api/v1/settings/sign-in", nil)
+	// What holds for everybody is for the owner.
+	near.fails(403, "PATCH", "/api/v1/settings/sign-in", map[string]any{"localSignIn": "ask"})
+	near.fails(403, "GET", "/api/v1/updates", nil)
+	near.fails(403, "POST", "/api/v1/invites", obj{"name": "Eve"})
+	near.fails(403, "DELETE", "/api/v1/people/"+string(in.owner()), nil)
 
 	owner.ok("PATCH", "/api/v1/settings/sign-in", map[string]any{"localSignIn": "ask"}, nil)
 	near.fails(401, "GET", "/api/v1/boards", nil)
+	near.want("signed-out")
+	in.from(home).fails(401, "POST", "/api/v1/people", obj{"name": "Eve"})
 }
 
 func TestWithoutAnAccount(t *testing.T) {
@@ -210,10 +252,12 @@ func TestWithoutAnAccount(t *testing.T) {
 	near.fails(409, "POST", "/api/v1/setup/skip", nil)
 	far.fails(409, "POST", "/api/v1/setup", obj{"email": "eve@example.com", "password": password})
 
-	// Everyone on the network is the owner, and nobody else gets in.
+	// Everyone on the network can say that they are the owner, and nobody else gets in.
 	phone := in.from("192.168.1.30")
+	phone.want("who")
+	phone.pick("Owner")
 	for _, c := range []*client{near, phone} {
-		c.want("open", true)
+		c.want("open")
 	}
 	var board thing
 	near.ok("POST", "/api/v1/boards", obj{"name": "Home"}, &board)
@@ -222,7 +266,7 @@ func TestWithoutAnAccount(t *testing.T) {
 	agent.ok("GET", "/api/v1/boards", nil, nil)
 	near.ok("DELETE", "/api/v1/agents/"+id, nil, nil)
 	for _, c := range []*client{far, made, rebound, in.from("")} {
-		c.want("signed-out", false)
+		c.want("signed-out")
 		for path, method := range map[string]string{"/api/v1/boards": "GET", "/api/v1/agents": "GET", "/api/v1/settings/sign-in": "GET"} {
 			c.fails(401, method, path, nil)
 		}
@@ -239,18 +283,18 @@ func TestWithoutAnAccount(t *testing.T) {
 	// Nobody can lock everybody out.
 	near.fails(422, "PATCH", "/api/v1/settings/sign-in", obj{"localSignIn": "ask"})
 	near.fails(422, "POST", "/api/v1/password", obj{"current": "", "password": password})
-	near.want("open", true)
+	near.want("open")
 
 	near.fails(422, "PUT", "/api/v1/password", obj{"email": "nope", "password": password})
 	near.ok("PUT", "/api/v1/password", obj{"email": email, "password": password}, nil)
-	near.want("open", true)
-	phone.want("open", false) // from now on, changing access needs signing in
+	near.want("open")
+	phone.want("who") // somebody who only picked them is out
 	phone.fails(401, "PUT", "/api/v1/password", obj{"email": "eve@example.com", "password": password})
 	near.fails(409, "PUT", "/api/v1/password", obj{"email": "eve@example.com", "password": password})
 	far.ok("POST", "/api/v1/session", obj{"email": email, "password": password}, nil)
 	far.ok("GET", "/api/v1/boards/"+board.ID, nil, nil)
 	near.ok("PATCH", "/api/v1/settings/sign-in", obj{"localSignIn": "ask"}, nil)
-	phone.want("signed-out", false)
+	phone.want("signed-out")
 }
 
 // Setup says why a visit doesn't count as local, and that never lets anyone skip.
@@ -325,10 +369,11 @@ func TestHiddenVisitsAsLocal(t *testing.T) {
 			c.fails(403, "POST", "/api/v1/setup/skip", yes)
 		}
 		hidden.ok("POST", "/api/v1/setup/skip", yes, nil)
-		hidden.want("open", true)
-		in.from(home).want("open", true)
+		hidden.want("open")
+		in.from(home).want("who")
+		in.from(docker).want("who")
 		for _, c := range strangers(in) {
-			c.want("signed-out", false)
+			c.want("signed-out")
 			c.fails(401, "GET", "/api/v1/boards", nil)
 		}
 		elsewhere(in).fails(403, "POST", "/api/v1/boards", obj{"name": "x"})
@@ -336,23 +381,24 @@ func TestHiddenVisitsAsLocal(t *testing.T) {
 		hidden.fails(422, "PATCH", "/api/v1/settings/sign-in", no)
 		hidden.ok("PUT", "/api/v1/password", obj{"email": email, "password": password}, nil)
 		hidden.ok("PATCH", "/api/v1/settings/sign-in", no, nil)
-		in.from(docker).want("signed-out", false)
-		in.from(home).want("open", false)
+		in.from(docker).want("signed-out")
+		in.from(home).want("who")
 	})
 
 	t.Run("set up from the local network", func(t *testing.T) {
 		in := begin(t)
-		in.from(home).ok("POST", "/api/v1/setup/skip", nil, nil)
-		in.from(docker).want("signed-out", false) // nobody chose it
-		in.from(home).ok("PATCH", "/api/v1/settings/sign-in", yes, nil)
-		in.from(docker).want("open", true)
+		owner := in.from(home)
+		owner.ok("POST", "/api/v1/setup/skip", nil, nil)
+		in.from(docker).want("signed-out") // nobody chose it
+		owner.ok("PATCH", "/api/v1/settings/sign-in", yes, nil)
+		in.from(docker).want("who")
 	})
 
 	t.Run("with an account", func(t *testing.T) {
 		in := begin(t)
 		owner, hidden := in.setUp(), in.from(docker)
 		owner.ok("PATCH", "/api/v1/settings/sign-in", yes, nil)
-		hidden.want("signed-out", false) // local, and that still has to sign in
+		hidden.want("signed-out") // local, and that still has to sign in
 		owner.ok("PATCH", "/api/v1/settings/sign-in", obj{"localSignIn": "skip"}, nil)
 		var s struct {
 			LocalSignIn   string
@@ -361,13 +407,14 @@ func TestHiddenVisitsAsLocal(t *testing.T) {
 		if owner.ok("GET", "/api/v1/settings/sign-in", nil, &s); s.LocalSignIn != "skip" || !s.HiddenIsLocal {
 			t.Fatalf("one changed the other: %+v", s)
 		}
-		hidden.want("open", false)
-		hidden.fails(401, "PATCH", "/api/v1/settings/sign-in", no)
+		hidden.want("who")
+		hidden.ok("POST", "/api/v1/people", obj{"name": "Laura"}, nil)
+		hidden.fails(403, "PATCH", "/api/v1/settings/sign-in", no)
 		for _, c := range strangers(in) {
-			c.want("signed-out", false)
+			c.want("signed-out")
 		}
 		owner.ok("PATCH", "/api/v1/settings/sign-in", no, nil)
-		hidden.want("signed-out", false)
+		hidden.want("signed-out")
 	})
 }
 
@@ -375,7 +422,7 @@ func TestHiddenVisitsAsLocal(t *testing.T) {
 func TestResetWithoutAnAccount(t *testing.T) {
 	in := start(t)
 	in.from(home).ok("POST", "/api/v1/setup/skip", nil, nil)
-	link, err := in.app.Access.NewResetLink(t.Context())
+	link, err := in.app.Access.NewResetLink(t.Context(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -385,15 +432,15 @@ func TestResetWithoutAnAccount(t *testing.T) {
 	far.fails(422, "POST", "/api/v1/password/reset", obj{"token": "nope", "email": email, "password": password})
 	far.ok("POST", "/api/v1/password/reset", obj{"token": token, "email": email, "password": password}, nil)
 	far.ok("POST", "/api/v1/session", obj{"email": email, "password": password}, nil)
-	far.want("open", true)
+	far.want("open")
 }
 
 func TestUnlistedProxy(t *testing.T) {
 	in := start(t, func(c *config.Config) { c.TrustedProxies = nil })
 	owner := in.setUp()
 	owner.ok("PATCH", "/api/v1/settings/sign-in", map[string]any{"localSignIn": "skip"}, nil)
-	in.from(home).fails(401, "GET", "/api/v1/boards", nil) // through a proxy nobody listed
-	in.from("").ok("GET", "/api/v1/boards", nil, nil)      // straight from this computer
+	in.from(home).want("signed-out") // through a proxy nobody listed
+	in.from("").want("who")          // straight from this computer
 }
 
 func TestAgents(t *testing.T) {
@@ -487,10 +534,10 @@ func TestPasswords(t *testing.T) {
 	second.ok("POST", "/api/v1/session", map[string]any{"email": email, "password": password}, nil)
 	owner.fails(422, "POST", "/api/v1/password", map[string]any{"current": "not this one", "password": "another good one"})
 	owner.ok("POST", "/api/v1/password", map[string]any{"current": password, "password": "another good one"}, nil)
-	owner.want("open", true)
-	second.want("signed-out", false)
+	owner.want("open")
+	second.want("signed-out")
 
-	link, err := in.app.Access.NewResetLink(t.Context())
+	link, err := in.app.Access.NewResetLink(t.Context(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -499,7 +546,7 @@ func TestPasswords(t *testing.T) {
 	c.fails(422, "POST", "/api/v1/password/reset", map[string]any{"token": "nope", "password": "a third password"})
 	c.ok("POST", "/api/v1/password/reset", map[string]any{"token": token, "password": "a third password"}, nil)
 	c.fails(422, "POST", "/api/v1/password/reset", map[string]any{"token": token, "password": "a fourth password"})
-	owner.want("signed-out", false)
+	owner.want("signed-out")
 	c.ok("POST", "/api/v1/session", map[string]any{"email": email, "password": "a third password"}, nil)
 	if msg := c.fails(422, "POST", "/api/v1/password/forgot", map[string]any{"email": email}); !strings.Contains(msg, "boardie reset-password") {
 		t.Fatal(msg)
@@ -556,7 +603,7 @@ func TestResetLinkExpires(t *testing.T) {
 	in := start(t)
 	in.setUp()
 	hash, now := sha256.Sum256([]byte("old")), time.Now()
-	if err := in.app.DB.AddResetLink(t.Context(), hash[:], now.Add(-time.Second), now.Add(-time.Hour)); err != nil {
+	if err := in.app.DB.AddResetLink(t.Context(), in.owner(), hash[:], now.Add(-time.Second), now.Add(-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	in.from(outside).fails(422, "POST", "/api/v1/password/reset", obj{"token": "old", "password": "another good one"})

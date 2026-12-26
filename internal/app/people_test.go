@@ -1,0 +1,327 @@
+package app_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"image"
+	"image/png"
+	"mime/multipart"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/ubermuda/boardie/internal/config"
+)
+
+type person struct {
+	who
+	Email       string
+	CanSignIn   *bool
+	InviteUntil *string
+	OnlyAdminOf int
+}
+
+func (c *client) people() map[string]person {
+	c.in.t.Helper()
+	var all []person
+	c.ok("GET", "/api/v1/people", nil, &all)
+	out := map[string]person{}
+	for _, p := range all {
+		out[p.Name] = p
+	}
+	return out
+}
+
+// trusting is an install where people on the local network pick who they are.
+func trusting(t *testing.T, change ...func(*config.Config)) (*install, *client) {
+	in := start(t, change...)
+	owner := in.from(home)
+	owner.ok("POST", "/api/v1/setup/skip", nil, nil)
+	owner.ok("PATCH", "/api/v1/me", obj{"name": "Sam"}, nil)
+	return in, owner
+}
+
+func (in *install) laura() *client {
+	c := in.from("192.168.1.30")
+	c.ok("POST", "/api/v1/people", obj{"name": "Laura", "color": "rose"}, nil)
+	return c
+}
+
+func (c *client) invite(name string) (id, code string) {
+	c.in.t.Helper()
+	var v struct {
+		Person thing
+		URL    string
+	}
+	c.ok("POST", "/api/v1/invites", obj{"name": name}, &v)
+	code, ok := strings.CutPrefix(v.URL, c.in.url+"/join/")
+	if !ok || len(code) != 19 {
+		c.in.t.Fatal(v.URL)
+	}
+	return v.Person.ID, code
+}
+
+func TestWhoAreYou(t *testing.T) {
+	in, owner := trusting(t)
+	if me := owner.session().Person; me.Name != "Sam" || !me.Owner || !me.Named || me.HasPassword {
+		t.Fatalf("%+v", me)
+	}
+	laura := in.laura()
+	if me := laura.session().Person; me.Name != "Laura" || me.Color != "rose" || me.Owner {
+		t.Fatalf("%+v", me)
+	}
+	laura.fails(409, "PATCH", "/api/v1/me", obj{"name": " sam "})
+	laura.fails(422, "PATCH", "/api/v1/me", obj{"name": " "})
+	laura.fails(422, "PATCH", "/api/v1/me", obj{"color": "pink"})
+	in.from(home).fails(409, "POST", "/api/v1/people", obj{"name": "LAURA"})
+
+	// Another device can be hers too, until she has a password.
+	tablet := in.from("192.168.1.40").pick("Laura")
+	stream := tablet.follow("")
+	next := in.from(home)
+	if all := next.session().People; len(all) != 2 || all[0].Name != "Sam" || all[1].Locked {
+		t.Fatalf("%+v", all)
+	}
+	laura.ok("PUT", "/api/v1/password", obj{"email": "laura@example.com", "password": password}, nil)
+	laura.want("open")
+	ends(t, stream)
+	tablet.want("who")
+	at := "/api/v1/people/" + laura.session().Person.ID + "/pick"
+	tablet.fails(401, "POST", at, nil)
+	tablet.fails(401, "POST", at, obj{"password": "wrong password"})
+	tablet.ok("POST", at, obj{"password": password}, nil)
+	if tablet.session().Person.Name != "Laura" {
+		t.Fatal("it isn't Laura")
+	}
+	far := in.from(outside)
+	far.want("signed-out")
+	if len(far.session().People) != 0 {
+		t.Fatal("strangers see who is here")
+	}
+	far.fails(401, "POST", at, obj{"password": password})
+	far.fails(401, "POST", "/api/v1/people", obj{"name": "Eve"})
+	far.ok("POST", "/api/v1/session", obj{"email": "Laura@example.com", "password": password}, nil)
+	if far.session().Person.Name != "Laura" {
+		t.Fatal("it isn't Laura")
+	}
+	owner.fails(409, "PUT", "/api/v1/password", obj{"email": "LAURA@example.com", "password": password})
+
+	// Only the owner knows more than names and colors.
+	if p := laura.people()["Sam"]; p.CanSignIn != nil || !p.Owner {
+		t.Fatalf("%+v", p)
+	}
+	if p := owner.people()["Laura"]; p.Email != "laura@example.com" || !*p.CanSignIn {
+		t.Fatalf("%+v", p)
+	}
+}
+
+func TestBoardsArePrivateUntilShared(t *testing.T) {
+	in, owner := trusting(t)
+	laura := in.laura()
+	mine, hers := owner.follow(""), laura.follow("")
+	b := owner.board("Plans")
+	card := struct{ ID, Code string }{}
+	owner.ok("POST", "/api/v1/lists/"+b.Lists[0].ID+"/cards", obj{"title": "Secret"}, &card)
+	next(t, mine)
+	next(t, mine)
+	owner.upload(card.ID, "", "a.txt", []byte("hello"))
+	next(t, mine)
+	bot, _ := in.agent(laura, "Codex")
+	if e := next(t, hers); !strings.Contains(e.data, "agent.connected") && !strings.Contains(e.data, `"agent`) {
+		t.Fatal(e.data)
+	}
+	for _, c := range []*client{laura, bot} {
+		for _, path := range []string{"/boards/" + b.Board.ID, "/boards/" + "PLANS", "/cards/" + card.ID, "/cards/" + card.Code, "/boards/" + b.Board.ID + "/activity", "/events?board=" + b.Board.ID} {
+			c.fails(404, "GET", "/api/v1"+path, nil)
+		}
+		var found struct{ Cards []thing }
+		if c.ok("GET", "/api/v1/cards?text=secret", nil, &found); len(found.Cards) != 0 {
+			t.Fatalf("%+v", found)
+		}
+		if _, _, page := c.send("GET", "/b/"+"PLANS", nil); bytes.Contains(page, []byte("Plans")) {
+			t.Fatal("the page gives its name away")
+		}
+	}
+	id := laura.session().Person.ID
+	at := "/api/v1/boards/" + b.Board.ID + "/people/" + id
+	laura.fails(404, "PUT", at, obj{"role": "admin"})
+	owner.ok("PUT", at, obj{"role": "read"}, nil)
+	for _, ch := range []<-chan sent{mine, hers} { // nothing of before reached her
+		if e := next(t, ch); !strings.Contains(e.data, "shared this board with Laura") || strings.Contains(e.data, `"to":`) {
+			t.Fatal(e.data)
+		}
+	}
+	comments := "/api/v1/cards/" + card.ID + "/comments"
+	for _, c := range []*client{laura, bot} {
+		c.ok("GET", "/api/v1/cards/"+card.Code, nil, nil)
+		c.fails(403, "POST", comments, obj{"text": "x"})
+		if status, _ := c.upload(card.ID, "", "a.txt", []byte("hello")); status != 403 {
+			t.Fatal(status)
+		}
+	}
+	owner.ok("PUT", at, obj{"role": "write"}, nil)
+	next(t, hers)
+	var said struct {
+		Author struct{ Name, For, PersonID string }
+	}
+	board := bot.follow("?board=" + "PLANS")
+	bot.ok("POST", comments, obj{"text": "x"}, &said)
+	if said.Author.Name != "Codex" || said.Author.For != "Laura" || said.Author.PersonID != id {
+		t.Fatalf("%+v", said)
+	}
+	next(t, hers)
+	next(t, board)
+	bot.fails(403, "DELETE", at, nil)
+
+	// Taken off it, she hears that and nothing after it. A stream about just that board ends.
+	owner.ok("DELETE", at, nil, nil)
+	for _, ch := range []<-chan sent{hers, board} {
+		if e := next(t, ch); !strings.Contains(e.data, "board.removed") {
+			t.Fatal(e.data)
+		}
+	}
+	ends(t, board)
+	owner.ok("PATCH", "/api/v1/boards/"+b.Board.ID, obj{"name": "Still secret"}, nil)
+	own := laura.board("Mine")
+	if e := next(t, hers); !strings.Contains(e.data, own.Board.ID) {
+		t.Fatal(e.data)
+	}
+	laura.fails(404, "GET", "/api/v1/cards/"+card.ID, nil)
+}
+
+func TestInvites(t *testing.T) {
+	in := start(t)
+	owner := in.setUp()
+	id, code := owner.invite("Noor")
+	b := owner.board("Plans")
+	owner.ok("PUT", "/api/v1/boards/"+b.Board.ID+"/people/"+id, obj{"role": "write"}, nil)
+	if p := owner.people()["Noor"]; !p.Invited || p.InviteUntil == nil {
+		t.Fatalf("%+v", p)
+	}
+	owner.ok("PATCH", "/api/v1/settings/sign-in", obj{"localSignIn": "skip"}, nil)
+	if all := in.from(home).session().People; len(all) != 1 {
+		t.Fatalf("somebody who isn't here yet can be picked: %+v", all)
+	}
+	in.from(home).fails(404, "POST", "/api/v1/people/"+id+"/pick", nil)
+
+	noor := in.from(outside)
+	old := code
+	var again struct{ URL string }
+	owner.ok("POST", "/api/v1/people/"+id+"/invite", nil, &again)
+	code = again.URL[strings.LastIndex(again.URL, "/")+1:]
+	noor.fails(404, "GET", "/api/v1/invites/"+old, nil)
+	var v struct{ Name, By string }
+	if noor.ok("GET", "/api/v1/invites/"+code, nil, &v); v.Name != "Noor" || v.By != "Owner" {
+		t.Fatalf("%+v", v)
+	}
+	join := "/api/v1/invites/" + code + "/join"
+	noor.fails(422, "POST", join, obj{"email": "noor@example.com", "password": "short"})
+	noor.fails(409, "POST", join, obj{"email": email, "password": password})
+	noor.ok("POST", join, obj{"name": "Noor B", "color": "teal", "email": "noor@example.com", "password": password}, nil)
+	if me := noor.session().Person; me.Name != "Noor B" || me.Color != "teal" || me.ID != id {
+		t.Fatalf("%+v", me)
+	}
+	noor.ok("GET", "/api/v1/boards/"+"PLANS", nil, nil)
+	in.from(outside).fails(404, "POST", join, obj{"email": "eve@example.com", "password": password})
+	owner.fails(409, "POST", "/api/v1/people/"+id+"/invite", nil)
+
+	// Each person resets their own password.
+	owner.ok("POST", "/api/v1/password", obj{"current": password, "password": "another good one"}, nil)
+	noor.want("open")
+
+	// Whoever is removed is out at once, with their agents.
+	bot, _ := in.agent(noor, "Codex")
+	noor.ok("POST", "/api/v1/boards", obj{"name": "Hers", "code": "HERS"}, nil)
+	card := struct{ ID string }{}
+	noor.ok("POST", "/api/v1/lists/"+b.Lists[0].ID+"/cards", obj{"title": "By Noor"}, &card)
+	if p := owner.people()["Noor B"]; p.OnlyAdminOf != 1 {
+		t.Fatalf("%+v", p)
+	}
+	noor.fails(403, "DELETE", "/api/v1/people/"+id, nil)
+	streams := []<-chan sent{noor.follow(""), bot.follow("")}
+	owner.fails(404, "GET", "/api/v1/boards/HERS", nil)
+	owner.ok("DELETE", "/api/v1/people/"+id, nil, nil)
+	for _, ch := range streams {
+		for e := range ch {
+			if strings.Contains(e.data, "person.") {
+				t.Fatal(e.data)
+			}
+		}
+	}
+	noor.want("signed-out")
+	bot.fails(401, "GET", "/api/v1/boards", nil)
+	noor.fails(401, "POST", "/api/v1/session", obj{"email": "noor@example.com", "password": password})
+	owner.ok("GET", "/api/v1/boards/HERS", nil, nil)
+	var c struct {
+		History []struct{ Actor struct{ Name string } }
+	}
+	if owner.ok("GET", "/api/v1/cards/"+card.ID, nil, &c); c.History[0].Actor.Name != "Noor B" {
+		t.Fatalf("%+v", c)
+	}
+	owner.fails(409, "DELETE", "/api/v1/people/"+string(in.owner()), nil)
+}
+
+func TestInviteWithOpenIDConnect(t *testing.T) {
+	p := startProvider(t)
+	in := start(t, p.set)
+	owner := in.setUp()
+	p.visit(owner, true)
+	_, code := owner.invite("Noor")
+	noor := in.from(outside)
+	p.invite = code
+	if to := p.visit(noor, false); to != "/join/"+code+"?oidc=taken" { // it is the owner's
+		t.Fatal(to)
+	}
+	p.subject = "noor"
+	if to := p.visit(noor, false); to != "/" || noor.session().Person.Name != "Noor" {
+		t.Fatal(to)
+	}
+	p.invite = ""
+	again := in.from(outside)
+	if to := p.visit(again, false); to != "/" || again.session().Person.Name != "Noor" {
+		t.Fatal(to)
+	}
+}
+
+func TestPictures(t *testing.T) {
+	in, owner := trusting(t)
+	put := func(c *client, file []byte) (int, []byte) {
+		t.Helper()
+		var b bytes.Buffer
+		w := multipart.NewWriter(&b)
+		f, _ := w.CreateFormFile("file", "me.png")
+		f.Write(file)
+		w.Close()
+		req := c.request("PUT", "/api/v1/me/picture", nil)
+		req, _ = http.NewRequest("PUT", req.URL.String(), &b)
+		req.Header.Set("X-Forwarded-For", c.from)
+		req.Header.Set("Content-Type", w.FormDataContentType())
+		res, err := c.http.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var out bytes.Buffer
+		out.ReadFrom(res.Body)
+		return res.StatusCode, out.Bytes()
+	}
+	var wide bytes.Buffer
+	png.Encode(&wide, image.NewRGBA(image.Rect(0, 0, 900, 300)))
+	status, b := put(owner, wide.Bytes())
+	var me who
+	if json.Unmarshal(b, &me); status != 200 || me.Picture == "" {
+		t.Fatalf("%d %s", status, b)
+	}
+	if status, b := put(owner, []byte("<svg/>")); status != 422 {
+		t.Fatalf("%d %s", status, b)
+	}
+	at := "/api/v1/people/" + me.ID + "/picture/" + me.Picture
+	status, head, small := in.from(home).send("GET", at, nil) // the page to pick somebody shows it
+	c, _, err := image.DecodeConfig(bytes.NewReader(small))
+	if status != 200 || head.Get("Content-Type") != "image/jpeg" || err != nil || c.Width != c.Height {
+		t.Fatal(status, head, err, c)
+	}
+	in.from(outside).fails(401, "GET", at, nil)
+	owner.ok("DELETE", "/api/v1/me/picture", nil, nil)
+	owner.fails(404, "GET", at, nil)
+}

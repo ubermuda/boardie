@@ -2,6 +2,8 @@ package access
 
 import (
 	"context"
+	"crypto/rand"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/alexedwards/argon2id"
@@ -16,6 +18,15 @@ var hashing = &argon2id.Params{Memory: 19 * 1024, Iterations: 2, Parallelism: 1,
 
 // Two at a time, so a burst of attempts can't take all the memory.
 var hashers = make(chan struct{}, 2)
+
+// nobodys is the hash of a password that nobody knows.
+var nobodys = sync.OnceValue(func() string {
+	h, err := argon2id.CreateHash(rand.Text(), hashing)
+	if err != nil {
+		panic(err) // the settings are ours
+	}
+	return h
+})
 
 func hashSlot(ctx context.Context) (func(), error) {
 	select {

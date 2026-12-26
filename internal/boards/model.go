@@ -17,9 +17,18 @@ type Board struct {
 	ArchivedAt *time.Time `json:"archivedAt,omitempty"`
 }
 
+// Member is somebody on a board.
+type Member struct {
+	core.PersonRef
+	Role    core.Role `json:"role" enum:"read,write,admin" doc:"What they may do there: only look, also change cards and lists, or also share, rename, archive, and delete the board"`
+	Invited bool      `json:"invited,omitempty" doc:"True until they come in with their invite"`
+}
+
 type BoardSummary struct {
 	Board
-	CardsPerList []int `json:"cardsPerList" doc:"Number of cards in each list, in list order"`
+	Role         core.Role `json:"role" enum:"read,write,admin" doc:"What you may do on it"`
+	People       []Member  `json:"people" doc:"Everyone on it, you included"`
+	CardsPerList []int     `json:"cardsPerList" doc:"Number of cards in each list, in list order"`
 }
 
 type List struct {
@@ -91,10 +100,12 @@ type HistoryEntry struct {
 }
 
 type BoardView struct {
-	Seq   int64  `json:"seq" doc:"Last event included. Follow the event stream from here."`
-	Board Board  `json:"board"`
-	Lists []List `json:"lists"`
-	Cards []Card `json:"cards"`
+	Seq    int64     `json:"seq" doc:"Last event included. Follow the event stream from here."`
+	Board  Board     `json:"board"`
+	Role   core.Role `json:"role" enum:"read,write,admin" doc:"What you may do on it"`
+	People []Member  `json:"people" doc:"Everyone on it, you included"`
+	Lists  []List    `json:"lists"`
+	Cards  []Card    `json:"cards"`
 	// Only when asked for.
 	Descriptions []Description `json:"descriptions,omitempty" doc:"Of the cards that have one, when asked for"`
 	Comments     []Comment     `json:"comments,omitempty" doc:"On all these cards, oldest first, when asked for"`

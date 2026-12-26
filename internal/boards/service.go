@@ -2,6 +2,7 @@ package boards
 
 import (
 	"context"
+	"errors"
 	"math"
 	"slices"
 	"strings"
@@ -24,7 +25,11 @@ func NewService(store Store, tx core.Transactor, journal core.Journal) *Service 
 type write struct {
 	s       *Service
 	actor   core.Actor
-	owner   core.ID
+	owner   core.ID   // of the install
+	person  core.ID   // whose boards there are
+	needs   core.Role // what they have to be on the board
+	role    core.Role // what they are, once that is checked
+	to      []core.ID // who gets to know, when that isn't everyone on the board
 	board   core.ID
 	card    core.ID
 	title   string        // of the card
@@ -71,8 +76,17 @@ func (w *write) history(ctx context.Context, card core.ID, text string, previous
 }
 
 // write saves a change, its history and its event together. An fn that changes
-// nothing publishes nothing.
+// nothing publishes nothing. It is for whoever may change cards and lists.
 func (s *Service) write(ctx context.Context, event string, fn func(ctx context.Context, w *write) error) error {
+	return s.change(ctx, core.Write, event, fn)
+}
+
+// manage is write for what only an admin of the board may do.
+func (s *Service) manage(ctx context.Context, event string, fn func(ctx context.Context, w *write) error) error {
+	return s.change(ctx, core.Admin, event, fn)
+}
+
+func (s *Service) change(ctx context.Context, needs core.Role, event string, fn func(ctx context.Context, w *write) error) error {
 	actor, err := core.ActorFrom(ctx)
 	if err != nil {
 		return err
@@ -84,14 +98,17 @@ func (s *Service) write(ctx context.Context, event string, fn func(ctx context.C
 		if err := s.journal.Lock(ctx, actor.OwnerID); err != nil {
 			return err
 		}
-		w := &write{s: s, actor: actor, owner: actor.OwnerID}
+		w := s.newWrite(actor, needs)
 		if err := fn(ctx, w); err != nil {
 			return err
 		}
 		if len(w.changes) == 0 {
 			return nil
 		}
-		e := core.Event{Type: event, BoardID: w.board, CardID: w.card, ListID: w.list, From: w.from, Did: w.did, Comment: w.comment, Excerpt: w.excerpt, Changes: w.changes}
+		if w.role == "" {
+			return errors.New(event + " didn’t check who may change the board")
+		}
+		e := core.Event{Type: event, To: w.to, BoardID: w.board, CardID: w.card, ListID: w.list, From: w.from, Did: w.did, Comment: w.comment, Excerpt: w.excerpt, Changes: w.changes}
 		if w.card != "" {
 			e.Title, e.Code = w.title, w.code
 		}
@@ -99,14 +116,33 @@ func (s *Service) write(ctx context.Context, event string, fn func(ctx context.C
 	})
 }
 
-// activeBoard, activeList and activeCard load something to change it, and
-// refuse when it or what contains it is archived.
-func (w *write) activeBoard(ctx context.Context, id core.ID) (Board, error) {
-	b, err := w.s.board(ctx, w.owner, id)
+func (s *Service) newWrite(a core.Actor, needs core.Role) *write {
+	return &write{s: s, actor: a, owner: a.OwnerID, person: a.PersonID, needs: needs}
+}
+
+// enter loads the board that changes, and refuses when the actor may not do this there.
+func (w *write) enter(ctx context.Context, id core.ID) (Board, error) {
+	b, role, err := w.s.board(ctx, w.actor, id)
 	if err != nil {
 		return b, err
 	}
-	w.board = b.ID
+	if !role.Includes(w.needs) {
+		if role == core.Read {
+			return b, core.Forbidden("You can only look at this board. One of its admins can change that.")
+		}
+		return b, core.Forbidden("Only an admin of this board can do that.")
+	}
+	w.board, w.role = b.ID, role
+	return b, nil
+}
+
+// activeBoard, activeList and activeCard load something to change it, and
+// refuse when it or what contains it is archived.
+func (w *write) activeBoard(ctx context.Context, id core.ID) (Board, error) {
+	b, err := w.enter(ctx, id)
+	if err != nil {
+		return b, err
+	}
 	if b.ArchivedAt != nil {
 		return b, core.Conflict("This board is archived. Restore it first.")
 	}
@@ -114,7 +150,7 @@ func (w *write) activeBoard(ctx context.Context, id core.ID) (Board, error) {
 }
 
 func (w *write) activeList(ctx context.Context, id core.ID) (List, error) {
-	l, err := w.s.store.List(ctx, w.owner, id)
+	l, err := w.s.store.List(ctx, w.person, id)
 	if err != nil {
 		return l, err
 	}
@@ -126,7 +162,7 @@ func (w *write) activeList(ctx context.Context, id core.ID) (List, error) {
 }
 
 func (w *write) activeCard(ctx context.Context, id core.ID) (Card, error) {
-	c, err := w.s.card(ctx, w.owner, id)
+	c, err := w.s.card(ctx, w.actor, id)
 	if err != nil {
 		return c, err
 	}
@@ -145,7 +181,21 @@ func (s *Service) Boards(ctx context.Context) ([]BoardSummary, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.store.Boards(ctx, a.OwnerID)
+	var all []BoardSummary
+	err = s.tx.InSnapshot(ctx, func(ctx context.Context) error {
+		if all, err = s.store.Boards(ctx, a.PersonID); err != nil {
+			return err
+		}
+		people, err := s.store.AllBoardPeople(ctx, a.PersonID)
+		for i := range all {
+			all[i].People = people[all[i].ID]
+			if a.ReadOnly {
+				all[i].Role = core.Read
+			}
+		}
+		return err
+	})
+	return all, err
 }
 
 // Part says what to read of a board. The zero value is all lists, with only the
@@ -166,7 +216,10 @@ func (s *Service) BoardPart(ctx context.Context, id core.ID, p Part) (v BoardVie
 		return v, err
 	}
 	err = s.tx.InSnapshot(ctx, func(ctx context.Context) error {
-		if v.Board, err = s.board(ctx, a.OwnerID, id); err != nil {
+		if v.Board, v.Role, err = s.board(ctx, a, id); err != nil {
+			return err
+		}
+		if v.People, err = s.store.BoardPeople(ctx, v.Board.ID); err != nil {
 			return err
 		}
 		if v.Seq, err = s.journal.LastSeq(ctx, a.OwnerID); err != nil {
@@ -269,14 +322,15 @@ type Activity struct {
 	Events []core.Event `json:"events" doc:"In order, without their changes"`
 }
 
-// Unseen is what agents and scripts did on a board while nobody had it in front.
+// Unseen is what others did on a board, and the actor's own agents and scripts, that
+// they haven't seen on any device.
 func (s *Service) Unseen(ctx context.Context, id core.ID) (v Activity, err error) {
-	return s.activity(ctx, id, func(ctx context.Context, owner, board core.ID) ([]core.Event, error) {
-		return s.journal.Unseen(ctx, owner, board, activityPage)
+	return s.activity(ctx, id, func(ctx context.Context, a core.Actor, board core.ID) ([]core.Event, error) {
+		return s.journal.Unseen(ctx, a.PersonID, board, activityPage)
 	})
 }
 
-// See marks events of a board as seen, on every device.
+// See marks events of a board as seen by the actor, on every device.
 func (s *Service) See(ctx context.Context, id core.ID, seen core.Seen) error {
 	a, err := core.ActorFrom(ctx)
 	if err != nil {
@@ -289,15 +343,15 @@ func (s *Service) See(ctx context.Context, id core.ID, seen core.Seen) error {
 		if err := s.journal.Lock(ctx, a.OwnerID); err != nil {
 			return err
 		}
-		b, err := s.board(ctx, a.OwnerID, id)
+		b, _, err := s.board(ctx, a, id)
 		if err != nil {
 			return err
 		}
 		// Two devices can have seen the same.
-		if n, err := s.journal.See(ctx, a.OwnerID, b.ID, seen); err != nil || n == 0 {
+		if n, err := s.journal.See(ctx, a.PersonID, b.ID, seen); err != nil || n == 0 {
 			return err
 		}
-		return core.Publish(ctx, s.journal, a, core.Event{Type: "activity.seen", BoardID: b.ID, Seen: &seen, Changes: []core.Change{}})
+		return core.Publish(ctx, s.journal, a, core.Event{Type: "activity.seen", To: []core.ID{a.PersonID}, BoardID: b.ID, Seen: &seen, Changes: []core.Change{}})
 	})
 }
 
@@ -308,25 +362,25 @@ func (s *Service) Activity(ctx context.Context, id core.ID, after, before int64)
 	if before == 0 {
 		before = math.MaxInt64
 	}
-	return s.activity(ctx, id, func(ctx context.Context, owner, board core.ID) ([]core.Event, error) {
-		return s.journal.Told(ctx, owner, board, after, before, activityPage)
+	return s.activity(ctx, id, func(ctx context.Context, a core.Actor, board core.ID) ([]core.Event, error) {
+		return s.journal.Told(ctx, a.OwnerID, board, after, before, activityPage)
 	})
 }
 
-func (s *Service) activity(ctx context.Context, id core.ID, events func(ctx context.Context, owner, board core.ID) ([]core.Event, error)) (v Activity, err error) {
+func (s *Service) activity(ctx context.Context, id core.ID, events func(ctx context.Context, a core.Actor, board core.ID) ([]core.Event, error)) (v Activity, err error) {
 	a, err := core.ActorFrom(ctx)
 	if err != nil {
 		return v, err
 	}
 	err = s.tx.InSnapshot(ctx, func(ctx context.Context) error {
-		b, err := s.board(ctx, a.OwnerID, id)
+		b, _, err := s.board(ctx, a, id)
 		if err != nil {
 			return err
 		}
 		if v.Seq, err = s.journal.LastSeq(ctx, a.OwnerID); err != nil {
 			return err
 		}
-		v.Events, err = events(ctx, a.OwnerID, b.ID)
+		v.Events, err = events(ctx, a, b.ID)
 		return err
 	})
 	return v, err
@@ -359,7 +413,7 @@ func (s *Service) CreateBoard(ctx context.Context, n NewBoard) (b Board, err err
 	}
 	err = s.write(ctx, "board.created", func(ctx context.Context, w *write) error {
 		if n.Color == "" {
-			existing, err := s.store.Boards(ctx, w.owner)
+			existing, err := s.store.Boards(ctx, w.person)
 			if err != nil {
 				return err
 			}
@@ -379,8 +433,11 @@ func (s *Service) CreateBoard(ctx context.Context, n NewBoard) (b Board, err err
 			}
 		}
 		b = Board{ID: id, Code: code, Name: name, Color: n.Color, CreatedAt: core.Now()}
-		w.board = b.ID
+		w.board, w.role = b.ID, core.Admin
 		if err := s.store.InsertBoard(ctx, w.owner, b); err != nil {
+			return err
+		}
+		if err := s.store.SetBoardPerson(ctx, b.ID, w.person, core.Admin); err != nil {
 			return err
 		}
 		if err := w.claim(ctx, b.ID, b.Code); err != nil {
@@ -421,7 +478,7 @@ type BoardPatch struct {
 }
 
 func (s *Service) UpdateBoard(ctx context.Context, id core.ID, p BoardPatch) (b Board, err error) {
-	err = s.write(ctx, "board.updated", func(ctx context.Context, w *write) error {
+	err = s.manage(ctx, "board.updated", func(ctx context.Context, w *write) error {
 		if b, err = w.activeBoard(ctx, id); err != nil {
 			return err
 		}
@@ -464,7 +521,7 @@ func (s *Service) UpdateBoard(ctx context.Context, id core.ID, p BoardPatch) (b 
 }
 
 func (s *Service) ArchiveBoard(ctx context.Context, id core.ID) error {
-	return s.write(ctx, "board.archived", func(ctx context.Context, w *write) error {
+	return s.manage(ctx, "board.archived", func(ctx context.Context, w *write) error {
 		b, err := w.activeBoard(ctx, id)
 		if err != nil {
 			return err
@@ -477,12 +534,11 @@ func (s *Service) ArchiveBoard(ctx context.Context, id core.ID) error {
 }
 
 func (s *Service) RestoreBoard(ctx context.Context, id core.ID) error {
-	return s.write(ctx, "board.restored", func(ctx context.Context, w *write) error {
-		b, err := s.board(ctx, w.owner, id)
+	return s.manage(ctx, "board.restored", func(ctx context.Context, w *write) error {
+		b, err := w.enter(ctx, id)
 		if err != nil || b.ArchivedAt == nil {
 			return err
 		}
-		w.board = b.ID
 		b.ArchivedAt = nil
 		w.tell("restored this board")
 		w.set("board", b.ID, b)
@@ -493,15 +549,22 @@ func (s *Service) RestoreBoard(ctx context.Context, id core.ID) error {
 const archiveFirst = "Only archived items can be deleted. Archive it first."
 
 func (s *Service) DeleteBoard(ctx context.Context, id core.ID) error {
-	return s.write(ctx, "board.deleted", func(ctx context.Context, w *write) error {
-		b, err := s.board(ctx, w.owner, id)
+	return s.manage(ctx, "board.deleted", func(ctx context.Context, w *write) error {
+		b, err := w.enter(ctx, id)
 		if err != nil {
 			return err
 		}
 		if b.ArchivedAt == nil {
 			return core.Conflict(archiveFirst)
 		}
-		w.board = b.ID
+		// Afterwards, nobody is on it.
+		people, err := s.store.BoardPeople(ctx, b.ID)
+		if err != nil {
+			return err
+		}
+		for _, p := range people {
+			w.to = append(w.to, p.ID)
+		}
 		w.gone("board", b.ID)
 		return s.store.DeleteBoard(ctx, b.ID)
 	})
@@ -642,7 +705,7 @@ func (s *Service) ArchiveList(ctx context.Context, id core.ID) error {
 // RestoreList puts a list back at the end of its board, with its cards.
 func (s *Service) RestoreList(ctx context.Context, id core.ID) error {
 	return s.write(ctx, "list.restored", func(ctx context.Context, w *write) error {
-		l, err := s.store.List(ctx, w.owner, id)
+		l, err := s.store.List(ctx, w.person, id)
 		if err != nil || l.ArchivedAt == nil {
 			return err
 		}
@@ -676,11 +739,10 @@ func (s *Service) RestoreList(ctx context.Context, id core.ID) error {
 }
 
 func (w *write) homeBoard(ctx context.Context, id core.ID) error {
-	b, err := w.s.board(ctx, w.owner, id)
+	b, err := w.enter(ctx, id)
 	if err != nil {
 		return err
 	}
-	w.board = b.ID
 	if b.ArchivedAt != nil {
 		return core.Conflict("Restore its board first.")
 	}
@@ -689,14 +751,16 @@ func (w *write) homeBoard(ctx context.Context, id core.ID) error {
 
 func (s *Service) DeleteList(ctx context.Context, id core.ID) error {
 	return s.write(ctx, "list.deleted", func(ctx context.Context, w *write) error {
-		l, err := s.store.List(ctx, w.owner, id)
+		l, err := s.store.List(ctx, w.person, id)
 		if err != nil {
+			return err
+		}
+		if _, err := w.enter(ctx, l.BoardID); err != nil {
 			return err
 		}
 		if l.ArchivedAt == nil {
 			return core.Conflict(archiveFirst)
 		}
-		w.board = l.BoardID
 		w.list = l.ID
 		w.gone("list", l.ID)
 		w.tell("deleted the list " + short(l.Name))
@@ -704,7 +768,7 @@ func (s *Service) DeleteList(ctx context.Context, id core.ID) error {
 	})
 }
 
-// Archived lists what is in the archive, newest first. kind is card, list,
+// Archived lists what is in the archive and the actor may bring back, newest first. kind is card, list,
 // board or empty for everything.
 func (s *Service) Archived(ctx context.Context, kind string, before time.Time, limit int) ([]ArchivedItem, error) {
 	a, err := core.ActorFrom(ctx)
@@ -722,7 +786,7 @@ func (s *Service) Archived(ctx context.Context, kind string, before time.Time, l
 	if limit <= 0 || limit > 200 {
 		limit = 100
 	}
-	return s.store.Archived(ctx, a.OwnerID, kind, before, limit)
+	return s.store.Archived(ctx, a.PersonID, kind, before, limit)
 }
 
 func ptr[T any](v T) *T { return &v }

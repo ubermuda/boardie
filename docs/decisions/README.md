@@ -33,7 +33,6 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 
 | | Decision |
 |---|---|
-| [PDR-001](pdr-001-one-person.md) | One person and their agents |
 | [PDR-002](pdr-002-simple-first.md) | Simple first, and what is left out |
 | [PDR-004](pdr-004-agpl.md) | Open source under the AGPL |
 | [PDR-006](pdr-006-names-are-never-changed.md) | A taken name is an error |
@@ -49,6 +48,7 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [PDR-018](pdr-018-opened-is-read.md) | Opening the message about changes while away counts as reading it, and recent changes can be looked up |
 | [PDR-019](pdr-019-password-and-agents.md) | A new password pauses only the agents that the owner picks |
 | [PDR-020](pdr-020-last-100-descriptions.md) | A card keeps its last 100 earlier descriptions |
+| [PDR-021](pdr-021-several-people.md) | Several people, and boards that are private until they are shared |
 
 ## When to write one
 

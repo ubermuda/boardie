@@ -27,7 +27,7 @@ const eventsDoc = `Follow every change as it happens, as [server-sent events](ht
 - ` + "`reset`" + `: events after the one you gave are no longer kept. Load what you need again and continue from the ` + "`seq`" + ` in the data.
 - ` + "`ping`" + `: sent when there was nothing else to send for 15 seconds, also while other boards change. The first one comes at once, and its ` + "`seq`" + ` is the last event from before you connected. Its ` + "`version`" + ` is the version of Boardie that is running.
 
-To miss nothing, load a board or card first, then pass its ` + "`seq`" + ` as ` + "`after`" + `. When reconnecting, pass the last ID you saw, as ` + "`after`" + ` or in the Last-Event-ID header. Events are kept for 7 days. The stream ends as soon as you lose access.`
+To miss nothing, load a board or card first, then pass its ` + "`seq`" + ` as ` + "`after`" + `. When reconnecting, pass the last ID you saw, as ` + "`after`" + ` or in the Last-Event-ID header. Events are kept for 7 days. You only get what happens on boards you are on, and the last thing about one you are taken off is ` + "`board.removed`" + `. The stream ends as soon as you lose access.`
 
 func (s *Server) eventRoutes(api huma.API) {
 	op := operation("GET", "/events", "follow-events", "Live updates", "Follow changes", eventsDoc)
@@ -95,6 +95,17 @@ func (s *Server) stream(ctx context.Context, w http.ResponseWriter, a core.Actor
 	if err != nil {
 		return
 	}
+	// Somebody can be put on a board or taken off it at any time. An event says so, and is
+	// always before the ones that depend on it.
+	var on map[core.ID]bool
+	look := func() bool {
+		on, err = s.Boards.Sees(ctx, a.PersonID)
+		return err == nil
+	}
+	sees := func(board core.ID) bool { return on[board] }
+	if !look() {
+		return
+	}
 	// Something to read at once tells the other side it is connected, and which
 	// of the events that follow are from before that. A page that was open during an
 	// update sees by the version that it is from before it.
@@ -126,14 +137,22 @@ func (s *Server) stream(ctx context.Context, w http.ResponseWriter, a core.Actor
 		}
 		for _, e := range events {
 			after = e.Seq
-			if strings.HasPrefix(e.Type, "agent.") {
-				// This may have been about the reader itself.
-				if !check() {
+			switch e.Type {
+			case "board.created", "board.shared", "board.removed":
+				if !look() {
 					return
 				}
-				if a.Automated() {
-					continue
-				}
+			}
+			// This may have been about the reader itself.
+			if (strings.HasPrefix(e.Type, "agent.") || e.Type == "person.removed") && !check() {
+				return
+			}
+			if !e.For(a.PersonID, sees) {
+				continue
+			}
+			// Agents and scripts only follow boards.
+			if a.Automated() && e.BoardID == "" {
+				continue
 			}
 			// Only the devices of the person need to know what was seen.
 			if e.Seen != nil && a.Automated() {
@@ -142,8 +161,13 @@ func (s *Server) stream(ctx context.Context, w http.ResponseWriter, a core.Actor
 			if board != "" && e.BoardID != board {
 				continue
 			}
+			e.To = nil
 			b, err := json.Marshal(e)
 			if err != nil || !send("event: change\nid: %d\ndata: %s\n\n", e.Seq, b) {
+				return
+			}
+			if e.Type == "board.removed" && board != "" {
+				out.Flush()
 				return
 			}
 		}

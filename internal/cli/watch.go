@@ -81,9 +81,6 @@ It is shown whatever the filters say, and --once stops after it.
 --json prints one JSON object per line: the event, as the API sends it. With
 --quiet it is {"type":"changes","seq":812,"events":[...]}, with those in "events".
 
-Where the board opens in a browser without signing in, this works without it too.
-Set BOARDIE_URL to the address then.
-
 Exit codes are those of "boardie --help": 3 when the board or a list is gone, and
 4 when you have to sign in.`
 
@@ -93,6 +90,7 @@ type watch struct {
 	ref     string // the board as it was given
 	board   core.ID
 	found   bool
+	me      core.ID            // whose sign-in this is
 	names   map[core.ID]string // of all boards, when none was given
 	types   []string
 	into    followed
@@ -188,7 +186,6 @@ boardie watch Website --into "To do" --out-of Blocked --quiet 15 --once --json -
 			if w.ref = defaultBoard(); len(args) > 0 {
 				w.ref = args[0]
 			}
-			a.open = true
 			return w.run(ctx)
 		})
 	c.Long = watchLong
@@ -377,6 +374,12 @@ func (w *watch) find(ctx context.Context) error {
 			w.names[b.ID] = b.Name
 		}
 	}
+	if w.me == "" {
+		var err error
+		if w.me, err = w.a.me(ctx); err != nil {
+			return err
+		}
+	}
 	if w.found || len(w.into.refs)+len(w.outOf.refs) == 0 {
 		return nil
 	}
@@ -462,6 +465,8 @@ func (w *watch) handle(event string, data []byte) error {
 		gone := ""
 		if w.board != "" && e.Type == "board.deleted" {
 			gone = "The board was deleted."
+		} else if w.board != "" && e.Type == "board.removed" {
+			gone = "The board isn’t shared with you any more."
 		} else if e.Type == "list.deleted" && (w.into.has(e.ListID) || w.outOf.has(e.ListID)) {
 			gone = "A list that you follow was deleted."
 		}
@@ -655,5 +660,5 @@ func (w *watch) tell(e core.Event) string {
 	if about != "" {
 		s += about + "  "
 	}
-	return s + cmp.Or(e.Actor.Name, "Someone") + " " + did
+	return s + cmp.Or(e.Actor.To(w.me), "Someone") + " " + did
 }

@@ -7,8 +7,8 @@ app = "boardie-demo"
 primary_region = "iad"
 
 [env]
-  DEMO_VISITORS = "200"
-  DEMO_TRAFFIC_GB = "20"
+  DEMO_VISITORS = "3000"
+  DEMO_TRAFFIC_CENTS = "200"
 
 [[mounts]]
   source = "demo"
@@ -21,8 +21,8 @@ primary_region = "iad"
   min_machines_running = 1
   [http_service.concurrency]
     type = "connections"
-    hard_limit = 600
-    soft_limit = 500
+    hard_limit = 6500
+    soft_limit = 6000
   [[http_service.checks]]
     path = "/healthz"
     interval = "30s"

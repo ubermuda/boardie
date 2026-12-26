@@ -9,19 +9,43 @@ import (
 	"time"
 )
 
-// traffic counts what was sent this month. It is kept in a file, so that a
-// restart doesn't start from zero.
+// traffic counts what was sent this month, and about what that costs. It is kept in a file, so
+// that a restart doesn't start from zero.
 type traffic struct {
 	path string
-	max  int64
+	max  float64 // dollars
 	mu   sync.Mutex
 	kept struct {
-		Month string
-		Bytes int64
+		Month   string
+		Bytes   int64
+		Dollars float64
 	}
 }
 
-func openTraffic(path string, max int64) (*traffic, error) {
+// price is what Fly.io asks for a byte, by the region where a visitor comes in. It counts the
+// way to the visitor, and the one from the server to that region.
+type price float64
+
+const (
+	low    price = 0.026e-9 // North America and Europe
+	middle price = 0.055e-9 // Asia Pacific, Oceania, and South America
+	high   price = 0.17e-9  // Africa, India, and what isn't known
+)
+
+var prices = map[string]price{
+	"iad": low, "ewr": low, "ord": low, "dfw": low, "lax": low, "sjc": low, "yyz": low,
+	"ams": low, "arn": low, "cdg": low, "fra": low, "lhr": low,
+	"nrt": middle, "sin": middle, "syd": middle, "gru": middle,
+}
+
+func priceFor(r *http.Request) price {
+	if p, ok := prices[r.Header.Get("Fly-Region")]; ok {
+		return p
+	}
+	return high
+}
+
+func openTraffic(path string, max float64) (*traffic, error) {
 	t := &traffic{path: path, max: max}
 	b, err := os.ReadFile(path)
 	if err == nil {
@@ -30,20 +54,24 @@ func openTraffic(path string, max int64) (*traffic, error) {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
+	if t.kept.Dollars == 0 { // from before it was kept
+		t.kept.Dollars = float64(t.kept.Bytes) * float64(high)
+	}
 	return t, t.save() // fails now rather than later when it can't be written
 }
 
 func (t *traffic) month() {
 	if m := time.Now().UTC().Format("2006-01"); m != t.kept.Month {
-		t.kept.Month, t.kept.Bytes = m, 0
+		t.kept.Month, t.kept.Bytes, t.kept.Dollars = m, 0, 0
 	}
 }
 
-func (t *traffic) add(n int) {
+func (t *traffic) add(n int, p price) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.month()
 	t.kept.Bytes += int64(n)
+	t.kept.Dollars += float64(n) * float64(p)
 }
 
 func (t *traffic) sent() int64 {
@@ -53,7 +81,12 @@ func (t *traffic) sent() int64 {
 	return t.kept.Bytes
 }
 
-func (t *traffic) over() bool { return t.sent() >= t.max }
+func (t *traffic) over() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.month()
+	return t.kept.Dollars >= t.max
+}
 
 func (t *traffic) save() error {
 	t.sent()
@@ -79,6 +112,7 @@ const (
 type counted struct {
 	http.ResponseWriter
 	used  *traffic
+	price price
 	empty bool // only the headers were asked for
 }
 
@@ -93,6 +127,6 @@ func (w *counted) Write(b []byte) (int, error) {
 	}
 	http.NewResponseController(w.ResponseWriter).SetWriteDeadline(time.Now().Add(patience))
 	n, err := w.ResponseWriter.Write(b)
-	w.used.add(n)
+	w.used.add(n, w.price)
 	return n, err
 }

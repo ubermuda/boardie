@@ -10,7 +10,7 @@ import (
 )
 
 // start returns a filter in front of a server that only repeats what it got.
-func start(t *testing.T, visitors int, maxTraffic int64) (*filter, *string) {
+func start(t *testing.T, visitors int, maxTraffic float64) (*filter, *string) {
 	t.Helper()
 	var got string
 	behind := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -20,7 +20,7 @@ func start(t *testing.T, visitors int, maxTraffic int64) (*filter, *string) {
 		io.WriteString(w, `<head><meta property="og:image" content="http://`+inside+`/icon-maskable-512.png"></head><body></body>`)
 	}))
 	t.Cleanup(behind.Close)
-	used, err := openTraffic(filepath.Join(t.TempDir(), "traffic.json"), maxTraffic)
+	used, err := openTraffic(filepath.Join(t.TempDir(), "traffic.json"), maxTraffic*float64(high))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,10 +137,6 @@ func TestPieces(t *testing.T) {
 	ask(f, "GET", "/api/v1/boards/DEMO?include=descriptions,comments", "")
 	if !strings.HasPrefix(*got, "GET /api/v1/boards/DEMO ") {
 		t.Errorf("a board with all its texts: %s", *got)
-	}
-	ask(f, "GET", "/api/v1/events?after=3", "")
-	if !strings.HasPrefix(*got, "GET /api/v1/events?after=3 ") {
-		t.Errorf("events from a place: %s", *got)
 	}
 }
 

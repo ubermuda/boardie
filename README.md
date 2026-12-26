@@ -13,10 +13,7 @@
   <a href="https://demo.boardie.net/DEMO"><strong>Try the demo</strong></a>: one board that everybody shares, reset every hour.
 </p>
 
-| Light | Dark |
-| --- | --- |
-| ![A board named Community garden with four lists of cards, in light colors](docs/images/board-light.png) | ![The same board in dark colors](docs/images/board-dark.png) |
-| ![An open card with a description, a checklist, and a comment from an agent, in light colors](docs/images/card-light.png) | ![The same card in dark colors](docs/images/card-dark.png) |
+https://github.com/user-attachments/assets/1427d825-29fa-4336-91a9-fc4ec04ee178
 
 ## Why it exists
 
@@ -44,6 +41,11 @@ to do those well:
 - An API, an MCP server, and a command line tool for agents and scripts
 - A phone layout, and light and dark themes
 - [Its own icon and window](docs/install.md#give-it-its-own-icon-and-window) on phones and computers, without a native app
+
+| Light | Dark |
+| --- | --- |
+| ![A board named Community garden with four lists of cards, in light colors](docs/images/board-light.png) | ![The same board in dark colors](docs/images/board-dark.png) |
+| ![An open card with a description, a checklist, and a comment from an agent, in light colors](docs/images/card-light.png) | ![The same card in dark colors](docs/images/card-dark.png) |
 
 ## Host it
 

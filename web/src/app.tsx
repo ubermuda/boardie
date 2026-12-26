@@ -4,6 +4,7 @@ import { Page } from './bar'
 import { BoardMenu, BoardScreen } from './board'
 import { BoardsScreen } from './boards'
 import { About, answered, apple, install, offer, suggest, title } from './install'
+import { letters } from './keyboard'
 import { dismiss, fresh, lines, opened, recent, toggle, watch } from './recap'
 import { fromCli, path, rename } from './router'
 import { boardID, boardOf, boardPath, cardID, cardPath, installed, isCard, isID, loadBoard, loadCard, online, run, session, settled, shownBoard } from './store'
@@ -66,7 +67,7 @@ function Bar({ board, at }: { board: string | undefined; at: string }) {
   const [keys, setKeys] = useState(false)
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key !== '?' || /^(INPUT|TEXTAREA)$/.test((e.target as Element).tagName) || document.querySelector('dialog[open]')) return
+      if (!letters.value || e.key !== '?' || /^(INPUT|TEXTAREA)$/.test((e.target as Element).tagName) || document.querySelector('dialog[open]')) return
       e.preventDefault(); setKeys(true)
     }
     addEventListener('keydown', key)
@@ -91,7 +92,8 @@ const shortcuts = [['Move between cards', 'Arrow keys'], ['Move the card', 'Shif
 const Shortcuts = ({ close }: { close: () => void }) => (
   <Dialog label="Keyboard shortcuts" width={460} close={close}>
     <div class="head slim"><h2>Keyboard shortcuts</h2><button class="btn sm sec" onClick={close}>Close</button></div>
-    <div>{shortcuts.map(([does, key]) => <div class="row tight" key={key}><span class="grow">{does}</span><kbd>{key}</kbd></div>)}</div>
+    {!letters.value && <p class="hint gapped">Single-letter shortcuts are off. <a href="/settings/appearance" onClick={close}>Change this</a></p>}
+    <div>{shortcuts.filter(([, key]) => letters.value || key!.length > 1).map(([does, key]) => <div class="row tight" key={key}><span class="grow">{does}</span><kbd>{key}</kbd></div>)}</div>
   </Dialog>
 )
 

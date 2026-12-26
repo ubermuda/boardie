@@ -397,6 +397,10 @@ pub fn saveSession(c: C, r: R, token: []const u8, data: []const u8, expires: m.T
     _ = try c.run(r, "INSERT INTO sessions (token, data, expires) VALUES (?1, ?2, ?3) ON CONFLICT (token) DO UPDATE SET data = excluded.data, expires = excluded.expires", .{ token, Blob{ .bytes = data }, expires });
 }
 
+pub fn updateSession(c: C, r: R, token: []const u8, data: []const u8) E!void {
+    _ = try c.run(r, "UPDATE sessions SET data = ?2 WHERE token = ?1", .{ token, Blob{ .bytes = data } });
+}
+
 pub fn deleteSession(c: C, r: R, token: []const u8) E!usize {
     return c.run(r, "DELETE FROM sessions WHERE token = ?1", .{token});
 }

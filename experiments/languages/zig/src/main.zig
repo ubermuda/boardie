@@ -15,6 +15,8 @@ const network = @import("network.zig");
 const postgres = @import("postgres.zig");
 const access = @import("access.zig");
 const signin = @import("signin.zig");
+const oidc = @import("oidc.zig");
+const Fetch = @import("fetch.zig").Fetch;
 const Config = @import("config.zig").Config;
 const Limit = @import("limits.zig").Limit;
 const Request = rules.Request;
@@ -73,6 +75,8 @@ pub fn main(init: std.process.Init) !void {
         .access = undefined,
         .requests = .{ .gpa = gpa, .most = config.requests },
         .guesses = .{ .gpa = gpa, .most = 10 },
+        .trips = .{ .gpa = gpa, .most = 30 },
+        .fetch = .init(gpa, io),
         .web = try .init(a, config.url),
     };
     var start: Request = .{ .io = io, .a = a };
@@ -202,6 +206,8 @@ const Route = enum {
     @"POST /password",
     @"POST /password/forgot",
     @"POST /password/reset",
+    @"POST /oidc/start",
+    @"DELETE /oidc",
     @"GET /settings/sign-in",
     @"PATCH /settings/sign-in",
     @"GET /agents",
@@ -244,7 +250,7 @@ const Route = enum {
     /// The route and the ID in a path.
     fn public(route: Route) bool {
         return switch (route) {
-            .@"GET /session", .@"POST /session", .@"DELETE /session", .@"POST /setup", .@"POST /setup/skip", .@"POST /password/forgot", .@"POST /password/reset" => true,
+            .@"GET /session", .@"POST /session", .@"DELETE /session", .@"POST /setup", .@"POST /setup/skip", .@"POST /oidc/start", .@"POST /password/forgot", .@"POST /password/reset" => true,
             else => false,
         };
     }
@@ -285,7 +291,7 @@ const Query = struct {
         return std.Uri.percentDecodeInPlace(out);
     }
 
-    fn get(q: Query, a: Allocator, name: []const u8) Allocator.Error![]const u8 {
+    pub fn get(q: Query, a: Allocator, name: []const u8) Allocator.Error![]const u8 {
         var it = q;
         while (try it.next(a)) |p| if (eql(u8, p[0], name)) return p[1];
         return "";
@@ -355,6 +361,8 @@ pub const App = struct {
     access: access.Access,
     requests: Limit,
     guesses: Limit,
+    trips: Limit,
+    fetch: Fetch,
     web: web.Web,
 
     /// Memory of earlier requests, for the next ones.
@@ -433,7 +441,7 @@ pub const App = struct {
         const method = request.head.method;
 
         if (eql(u8, path, "/healthz")) return respond(request, 200, "ok", &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }});
-        if (!std.mem.startsWith(u8, path, "/api/") and !isPage(path)) return app.file(a, request, path, h);
+        if (!std.mem.startsWith(u8, path, "/api/") and !isPage(path) and !eql(u8, path, oidc.callback)) return app.file(a, request, path, h);
         var r: Request = .{ .io = app.io, .a = a };
         if (method == .GET and eql(u8, path, "/api/v1/events")) {
             var s = app.follow(&r, h, query, peer) catch |e| return failure(&r, request, e);
@@ -590,9 +598,11 @@ pub const App = struct {
 
     fn answer(app: *App, r: *Request, method: []const u8, path: []const u8, query: Query, h: Headers, body: []const u8, peer: network.Address) E!Reply {
         const rest = std.mem.cutPrefix(u8, path, "/api/v1");
-        if (rest == null and !isPage(path)) return nothing(r);
+        const back = eql(u8, path, oidc.callback) and eql(u8, method, "GET");
+        if (rest == null and !isPage(path) and !back) return nothing(r);
         var c = try app.enter(r, method, query, h, body, peer);
         if (rest) |x| return api(&c, method, x);
+        if (back) return oidc.finish(&c);
         if (isPage(path)) return page(&c, path);
         return nothing(r);
     }
@@ -631,6 +641,8 @@ pub const App = struct {
             .@"POST /password" => return signin.changePassword(c),
             .@"POST /password/forgot" => return signin.forgot(c),
             .@"POST /password/reset" => return signin.reset(c),
+            .@"POST /oidc/start" => return oidc.start(c),
+            .@"DELETE /oidc" => return oidc.unlink(c),
             .@"GET /settings/sign-in" => return signin.settings(c),
             .@"PATCH /settings/sign-in" => return signin.changeSettings(c),
             .@"GET /agents" => return signin.agents(c),
@@ -913,4 +925,5 @@ test {
     _ = network;
     _ = access;
     _ = @import("limits.zig");
+    _ = oidc;
 }

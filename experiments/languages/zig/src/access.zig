@@ -285,6 +285,16 @@ pub const Access = struct {
         try store.saveSession(t.c, r, sessionKey(&b, token), data, .{ .us = r.now().us + lasts * 1_000_000 });
     }
 
+    /// Keeps what a visit to a provider needs with a session, or removes it.
+    pub fn keepTrip(t: *Tx, token: []const u8, trip: ?Session.Trip) E!void {
+        var b: [43]u8 = undefined;
+        const key = sessionKey(&b, token);
+        const data = try store.session(t.c, t.r, key) orelse return;
+        var s = std.json.parseFromSliceLeaky(Session, t.r.a, data.bytes, .{ .ignore_unknown_fields = true }) catch return;
+        s.trip = trip;
+        try store.updateSession(t.c, t.r, key, try rules.json(t.r.a, s));
+    }
+
     pub fn endSession(t: *Tx, token: []const u8) E!void {
         var b: [43]u8 = undefined;
         if (try store.deleteSession(t.c, t.r, sessionKey(&b, token)) > 0) t.recheck = true;

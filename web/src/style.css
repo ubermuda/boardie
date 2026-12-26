@@ -233,7 +233,10 @@ body:not(.dragging) .card:active { background: color-mix(in oklab, var(--act) 9%
   .kh { flex-wrap: wrap } .kh .field.bare { flex-basis: calc(100% - 26px) } .kh .hint { margin-right: auto } .kh .mark { order: 1 } .kh .btn { order: 2 }
   /* The face is in line with the name, and the text is under both. */
   .cm { gap: 6px 10px } .cm > div { display: contents } .cm > div > :not(.cmh) { grid-column: 1 / -1 } .cma { margin-top: -6px }
-  .lists { padding: 12px 12px max(12px, var(--low)); gap: 12px } h1 { font-size: 28px } .over { padding: 10px 8px } .wrap { padding-top: 22px }
+  .lists { padding: 12px 12px max(12px, var(--low)); gap: 12px }
+  /* A swipe ends with a list at the edge. drag.ts turns that off while something is held. */
+  .lists { scroll-snap-type: x mandatory; scroll-padding: 0 12px } .list { scroll-snap-align: start } .addl { scroll-snap-align: end }
+  h1 { font-size: 28px } .over { padding: 10px 8px } .wrap { padding-top: 22px }
   .set { grid-template-columns: minmax(0, 1fr); gap: 16px; padding-inline: 14px } .set .foot { grid-column: 1; padding: 0 4px; gap: 6px 14px } .foot .room { display: none } .set .tabs { display: flex; overflow-x: auto; scrollbar-width: none } .set .tab { flex: none; padding: 0 8px; font-size: 14px } .set .tab svg { display: none }
   .sheet { padding: 20px 16px } .sheet .acts.wraps > .btn { padding-inline: 12px } .row.split { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px } .split > .mid { display: contents } .split .hint { grid-area: 2 / 1 / auto / span 2 } .in { padding-left: 0 } .box { padding: 15px } .code { flex-direction: column; gap: 4px; padding: 8px 13px 11px } .code pre { width: 100%; font-size: 13.5px }
 }

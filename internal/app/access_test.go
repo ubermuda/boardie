@@ -1,7 +1,9 @@
 package app_test
 
 import (
+	"bytes"
 	"crypto/sha256"
+	"log/slog"
 	"net/http"
 	"net/netip"
 	"regexp"
@@ -96,6 +98,42 @@ func TestGuessingIsSlowedDown(t *testing.T) {
 	}
 	c.fails(429, "POST", "/api/v1/session", map[string]any{"email": email, "password": password})
 	in.from(home).ok("POST", "/api/v1/session", map[string]any{"email": email, "password": password}, nil)
+}
+
+// Someone at the same address, such as behind a proxy that isn't listed, can't use up the
+// attempts of a browser that signed in before.
+func TestKnownBrowsersHaveTheirOwnAttempts(t *testing.T) {
+	var logged bytes.Buffer
+	was := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	defer slog.SetDefault(was)
+	in := start(t, func(c *config.Config) { c.TrustedProxies = nil })
+	owner := in.setUp()
+	owner.want("open", true)
+	owner.ok("DELETE", "/api/v1/session", nil, nil)
+	right, wrong := obj{"email": email, "password": password}, obj{"email": email, "password": "wrong password"}
+
+	stranger := in.from("198.51.100.4")
+	for range 10 {
+		stranger.send("POST", "/api/v1/session", wrong)
+	}
+	stranger.fails(429, "POST", "/api/v1/session", right)
+	owner.ok("POST", "/api/v1/session", right, nil)
+	owner.want("open", true)
+	owner.ok("DELETE", "/api/v1/session", nil, nil)
+
+	// It gives no access, can't be made up, and has the same limit.
+	owner.fails(401, "GET", "/api/v1/boards", nil)
+	stranger.head = map[string]string{"Cookie": "boardie-known=MADEUP.MADEUP"}
+	stranger.fails(429, "POST", "/api/v1/session", right)
+	for range 10 {
+		owner.send("POST", "/api/v1/session", wrong)
+	}
+	owner.fails(429, "POST", "/api/v1/session", right)
+
+	if n := strings.Count(logged.String(), "BOARDIE_TRUSTED_PROXIES"); n != 1 {
+		t.Fatalf("the log mentions the proxy %d times: %s", n, logged.String())
+	}
 }
 
 // Every call in the API description must refuse a stranger, unless it is one
@@ -531,6 +569,24 @@ func TestReference(t *testing.T) {
 		t.Fatalf("the reference: %d", status)
 	}
 	in.from(outside).fails(404, "GET", "/api/v1/nothing", nil)
+}
+
+func TestAgentIDsInCapitals(t *testing.T) {
+	in := start(t)
+	owner := in.setUp()
+	_, id := in.agent(owner, "Script")
+	ch := owner.follow("")
+	at := "/api/v1/agents/" + strings.ToUpper(id)
+	owner.ok("PATCH", at, obj{"name": "Robot"}, nil)
+	next(t, ch)
+	owner.ok("DELETE", at, nil, nil)
+	if e := next(t, ch); !strings.Contains(e.data, id) {
+		t.Fatal(e.data)
+	}
+	var left []thing
+	if owner.ok("GET", "/api/v1/agents", nil, &left); len(left) != 0 {
+		t.Fatal(left)
+	}
 }
 
 func TestResetLinkExpires(t *testing.T) {

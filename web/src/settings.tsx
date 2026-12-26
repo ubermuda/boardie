@@ -257,7 +257,6 @@ const HiddenVisits = ({ on, off, set }: { on: boolean; off?: boolean; set: (on: 
 
 const why: Record<string, string> = {
   outside: 'This connection comes from a public network, so it always has to sign in.',
-  proxy: 'This connection comes through a reverse proxy the app doesn’t know, so it always has to sign in. List the proxy in BOARDIE_TRUSTED_PROXIES to change that.',
   hidden: 'Docker hides where this connection comes from, so it doesn’t count as local and has to sign in.',
   address: 'This isn’t the app’s own address, so it always has to sign in here.',
 }
@@ -295,11 +294,12 @@ function SignIn() {
   const unlink = () => { if (!s.email && s.localSignIn !== 'skip') { problem.value = `Nobody could get in without ${name}. Add an email and password first, or choose “No sign-in”.`; return } question.value = { title: `Disconnect ${name}?`, text: s.email ? `You won’t be able to sign in with ${name} until you connect it again. Every other browser is signed out.` : `There is no password, so Boardie will only open on your local network. ${s.local ? 'Browsers on a public network are signed out.' : 'This browser isn’t on it, so it is signed out too.'}`, label: 'Disconnect', wait: true, yes: async () => { if (await run('DELETE', '/oidc')) { if (!s.email) return location.reload(); await load(); toast(`${name} is disconnected`) } } } }
   return (
     <div class="rows">
+      {s.notLocal === 'proxy' && <div class="row"><p class="alert">Boardie doesn’t know the reverse proxy in front of it, so everyone behind it counts as one visitor and has to sign in. List its address in BOARDIE_TRUSTED_PROXIES, and have it send X-Forwarded-For.</p></div>}
       <div class="row split"><div class="mid"><h3>Email and password</h3><p class="hint">{s.email || 'Not set up'}</p></div><button class="btn sm sec" ref={opener} aria-expanded={changing} onClick={() => setChanging(!changing)}>{s.email ? 'Change password' : <><Plus />Add</>}</button></div>
       {changing && (s.email ? <ChangePassword close={close} leave={leave} /> : <AddPassword close={close} leave={leave} done={load} />)}
       {name && <div class="row"><div class="mid"><h3>{name}</h3><p class="hint">{s.oidcLinked ? 'Connected' : 'Not connected yet'}</p></div>
         {s.oidcLinked ? <button class="btn sm sec" onClick={unlink}>Disconnect</button> : <Act class="btn sm sec" act={link}>Connect</Act>}</div>}
-      <div class="row"><div class="mid"><h3>On your local network</h3><p class="hint">{!closed ? fromPublic(s.localSignIn === 'skip' && s.hiddenIsLocal) : `There is no account, so anyone ${s.hiddenIsLocal ? 'who gets in' : 'on it'} can change these settings too${s.hiddenIsLocal ? '' : ', and nobody gets in from a public network'}. To change that, add an email and password.`}{!s.local && s.notLocal && <><br />{why[s.notLocal]}</>}</p>
+      <div class="row"><div class="mid"><h3>On your local network</h3><p class="hint">{!closed ? fromPublic(s.localSignIn === 'skip' && s.hiddenIsLocal) : `There is no account, so anyone ${s.hiddenIsLocal ? 'who gets in' : 'on it'} can change these settings too${s.hiddenIsLocal ? '' : ', and nobody gets in from a public network'}. To change that, add an email and password.`}{why[s.notLocal!] && <><br />{why[s.notLocal!]}</>}</p>
         <div class="opts"><Networks value={s.localSignIn === 'unset' ? 'ask' : s.localSignIn} pick={pick} only={closed} /></div>
         {s.localSignIn === 'skip' && (s.hiddenIsLocal || s.notLocal === 'hidden') && <HiddenVisits on={s.hiddenIsLocal} off={closed && s.hiddenIsLocal} set={hide} />}</div></div>
       {!closed && <div class="row"><div class="mid"><h3>This browser</h3><p class="hint">You’re signed in.</p></div><Act class="btn sm sec" act={signOut}>Sign out</Act></div>}

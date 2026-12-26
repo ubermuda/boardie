@@ -26,6 +26,24 @@ export function Switcher({ board }: { board: string | undefined }) {
     addEventListener('keydown', key)
     return () => removeEventListener('keydown', key)
   }, [])
+  // Six quick taps on it. The menu opens and closes meanwhile, so they don't all reach the bird.
+  useEffect(() => {
+    let taps = 0, last = 0
+    const tap = (e: MouseEvent) => {
+      const on = document.elementsFromPoint(e.clientX, e.clientY).includes(bird.current!)
+      taps = !on ? 0 : e.timeStamp - last < 600 ? taps + 1 : 1
+      last = e.timeStamp
+      if (taps < 6 || !document.querySelector('.lists') || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+      taps = 0
+      e.preventDefault(); e.stopPropagation(); setOpen(null)
+      // An iPhone only asks during a tap, so this can't wait for the download.
+      const phone = globalThis.DeviceMotionEvent as { requestPermission?: () => Promise<string> } | undefined
+      const motion = phone?.requestPermission?.() ?? Promise.resolve()
+      import('./snow').then((m) => m.snow(motion), () => {})
+    }
+    addEventListener('click', tap, true)
+    return () => removeEventListener('click', tap, true)
+  }, [])
   return (
     <>
       {/* It is still a link, so that all boards can be opened in a new tab. */}

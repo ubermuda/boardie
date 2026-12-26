@@ -189,10 +189,7 @@ func (p place) to() boards.Placement { return boards.Placement{After: p.After, F
 
 func (s *Server) tools(srv *toolbox) {
 	type (
-		none    struct{}
-		boardID struct {
-			BoardID core.ID `json:"boardId" jsonschema:"ID or code, such as HOME"`
-		}
+		none   struct{}
 		cardID struct {
 			CardID core.ID `json:"cardId" jsonschema:"ID or code, such as HOME-42"`
 		}

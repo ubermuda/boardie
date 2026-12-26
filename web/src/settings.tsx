@@ -8,8 +8,8 @@ import { harnesses, skill, skillRef, type Step } from './harnesses'
 import { letters, setLetters } from './keyboard'
 import { leave, Out, Switch } from './me'
 import { About, apple, install, offer, title } from './install'
-import { go, rename } from './router'
-import { canEdit, loadAgents, loadPeople, online, problem, run, session, setMe, shownAgents, shownBoard, shownPeople, track } from './store'
+import { go } from './router'
+import { canEdit, loadAgents, loadPeople, online, problem, run, session, setMe, shownAgents, shownPeople, track } from './store'
 import { seasonal, setSeasonal } from './seasons'
 import { setTheme, theme, type Theme } from './theme'
 import { toast } from './toast'
@@ -272,9 +272,7 @@ function useSignIn() {
 
 function People() {
   const all = shownPeople.value, { s, set, load } = useSignIn()
-  const [inviting, setInviting] = useState<Invite | 'form' | null>(location.hash ? 'form' : null), opener = useRef<HTMLButtonElement>(null)
-  // The next invite isn't for that board.
-  useEffect(() => { if (!inviting && location.hash) rename('/settings/people') }, [inviting])
+  const [inviting, setInviting] = useState<Invite | 'form' | null>(null), opener = useRef<HTMLButtonElement>(null)
   useEffect(() => { loadPeople().catch(() => { problem.value = 'The people couldn’t be loaded. Try again.' }) }, [])
   if (!s || !all) return <Wait />
   const pick = async (v: 'ask' | 'skip') => {
@@ -291,7 +289,7 @@ function People() {
     <p class="soft">Everyone who uses this Boardie. They see the boards they make, and the ones that are shared with them.</p>
     <div class="acts"><button class="btn" ref={opener} aria-expanded={!!inviting} disabled={!!inviting && inviting !== 'form'} onClick={() => setInviting(inviting ? null : 'form')}><Join />Invite someone</button></div>
     {inviting === 'form' && <InviteForm close={close} leave={() => setInviting((i) => i === 'form' ? null : i)} made={setInviting} />}
-    {inviting && inviting !== 'form' && <Box key={inviting.url}><div><h3>Send this link to {inviting.person.name}</h3><p class="hint">It works once, for 7 days, and can’t be shown again. Boardie doesn’t send it for you.</p></div><Code text={inviting.url} first /><div class="acts"><button class="btn" onClick={close}>Done</button></div></Box>}
+    {inviting && inviting !== 'form' && <Sent key={inviting.url} invite={inviting} close={close} />}
     <div class="rows">
       {all.map((p) => <PersonLine key={p.id} p={p} made={setInviting} />)}
       {s.notLocal === 'proxy' && <div class="row"><p class="alert">Boardie doesn’t know the reverse proxy in front of it, so everyone behind it counts as one visitor and has to sign in. List its address in BOARDIE_TRUSTED_PROXIES, and have it send X-Forwarded-For.</p></div>}
@@ -318,19 +316,21 @@ function PersonLine({ p, made }: { p: Somebody; made: (i: Invite) => void }) {
   )
 }
 
-function InviteForm({ close, leave, made }: { close: () => void; leave: () => void; made: (i: Invite) => void }) {
+const Sent = ({ invite, close }: { invite: Invite; close: () => void }) => <Box><div><h3>Send this link to {invite.person.name}</h3><p class="hint">It works once, for 7 days, and can’t be shown again. Boardie doesn’t send it for you.</p></div><Code text={invite.url} first /><div class="acts"><button class="btn" onClick={close}>Done</button></div></Box>
+/** To invite somebody to one board. `children` asks what they can do there, and `add` puts them on it. */
+export function Inviting({ close, leave, add, children }: { close: () => void; leave: () => void; add: (person: string) => Promise<unknown>; children: ComponentChildren }) {
+  const [made, setMade] = useState<Invite | null>(null)
+  return made ? <Sent invite={made} close={close} /> : <InviteForm close={close} leave={leave} made={setMade} add={add}>{children}</InviteForm>
+}
+
+function InviteForm({ close, leave, made, add, children }: { close: () => void; leave: () => void; made: (i: Invite) => void; add?: (person: string) => Promise<unknown>; children?: ComponentChildren }) {
   const [name, setName] = useState(''), { send, busy, alert } = useForm()
-  // Somebody who came from the window to share a board wants them on it.
-  const board = location.hash.split('=')[1], on = board && shownBoard(board).value?.board.name
-  const invite = async () => {
-    const r = await call<Invite>('POST', '/invites', { name })
-    if (board) await run('PUT', `/boards/${board}/people/${r.data.person.id}`, { role: 'write' })
-    return r
-  }
+  const invite = async () => { const r = await call<Invite>('POST', '/invites', { name }); await add?.(r.data.person.id); return r }
   return (
     <Box close={close} leave={leave}>
       <form class="stack" onSubmit={async (e) => { e.preventDefault(); const r = await send(invite); if (r) { made(r.data); loadPeople().catch(() => {}) } }}>
-        <div><label class="l" for="in">Name</label><input class="field" id="in" ref={focus} maxLength={80} autocomplete="off" value={name} onInput={(e) => setName(e.currentTarget.value)} /><p class="hint under">They can still change it.{board && ` They also get on ${on ?? 'that board'}, with read and write access.`}</p>{alert}</div>
+        <div><label class="l" for="in">Name</label><input class="field" id="in" ref={focus} maxLength={80} autocomplete="off" value={name} onInput={(e) => setName(e.currentTarget.value)} /><p class="hint under">They can still change it.</p>{alert}</div>
+        {children}
         <div class="acts"><button class="btn" type="submit" {...saving(busy)}>Make a link</button><button class="btn sec" type="button" onClick={close}>Cancel</button></div>
       </form>
     </Box>

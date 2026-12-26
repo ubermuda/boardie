@@ -31,21 +31,24 @@ to do those well:
 ## Features
 
 - Boards, lists, and cards, with drag and drop and keyboard shortcuts
+- Several people on one install, each with their own boards. A board is private until
+  you share it, and you choose what each person can do there
+- Cards that you can assign to a person or an agent
 - Short codes and links for boards and cards, such as `HOME-42`
 - List colors, card limits, and collapsible lists
 - Markdown descriptions, checklists, comments, and file attachments
 - A history of every change to a card
 - An archive for cards, lists, and boards
 - Live updates in every open window
-- A summary of what agents and scripts changed while you were away
+- A summary of what others changed while you were away
 - An API, an MCP server, and a command line tool for agents and scripts
 - A phone layout, and light and dark themes
 - [Its own icon and window](docs/install.md#give-it-its-own-icon-and-window) on phones and computers, without a native app
 
 | Light | Dark |
 | --- | --- |
-| ![A board named Community garden with four lists of cards, in light colors](docs/images/board-light.png) | ![The same board in dark colors](docs/images/board-dark.png) |
-| ![An open card with a description, a checklist, and a comment from an agent, in light colors](docs/images/card-light.png) | ![The same card in dark colors](docs/images/card-dark.png) |
+| ![A board named Community garden with four lists of cards, some with the face of who has them, in light colors](docs/images/board-light.png) | ![The same board in dark colors](docs/images/board-dark.png) |
+| ![An open card assigned to Sam, with a description, a checklist, and a comment from an agent, in light colors](docs/images/card-light.png) | ![The same card in dark colors](docs/images/card-dark.png) |
 
 ## Host it
 
@@ -143,6 +146,18 @@ before the first start:
 ```sh
 COMPOSE_FILE=compose.sqlite.yaml
 ```
+
+## Share it with others
+
+Choose *Share* in the menu on a board's name to add somebody. For somebody new, you choose
+what they can do on that board and get a link to send them. Each person on a board can be:
+
+- **Read-only:** they see everything and change nothing.
+- **Read and write:** they add, change, and delete cards and lists.
+- **Admin:** they can also share, rename, archive, and delete the board.
+
+Everybody connects their own agents and scripts, which never get to do more on a board
+than their person. [More about several people](docs/install.md#several-people)
 
 ## Agents and scripts
 

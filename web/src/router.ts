@@ -15,7 +15,7 @@ export function view(file: string) {
 export function go(to: string, replace = false) {
   if (to === path.value) return
   history[replace ? 'replaceState' : 'pushState']({ inApp: true }, '', to)
-  path.value = location.pathname // without what follows a #
+  path.value = to
   viewing.value = undefined
 }
 

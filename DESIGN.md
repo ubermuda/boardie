@@ -622,9 +622,9 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
   something.
 - ★ *Share* is in the menu on the board name, with the icon that phones use for it.
 - ★ The window to share a board lists only who is on it, each with what they may do. *Add
-  someone* opens a menu with everybody else, and the way to invite somebody new. ★ That
-  leads to *People* in the settings, with the form already open. It says that they get on
-  that board too, and with which access.
+  someone* opens a menu with everybody else, and the way to invite somebody new.
+- ★ Inviting somebody to a board happens in that window too: their name, what they can do on
+  the board, and then the link. Nobody is sent to the settings for it.
 - ★ *Remove from board* is the last choice in the menu of a person's access, under a line. It
   asks nothing, because adding them again undoes it. Leaving a board asks, because there is no
   way back without somebody's help.

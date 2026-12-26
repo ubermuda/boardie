@@ -55,7 +55,7 @@ func TestPeopleDontWait(t *testing.T) {
 		t.Fatal("it isn't empty")
 	}
 	m.Share(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		if err := Take(core.WithActor(r.Context(), core.Actor{OwnerID: "0198c0de-1111-7000-8000-000000000001"}), 1<<20); err != nil {
+		if err := Take(core.WithActor(r.Context(), core.Actor{OwnerID: "0198c0de-1111-7000-8000-000000000001", PersonID: "0198c0de-1111-7000-8000-000000000001"}), 1<<20); err != nil {
 			t.Error(err)
 		}
 	})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))

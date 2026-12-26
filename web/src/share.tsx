@@ -6,7 +6,7 @@ import { Choose } from './choose'
 import { go } from './router'
 import { loadPeople, problem, run, session, shownBoard, shownPeople } from './store'
 import type { Role } from './types'
-import { Act, Close, Dialog, icon, Mug, Plus, question, State, Join } from './ui'
+import { Act, Close, Dialog, icon, Mug, Plus, question, State, Join, later } from './ui'
 
 const roles = [
   { id: 'read', name: 'Read-only', text: 'See everything, change nothing', icon: icon(Eye) },
@@ -16,10 +16,14 @@ const roles = [
 const off = { id: '', name: 'Remove from board', text: 'They don’t see it any more', icon: icon(UserMinus), apart: true }
 const out = { ...off, name: 'Leave this board', text: 'You don’t see it any more', icon: icon(LogOut) }
 
+// The part with the settings has it, for *People*.
+const Inviting = later(() => import('./settings').then((m) => m.Inviting))
+
 export function Share({ id, close }: { id: string; close: () => void }) {
   const b = shownBoard(id).value, all = shownPeople.value, me = session.value.person!
   // What was picked shows at once, until the server's answer is here.
   const [picked, setPicked] = useState<Record<string, Role | ''>>({}), [adding, setAdding] = useState<{ keys: boolean } | null>(null)
+  const [inviting, setInviting] = useState<Role | null>(null)
   const add = useRef<HTMLButtonElement>(null)
   useEffect(() => setPicked({}), [b?.people])
   useEffect(() => { loadPeople().catch(() => { problem.value = 'The people couldn’t be loaded. Try again.' }) }, [])
@@ -52,11 +56,14 @@ export function Share({ id, close }: { id: string; close: () => void }) {
       {admin ? (more.length > 0 || me.owner) && <div><button class="btn sec" ref={add} aria-haspopup="menu" aria-expanded={!!adding} onClick={(e) => setAdding({ keys: !e.detail })}><Plus />Add someone</button></div>
         : <Act class="btn sec" quiet act={async () => leave()}>Leave this board</Act>}
       {admin && on.length < 2 && !more.length && !me.owner && <p>Nobody else uses this Boardie yet.</p>}
+      {inviting && <Inviting close={() => { setInviting(null); shut() }} leave={() => setInviting(null)} add={(person) => set(person, inviting)}>
+        <div><p class="l">Access</p><Choose label="Access" value={inviting} options={roles} pick={(to) => setInviting(to as Role)} /></div>
+      </Inviting>}
       <p class="hint">Someone’s agents can do what that person can do here, and never more.</p>
       {r && <div class="veil" onClick={(e) => { if (e.target === e.currentTarget) shut() }}>
         <Menu x={r.left} y={r.bottom + 6} above={r.top - 6} width={250} label="Add someone" take={adding.keys || 'menu'} close={shut}>
           {more.map((p) => <button key={p.id} class="item" role="menuitem" onClick={() => { shut(); set(p.id, 'write') }}><Mug p={p} class="s20" /><span class="cut">{p.name}</span></button>)}
-          {me.owner && <button class="item" role="menuitem" data-apart={more.length > 0} onClick={() => { close(); go('/settings/people#invite=' + id) }}><Join />Invite someone new</button>}
+          {me.owner && <button class="item" role="menuitem" data-apart={more.length > 0} onClick={() => { setAdding(null); setInviting('write') }}><Join />Invite someone new</button>}
         </Menu>
       </div>}
     </Dialog>

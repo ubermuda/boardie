@@ -15,10 +15,11 @@ func (s *Service) Card(ctx context.Context, id core.ID) (v CardView, err error) 
 		return v, err
 	}
 	// Everything else on a card is small, but it can have any number of comments.
-	if id, err = s.cardID(ctx, a.OwnerID, id); err != nil {
+	c, err := s.card(ctx, a, id)
+	if err != nil {
 		return v, err
 	}
-	n, err := s.store.CommentsSize(ctx, id)
+	n, err := s.store.CommentsSize(ctx, c.ID)
 	if err == nil {
 		err = room.Take(ctx, n)
 	}

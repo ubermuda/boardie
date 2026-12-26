@@ -103,16 +103,22 @@ func TestOnlyCardsCanChange(t *testing.T) {
 
 func TestTexts(t *testing.T) {
 	for text, want := range map[string]int{
-		`Buy 1/2 a bag: "soil"`:   200,
-		"https://example.com":     422,
-		"www.example.com":         422,
-		"[here](x)":               422,
-		"[here]: x":               422,
-		"<a href=x>":              422,
-		"me@example.com":          422,
-		strings.Repeat("é", 2000): 200,
-		strings.Repeat("a", 2001): 422,
-		strings.Repeat("a", 9000): 413,
+		`Buy 1/2 a bag: "soil"`:    200,
+		"https://example.com":      422,
+		"www.example.com":          422,
+		"[here](x)":                422,
+		"[here]: x":                422,
+		"<a href=x>":               422,
+		"me@example.com":           422,
+		"<http:example.com>":       422,
+		"<HTTPS:example.com>":      422,
+		"<mailto:me>":              422,
+		"<tel:123>":                422,
+		"[here](http:example.com)": 422,
+		"Hotel: book by 10:30":     200,
+		strings.Repeat("é", 2000):  200,
+		strings.Repeat("a", 2001):  422,
+		strings.Repeat("a", 9000):  413,
 	} {
 		f, _ := start(t, 10, 1e9)
 		body := `{"title":"` + strings.ReplaceAll(text, `"`, `\"`) + `"}`

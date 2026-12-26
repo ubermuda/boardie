@@ -56,7 +56,7 @@ var (
 	newCard  = regexp.MustCompile(`^/api/v1/lists/[^/]+/cards$`)
 	newOther = regexp.MustCompile(`/(checklists|items|comments)$`)
 	// Everything that the app would make a link of.
-	link = regexp.MustCompile(`(?i)//|\]\s*[(:]|www\.|href|mailto:|tel:|\S@\S+\.\S`)
+	link = regexp.MustCompile(`(?i)//|\]\s*[(:]|www\.|href|<(https?|mailto|tel):|\S@\S+\.\S`)
 )
 
 var noDeadline time.Time

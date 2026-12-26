@@ -41,6 +41,9 @@ export const online = signal(true)
 export const archiveChanged = signal(0)
 /** Another version than the one this page came from, once the server runs that. It has no name when that isn't known. */
 export const installed = signal<{ version?: string | undefined } | null>(null)
+export const repo = 'https://github.com/ubermuda/boardie'
+/** The release notes of a version. Only a published one has them, not one that somebody built. */
+export const notesOf = (version = '') => /^\d[^+]*$/.test(version) && `${repo}/releases/tag/v${version}`
 let running: string | undefined, mine: string | undefined
 /** Cards an agent or script just changed. The highlight is hot, then it cools down. */
 export type Touch = 'hot' | 'cool'

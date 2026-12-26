@@ -1,4 +1,4 @@
-import { Snowflake } from 'lucide'
+import { Archive as ArchiveShape, Check, Clock, Link, RefreshCw, Snowflake, Trash, TriangleAlert, Undo2 } from 'lucide'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Page } from './bar'
 import { BoardMenu, BoardScreen } from './board'
@@ -7,11 +7,11 @@ import { About, answered, apple, install, offer, suggest, title } from './instal
 import { letters } from './keyboard'
 import { dismiss, fresh, lines, opened, recent, show, watch } from './recap'
 import { fromCli, path, rename } from './router'
-import { boardID, boardOf, boardPath, cardID, cardPath, installed, isCard, isID, loadBoard, loadCard, online, run, session, settled, shownBoard } from './store'
+import { boardID, boardOf, boardPath, cardID, cardPath, installed, isCard, isID, loadBoard, loadCard, notesOf, online, run, session, settled, shownBoard } from './store'
 import { season, seasonal, snowing, toggleSnow } from './seasons'
 import { Switcher } from './switcher'
-import { shownToast } from './toast'
-import { Act, Ask, Close, Dialog, Down, icon, focus, later, plural, question, State, Wait } from './ui'
+import { type Kind, shownToast } from './toast'
+import { Act, Ask, Close, Dialog, Down, icon, focus, later, Logo, plural, question, State, Wait } from './ui'
 
 const CardDialog = later(() => import('./rest').then((m) => m.CardDialog))
 const Archive = later(() => import('./rest').then((m) => m.ArchiveScreen))
@@ -97,13 +97,14 @@ const Shortcuts = ({ close }: { close: () => void }) => (
   </Dialog>
 )
 
+const Past = icon(Clock), Version = icon(RefreshCw)
 /** What happened on the board while nobody was looking. */
 function Recap({ board }: { board: string | undefined }) {
   const n = lines.value.length, open = opened.value
   const says = <b role="status">{recent.value ? 'Recent changes' : plural(n, 'change') + ' while you were away'}</b>
   return <div>{(n > 0 || open) && (
     <section class={'news recap ' + (!open && fresh.value?.touch || '')} aria-label={recent.value ? 'Recent changes' : 'While you were away'}>
-      {open ? <div class="sum">{says}</div> : <button class="sum" aria-expanded={false} onClick={show}>{says}<Down /></button>}
+      {open ? <div class="sum"><Past />{says}</div> : <button class="sum" aria-expanded={false} onClick={show}><Past />{says}<Down /></button>}
       {/* The arrow is gone once it is open, so the focus goes to what closes it. */}
       <button key={open} class="ico" ref={open ? focus : null} data-tip={open ? 'Close' : 'Dismiss'} aria-label={open ? 'Close' : 'Dismiss'} onClick={dismiss}><Close size={14} /></button>
       {open && board && <RecapList board={board} />}
@@ -124,16 +125,17 @@ function News() {
   const { update } = session.value, there = path.value === '/settings/updates'
   const seen = () => { run('POST', '/updates/dismiss', { version: update!.version }); session.value = { ...session.value, update: undefined } }
   useEffect(() => { if (update && there) seen() }, [update, there])
-  const other = installed.value
-  if (other) return <div role="status"><div class="news"><p><b>{other.version ? `Boardie ${other.version}` : 'Another version'} is installed</b><Act class="link" act={reload}>Reload this page</Act></p><button class="ico" onClick={() => { installed.value = null }}><Close size={14} label="Dismiss" /></button></div></div>
-  return <div role="status">{update && !there && <div class="news"><p><b>Boardie {update.version} is out</b><a href="/settings/updates">See what’s new</a></p><button class="ico" onClick={seen}><Close size={14} label="Dismiss" /></button></div>}
-    {!update && suggest.value && (offer.value || apple) && path.value !== '/settings/appearance' && <div class="news"><p><b>{title}</b><About />{offer.value && <button onClick={install}>Set it up</button>}</p><button class="ico" onClick={answered}><Close size={14} label="Dismiss" /></button></div>}</div>
+  const other = installed.value, notes = notesOf(other?.version)
+  if (other) return <div role="status"><div class="news"><Version /><p><b>{other.version ? `Boardie ${other.version}` : 'Another version'} is installed</b><span class="both">{notes && <a href={notes} target="_blank" rel="noreferrer">See what’s new</a>}<Act class="link" act={reload}>Reload this page</Act></span></p><button class="ico" onClick={() => { installed.value = null }}><Close size={14} label="Dismiss" /></button></div></div>
+  return <div role="status">{update && !there && <div class="news"><Version /><p><b>Boardie {update.version} is out</b><a href="/settings/updates">See what’s new</a></p><button class="ico" onClick={seen}><Close size={14} label="Dismiss" /></button></div>}
+    {!update && suggest.value && (offer.value || apple) && path.value !== '/settings/appearance' && <div class="news"><Logo size={18} /><p><b>{title}</b><About />{offer.value && <button onClick={install}>Set it up</button>}</p><button class="ico" onClick={answered}><Close size={14} label="Dismiss" /></button></div>}</div>
 }
 
+const kinds: Record<Kind, ReturnType<typeof icon>> = { archived: icon(ArchiveShape), back: icon(Undo2), deleted: icon(Trash), link: icon(Link), done: icon(Check), problem: icon(TriangleAlert) }
 function Toast() {
-  const t = shownToast.value
+  const t = shownToast.value, Icon = t && kinds[t.kind]
   const el = useRef<HTMLDivElement>(null)
   // As a popover it is also above an open card.
   useLayoutEffect(() => { el.current?.hidePopover?.(); el.current?.showPopover?.() }, [t])
-  return <div role="status" aria-live="polite">{t && <div class="toast" popover="manual" ref={el}>{t.at && <State id={t.at} />}<span>{t.text}</span>{t.undo && <button onClick={() => { shownToast.value = null; t.undo!() }}>{t.label}</button>}</div>}</div>
+  return <div role="status" aria-live="polite">{Icon && <div class="toast" data-k={t.kind} popover="manual" ref={el}>{t.at && <State id={t.at} />}<Icon /><span>{t.text}</span>{t.undo && <button onClick={() => { shownToast.value = null; t.undo!() }}>{t.label}</button>}</div>}</div>
 }

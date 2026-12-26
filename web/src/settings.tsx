@@ -9,7 +9,7 @@ import { harnesses, skill, skillRef, type Step } from './harnesses'
 import { letters, setLetters } from './keyboard'
 import { About, apple, install, offer, title } from './install'
 import { go, path } from './router'
-import { canEdit, loadAgents, online, problem, run, session, shownAgents, track } from './store'
+import { canEdit, loadAgents, online, problem, repo, run, session, shownAgents, track } from './store'
 import { seasonal, setSeasonal } from './seasons'
 import { setTheme, theme, type Theme } from './theme'
 import { toast } from './toast'
@@ -38,7 +38,6 @@ export function SettingsScreen({ tab }: { tab: string }) {
   )
 }
 
-export const repo = 'https://github.com/ubermuda/boardie'
 /** 0.1.1+3 is three changes after 0.1.1. */
 const spoken = (v: string) => v.replace(/\+(\d+)$/, (_, n) => ` + ${plural(+n, 'change')}`)
 function Version() {
@@ -125,7 +124,7 @@ const CodeStep = ({ s }: { s: Step }) => <div><p>{s.say}</p><Code text={s.code} 
 /** Something to copy. A command breaks between words, or after a slash when one word is wider than the box. The rest of a long line is indented. */
 function Code({ text, first }: { text: string; first?: boolean }) {
   const [copied, setCopied] = useState(false), code = useRef<HTMLPreElement>(null)
-  const blocked = () => { getSelection()?.selectAllChildren(code.current!); toast('Copying was blocked. The text is selected, so you can copy it yourself.') }
+  const blocked = () => { getSelection()?.selectAllChildren(code.current!); toast('Copying was blocked. The text is selected, so you can copy it yourself.', 'problem') }
   const copy = () => navigator.clipboard?.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000) }, blocked) ?? blocked()
   return (
     <div class="code"><pre ref={code} tabIndex={0}>{text.split('\n').map((line, i) => <div key={i}>{line.match(/^\s+|\S+\s*/g)?.map((word, j) => <span key={j}>{word.split(/(?<=[^/]\/)(?=[^/])/).map((bit, k) => <Fragment key={k}>{k > 0 && <wbr />}{bit}</Fragment>)}</span>)}</div>)}</pre>
@@ -190,7 +189,7 @@ function AgentLine({ a }: { a: Agent }) {
     const failed = await work
     if (failed) { left.current = false; at.current = 1e4; setSent(''); setError(failed); setDraft(v) }
   }
-  const cut = () => { question.value = { title: `Disconnect ${name}?`, text: 'It will lose access right away. Its past changes and comments will stay.', label: 'Disconnect', wait: true, yes: async () => { if (await run('DELETE', '/agents/' + a.id)) toast(`${name} is disconnected`) } } }
+  const cut = () => { question.value = { title: `Disconnect ${name}?`, text: 'It will lose access right away. Its past changes and comments will stay.', label: 'Disconnect', wait: true, yes: async () => { if (await run('DELETE', '/agents/' + a.id)) toast(`${name} is disconnected`, 'done') } } }
   return (
     <div class={paused ? 'row agent paused' : 'row agent'}><FaceButton a={a} name={name} /><div class="mid">
       {draft !== null ? <input class="nm" aria-label="Name" aria-invalid={!!error} ref={start} maxLength={80} autocomplete="off" value={draft} onInput={(e) => setDraft(e.currentTarget.value)} onBlur={save}
@@ -274,7 +273,7 @@ function SignIn() {
     load()
     loadAgents().catch(() => { problem.value = 'Your agents and scripts couldn’t be loaded. Try again.' })
     const result = new URLSearchParams(location.search).get('oidc')
-    if (result) { if (result === 'connected') toast(`${session.value.oidcName} is connected`); else problem.value = `Connecting ${session.value.oidcName} didn’t work. Try again.`; history.replaceState(history.state, '', location.pathname) }
+    if (result) { if (result === 'connected') toast(`${session.value.oidcName} is connected`, 'done'); else problem.value = `Connecting ${session.value.oidcName} didn’t work. Try again.`; history.replaceState(history.state, '', location.pathname) }
   }, [])
   if (!s) return <Wait />
   const pick = async (v: 'ask' | 'skip') => {
@@ -296,7 +295,7 @@ function SignIn() {
     question.value = { title: 'Sign out?', text: 'This browser has descriptions or comments that aren’t saved. They will be lost.', label: 'Sign out', wait: true, yes: leaveNow }
   }
   const name = session.value.oidcName, closed = !s.email && !s.oidcLinked
-  const unlink = () => { if (!s.email && s.localSignIn !== 'skip') { problem.value = `Nobody could get in without ${name}. Add an email and password first, or choose “No sign-in”.`; return } question.value = { title: `Disconnect ${name}?`, text: s.email ? `You won’t be able to sign in with ${name} until you connect it again. Every other browser is signed out.` : `There is no password, so Boardie will only open on your local network. ${s.local ? 'Browsers on a public network are signed out.' : 'This browser isn’t on it, so it is signed out too.'}`, label: 'Disconnect', wait: true, yes: async () => { if (await run('DELETE', '/oidc')) { if (!s.email) return location.reload(); await load(); toast(`${name} is disconnected`) } } } }
+  const unlink = () => { if (!s.email && s.localSignIn !== 'skip') { problem.value = `Nobody could get in without ${name}. Add an email and password first, or choose “No sign-in”.`; return } question.value = { title: `Disconnect ${name}?`, text: s.email ? `You won’t be able to sign in with ${name} until you connect it again. Every other browser is signed out.` : `There is no password, so Boardie will only open on your local network. ${s.local ? 'Browsers on a public network are signed out.' : 'This browser isn’t on it, so it is signed out too.'}`, label: 'Disconnect', wait: true, yes: async () => { if (await run('DELETE', '/oidc')) { if (!s.email) return location.reload(); await load(); toast(`${name} is disconnected`, 'done') } } } }
   return (
     <div class="rows">
       {s.notLocal === 'proxy' && <div class="row"><p class="alert">Boardie doesn’t know the reverse proxy in front of it, so everyone behind it counts as one visitor and has to sign in. List its address in BOARDIE_TRUSTED_PROXIES, and have it send X-Forwarded-For.</p></div>}
@@ -318,7 +317,7 @@ function AddPassword({ close, leave, done }: { close: () => void; leave: () => v
   return (
     <Box close={close} leave={leave}>
       <p>With these you can sign in from any network. From then on, changing who has access needs them too, also on your local network.</p>
-      <form class="stack" onSubmit={async (e) => { e.preventDefault(); if (await send(() => call('PUT', '/password', { email, password }))) { session.value = { ...session.value, noPassword: false }; done(); close(); toast('Email and password added') } }}>
+      <form class="stack" onSubmit={async (e) => { e.preventDefault(); if (await send(() => call('PUT', '/password', { email, password }))) { session.value = { ...session.value, noPassword: false }; done(); close(); toast('Email and password added', 'done') } }}>
         <div><label class="l" for="ae">Email</label><input class="field" id="ae" type="email" autocomplete="username" ref={focus} value={email} onInput={(e) => setEmail(e.currentTarget.value)} /></div>
         <div><label class="l" for="ap">Password</label><input class="field" id="ap" type="password" autocomplete="new-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} /><p class="hint under">At least 10 characters.</p></div>
         {alert}
@@ -342,8 +341,8 @@ function ChangePassword({ close, leave }: { close: () => void; leave: () => void
     if (!await send(() => call('POST', '/password', { current, password, pauseAgents: pause.map((a) => a.id) }))) return
     close()
     const n = pause.length
-    if (agents.length) toast(`Password changed. ${!n ? 'Your agents and scripts still have access' : `${n > 3 ? `${n} agents and scripts` : new Intl.ListFormat('en').format(pause.map((a) => a.name))} ${n > 1 ? 'are' : 'is'} paused`}.`, () => go('/settings'), undefined, 'Check them')
-    else toast('Password changed. Other browsers were signed out.')
+    if (agents.length) toast(`Password changed. ${!n ? 'Your agents and scripts still have access' : `${n > 3 ? `${n} agents and scripts` : new Intl.ListFormat('en').format(pause.map((a) => a.name))} ${n > 1 ? 'are' : 'is'} paused`}.`, 'done', () => go('/settings'), undefined, 'Check them')
+    else toast('Password changed. Other browsers were signed out.', 'done')
   }
   const { send, busy, alert } = useForm()
   return (

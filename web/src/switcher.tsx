@@ -1,7 +1,7 @@
 // The bird in the bar. A click on it, or B, opens a menu to go to another board.
 import { Bar } from './bar'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { LayoutGrid } from 'lucide'
+import { Archive, LayoutGrid } from 'lucide'
 import { newBoard } from './boards'
 import { Menu } from './cardmenu'
 import { drag } from './drag'
@@ -9,7 +9,7 @@ import { go, path } from './router'
 import { boardPath, canEdit, loadBoard, loadBoards, shownBoards, watchBoards } from './store'
 import { icon, Logo, Plus } from './ui'
 
-const All = icon(LayoutGrid)
+const All = icon(LayoutGrid), Box = icon(Archive)
 
 export function Switcher({ board }: { board: string | undefined }) {
   const [open, setOpen] = useState<{ keys: boolean } | null>(null)
@@ -51,6 +51,7 @@ function Boards({ board, at, keys, close, leave }: { board: string | undefined; 
         })}</div><hr /><Bar /></>}
         <button class="item" role="menuitem" onClick={() => { leave(); if (canEdit()) { newBoard.value = true; go('/') } }}><Plus />New board</button>
         <a class="item" role="menuitem" href="/" onClick={leave}><All />All boards</a>
+        <a class="item" role="menuitem" href="/archive" aria-current={path.value === '/archive' ? 'page' : undefined} onClick={leave}><Box />Archive</a>
       </Menu>
     </div>
   )

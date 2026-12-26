@@ -80,7 +80,6 @@ function Bar({ board, at }: { board: string | undefined; at: string }) {
       <div class="gap" />
       {seasonal.value && !season() && <button class="flake" aria-label="Let it snow" aria-pressed={snowing.value} data-tip="Let it snow" onClick={toggleSnow}><Flake /></button>}
       <a class="wide" href="/" aria-current={here('')}>Boards</a>
-      <a href="/archive" aria-current={here('archive')} onPointerEnter={Archive.preload}>Archive</a>
       <button class="wide" onClick={() => setKeys(true)}>Shortcuts</button>
       <a href="/settings" aria-current={here('settings')} onPointerEnter={Settings.preload}>Settings</a>
       {keys && <Shortcuts close={() => setKeys(false)} />}

@@ -82,9 +82,10 @@ radio buttons, and the loading ring are always circles.
 
 - ★ A normal full-width bar at the top, with the bird on the left.
 - ★ The bird opens a menu to switch boards, which can also start a new one. It ends with
-  "All boards", so "Boards" can disappear on a phone. The bird is still a link to them, for
-  a new tab.
-- ★ All the links are on the right: Boards, Archive, Shortcuts, Settings.
+  "All boards", so "Boards" can disappear on a phone, and "Archive". The bird is still a
+  link to all boards, for a new tab.
+- ★ All the links are on the right: Boards, Shortcuts, Settings. The archive is only in the
+  menu on the bird, also on a phone.
 - ★ An extra for the season is an icon before the links, which turns it on and off. While it
   is on, the icon has the same background as the page that is open.
 - ★ The board name is close to the bird: 16 px, or 10 px on a phone.

@@ -1,0 +1,36 @@
+# One pull request a week for everything together. New major versions are left out,
+# because they need more than a passing check: npm outdated in web/ shows them.
+# Versions have to be a week old. Fixes for known vulnerabilities don't wait for any of this.
+version: 2
+multi-ecosystem-groups:
+  weekly:
+    schedule: { interval: weekly }
+    labels: [dependencies]
+updates:
+  - package-ecosystem: gomod
+    directories: [/, /demo]
+    patterns: ["*"]
+    multi-ecosystem-group: weekly
+    cooldown: { default-days: 7 }
+    ignore: [{ dependency-name: "*", update-types: ["version-update:semver-major"] }]
+  - package-ecosystem: npm
+    directories: [/web, /web/tools]
+    patterns: ["*"]
+    multi-ecosystem-group: weekly
+    cooldown: { default-days: 7 }
+    ignore: [{ dependency-name: "*", update-types: ["version-update:semver-major"] }]
+  - package-ecosystem: docker
+    directories: [/, /demo, /.github/tools]
+    patterns: ["*"]
+    multi-ecosystem-group: weekly
+    cooldown: { default-days: 7 }
+    ignore:
+      - { dependency-name: "*", update-types: ["version-update:semver-major"] }
+      - dependency-name: ubermuda/boardie # the demo follows the releases
+      - dependency-name: sqlc/sqlc # also changes the files it makes: just generate
+  - package-ecosystem: github-actions
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: weekly
+    cooldown: { default-days: 7 }
+    ignore: [{ dependency-name: "*", update-types: ["version-update:semver-major"] }]

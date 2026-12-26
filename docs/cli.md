@@ -26,6 +26,23 @@ boardie --version
 On Windows, take the zip from the [releases](https://github.com/ubermuda/boardie/releases)
 and put `boardie.exe` in a folder on your `PATH`. The same page has `checksums.txt`.
 
+### Check the signature
+
+Downloads of versions after 0.13.0 are signed by GitHub. The signature shows that a file was
+built from this repository's code and not changed since. To check it before you unpack it, use
+the [GitHub command line](https://cli.github.com), signed in with any account. With `version`
+and `system` from above:
+
+```sh
+file=boardie-cli_${version}_$system.tar.gz
+curl -fLO "https://github.com/ubermuda/boardie/releases/download/v$version/$file"
+gh attestation verify "$file" --repo ubermuda/boardie
+```
+
+It fails when there is no valid signature.
+
+### Build it yourself
+
 To build it from the source code instead, use `just install-cli`, which needs Docker,
 or `go build -o ~/.local/bin/boardie ./cmd/cli`. The result is one program with
 nothing else to install. The server's program is called `boardie` too, but it normally

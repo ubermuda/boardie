@@ -156,6 +156,9 @@ the faces in comments.
 - When a list hides its older cards, a quiet line above the cards says how many, with a clock.
   It is a button that shows them in their places, and then hides them again. It shows 100 at a
   time, and then *Show more* is next to it.
+- ★ Older cards that are shown look quieter than recent ones: an outline and the background of the
+  list, no shadow, and softer text. They keep their places among the others, so there is no line
+  where they start.
 - ★ The number next to the name of a list is "20 of 134" while older cards are hidden, and "3/5"
   with a card limit, which goes first when a list has both. From 1,000 up it is short, such as
   "20 of 1.2k". The tooltip and screen readers have all of it in words.
@@ -260,6 +263,8 @@ the faces in comments.
   and a click closes the form. Use `Opener`: it keeps its width, so it stays under the
   pointer. The form has no Cancel button next to it, and a title when its first field doesn't
   say what it is for. "Add a card" is replaced by its form, so nothing changes there.
+- ★ The plus turns into the X in 180 ms, on its way to its new place. One label fades out
+  before the other fades in.
 - ★ The form to add a card closes when it is left empty. So do other small
   forms, and any form with text in it stays. Use `useLeave`: it waits for the mouse
   button to come up, so that nothing moves under a click.

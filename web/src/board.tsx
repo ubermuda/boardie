@@ -10,7 +10,7 @@ import { fold, settle } from './folds'
 import { letters } from './keyboard'
 import { Cards, Name, Panel, Row } from './lists'
 import { recall, recent } from './recap'
-import { byPosition, canEdit, expectCard, loadAgents, loadBoard, loadOlder, opened, shownAgents, role, run, shownBoard, states, touched, type ShownBoard, type Touch } from './store'
+import { byPosition, canEdit, expectCard, lastCards, loadAgents, loadBoard, loadOlder, opened, shownAgents, role, run, shownBoard, states, touched, type ShownBoard, type Touch } from './store'
 import { toast } from './toast'
 import type { Card, List } from './types'
 import { Act, By, Check, Clip, Cog, Dots, Edit, focus, Fold, Heads, icon, later, list as names, Mark, nameOf, others, plural, Plus, Pop, question, saving, Seg, Speech, State, Text, useLeave, Wait } from './ui'
@@ -135,11 +135,12 @@ function Column({ list: l, cards, count: { all, older, away }, room, index, last
   )
   const items: JSX.Element[] = []
   let n = 0
+  const fresh = new Set(open ? lastCards(l, cards) : cards)
   const space = () => items.push(<div key="hole" class="hole" style={`height:${drag.peek()?.h ?? 0}px`} />)
   for (const c of cards.length > room ? cards.slice(0, room) : cards) {
     const gone = c.id === lifted
     if (!gone && hole === n++) space()
-    items.push(<Front key={c.id} card={c} lift={gone} edit={c.id === writing} touch={hot.get(c.id)} state={saves.get(c.id)} />)
+    items.push(<Front key={c.id} card={c} lift={gone} old={!fresh.has(c)} edit={c.id === writing} touch={hot.get(c.id)} state={saves.get(c.id)} />)
   }
   if (hole >= n) space()
   return (
@@ -203,14 +204,14 @@ const cardNear = (e: Event) => {
 }
 const cardFar = () => clearTimeout(soon)
 
-interface FrontProps { card: Card; lift: boolean; edit: boolean; touch: Touch | undefined; state: 'saving' | 'saved' | undefined }
+interface FrontProps { card: Card; lift: boolean; old: boolean; edit: boolean; touch: Touch | undefined; state: 'saving' | 'saved' | undefined }
 /** The front of a card. Only drawn again when something on it changed. */
 class Front extends Component<FrontProps> {
   override shouldComponentUpdate(next: Readonly<FrontProps>) {
-    return next.card !== this.props.card || next.lift !== this.props.lift || next.edit !== this.props.edit || next.touch !== this.props.touch || next.state !== this.props.state
+    return next.card !== this.props.card || next.lift !== this.props.lift || next.old !== this.props.old || next.edit !== this.props.edit || next.touch !== this.props.touch || next.state !== this.props.state
   }
   render() {
-    const { card: c, lift, edit, touch, state } = this.props
+    const { card: c, lift, old, edit, touch, state } = this.props
     const meta = <>{(c.hasDescription || c.itemsTotal || c.comments || c.attachments || c.assignee) && (
       <span class="meta">
         {c.hasDescription && <span><Text label="Has a description" /></span>}
@@ -228,7 +229,7 @@ class Front extends Component<FrontProps> {
       </a>
     )
     return (
-      <a href={'/b/' + (c.code || c.id)} draggable={false} class={'card' + (lift ? ' lift' : '') + (touch ? ' ' + touch : '')} data-card={c.id} data-board={c.boardId} data-title={c.title}
+      <a href={'/b/' + (c.code || c.id)} draggable={false} class={'card' + (lift ? ' lift' : '') + (old ? ' old' : '') + (touch ? ' ' + touch : '')} data-card={c.id} data-board={c.boardId} data-title={c.title}
         onPointerDown={cardDown} onClick={cardClick} onPointerEnter={cardNear} onPointerLeave={cardFar} onFocus={cardNear} onContextMenu={cardContext}>
         <span class="title">{c.title}</span>
         {meta}

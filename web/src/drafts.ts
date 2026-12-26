@@ -1,0 +1,18 @@
+// Text that isn't saved yet. The browser keeps it for when the card opens again, until it
+// is saved or thrown away. `id` is that of a comment that is edited, or of a card, with a
+// letter in front for a new comment.
+export const kept = (id: string) => localStorage.getItem('draft:' + id) ?? ''
+export function keep(id: string, text: string) {
+  try { text.trim() ? localStorage.setItem('draft:' + id, text) : localStorage.removeItem('draft:' + id) } catch { /* full, or not allowed */ }
+}
+
+/** A changed description is kept with the one it started from, to tell when somebody else changed that meanwhile. */
+export const keepDescription = (id: string, text: string | null, from: string) => keep(id, text === null || text === from ? '' : JSON.stringify([text, from]))
+/** Nothing when it was saved after all, such as in another tab. */
+export function keptDescription(id: string, now: string): [text: string, from: string] | undefined {
+  const all = kept(id)
+  if (!all) return
+  const [text, from] = JSON.parse(all)
+  if (text !== now) return [text, from]
+  keep(id, '')
+}

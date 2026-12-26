@@ -45,13 +45,14 @@ const lighter: Plugin = {
   },
 }
 
-/** The font without the digits for fractions, which nothing here uses. */
+/** The font without what nothing here uses: the digits for fractions, the heaviest weights, and
+ *  where accents go on letters that have no form with one. Browsers place those themselves. */
 const font: Plugin = {
   name: 'font',
   async buildStart() {
     const name = 'figtree-latin-wght-normal.woff2'
     const every = String.fromCodePoint(...Array.from({ length: 0xd800 }, (_, i) => i), 0xfeff, 0xfffd) // as far as the font has it
-    writeFileSync(here('node_modules/' + name), await subset(readFileSync(here('node_modules/@fontsource-variable/figtree/files/' + name)), every, { targetFormat: 'woff2', keepFeatures: ['ccmp', 'locl', 'rvrn', 'kern', 'mark', 'mkmk', 'tnum'] }))
+    writeFileSync(here('node_modules/' + name), await subset(readFileSync(here('node_modules/@fontsource-variable/figtree/files/' + name)), every, { targetFormat: 'woff2', keepFeatures: ['ccmp', 'locl', 'rvrn', 'kern', 'tnum'], variationAxes: { wght: { min: 300, max: 800 } } }))
   },
 }
 

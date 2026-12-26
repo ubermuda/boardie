@@ -19,7 +19,7 @@ import { Act, Down, Edit, Face, focus, icon, later, list, Mug, plural, Plus, Pop
 
 // The sign-in page uses parts of this file, and doesn't need this one.
 const Markdown = later(() => import('./rest').then((m) => m.Markdown))
-const parts = [['', 'You', icon(UserRound, 18)], ['agents', 'Agents and scripts', icon(SquareTerminal, 18)], ['people', 'People', icon(Users, 18)], ['appearance', 'Appearance', icon(Contrast, 18)], ['updates', 'Updates', icon(RefreshCw, 18)]] as const
+const parts = [['', 'You', icon(UserRound, 18)], ['people', 'People', icon(Users, 18)], ['agents', 'Agents and scripts', icon(SquareTerminal, 18)], ['appearance', 'Appearance', icon(Contrast, 18)], ['updates', 'Updates', icon(RefreshCw, 18)]] as const
 
 const inView = (tab: HTMLElement | null) => tab?.scrollIntoView({ block: 'nearest', inline: 'center' })
 

@@ -13,11 +13,13 @@ const lighter: Plugin = {
   transform(code, id) {
     // It loads what a later file needs along with it. The server's page already names those files.
     if (id.includes('vite/preload-helper')) return 'export const __vitePreload = (load) => load()'
-    // How Markdown worked long ago, for those who ask for it. markdown.tsx doesn't.
     if (id.includes('marked.esm')) {
+      // How Markdown worked long ago, for those who ask for it. markdown.tsx doesn't.
       const less = code.replaceAll('this.options.pedantic', 'false').replace(/,pedantic:\w+(?=\})/g, '')
-      if (code.length - less.length < 400) throw new Error('marked no longer has "pedantic" where it was. Look at what vite.config.ts leaves out.')
-      return { code: less, map: null }
+      // Its ready-made instance with the shared settings. markdown.tsx makes its own.
+      const name = /(\w+) as Marked\b/.exec(code)?.[1], end = less.indexOf(`=new ${name};function`)
+      if (code.length - less.length < 400 || end < 0) throw new Error('marked is no longer built as it was. Look at what vite.config.ts leaves out.')
+      return { code: less.slice(0, less.lastIndexOf('var ', end)) + `export{${name} as Marked}`, map: null }
     }
     // Left there by DOMPurify's own build. Without these lines nothing refers to it.
     if (/dompurify.*purify\.es/.test(id)) {

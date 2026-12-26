@@ -32,6 +32,8 @@ type Session struct {
 	MaxUploadMB int64  `json:"maxUploadMb"`
 	// AskLocal is true until the owner has chosen what happens locally.
 	AskLocal bool `json:"askLocal,omitempty" doc:"The local network setting has not been chosen yet"`
+	// HadBoards tells an install from before there were people from one that was just set up.
+	HadBoards bool `json:"hadBoards,omitempty" doc:"The owner hasn’t said their name yet, and has boards from before that was asked"`
 	// CanSkip is true when setup can go without an account.
 	CanSkip bool `json:"canSkip,omitempty" doc:"Setup can go without an account from here, because this visit counts as local"`
 	// NotLocal never gives access. It only explains why CanSkip is false.
@@ -81,6 +83,11 @@ func (s *Server) Session(ctx context.Context) (Session, error) {
 		}
 		out.Person = &Me{PersonRef: p.PersonRef, Owner: p.Owner(), Named: p.Named, HasPassword: p.PasswordHash != ""}
 		out.OIDCLinked = s.oidcLinked(p)
+		if !p.Named {
+			if out.HadBoards, err = s.Boards.HasAny(ctx, p.ID); err != nil {
+				return out, err
+			}
+		}
 		if out.Picks, err = s.trusts(ctx, v); err != nil {
 			return out, err
 		}
@@ -107,6 +114,11 @@ func (s *Server) Session(ctx context.Context) (Session, error) {
 		out.NoPassword = out.NoPassword && p.PasswordHash == ""
 		if pick && !p.Invited() {
 			out.People = append(out.People, Who{PersonRef: p.PersonRef, Named: p.Named, Locked: p.CanSignIn(), OIDC: p.CanSignIn() && p.PasswordHash == ""})
+			if !p.Named {
+				if out.HadBoards, err = s.Boards.HasAny(ctx, p.ID); err != nil {
+					return out, err
+				}
+			}
 		}
 	}
 	return out, nil

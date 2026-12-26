@@ -1836,6 +1836,8 @@ export interface components {
             canSkip?: boolean;
             /** @description The full hash of the commit it was built from, when that is known. Only when the boards can be used. */
             commit?: string;
+            /** @description The owner hasn’t said their name yet, and has boards from before that was asked */
+            hadBoards?: boolean;
             /** Format: int64 */
             maxUploadMb: number;
             /** @description Nobody here has an email and password */

@@ -631,6 +631,7 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
 - ★ Without any board the bird sings and flutters, as in the README. The build makes that
   picture from `docs/images/bird.svg` and `bird-dark.svg`, so a new bird only has to go there.
 - ★ The form for a new board slides in above what is on the page, also when that is the bird.
+- ★ In the settings *You* comes first, then *People*, then *Agents and scripts*.
 - An invite is a plain address to send to somebody, and is only shown once.
 
 ## Emails

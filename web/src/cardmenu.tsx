@@ -50,9 +50,9 @@ export function Menu({ x, y, other, above, width, page, label, take, close, chil
     const w = el.offsetWidth, h = el.offsetHeight
     el.style.left = Math.max(8, x + w > innerWidth - 8 ? Math.min(other ?? x, innerWidth - 8) - w : x) + 'px'
     el.style.top = Math.max(8, above !== undefined && y + h > innerHeight - 8 ? above - h : Math.min(y, innerHeight - h - 8)) + 'px'
-    // It slides out from where it was opened.
+    // It slides out from where it was opened. Only a menu next to another one goes sideways.
     if (el.offsetTop < y && y + h > innerHeight - 8) el.style.setProperty('--from', '0 8px')
-    if (other !== undefined) el.style.setProperty('--from', el.offsetLeft < x ? '8px 0' : '-8px 0')
+    if (other! < x) el.style.setProperty('--from', el.offsetLeft < x ? '8px 0' : '-8px 0')
     el.querySelector('[aria-checked=true]')?.scrollIntoView({ block: 'nearest' })
     // After a finger, a ring around the first item would look like a choice already made.
     if (take) (take !== 'menu' && (el.querySelector<HTMLElement>('[data-first]') ?? el.querySelector<HTMLElement>(items)) || el).focus()

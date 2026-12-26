@@ -199,6 +199,12 @@ func (s *Service) Boards(ctx context.Context) ([]BoardSummary, error) {
 	return all, err
 }
 
+// HasAny says whether somebody is on any board, also an archived one.
+func (s *Service) HasAny(ctx context.Context, person core.ID) (bool, error) {
+	all, err := s.store.BoardsOf(ctx, person)
+	return len(all) > 0, err
+}
+
 // Part says what to read of a board. The zero value is all lists, with only the
 // front of their cards.
 type Part struct {

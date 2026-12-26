@@ -22,6 +22,7 @@ type session struct {
 	AskLocal   bool
 	OIDCLinked bool
 	NoPassword bool
+	HadBoards  bool
 }
 
 type who struct {
@@ -417,6 +418,29 @@ func TestHiddenVisitsAsLocal(t *testing.T) {
 		owner.ok("PATCH", "/api/v1/settings/sign-in", no, nil)
 		hidden.want("signed-out")
 	})
+}
+
+// The page that asks for a name tells about the update only when there was one.
+func TestFirstName(t *testing.T) {
+	in := start(t)
+	owner := in.from(home)
+	owner.ok("POST", "/api/v1/setup/skip", nil, nil)
+	for _, c := range []*client{owner, in.from(home)} {
+		if c.session().HadBoards {
+			t.Fatal("a new install had boards")
+		}
+	}
+	// As after an update: boards, and an owner without a name.
+	owner.ok("POST", "/api/v1/boards", obj{"name": "Garden"}, nil)
+	for _, c := range []*client{owner, in.from(home)} {
+		if !c.session().HadBoards {
+			t.Fatal("an install from before had no boards")
+		}
+	}
+	owner.ok("PATCH", "/api/v1/me", obj{"name": "Sam"}, nil)
+	if owner.session().HadBoards || in.from(home).session().HadBoards {
+		t.Fatal("it still asks for a name")
+	}
 }
 
 // The command on the server helps when the network isn't recognised any more.

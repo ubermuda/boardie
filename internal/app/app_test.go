@@ -82,6 +82,9 @@ func startOther(t *testing.T, program, address string, c config.Config) *exec.Cm
 	if c.OIDC.Name != "" {
 		cmd.Env = append(cmd.Env, "BOARDIE_OIDC_NAME="+c.OIDC.Name)
 	}
+	if c.SMTP.Host != "" {
+		cmd.Env = append(cmd.Env, "BOARDIE_SMTP_HOST="+c.SMTP.Host, fmt.Sprintf("BOARDIE_SMTP_PORT=%d", c.SMTP.Port), "BOARDIE_SMTP_FROM="+c.SMTP.From)
+	}
 	cmd.Stderr = t.Output()
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)

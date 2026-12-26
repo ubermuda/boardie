@@ -87,8 +87,9 @@ pub fn changePassword(c: *Call) E!Reply {
 
 pub fn forgot(c: *Call) E!Reply {
     try slow(c);
-    _ = try c.take(Forgot);
-    return c.r.fail(422, "This install can’t send email. Run “boardie reset-password” on the server instead.", .{});
+    const in = try c.take(Forgot);
+    try c.app.sendReset(c.r, in.email);
+    return done;
 }
 
 pub fn reset(c: *Call) E!Reply {

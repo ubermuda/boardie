@@ -25,8 +25,11 @@ pub fn build(b: *std.Build) void {
     });
     images(b, m, libraries);
     m.addAnonymousImport("dist", .{ .root_source_file = folder(b, web) catch @panic("reading the built web app") });
-    // The same migrations as the Go server.
-    const go = b.option([]const u8, "go", "Folder with the Go server's packages, which has the migrations") orelse "../../../internal";
+    // The same migrations and emails as the Go server.
+    const go = b.option([]const u8, "go", "Folder with the Go server's packages, which has the migrations and the emails") orelse "../../../internal";
+    for ([_][]const u8{ "mail/email.html", "mail/bird.png", "mail/bird-dark.png" }) |f| {
+        m.addAnonymousImport(std.fs.path.basename(f), .{ .root_source_file = .{ .cwd_relative = b.pathJoin(&.{ go, f }) } });
+    }
     for ([_][]const u8{ "sqlite", "postgres" }) |name| {
         m.addAnonymousImport(b.fmt("{s}_migrations", .{name}), .{ .root_source_file = folder(b, b.pathJoin(&.{ go, name, "migrations" })) catch @panic("reading the migrations") });
     }

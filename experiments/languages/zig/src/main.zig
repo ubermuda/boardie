@@ -22,6 +22,7 @@ const oauth = @import("oauth.zig");
 const mcp = @import("mcp.zig");
 const upload = @import("upload.zig");
 const image = @import("image.zig");
+const Mailer = @import("mail.zig").Mailer;
 const Files = @import("files.zig").Files;
 const Attachments = @import("attachments.zig").Attachments;
 const disposition = @import("attachments.zig").disposition;
@@ -341,6 +342,11 @@ pub const App = struct {
     trips: Limit,
     attachments: Attachments,
     fetch: Fetch,
+    mailer: ?Mailer,
+    /// When the last email for a new password was sent.
+    mailed: std.atomic.Value(i64) = .init(std.math.minInt(i64) / 2),
+    /// Work that nobody waits for.
+    behind: Io.Group = .init,
     web: web.Web,
     /// How long a stream says nothing at most. Access is checked again then too.
     heartbeat: Io.Duration = .fromSeconds(15),
@@ -373,6 +379,7 @@ pub const App = struct {
             .boards = .{ .db = undefined, .hub = .{ .gpa = gpa } },
             .access = undefined,
             .attachments = undefined,
+            .mailer = if (config.smtp) |smtp| .{ .smtp = smtp, .home = config.url, .host = config.hostname } else null,
             .requests = .{ .start = started, .gpa = gpa, .most = config.requests },
             .guesses = .{ .start = started, .gpa = gpa, .most = 10 },
             .trips = .{ .start = started, .gpa = gpa, .most = 30 },
@@ -740,6 +747,42 @@ pub const App = struct {
         try respond(request, 200, f.bytes, headers.items);
     }
 
+    // Email
+
+    /// Emails a link for a new password when the address is the account's, unless one was sent in the
+    /// last five minutes. It never tells whether it did.
+    pub fn sendReset(app: *App, r: *Request, email: []const u8) E!void {
+        if (app.mailer == null) return r.fail(422, "This install can’t send email. Run “boardie reset-password” on the server instead.", .{});
+        const account = try app.access.account(r) orelse return;
+        if (account.email.len == 0 or !std.ascii.eqlIgnoreCase(rules.trim(email), account.email)) return;
+        const now = Io.Clock.awake.now(app.io).toSeconds();
+        const last = app.mailed.load(.acquire);
+        if (now - last < 5 * 60 or app.mailed.cmpxchgStrong(last, now, .acq_rel, .monotonic) != null) return;
+        errdefer app.mailed.store(last, .release);
+        const link = try app.gpa.dupe(u8, try app.access.resetLink(r, app.config.url));
+        errdefer app.gpa.free(link);
+        const to = try app.gpa.dupe(u8, account.email);
+        errdefer app.gpa.free(to);
+        // Waiting would show that the address matched.
+        app.behind.concurrent(app.io, mailReset, .{ app, to, link, last }) catch return error.OutOfMemory;
+    }
+
+    fn mailReset(app: *App, to: []const u8, link: []const u8, last: i64) void {
+        defer app.gpa.free(to);
+        defer app.gpa.free(link);
+        app.mailer.?.send(app.gpa, app.io, to, .{
+            .subject = "Choose a new password",
+            .text = "Somebody asked for a new password for your account.",
+            .button = "Choose a password",
+            .link = link,
+            .note = "The link works once, for one hour. If you didn’t ask for it, you can ignore this email.",
+        }) catch |e| {
+            // They can try again.
+            app.mailed.store(last, .release);
+            std.log.err("sending the password reset email failed: {t}", .{e});
+        };
+    }
+
     // Who a request comes from
 
     /// A key is judged on its own: one that doesn't work never falls back to a session or the local
@@ -975,6 +1018,7 @@ pub const App = struct {
             .signedIn = v.signed_in,
             .readOnly = truth(open and v.actor.?.read_only),
             .oidcName = if (app.config.oidc) |p| p.name else null,
+            .canEmail = app.mailer != null,
             .oidcLinked = truth(!new and app.linked(account.?)),
             .maxUploadMb = app.config.max_upload_mb,
             .askLocal = truth(open and v.signed_in and eql(u8, account.?.local_sign_in, "unset")),
@@ -1182,4 +1226,5 @@ test {
     _ = image;
     _ = upload;
     _ = @import("attachments.zig");
+    _ = @import("mail.zig");
 }

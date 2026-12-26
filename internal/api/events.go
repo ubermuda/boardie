@@ -134,6 +134,14 @@ func (s *Server) stream(ctx context.Context, w http.ResponseWriter, a core.Actor
 			if after, err = s.Journal.LastSeq(ctx, a.OwnerID); err != nil || !send("event: reset\ndata: {\"seq\":%d}\n\n", after) {
 				return
 			}
+			// What isn't kept any more may have been about the reader, or about who is on a board.
+			if !check() || !look() {
+				return
+			}
+			if board != "" && !sees(board) {
+				out.Flush()
+				return
+			}
 		}
 		for _, e := range events {
 			after = e.Seq

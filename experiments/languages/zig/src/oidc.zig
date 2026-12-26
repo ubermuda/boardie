@@ -49,15 +49,15 @@ pub fn escaped(r: R, s: []const u8) E![]const u8 {
     return r.print("{f}", .{std.fmt.alt(std.Uri.Component{ .raw = s }, .formatEscaped)});
 }
 
-const Start = struct { link: bool = false, next: []const u8 = "" };
+const Start = struct { link: bool = false, invite: []const u8 = "", name: []const u8 = "", color: []const u8 = "", next: []const u8 = "" };
 
 pub fn start(c: *Call) E!Reply {
     const r = c.r;
     try c.app.trips.check(r, try c.counted(), "Too many attempts. Wait a minute and try again.");
     const in = try c.take(Start);
     const p = c.app.config.oidc orelse return r.fail(404, "OpenID Connect isn’t set up.", .{});
-    if (in.next.len > 1000) return r.unfit(422, "expected length <= 1000");
-    if (in.link) try signin.signedIn(c);
+    if (in.next.len > 1000 or in.invite.len > 100 or in.name.len > 1000 or in.color.len > 20) return r.unfit(422, "expected length <= 1000");
+    if (in.link) try signin.person(c);
     const found = find(&c.app.fetch, r, p) catch |e| switch (e) {
         error.OtherIssuer => return r.fail(422, "The address set for {s} isn’t exactly the one it gives for itself, so signing in with it can’t work. The server’s log shows both.", .{p.name}),
         else => {
@@ -65,7 +65,7 @@ pub fn start(c: *Call) E!Reply {
             return r.fail(422, "{s} doesn’t answer. Try again later.", .{p.name});
         },
     };
-    const trip: access.Session.Trip = .{ .state = try access.secretText(r), .nonce = try access.secretText(r), .verifier = try access.secretText(r), .link = in.link, .next = in.next };
+    const trip: access.Session.Trip = .{ .state = try access.secretText(r), .nonce = try access.secretText(r), .verifier = try access.secretText(r), .link = in.link, .next = in.next, .invite = in.invite, .name = in.name, .color = in.color };
     // Whoever is signed in stays so.
     if (c.session().len > 0 and try c.app.access.session(r, c.session()) != null) {
         try c.app.boards.write(r, access.Access.keepTrip, .{ c.session(), trip });
@@ -83,11 +83,10 @@ pub fn start(c: *Call) E!Reply {
 }
 
 pub fn unlink(c: *Call) E!Reply {
-    try signin.signedIn(c);
-    if (try c.app.boards.write(c.r, access.Access.unlink, .{})) |owner| {
-        try signin.begin(c, .{ .owner = owner });
-    } else try c.keep(c.app.cookie, "", 0);
-    return .{ .status = 204 };
+    try signin.person(c);
+    const p = (try c.app.boards.change(c.r, c.v.actor.?, "", access.Access.unlink, .{})).value;
+    if (!p.canSignIn() and !try c.app.trusts(c.r, c.v)) return signin.signOut(c);
+    return signin.enter(c, p);
 }
 
 /// Where the provider sends the browser back to.
@@ -98,14 +97,19 @@ pub fn finish(c: *Call) E!Reply {
     // It works once.
     if (trip != null) try c.app.boards.write(r, access.Access.keepTrip, .{ c.session(), @as(?access.Session.Trip, null) });
     const link = trip != null and trip.?.link;
+    const invite = if (trip) |t| t.invite else "";
     const problem: ?[]const u8 = if (check(c, trip)) |_| null else |e| problem: {
         if (e == error.OutOfMemory) return error.OutOfMemory;
         std.log.warn("signing in with OpenID Connect failed: {t} {s}", .{ e, r.message });
-        break :problem if (e == error.Known and r.status == 401) "not-linked" else "failed";
+        break :problem if (e != error.Known) "failed" else switch (r.status) {
+            401 => "not-linked",
+            409 => "taken",
+            else => "failed",
+        };
     };
     const to = if (problem) |x|
-        try r.print("{s}?oidc={s}", .{ @as([]const u8, if (link) "/settings/sign-in" else "/sign-in"), x })
-    else if (link) "/settings/sign-in?oidc=connected" else if (ours(trip.?.next)) trip.?.next else "/";
+        try r.print("{s}?oidc={s}", .{ if (link) "/settings/you" else if (invite.len > 0) try r.print("/join/{s}", .{try escaped(r, invite)}) else @as([]const u8, "/sign-in"), x })
+    else if (link) "/settings/you?oidc=connected" else if (ours(trip.?.next)) trip.?.next else "/";
     try r.headers.append(r.a, .{ .name = "location", .value = to });
     return .{ .status = 303 };
 }
@@ -154,11 +158,16 @@ fn check(c: *Call, maybe: ?access.Session.Trip) !void {
         .nonce = trip.nonce,
         .now = @divFloor(r.now().us, 1_000_000),
     });
-    if (trip.link) {
-        try signin.signedIn(c);
-        return signin.begin(c, .{ .owner = try c.app.boards.write(r, access.Access.link, .{ p.issuer, claims.sub }) });
-    }
-    return signin.begin(c, .{ .owner = try c.app.access.linked(r, p.issuer, claims.sub) });
+    const Access = access.Access;
+    const who = if (trip.invite.len > 0) joined: {
+        const color = if (trip.color.len == 0) null else std.meta.stringToEnum(Access.PersonColor, trip.color) orelse return error.NoSuchColor;
+        break :joined try c.app.boards.write(r, Access.join, .{ trip.invite, Access.Joining{ .name = trip.name, .color = color, .issuer = p.issuer, .subject = claims.sub } });
+    } else if (trip.link) linked: {
+        try signin.person(c);
+        // Without a password, this is what makes signing in needed from now on.
+        break :linked (try c.app.boards.change(r, c.v.actor.?, "", Access.link, .{ p.issuer, claims.sub })).value;
+    } else try c.app.access.linked(r, p.issuer, claims.sub);
+    _ = try signin.enter(c, who);
 }
 
 // Checking an ID token

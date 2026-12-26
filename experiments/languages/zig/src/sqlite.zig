@@ -278,6 +278,8 @@ fn column(a: Allocator, comptime T: type, s: *c.Statement, i: *c_int) Allocator.
             return try column(a, @typeInfo(T).optional.child, s, i);
         },
         else => {
+            // What isn't known is the first, which allows the least.
+            if (@typeInfo(T) == .@"enum") return std.meta.stringToEnum(T, try column(a, []const u8, s, i)) orelse @fromBackingInt(0);
             const info = @typeInfo(T).@"struct";
             var out: T = undefined;
             inline for (info.field_names, info.field_types) |name, F| @field(out, name) = try column(a, F, s, i);

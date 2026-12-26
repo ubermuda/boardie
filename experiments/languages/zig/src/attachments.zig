@@ -77,7 +77,7 @@ pub const Attachments = struct {
         const n = d.file.readPositionalAll(r.io, &head, 0) catch |e| return r.internal("reading a file: {t}", .{e});
         const kind = sniff(head[0..n]);
 
-        const small = if (image.Kind.of(kind)) |k| x.shrink(r.io, k, d.file, size) else null;
+        const small = if (image.Kind.of(kind)) |k| x.smaller(r.io, k, d.file, size, false) else null;
         defer if (small) |s| x.gpa.free(s);
         errdefer x.undo(r, key);
         try x.files.put(r, key, d, kind);
@@ -87,13 +87,24 @@ pub const Attachments = struct {
         return .{ .value = a, .seq = done.seq };
     }
 
-    fn shrink(x: *Attachments, io: Io, kind: image.Kind, file: Io.File, size: u64) ?[]u8 {
+    fn smaller(x: *Attachments, io: Io, kind: image.Kind, file: Io.File, size: u64, face: bool) ?[]u8 {
         // Not read, but looked at where it is.
         const bytes = std.posix.mmap(null, @intCast(size), .{ .READ = true }, .{ .TYPE = .PRIVATE }, file.handle, 0) catch return null;
         defer std.posix.munmap(bytes);
         x.turn.lockUncancelable(io);
         defer x.turn.unlock(io);
-        return image.shrink(std.heap.page_allocator, x.gpa, kind, bytes);
+        return image.shrink(std.heap.page_allocator, x.gpa, kind, bytes, face);
+    }
+
+    /// Makes a small square version of a picture, for somebody's face.
+    pub fn square(x: *Attachments, r: R, d: *const Draft) E![]const u8 {
+        const size = d.file.length(r.io) catch |e| return r.internal("reading a file: {t}", .{e});
+        var head: [512]u8 = undefined;
+        const n = d.file.readPositionalAll(r.io, &head, 0) catch |e| return r.internal("reading a file: {t}", .{e});
+        const kind = image.Kind.of(sniff(head[0..n])) orelse return r.fail(422, "That isn’t a picture that Boardie can show. Choose a PNG, JPEG, GIF, or WebP file.", .{});
+        const small = x.smaller(r.io, kind, d.file, size, true) orelse return r.fail(422, "That picture can’t be opened. Try another one, or a smaller one.", .{});
+        defer x.gpa.free(small);
+        return r.a.dupe(u8, small);
     }
 
     /// Deletes the files of an attachment that was never saved.
@@ -116,7 +127,7 @@ pub const Attachments = struct {
         const a = found: {
             const c = try x.b.db.read(r);
             defer x.b.db.done(r, c);
-            break :found try store.attachment(c, r, actor.owner, id);
+            break :found try store.attachment(c, r, actor.person, id);
         };
         if (small and !a.about.hasPreview) return r.fail(404, "That file has no preview.", .{});
         return .{ a.about, try x.files.open(r, if (small) try r.print("{s}" ++ small_end, .{a.key}) else a.key) };
@@ -183,7 +194,7 @@ fn attach(t: *Tx, a: m.Attachment, key: []const u8) E!void {
 }
 
 fn detach(t: *Tx, id: Id) E!Kept {
-    const a = try store.attachment(t.c, t.r, t.actor.owner, id);
+    const a = try store.attachment(t.c, t.r, t.actor.person, id);
     try t.file(a.about.cardId, a.about.id, a.about.name, null);
     try store.deleteAttachment(t.c, t.r, a.about.id);
     return a;

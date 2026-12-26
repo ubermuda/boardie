@@ -11,24 +11,34 @@ const E = rules.Request.Error;
 const Id = m.Id;
 const eql = std.mem.eql;
 
+/// Who makes a change: a person, or one of their agents or scripts.
 pub const Actor = struct {
+    /// The person who owns the install.
     owner: Id,
+    /// Who it is, or whose agent or script. It decides which boards there are.
+    person: Id = "",
+    person_name: []const u8 = "",
     agent: ?Id = null,
     name: []const u8 = "Owner",
     color: ?[]const u8 = null,
     icon: ?[]const u8 = null,
+    picture: ?[]const u8 = null,
     read_only: bool = false,
+
+    pub fn of(p: store.Person) Actor {
+        return .{ .owner = p.owner, .person = p.ref.id, .person_name = p.ref.name, .name = p.ref.name, .color = p.ref.color, .picture = p.ref.picture };
+    }
 
     /// Refuses agents that can only read.
     pub fn mayChange(a: Actor, r: R) E!void {
-        if (a.read_only) return r.fail(403, "You have read-only access, so you can’t change anything. The owner can change that in Settings, under “Agents and scripts”.", .{});
+        if (a.read_only) return r.fail(403, "You have read-only access, so you can’t change anything. Whoever connected you can change that in Settings, under “Agents and scripts”.", .{});
     }
 
     pub fn automated(a: Actor) bool {
         return a.agent != null;
     }
     fn ref(a: Actor) m.ActorRef {
-        return .{ .name = a.name, .automated = a.automated(), .agentId = a.agent, .color = a.color, .icon = a.icon };
+        return .{ .name = a.name, .automated = a.automated(), .personId = some(a.person), .@"for" = if (a.automated()) some(a.person_name) else null, .agentId = a.agent, .color = a.color, .icon = a.icon, .picture = a.picture };
     }
 };
 
@@ -51,8 +61,16 @@ pub fn boardId(c: C, r: R, owner: Id, name: []const u8) E!Id {
     return store.boardByCode(c, r, owner, code);
 }
 
-fn findBoard(c: C, r: R, owner: Id, name: []const u8) E!m.Board {
-    return store.board(c, r, owner, try boardId(c, r, owner, name));
+/// The ID of a board that the actor is on.
+pub fn boardSeen(c: C, r: R, a: Actor, name: []const u8) E!Id {
+    return (try findBoard(c, r, a, name)).board.id;
+}
+
+/// A board, and what the actor may do there. When they aren't on it, it is as if there is none.
+fn findBoard(c: C, r: R, a: Actor, name: []const u8) E!store.Seen {
+    var b = try store.board(c, r, a.person, try boardId(c, r, a.owner, name));
+    if (a.read_only) b.role = .read;
+    return b;
 }
 
 fn cardId(c: C, r: R, owner: Id, name: []const u8) E!Id {
@@ -61,8 +79,8 @@ fn cardId(c: C, r: R, owner: Id, name: []const u8) E!Id {
     return store.cardByCode(c, r, owner, code, number);
 }
 
-fn findCard(c: C, r: R, owner: Id, name: []const u8) E!m.Card {
-    return store.card(c, r, owner, try cardId(c, r, owner, name));
+fn findCard(c: C, r: R, a: Actor, name: []const u8) E!m.Card {
+    return store.card(c, r, a.person, try cardId(c, r, a.owner, name));
 }
 
 fn withId(all: []const m.List, id: Id) ?usize {
@@ -117,6 +135,11 @@ fn place(r: R, siblings: []const m.List, p: m.Placement) E![]const u8 {
 pub const Write = struct {
     t: *Tx,
     type: []const u8,
+    /// What somebody has to be on the board, and what they are, once that is checked.
+    needs: m.Role = .write,
+    role: ?m.Role = null,
+    /// Who gets to know, when that isn't everyone on the board.
+    to: []const Id = &.{},
     board: Id = "",
     card: ?m.Card = null,
     list: Id = "",
@@ -170,7 +193,8 @@ pub const Write = struct {
         const t = w.t;
         const seq = try store.nextSeq(t.c, t.r, t.actor.owner);
         const at = t.r.now();
-        const e: m.Event = .{
+        if (w.board.len > 0 and w.role == null) return t.r.internal("{s} didn't check who may change the board", .{w.type});
+        var e: m.Event = .{
             .seq = seq,
             .type = w.type,
             .at = at,
@@ -190,35 +214,52 @@ pub const Write = struct {
             .changes = w.changes.items,
         };
         const payload = try rules.json(t.r.a, e);
-        const unseen = t.actor.automated() and w.board.len > 0 and w.did.items.len > 0;
-        try store.insertEvent(t.c, t.r, t.actor.owner, seq, payload, at, !unseen);
-        try t.said.append(t.r.a, .{ .seq = seq, .board = w.board, .hidden = w.seen != null or std.mem.startsWith(u8, w.type, "agent."), .payload = payload });
+        // It is needed until the change is saved, which is after the caller is done.
+        e.to = if (w.to.len > 0) try t.r.a.dupe(Id, w.to) else null;
+        try store.insertEvent(t.c, t.r, t.actor.owner, seq, if (w.to.len > 0) try rules.json(t.r.a, e) else payload, at);
+        // The one who did it needs no telling, on any device. What their agents and scripts did, they do
+        // want to know.
+        if (w.board.len > 0 and w.did.items.len > 0 and w.to.len == 0)
+            try store.insertUnseen(t.c, t.r, t.actor.owner, seq, w.board, if (t.actor.automated() or t.actor.person.len == 0) nobody else t.actor.person);
+        try t.said.append(t.r.a, .{ .about = .of(e), .payload = payload });
+        // The caller waits for this one in their live stream, so it has to get there.
+        if (w.to.len == 0 or among(w.to, t.actor.person)) t.seq = seq;
     }
 
     // What a change is about, which can't be archived.
 
+    /// Finds the board that changes, and refuses when the actor may not do this there.
+    fn enter(w: *Write, name: []const u8) E!m.Board {
+        const b = try findBoard(w.t.c, w.t.r, w.t.actor, name);
+        if (!b.role.includes(w.needs)) return if (b.role == .read)
+            w.t.r.fail(403, "You can only look at this board. One of its admins can change that.", .{})
+        else
+            w.t.r.fail(403, "Only an admin of this board can do that.", .{});
+        w.board = b.board.id;
+        w.role = b.role;
+        return b.board;
+    }
+
     fn activeBoard(w: *Write, name: []const u8) E!m.Board {
-        const b = try findBoard(w.t.c, w.t.r, w.t.actor.owner, name);
-        w.board = b.id;
+        const b = try w.enter(name);
         if (b.archivedAt != null) return w.t.r.fail(409, "This board is archived. Restore it first.", .{});
         return b;
     }
 
     fn homeBoard(w: *Write, id: Id) E!void {
-        const b = try findBoard(w.t.c, w.t.r, w.t.actor.owner, id);
-        w.board = b.id;
+        const b = try w.enter(id);
         if (b.archivedAt != null) return w.t.r.fail(409, "Restore its board first.", .{});
     }
 
     fn activeList(w: *Write, id: Id) E!m.List {
-        const l = try store.list(w.t.c, w.t.r, w.t.actor.owner, id);
+        const l = try store.list(w.t.c, w.t.r, w.t.actor.person, id);
         if (l.archivedAt != null) return w.t.r.fail(409, "This list is archived. Restore it first.", .{});
         _ = try w.activeBoard(l.boardId);
         return l;
     }
 
     fn activeCard(w: *Write, name: []const u8) E!m.Card {
-        const x = try findCard(w.t.c, w.t.r, w.t.actor.owner, name);
+        const x = try findCard(w.t.c, w.t.r, w.t.actor, name);
         w.about(x);
         if (x.archivedAt != null) return w.t.r.fail(409, "This card is archived. Restore it first.", .{});
         _ = try w.activeList(x.listId);
@@ -242,7 +283,16 @@ fn some(s: []const u8) ?[]const u8 {
     return if (s.len > 0) s else null;
 }
 
-const Told = struct { seq: i64, board: Id, hidden: bool, payload: []const u8 };
+/// No person has this ID.
+const nobody = "00000000-0000-0000-0000-000000000000";
+
+pub fn among(all: []const Id, id: Id) bool {
+    return for (all) |x| {
+        if (eql(u8, x, id)) break true;
+    } else false;
+}
+
+const Told = struct { about: live.About, payload: []const u8 };
 
 /// A transaction that changes things, for one actor.
 pub const Tx = struct {
@@ -251,11 +301,18 @@ pub const Tx = struct {
     actor: Actor,
     client: []const u8,
     said: std.ArrayList(Told) = .empty,
+    /// The last event that the actor gets too.
+    seq: i64 = 0,
     /// Whether somebody may have lost access.
     recheck: bool = false,
 
     pub fn begin(t: *Tx, event: []const u8) Write {
         return .{ .t = t, .type = event };
+    }
+
+    /// A change that only an admin of the board may make.
+    fn manage(t: *Tx, event: []const u8) Write {
+        return .{ .t = t, .type = event, .needs = .admin };
     }
 
     /// The position for a card placed in a list. The card itself is ignored when it is there.
@@ -264,7 +321,7 @@ pub const Tx = struct {
         try checkPlace(r, p);
         if (p.after) |after| {
             const wrong = "The card to place it after isn’t in that list.";
-            const prev = findCard(c, r, t.actor.owner, after) catch |e| {
+            const prev = findCard(c, r, t.actor, after) catch |e| {
                 return if (e == error.Known and r.status == 404) r.fail(422, wrong, .{}) else e;
             };
             if (!eql(u8, prev.listId, list) or prev.archivedAt != null or eql(u8, prev.id, card)) return r.fail(422, wrong, .{});
@@ -282,13 +339,15 @@ pub const Tx = struct {
         if (n.listIds.len > 0 and n.listIds.len != lists.len) return r.fail(422, "Give one ID for each list.", .{});
         const name = try r.line("The board name", n.name, rules.max_name);
         const colors = std.enums.values(m.BoardColor);
-        const color = n.color orelse colors[(try store.boards(c, r, owner)).len % colors.len];
+        const color = n.color orelse colors[(try store.boards(c, r, t.actor.person, false)).len % colors.len];
         const code = if (n.code.len > 0) try rules.upper(r.a, rules.trim(n.code)) else try rules.freeCode(r.a, name, try store.codes(c, r, owner));
         if (!rules.isBoardCode(code)) return r.fail(422, "The code needs 2 to 10 letters and digits, and starts with a letter.", .{});
         const b: m.Board = .{ .id = try r.orNew(n.id), .code = code, .name = name, .color = @tagName(color), .createdAt = r.now() };
         var w = t.begin("board.created");
         w.board = b.id;
+        w.role = .admin;
         try store.insertBoard(c, r, owner, b);
+        try store.setBoardPerson(c, r, b.id, t.actor.person, .admin);
         try t.claim(b.id, b.code);
         try w.set("board", b.id, b);
         var position: []const u8 = "";
@@ -311,7 +370,7 @@ pub const Tx = struct {
     }
 
     pub fn archiveBoard(t: *Tx, id: []const u8) E!void {
-        var w = t.begin("board.archived");
+        var w = t.manage("board.archived");
         var b = try w.activeBoard(id);
         b.archivedAt = t.r.now();
         try w.tell("archived this board", .{});
@@ -321,10 +380,9 @@ pub const Tx = struct {
     }
 
     pub fn restoreBoard(t: *Tx, id: []const u8) E!void {
-        var w = t.begin("board.restored");
-        var b = try findBoard(t.c, t.r, t.actor.owner, id);
+        var w = t.manage("board.restored");
+        var b = try w.enter(id);
         if (b.archivedAt == null) return;
-        w.board = b.id;
         b.archivedAt = null;
         try w.tell("restored this board", .{});
         try w.set("board", b.id, b);
@@ -333,10 +391,14 @@ pub const Tx = struct {
     }
 
     pub fn deleteBoard(t: *Tx, id: []const u8) E!void {
-        var w = t.begin("board.deleted");
-        const b = try findBoard(t.c, t.r, t.actor.owner, id);
+        var w = t.manage("board.deleted");
+        const b = try w.enter(id);
         if (b.archivedAt == null) return t.r.fail(409, archive_first, .{});
-        w.board = b.id;
+        // Afterwards, nobody is on it.
+        const people = try store.boardPeople(t.c, t.r, b.id);
+        const to = try t.r.a.alloc(Id, people.len);
+        for (people, to) |p, *x| x.* = p.id;
+        w.to = to;
         try w.gone("board", b.id);
         try store.deleteBoard(t.c, t.r, b.id);
         try w.save();
@@ -344,7 +406,7 @@ pub const Tx = struct {
 
     pub fn updateBoard(t: *Tx, id: []const u8, p: m.BoardPatch) E!m.Board {
         const r = t.r;
-        var w = t.begin("board.updated");
+        var w = t.manage("board.updated");
         var b = try w.activeBoard(id);
         const was = b;
         if (p.name) |name| b.name = try r.line("The board name", name, rules.max_name);
@@ -368,7 +430,10 @@ pub const Tx = struct {
     fn claim(t: *Tx, id: Id, code: []const u8) E!void {
         const has = try store.claimCode(t.c, t.r, t.actor.owner, id, code);
         if (eql(u8, has, id)) return;
-        const b = try store.board(t.c, t.r, t.actor.owner, has);
+        const b = (store.board(t.c, t.r, t.actor.person, has) catch |e| {
+            // Its name is none of their business.
+            return if (e == error.Known and t.r.status == 404) t.r.fail(409, "The code {s} is taken. Choose another one.", .{code}) else e;
+        }).board;
         const name = try rules.short(t.r.a, b.name);
         if (eql(u8, b.code, code)) return t.r.fail(409, "The board “{s}” has the code {s}. Choose another one.", .{ name, code });
         return t.r.fail(409, "{s} was the code of the board “{s}”, and still leads there. Choose another one.", .{ code, name });
@@ -376,9 +441,12 @@ pub const Tx = struct {
 
     pub fn see(t: *Tx, id: []const u8, seen: m.Seen) E!void {
         var w = t.begin("activity.seen");
-        const b = try findBoard(t.c, t.r, t.actor.owner, id);
-        if (try store.seeEvents(t.c, t.r, t.actor.owner, b.id, seen) == 0) return;
-        w.board = b.id;
+        const b = try findBoard(t.c, t.r, t.actor, id);
+        // Two devices can have seen the same.
+        if (try store.seeEvents(t.c, t.r, t.actor.person, b.board.id, seen) == 0) return;
+        w.board = b.board.id;
+        w.role = b.role;
+        w.to = &.{t.actor.person};
         w.seen = seen;
         try w.save();
     }
@@ -455,7 +523,7 @@ pub const Tx = struct {
     pub fn restoreList(t: *Tx, id: Id) E!void {
         const r = t.r;
         var w = t.begin("list.restored");
-        var l = try store.list(t.c, r, t.actor.owner, id);
+        var l = try store.list(t.c, r, t.actor.person, id);
         if (l.archivedAt == null) return;
         try w.homeBoard(l.boardId);
         l.position = try place(r, try store.lists(t.c, r, l.boardId), .{});
@@ -469,9 +537,9 @@ pub const Tx = struct {
 
     pub fn deleteList(t: *Tx, id: Id) E!void {
         var w = t.begin("list.deleted");
-        const l = try store.list(t.c, t.r, t.actor.owner, id);
+        const l = try store.list(t.c, t.r, t.actor.person, id);
+        _ = try w.enter(l.boardId);
         if (l.archivedAt == null) return t.r.fail(409, archive_first, .{});
-        w.board = l.boardId;
         w.list = l.id;
         try w.gone("list", l.id);
         try w.tell("deleted the list {s}", .{try rules.short(t.r.a, l.name)});
@@ -561,7 +629,7 @@ pub const Tx = struct {
     /// Brings back the description from before a change.
     pub fn restoreDescription(t: *Tx, entry: Id) E!m.Card {
         var w = t.begin("card.updated");
-        const d = try store.previousDescription(t.c, t.r, t.actor.owner, entry);
+        const d = try store.previousDescription(t.c, t.r, t.actor.person, entry);
         var x = try w.activeCard(d.cardId);
         try t.describe(&w, &x, d.text, "restored an earlier description");
         if (w.changes.items.len > 0) try w.setCard(x);
@@ -584,7 +652,7 @@ pub const Tx = struct {
         }
         x.position = try t.cardPosition(l.id, x.id, to);
         const moved = !eql(u8, x.listId, l.id);
-        if (moved) w.from = .{ .id = x.listId, .name = (try store.list(t.c, r, t.actor.owner, x.listId)).name };
+        if (moved) w.from = .{ .id = x.listId, .name = (try store.list(t.c, r, t.actor.person, x.listId)).name };
         x.listId = l.id;
         try store.updateCard(t.c, r, x);
         try w.setCard(x);
@@ -607,7 +675,7 @@ pub const Tx = struct {
     pub fn restoreCard(t: *Tx, id: []const u8) E!void {
         const r = t.r;
         var w = t.begin("card.restored");
-        var x = try findCard(t.c, r, t.actor.owner, id);
+        var x = try findCard(t.c, r, t.actor, id);
         if (x.archivedAt == null) return;
         w.about(x);
         try w.homeBoard(x.boardId);
@@ -632,9 +700,9 @@ pub const Tx = struct {
 
     pub fn deleteCard(t: *Tx, id: []const u8) E!void {
         var w = t.begin("card.deleted");
-        const x = try findCard(t.c, t.r, t.actor.owner, id);
+        const x = try findCard(t.c, t.r, t.actor, id);
+        _ = try w.enter(x.boardId);
         if (x.archivedAt == null) return t.r.fail(409, archive_first, .{});
-        w.board = x.boardId;
         w.about(x);
         try w.gone("card", x.id);
         try w.tell("deleted this card", .{});
@@ -677,8 +745,8 @@ pub const Tx = struct {
         // A later change can be about the same card, so they are read at the end.
         const out = try r.a.alloc(m.ChangedCard, changed.items.len);
         for (changed.items, out) |x, *o| {
-            const card = try store.card(t.c, r, t.actor.owner, x.id);
-            const list = try store.list(t.c, r, t.actor.owner, card.listId);
+            const card = try store.card(t.c, r, t.actor.person, x.id);
+            const list = try store.list(t.c, r, t.actor.person, card.listId);
             o.* = .{ .card = card, .listName = list.name, .comments = if (x.comments.items.len > 0) x.comments.items else null };
         }
         return out;
@@ -736,7 +804,7 @@ pub const Tx = struct {
         const r = t.r;
         const name = try r.line("The checklist name", n.name, rules.max_name);
         var w = t.begin("checklist.updated");
-        var k = try store.checklist(t.c, r, t.actor.owner, id);
+        var k = try store.checklist(t.c, r, t.actor.person, id);
         _ = try w.activeCard(k.cardId);
         if (eql(u8, k.name, name)) return k;
         const was = k.name;
@@ -751,7 +819,7 @@ pub const Tx = struct {
     pub fn deleteChecklist(t: *Tx, id: Id) E!void {
         const r = t.r;
         var w = t.begin("checklist.deleted");
-        const k = try store.checklist(t.c, r, t.actor.owner, id);
+        const k = try store.checklist(t.c, r, t.actor.person, id);
         const x = try w.activeCard(k.cardId);
         try store.deleteChecklist(t.c, r, k.id);
         try w.gone("checklist", k.id);
@@ -765,7 +833,7 @@ pub const Tx = struct {
         const id = try r.orNew(n.id);
         const text = try r.line("The item", n.text, rules.max_item);
         var w = t.begin("item.created");
-        const k = try store.checklist(t.c, r, t.actor.owner, checklist);
+        const k = try store.checklist(t.c, r, t.actor.person, checklist);
         const x = try w.activeCard(k.cardId);
         var last: []const u8 = "";
         // They are in order.
@@ -784,7 +852,7 @@ pub const Tx = struct {
     pub fn updateItem(t: *Tx, id: Id, p: m.ItemPatch) E!m.Item {
         const r = t.r;
         var w = t.begin("item.updated");
-        var i = try store.item(t.c, r, t.actor.owner, id);
+        var i = try store.item(t.c, r, t.actor.person, id);
         const x = try w.activeCard(i.cardId);
         const was = i;
         if (p.text) |text| i.text = try r.line("The item", text, rules.max_item);
@@ -803,7 +871,7 @@ pub const Tx = struct {
     pub fn deleteItem(t: *Tx, id: Id) E!void {
         const r = t.r;
         var w = t.begin("item.deleted");
-        const i = try store.item(t.c, r, t.actor.owner, id);
+        const i = try store.item(t.c, r, t.actor.person, id);
         const x = try w.activeCard(i.cardId);
         try store.deleteItem(t.c, r, i.id);
         try w.gone("item", i.id);
@@ -833,17 +901,19 @@ pub const Tx = struct {
         return said;
     }
 
-    /// How history names whose comment it was.
-    fn by(r: R, a: m.ActorRef) E![]const u8 {
-        return if (a.automated) r.print(" by {s}", .{a.name}) else "";
+    /// Names somebody else, or an agent or script. What people do with their own things doesn't need it.
+    fn by(t: *Tx, a: m.ActorRef) E![]const u8 {
+        if (!a.automated and a.is(t.actor.person)) return "";
+        return t.r.print(" by {s}", .{try a.to(t.r.a, t.actor.person)});
     }
 
     pub fn updateComment(t: *Tx, id: Id, n: m.Text) E!m.Comment {
         const r = t.r;
         const text = try r.comment(n.text);
         var w = t.begin("comment.updated");
-        var said = try store.comment(t.c, r, t.actor.owner, id);
+        var said = try store.comment(t.c, r, t.actor.person, id);
         _ = try w.activeCard(said.cardId);
+        if (!said.author.is(t.actor.person)) return r.fail(403, "Only {s} can edit this comment.", .{said.author.@"for" orelse said.author.name});
         if (eql(u8, said.text, text)) return said;
         said.text = text;
         said.editedAt = r.now();
@@ -851,7 +921,7 @@ pub const Tx = struct {
         w.excerpt = try rules.excerpt(r.a, said.text);
         try w.set("comment", said.id, said);
         try store.updateComment(t.c, r, said);
-        try w.history(said.cardId, null, "edited a comment{s}", .{try by(r, said.author)});
+        try w.history(said.cardId, null, "edited a comment{s}", .{try t.by(said.author)});
         try w.save();
         return said;
     }
@@ -859,18 +929,109 @@ pub const Tx = struct {
     pub fn deleteComment(t: *Tx, id: Id) E!void {
         const r = t.r;
         var w = t.begin("comment.deleted");
-        const said = try store.comment(t.c, r, t.actor.owner, id);
+        const said = try store.comment(t.c, r, t.actor.person, id);
         var x = try w.activeCard(said.cardId);
+        if (!said.author.is(t.actor.person) and w.role.? != .admin) return r.fail(403, "Only {s} or an admin of this board can delete this comment.", .{said.author.@"for" orelse said.author.name});
         try store.deleteComment(t.c, r, said.id);
         x.comments -= 1;
         w.comment = said.id;
         try w.gone("comment", said.id);
         try w.setCard(x);
         try store.updateCard(t.c, r, x);
-        try w.history(x.id, null, "deleted a comment{s}", .{try by(r, said.author)});
+        try w.history(x.id, null, "deleted a comment{s}", .{try t.by(said.author)});
         try w.save();
     }
+
+    // Everyone on a board can see all of it. What else they may do there goes by their role. Somebody's
+    // agents and scripts may do what that person may, except sharing.
+
+    /// Shares a board with somebody, or changes what they may do there.
+    pub fn share(t: *Tx, board: []const u8, person: Id, role: m.Role) E!m.Member {
+        const c, const r = .{ t.c, t.r };
+        try t.onlyPeople();
+        var w = t.manage("board.shared");
+        const b = try w.activeBoard(board);
+        const id = try rules.clean(r.a, person);
+        const people = try store.boardPeople(c, r, b.id);
+        if (memberOf(people, id)) |x| {
+            if (x.role == role) return x;
+            if (role != .admin and lastAdmin(people, x)) return t.needsAdmin();
+            try w.tell("changed what {s} can do here", .{x.name});
+        } else try w.tell("shared this board with {s}", .{(try store.thePerson(c, r, id)).ref.name});
+        try store.setBoardPerson(c, r, b.id, id, role);
+        const x = memberOf(try store.boardPeople(c, r, b.id), id).?;
+        try w.set("member", x.id, x);
+        try w.save();
+        return x;
+    }
+
+    /// Ends somebody's access to a board. Everyone can take themselves off.
+    pub fn unshare(t: *Tx, board: []const u8, person: Id) E!void {
+        const c, const r = .{ t.c, t.r };
+        try t.onlyPeople();
+        const id = try rules.clean(r.a, person);
+        const myself = eql(u8, id, t.actor.person);
+        var w = t.manage("board.shared");
+        if (myself) w.needs = .read;
+        const b = try w.activeBoard(board);
+        const people = try store.boardPeople(c, r, b.id);
+        const x = memberOf(people, id) orelse return r.fail(404, "That person isn’t on this board.", .{});
+        if (lastAdmin(people, x)) return t.needsAdmin();
+        try w.gone("member", id);
+        if (myself) try w.tell("left this board", .{}) else try w.tell("removed {s} from this board", .{x.name});
+        try store.removeBoardPerson(c, r, b.id, id);
+        try w.save();
+        // The event before this one isn't for them any more.
+        var other = t.begin("board.removed");
+        other.board = b.id;
+        other.role = .admin;
+        other.to = &.{id};
+        try other.gone("board", b.id);
+        try other.save();
+    }
+
+    /// Takes somebody who is being removed from the install off all boards. The owner of the install
+    /// gets the ones that would be without an admin.
+    pub fn leaveAll(t: *Tx, p: m.PersonRef) E!void {
+        const c, const r = .{ t.c, t.r };
+        for (try store.boardsOf(c, r, p.id)) |b| {
+            var w = t.begin("board.shared");
+            w.board = b.board;
+            w.role = .admin;
+            try w.tell("removed {s} from this board", .{p.name});
+            try w.gone("member", p.id);
+            try store.removeBoardPerson(c, r, b.board, p.id);
+            if (b.alone) {
+                try store.setBoardPerson(c, r, b.board, t.actor.owner, .admin);
+                try w.set("member", t.actor.owner, memberOf(try store.boardPeople(c, r, b.board), t.actor.owner).?);
+            }
+            try w.save();
+        }
+    }
+
+    fn needsAdmin(t: *Tx) E {
+        return t.r.fail(409, "A board needs an admin. Make somebody else one first.", .{});
+    }
+
+    fn onlyPeople(t: *Tx) E!void {
+        if (t.actor.automated()) return t.r.fail(403, "Only a person can change who is on a board.", .{});
+    }
 };
+
+fn memberOf(people: []const m.Member, id: Id) ?m.Member {
+    return for (people) |p| {
+        if (eql(u8, p.id, id)) break p;
+    } else null;
+}
+
+/// Whether nobody could manage the board without this person. Somebody who hasn't come in yet doesn't
+/// count.
+fn lastAdmin(people: []const m.Member, x: m.Member) bool {
+    if (x.role != .admin) return false;
+    return for (people) |p| {
+        if (!eql(u8, p.id, x.id) and p.role == .admin and p.invited == null) break false;
+    } else true;
+}
 
 fn replaced(r: R, text: []const u8, change: m.Replacement) E![]const u8 {
     if (change.old.len == 0) return r.fail(422, "Say which text to replace.", .{});
@@ -885,9 +1046,10 @@ fn replaced(r: R, text: []const u8, change: m.Replacement) E![]const u8 {
 /// What to read of a board besides the front of its cards.
 pub const Part = struct { lists: []const []const u8 = &.{}, descriptions: bool = false, comments: bool = false };
 
-fn readBoard(c: C, r: R, owner: Id, id: []const u8, p: Part) E!m.BoardView {
-    const b = try findBoard(c, r, owner, id);
-    var v: m.BoardView = .{ .seq = try store.lastSeq(c, r, owner), .board = b, .lists = try store.lists(c, r, b.id), .cards = try store.cards(c, r, b.id) };
+fn readBoard(c: C, r: R, a: Actor, id: []const u8, p: Part) E!m.BoardView {
+    const seen = try findBoard(c, r, a, id);
+    const b = seen.board;
+    var v: m.BoardView = .{ .seq = try store.lastSeq(c, r, a.owner), .board = b, .role = seen.role, .people = try store.boardPeople(c, r, b.id), .lists = try store.lists(c, r, b.id), .cards = try store.cards(c, r, b.id) };
     if (p.lists.len > 0) {
         var chosen: std.ArrayList(m.List) = .empty;
         for (p.lists) |name| {
@@ -910,12 +1072,12 @@ fn readBoard(c: C, r: R, owner: Id, id: []const u8, p: Part) E!m.BoardView {
     return v;
 }
 
-fn readCard(c: C, r: R, owner: Id, id: []const u8) E!m.CardView {
-    const x = try findCard(c, r, owner, id);
+fn readCard(c: C, r: R, a: Actor, id: []const u8) E!m.CardView {
+    const x = try findCard(c, r, a, id);
     return .{
-        .seq = try store.lastSeq(c, r, owner),
+        .seq = try store.lastSeq(c, r, a.owner),
         .card = x,
-        .listName = (try store.list(c, r, owner, x.listId)).name,
+        .listName = (try store.list(c, r, a.person, x.listId)).name,
         .description = try store.description(c, r, x.id),
         .checklists = try store.checklists(c, r, x.id),
         .items = try store.items(c, r, x.id),
@@ -961,9 +1123,9 @@ pub const Boards = struct {
             break :value value;
         };
         // Still under the lock, so events are told in order.
-        for (t.said.items) |s| b.hub.tell(r.io, try live.Said.make(b.hub.gpa, s.seq, s.board, s.hidden, s.payload));
+        for (t.said.items) |s| b.hub.tell(r.io, try live.Said.make(b.hub.gpa, s.about, s.payload));
         if (t.recheck) b.hub.recheck(r.io);
-        return .{ .value = value, .seq = if (t.said.getLastOrNull()) |s| s.seq else 0 };
+        return .{ .value = value, .seq = t.seq };
     }
 
     /// A change that isn't made by somebody who is known already.
@@ -981,19 +1143,19 @@ pub const Boards = struct {
     pub fn boards(b: *Boards, r: R, a: Actor) E![]m.BoardSummary {
         const c = try b.db.read(r);
         defer b.db.done(r, c);
-        return store.boards(c, r, a.owner);
+        return store.boards(c, r, a.person, a.read_only);
     }
 
     pub fn board(b: *Boards, r: R, a: Actor, id: []const u8, p: Part) E!m.BoardView {
         const c = try b.db.read(r);
         defer b.db.done(r, c);
-        return readBoard(c, r, a.owner, id, p);
+        return readBoard(c, r, a, id, p);
     }
 
     pub fn card(b: *Boards, r: R, a: Actor, id: []const u8) E!m.CardView {
         const c = try b.db.read(r);
         defer b.db.done(r, c);
-        return readCard(c, r, a.owner, id);
+        return readCard(c, r, a, id);
     }
 
     /// The ID of a card, unless it can't be changed.
@@ -1009,13 +1171,13 @@ pub const Boards = struct {
     pub fn history(b: *Boards, r: R, a: Actor, id: []const u8, before: ?Id) E![]m.HistoryEntry {
         const c = try b.db.read(r);
         defer b.db.done(r, c);
-        return store.history(c, r, (try findCard(c, r, a.owner, id)).id, before);
+        return store.history(c, r, (try findCard(c, r, a, id)).id, before);
     }
 
     pub fn previousDescription(b: *Boards, r: R, a: Actor, entry: Id) E!m.Description {
         const c = try b.db.read(r);
         defer b.db.done(r, c);
-        return store.previousDescription(c, r, a.owner, entry);
+        return store.previousDescription(c, r, a.person, entry);
     }
 
     /// The latest 50 things in the archive, before a time if there is one.
@@ -1023,16 +1185,16 @@ pub const Boards = struct {
         if (kind.len > 0 and std.meta.stringToEnum(enum { card, list, board }, kind) == null) return r.fail(422, "The type must be one of: card, list, board.", .{});
         const c = try b.db.read(r);
         defer b.db.done(r, c);
-        return store.archived(c, r, a.owner, kind, before orelse .{ .us = r.now().us + 3_600_000_000 }, 50);
+        return store.archived(c, r, a.person, kind, before orelse .{ .us = r.now().us + 3_600_000_000 }, 50);
     }
 
     /// The newest 500 events of a board, in order.
     pub fn activity(b: *Boards, r: R, a: Actor, id: []const u8, unseen: bool, after: i64, before: i64) E!m.Activity {
         const c = try b.db.read(r);
         defer b.db.done(r, c);
-        const on = (try findBoard(c, r, a.owner, id)).id;
+        const on = (try findBoard(c, r, a, id)).board.id;
         const seq = try store.lastSeq(c, r, a.owner);
-        const rows = if (unseen) try store.eventsUnseen(c, r, a.owner, on, 500) else try store.eventsTold(c, r, a.owner, on, after, if (before == 0) std.math.maxInt(i64) else before, 500);
+        const rows = if (unseen) try store.eventsUnseen(c, r, a.person, on, 500) else try store.eventsTold(c, r, a.owner, on, after, if (before == 0) std.math.maxInt(i64) else before, 500);
         const events = try r.a.alloc(m.Raw, rows.len);
         // Without what changed, which is an empty list then.
         for (rows, 1..) |row, i| events[rows.len - i] = .{ .text = try r.print("{s},\"changes\":[]}}", .{row[0 .. row.len - 1]}) };
@@ -1047,8 +1209,8 @@ pub const Boards = struct {
         if (words.items.len > 10) return r.fail(422, "Use at most 10 words.", .{});
         const c = try b.db.read(r);
         defer b.db.done(r, c);
-        const id: ?Id = if (on.len > 0) (try findBoard(c, r, a.owner, on)).id else null;
-        const cards = try store.findCards(c, r, a.owner, id, try rules.json(r.a, words.items), 26);
+        const id: ?Id = if (on.len > 0) (try findBoard(c, r, a, on)).board.id else null;
+        const cards = try store.findCards(c, r, a.person, id, try rules.json(r.a, words.items), 26);
         return .{ .cards = cards[0..@min(cards.len, 25)], .more = cards.len > 25 };
     }
 
@@ -1058,15 +1220,15 @@ pub const Boards = struct {
         defer b.db.done(r, c);
         var s: Start = .{ .seq = try store.lastSeq(c, r, a.owner) };
         if (eql(u8, path, "/")) {
-            const all = try store.boards(c, r, a.owner);
+            const all = try store.boards(c, r, a.person, a.read_only);
             if (all.len > 0) s.boards = all;
         } else if (std.mem.cutPrefix(u8, path, "/b/")) |code| {
             const upper = try rules.upper(r.a, code);
             if (rules.isBoardCode(upper)) {
-                s.board = try readBoard(c, r, a.owner, code, .{});
+                s.board = try readBoard(c, r, a, code, .{});
             } else if (rules.cardCode(upper) != null) {
-                s.card = try readCard(c, r, a.owner, code);
-                s.board = try readBoard(c, r, a.owner, s.card.?.card.boardId, .{});
+                s.card = try readCard(c, r, a, code);
+                s.board = try readBoard(c, r, a, s.card.?.card.boardId, .{});
             } else return r.fail(404, "There is nothing at this address.", .{});
         }
         return s;

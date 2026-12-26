@@ -17,6 +17,7 @@ const sqlite = @import("sqlite.zig");
 const migrate = @import("migrate.zig");
 const access = @import("access.zig");
 const signin = @import("signin.zig");
+const people = @import("people.zig");
 const oidc = @import("oidc.zig");
 const oauth = @import("oauth.zig");
 const mcp = @import("mcp.zig");
@@ -43,38 +44,45 @@ const max_body = 1 << 20;
 /// Who a request comes from.
 const Visitor = struct {
     actor: ?boards.Actor = null,
-    /// False for someone let in by the local network setting, unless there is no way to sign in.
-    /// Then everyone on that network is the owner.
-    signed_in: bool = false,
+    /// Who is at the browser. Agents and scripts don't have it.
+    person: ?store.Person = null,
     /// Whether it came without a key. Only then the next one says something.
     browser: bool = false,
     /// Why the visit doesn't count as local.
     not_local: ?network.Reason = null,
     /// A key was refused, for the reason that is in the request.
     failed: bool = false,
-    how: enum { nobody, key, session, local } = .nobody,
+    how: enum { nobody, key, session } = .nobody,
 
     /// Whether the same access still holds.
     fn holds(v: Visitor, now: Visitor) bool {
-        return now.actor != null and v.how == now.how;
+        return now.actor != null and v.how == now.how and eql(u8, v.actor.?.person, now.actor.?.person);
     }
 };
 
 const Session = struct {
-    state: []const u8,
-    signedIn: bool,
+    state: enum { setup, @"signed-out", who, open } = .@"signed-out",
+    person: ?Me = null,
+    people: ?[]const Who = null,
+    picks: ?bool = null,
     readOnly: ?bool = null,
     version: []const u8 = version,
     released: bool,
-    update: ?updates.Notice = null,
+    commit: ?[]const u8 = null,
     oidcName: ?[]const u8 = null,
     oidcLinked: ?bool = null,
-    canEmail: bool = false,
+    canEmail: bool,
     maxUploadMb: u32,
     askLocal: ?bool = null,
     canSkip: ?bool = null,
     notLocal: ?network.Reason = null,
     noPassword: ?bool = null,
+    update: ?updates.Notice = null,
+
+    /// What somebody knows about themselves.
+    const Me = struct { id: m.Id, name: []const u8, color: []const u8, picture: ?[]const u8, owner: bool, named: bool, hasPassword: bool };
+    /// Somebody to pick on the local network.
+    const Who = struct { id: m.Id, name: []const u8, color: []const u8, picture: ?[]const u8, named: bool, locked: bool, oidc: ?bool };
 };
 
 /// What a request says, copied from the connection.
@@ -170,6 +178,19 @@ const Route = enum {
     @"POST /password",
     @"POST /password/forgot",
     @"POST /password/reset",
+    @"GET /people",
+    @"POST /people",
+    @"POST /people/*/pick",
+    @"POST /people/*/invite",
+    @"GET /people/*/picture/*",
+    @"DELETE /people/*",
+    @"PATCH /me",
+    @"DELETE /me/picture",
+    @"POST /invites",
+    @"GET /invites/*",
+    @"POST /invites/*/join",
+    @"PUT /boards/*/people/*",
+    @"DELETE /boards/*/people/*",
     @"POST /oidc/start",
     @"DELETE /oidc",
     @"GET /approvals/*",
@@ -225,35 +246,60 @@ const Route = enum {
     @"PATCH /comments/*",
     @"DELETE /comments/*",
 
-    /// The route and the ID in a path.
+    /// Works without signing in.
     fn public(route: Route) bool {
         return switch (route) {
-            .@"GET /session", .@"POST /session", .@"DELETE /session", .@"POST /setup", .@"POST /setup/skip", .@"POST /oidc/start", .@"POST /password/forgot", .@"POST /password/reset" => true,
+            .@"GET /session",
+            .@"POST /session",
+            .@"DELETE /session",
+            .@"POST /setup",
+            .@"POST /setup/skip",
+            .@"POST /people",
+            .@"POST /people/*/pick",
+            .@"GET /people/*/picture/*",
+            .@"GET /invites/*",
+            .@"POST /invites/*/join",
+            .@"POST /oidc/start",
+            .@"POST /password/forgot",
+            .@"POST /password/reset",
+            => true,
             else => false,
         };
     }
 
-    /// Boards and cards can also be named by their code.
-    fn needsId(route: Route) bool {
+    /// Whether the first thing in a path, or the second, has to be an ID. Boards and cards can also be
+    /// named by their code.
+    fn needsId(route: Route) [2]bool {
         const name = @tagName(route);
         const from = std.mem.findScalar(u8, name, '/').?;
-        if (std.mem.findScalar(u8, name, '*') == null) return false;
-        for ([_][]const u8{ "/boards/", "/cards/", "/approvals/" }) |x| if (std.mem.startsWith(u8, name[from..], x)) return false;
-        return true;
+        const first = std.mem.findScalar(u8, name, '*') != null and for ([_][]const u8{ "/boards/", "/cards/", "/approvals/", "/invites/" }) |x| {
+            if (std.mem.startsWith(u8, name[from..], x)) break false;
+        } else true;
+        return .{ first, std.mem.endsWith(u8, name, "/people/*") and std.mem.count(u8, name, "*") == 2 };
     }
 
-    fn find(method: []const u8, path: []const u8) struct { ?Route, []const u8 } {
-        var b: [64]u8 = undefined;
-        if (std.fmt.bufPrint(&b, "{s} {s}", .{ method, path })) |name| {
-            if (std.meta.stringToEnum(Route, name)) |found| return .{ found, "" };
-        } else |_| return .{ null, "" };
-        const from = 1 + (std.mem.findScalarPos(u8, path, 1, '/') orelse path.len);
-        const to = if (from < path.len) std.mem.findScalarPos(u8, path, from, '/') orelse path.len else path.len;
-        const name = if (from < path.len)
-            std.fmt.bufPrint(&b, "{s} {s}*{s}", .{ method, path[0..from], path[to..] })
-        else
-            std.fmt.bufPrint(&b, "{s} {s}", .{ method, path });
-        return .{ std.meta.stringToEnum(Route, name catch ""), if (from < path.len) path[from..to] else "" };
+    const Found = struct { route: ?Route = null, id: []const u8 = "", second: []const u8 = "" };
+
+    /// The route of a path, and what is in it in the places of the stars.
+    fn find(method: []const u8, path: []const u8) Found {
+        if (path.len < 2 or path[0] != '/') return .{};
+        var parts: [5][]const u8 = undefined;
+        var n: usize = 0;
+        var it = std.mem.splitScalar(u8, path[1..], '/');
+        while (it.next()) |x| : (n += 1) {
+            if (n == parts.len) return .{};
+            parts[n] = x;
+        }
+        // What has a name of its own comes before what has an ID there.
+        for ([_][5]bool{ @splat(false), .{ false, true, false, false, false }, .{ false, true, false, true, false } }) |stars| {
+            var b: [64]u8 = undefined;
+            var w: Io.Writer = .fixed(&b);
+            w.writeAll(method) catch return .{};
+            w.writeByte(' ') catch return .{};
+            for (parts[0..n], stars[0..n]) |x, star| w.print("/{s}", .{if (star) "*" else x}) catch break;
+            if (std.meta.stringToEnum(Route, w.buffered())) |route| return .{ .route = route, .id = if (stars[1] and n > 1) parts[1] else "", .second = if (stars[3] and n > 3) parts[3] else "" };
+        }
+        return .{};
     }
 };
 
@@ -347,13 +393,15 @@ pub const App = struct {
     access: access.Access,
     requests: Limit,
     guesses: Limit,
+    arrivals: Limit,
     trips: Limit,
     attachments: Attachments,
     fetch: Fetch,
     updates: updates.Updates,
     mailer: ?Mailer,
-    /// When the last email for a new password was sent.
-    mailed: std.atomic.Value(i64) = .init(std.math.minInt(i64) / 2),
+    /// When each person was last sent an email for a new password.
+    mailed: std.StringHashMapUnmanaged(i64) = .empty,
+    mailing: Io.Mutex = .init,
     /// Work that nobody waits for.
     behind: Io.Group = .init,
     web: web.Web,
@@ -392,6 +440,7 @@ pub const App = struct {
             .mailer = if (config.smtp) |smtp| .{ .smtp = smtp, .home = config.url, .host = config.hostname } else null,
             .requests = .{ .start = started, .gpa = gpa, .most = config.requests },
             .guesses = .{ .start = started, .gpa = gpa, .most = 10 },
+            .arrivals = .{ .start = started, .gpa = gpa, .most = 10 },
             .trips = .{ .start = started, .gpa = gpa, .most = 30 },
             .fetch = .init(gpa, io),
             .web = try .init(a, config.url),
@@ -623,6 +672,14 @@ pub const App = struct {
             };
             return app.send(&r, &request, reply, h);
         };
+        if (method == .PUT and eql(u8, path, "/api/v1/me/picture")) {
+            const reply = app.receiveFace(&r, &request, query, h, peer) catch |e| {
+                if (e == error.Gone) return error.ReadFailed;
+                request.http.head.keep_alive = false;
+                return failure(&r, &request, if (e == error.OutOfMemory) error.OutOfMemory else error.Known);
+            };
+            return app.send(&r, &request, reply, h);
+        }
         // Agents say who they are before anything they send is read, because it can be large: a file
         // is sent as text.
         const agent: ?boards.Actor = if (eql(u8, path, "/mcp")) mcp.who(app, &r, h, peer) catch |e| return failure(&r, &request, e) else null;
@@ -682,6 +739,23 @@ pub const App = struct {
         var reply = try json(r, d.value);
         reply.seq = d.seq;
         return reply;
+    }
+
+    /// Takes a picture of whoever sends it.
+    fn receiveFace(app: *App, r: *Request, request: *const Incoming, q: Query, h: Headers, peer: network.Address) upload.Problem!Reply {
+        var c = try app.enter(r, "PUT", q, h, "", peer, true);
+        if (c.v.failed) return error.Known;
+        const actor = c.v.actor orelse return r.fail(401, "Sign in, or use a valid key.", .{});
+        try actor.mayChange(r);
+        try signin.person(&c);
+        const most = 20 << 20;
+        if (request.http.head.content_length) |n| if (n > most) return r.fail(413, "The request is too large.", .{});
+        request.from.allow(null);
+        const room = try r.a.alloc(u8, 32 << 10);
+        const body = request.http.readerExpectContinue(room) catch return error.Gone;
+        var form = upload.read(r, body, h.@"content-type", &app.attachments.files, most) catch |e| return if (e == error.TooLarge) r.fail(413, "The request is too large.", .{}) else e;
+        defer form.file.drop(r.io);
+        return c.save(access.Access.setPicture, .{@as(?[]const u8, try app.attachments.square(r, &form.file))});
     }
 
     /// Sends a file that anyone may have made. Browsers show pictures and save everything else, and never
@@ -761,7 +835,7 @@ pub const App = struct {
             headers.appendAssumeCapacity(.{ .name = "content-security-policy", .value = app.web.policy });
         }
         var content = reply.body;
-        if (content.len >= 1024 and std.mem.find(u8, h.@"accept-encoding", "gzip") != null) {
+        if (content.len >= 1024 and !std.mem.startsWith(u8, reply.kind, "image/") and std.mem.find(u8, h.@"accept-encoding", "gzip") != null) {
             content = try gzip(a, content);
             headers.appendAssumeCapacity(.{ .name = "content-encoding", .value = "gzip" });
         }
@@ -811,27 +885,51 @@ pub const App = struct {
 
     // Email
 
-    /// Emails a link for a new password when the address is the account's, unless one was sent in the
+    /// Emails a link for a new password to whoever has the address, unless they were sent one in the
     /// last five minutes. It never tells whether it did.
     pub fn sendReset(app: *App, r: *Request, email: []const u8) E!void {
         if (app.mailer == null) return r.fail(422, "This install can’t send email. Run “boardie reset-password” on the server instead.", .{});
-        const account = try app.access.account(r) orelse return;
-        if (account.email.len == 0 or !std.ascii.eqlIgnoreCase(rules.trim(email), account.email)) return;
-        const now = Io.Clock.awake.now(app.io).toSeconds();
-        const last = app.mailed.load(.acquire);
-        if (now - last < 5 * 60 or app.mailed.cmpxchgStrong(last, now, .acq_rel, .monotonic) != null) return;
-        errdefer app.mailed.store(last, .release);
-        const link = try app.gpa.dupe(u8, try app.access.resetLink(r, app.config.url));
+        const p = found: {
+            const c = try app.boards.db.read(r);
+            defer app.boards.db.done(r, c);
+            break :found try store.personByEmail(c, r, rules.trim(email)) orelse return;
+        };
+        const before = try app.mayMail(p.ref.id) orelse return;
+        errdefer app.mailedAt(p.ref.id, before);
+        const link = try app.gpa.dupe(u8, try app.access.resetLink(r, app.config.url, p));
         errdefer app.gpa.free(link);
-        const to = try app.gpa.dupe(u8, account.email);
+        const to = try app.gpa.dupe(u8, p.email);
         errdefer app.gpa.free(to);
+        const id = try app.gpa.dupe(u8, p.ref.id);
+        errdefer app.gpa.free(id);
         // Waiting would show that the address matched.
-        app.behind.concurrent(app.io, mailReset, .{ app, to, link, last }) catch return error.OutOfMemory;
+        app.behind.concurrent(app.io, mailReset, .{ app, id, to, link, before }) catch return error.OutOfMemory;
     }
 
-    fn mailReset(app: *App, to: []const u8, link: []const u8, last: i64) void {
-        defer app.gpa.free(to);
-        defer app.gpa.free(link);
+    /// Notes that somebody is sent an email now, and returns when they last were.
+    fn mayMail(app: *App, id: m.Id) E!?i64 {
+        app.mailing.lockUncancelable(app.io);
+        defer app.mailing.unlock(app.io);
+        const now = Io.Clock.awake.now(app.io).toSeconds();
+        const slot = try app.mailed.getOrPutValue(app.gpa, id, std.math.minInt(i64) / 2);
+        if (slot.key_ptr.ptr == id.ptr) slot.key_ptr.* = app.gpa.dupe(u8, id) catch {
+            _ = app.mailed.remove(id);
+            return error.OutOfMemory;
+        };
+        const last = slot.value_ptr.*;
+        if (now - last < 5 * 60) return null;
+        slot.value_ptr.* = now;
+        return last;
+    }
+
+    fn mailedAt(app: *App, id: m.Id, at: i64) void {
+        app.mailing.lockUncancelable(app.io);
+        defer app.mailing.unlock(app.io);
+        if (app.mailed.getPtr(id)) |x| x.* = at;
+    }
+
+    fn mailReset(app: *App, id: m.Id, to: []const u8, link: []const u8, before: i64) void {
+        defer for ([_][]const u8{ id, to, link }) |x| app.gpa.free(x);
         app.mailer.?.send(app.gpa, app.io, to, .{
             .subject = "Choose a new password",
             .text = "Somebody asked for a new password for your account.",
@@ -840,15 +938,14 @@ pub const App = struct {
             .note = "The link works once, for one hour. If you didn’t ask for it, you can ignore this email.",
         }) catch |e| {
             // They can try again.
-            app.mailed.store(last, .release);
+            app.mailedAt(id, before);
             std.log.err("sending the password reset email failed: {t}", .{e});
         };
     }
 
     // Who a request comes from
 
-    /// A key is judged on its own: one that doesn't work never falls back to a session or the local
-    /// network. When it is refused, the reason is in the request.
+    /// A key is judged on its own: one that doesn't work never falls back to a session. When it is refused, the reason is in the request.
     fn identify(app: *App, r: *Request, h: Headers, visit: network.Visit) E!Visitor {
         if (h.authorization.len > 0) {
             const actor = app.checkKey(r, h.bearer(), true) catch |e| {
@@ -856,16 +953,20 @@ pub const App = struct {
             };
             return .{ .actor = actor, .how = .key };
         }
+        var v: Visitor = .{ .browser = true, .not_local = app.network.notLocal(visit) };
         const token = h.cookieNamed(app.cookie);
-        if (token.len > 0) if (try app.access.session(r, token)) |s| if (s.owner.len > 0) {
-            return .{ .actor = .{ .owner = s.owner }, .signed_in = true, .browser = true, .how = .session, .not_local = app.network.notLocal(visit) };
-        };
-        const why = app.network.notLocal(visit);
-        const nobody: Visitor = .{ .browser = true, .not_local = why };
-        if (why != null and why != .hidden) return nobody;
-        const account = try app.access.account(r) orelse return nobody;
-        if (!account.skips() or (why == .hidden and !account.hidden_is_local)) return nobody;
-        return .{ .actor = .{ .owner = account.owner }, .signed_in = !account.canSignIn(), .browser = true, .how = .local };
+        const p = (if (token.len > 0) try app.access.whoseSession(r, token) else null) orelse return v;
+        // Whoever only picked a name is that person where people can pick.
+        if (!p.canSignIn() and !try app.trusts(r, v)) return v;
+        v.person, v.actor, v.how = .{ p, .of(p), .session };
+        return v;
+    }
+
+    /// Whether people can pick who they are where a visit comes from.
+    pub fn trusts(app: *App, r: *Request, v: Visitor) E!bool {
+        if (!v.browser or (v.not_local != null and v.not_local != .hidden)) return false;
+        const a = try app.access.account(r) orelse return false;
+        return a.skips() and (v.not_local == null or a.hidden_is_local);
     }
 
     /// Some tokens are for MCP only, and don't work for the whole app.
@@ -885,10 +986,10 @@ pub const App = struct {
         return app.network.client(visit)[0].counted(try r.a.create([32]u8));
     }
 
-    /// Whether the account is linked to the provider that is set up now.
-    pub fn linked(app: *const App, a: store.Account) bool {
+    /// Whether somebody is linked to the provider that is set up now.
+    pub fn linked(app: *const App, x: store.Person) bool {
         const p = app.config.oidc orelse return false;
-        return a.oidc_subject.len > 0 and eql(u8, a.oidc_issuer, p.issuer);
+        return x.oidc_subject.len > 0 and eql(u8, x.oidc_issuer, p.issuer);
     }
 
     /// Everything that comes before the answer to a request: who it is, and whether they may.
@@ -900,6 +1001,7 @@ pub const App = struct {
             if (app.network.unknownProxy(visit)) app.warnOfProxy(visit.peer);
             if (v.how == .session and app.access.knownBrowser(h.cookieNamed(app.known_cookie)) == null)
                 try app.giveCookie(r, app.known_cookie, try app.access.newBrowser(r), access.known_time);
+            if (v.person) |p| try app.access.here(r, p);
         }
         const who = if (v.actor != null and v.actor.?.automated()) v.actor.?.agent.? else try app.counted(r, h, visit);
         // The reason a key was refused stays in the request.
@@ -949,7 +1051,7 @@ pub const App = struct {
         }
         const back = eql(u8, path, oidc.callback) and eql(u8, method, "GET");
         if (rest == null and !isPage(path) and !back) return nothing(r);
-        if (rest) |x| if (Route.find(method, x)[0] == null) return nothing(r);
+        if (rest) |x| if (Route.find(method, x).route == null) return nothing(r);
         var c = try app.enter(r, method, query, h, body, peer, !isPage(path));
         if (rest) |x| return api(&c, method, x);
         if (back) return oidc.finish(&c);
@@ -972,14 +1074,15 @@ pub const App = struct {
 
     fn api(c: *Call, method: []const u8, path: []const u8) E!Reply {
         const r, const q, const body = .{ c.r, c.q, c.body };
-        const found, const id = Route.find(method, path);
+        const at = Route.find(method, path);
+        const found, const id = .{ at.route, at.id };
         if (c.v.failed) return error.Known;
         if (found == .@"GET /session") return json(r, try session(c));
         const public = found != null and found.?.public();
         if (c.v.actor == null and !public) return r.fail(401, "Sign in, or use a valid key.", .{});
         const actor = c.v.actor orelse boards.Actor{ .owner = "" };
         if (!eql(u8, method, "GET")) try actor.mayChange(r);
-        if (found) |f| if (f.needsId() and try rules.parseId(r.a, id) == null) return r.unfit(422, "expected string to be RFC 4122 uuid");
+        if (found) |f| for (f.needsId(), [_][]const u8{ id, at.second }) |needs, x| if (needs and try rules.parseId(r.a, x) == null) return r.unfit(422, "expected string to be RFC 4122 uuid");
         const b = &c.app.boards;
         const change = c;
         switch (found orelse return nothing(r)) {
@@ -992,6 +1095,19 @@ pub const App = struct {
             .@"POST /password" => return signin.changePassword(c),
             .@"POST /password/forgot" => return signin.forgot(c),
             .@"POST /password/reset" => return signin.reset(c),
+            .@"GET /people" => return people.all(c),
+            .@"POST /people" => return people.addMyself(c),
+            .@"POST /people/*/pick" => return people.pick(c, id),
+            .@"POST /people/*/invite" => return people.inviteAgain(c, id),
+            .@"GET /people/*/picture/*" => return people.picture(c, id),
+            .@"DELETE /people/*" => return people.remove(c, id),
+            .@"PATCH /me" => return change.save(access.Access.changeMe, .{try c.take(access.Access.FacePatch)}),
+            .@"DELETE /me/picture" => return change.save(access.Access.setPicture, .{@as(?[]const u8, null)}),
+            .@"POST /invites" => return people.invite(c),
+            .@"GET /invites/*" => return people.whoseInvite(c, id),
+            .@"POST /invites/*/join" => return people.join(c, id),
+            .@"PUT /boards/*/people/*" => return change.save(Tx.share, .{ id, at.second, (try c.take(struct { role: m.Role })).role }),
+            .@"DELETE /boards/*/people/*" => return change.save(Tx.unshare, .{ id, at.second }),
             .@"POST /oidc/start" => return oidc.start(c),
             .@"DELETE /oidc" => return oidc.unlink(c),
             .@"GET /approvals/*" => return oauth.asking(c, id),
@@ -1074,7 +1190,7 @@ pub const App = struct {
             .@"PATCH /items/*" => return change.save(Tx.updateItem, .{ id, try take(m.ItemPatch, r, body) }),
             .@"DELETE /items/*" => return change.save(Tx.deleteItem, .{id}),
             .@"GET /updates", .@"PATCH /updates", .@"POST /updates/check", .@"POST /updates/dismiss" => {
-                if (actor.automated()) return r.fail(403, "Only a person can do this.", .{});
+                try signin.owner(c);
                 const u = &c.app.updates;
                 return switch (found.?) {
                     .@"GET /updates" => json(r, try u.get(r)),
@@ -1103,25 +1219,43 @@ pub const App = struct {
     // Pages
 
     fn session(c: *Call) E!Session {
-        const app, const v = .{ c.app, c.v };
-        const account = try app.access.account(c.r);
-        const new = account == null;
-        const open = !new and v.actor != null;
-        return .{
-            .state = if (new) "setup" else if (open) "open" else "signed-out",
-            .signedIn = v.signed_in,
-            .readOnly = truth(open and v.actor.?.read_only),
-            .oidcName = if (app.config.oidc) |p| p.name else null,
+        const app, const v, const r = .{ c.app, c.v, c.r };
+        var s: Session = .{
             .released = updates.isRelease(version),
-            .update = if (open and !v.actor.?.automated()) try app.updates.notice(c.r) else null,
+            .oidcName = if (app.config.oidc) |p| p.name else null,
             .canEmail = app.mailer != null,
-            .oidcLinked = truth(!new and app.linked(account.?)),
             .maxUploadMb = app.config.max_upload_mb,
-            .askLocal = truth(open and v.signed_in and eql(u8, account.?.local_sign_in, "unset")),
-            .canSkip = truth(new and v.browser and v.not_local == null),
-            .notLocal = if (new) v.not_local else null,
-            .noPassword = truth(!new and account.?.password_hash.len == 0),
         };
+        const account = try app.access.account(r) orelse {
+            s.state = .setup;
+            s.canSkip = truth(v.browser and v.not_local == null);
+            s.notLocal = v.not_local;
+            return s;
+        };
+        s.picks = truth(try app.trusts(r, v));
+        if (v.actor) |a| {
+            const p = v.person orelse try app.access.person(r, a.person);
+            s.state = .open;
+            s.person = .{ .id = p.ref.id, .name = p.ref.name, .color = p.ref.color, .picture = p.ref.picture, .owner = p.owns(), .named = p.named, .hasPassword = p.password_hash.len > 0 };
+            s.readOnly = truth(a.read_only);
+            s.commit = if (build.commit.len > 0) build.commit else null;
+            s.oidcLinked = truth(app.linked(p));
+            if (v.person != null and p.owns()) {
+                s.askLocal = truth(eql(u8, account.local_sign_in, "unset"));
+                s.update = try app.updates.notice(r);
+            }
+            return s;
+        }
+        if (s.picks != null) s.state = .who;
+        s.noPassword = true;
+        var who: std.ArrayList(Session.Who) = .empty;
+        for (try app.access.people(r)) |p| {
+            if (app.linked(p)) s.oidcLinked = true;
+            if (p.password_hash.len > 0) s.noPassword = null;
+            if (s.picks != null and !p.invited()) try who.append(r.a, .{ .id = p.ref.id, .name = p.ref.name, .color = p.ref.color, .picture = p.ref.picture, .named = p.named, .locked = p.canSignIn(), .oidc = truth(p.canSignIn() and p.password_hash.len == 0) });
+        }
+        if (who.items.len > 0) s.people = who.items;
+        return s;
     }
 
     /// True, or left out.
@@ -1133,11 +1267,11 @@ pub const App = struct {
         const app, const r, const v = .{ call.app, call.r, call.v };
         const Boot = struct { session: Session, seq: i64 = 0, boards: ?[]const m.BoardSummary = null, board: ?m.BoardView = null, card: ?m.CardView = null };
         var boot: Boot = .{ .session = try session(call) };
-        const open = eql(u8, boot.session.state, "open");
+        const open = boot.session.state == .open;
         var status: u16 = 200;
         var name: []const u8 = "";
         var scripts: []const []const u8 = &.{};
-        if (!open or eql(u8, path, "/reset") or eql(u8, path, "/approve")) {
+        if (!open or boot.session.askLocal != null or !boot.session.person.?.named or eql(u8, path, "/reset") or eql(u8, path, "/approve") or std.mem.startsWith(u8, path, "/join/")) {
             scripts = &.{ "gate.js", "settings.js" };
         } else if (eql(u8, path, "/archive")) {
             scripts = &.{"rest.js"};
@@ -1173,7 +1307,7 @@ pub const App = struct {
         const c = try app.boards.db.read(r);
         defer app.boards.db.done(r, c);
         const board = try q.get(r.a, "board");
-        const on = if (board.len > 0) try boards.boardId(c, r, actor.owner, board) else "";
+        const on = if (board.len > 0) try boards.boardSeen(c, r, actor, board) else "";
         const after = try q.get(r.a, "after");
         const from = std.fmt.parseInt(i64, h.@"last-event-id", 10) catch
             if (after.len == 0 or eql(u8, after, "-1")) try store.lastSeq(c, r, actor.owner) else try q.number(r, "after");
@@ -1182,8 +1316,20 @@ pub const App = struct {
         errdefer keep.deinit();
         const k = keep.allocator();
         const headers = try h.copy(k);
-        const owner, const kept_board = .{ try k.dupe(u8, actor.owner), try k.dupe(u8, on) };
-        return .{ .app = app, .keep = keep, .headers = headers, .peer = peer, .visitor = .{ .how = v.how }, .owner = owner, .automated = actor.automated(), .board = kept_board, .after = from, .news = news };
+        const owner, const who, const kept_board = .{ try k.dupe(u8, actor.owner), try k.dupe(u8, actor.person), try k.dupe(u8, on) };
+        return .{
+            .app = app,
+            .keep = keep,
+            .headers = headers,
+            .peer = peer,
+            .visitor = .{ .how = v.how, .actor = .{ .owner = owner, .person = who } },
+            .owner = owner,
+            .person = who,
+            .automated = actor.automated(),
+            .board = kept_board,
+            .after = from,
+            .news = news,
+        };
     }
 };
 
@@ -1193,7 +1339,7 @@ fn forAgents(p: []const u8) bool {
 
 fn isPage(p: []const u8) bool {
     const names: std.StaticStringMap(void) = comptime .initComptime(.{ .{"/"}, .{"/archive"}, .{"/settings"}, .{"/setup"}, .{"/sign-in"}, .{"/reset"}, .{"/approve"} });
-    return names.has(p) or std.mem.startsWith(u8, p, "/b/") or std.mem.startsWith(u8, p, "/settings/");
+    return names.has(p) or std.mem.startsWith(u8, p, "/b/") or std.mem.startsWith(u8, p, "/settings/") or std.mem.startsWith(u8, p, "/join/");
 }
 
 const Stream = struct {
@@ -1203,18 +1349,55 @@ const Stream = struct {
     peer: network.Address,
     visitor: Visitor,
     owner: m.Id,
+    person: m.Id,
     automated: bool,
+    /// The only one that is followed, or empty.
     board: m.Id,
     after: i64,
     news: live.Follower,
+    /// The boards that the person is on. Somebody can be put on one or taken off it at any time. An
+    /// event says so, and is always before the ones that depend on it.
+    on: []const [36]u8 = &.{},
 
     fn leave(s: *Stream) void {
         s.news.leave(s.app.io);
+        s.app.gpa.free(s.on);
         s.keep.deinit();
     }
 
-    fn wants(s: *const Stream, hidden: bool, board: []const u8) bool {
-        return !(s.automated and hidden) and (s.board.len == 0 or eql(u8, s.board, board));
+    fn look(s: *Stream) !void {
+        var arena = s.app.takeArena();
+        defer s.app.giveArena(arena);
+        var r: Request = .{ .io = s.app.io, .a = arena.allocator() };
+        const c = try s.app.boards.db.read(&r);
+        defer s.app.boards.db.done(&r, c);
+        const all = try store.boardsOf(c, &r, s.person);
+        const on = try s.app.gpa.alloc([36]u8, all.len);
+        for (all, on) |b, *o| o.* = b.board[0..36].*;
+        s.app.gpa.free(s.on);
+        s.on = on;
+    }
+
+    fn wants(s: *const Stream, e: live.About) bool {
+        if (e.to.len > 0) {
+            if (!boards.among(e.to, s.person)) return false;
+        } else if (e.board.len > 0) {
+            for (s.on) |*b| {
+                if (eql(u8, b, e.board)) break;
+            } else return false;
+        }
+        // Agents only follow boards, and only the devices of a person need to know what was seen.
+        if (s.automated and (e.board.len == 0 or e.seen)) return false;
+        return s.board.len == 0 or eql(u8, s.board, e.board);
+    }
+
+    /// Passes an event on when it is for whoever follows, and says whether it was the last one.
+    fn tell(s: *Stream, w: *Io.Writer, e: live.About, payload: []const u8) !bool {
+        s.after = e.seq;
+        if (e.boards) try s.look();
+        if (!s.wants(e)) return false;
+        try w.print("event: change\nid: {d}\ndata: {s}\n\n", .{ e.seq, payload });
+        return e.removed and s.board.len > 0;
     }
 
     fn run(s: *Stream, request: *const App.Incoming) !void {
@@ -1226,6 +1409,7 @@ const Stream = struct {
         } });
         var body = try request.http.respondStreaming(&.{}, .{ .respond_options = .{ .extra_headers = headers } });
         const w = &body.writer;
+        try s.look();
         try s.greet(w);
         try body.flush();
         var checked: Io.Clock.Timestamp = .now(io, .awake);
@@ -1237,7 +1421,11 @@ const Stream = struct {
                 checked = .now(io, .awake);
             }
             if (behind) {
-                behind = try s.catchUp(w);
+                behind = switch (try s.catchUp(w)) {
+                    .done => false,
+                    .more => true,
+                    .over => return body.end(),
+                };
             } else switch (s.news.hear(io, said.addDuration(.{ .raw = s.app.heartbeat, .clock = .awake }))) {
                 .nothing => try w.writeAll("event: ping\ndata: {}\n\n"),
                 .check => {
@@ -1251,14 +1439,16 @@ const Stream = struct {
                 },
                 .said => |e| {
                     defer e.drop(s.app.gpa);
-                    if (e.seq <= s.after) continue;
-                    if (e.seq != s.after + 1) {
+                    if (e.about.seq <= s.after) continue;
+                    if (e.about.seq != s.after + 1) {
                         behind = true;
                         continue;
                     }
-                    s.after = e.seq;
-                    if (!s.wants(e.hidden, e.board)) continue;
-                    try w.print("event: change\nid: {d}\ndata: {s}\n\n", .{ e.seq, e.payload });
+                    if (!s.wants(e.about) and !e.about.boards) {
+                        s.after = e.about.seq;
+                        continue;
+                    }
+                    if (try s.tell(w, e.about, e.payload)) return body.end();
                 },
             }
             try body.flush();
@@ -1285,7 +1475,7 @@ const Stream = struct {
     }
 
     /// Sends events from the database, and says whether there may be more.
-    fn catchUp(s: *Stream, w: *Io.Writer) !bool {
+    fn catchUp(s: *Stream, w: *Io.Writer) !enum { done, more, over } {
         var arena = s.app.takeArena();
         defer s.app.giveArena(arena);
         var r: Request = .{ .io = s.app.io, .a = arena.allocator() };
@@ -1296,18 +1486,18 @@ const Stream = struct {
         };
         if (if (rows.len > 0) rows[0].seq != s.after + 1 else last != s.after) {
             s.after = last;
+            // One of those that are gone may have said so.
+            try s.look();
             try w.print("event: reset\ndata: {{\"seq\":{d}}}\n\n", .{last});
-            return true;
+            return .more;
         }
         for (rows) |row| {
-            s.after = row.seq;
-            const Head = struct { type: []const u8 = "", boardId: []const u8 = "", seen: ?m.Seen = null };
-            const e = std.json.parseFromSliceLeaky(Head, r.a, row.payload, .{ .ignore_unknown_fields = true }) catch Head{};
-            if (s.wants(e.seen != null or std.mem.startsWith(u8, e.type, "agent."), e.boardId)) {
-                try w.print("event: change\nid: {d}\ndata: {s}\n\n", .{ row.seq, row.payload });
-            }
+            const Head = struct { seq: i64 = 0, type: []const u8 = "", boardId: ?[]const u8 = null, to: ?[]const []const u8 = null, seen: ?m.Seen = null };
+            var e = std.json.parseFromSliceLeaky(Head, r.a, row.payload, .{ .ignore_unknown_fields = true }) catch return r.internal("event {d} can't be read", .{row.seq});
+            e.seq = row.seq;
+            if (try s.tell(w, .of(e), if (e.to == null) row.payload else try m.eventToSend(r.a, row.payload))) return .over;
         }
-        return rows.len == 50;
+        return if (rows.len == 50) .more else .done;
     }
 };
 

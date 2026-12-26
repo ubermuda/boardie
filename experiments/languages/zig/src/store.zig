@@ -87,10 +87,15 @@ pub fn nextSeq(c: C, r: R, owner: Id) E!i64 {
     return (try c.maybe(r, i64, "INSERT INTO streams (owner_id, seq) VALUES (?1, 1) ON CONFLICT (owner_id) DO UPDATE SET seq = streams.seq + 1 RETURNING seq", .{owner})).?;
 }
 
-pub fn insertEvent(c: C, r: R, owner: Id, seq: i64, payload: []const u8, at: m.Time, is_seen: bool) E!void {
-    const sql = "INSERT INTO events (owner_id, seq, payload, created_at, seen) VALUES (?1, ?2, ?3, ?4, ?5)";
+pub fn insertEvent(c: C, r: R, owner: Id, seq: i64, payload: []const u8, at: m.Time) E!void {
+    const sql = "INSERT INTO events (owner_id, seq, payload, created_at) VALUES (?1, ?2, ?3, ?4)";
     // Other servers on the same database hear of it when it is saved.
-    _ = try c.run(r, .{ .sqlite = sql, .postgres = db.post(sql ++ " RETURNING pg_notify('events', owner_id::text || ' ' || seq)") }, .{ owner, seq, payload, at, is_seen });
+    _ = try c.run(r, .{ .sqlite = sql, .postgres = db.post(sql ++ " RETURNING pg_notify('events', owner_id::text || ' ' || seq)") }, .{ owner, seq, payload, at });
+}
+
+/// Keeps an event until those on its board have seen it, except for one.
+pub fn insertUnseen(c: C, r: R, owner: Id, seq: i64, on: Id, except: Id) E!void {
+    _ = try c.run(r, "INSERT INTO unseen (person_id, board_id, owner_id, seq) SELECT person_id, board_id, ?1, ?2 FROM board_people WHERE board_id = ?3 AND person_id <> ?4", .{ owner, seq, on, except });
 }
 
 /// Tells other servers that access may have ended for somebody.
@@ -117,43 +122,90 @@ fn allInOrder(c: C, r: R, all: [][]const u8) E![][]const u8 {
 }
 
 /// Selects events without what changed.
-fn without_changes(comptime rest: [:0]const u8) struct { sqlite: [:0]const u8, postgres: [:0]const u8 } {
-    return comptime .{ .sqlite = "SELECT json_remove(payload, '$.changes')" ++ rest, .postgres = db.post("SELECT payload - 'changes'" ++ rest) };
+fn withoutChanges(comptime rest: [:0]const u8) struct { sqlite: [:0]const u8, postgres: [:0]const u8 } {
+    return comptime .{ .sqlite = "SELECT json_remove(e.payload, '$.changes')" ++ rest, .postgres = db.post("SELECT e.payload - 'changes'" ++ rest) };
 }
 
 pub fn eventsTold(c: C, r: R, owner: Id, on: Id, after: i64, before: i64, limit: i64) E![][]const u8 {
-    const rest = " FROM events WHERE owner_id = ?1 AND seq > ?2 AND seq < ?3 AND payload ->> 'boardId' = ?4 AND payload ->> 'did' IS NOT NULL ORDER BY seq DESC LIMIT ?5";
-    return allInOrder(c, r, try c.all(r, []const u8, without_changes(rest), .{ owner, after, before, on, limit }));
+    const rest = " FROM events e WHERE owner_id = ?1 AND seq > ?2 AND seq < ?3 AND payload ->> 'boardId' = ?4 AND payload ->> 'did' IS NOT NULL ORDER BY seq DESC LIMIT ?5";
+    return allInOrder(c, r, try c.all(r, []const u8, withoutChanges(rest), .{ owner, after, before, on, limit }));
 }
 
-pub fn eventsUnseen(c: C, r: R, owner: Id, on: Id, limit: i64) E![][]const u8 {
-    return allInOrder(c, r, try c.all(r, []const u8, without_changes(" FROM events WHERE owner_id = ?1 AND NOT seen AND payload ->> 'boardId' = ?2 ORDER BY seq DESC LIMIT ?3"), .{ owner, on, limit }));
+pub fn eventsUnseen(c: C, r: R, person: Id, on: Id, limit: i64) E![][]const u8 {
+    return allInOrder(c, r, try c.all(r, []const u8, withoutChanges(" FROM unseen u JOIN events e ON e.owner_id = u.owner_id AND e.seq = u.seq WHERE u.person_id = ?1 AND u.board_id = ?2 ORDER BY u.seq DESC LIMIT ?3"), .{ person, on, limit }));
 }
 
-pub fn seeEvents(c: C, r: R, owner: Id, on: Id, s: m.Seen) E!usize {
-    return c.run(r, "UPDATE events SET seen = true WHERE owner_id = ?1 AND NOT seen AND seq > ?2 AND seq <= ?3 AND payload ->> 'boardId' = ?4", .{ owner, s.after, s.through, on });
+pub fn seeEvents(c: C, r: R, person: Id, on: Id, s: m.Seen) E!usize {
+    return c.run(r, "DELETE FROM unseen WHERE person_id = ?1 AND board_id = ?2 AND seq > ?3 AND seq <= ?4", .{ person, on, s.after, s.through });
+}
+
+// Who is on a board
+
+const member_columns = "p.id, p.name, p.color, p.picture, m.role, CASE WHEN p.invite_hash IS NOT NULL AND p.last_active_at IS NULL THEN true END";
+pub const OnBoard = struct { board: Id, member: m.Member };
+
+pub fn boardPeople(c: C, r: R, on: Id) E![]m.Member {
+    return c.all(r, m.Member, "SELECT " ++ member_columns ++ " FROM board_people m JOIN people p ON p.id = m.person_id WHERE m.board_id = ?1 ORDER BY p.created_at, p.id", .{on});
+}
+
+/// Everyone on each board that a person is on.
+fn allBoardPeople(c: C, r: R, person: Id) E![]OnBoard {
+    return c.all(r, OnBoard, "SELECT m.board_id, " ++ member_columns ++ " FROM board_people mine JOIN board_people m ON m.board_id = mine.board_id JOIN people p ON p.id = m.person_id WHERE mine.person_id = ?1 ORDER BY p.created_at, p.id", .{person});
+}
+
+/// A board that a person is on, and whether nobody else is an admin there.
+pub const Of = struct { board: Id, alone: bool };
+
+pub fn boardsOf(c: C, r: R, person: Id) E![]Of {
+    return c.all(r, Of,
+        \\SELECT m.board_id, m.role = 'admin' AND NOT EXISTS (
+        \\    SELECT 1 FROM board_people o WHERE o.board_id = m.board_id AND o.person_id <> m.person_id AND o.role = 'admin')
+        \\FROM board_people m WHERE m.person_id = ?1 ORDER BY m.board_id
+    , .{person});
+}
+
+pub fn setBoardPerson(c: C, r: R, on: Id, person: Id, role: m.Role) E!void {
+    _ = try c.run(r, "INSERT INTO board_people (board_id, person_id, role) VALUES (?1, ?2, ?3) ON CONFLICT (board_id, person_id) DO UPDATE SET role = excluded.role", .{ on, person, @as([]const u8, @tagName(role)) });
+}
+
+pub fn removeBoardPerson(c: C, r: R, on: Id, person: Id) E!void {
+    _ = try c.run(r, "DELETE FROM unseen WHERE person_id = ?1 AND board_id = ?2", .{ person, on });
+    _ = try c.run(r, "DELETE FROM board_people WHERE board_id = ?1 AND person_id = ?2", .{ on, person });
 }
 
 // Boards
 
-pub fn boards(c: C, r: R, owner: Id) E![]m.BoardSummary {
-    return c.all(r, m.BoardSummary, .{ .sqlite =
-        \\SELECT b.id, b.code, b.name, b.color, b.created_at,
+/// The boards of a person. Those who can only read, can only read everywhere.
+pub fn boards(c: C, r: R, person: Id, read_only: bool) E![]m.BoardSummary {
+    const Row = struct { id: Id, code: []const u8, name: []const u8, color: []const u8, createdAt: m.Time, role: m.Role, cards: m.Raw };
+    const rows = try c.all(r, Row, .{ .sqlite =
+        \\SELECT b.id, b.code, b.name, b.color, b.created_at, m.role,
         \\       (SELECT json_group_array(n.cards) FROM (
         \\           SELECT (SELECT count(*) FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NULL) AS cards
         \\           FROM lists l WHERE l.board_id = b.id AND l.archived_at IS NULL ORDER BY l.position) n)
-        \\FROM boards b WHERE b.owner_id = ?1 AND b.archived_at IS NULL ORDER BY b.created_at, b.id
+        \\FROM boards b JOIN board_people m ON m.board_id = b.id WHERE m.person_id = ?1 AND b.archived_at IS NULL ORDER BY b.created_at, b.id
     , .postgres =
-        \\SELECT b.id, b.code, b.name, b.color, b.created_at,
+        \\SELECT b.id, b.code, b.name, b.color, b.created_at, m.role,
         \\       (SELECT coalesce(json_agg(n.cards ORDER BY n.position), '[]') FROM (
         \\           SELECT l.position, (SELECT count(*) FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NULL) AS cards
         \\           FROM lists l WHERE l.board_id = b.id AND l.archived_at IS NULL) n)
-        \\FROM boards b WHERE b.owner_id = $1 AND b.archived_at IS NULL ORDER BY b.created_at, b.id
-    }, .{owner});
+        \\FROM boards b JOIN board_people m ON m.board_id = b.id WHERE m.person_id = $1 AND b.archived_at IS NULL ORDER BY b.created_at, b.id
+    }, .{person});
+    const everyone = try allBoardPeople(c, r, person);
+    const out = try r.a.alloc(m.BoardSummary, rows.len);
+    for (rows, out) |b, *o| {
+        var members: std.ArrayList(m.Member) = .empty;
+        for (everyone) |x| if (std.mem.eql(u8, x.board, b.id)) try members.append(r.a, x.member);
+        o.* = .{ .id = b.id, .code = b.code, .name = b.name, .color = b.color, .createdAt = b.createdAt, .role = if (read_only) .read else b.role, .people = members.items, .cardsPerList = b.cards };
+    }
+    return out;
 }
 
-pub fn board(c: C, r: R, owner: Id, id: Id) E!m.Board {
-    return c.one(r, "board", m.Board, "SELECT id, code, name, color, created_at, archived_at FROM boards WHERE owner_id = ?1 AND id = ?2", .{ owner, id });
+/// A board, and what a person may do there.
+pub const Seen = struct { board: m.Board, role: m.Role };
+
+pub fn board(c: C, r: R, person: Id, id: Id) E!Seen {
+    return c.one(r, "board", Seen, "SELECT b.id, b.code, b.name, b.color, b.created_at, b.archived_at, m.role FROM boards b JOIN board_people m ON m.board_id = b.id WHERE m.person_id = ?1 AND b.id = ?2", .{ person, id });
 }
 
 pub fn boardByCode(c: C, r: R, owner: Id, code: []const u8) E!Id {
@@ -186,8 +238,8 @@ pub fn lists(c: C, r: R, on: Id) E![]m.List {
     return c.all(r, m.List, "SELECT id, board_id, name, color, card_limit, collapsed, position, archived_at FROM lists WHERE board_id = ?1 AND archived_at IS NULL ORDER BY position, id", .{on});
 }
 
-pub fn list(c: C, r: R, owner: Id, id: Id) E!m.List {
-    return c.one(r, "list", m.List, "SELECT l.id, l.board_id, l.name, l.color, l.card_limit, l.collapsed, l.position, l.archived_at FROM lists l JOIN boards b ON b.id = l.board_id WHERE b.owner_id = ?1 AND l.id = ?2", .{ owner, id });
+pub fn list(c: C, r: R, person: Id, id: Id) E!m.List {
+    return c.one(r, "list", m.List, "SELECT l.id, l.board_id, l.name, l.color, l.card_limit, l.collapsed, l.position, l.archived_at FROM lists l JOIN board_people m ON m.board_id = l.board_id WHERE m.person_id = ?1 AND l.id = ?2", .{ person, id });
 }
 
 pub fn insertList(c: C, r: R, l: m.List) E!void {
@@ -209,8 +261,8 @@ pub fn cards(c: C, r: R, on: Id) E![]m.Card {
     , .{on});
 }
 
-pub fn card(c: C, r: R, owner: Id, id: Id) E!m.Card {
-    return c.one(r, "card", m.Card, "SELECT " ++ card_columns ++ " FROM cards c JOIN boards b ON b.id = c.board_id WHERE b.owner_id = ?1 AND c.id = ?2", .{ owner, id });
+pub fn card(c: C, r: R, person: Id, id: Id) E!m.Card {
+    return c.one(r, "card", m.Card, "SELECT " ++ card_columns ++ " FROM cards c JOIN boards b ON b.id = c.board_id JOIN board_people m ON m.board_id = c.board_id WHERE m.person_id = ?1 AND c.id = ?2", .{ person, id });
 }
 
 pub fn cardByCode(c: C, r: R, owner: Id, code: []const u8, number: i64) E!Id {
@@ -258,24 +310,24 @@ pub fn descriptions(c: C, r: R, in: Id) E![]m.Description {
     return c.all(r, m.Description, "SELECT id, description FROM cards WHERE list_id = ?1 AND archived_at IS NULL AND description <> ''", .{in});
 }
 
-pub fn findCards(c: C, r: R, owner: Id, on: ?Id, words: []const u8, limit: i64) E![]m.FoundCard {
+pub fn findCards(c: C, r: R, person: Id, on: ?Id, words: []const u8, limit: i64) E![]m.FoundCard {
     return c.all(r, m.FoundCard, .{ .sqlite = "SELECT " ++ card_columns ++
-        \\, l.name, b.name FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id
-        \\WHERE b.owner_id = ?1 AND (?2 IS NULL OR c.board_id = ?2) AND c.archived_at IS NULL AND l.archived_at IS NULL AND b.archived_at IS NULL
+        \\, l.name, b.name FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id JOIN board_people p ON p.board_id = c.board_id
+        \\WHERE p.person_id = ?1 AND (?2 IS NULL OR c.board_id = ?2) AND c.archived_at IS NULL AND l.archived_at IS NULL AND b.archived_at IS NULL
         \\  AND NOT EXISTS (SELECT 1 FROM json_each(?3) w
         \\    WHERE instr(fold(c.title), w.value) = 0 AND instr(fold(c.description), w.value) = 0
         \\      AND NOT EXISTS (SELECT 1 FROM comments m WHERE m.card_id = c.id AND instr(fold(m.text), w.value) > 0)
         \\      AND NOT EXISTS (SELECT 1 FROM checklist_items i WHERE i.card_id = c.id AND instr(fold(i.text), w.value) > 0))
         \\ORDER BY EXISTS (SELECT 1 FROM json_each(?3) w WHERE instr(fold(c.title), w.value) = 0), c.created_at DESC, c.id LIMIT ?4
     , .postgres = "SELECT " ++ card_columns ++
-        \\, l.name, b.name FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id
-        \\WHERE b.owner_id = $1 AND ($2::uuid IS NULL OR c.board_id = $2) AND c.archived_at IS NULL AND l.archived_at IS NULL AND b.archived_at IS NULL
+        \\, l.name, b.name FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id JOIN board_people p ON p.board_id = c.board_id
+        \\WHERE p.person_id = $1 AND ($2::uuid IS NULL OR c.board_id = $2) AND c.archived_at IS NULL AND l.archived_at IS NULL AND b.archived_at IS NULL
         \\  AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text($3::jsonb) AS w(word)
         \\    WHERE strpos(lower(c.title), w.word) = 0 AND strpos(lower(c.description), w.word) = 0
         \\      AND NOT EXISTS (SELECT 1 FROM comments m WHERE m.card_id = c.id AND strpos(lower(m.text), w.word) > 0)
         \\      AND NOT EXISTS (SELECT 1 FROM checklist_items i WHERE i.card_id = c.id AND strpos(lower(i.text), w.word) > 0))
         \\ORDER BY EXISTS (SELECT 1 FROM jsonb_array_elements_text($3::jsonb) AS w(word) WHERE strpos(lower(c.title), w.word) = 0), c.created_at DESC, c.id LIMIT $4
-    }, .{ owner, on, words, limit });
+    }, .{ person, on, words, limit });
 }
 
 // What is on a card
@@ -284,8 +336,8 @@ pub fn checklists(c: C, r: R, on: Id) E![]m.Checklist {
     return c.all(r, m.Checklist, "SELECT id, card_id, name, position FROM checklists WHERE card_id = ?1 ORDER BY position, id", .{on});
 }
 
-pub fn checklist(c: C, r: R, owner: Id, id: Id) E!m.Checklist {
-    return c.one(r, "checklist", m.Checklist, "SELECT k.id, k.card_id, k.name, k.position FROM checklists k JOIN cards c ON c.id = k.card_id JOIN boards b ON b.id = c.board_id WHERE b.owner_id = ?1 AND k.id = ?2", .{ owner, id });
+pub fn checklist(c: C, r: R, person: Id, id: Id) E!m.Checklist {
+    return c.one(r, "checklist", m.Checklist, "SELECT k.id, k.card_id, k.name, k.position FROM checklists k JOIN cards c ON c.id = k.card_id JOIN board_people m ON m.board_id = c.board_id WHERE m.person_id = ?1 AND k.id = ?2", .{ person, id });
 }
 
 pub fn insertChecklist(c: C, r: R, k: m.Checklist) E!void {
@@ -304,8 +356,8 @@ pub fn items(c: C, r: R, on: Id) E![]m.Item {
     return c.all(r, m.Item, "SELECT id, checklist_id, card_id, text, done, position FROM checklist_items WHERE card_id = ?1 ORDER BY position, id", .{on});
 }
 
-pub fn item(c: C, r: R, owner: Id, id: Id) E!m.Item {
-    return c.one(r, "checklist item", m.Item, "SELECT i.id, i.checklist_id, i.card_id, i.text, i.done, i.position FROM checklist_items i JOIN cards c ON c.id = i.card_id JOIN boards b ON b.id = c.board_id WHERE b.owner_id = ?1 AND i.id = ?2", .{ owner, id });
+pub fn item(c: C, r: R, person: Id, id: Id) E!m.Item {
+    return c.one(r, "checklist item", m.Item, "SELECT i.id, i.checklist_id, i.card_id, i.text, i.done, i.position FROM checklist_items i JOIN cards c ON c.id = i.card_id JOIN board_people m ON m.board_id = c.board_id WHERE m.person_id = ?1 AND i.id = ?2", .{ person, id });
 }
 
 pub fn insertItem(c: C, r: R, i: m.Item) E!void {
@@ -320,23 +372,26 @@ pub fn deleteItem(c: C, r: R, id: Id) E!void {
     _ = try c.run(r, "DELETE FROM checklist_items WHERE id = ?1", .{id});
 }
 
-const comment_columns = "m.id, m.card_id, m.author_name, m.author_automated, m.author_agent, m.author_color, m.author_icon, m.text, m.created_at, m.edited_at";
+// A person has the name they have now, and an agent or script the one it had.
+const comment_columns = "m.id, m.card_id, CASE WHEN m.author_automated OR p.id IS NULL THEN m.author_name ELSE p.name END, m.author_automated, m.author_person, " ++
+    "CASE WHEN m.author_automated THEN p.name END, m.author_agent, CASE WHEN m.author_automated OR p.id IS NULL THEN m.author_color ELSE p.color END, m.author_icon, " ++
+    "CASE WHEN NOT m.author_automated THEN p.picture END, m.text, m.created_at, m.edited_at FROM comments m LEFT JOIN people p ON p.id = m.author_person";
 
 pub fn comments(c: C, r: R, on: Id) E![]m.Comment {
-    return c.all(r, m.Comment, "SELECT " ++ comment_columns ++ " FROM comments m WHERE card_id = ?1 ORDER BY created_at, id", .{on});
+    return c.all(r, m.Comment, "SELECT " ++ comment_columns ++ " WHERE m.card_id = ?1 ORDER BY m.created_at, m.id", .{on});
 }
 
 pub fn listComments(c: C, r: R, in: Id) E![]m.Comment {
-    return c.all(r, m.Comment, "SELECT " ++ comment_columns ++ " FROM comments m JOIN cards c ON c.id = m.card_id WHERE c.list_id = ?1 AND c.archived_at IS NULL ORDER BY m.created_at, m.id", .{in});
+    return c.all(r, m.Comment, "SELECT " ++ comment_columns ++ " JOIN cards c ON c.id = m.card_id WHERE c.list_id = ?1 AND c.archived_at IS NULL ORDER BY m.created_at, m.id", .{in});
 }
 
-pub fn comment(c: C, r: R, owner: Id, id: Id) E!m.Comment {
-    return c.one(r, "comment", m.Comment, "SELECT " ++ comment_columns ++ " FROM comments m JOIN cards c ON c.id = m.card_id JOIN boards b ON b.id = c.board_id WHERE b.owner_id = ?1 AND m.id = ?2", .{ owner, id });
+pub fn comment(c: C, r: R, person: Id, id: Id) E!m.Comment {
+    return c.one(r, "comment", m.Comment, "SELECT " ++ comment_columns ++ " JOIN cards c ON c.id = m.card_id JOIN board_people b ON b.board_id = c.board_id WHERE b.person_id = ?1 AND m.id = ?2", .{ person, id });
 }
 
 pub fn insertComment(c: C, r: R, x: m.Comment) E!void {
     const by = x.author;
-    return c.insert(r, "comment", "INSERT INTO comments (id, card_id, author_name, author_automated, author_agent, author_color, author_icon, text, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)", .{ x.id, x.cardId, by.name, by.automated, by.agentId, @as([]const u8, by.color orelse ""), @as([]const u8, by.icon orelse ""), x.text, x.createdAt });
+    return c.insert(r, "comment", "INSERT INTO comments (id, card_id, author_name, author_automated, author_person, author_agent, author_color, author_icon, text, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)", .{ x.id, x.cardId, by.name, by.automated, by.personId, by.agentId, @as([]const u8, by.color orelse ""), @as([]const u8, by.icon orelse ""), x.text, x.createdAt });
 }
 
 pub fn updateComment(c: C, r: R, x: m.Comment) E!void {
@@ -348,33 +403,35 @@ pub fn deleteComment(c: C, r: R, id: Id) E!void {
 }
 
 pub fn history(c: C, r: R, of: Id, before: ?Id) E![]m.HistoryEntry {
-    const columns = "SELECT id, card_id, actor_name, actor_automated, NULL, NULL, NULL, text, at, CASE WHEN previous_description IS NOT NULL THEN true END FROM card_history ";
+    const columns = "SELECT h.id, h.card_id, CASE WHEN h.actor_automated OR p.id IS NULL THEN h.actor_name ELSE p.name END, h.actor_automated, h.actor_person, " ++
+        "CASE WHEN h.actor_automated THEN p.name END, NULL, CASE WHEN NOT h.actor_automated THEN p.color END, NULL, CASE WHEN NOT h.actor_automated THEN p.picture END, " ++
+        "h.text, h.at, CASE WHEN h.previous_description IS NOT NULL THEN true END FROM card_history h LEFT JOIN people p ON p.id = h.actor_person ";
     return c.all(r, m.HistoryEntry, .{
-        .sqlite = columns ++ "WHERE card_id = ?1 AND (?2 IS NULL OR id < ?2) ORDER BY id DESC LIMIT 50",
-        .postgres = columns ++ "WHERE card_id = $1 AND ($2::uuid IS NULL OR id < $2) ORDER BY id DESC LIMIT 50",
+        .sqlite = columns ++ "WHERE h.card_id = ?1 AND (?2 IS NULL OR h.id < ?2) ORDER BY h.id DESC LIMIT 50",
+        .postgres = columns ++ "WHERE h.card_id = $1 AND ($2::uuid IS NULL OR h.id < $2) ORDER BY h.id DESC LIMIT 50",
     }, .{ of, before });
 }
 
 pub fn insertHistory(c: C, r: R, h: m.HistoryEntry, previous: ?[]const u8) E!void {
-    _ = try c.run(r, "INSERT INTO card_history (id, card_id, actor_name, actor_automated, text, at, previous_description) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)", .{ h.id, h.cardId, h.actor.name, h.actor.automated, h.text, h.at, previous });
+    _ = try c.run(r, "INSERT INTO card_history (id, card_id, actor_name, actor_automated, actor_person, text, at, previous_description) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)", .{ h.id, h.cardId, h.actor.name, h.actor.automated, h.actor.personId, h.text, h.at, previous });
 }
 
-pub fn previousDescription(c: C, r: R, owner: Id, entry: Id) E!m.Description {
+pub fn previousDescription(c: C, r: R, person: Id, entry: Id) E!m.Description {
     return c.one(r, "earlier description", m.Description,
         \\SELECT h.card_id, h.previous_description
-        \\FROM card_history h JOIN cards c ON c.id = h.card_id JOIN boards b ON b.id = c.board_id
-        \\WHERE b.owner_id = ?1 AND h.id = ?2 AND h.previous_description IS NOT NULL
-    , .{ owner, entry });
+        \\FROM card_history h JOIN cards c ON c.id = h.card_id JOIN board_people m ON m.board_id = c.board_id
+        \\WHERE m.person_id = ?1 AND h.id = ?2 AND h.previous_description IS NOT NULL
+    , .{ person, entry });
 }
 
-/// The latest things in the archive, of all kinds or one.
-pub fn archived(c: C, r: R, owner: Id, kind: []const u8, before: m.Time, limit: i64) E![]m.Archived {
+/// The latest things in the archive that a person can bring back, of all kinds or one.
+pub fn archived(c: C, r: R, person: Id, kind: []const u8, before: m.Time, limit: i64) E![]m.Archived {
     const start =
         \\SELECT kind, id, code, name, board_id, board_name, list_name, count, earlier, earlier_names, archived_at FROM (
         \\    SELECT 'card' AS kind, c.id, b.code || '-' || c.number AS code, c.title AS name, b.id AS board_id, b.name AS board_name, l.name AS list_name,
         \\        0 AS count, 0 AS earlier, NULL AS earlier_names, c.archived_at
-        \\    FROM cards c JOIN boards b ON b.id = c.board_id JOIN lists l ON l.id = c.list_id
-        \\    WHERE b.owner_id = ?1 AND c.archived_at IS NOT NULL
+        \\    FROM cards c JOIN boards b ON b.id = c.board_id JOIN lists l ON l.id = c.list_id JOIN board_people p ON p.board_id = b.id
+        \\    WHERE p.person_id = ?1 AND p.role <> 'read' AND c.archived_at IS NOT NULL
         \\    UNION ALL
         \\    SELECT 'list', l.id, '', l.name, b.id, b.name, '',
         \\        (SELECT count(*) FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NULL),
@@ -383,26 +440,26 @@ pub fn archived(c: C, r: R, owner: Id, kind: []const u8, before: m.Time, limit: 
     ;
     const end =
         \\ FROM (SELECT c.title, c.archived_at, c.id FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NOT NULL ORDER BY c.archived_at DESC, c.id LIMIT 3) n), l.archived_at
-        \\    FROM lists l JOIN boards b ON b.id = l.board_id
-        \\    WHERE b.owner_id = ?1 AND l.archived_at IS NOT NULL
+        \\    FROM lists l JOIN boards b ON b.id = l.board_id JOIN board_people p ON p.board_id = b.id
+        \\    WHERE p.person_id = ?1 AND p.role <> 'read' AND l.archived_at IS NOT NULL
         \\    UNION ALL
         \\    SELECT 'board', b.id, b.code, b.name, b.id, b.name, '',
         \\        (SELECT count(*) FROM lists l WHERE l.board_id = b.id AND l.archived_at IS NULL), 0, NULL, b.archived_at
-        \\    FROM boards b
-        \\    WHERE b.owner_id = ?1 AND b.archived_at IS NOT NULL
+        \\    FROM boards b JOIN board_people p ON p.board_id = b.id
+        \\    WHERE p.person_id = ?1 AND p.role = 'admin' AND b.archived_at IS NOT NULL
         \\) a WHERE (?2 = '' OR kind = ?2) AND archived_at < ?3 ORDER BY archived_at DESC LIMIT ?4
     ;
     return c.all(r, m.Archived, comptime .{
         .sqlite = start ++ " CASE WHEN count(*) > 0 THEN json_group_array(n.title) END" ++ end,
         .postgres = db.post(start ++ " json_agg(n.title ORDER BY n.archived_at DESC, n.id)" ++ end),
-    }, .{ owner, kind, before, limit });
+    }, .{ person, kind, before, limit });
 }
 
 const kept_columns = "a.id, a.card_id, a.name, a.size, a.type, a.has_preview, a.created_at, a.file_key FROM attachments a";
 const Kept = @import("attachments.zig").Kept;
 
-pub fn attachment(c: C, r: R, owner: Id, id: Id) E!Kept {
-    return c.one(r, "attachment", Kept, "SELECT " ++ kept_columns ++ " JOIN cards c ON c.id = a.card_id JOIN boards b ON b.id = c.board_id WHERE a.id = ?1 AND b.owner_id = ?2", .{ id, owner });
+pub fn attachment(c: C, r: R, person: Id, id: Id) E!Kept {
+    return c.one(r, "attachment", Kept, "SELECT " ++ kept_columns ++ " JOIN cards c ON c.id = a.card_id JOIN board_people m ON m.board_id = c.board_id WHERE a.id = ?1 AND m.person_id = ?2", .{ id, person });
 }
 
 pub fn insertAttachment(c: C, r: R, a: m.Attachment, key: []const u8) E!void {
@@ -441,49 +498,149 @@ pub fn attachments(c: C, r: R, on: Id) E![]m.Attachment {
 
 // The account
 
+/// What holds for the whole install. It is there once somebody has set it up.
 pub const Account = struct {
     owner: Id,
-    email: []const u8 = "",
-    password_hash: []const u8 = "",
     /// unset, ask, or skip
     local_sign_in: []const u8,
     hidden_is_local: bool = false,
-    oidc_issuer: []const u8 = "",
-    oidc_subject: []const u8 = "",
 
-    pub fn canSignIn(a: Account) bool {
-        return a.password_hash.len > 0 or a.oidc_subject.len > 0;
-    }
+    /// Whether people on the local network pick who they are.
     pub fn skips(a: Account) bool {
         return std.mem.eql(u8, a.local_sign_in, "skip");
     }
 };
 
-/// The one person of this install.
 pub fn account(c: C, r: R) E!?Account {
-    return c.maybe(r, Account, "SELECT owner_id, email, password_hash, local_sign_in, hidden_is_local, oidc_issuer, oidc_subject FROM account", .{});
+    return c.maybe(r, Account, "SELECT owner_id, local_sign_in, hidden_is_local FROM account", .{});
 }
 
 pub fn insertAccount(c: C, r: R, a: Account) E!void {
-    return c.insert(r, "account", "INSERT INTO account (owner_id, email, password_hash, local_sign_in, hidden_is_local, oidc_issuer, oidc_subject, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)", .{ a.owner, a.email, a.password_hash, a.local_sign_in, a.hidden_is_local, a.oidc_issuer, a.oidc_subject, r.now() });
+    return c.insert(r, "account", "INSERT INTO account (owner_id, local_sign_in, hidden_is_local, created_at) VALUES (?1, ?2, ?3, ?4)", .{ a.owner, a.local_sign_in, a.hidden_is_local, r.now() });
 }
 
 pub fn updateAccount(c: C, r: R, a: Account) E!void {
-    _ = try c.run(r, "UPDATE account SET email = ?1, password_hash = ?2, local_sign_in = ?3, hidden_is_local = ?4, oidc_issuer = ?5, oidc_subject = ?6", .{ a.email, a.password_hash, a.local_sign_in, a.hidden_is_local, a.oidc_issuer, a.oidc_subject });
+    _ = try c.run(r, "UPDATE account SET local_sign_in = ?1, hidden_is_local = ?2", .{ a.local_sign_in, a.hidden_is_local });
+}
+
+// People
+
+pub const Person = struct {
+    ref: m.PersonRef,
+    /// Of the install.
+    owner: Id,
+    /// False until the owner has said what their name is.
+    named: bool = true,
+    email: []const u8 = "",
+    password_hash: []const u8 = "",
+    oidc_issuer: []const u8 = "",
+    oidc_subject: []const u8 = "",
+    /// Goes up to end all their sessions.
+    round: i64 = 0,
+    /// Only while they have a link to come in with.
+    invite_until: ?m.Time = null,
+    created_at: m.Time,
+    last_active_at: ?m.Time = null,
+
+    /// Without a way to sign in, they only get in on the local network, by picking who they are.
+    pub fn canSignIn(p: Person) bool {
+        return p.password_hash.len > 0 or p.oidc_subject.len > 0;
+    }
+    /// They have a link, and never came in yet.
+    pub fn invited(p: Person) bool {
+        return p.invite_until != null and p.last_active_at == null;
+    }
+    pub fn owns(p: Person) bool {
+        return std.mem.eql(u8, p.ref.id, p.owner);
+    }
+};
+
+const person_columns = "p.id, p.name, p.color, p.picture, p.owner_id, p.named, p.email, p.password_hash, p.oidc_issuer, p.oidc_subject, p.round, p.invite_until, p.created_at, p.last_active_at";
+const one_person = "SELECT " ++ person_columns ++ " FROM people p WHERE p.removed_at IS NULL AND ";
+
+/// Everyone who wasn't removed, in the order they came.
+pub fn people(c: C, r: R) E![]Person {
+    return c.all(r, Person, "SELECT " ++ person_columns ++ " FROM people p WHERE p.removed_at IS NULL ORDER BY p.created_at, p.id", .{});
+}
+
+pub fn findPerson(c: C, r: R, id: Id) E!?Person {
+    return c.maybe(r, Person, one_person ++ "p.id = ?1", .{id});
+}
+
+pub fn thePerson(c: C, r: R, id: Id) E!Person {
+    return try findPerson(c, r, id) orelse r.fail(404, "That person doesn’t exist.", .{});
+}
+
+pub fn personByEmail(c: C, r: R, email: []const u8) E!?Person {
+    return c.maybe(r, Person, one_person ++ "lower(p.email) = lower(?1) AND p.email <> ''", .{email});
+}
+
+pub fn personByOidc(c: C, r: R, issuer: []const u8, subject: []const u8) E!?Person {
+    return c.maybe(r, Person, one_person ++ "p.oidc_issuer = ?1 AND p.oidc_subject = ?2 AND p.oidc_subject <> ''", .{ issuer, subject });
+}
+
+pub fn personByInvite(c: C, r: R, hash: []const u8) E!?Person {
+    return c.maybe(r, Person, one_person ++ "p.invite_hash = ?1", .{Blob{ .bytes = hash }});
+}
+
+pub fn insertPerson(c: C, r: R, p: Person, invite: ?[]const u8) E!void {
+    return c.insert(r, "person", "INSERT INTO people (id, owner_id, name, named, color, email, password_hash, oidc_issuer, oidc_subject, invite_hash, invite_until, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)", .{
+        p.ref.id, p.owner, p.ref.name, p.named, p.ref.color, p.email, p.password_hash, p.oidc_issuer, p.oidc_subject, if (invite) |h| Blob{ .bytes = h } else @as(?Blob, null), p.invite_until, p.created_at,
+    });
+}
+
+/// Leaves the invite and the round alone.
+pub fn updatePerson(c: C, r: R, p: Person) E!void {
+    return c.insert(r, "person", "UPDATE people SET name = ?2, named = ?3, color = ?4, picture = ?5, email = ?6, password_hash = ?7, oidc_issuer = ?8, oidc_subject = ?9 WHERE id = ?1", .{
+        p.ref.id, p.ref.name, p.named, p.ref.color, @as([]const u8, p.ref.picture orelse ""), p.email, p.password_hash, p.oidc_issuer, p.oidc_subject,
+    });
+}
+
+pub fn setInvite(c: C, r: R, id: Id, hash: ?[]const u8, until: ?m.Time) E!void {
+    _ = try c.run(r, "UPDATE people SET invite_hash = ?2, invite_until = ?3 WHERE id = ?1", .{ id, if (hash) |h| Blob{ .bytes = h } else @as(?Blob, null), until });
+}
+
+pub fn touchPerson(c: C, r: R, id: Id, now: m.Time) E!void {
+    _ = try c.run(r, "UPDATE people SET last_active_at = ?2 WHERE id = ?1", .{ id, now });
+}
+
+/// Signs out every browser of a person.
+pub fn endSessions(c: C, r: R, id: Id) E!void {
+    _ = try c.run(r, "UPDATE people SET round = round + 1 WHERE id = ?1", .{id});
+}
+
+/// Ends somebody's access, and that of their agents. The name next to what they did stays.
+pub fn removePerson(c: C, r: R, id: Id, now: m.Time) E!void {
+    _ = try c.run(r, "DELETE FROM agents WHERE person_id = ?1", .{id});
+    try deleteResetLinks(c, r, id);
+    try setPicture(c, r, id, null);
+    _ = try c.run(r, "UPDATE people SET removed_at = ?2, round = round + 1, email = '', password_hash = '', oidc_issuer = '', oidc_subject = '', invite_hash = NULL, invite_until = NULL WHERE id = ?1", .{ id, now });
+}
+
+pub fn picture(c: C, r: R, id: Id) E![]const u8 {
+    return (try c.one(r, "picture", Blob, "SELECT data FROM pictures WHERE person_id = ?1", .{id})).bytes;
+}
+
+pub fn setPicture(c: C, r: R, id: Id, data: ?[]const u8) E!void {
+    _ = if (data) |b|
+        try c.run(r, "INSERT INTO pictures (person_id, data) VALUES (?1, ?2) ON CONFLICT (person_id) DO UPDATE SET data = excluded.data", .{ id, Blob{ .bytes = b } })
+    else
+        try c.run(r, "DELETE FROM pictures WHERE person_id = ?1", .{id});
 }
 
 /// Also removes the ones that are too old.
-pub fn addResetLink(c: C, r: R, hash: []const u8, until: m.Time, now: m.Time) E!void {
+pub fn addResetLink(c: C, r: R, of: Id, hash: []const u8, until: m.Time, now: m.Time) E!void {
     _ = try c.run(r, "DELETE FROM reset_links WHERE until <= ?1", .{now});
-    _ = try c.run(r, "INSERT INTO reset_links (hash, until) VALUES (?1, ?2)", .{ Blob{ .bytes = hash }, until });
+    _ = try c.run(r, "INSERT INTO reset_links (hash, person_id, until) VALUES (?1, ?2, ?3)", .{ Blob{ .bytes = hash }, of, until });
 }
 
-pub fn hasResetLink(c: C, r: R, hash: []const u8, now: m.Time) E!bool {
-    return (try c.maybe(r, bool, "SELECT EXISTS (SELECT 1 FROM reset_links WHERE hash = ?1 AND until > ?2)", .{ Blob{ .bytes = hash }, now })).?;
+/// Whose link it is, while it still works.
+pub fn resetLink(c: C, r: R, hash: []const u8, now: m.Time) E!?Id {
+    return c.maybe(r, Id, "SELECT person_id FROM reset_links WHERE hash = ?1 AND until > ?2", .{ Blob{ .bytes = hash }, now });
 }
 
-pub fn deleteResetLinks(c: C, r: R) E!void {
-    _ = try c.run(r, "DELETE FROM reset_links", .{});
+pub fn deleteResetLinks(c: C, r: R, of: Id) E!void {
+    _ = try c.run(r, "DELETE FROM reset_links WHERE person_id = ?1", .{of});
 }
 
 /// Saves a fresh value the first time.
@@ -507,29 +664,26 @@ pub fn deleteSession(c: C, r: R, token: []const u8) E!usize {
     return c.run(r, "DELETE FROM sessions WHERE token = ?1", .{token});
 }
 
-pub fn endSessions(c: C, r: R) E!void {
-    _ = try c.run(r, "DELETE FROM sessions", .{});
-}
-
 // Agents and scripts
 
-const agent_columns = "id, name, color, icon, kind, key_ending, created_at, last_active_at, read_only, paused";
-pub const Known = struct { owner: Id, agent: m.Agent };
+const agent_columns = "a.id, a.name, a.color, a.icon, a.kind, a.key_ending, a.created_at, a.last_active_at, a.read_only, a.paused";
+pub const Known = struct { whose: Person, agent: m.Agent };
+const known = "SELECT " ++ person_columns ++ ", " ++ agent_columns ++ " FROM agents a JOIN people p ON p.id = a.person_id WHERE ";
 
-pub fn agents(c: C, r: R, owner: Id) E![]m.Agent {
-    return c.all(r, m.Agent, "SELECT " ++ agent_columns ++ " FROM agents WHERE owner_id = ?1 ORDER BY created_at, id", .{owner});
+pub fn agents(c: C, r: R, of: Id) E![]m.Agent {
+    return c.all(r, m.Agent, "SELECT " ++ agent_columns ++ " FROM agents a WHERE a.person_id = ?1 ORDER BY a.created_at, a.id", .{of});
 }
 
 pub fn agent(c: C, r: R, id: Id) E!?Known {
-    return c.maybe(r, Known, "SELECT owner_id, " ++ agent_columns ++ " FROM agents WHERE id = ?1", .{id});
+    return c.maybe(r, Known, known ++ "a.id = ?1", .{id});
 }
 
 pub fn agentByKey(c: C, r: R, hash: []const u8) E!?Known {
-    return c.maybe(r, Known, "SELECT owner_id, " ++ agent_columns ++ " FROM agents WHERE key_hash = ?1", .{Blob{ .bytes = hash }});
+    return c.maybe(r, Known, known ++ "a.key_hash = ?1", .{Blob{ .bytes = hash }});
 }
 
-pub fn insertAgent(c: C, r: R, owner: Id, g: m.Agent, key_hash: ?[]const u8) E!void {
-    return c.insert(r, "agent or script", "INSERT INTO agents (id, owner_id, name, color, icon, kind, key_hash, key_ending, created_at, read_only) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)", .{ g.id, owner, g.name, g.color, @as([]const u8, g.icon orelse ""), g.kind, if (key_hash) |h| Blob{ .bytes = h } else @as(?Blob, null), @as([]const u8, g.keyEnding orelse ""), g.createdAt, g.readOnly });
+pub fn insertAgent(c: C, r: R, of: Id, g: m.Agent, key_hash: ?[]const u8) E!void {
+    return c.insert(r, "agent or script", "INSERT INTO agents (id, person_id, name, color, icon, kind, key_hash, key_ending, created_at, read_only) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)", .{ g.id, of, g.name, g.color, @as([]const u8, g.icon orelse ""), g.kind, if (key_hash) |h| Blob{ .bytes = h } else @as(?Blob, null), @as([]const u8, g.keyEnding orelse ""), g.createdAt, g.readOnly });
 }
 
 pub fn updateAgent(c: C, r: R, g: m.Agent) E!void {
@@ -540,8 +694,8 @@ pub fn setCommentIcons(c: C, r: R, id: Id, icon: []const u8) E!void {
     _ = try c.run(r, "UPDATE comments SET author_icon = ?2 WHERE author_agent = ?1", .{ id, icon });
 }
 
-pub fn deleteAgent(c: C, r: R, owner: Id, id: Id) E!usize {
-    return c.run(r, "DELETE FROM agents WHERE owner_id = ?1 AND id = ?2", .{ owner, id });
+pub fn deleteAgent(c: C, r: R, of: Id, id: Id) E!usize {
+    return c.run(r, "DELETE FROM agents WHERE person_id = ?1 AND id = ?2", .{ of, id });
 }
 
 pub fn touchAgent(c: C, r: R, id: Id, now: m.Time) E!void {

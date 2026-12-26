@@ -337,6 +337,8 @@ const Row = struct {
                 return try self.next(a, @typeInfo(T).optional.child);
             },
             else => {
+                // What isn't known is the first, which allows the least.
+                if (@typeInfo(T) == .@"enum") return std.meta.stringToEnum(T, try self.next(a, []const u8)) orelse @fromBackingInt(0);
                 const info = @typeInfo(T).@"struct";
                 var out: T = undefined;
                 inline for (info.field_names, info.field_types) |name, F| @field(out, name) = try self.next(a, F);

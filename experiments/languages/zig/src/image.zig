@@ -7,6 +7,8 @@ const flate = std.compress.flate;
 const eql = std.mem.eql;
 
 pub const size = 480;
+/// Enough for the largest circle that shows somebody.
+const face_size = 208;
 const most_pixels = 25_000_000;
 /// Images that need more than this to open just get no preview.
 const most_memory = 60 << 20;
@@ -25,25 +27,60 @@ pub const Kind = enum {
 
 const Error = error{ BadImage, OutOfMemory, ReadFailed, WriteFailed, EndOfStream };
 
-/// Returns a small JPEG, or nothing when the image is broken or too large.
-pub fn shrink(work: Allocator, gpa: Allocator, kind: Kind, bytes: []const u8) ?[]u8 {
+/// Returns a small JPEG, or nothing when the image is broken or too large. A face is a square from the
+/// middle of the image.
+pub fn shrink(work: Allocator, gpa: Allocator, kind: Kind, bytes: []const u8, face: bool) ?[]u8 {
     var arena: std.heap.ArenaAllocator = .init(work);
     defer arena.deinit();
-    return make(gpa, arena.allocator(), kind, bytes) catch null;
+    return make(gpa, arena.allocator(), kind, bytes, face) catch null;
 }
 
-fn make(gpa: Allocator, a: Allocator, kind: Kind, bytes: []const u8) Error![]u8 {
-    const small = try switch (kind) {
+fn make(gpa: Allocator, a: Allocator, kind: Kind, bytes: []const u8, face: bool) Error![]u8 {
+    var small = try switch (kind) {
         .jpeg => jpeg(a, bytes),
         .png => png(a, bytes),
         .gif => gif(a, bytes),
         .webp => webp(a, bytes),
     };
+    if (face) small = try square(a, small);
     var out: ?[*]u8 = null;
     var length: c_ulong = 0;
     if (c.boardie_write_jpeg(small.pixels.ptr, @intCast(small.width), @intCast(small.height), 82, &out, &length) == 0) return error.BadImage;
     defer std.c.free(out);
     return gpa.dupe(u8, out.?[0..length]);
+}
+
+/// The middle of an image at the size of a face. Each pixel is a mean of those around it, in which the
+/// closest ones count most.
+fn square(a: Allocator, s: Small) Allocator.Error!Small {
+    const side = @min(s.width, s.height);
+    const left, const top = .{ (s.width - side) / 2, (s.height - side) / 2 };
+    const each = @as(f32, @floatFromInt(side)) / face_size;
+    const reach = @max(1, each);
+    const Part = struct { from: usize, weights: []const f32 };
+    const parts = try a.alloc(Part, face_size);
+    for (parts, 0..) |*p, i| {
+        const middle = (@as(f32, @floatFromInt(i)) + 0.5) * each - 0.5;
+        const from: usize = @trunc(@max(0, @ceil(middle - reach)));
+        const to = @min(side - 1, @as(usize, @trunc(@floor(middle + reach))));
+        const weights = try a.alloc(f32, to - from + 1);
+        var sum: f32 = 0;
+        for (weights, from..) |*w, x| {
+            w.* = @max(0.0001, 1 - @abs(@as(f32, @floatFromInt(x)) - middle) / reach);
+            sum += w.*;
+        }
+        for (weights) |*w| w.* /= sum;
+        p.* = .{ .from = from, .weights = weights };
+    }
+    const out: Small = .{ .width = face_size, .height = face_size, .pixels = try a.alloc(u8, face_size * face_size * 3) };
+    for (parts, 0..) |row, y| for (parts, 0..) |column, x| {
+        var sum: [3]f32 = @splat(0);
+        for (row.weights, row.from..) |wy, from_y| for (column.weights, column.from..) |wx, from_x| {
+            for (&sum, s.pixels[((top + from_y) * s.width + left + from_x) * 3 ..][0..3]) |*t, v| t.* += wy * wx * @as(f32, @floatFromInt(v));
+        };
+        for (out.pixels[(y * face_size + x) * 3 ..][0..3], sum) |*o, v| o.* = @trunc(@min(255, v + 0.5));
+    };
+    return out;
 }
 
 const c = struct {
@@ -702,6 +739,6 @@ test "broken images" {
             .webp => "RIFF\x50\x02\x00\x00WEBPVP8L\x44\x02\x00\x00\x2f\x1f\xc0\x07\x00",
         };
         @memcpy(b[0..head.len], head);
-        if (shrink(t.allocator, t.allocator, kind, &b)) |x| t.allocator.free(x);
+        if (shrink(t.allocator, t.allocator, kind, &b, i % 8 < 4)) |x| t.allocator.free(x);
     }
 }

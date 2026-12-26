@@ -94,7 +94,24 @@ pub const Raw = struct {
 
 pub const Board = struct { id: Id, code: []const u8, name: []const u8, color: []const u8, createdAt: Time, archivedAt: ?Time = null };
 
-pub const BoardSummary = struct { id: Id, code: []const u8, name: []const u8, color: []const u8, createdAt: Time, cardsPerList: Raw };
+/// What a person may do on a board, from least to most.
+pub const Role = enum {
+    read,
+    write,
+    admin,
+
+    pub fn includes(role: Role, other: Role) bool {
+        return @backingInt(role) >= @backingInt(other);
+    }
+};
+
+/// How a person appears to the others.
+pub const PersonRef = struct { id: Id, name: []const u8, color: []const u8, picture: ?[]const u8 = null };
+
+/// Somebody on a board. invited is true or left out.
+pub const Member = struct { id: Id, name: []const u8, color: []const u8, picture: ?[]const u8 = null, role: Role, invited: ?bool = null };
+
+pub const BoardSummary = struct { id: Id, code: []const u8, name: []const u8, color: []const u8, createdAt: Time, role: Role, people: []const Member, cardsPerList: Raw };
 
 pub const List = struct { id: Id, boardId: Id, name: []const u8, color: []const u8, cardLimit: i64, collapsed: bool, position: []const u8, archivedAt: ?Time = null };
 
@@ -117,7 +134,29 @@ pub const Card = struct {
 pub const Description = struct { cardId: Id, text: []const u8 };
 pub const Checklist = struct { id: Id, cardId: Id, name: []const u8, position: []const u8 };
 pub const Item = struct { id: Id, checklistId: Id, cardId: Id, text: []const u8, done: bool, position: []const u8 };
-pub const ActorRef = struct { name: []const u8, automated: bool, agentId: ?Id = null, color: ?[]const u8 = null, icon: ?[]const u8 = null };
+pub const ActorRef = struct {
+    name: []const u8,
+    automated: bool,
+    /// The person, or whose agent or script it is.
+    personId: ?Id = null,
+    /// The name of whoever an agent or script belongs to.
+    @"for": ?[]const u8 = null,
+    agentId: ?Id = null,
+    color: ?[]const u8 = null,
+    icon: ?[]const u8 = null,
+    picture: ?[]const u8 = null,
+
+    pub fn is(a: ActorRef, person: Id) bool {
+        return std.mem.eql(u8, a.personId orelse "", person);
+    }
+
+    /// The name that somebody reads: agents and scripts of other people come with the name of whoever
+    /// they belong to.
+    pub fn to(a: ActorRef, gpa: std.mem.Allocator, person: Id) std.mem.Allocator.Error![]const u8 {
+        const whose = a.@"for" orelse return a.name;
+        return if (a.is(person)) a.name else std.mem.concat(gpa, u8, &.{ a.name, " for ", whose });
+    }
+};
 pub const Comment = struct { id: Id, cardId: Id, author: ActorRef, text: []const u8, createdAt: Time, editedAt: ?Time = null };
 /// hasPrevious is true or left out.
 pub const HistoryEntry = struct { id: Id, cardId: Id, actor: ActorRef, text: []const u8, at: Time, hasPrevious: ?bool = null };
@@ -144,7 +183,7 @@ pub const Attachment = struct { id: Id, cardId: Id, name: []const u8, size: i64,
 /// The Go server's description in internal/access/model.go says what each is.
 pub const Agent = struct { id: Id, name: []const u8, color: []const u8, icon: ?[]const u8, kind: []const u8, keyEnding: ?[]const u8, createdAt: Time, lastActiveAt: ?Time = null, readOnly: bool, paused: bool };
 
-pub const BoardView = struct { seq: i64, board: Board, lists: []const List, cards: []const Card, descriptions: ?[]const Description = null, comments: ?[]const Comment = null };
+pub const BoardView = struct { seq: i64, board: Board, role: Role, people: []const Member, lists: []const List, cards: []const Card, descriptions: ?[]const Description = null, comments: ?[]const Comment = null };
 
 pub const CardView = struct {
     seq: i64,
@@ -202,13 +241,26 @@ pub const Event = struct {
     excerpt: ?[]const u8,
     client: ?[]const u8,
     seen: ?Seen,
+    /// Who gets to see it, when that isn't everyone on its board, or everyone. It is only kept, and
+    /// never sent.
+    to: ?[]const Id = null,
     changes: []const Change,
 };
 
 /// Writes an event in the order it was made in. PostgreSQL keeps JSON in an order of its own.
 pub fn eventInOrder(a: std.mem.Allocator, payload: []const u8) ![]const u8 {
+    return written(a, try std.json.parseFromSliceLeaky(std.json.Value, a, payload, .{}));
+}
+
+/// An event as it is sent, without who it is for.
+pub fn eventToSend(a: std.mem.Allocator, payload: []const u8) ![]const u8 {
+    var v = try std.json.parseFromSliceLeaky(std.json.Value, a, payload, .{});
+    _ = v.object.orderedRemove("to");
+    return written(a, v);
+}
+
+fn written(a: std.mem.Allocator, v: std.json.Value) ![]const u8 {
     var out: std.Io.Writer.Allocating = .init(a);
-    const v = try std.json.parseFromSliceLeaky(std.json.Value, a, payload, .{});
     try ordered(Event, &out.writer, v);
     return out.written();
 }
@@ -239,7 +291,7 @@ fn ordered(comptime T: type, w: *std.Io.Writer, v: std.json.Value) !void {
 }
 
 /// What a change is about, by its kind.
-const Kinds = struct { board: Board, list: List, card: Card, description: Description, checklist: Checklist, item: Item, comment: Comment, attachment: Attachment, history: HistoryEntry, agent: Agent };
+const Kinds = struct { board: Board, list: List, card: Card, description: Description, checklist: Checklist, item: Item, comment: Comment, attachment: Attachment, history: HistoryEntry, agent: Agent, person: PersonRef, member: Member };
 
 fn orderedValue(w: *std.Io.Writer, kind: []const u8, v: std.json.Value) !void {
     inline for (@typeInfo(Kinds).@"struct".field_names, @typeInfo(Kinds).@"struct".field_types) |name, T| {

@@ -27,12 +27,13 @@ pub const NewAgent = struct { name: []const u8, readOnly: bool = false };
 pub const AgentPatch = struct { name: ?[]const u8 = null, icon: ?[]const u8 = null, readOnly: ?bool = null, paused: ?bool = null };
 pub const Added = struct { agent: m.Agent, key: []const u8 };
 
-/// What is kept with a session. One without an owner is only for signing in with a provider.
+/// What is kept with a session. One without a person is only for signing in with a provider.
 pub const Session = struct {
-    owner: []const u8 = "",
+    person: []const u8 = "",
+    round: i64 = 0,
     trip: ?Trip = null,
 
-    pub const Trip = struct { state: []const u8, nonce: []const u8, verifier: []const u8, link: bool, next: []const u8 };
+    pub const Trip = struct { state: []const u8, nonce: []const u8, verifier: []const u8, link: bool, next: []const u8, invite: []const u8 = "", name: []const u8 = "", color: []const u8 = "" };
 };
 
 pub fn hash(secret: []const u8) [32]u8 {
@@ -69,6 +70,9 @@ pub const Access = struct {
     browsers: [32]u8,
     /// Two at a time, so a burst of attempts can't take all the memory.
     hashing: Io.Semaphore = .{ .permits = 2 },
+    /// The hash of a password that nobody knows.
+    nobodys: ?[]const u8 = null,
+    making: Io.Mutex = .init,
 
     /// A random value of 32 bytes that stays the same for this install.
     pub fn secret(b: *boards.Boards, r: R, name: []const u8) E![32]u8 {
@@ -108,7 +112,7 @@ pub const Access = struct {
         return true;
     }
 
-    // The account
+    // The install
 
     pub fn account(x: *Access, r: R) E!?store.Account {
         const c = try x.b.db.read(r);
@@ -118,150 +122,421 @@ pub const Access = struct {
 
     const set_up = "This install is already set up. Open it again.";
 
-    /// Makes the first account, and returns its owner. After that, sign-up is closed.
-    pub fn create(x: *Access, r: R, email: []const u8, password: []const u8) E!m.Id {
+    /// Sets up an install where everyone signs in. After that, sign-up is closed.
+    pub fn create(x: *Access, r: R, email: []const u8, password: []const u8) E!store.Person {
         if (try x.account(r) != null) return r.fail(409, set_up, .{});
-        const a: store.Account = .{ .owner = try r.newId(), .email = try cleanEmail(r, email), .password_hash = try x.hashPassword(r, password), .local_sign_in = "unset" };
-        try x.b.write(r, insert, .{a});
-        return a.owner;
+        const clean = try cleanEmail(r, email);
+        return x.b.write(r, setUp, .{ "unset", false, clean, try x.hashPassword(r, password) });
     }
 
     /// Turns sign-in off on the local network, without a way to sign in from a public one. The
     /// caller makes sure that this comes from the local network.
-    pub fn skip(x: *Access, r: R, hidden: bool) E!void {
-        return x.b.write(r, insert, .{store.Account{ .owner = try r.newId(), .local_sign_in = "skip", .hidden_is_local = hidden }});
+    pub fn skip(x: *Access, r: R, hidden: bool) E!store.Person {
+        return x.b.write(r, setUp, .{ "skip", hidden, "", "" });
     }
 
-    fn insert(t: *Tx, a: store.Account) E!void {
+    fn setUp(t: *Tx, local: []const u8, hidden: bool, email: []const u8, hashed: []const u8) E!store.Person {
         if (try store.account(t.c, t.r) != null) return t.r.fail(409, set_up, .{});
-        try store.insertAccount(t.c, t.r, a);
+        const id = try t.r.newId();
+        try store.insertAccount(t.c, t.r, .{ .owner = id, .local_sign_in = local, .hidden_is_local = hidden });
+        // This is how the owner appears until they have said what their name is.
+        const p: store.Person = .{ .ref = .{ .id = id, .name = "Owner", .color = person_colors[0] }, .owner = id, .named = false, .email = email, .password_hash = hashed, .created_at = t.r.now() };
+        try store.insertPerson(t.c, t.r, p, null);
+        return p;
     }
 
-    /// The account, to change it in this transaction.
+    /// The account, to change who is there in this transaction.
     fn open(t: *Tx) E!store.Account {
         const a = try store.account(t.c, t.r) orelse return t.r.fail(404, "That account doesn’t exist.", .{});
         t.actor.owner = a.owner;
         return a;
     }
 
-    fn save(t: *Tx, a: store.Account) E!void {
-        if (!a.canSignIn() and !a.skips()) return t.r.fail(422, "Nobody could get in any more. Add an email and password first.", .{});
-        try store.updateAccount(t.c, t.r, a);
-        t.recheck = true;
-    }
-
-    /// Gives an install without one an email and password.
-    pub fn addPassword(x: *Access, r: R, email: []const u8, password: []const u8) E!m.Id {
-        const clean = try cleanEmail(r, email);
-        return x.b.write(r, putPassword, .{ clean, try x.hashPassword(r, password) });
-    }
-
-    fn putPassword(t: *Tx, email: []const u8, hashed: []const u8) E!m.Id {
-        var a = try open(t);
-        if (a.password_hash.len > 0) return t.r.fail(409, "There is already an email and password. Sign in with them.", .{});
-        a.email = email;
-        a.password_hash = hashed;
-        try save(t, a);
-        return a.owner;
-    }
-
-    /// The owner, when the email and password are the account's.
-    pub fn signIn(x: *Access, r: R, email: []const u8, password: []const u8) E!m.Id {
-        const a = try x.account(r) orelse return r.fail(404, "That account doesn’t exist.", .{});
-        if (a.password_hash.len == 0) return r.fail(401, "This install has no password yet.", .{});
-        const right = try x.checkPassword(r, password, a.password_hash);
-        if (!try sameEmail(r, email, a.email) or !right) return r.fail(401, "That email and password don’t match.", .{});
-        return a.owner;
+    fn canGetIn(r: R, a: store.Account, p: store.Person) E!void {
+        if (!p.canSignIn() and !p.invited() and !a.skips()) return r.fail(422, "You couldn’t get in any more. Add an email and password first.", .{});
     }
 
     pub fn setSignIn(t: *Tx, p: SignInPatch) E!void {
         var a = try open(t);
+        const owner = try store.thePerson(t.c, t.r, a.owner);
         if (p.localSignIn) |v| a.local_sign_in = @tagName(v);
         if (p.hiddenIsLocal) |v| {
-            if (a.hidden_is_local and !v and !a.canSignIn()) return t.r.fail(422, "You might not get in any more. Add an email and password first.", .{});
+            if (a.hidden_is_local and !v and !owner.canSignIn()) return t.r.fail(422, "You might not get in any more. Add an email and password first.", .{});
             a.hidden_is_local = v;
         }
-        try save(t, a);
+        try canGetIn(t.r, a, owner);
+        try store.updateAccount(t.c, t.r, a);
+        t.recheck = true;
     }
 
-    /// Also signs out every browser, and pauses some agents and scripts with it, or changes nothing at all.
-    pub fn changePassword(x: *Access, r: R, current: []const u8, next: []const u8, pause_these: []const m.Id) E!void {
-        const a = try x.account(r) orelse return r.fail(404, "That account doesn’t exist.", .{});
-        if (a.password_hash.len == 0) return r.fail(422, "There is no password yet.", .{});
-        if (!try x.checkPassword(r, current, a.password_hash)) return r.fail(422, "The current password isn’t right.", .{});
-        return x.b.write(r, putChanged, .{ try x.hashPassword(r, next), pause_these });
+    // People
+
+    /// What people can pick. The web app has a light and a dark version of each.
+    const person_colors = [_][]const u8{ "blue", "rose", "green", "violet", "teal", "orange", "amber", "lime" };
+    pub const PersonColor = enum { blue, rose, green, violet, teal, orange, amber, lime };
+    pub const Face = struct { name: []const u8, color: ?PersonColor = null };
+    pub const FacePatch = struct { name: ?[]const u8 = null, color: ?PersonColor = null };
+
+    pub fn people(x: *Access, r: R) E![]store.Person {
+        const c = try x.b.db.read(r);
+        defer x.b.db.done(r, c);
+        return store.people(c, r);
     }
 
-    fn putChanged(t: *Tx, hashed: []const u8, these: []const m.Id) E!void {
-        var a = try open(t);
-        const all = try store.agents(t.c, t.r, a.owner);
-        const picked = try t.r.a.alloc(m.Agent, these.len);
-        for (these, picked) |id, *p| p.* = all[try find(t.r, all, id)];
-        try pause(t, picked);
-        a.password_hash = hashed;
-        try endAll(t, a);
+    pub fn person(x: *Access, r: R, id: m.Id) E!store.Person {
+        const c = try x.b.db.read(r);
+        defer x.b.db.done(r, c);
+        return store.thePerson(c, r, id);
     }
 
-    fn endAll(t: *Tx, a: store.Account) E!void {
-        try store.deleteResetLinks(t.c, t.r);
-        try store.endSessions(t.c, t.r);
-        try save(t, a);
+    /// Saves a change to somebody, and returns what they are then.
+    fn save(t: *Tx, a: store.Account, p: store.Person) E!store.Person {
+        try canGetIn(t.r, a, p);
+        store.updatePerson(t.c, t.r, p) catch |e| {
+            return if (e == error.Known and t.r.status == 409) t.r.fail(409, "Somebody else here already uses that to sign in.", .{}) else e;
+        };
+        t.recheck = true;
+        return store.thePerson(t.c, t.r, p.ref.id);
     }
 
-    /// A link that sets a new password, for an hour.
-    pub fn resetLink(x: *Access, r: R, url: []const u8) E![]const u8 {
-        const token = try secretText(r);
-        try x.b.write(r, keepLink, .{@as([]const u8, &hash(token))});
-        // After the #, so it stays out of server and proxy logs.
-        return r.print("{s}/reset#{s}", .{ url, token });
+    /// Who the actor is, to change that.
+    fn myself(t: *Tx) E!store.Person {
+        if (t.actor.automated()) return t.r.fail(403, "Only a person can do this.", .{});
+        return store.thePerson(t.c, t.r, t.actor.person);
     }
 
-    fn keepLink(t: *Tx, hashed: []const u8) E!void {
+    /// What somebody will look like: a name that nobody else has, and a color.
+    fn cleanFace(t: *Tx, f: Face, id: m.Id) E!m.PersonRef {
+        const r = t.r;
+        const name = try rules.joined(r.a, f.name);
+        if (name.len == 0) return r.fail(422, "Enter a name.", .{});
+        if ((std.unicode.utf8CountCodepoints(name) catch 41) > 40) return r.fail(422, "The name can’t be longer than 40 characters.", .{});
+        const small = try rules.lower(r.a, name);
+        var others: std.ArrayList([]const u8) = .empty;
+        for (try store.people(t.c, r)) |p| {
+            if (eql(u8, p.ref.id, id)) continue;
+            try others.append(r.a, p.ref.color);
+            if (eql(u8, try rules.lower(r.a, p.ref.name), small)) return r.fail(409, "There is already somebody called {s} here. Choose another name.", .{p.ref.name});
+        }
+        return .{ .id = id, .name = name, .color = if (f.color) |x| @tagName(x) else rarest(&person_colors, others.items) };
+    }
+
+    /// Tells everyone about a person.
+    fn tellOf(t: *Tx, event: []const u8, ref: m.PersonRef) E!void {
+        var w = t.begin(event);
+        try w.set("person", ref.id, ref);
+        try w.save();
+    }
+
+    /// Adds somebody new on the local network. The caller makes sure that people can come in from there
+    /// without signing in.
+    pub fn addMyself(t: *Tx, f: Face) E!store.Person {
+        const a = try open(t);
+        const p: store.Person = .{ .ref = try cleanFace(t, f, try t.r.newId()), .owner = a.owner, .created_at = t.r.now() };
+        try store.insertPerson(t.c, t.r, p, null);
+        t.actor = .of(p);
+        try tellOf(t, "person.added", p.ref);
+        return p;
+    }
+
+    /// The person that somebody on the local network says they are. Whoever can sign in has to enter
+    /// their password. The caller makes sure that people can pick from there.
+    pub fn pick(x: *Access, r: R, id: m.Id, password: []const u8) E!store.Person {
+        const p = try x.person(r, try rules.clean(r.a, id));
+        if (p.invited()) return r.fail(404, "That person doesn’t exist.", .{});
+        if (!p.canSignIn()) return p;
+        if (p.password_hash.len == 0) return r.fail(401, "{s} has no password here. Sign in the other way.", .{p.ref.name});
+        if (!try x.checkPassword(r, password, p.password_hash)) return r.fail(401, "That password isn’t right.", .{});
+        return p;
+    }
+
+    /// Changes how others see the actor.
+    pub fn changeMe(t: *Tx, f: FacePatch) E!m.PersonRef {
+        const a = try open(t);
+        var p = try myself(t);
+        const was = p.ref;
+        const color = f.color orelse std.meta.stringToEnum(PersonColor, was.color);
+        p.ref = try cleanFace(t, .{ .name = f.name orelse was.name, .color = color }, was.id);
+        p.ref.picture = was.picture;
+        p.named = p.named or f.name != null;
+        return tellIfNew(t, a, p, was);
+    }
+
+    fn tellIfNew(t: *Tx, a: store.Account, p: store.Person, was: m.PersonRef) E!m.PersonRef {
+        const is = (try save(t, a, p)).ref;
+        t.actor = .of(p);
+        if (!eql(u8, is.name, was.name) or !eql(u8, is.color, was.color) or !eql(u8, is.picture orelse "", was.picture orelse "")) try tellOf(t, "person.changed", is);
+        return is;
+    }
+
+    /// Gives the actor a picture, or none. The caller makes it small.
+    pub fn setPicture(t: *Tx, data: ?[]const u8) E!m.PersonRef {
+        const a = try open(t);
+        var p = try myself(t);
+        const was = p.ref;
+        // It is part of the address, so it is new each time.
+        p.ref.picture = if (data != null) (try secretText(t.r))[0..12] else null;
+        try store.setPicture(t.c, t.r, was.id, data);
+        return tellIfNew(t, a, p, was);
+    }
+
+    pub fn picture(x: *Access, r: R, id: m.Id) E![]const u8 {
+        const c = try x.b.db.read(r);
+        defer x.b.db.done(r, c);
+        return store.picture(c, r, try rules.clean(r.a, id));
+    }
+
+    // Invites
+
+    pub const Invited = struct { person: store.Person, code: []const u8 };
+    const invite_time = 7 * 86_400;
+
+    /// A code such as h7Qw-2mXv-9Rk4-tB81, without the letters and digits that are easy to mix up.
+    fn newInvite(r: R) E![]const u8 {
+        const letters = "23456789abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ";
+        const out = try r.a.alloc(u8, 19);
+        for (out, 0..) |*o, i| o.* = if (i % 5 == 4) '-' else letter: while (true) {
+            var b: [1]u8 = undefined;
+            r.io.randomSecure(&b) catch return r.internal("no secure random numbers", .{});
+            // So that each one is as likely.
+            if (b[0] < 256 / letters.len * letters.len) break :letter letters[b[0] % letters.len];
+        };
+        return out;
+    }
+
+    /// Adds somebody who can come in with a link, once, for a week. Boards can be shared with them
+    /// before that.
+    pub fn invite(t: *Tx, name: []const u8) E!Invited {
+        const r = t.r;
+        const a = try open(t);
+        const code = try newInvite(r);
+        const p: store.Person = .{ .ref = try cleanFace(t, .{ .name = name }, try r.newId()), .owner = a.owner, .invite_until = .{ .us = r.now().us + invite_time * 1_000_000 }, .created_at = r.now() };
+        try store.insertPerson(t.c, r, p, &hash(code));
+        try tellOf(t, "person.added", p.ref);
+        return .{ .person = p, .code = code };
+    }
+
+    /// Makes a new link for somebody who can't sign in: they haven't come in yet, or only on the local
+    /// network. The one before stops working.
+    pub fn inviteAgain(t: *Tx, id: m.Id) E!Invited {
+        const r = t.r;
         _ = try open(t);
-        const now = t.r.now();
-        try store.addResetLink(t.c, t.r, hashed, .{ .us = now.us + reset_time * 1_000_000 }, now);
+        var p = try store.thePerson(t.c, r, try rules.clean(r.a, id));
+        if (p.owns() or p.canSignIn()) return r.fail(409, "{s} can already sign in.", .{p.ref.name});
+        const code = try newInvite(r);
+        p.invite_until = .{ .us = r.now().us + invite_time * 1_000_000 };
+        try store.setInvite(t.c, r, p.ref.id, &hash(code), p.invite_until);
+        return .{ .person = p, .code = code };
     }
 
-    /// Sets a new password with the secret from a reset link. An install without an email needs one too.
+    fn invited(c: *store.Connection, r: R, code: []const u8) E!store.Person {
+        const p = try store.personByInvite(c, r, &hash(code));
+        if (p == null or p.?.invite_until.?.us < r.now().us) return r.fail(404, "This link has expired or was already used. Ask for a new one.", .{});
+        return p.?;
+    }
+
+    /// Who a link is for, and who sent it.
+    pub fn whoseInvite(x: *Access, r: R, code: []const u8) E![2]store.Person {
+        const c = try x.b.db.read(r);
+        defer x.b.db.done(r, c);
+        const p = try invited(c, r, code);
+        return .{ p, try store.thePerson(c, r, p.owner) };
+    }
+
+    /// How somebody who was invited will sign in: an email and password, or the sign-in they just used.
+    pub const Joining = struct { name: []const u8 = "", color: ?PersonColor = null, email: []const u8 = "", password_hash: []const u8 = "", issuer: []const u8 = "", subject: []const u8 = "" };
+
+    /// Lets somebody in with an invite, which then stops working.
+    pub fn joinWithPassword(x: *Access, r: R, code: []const u8, how: Joining, password: []const u8) E!store.Person {
+        // First, because a wrong link is no reason to spend time on the password.
+        _ = try x.whoseInvite(r, code);
+        var j = how;
+        j.email = try cleanEmail(r, how.email);
+        j.password_hash = try x.hashPassword(r, password);
+        return x.b.write(r, join, .{ code, j });
+    }
+
+    pub fn join(t: *Tx, code: []const u8, j: Joining) E!store.Person {
+        const a = try open(t);
+        var p = try invited(t.c, t.r, code);
+        p.ref = try cleanFace(t, .{ .name = if (j.name.len > 0) j.name else p.ref.name, .color = j.color orelse std.meta.stringToEnum(PersonColor, p.ref.color) }, p.ref.id);
+        p.named = true;
+        p.email = j.email;
+        p.password_hash = j.password_hash;
+        p.oidc_issuer = j.issuer;
+        p.oidc_subject = j.subject;
+        try store.setInvite(t.c, t.r, p.ref.id, null, null);
+        // Elsewhere it may be somebody who only picked this name.
+        try store.endSessions(t.c, t.r, p.ref.id);
+        t.actor = .of(p);
+        try tellOf(t, "person.changed", p.ref);
+        return save(t, a, p);
+    }
+
+    /// Ends somebody's access at once, and that of their agents. What they wrote stays, and the boards
+    /// that only they managed go to the owner.
+    pub fn remove(t: *Tx, id: m.Id) E!void {
+        _ = try open(t);
+        const p = try store.thePerson(t.c, t.r, try rules.clean(t.r.a, id));
+        if (p.owns()) return t.r.fail(409, "This Boardie is yours, so you can’t be removed.", .{});
+        try t.leaveAll(p.ref);
+        try store.removePerson(t.c, t.r, p.ref.id, t.r.now());
+        var w = t.begin("person.removed");
+        try w.gone("person", p.ref.id);
+        try w.save();
+        t.recheck = true;
+    }
+
+    // Signing in
+
+    /// Gives the actor an email and password.
+    pub fn addPassword(x: *Access, r: R, a: boards.Actor, email: []const u8, password: []const u8) E!store.Person {
+        const clean = try cleanEmail(r, email);
+        return (try x.b.change(r, a, "", putPassword, .{ clean, try x.hashPassword(r, password) })).value;
+    }
+
+    fn putPassword(t: *Tx, email: []const u8, hashed: []const u8) E!store.Person {
+        const a = try open(t);
+        var p = try myself(t);
+        if (p.password_hash.len > 0) return t.r.fail(409, "There is already an email and password. Sign in with them.", .{});
+        p.email = email;
+        p.password_hash = hashed;
+        // Elsewhere it may be somebody who only picked this name.
+        try store.endSessions(t.c, t.r, p.ref.id);
+        return save(t, a, p);
+    }
+
+    /// The person that the email and password are from.
+    pub fn signIn(x: *Access, r: R, email: []const u8, password: []const u8) E!store.Person {
+        const p = found: {
+            const c = try x.b.db.read(r);
+            defer x.b.db.done(r, c);
+            break :found try store.personByEmail(c, r, rules.trim(email));
+        };
+        // Takes as long for nobody, so that it doesn't show whether somebody is known.
+        const known = p != null and p.?.password_hash.len > 0;
+        const right = try x.checkPassword(r, password, if (known) p.?.password_hash else try x.nobodysHash(r));
+        if (!known or !right) return r.fail(401, "That email and password don’t match.", .{});
+        return p.?;
+    }
+
+    fn nobodysHash(x: *Access, r: R) E![]const u8 {
+        x.making.lockUncancelable(r.io);
+        defer x.making.unlock(r.io);
+        if (x.nobodys == null) x.nobodys = try x.b.db.gpa.dupe(u8, try x.hashPassword(r, try secretText(r)));
+        return x.nobodys.?;
+    }
+
+    /// Also signs out every browser of that person, and pauses some of their agents and scripts with it,
+    /// or changes nothing at all.
+    pub fn changePassword(x: *Access, r: R, a: boards.Actor, current: []const u8, next: []const u8, pause_these: []const m.Id) E!store.Person {
+        const p = try x.person(r, a.person);
+        if (p.password_hash.len == 0) return r.fail(422, "There is no password yet.", .{});
+        if (!try x.checkPassword(r, current, p.password_hash)) return r.fail(422, "The current password isn’t right.", .{});
+        return (try x.b.change(r, a, "", putChanged, .{ try x.hashPassword(r, next), pause_these })).value;
+    }
+
+    fn putChanged(t: *Tx, hashed: []const u8, these: []const m.Id) E!store.Person {
+        const a = try open(t);
+        var p = try myself(t);
+        const all = try store.agents(t.c, t.r, p.ref.id);
+        const picked = try t.r.a.alloc(m.Agent, these.len);
+        for (these, picked) |id, *g| g.* = all[try find(t.r, all, id)];
+        try pause(t, picked);
+        p.password_hash = hashed;
+        return endAll(t, a, p);
+    }
+
+    fn endAll(t: *Tx, a: store.Account, p: store.Person) E!store.Person {
+        try store.deleteResetLinks(t.c, t.r, p.ref.id);
+        try store.endSessions(t.c, t.r, p.ref.id);
+        return save(t, a, p);
+    }
+
+    /// A link that sets a new password for somebody, for an hour. Others that were made before keep
+    /// working, until one of them is used.
+    pub fn resetLink(x: *Access, r: R, url: []const u8, p: store.Person) E![]const u8 {
+        const token = try secretText(r);
+        try x.b.write(r, keepLink, .{ p.ref.id, @as([]const u8, &hash(token)) });
+        // After the #, so it stays out of server and proxy logs. Without an email, the page asks for one.
+        return r.print("{s}/reset{s}#{s}", .{ url, if (p.email.len == 0) "?new" else "", token });
+    }
+
+    /// Whoever has an email address, or the owner when none is given.
+    pub fn whose(x: *Access, r: R, email: []const u8) E!store.Person {
+        const c = try x.b.db.read(r);
+        defer x.b.db.done(r, c);
+        const a = try store.account(c, r) orelse return r.fail(404, "That account doesn’t exist.", .{});
+        if (email.len == 0) return store.thePerson(c, r, a.owner);
+        return try store.personByEmail(c, r, rules.trim(email)) orelse r.fail(404, "Nobody here has that email address.", .{});
+    }
+
+    fn keepLink(t: *Tx, of: m.Id, hashed: []const u8) E!void {
+        const now = t.r.now();
+        try store.addResetLink(t.c, t.r, of, hashed, .{ .us = now.us + reset_time * 1_000_000 }, now);
+    }
+
+    const used = "This link has expired or was already used. Ask for a new one.";
+
+    /// Sets a new password with the secret from a reset link. Somebody without an email needs one too.
     pub fn reset(x: *Access, r: R, token: []const u8, email: []const u8, password: []const u8, pause_all: bool) E!void {
+        {
+            const c = try x.b.db.read(r);
+            defer x.b.db.done(r, c);
+            _ = try store.resetLink(c, r, &hash(token), r.now()) orelse return r.fail(422, used, .{});
+        }
         const hashed = try x.hashPassword(r, password);
         return x.b.write(r, putReset, .{ token, email, hashed, pause_all });
     }
 
     fn putReset(t: *Tx, token: []const u8, email: []const u8, hashed: []const u8, pause_all: bool) E!void {
-        var a = try open(t);
-        if (!try store.hasResetLink(t.c, t.r, &hash(token), t.r.now())) return t.r.fail(422, "This link has expired or was already used. Ask for a new one.", .{});
-        if (a.email.len == 0) a.email = try cleanEmail(t.r, email);
-        if (pause_all) try pause(t, try store.agents(t.c, t.r, a.owner));
-        a.password_hash = hashed;
-        try endAll(t, a);
+        const a = try open(t);
+        // Again, now that nobody else can use it.
+        const id = try store.resetLink(t.c, t.r, &hash(token), t.r.now()) orelse return t.r.fail(422, used, .{});
+        var p = try store.thePerson(t.c, t.r, id);
+        t.actor = .of(p);
+        if (p.email.len == 0) p.email = try cleanEmail(t.r, email);
+        if (pause_all) try pause(t, try store.agents(t.c, t.r, id));
+        p.password_hash = hashed;
+        _ = try endAll(t, a, p);
     }
 
     // Signing in with a provider
 
-    pub fn link(t: *Tx, issuer: []const u8, subject: []const u8) E!m.Id {
-        var a = try open(t);
-        a.oidc_issuer = issuer;
-        a.oidc_subject = subject;
-        try save(t, a);
-        return a.owner;
+    pub fn link(t: *Tx, issuer: []const u8, subject: []const u8) E!store.Person {
+        const a = try open(t);
+        var p = try myself(t);
+        if (!p.canSignIn()) try store.endSessions(t.c, t.r, p.ref.id);
+        p.oidc_issuer = issuer;
+        p.oidc_subject = subject;
+        return save(t, a, p);
     }
 
-    /// Also signs out every browser. Returns the owner when there is still a way to sign in.
-    pub fn unlink(t: *Tx) E!?m.Id {
-        var a = try open(t);
-        a.oidc_issuer = "";
-        a.oidc_subject = "";
-        try store.endSessions(t.c, t.r);
-        try save(t, a);
-        return if (a.canSignIn()) a.owner else null;
+    /// Also signs out every browser of that person.
+    pub fn unlink(t: *Tx) E!store.Person {
+        const a = try open(t);
+        var p = try myself(t);
+        p.oidc_issuer = "";
+        p.oidc_subject = "";
+        try store.endSessions(t.c, t.r, p.ref.id);
+        return save(t, a, p);
     }
 
-    /// The owner, when this sign-in was linked to the account. A matching email is never enough.
-    pub fn linked(x: *Access, r: R, issuer: []const u8, subject: []const u8) E!m.Id {
-        const a = try x.account(r) orelse return r.fail(404, "That account doesn’t exist.", .{});
-        if (subject.len == 0 or !eql(u8, a.oidc_issuer, issuer) or !eql(u8, a.oidc_subject, subject)) return r.fail(401, "That sign-in isn’t linked to this app.", .{});
-        return a.owner;
+    /// The person that this sign-in was linked to. A matching email address is never enough.
+    pub fn linked(x: *Access, r: R, issuer: []const u8, subject: []const u8) E!store.Person {
+        const c = try x.b.db.read(r);
+        defer x.b.db.done(r, c);
+        return try store.personByOidc(c, r, issuer, subject) orelse r.fail(401, "That sign-in isn’t linked to anyone here.", .{});
+    }
+
+    /// Notes that a person is here now.
+    pub fn here(x: *Access, r: R, p: store.Person) E!void {
+        const now = r.now();
+        if (p.last_active_at == null or now.us - p.last_active_at.?.us > 60_000_000) try x.b.write(r, touchPerson, .{ p.ref.id, now });
+    }
+
+    fn touchPerson(t: *Tx, id: m.Id, now: m.Time) E!void {
+        try store.touchPerson(t.c, t.r, id, now);
     }
 
     // Browser sessions
@@ -271,9 +546,23 @@ pub const Access = struct {
     }
 
     pub fn session(x: *Access, r: R, token: []const u8) E!?Session {
-        var b: [43]u8 = undefined;
         const c = try x.b.db.read(r);
         defer x.b.db.done(r, c);
+        return keptSession(c, r, token);
+    }
+
+    /// Who a session is from, unless their sessions were ended.
+    pub fn whoseSession(x: *Access, r: R, token: []const u8) E!?store.Person {
+        const c = try x.b.db.read(r);
+        defer x.b.db.done(r, c);
+        const s = try keptSession(c, r, token) orelse return null;
+        if (s.person.len == 0) return null;
+        const p = try store.findPerson(c, r, s.person) orelse return null;
+        return if (p.round == s.round) p else null;
+    }
+
+    fn keptSession(c: *store.Connection, r: R, token: []const u8) E!?Session {
+        var b: [43]u8 = undefined;
         const data = try store.session(c, r, sessionKey(&b, token)) orelse return null;
         // Sessions of the Go server have another form. People sign in once more after switching.
         return std.json.parseFromSliceLeaky(Session, r.a, data.bytes, .{ .ignore_unknown_fields = true }) catch null;
@@ -292,7 +581,7 @@ pub const Access = struct {
         var b: [43]u8 = undefined;
         const data = try rules.json(r.a, s);
         // Signing in with a provider takes minutes, not months.
-        const lasts: i64 = if (s.owner.len > 0) session_time else 3600;
+        const lasts: i64 = if (s.person.len > 0) session_time else 3600;
         try store.saveSession(t.c, r, sessionKey(&b, token), data, .{ .us = r.now().us + lasts * 1_000_000 });
     }
 
@@ -360,15 +649,22 @@ pub const Access = struct {
     const colors = [_][]const u8{ "blue", "amber", "green", "rose", "violet", "teal", "orange", "lime" };
 
     /// The first of the colors that the fewest agents have.
-    fn nextColor(all: []const m.Agent) []const u8 {
+    fn nextColor(r: R, all: []const m.Agent) E![]const u8 {
+        const others = try r.a.alloc([]const u8, all.len);
+        for (all, others) |g, *o| o.* = g.color;
+        return rarest(&colors, others);
+    }
+
+    /// The first color that the fewest have.
+    fn rarest(choice: []const []const u8, taken: []const []const u8) []const u8 {
         var best: usize = 0;
         var fewest: usize = std.math.maxInt(usize);
-        for (colors, 0..) |color, i| {
+        for (choice, 0..) |color, i| {
             var n: usize = 0;
-            for (all) |g| n += @intFromBool(eql(u8, g.color, color));
+            for (taken) |x| n += @intFromBool(eql(u8, x, color));
             if (n < fewest) best, fewest = .{ i, n };
         }
-        return colors[best];
+        return choice[best];
     }
 
     /// Connects an agent or script, and returns its key, which is not kept.
@@ -390,11 +686,12 @@ pub const Access = struct {
     }
 
     fn connect(t: *Tx, n: New, key_hash: ?[]const u8) E!m.Agent {
-        const all = try store.agents(t.c, t.r, t.actor.owner);
+        const all = try store.agents(t.c, t.r, t.actor.person);
         try free(t.r, all, n.name, null);
-        const g: m.Agent = .{ .id = try t.r.newId(), .name = n.name, .color = nextColor(all), .icon = n.icon, .kind = n.kind, .keyEnding = n.keyEnding, .createdAt = t.r.now(), .readOnly = n.readOnly, .paused = false };
-        try store.insertAgent(t.c, t.r, t.actor.owner, g, key_hash);
+        const g: m.Agent = .{ .id = try t.r.newId(), .name = n.name, .color = try nextColor(t.r, all), .icon = n.icon, .kind = n.kind, .keyEnding = n.keyEnding, .createdAt = t.r.now(), .readOnly = n.readOnly, .paused = false };
+        try store.insertAgent(t.c, t.r, t.actor.person, g, key_hash);
         var w = t.begin("agent.connected");
+        w.to = &.{t.actor.person};
         try w.set("agent", g.id, g);
         try w.save();
         return g;
@@ -402,7 +699,7 @@ pub const Access = struct {
 
     pub fn changeAgent(t: *Tx, id: []const u8, p: AgentPatch) E!m.Agent {
         const r = t.r;
-        const all = try store.agents(t.c, r, t.actor.owner);
+        const all = try store.agents(t.c, r, t.actor.person);
         const i = try find(r, all, id);
         var g = all[i];
         if (p.name) |name| {
@@ -425,6 +722,7 @@ pub const Access = struct {
     fn saveAgents(t: *Tx, all: []const m.Agent) E!void {
         if (all.len == 0) return;
         var w = t.begin("agent.changed");
+        w.to = &.{t.actor.person};
         for (all) |g| {
             try store.updateAgent(t.c, t.r, g);
             try w.set("agent", g.id, g);
@@ -447,8 +745,9 @@ pub const Access = struct {
     /// Removes an agent's access at once. What it did stays.
     pub fn disconnect(t: *Tx, id: []const u8) E!void {
         const clean = try rules.clean(t.r.a, id);
-        if (try store.deleteAgent(t.c, t.r, t.actor.owner, clean) == 0) return t.r.fail(404, disconnected, .{});
+        if (try store.deleteAgent(t.c, t.r, t.actor.person, clean) == 0) return t.r.fail(404, disconnected, .{});
         var w = t.begin("agent.disconnected");
+        w.to = &.{t.actor.person};
         try w.gone("agent", clean);
         try w.save();
         t.recheck = true;
@@ -462,7 +761,7 @@ pub const Access = struct {
     }
 
     fn putIcon(t: *Tx, icon: []const u8) E!void {
-        const all = try store.agents(t.c, t.r, t.actor.owner);
+        const all = try store.agents(t.c, t.r, t.actor.person);
         var g = all[try find(t.r, all, t.actor.agent.?)];
         if (g.icon != null) return;
         g.icon = icon;
@@ -496,10 +795,10 @@ pub const Access = struct {
         const k = found orelse return r.fail(401, "This key doesn’t work. It may have been disconnected.", .{});
         const g = k.agent;
         // Not a sign-in problem: one that is told to sign in again would lose what it has.
-        if (g.paused) return r.fail(403, "The owner has paused your access. Only they can resume it, in Settings, under “Agents and scripts”.", .{});
+        if (g.paused) return r.fail(403, "Your access is paused. Only {s} can resume it, in Settings, under “Agents and scripts”.", .{k.whose.ref.name});
         const now = r.now();
         if (g.lastActiveAt == null or now.us - g.lastActiveAt.?.us > 60_000_000) try x.b.write(r, touch, .{ g.id, now });
-        return .{ .owner = k.owner, .agent = g.id, .name = g.name, .color = g.color, .icon = g.icon, .read_only = g.readOnly };
+        return .{ .owner = k.whose.owner, .person = k.whose.ref.id, .person_name = k.whose.ref.name, .agent = g.id, .name = g.name, .color = g.color, .icon = g.icon, .read_only = g.readOnly };
     }
 
     fn touch(t: *Tx, id: m.Id, now: m.Time) E!void {
@@ -508,10 +807,6 @@ pub const Access = struct {
 };
 
 // Email addresses
-
-fn sameEmail(r: R, given: []const u8, kept: []const u8) E!bool {
-    return eql(u8, try rules.lower(r.a, rules.trim(given)), try rules.lower(r.a, kept));
-}
 
 fn cleanEmail(r: R, given: []const u8) E![]const u8 {
     const e = rules.trim(given);

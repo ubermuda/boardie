@@ -2,27 +2,61 @@
 const std = @import("std");
 const Io = std.Io;
 
-/// An event as it was saved, and what decides who gets it. Shared by all who read it.
-pub const Said = struct {
+/// What decides who gets an event.
+pub const About = struct {
     seq: i64,
+    /// Empty when it isn't about one.
     board: []const u8,
-    /// Whether it is about agents or about what a person has seen, which agents don't get.
-    hidden: bool,
+    /// Who it is for, when that isn't everyone on its board, or everyone.
+    to: []const []const u8,
+    /// Whether it says what a person has seen, which their agents don't need.
+    seen: bool,
+    /// Whether somebody may now see another board, or one less.
+    boards: bool,
+    /// The last thing somebody hears about a board.
+    removed: bool,
+
+    /// Of an event, or of a part of one.
+    pub fn of(e: anytype) About {
+        const eql = std.mem.eql;
+        const removed = eql(u8, e.type, "board.removed");
+        return .{
+            .seq = e.seq,
+            .board = e.boardId orelse "",
+            .to = e.to orelse &.{},
+            .seen = e.seen != null,
+            .boards = removed or eql(u8, e.type, "board.shared") or eql(u8, e.type, "board.created"),
+            .removed = removed,
+        };
+    }
+};
+
+/// An event as it was saved. Shared by all who read it.
+pub const Said = struct {
+    about: About,
     payload: []const u8,
     users: std.atomic.Value(u32) = .init(1),
+    /// Holds all of it.
+    arena: std.heap.ArenaAllocator.State,
 
-    pub fn make(gpa: std.mem.Allocator, seq: i64, board: []const u8, hidden: bool, payload: []const u8) !*Said {
-        const s = try gpa.create(Said);
-        errdefer gpa.destroy(s);
-        const text = try std.mem.concat(gpa, u8, &.{ board, payload });
-        s.* = .{ .seq = seq, .board = text[0..board.len], .hidden = hidden, .payload = text[board.len..] };
+    pub fn make(gpa: std.mem.Allocator, about: About, payload: []const u8) !*Said {
+        var arena: std.heap.ArenaAllocator = .init(gpa);
+        errdefer arena.deinit();
+        const a = arena.allocator();
+        const s = try a.create(Said);
+        var own = about;
+        own.board = try a.dupe(u8, about.board);
+        const to = try a.alloc([]const u8, about.to.len);
+        for (about.to, to) |x, *o| o.* = try a.dupe(u8, x);
+        own.to = to;
+        s.* = .{ .about = own, .payload = try a.dupe(u8, payload), .arena = undefined };
+        s.arena = arena.state;
         return s;
     }
 
     pub fn drop(s: *Said, gpa: std.mem.Allocator) void {
         if (s.users.fetchSub(1, .acq_rel) != 1) return;
-        gpa.free(s.board.ptr[0 .. s.board.len + s.payload.len]);
-        gpa.destroy(s);
+        s.arena.promote(gpa).deinit();
     }
 };
 

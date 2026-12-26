@@ -1,0 +1,120 @@
+//! The calls for the people who use this Boardie: coming in, inviting, and how they look.
+const std = @import("std");
+const main = @import("main.zig");
+const m = @import("model.zig");
+const rules = @import("rules.zig");
+const store = @import("store.zig");
+const access = @import("access.zig");
+const signin = @import("signin.zig");
+const Access = access.Access;
+const Call = main.Call;
+const Reply = main.Reply;
+const E = rules.Request.Error;
+
+/// A person as the others see them, with more for the owner.
+const Somebody = struct {
+    id: m.Id,
+    name: []const u8,
+    color: []const u8,
+    picture: ?[]const u8,
+    owner: bool,
+    invited: ?bool,
+    inviteUntil: ?m.Time = null,
+    email: ?[]const u8 = null,
+    canSignIn: ?bool = null,
+    lastActiveAt: ?m.Time = null,
+    onlyAdminOf: ?usize = null,
+
+    fn of(c: *Call, db: *store.Connection, p: store.Person) E!Somebody {
+        var s: Somebody = .{ .id = p.ref.id, .name = p.ref.name, .color = p.ref.color, .picture = p.ref.picture, .owner = p.owns(), .invited = if (p.invited()) true else null };
+        if (c.v.person == null or !c.v.person.?.owns()) return s;
+        s.inviteUntil = p.invite_until;
+        s.email = if (p.email.len > 0) p.email else null;
+        s.canSignIn = p.canSignIn();
+        s.lastActiveAt = p.last_active_at;
+        if (!s.owner) {
+            var n: usize = 0;
+            for (try store.boardsOf(db, c.r, p.ref.id)) |b| n += @intFromBool(b.alone);
+            if (n > 0) s.onlyAdminOf = n;
+        }
+        return s;
+    }
+};
+
+pub fn all(c: *Call) E!Reply {
+    const db = try c.app.boards.db.read(c.r);
+    defer c.app.boards.db.done(c.r, db);
+    const everyone = try store.people(db, c.r);
+    const out = try c.r.a.alloc(Somebody, everyone.len);
+    for (everyone, out) |p, *o| o.* = try .of(c, db, p);
+    return main.json(c.r, out);
+}
+
+/// Trying names and codes is slowed down.
+fn slow(c: *Call) E!void {
+    try c.app.arrivals.check(c.r, try c.counted(), "Too many attempts. Wait a minute and try again.");
+}
+
+/// Refuses visits from where people have to sign in.
+fn mayPick(c: *Call) E!void {
+    if (!try c.app.trusts(c.r, c.v)) return c.r.fail(401, "You have to sign in from here.", .{});
+}
+
+pub fn pick(c: *Call, id: []const u8) E!Reply {
+    try slow(c);
+    const Password = struct { password: []const u8 = "" };
+    const in: Password = if (c.body.len > 0) try c.take(Password) else .{};
+    try mayPick(c);
+    return signin.enter(c, try c.app.access.pick(c.r, id, in.password));
+}
+
+pub fn addMyself(c: *Call) E!Reply {
+    try slow(c);
+    const in = try c.take(Access.Face);
+    try mayPick(c);
+    return signin.enter(c, try c.app.boards.write(c.r, Access.addMyself, .{in}));
+}
+
+pub fn picture(c: *Call, id: []const u8) E!Reply {
+    if (c.v.actor == null) try mayPick(c);
+    const bytes = try c.app.access.picture(c.r, id);
+    try c.r.header("cache-control", "private, max-age=31536000, immutable");
+    try c.r.header("cross-origin-resource-policy", "same-origin");
+    return .{ .kind = "image/jpeg", .body = bytes };
+}
+
+pub fn remove(c: *Call, id: []const u8) E!Reply {
+    try signin.owner(c);
+    return c.save(Access.remove, .{id});
+}
+
+/// The link of an invite. It is only shown once, and Boardie doesn't send it.
+fn link(c: *Call, comptime f: anytype, what: []const u8) E!Reply {
+    if (c.v.actor.?.automated() or !c.v.person.?.owns()) return c.r.fail(403, "Only the owner of this Boardie can do that.", .{});
+    const d = try c.app.boards.change(c.r, c.v.actor.?, "", f, .{what});
+    const db = try c.app.boards.db.read(c.r);
+    defer c.app.boards.db.done(c.r, db);
+    var reply = try main.json(c.r, .{ .person = try Somebody.of(c, db, d.value.person), .url = try c.r.print("{s}/join/{s}", .{ c.app.config.url, d.value.code }) });
+    reply.seq = d.seq;
+    return reply;
+}
+
+pub fn invite(c: *Call) E!Reply {
+    return link(c, Access.invite, (try c.take(struct { name: []const u8 })).name);
+}
+
+pub fn inviteAgain(c: *Call, id: []const u8) E!Reply {
+    return link(c, Access.inviteAgain, id);
+}
+
+pub fn whoseInvite(c: *Call, code: []const u8) E!Reply {
+    try slow(c);
+    const p, const by = try c.app.access.whoseInvite(c.r, code);
+    return main.json(c.r, .{ .name = p.ref.name, .color = p.ref.color, .by = by.ref.name });
+}
+
+pub fn join(c: *Call, code: []const u8) E!Reply {
+    try slow(c);
+    const in = try c.take(struct { name: []const u8 = "", color: ?Access.PersonColor = null, email: []const u8, password: []const u8 });
+    return signin.enter(c, try c.app.access.joinWithPassword(c.r, code, .{ .name = in.name, .color = in.color, .email = in.email }, in.password));
+}

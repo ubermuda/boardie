@@ -22,7 +22,8 @@ const usage =
     \\Usage: boardie [command]
     \\
     \\  serve            run the server (default)
-    \\  reset-password   print a link to choose a new password
+    \\  reset-password [email]
+    \\                   print a link to choose a new password, for the owner or whoever has that email
     \\  copy <address>   fill an empty database with everything from another one
     \\  backup           write a copy of a SQLite database to standard output
     \\  restore          replace a SQLite database with a copy from standard input
@@ -75,10 +76,12 @@ const Program = struct {
         app.stop();
     }
 
-    fn resetPassword(p: Program) !void {
+    fn resetPassword(p: Program, args: []const [:0]const u8) !void {
+        if (args.len > 1) return fail("give one email address, or none for the owner", .{});
         const app = try App.init(p.a, p.gpa, p.io, try p.settings(), p.env);
         var r: Request = .{ .io = p.io, .a = p.a };
-        const link = app.access.resetLink(&r, app.config.url) catch |e| return p.told(&r, e);
+        const who = app.access.whose(&r, if (args.len > 0) args[0] else "") catch |e| return p.told(&r, e);
+        const link = app.access.resetLink(&r, app.config.url, who) catch |e| return p.told(&r, e);
         try p.say("Open this link to choose a new password. It works once, for one hour.\n\n{s}\n", .{link});
     }
 
@@ -195,7 +198,7 @@ pub fn main(init: std.process.Init) !void {
     } else .serve;
     (switch (command) {
         .serve => p.serve(),
-        .@"reset-password" => p.resetPassword(),
+        .@"reset-password" => p.resetPassword(args[2..]),
         .copy => p.copyFrom(args[2..]),
         .backup => p.backup(),
         .restore => p.restore(),

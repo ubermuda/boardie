@@ -354,7 +354,7 @@ fn waiting(c: *Call, id: []const u8) E!Request {
 }
 
 pub fn asking(c: *Call, id: []const u8) E!Reply {
-    try signin.signedIn(c);
+    try signin.person(c);
     const r = c.r;
     const x = try waiting(c, id);
     const u = x.redirect;
@@ -369,7 +369,7 @@ const Answer = struct { approve: bool, name: []const u8 = "", readOnly: ?bool = 
 
 /// Connects the agent, or refuses it, and says where to send the browser.
 pub fn decide(c: *Call, id: []const u8) E!Reply {
-    try signin.signedIn(c);
+    try signin.person(c);
     const r = c.r;
     const in = try c.take(Answer);
     const x = try waiting(c, id);

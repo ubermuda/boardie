@@ -185,6 +185,8 @@ radio buttons, and the loading ring are always circles.
 - In the app it is `<Logo>`: 26 px in the bar, and 52 px above the title on the pages
   before the boards. It follows the theme picked in the app. The one in the tab follows
   the device, and has a bigger eye and gap so that it reads at 16 px.
+- Browsers that can't draw that one, such as those on an iPhone, get a picture of the light
+  bird. It has no background either, because a square stands out in a dark address bar.
 - Where the background isn't ours, such as a home screen, it sits on the
   last color. The home screen always has the light one.
 - Android cuts the icon to its own shape, so that one has a smaller bird that stays inside

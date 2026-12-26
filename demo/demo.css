@@ -1,6 +1,7 @@
 /* Hides what the demo turns off, and says what this is. */
 .top > a:not(.home), .newsat, .addl, .file, .bm > .bn svg, .lh > .ico[aria-label^="Options"] { display: none !important }
-.bm > .bn, .top .home { pointer-events: none }
+/* Hidden, except for what is in them, so that the keyboard can't reach them either. */
+.bm > .bn, .top .home { pointer-events: none; visibility: hidden } .bn > span, .home > svg { visibility: visible }
 .gap::before { content: "Public demo. Everyone sees your changes. It starts again every hour."; display: block; text-align: center; font-size: 14px }
 @media (max-width: 700px) { .gap::before { content: "Public demo, reset hourly"; font-size: 12px } }
 .get { position: fixed; right: 16px; bottom: 16px; z-index: 10; padding: 10px 14px; border-radius: 10px; background: #1d2433; color: #fff; font: 600 14px/1.2 Figtree, sans-serif; text-decoration: none }

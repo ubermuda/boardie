@@ -194,14 +194,21 @@ export const deleteComment = (cardId: string, id: string) =>
 /* Attachments */
 
 const files = (cardId: string, by: number): Edit => ({ kind: 'card', id: cardId, set: { attachments: (shownCard(cardId).peek()?.attachments.length ?? 0) + by } })
+// Four files are sent at a time. The server lets each person send eight.
+const lanes: Promise<unknown>[] = []
+let nextLane = 0
 export function attach(cardId: string, file: File, maxMb: number) {
   if (file.size > maxMb * 1048576) { problem.value = `That file is over the ${maxMb} MB limit.`; return }
   const id = newId()
   const a = { id, cardId, name: file.name, size: file.size, type: file.type, hasPreview: false, createdAt: now(), uploading: true } as Attachment
-  const body = new FormData()
+  const body = new FormData(), n = nextLane++ % 4
   body.set('id', id)
   body.set('file', file, file.name)
-  change('The file', [{ kind: 'attachment', id, make: a }, files(cardId, 1)], () => call('POST', `/cards/${cardId}/attachments`, body), { aside: true })
+  change('The file', [{ kind: 'attachment', id, make: a }, files(cardId, 1)], () => {
+    const sent = (lanes[n] ?? Promise.resolve()).then(() => call('POST', `/cards/${cardId}/attachments`, body))
+    lanes[n] = sent.catch(() => {})
+    return sent
+  }, { aside: true })
 }
 export const deleteAttachment = (cardId: string, id: string) =>
   remove('File removed', 'Removing the file', [{ kind: 'attachment', id, gone: true }, files(cardId, -1)], '/attachments/' + id)

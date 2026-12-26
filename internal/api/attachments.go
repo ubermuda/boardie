@@ -29,13 +29,26 @@ func (s *Server) attachmentRoutes(api huma.API) {
 			huma.WriteErr(api, ctx, http.StatusRequestEntityTooLarge, tooLarge(s.Config.MaxUploadMB).Error())
 			return
 		}
-		takeTime(w)
+		keepMoving(w, r)
 		r.Body = http.MaxBytesReader(w, r.Body, upload.MaxBodyBytes)
 		parts, _ := r.MultipartReader()
-		next(huma.WithValue(ctx, formKey{}, uploadForm{parts}))
+		next(huma.WithValue(ctx, formKey{}, uploadForm{parts, r.Body, w}))
 	}}
+	uploads := &lanes{most: 8, wait: 30 * time.Second}
 	add(api, upload, func(ctx context.Context, in *ByCard) (a attachments.Attachment, err error) {
-		file, name, id, err := ctx.Value(formKey{}).(uploadForm).read(s.Config.MaxUploadMB)
+		form := ctx.Value(formKey{}).(uploadForm)
+		// The answer would wait for the rest of the file if the connection was used again.
+		form.w.Header().Set("Connection", "close")
+		// Before anything is read, so that only those who may add a file can take up room.
+		if _, err := s.Boards.CheckCard(ctx, in.ID); err != nil {
+			return a, err
+		}
+		leave, err := uploads.enter(ctx, visitor(ctx).Actor.PersonID)
+		if err != nil {
+			return a, err
+		}
+		defer leave()
+		file, name, id, err := form.read(s.Config.MaxUploadMB)
 		if file != nil {
 			defer os.Remove(file.Name())
 			defer file.Close()
@@ -43,6 +56,7 @@ func (s *Server) attachmentRoutes(api huma.API) {
 		if err != nil {
 			return a, err
 		}
+		form.w.Header().Del("Connection")
 		return s.Attachments.Add(ctx, in.ID, id, name, file)
 	})
 	// Only for the reference. The library would read all of the form if it knew before.
@@ -77,7 +91,11 @@ func (s *Server) attachmentRoutes(api huma.API) {
 
 // uploadForm is a form with a file. The file goes to the disk while it arrives. Go's own way
 // to read a form can keep 10 MB of the other fields in memory, for each upload.
-type uploadForm struct{ parts *multipart.Reader }
+type uploadForm struct {
+	parts *multipart.Reader
+	body  io.Reader
+	w     http.ResponseWriter
+}
 
 type formKey struct{}
 
@@ -91,6 +109,10 @@ func (u uploadForm) read(mostMB int64) (file *os.File, name string, id *core.ID,
 	for {
 		p, err := u.parts.NextPart()
 		if err == io.EOF && file != nil {
+			// Something can come after the form. The time limit only ends with the body.
+			if _, err := io.Copy(io.Discard, u.body); err != nil {
+				return file, "", nil, badForm(err, mostMB)
+			}
 			return file, name, id, nil
 		}
 		if err != nil {
@@ -126,6 +148,9 @@ func badForm(err error, mostMB int64) error {
 	var large *http.MaxBytesError
 	if errors.As(err, &large) {
 		return tooLarge(mostMB)
+	}
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		return core.Invalid("The file stopped arriving, or came too slowly, so it wasn’t saved. Try again.")
 	}
 	return errNoFile
 }

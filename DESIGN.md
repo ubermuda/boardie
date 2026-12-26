@@ -398,6 +398,8 @@ the faces in comments.
   or the keyboard is on the icon, and always on touch screens. Focus elsewhere in the
   list doesn't show it, because a card has that after its window closes. Its space is
   always there, so nothing shifts.
+- ★ When a list that expands doesn't fit in view, the board scrolls along with it in one
+  motion, only as far as it takes to show the whole list.
 - ★ In a collapsed list, the space under the name is the same as at its sides. A long
   name stays on one line and is cut off.
 

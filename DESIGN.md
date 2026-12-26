@@ -462,6 +462,8 @@ radio buttons, and the loading ring are always circles.
 - Closed it is one line with the number of changes. The number goes up without moving
   anything. It slides open upwards from behind the line, which stays where it is, and
   closes the same way.
+- ★ The arrow only opens it, so it points up and is gone once the message is open. Then only
+  the × closes it. An arrow never closes anything for good.
 - ★ "Recent changes" in the menu on the board name opens the same message, also when nothing is
   new. It has that name in its line instead of a number. What is new comes first, then a
   thin line that says "You stopped reading here", and then the rest. Without anything new

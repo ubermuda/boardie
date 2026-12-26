@@ -3,12 +3,9 @@ package app
 
 import (
 	"context"
-	"encoding/hex"
 	"log/slog"
 	"net/http"
 	"net/netip"
-	"os"
-	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -86,13 +83,13 @@ func New(ctx context.Context, c config.Config, version string) (*App, error) {
 	}, running, c.Releases)
 	stopping, stop := context.WithCancel(context.Background())
 	a.stop = stop
-	var hidden netip.Addr
+	var hidden []netip.Addr
 	if !c.OnlyLocal {
-		hidden = gateway()
+		hidden = gateways()
 	}
 	a.API = api.New(api.Deps{
 		Config: c, Version: version, Boards: a.Boards, Access: a.Access, OAuth: grants, Attachments: a.Files, Updates: a.Updates, Hub: a.Hub, Journal: d,
-		Network:  access.Network{Base: c.Base, Proxies: c.Proxies, Gateway: hidden},
+		Network:  access.Network{Base: c.Base, Proxies: c.Proxies, Gateways: hidden},
 		Sessions: d.Sessions(), Ping: d.Ping, Stopping: stopping,
 	})
 	r := chi.NewRouter()
@@ -143,23 +140,4 @@ func (a *App) Stop() { a.stop() }
 func (a *App) Close() {
 	a.stop()
 	a.DB.Close()
-}
-
-// gateway finds the default gateway on Linux. In a container, connections
-// that seem to come from it may come from anywhere.
-func gateway() netip.Addr {
-	b, err := os.ReadFile("/proc/net/route")
-	if err != nil {
-		return netip.Addr{}
-	}
-	for _, line := range strings.Split(string(b), "\n") {
-		f := strings.Fields(line)
-		if len(f) < 3 || f[1] != "00000000" {
-			continue
-		}
-		if ip, err := hex.DecodeString(f[2]); err == nil && len(ip) == 4 {
-			return netip.AddrFrom4([4]byte{ip[3], ip[2], ip[1], ip[0]})
-		}
-	}
-	return netip.Addr{}
 }

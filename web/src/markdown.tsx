@@ -16,7 +16,12 @@ clean.addHook('afterSanitizeAttributes', (el) => {
   const title = el.getAttribute('title')
   if (title) el.setAttribute('data-tip', title)
   el.removeAttribute('title')
-  if (el.tagName === 'INPUT') { el.setAttribute('type', 'checkbox'); el.setAttribute('disabled', '') }
+  if (el.tagName === 'INPUT') {
+    el.setAttribute('type', 'checkbox'); el.setAttribute('disabled', '')
+    // Its name is its own line, without the lists under it.
+    const line = [...el.closest('li')?.childNodes ?? []].map((n) => /^[OU]L$/.test(n.nodeName) ? '' : n.textContent).join('').trim().split('\n')[0]
+    if (line) el.setAttribute('aria-label', line)
+  }
   if (el.tagName === 'A') { el.setAttribute('target', '_blank'); el.setAttribute('rel', 'noopener noreferrer') }
 })
 

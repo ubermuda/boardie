@@ -52,6 +52,8 @@ async function fill(program) {
 /** Gives back a port per name, the boards, and what signs in. */
 export async function start(names) {
   mkdirSync(out, { recursive: true })
+  // Another run would lose its data below.
+  for (const i of names.keys()) if (await fetch(`http://localhost:${8101 + i}/healthz`).catch(() => null)) throw new Error('Something else runs on port ' + (8101 + i))
   await fill(out + 'bin/' + names[0])
   const known = JSON.parse(readFileSync(out + 'boards.json', 'utf8')), all = []
   for (const [i, name] of names.entries()) {

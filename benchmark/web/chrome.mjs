@@ -29,8 +29,10 @@ function inPage() {
     if (b.done) longest = Math.max(longest, t - before)
     if (cards.length !== count && !b.on) { count = cards.length; b.filled = t; b.longest = longest }
     before = t
-    requestAnimationFrame(frame)
+    // Asking for frames makes the browser look at every card each time, so this stops when it isn't needed.
+    if (!b.quiet) requestAnimationFrame(frame)
   }
+  b.loud = () => { b.quiet = false; requestAnimationFrame(frame) }
   requestAnimationFrame(frame)
   const look = () => {
     const all = [...document.querySelectorAll('[data-list]')]

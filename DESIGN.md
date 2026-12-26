@@ -93,7 +93,7 @@ radio buttons, and the loading ring are always circles.
 - ★ The cog is dimmed until the pointer is on the name or the cog. It is also at full
   strength with the keyboard on it and while its menu is open, and always on a touch screen.
 - Board name and its menu on the left, everything else on the right.
-- Installed as an app, the title bar or status bar above it has the same color, in the
+- In a window of its own, the title bar or status bar above it has the same color, in the
   theme picked in the app.
 
 ## Buttons
@@ -342,7 +342,7 @@ radio buttons, and the loading ring are always circles.
 - Nothing depends on hovering, and hover styles are inside `@media (hover: hover)`: on
   a touch screen they stay on after a tap.
 - Held sideways, nothing is under the notch. Colors and scrolling still reach the edges.
-- Installed as an app, nothing to tap is under the bar at the bottom of an iPhone.
+- Opened from the Home Screen, nothing to tap is under the bar at the bottom of an iPhone.
 - A control that looks smaller than a finger takes taps around it too.
 - ★ The icon that collapses a list is `> <`. It shows when the pointer is over the list
   or the keyboard is on the icon, and always on touch screens. Focus elsewhere in the
@@ -417,6 +417,14 @@ radio buttons, and the loading ring are always circles.
   message, which takes the place of the one about a new version.
 - It never reloads by itself. The button first waits until everything is saved, and asks when
   there is text on the page that isn't.
+
+- When there is nothing about a version, it can suggest a Boardie with its own icon and
+  window, once somebody has used it for two days in that browser. Closing it or trying it
+  is an answer, and it never comes back there. Appearance in the settings keeps the same offer.
+- ★ It is clear that this isn't a native app. It is never called an app, and the text says
+  that it stays this web page. Only the browser's own question says "Install app".
+- It only shows where that works. Where the browser can't be asked to do it, as on an
+  iPhone, it says which buttons to use.
 
 ## What changed while away
 

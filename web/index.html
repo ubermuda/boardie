@@ -12,7 +12,7 @@
 <link rel="manifest" href="/manifest.json" crossorigin="use-credentials">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" data-theme-color="light">
 <meta name="theme-color" content="#1c1f25" media="(prefers-color-scheme: dark)" data-theme-color="dark">
-<script>{const t=document.documentElement.dataset.theme=localStorage.getItem('theme')||'system';if(t!='system')for(const m of document.querySelectorAll('[data-theme-color]'))m.media=m.dataset.themeColor==t?'all':'not all'}</script>
+<script>{const t=document.documentElement.dataset.theme=localStorage.getItem('theme')||'system';if(t!='system')for(const m of document.querySelectorAll('[data-theme-color]'))m.media=m.dataset.themeColor==t?'all':'not all'}addEventListener('beforeinstallprompt',e=>{e.preventDefault();window.offer=e})</script>
 <!--head-->
 </head>
 <body>

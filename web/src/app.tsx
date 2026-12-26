@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Page } from './bar'
 import { BoardMenu, BoardScreen } from './board'
 import { BoardsScreen } from './boards'
+import { About, answered, apple, install, offer, suggest, title } from './install'
 import { dismiss, fresh, lines, opened, recent, toggle, watch } from './recap'
 import { fromCli, path, rename } from './router'
 import { boardID, boardOf, boardPath, cardID, cardPath, installed, isCard, isID, loadBoard, loadCard, online, run, session, settled, shownBoard } from './store'
@@ -115,14 +116,15 @@ async function reload() {
   else location.reload()
 }
 
-/** Says that the server runs another version than this page, or once that there is a new one. Reading about that counts as seen. */
+/** Says that the server runs another version than this page, or once that there is a new one. Reading about that counts as seen. When there is nothing to say, it can suggest a window of its own. */
 function News() {
   const { update } = session.value, there = path.value === '/settings/updates'
   const seen = () => { run('POST', '/updates/dismiss', { version: update!.version }); session.value = { ...session.value, update: undefined } }
   useEffect(() => { if (update && there) seen() }, [update, there])
   const other = installed.value
   if (other) return <div role="status"><div class="news"><p><b>{other.version ? `Boardie ${other.version}` : 'Another version'} is installed</b><Act class="link" act={reload}>Reload this page</Act></p><button class="ico" onClick={() => { installed.value = null }}><Close size={14} label="Dismiss" /></button></div></div>
-  return <div role="status">{update && !there && <div class="news"><p><b>Boardie {update.version} is out</b><a href="/settings/updates">See what’s new</a></p><button class="ico" onClick={seen}><Close size={14} label="Dismiss" /></button></div>}</div>
+  return <div role="status">{update && !there && <div class="news"><p><b>Boardie {update.version} is out</b><a href="/settings/updates">See what’s new</a></p><button class="ico" onClick={seen}><Close size={14} label="Dismiss" /></button></div>}
+    {!update && suggest.value && (offer.value || apple) && path.value !== '/settings/appearance' && <div class="news"><p><b>{title}</b><About />{offer.value && <button onClick={install}>Set it up</button>}</p><button class="ico" onClick={answered}><Close size={14} label="Dismiss" /></button></div>}</div>
 }
 
 function Toast() {

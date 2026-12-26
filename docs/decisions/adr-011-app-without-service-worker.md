@@ -26,7 +26,8 @@ service worker: browsers no longer need one to install an app from their menu.
 
 ## What follows
 
-- Chrome doesn't offer to install by itself, because that still needs a service worker.
-  It is in the browser's menu.
+- Chrome lets the page open its install question without a service worker, although its
+  documentation says otherwise. That was checked in Chrome 159. If a later version stops
+  doing so, the suggestion in the app disappears there, and the browser's menu still works.
 - Most browsers only install an app from an HTTPS address or `localhost`. On a plain
   `http://` address, an iPhone can still add it to the home screen.

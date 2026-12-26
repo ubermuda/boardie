@@ -5,6 +5,7 @@ import { ApiError, call, get } from './api'
 import { Page } from './bar'
 import { Choose } from './choose'
 import { harnesses, skill, skillRef, type Step } from './harnesses'
+import { About, apple, install, offer, title } from './install'
 import { path } from './router'
 import { canEdit, loadAgents, online, problem, run, session, shownAgents, track } from './store'
 import { seasonal, setSeasonal } from './seasons'
@@ -336,6 +337,7 @@ const Appearance = () => (
   <div class="rows">
     <Seg class="themes" label="Theme" options={themes} value={theme.value} pick={setTheme} />
     <div class="row"><div class="mid"><h3 id="seasonal">Seasonal surprises</h3><p class="hint">Small extras for the time of year, such as snow in winter.</p></div><button class="switch" role="switch" aria-checked={seasonal.value} aria-labelledby="seasonal" onClick={() => setSeasonal(!seasonal.value)}><span /></button></div>
+    {(offer.value || apple) && <div class="row"><div class="mid"><h3>{title}</h3><p class="hint"><About /></p></div>{offer.value && <button class="btn sm sec" onClick={install}>Set it up</button>}</div>}
   </div>
 )
 

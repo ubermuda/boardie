@@ -541,7 +541,7 @@ func (s *Server) tools(srv *toolbox) {
 		choose(s.boards.ArchiveCard, s.boards.ArchiveList, s.boards.ArchiveBoard))
 	add(srv, changes, "restore", "Restore from the archive", "Brings back an archived card, list or board. A card goes to the end of its list and a list to the end of its board.",
 		choose(s.boards.RestoreCard, s.boards.RestoreList, s.boards.RestoreBoard))
-	add(srv, destroys, "delete", "Delete from the archive", "Deletes an archived card, list or board and everything in it, for good. This can't be undone.",
+	add(srv, destroys, "delete", "Delete from the archive", "Deletes an archived card, list or board and everything in it, for good. A list takes the cards with it that were archived earlier too. This can't be undone.",
 		choose(s.boards.DeleteCard, s.boards.DeleteList, s.boards.DeleteBoard))
 }
 

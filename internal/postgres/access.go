@@ -63,7 +63,7 @@ func (d *DB) Secret(ctx context.Context, name string, fresh []byte) ([]byte, err
 }
 
 func agent(r db.Agent) access.Agent {
-	return access.Agent{ID: r.ID, Name: r.Name, Color: r.Color, Icon: r.Icon, Kind: r.Kind, KeyEnding: r.KeyEnding, CreatedAt: r.CreatedAt, LastActiveAt: r.LastActiveAt, ReadOnly: r.ReadOnly}
+	return access.Agent{ID: r.ID, Name: r.Name, Color: r.Color, Icon: r.Icon, Kind: r.Kind, KeyEnding: r.KeyEnding, CreatedAt: r.CreatedAt, LastActiveAt: r.LastActiveAt, ReadOnly: r.ReadOnly, Paused: r.Paused}
 }
 
 func (d *DB) Agents(ctx context.Context, owner core.ID) ([]access.Agent, error) {
@@ -97,6 +97,10 @@ func (d *DB) SetAgentIcon(ctx context.Context, id core.ID, icon string) error {
 
 func (d *DB) SetAgentReadOnly(ctx context.Context, id core.ID, readOnly bool) error {
 	return d.q(ctx).SetAgentReadOnly(ctx, db.SetAgentReadOnlyParams{ID: id, ReadOnly: readOnly})
+}
+
+func (d *DB) SetAgentPaused(ctx context.Context, id core.ID, paused bool) error {
+	return d.q(ctx).SetAgentPaused(ctx, db.SetAgentPausedParams{ID: id, Paused: paused})
 }
 
 func (d *DB) DeleteAgent(ctx context.Context, owner, id core.ID) error {

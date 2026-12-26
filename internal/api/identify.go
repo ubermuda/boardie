@@ -58,6 +58,9 @@ func (s *Server) Identify(next http.Handler) http.Handler {
 			s.sessions.ErrorFunc(w, r, err)
 			return
 		}
+		if s.sessions.GetString(r.Context(), sessionOwner) != "" {
+			s.remember(w, r)
+		}
 		proceed(w, r, v)
 	}))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -78,6 +81,9 @@ func (s *Server) Identify(next http.Handler) http.Handler {
 				return err == nil
 			}})
 			return
+		}
+		if a, unknown := s.Network.UnknownProxy(r); unknown {
+			s.proxies.warn(a)
 		}
 		// Other websites can't use the browser's session or place on the network.
 		if sameOrigin.Check(r) != nil {
@@ -136,8 +142,11 @@ func (s *Server) guard(ctx huma.Context, next func(huma.Context)) {
 		err = core.Unauthorized("Sign in, or use a valid key.")
 	}
 	if err != nil {
-		ctx.SetHeader("WWW-Authenticate", "Bearer")
-		huma.WriteErr(s.huma, ctx, http.StatusUnauthorized, err.Error())
+		status := statuses[core.KindOf(err)]
+		if status == http.StatusUnauthorized {
+			ctx.SetHeader("WWW-Authenticate", "Bearer")
+		}
+		huma.WriteErr(s.huma, ctx, status, err.Error())
 		return
 	}
 	// Only a GET is sure to change nothing.

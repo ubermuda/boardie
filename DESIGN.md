@@ -68,6 +68,9 @@ feature does isn't design. If the reason for it isn't obvious, it gets a record 
 | `--line` | Borders |
 | `--g`, `--lc` | The board's color, the list's color |
 
+A link in formatted text is a little stronger than the accent, so that it has a contrast of 4.5
+to 1 in a dialog and in a comment, in light and dark.
+
 Corners are variables at the top of `web/src/style.css`. Always use those:
 
 | Variable | For | Size |
@@ -518,10 +521,17 @@ radio buttons, and the loading ring are always circles.
   and the focus goes back to its button. A new key is the exception: it can't be
   shown again, so only its Done button closes it, and the buttons above it are
   off until then.
-- Click a name to rename it, so each row has one button.
+- Click a name to rename it, so a row only has the buttons to pause and to disconnect.
 - The access of an agent is the first thing on the line under its name, with a small arrow.
-  It opens a menu, so the row still has one button. An eye stands for read-only, and a
+  It opens a menu, so it needs no button. An eye stands for read-only, and a
   pencil for full access.
+- A paused agent has a dimmed face and the word "Paused" before its access, and *Resume*
+  takes the place of *Pause*. Neither asks first, because the other one undoes it.
+- ★ Changing the password shows the agents and scripts, each with a box to pause it. None is
+  ticked at first. One box above them ticks all, and shows a line when only some are. They
+  are in columns where there is room, with their faces and when they were last active.
+- The message after that says who was paused, or that they all still have access, and
+  leads to the list.
 - Disconnect is gray in a row, and only red in the question that follows.
 - A problem with a name shows under it, and the field stays open.
 - A command breaks between words, and the rest of a long line is indented. A
@@ -530,7 +540,7 @@ radio buttons, and the loading ring are always circles.
 - Two or three short choices are a row of buttons in one gray bar, like the
   theme. Choices that need explaining are boxes with a radio button.
 - On a phone the menu is a row of tabs without icons, the content isn't
-  indented, a row keeps its button on the same line, and Copy is under the
+  indented, a row keeps its button on the same line, an agent's two are under its text, and Copy is under the
   command. Tabs that don't fit scroll sideways and fade at the edge. A line
   of text beside a wide button goes under both. ★ The footer stays on one
   line, version included: it drops words before it wraps.

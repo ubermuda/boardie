@@ -44,7 +44,7 @@ export interface paths {
         head?: never;
         /**
          * Change an agent or script
-         * @description Changes its name, its icon, or its access. What is left out stays as it is. Its past changes keep the old name.
+         * @description Changes its name, its icon, or its access, or pauses it. What is left out stays as it is. Its past changes keep the old name.
          */
         patch: operations["rename-agent"];
         trace?: never;
@@ -533,7 +533,7 @@ export interface paths {
          *
          *     - `change`: something changed. The data is an Event and the ID is its sequence number.
          *     - `reset`: events after the one you gave are no longer kept. Load what you need again and continue from the `seq` in the data.
-         *     - `ping`: sent every 15 seconds when it is quiet. The first one comes at once, and its `seq` is the last event from before you connected. Its `version` is the version of Boardie that is running.
+         *     - `ping`: sent when there was nothing else to send for 15 seconds, also while other boards change. The first one comes at once, and its `seq` is the last event from before you connected. Its `version` is the version of Boardie that is running.
          *
          *     To miss nothing, load a board or card first, then pass its `seq` as `after`. When reconnecting, pass the last ID you saw, as `after` or in the Last-Event-ID header. Events are kept for 7 days. The stream ends as soon as you lose access.
          */
@@ -613,7 +613,7 @@ export interface paths {
         post?: never;
         /**
          * Delete an archived list
-         * @description Deletes its cards too, for good.
+         * @description Deletes its cards too, for good, also those that were archived before it.
          */
         delete: operations["delete-list"];
         options?: never;
@@ -748,7 +748,7 @@ export interface paths {
         put: operations["add-password"];
         /**
          * Change the password
-         * @description Signs out every other browser.
+         * @description Signs out every other browser. Agents and scripts keep their access, except those you pause with it.
          */
         post: operations["change-password"];
         delete?: never;
@@ -991,6 +991,8 @@ export interface components {
             /** Format: date-time */
             lastActiveAt?: string;
             name: string;
+            /** @description It is refused everywhere until the owner resumes it. It keeps its key, and everything else */
+            paused: boolean;
             /** @description It can see everything on the boards, and change nothing */
             readOnly: boolean;
         };
@@ -1010,9 +1012,16 @@ export interface components {
             code?: string;
             /**
              * Format: int64
-             * @description Cards in an archived list, or lists in an archived board
+             * @description All cards in an archived list, or lists in an archived board
              */
             count: number;
+            /**
+             * Format: int64
+             * @description For lists, how many of its cards were archived before it. Restoring the list leaves them in the archive, and deleting it deletes them too
+             */
+            earlier: number;
+            /** @description The titles of those cards, latest first, at most 3 */
+            earlierNames?: string[];
             id: string;
             /** @description For cards, the list it was in */
             listName?: string;
@@ -1155,6 +1164,8 @@ export interface components {
         "Change-passwordRequest": {
             current: string;
             password: string;
+            /** @description IDs of the agents and scripts to pause */
+            pauseAgents?: string[];
         };
         ChangedCard: {
             card: components["schemas"]["Card"];
@@ -1454,6 +1465,8 @@ export interface components {
              */
             icon?: "letter" | "claude" | "codex" | "gemini" | "grok" | "cursor" | "opencode" | "pi" | "copilot" | "robot" | "terminal" | "code" | "clock" | "server" | "database" | "home" | "mail" | "wrench" | "bug" | "rocket" | "sparkles";
             name?: string;
+            /** @description A paused one is refused everywhere at once, and keeps its key. Resuming it gives back the access it had */
+            paused?: boolean;
             /** @description Whether it can only see the boards, or change them too. It holds from its next request */
             readOnly?: boolean;
         };
@@ -1467,6 +1480,8 @@ export interface components {
             /** @description Needed when the install has none */
             email?: string;
             password: string;
+            /** @description Also pause all agents and scripts */
+            pauseAgents?: boolean;
             token: string;
         };
         Seen: {

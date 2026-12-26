@@ -73,6 +73,11 @@ func New(ctx context.Context, c config.Config, version string) (*App, error) {
 		d.Close()
 		return nil, err
 	}
+	browsers, err := a.Access.Secret(ctx, "browsers")
+	if err != nil {
+		d.Close()
+		return nil, err
+	}
 	running := version
 	if !build.Comparable(version) {
 		running = ""
@@ -90,7 +95,7 @@ func New(ctx context.Context, c config.Config, version string) (*App, error) {
 	a.API = api.New(api.Deps{
 		Config: c, Version: version, Boards: a.Boards, Access: a.Access, OAuth: grants, Attachments: a.Files, Updates: a.Updates, Hub: a.Hub, Journal: d,
 		Network:  access.Network{Base: c.Base, Proxies: c.Proxies, Gateways: hidden},
-		Sessions: d.Sessions(), Ping: d.Ping, Stopping: stopping,
+		Sessions: d.Sessions(), Ping: d.Ping, Stopping: stopping, BrowserSecret: browsers,
 	})
 	r := chi.NewRouter()
 	r.Use(api.Recover, a.API.Secure, api.InTime)

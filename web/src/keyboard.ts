@@ -1,3 +1,12 @@
+import { signal } from '@preact/signals'
+
+/** Whether a single letter does something, remembered in this browser. For somebody who controls it by voice, a word would set off several. */
+export const letters = signal(localStorage.getItem('letters') !== 'n')
+export function setLetters(on: boolean) {
+  letters.value = on
+  localStorage.setItem('letters', on ? '' : 'n')
+}
+
 // On a phone the keyboard covers the page instead of making it shorter, so a field at
 // the bottom of a list would be written in without being seen. `--keys` is how much of
 // the bottom is covered: the app, an open dialog, and messages stay above that.

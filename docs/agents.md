@@ -21,6 +21,22 @@ It limits what an agent can do with its own key or approval. If you turned off s
 your local network, any program on that network can also open the app without a key, as you
 do in your browser, and change everything.
 
+## Pausing one
+
+Pause an agent or script in Settings, under "Agents and scripts", when it should stop for
+now. It is refused everywhere at once, also where it was following changes, and is told
+that you paused it. It keeps its name, key, and access, so *Resume* is all it takes to go
+on. A `boardie watch` that is still running then continues by itself. No agent can pause or
+resume one.
+
+A new password doesn't stop agents and scripts, because they don't use it. When you change
+it, you can tick the ones to pause with it. With a link for a forgotten password you can
+pause all of them. Do that when someone else may have gotten in, look at the list in
+Settings, disconnect what you don't know, and resume the rest.
+
+As with read-only access, pausing stops a key or approval, not a program. Where sign-in is
+off on your local network, a program there can still get in without its key.
+
 ## Icons
 
 Boardie picks an icon for the apps it knows when they connect. To change it, click the

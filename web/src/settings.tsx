@@ -15,7 +15,7 @@ import { setTheme, theme, type Theme } from './theme'
 import { toast } from './toast'
 import type { Agent, Invite, Me, PersonRef, SignInSettings, Somebody, Updates } from './types'
 import { logos, pictures } from './faces'
-import { Act, Down, Edit, Face, focus, icon, later, list, Mug, plural, Plus, Pop, question, saving, State, useLeave, Wait, when, Seg, Join } from './ui'
+import { Act, Down, Edit, Face, focus, icon, later, list, Mug, Opener, plural, Pop, question, saving, State, useLeave, Wait, when, Seg, Join } from './ui'
 
 // The sign-in page uses parts of this file, and doesn't need this one.
 const Markdown = later(() => import('./rest').then((m) => m.Markdown))
@@ -88,8 +88,8 @@ function Agents() {
       <p class="soft">Connect your AI agents and scripts. On each board, they can do what you can do there, unless you make them read-only. Other people see them as yours.</p>
       {none && <p>Nothing is connected yet.</p>}
       <div class="acts wraps">
-        <button class="btn" ref={connect} disabled={made} aria-expanded={box === 'connect'} onClick={() => show(box === 'connect' ? null : 'connect')}><Plus />Connect an agent</button>
-        <button class="btn sec" ref={key} disabled={made} aria-expanded={box === 'key'} onClick={() => show(box === 'key' ? null : 'key')}><Plus />Create a key</button>
+        <Opener open={box === 'connect'} button={connect} disabled={made} onClick={() => show(box === 'connect' ? null : 'connect')}>Connect an agent</Opener>
+        <Opener open={box === 'key' && !made} class="sec" button={key} disabled={made} onClick={() => show(box === 'key' ? null : 'key')}>Create a key</Opener>
       </div>
       {box === 'connect' && <Connect key="connect" asked={asked} close={close} done={!none} makeKey={() => show('key')} />}
       {box === 'key' && <AddKey key="key" close={close} leave={() => setOpen((o) => o === 'key' ? null : o)} made={() => setMade(true)} />}
@@ -234,7 +234,7 @@ function AddKey({ close, leave, made }: { close: () => void; leave: () => void; 
       <form class="stack" onSubmit={make}>
         <div><label class="l" for="ag">Name</label><input class="field" id="ag" ref={focus} maxLength={80} autocomplete="off" value={name} onInput={(e) => setName(e.currentTarget.value)} /><p class="hint under">{shownWhere(reads)} For example: Backup script.</p>{alert}</div>
         <Access reads={reads} set={setReads} />
-        <div class="acts"><button class="btn" type="submit" {...saving(busy)}>Create key</button><button class="btn sec" type="button" onClick={close}>Cancel</button></div>
+        <div class="acts"><button class="btn" type="submit" {...saving(busy)}>Create key</button></div>
       </form>
     </Box>
   )
@@ -286,7 +286,7 @@ function People() {
   const closed = !s.email && !s.oidcLinked, close = () => { setInviting(null); opener.current?.focus() }
   return <>
     <p class="soft">Everyone who uses this Boardie. They see the boards they make, and the ones that are shared with them.</p>
-    <div class="acts"><button class="btn" ref={opener} aria-expanded={!!inviting} disabled={!!inviting && inviting !== 'form'} onClick={() => setInviting(inviting ? null : 'form')}><Join />Invite someone</button></div>
+    <div class="acts"><Opener open={inviting === 'form'} icon={Join} button={opener} disabled={!!inviting && inviting !== 'form'} onClick={() => setInviting(inviting ? null : 'form')}>Invite someone</Opener></div>
     {inviting === 'form' && <InviteForm close={close} leave={() => setInviting((i) => i === 'form' ? null : i)} made={setInviting} />}
     {inviting && inviting !== 'form' && <Sent key={inviting.url} invite={inviting} close={close} />}
     <div class="rows">
@@ -317,9 +317,9 @@ function PersonLine({ p, made }: { p: Somebody; made: (i: Invite) => void }) {
 
 const Sent = ({ invite, close }: { invite: Invite; close: () => void }) => <Box><div><h3>Send this link to {invite.person.name}</h3><p class="hint">It works once, for 7 days, and can’t be shown again. Boardie doesn’t send it for you.</p></div><Code text={invite.url} first /><div class="acts"><button class="btn" onClick={close}>Done</button></div></Box>
 /** To invite somebody to one board. `children` asks what they can do there, and `add` puts them on it. */
-export function Inviting({ close, leave, add, children }: { close: () => void; leave: () => void; add: (person: string) => Promise<unknown>; children: ComponentChildren }) {
+export function Inviting({ close, leave, add, sent, children }: { close: () => void; leave: () => void; add: (person: string) => Promise<unknown>; sent: () => void; children: ComponentChildren }) {
   const [made, setMade] = useState<Invite | null>(null)
-  return made ? <Sent invite={made} close={close} /> : <InviteForm close={close} leave={leave} made={setMade} add={add}>{children}</InviteForm>
+  return made ? <Sent invite={made} close={close} /> : <InviteForm close={close} leave={leave} made={(i) => { setMade(i); sent() }} add={add}>{children}</InviteForm>
 }
 
 function InviteForm({ close, leave, made, add, children }: { close: () => void; leave: () => void; made: (i: Invite) => void; add?: (person: string) => Promise<unknown>; children?: ComponentChildren }) {
@@ -327,10 +327,11 @@ function InviteForm({ close, leave, made, add, children }: { close: () => void; 
   const invite = async () => { const r = await call<Invite>('POST', '/invites', { name }); await add?.(r.data.person.id); return r }
   return (
     <Box close={close} leave={leave}>
+      <h3>Invite someone</h3>
       <form class="stack" onSubmit={async (e) => { e.preventDefault(); const r = await send(invite); if (r) { made(r.data); loadPeople().catch(() => {}) } }}>
         <div><label class="l" for="in">Name</label><input class="field" id="in" ref={focus} maxLength={80} autocomplete="off" value={name} onInput={(e) => setName(e.currentTarget.value)} /><p class="hint under">They can still change it.</p>{alert}</div>
         {children}
-        <div class="acts"><button class="btn" type="submit" {...saving(busy)}>Make a link</button><button class="btn sec" type="button" onClick={close}>Cancel</button></div>
+        <div class="acts"><button class="btn" type="submit" {...saving(busy)}>Make a link</button></div>
       </form>
     </Box>
   )
@@ -380,7 +381,7 @@ function You() {
     {!me.picture && <Hues value={me.color} pick={(color) => change({ color })} />}
     {me.picture && <div class="acts"><Act class="btn sm sec" quiet act={plain}>Use a color instead</Act></div>}
     <div class="rows">
-      <div class="row split"><div class="mid"><h3>Email and password</h3><p class="hint">{s.email || (s.oidcLinked || !picks ? 'Not set up' : `Not set up, so anyone on this network can pick “${me.name}”. With a password only you can, and you can sign in from any other network.`)}</p></div><button class="btn sm sec" ref={opener} aria-expanded={changing} onClick={() => setChanging(!changing)}>{s.email ? 'Change password' : <><Plus />Add</>}</button></div>
+      <div class="row split"><div class="mid"><h3>Email and password</h3><p class="hint">{s.email || (s.oidcLinked || !picks ? 'Not set up' : `Not set up, so anyone on this network can pick “${me.name}”. With a password only you can, and you can sign in from any other network.`)}</p></div><Opener open={changing} class="sm sec" icon={s.email ? null : undefined} button={opener} onClick={() => setChanging(!changing)}>{s.email ? 'Change password' : 'Add'}</Opener></div>
       {changing && (s.email ? <ChangePassword close={close} leave={shut} /> : <AddPassword close={close} leave={shut} done={load} />)}
       {name && <div class="row"><div class="mid"><h3>{name}</h3><p class="hint">{s.oidcLinked ? 'Connected' : 'Not connected yet'}</p></div>
         {s.oidcLinked ? <button class="btn sm sec" onClick={unlink}>Disconnect</button> : <Act class="btn sm sec" act={link}>Connect</Act>}</div>}
@@ -399,7 +400,7 @@ function AddPassword({ close, leave, done }: { close: () => void; leave: () => v
         <div><label class="l" for="ae">Email</label><input class="field" id="ae" type="email" autocomplete="username" ref={focus} value={email} onInput={(e) => setEmail(e.currentTarget.value)} /></div>
         <div><label class="l" for="ap">Password</label><input class="field" id="ap" type="password" autocomplete="new-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} /><p class="hint under">At least 10 characters.</p></div>
         {alert}
-        <div class="acts"><button class="btn" type="submit" {...saving(busy)}>Add</button><button class="btn sec" type="button" onClick={close}>Cancel</button></div>
+        <div class="acts"><button class="btn" type="submit" {...saving(busy)}>Add</button></div>
       </form>
     </Box>
   )
@@ -433,7 +434,7 @@ function ChangePassword({ close, leave }: { close: () => void; leave: () => void
           {agents.length > 1 && <Tick on={pause.length === agents.length} some={pause.length > 0 && pause.length < agents.length} set={(on) => setIds(on ? agents.map((a) => a.id) : [])} label={`All ${agents.length}`} />}
           <div class="picks">{agents.map((a) => <Tick key={a.id} on={ids.includes(a.id)} set={(on) => setIds(on ? [...ids, a.id] : ids.filter((id) => id !== a.id))} face={<Face name={a.name} color={a.color} icon={a.icon} />} label={a.name} hint={active(a)} />)}</div></div>}
         {alert}
-        <div class="acts"><button class="btn" type="submit" {...saving(busy)}>Save</button><button class="btn sec" type="button" onClick={close}>Cancel</button></div>
+        <div class="acts"><button class="btn" type="submit" {...saving(busy)}>Save</button></div>
       </form>
     </Box>
   )

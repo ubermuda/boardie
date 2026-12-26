@@ -52,6 +52,7 @@ kbd { font: 600 13px/1 Figtree, system-ui; background: var(--panel); border: 1px
 .mark { display: inline-block; flex: none; width: 14px; height: 14px; margin-left: 6px; vertical-align: -2px } :is(.sect, .kh, .lh, .top, .cmh, .slot) > .mark { margin-left: 0 }
 .mark[data-s=saving], .btn[data-s=saving]::after, .link[data-s=saving]::after { border: 2px solid; border-color: var(--act) var(--act) transparent; border-radius: 50%; animation: spin .7s linear infinite, late .15s .25s both }
 .mark[data-s=saved] { background: var(--good); mask: var(--tick); animation: done 1.4s both }
+.opens { display: inline-grid } .opens > span { grid-area: 1 / 1; display: flex; align-items: center; justify-content: center; gap: inherit } .opens[data-open=true] > :first-child, .opens[data-open=false] > :last-child { visibility: hidden }
 .btn { --fg: var(--on) } .btn.sec { --fg: var(--ink) } .btn.danger { --fg: light-dark(#fff, #2b0805) } :is(.btn, .link)[data-s] { position: relative } .btn[data-s=saving] { opacity: 1; animation: hush 0s .25s forwards } .btn[data-s=saved] { color: transparent }
 :is(.btn, .link)[data-s]::after { content: ''; position: absolute; width: 16px; height: 16px; top: calc(50% - 8px); left: calc(50% - 8px) } .btn[data-s=saving]::after { border-color: var(--fg) var(--fg) transparent } .btn[data-s=saved]::after { background: var(--fg); mask: var(--tick) } .link[data-s]::after { left: calc(100% + 8px); width: 14px; height: 14px; top: calc(50% - 7px) }
 .wait { display: grid; place-items: center; width: 100%; padding: 40px 0 } .wait .mark { width: 24px; height: 24px; margin: 0 } .slot { flex: none; width: 18px; display: grid; place-items: center }
@@ -132,7 +133,7 @@ body:not(.dragging) .card:active { background: color-mix(in oklab, var(--act) 9%
 
 /* Pages */
 .page { flex: 1; overflow-y: auto; --panel: light-dark(#ffffffa6, #ffffff12) } .wrap { max-width: 1040px; margin: 0 auto; padding: 32px max(20px, var(--right)) 60px max(20px, var(--left)) } .wrap.thin { max-width: 780px }
-.head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 26px } .head.slim { min-height: 36px; margin-bottom: 6px }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 26px } .head.slim { flex-wrap: nowrap; min-height: 36px; margin-bottom: 6px }
 .newb .short { width: 150px } @media (max-width: 600px) { .newb .short { width: 100% } } .newb > p { flex-basis: 100%; margin: 0 } .newb { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; background: var(--panel); padding: 18px; border-radius: var(--r-list); margin-bottom: 22px } .empty { background: var(--panel); border-radius: var(--r-list); padding: 48px 24px; text-align: center }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: 16px }
 .tile { background: var(--t); border-radius: var(--r-list); padding: 18px; min-height: 190px; display: flex; flex-direction: column; justify-content: space-between; gap: 20px; text-decoration: none } @media (hover: hover) { .tile:hover { filter: brightness(.96) } } .tn { display: block; font-size: 20px; font-weight: 750; line-height: 1.2; overflow-wrap: anywhere } .ts { display: block; margin-top: 4px; font-size: 14px }

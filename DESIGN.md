@@ -252,6 +252,10 @@ the faces in comments.
 ## Forms
 
 - ★ A form to add something hides behind a button: "Add a card", "Add an item".
+- ★ A "New" or "Add" button that stays while its form is open shows an X and "Close" then,
+  and a click closes the form. Use `Opener`: it keeps its width, so it stays under the
+  pointer. The form has no Cancel button next to it, and a title when its first field doesn't
+  say what it is for. "Add a card" is replaced by its form, so nothing changes there.
 - ★ The form to add a card closes when it is left empty. So do other small
   forms, and any form with text in it stays. Use `useLeave`: it waits for the mouse
   button to come up, so that nothing moves under a click.
@@ -556,7 +560,7 @@ the faces in comments.
 - ★ A box slides out from under its button and pushes down what is below it, and
   slides back when it closes. When one box takes over from another, they fade
   into each other and only the height moves.
-- The button of an open box is highlighted, and a second click closes the box.
+- The button of an open box is highlighted and says "Close", see [Forms](#forms).
   One box is open at a time.
 - Forms open in place, in a gray box where they were asked for, not in a
   dialog. A box that opens scrolls into view and has the focus. Escape closes it

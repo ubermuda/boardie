@@ -1,5 +1,5 @@
 import { logos, pictures } from './faces'
-import type { ComponentChildren, FunctionComponent } from 'preact'
+import type { ComponentChildren, FunctionComponent, Ref } from 'preact'
 import { h } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { signal } from '@preact/signals'
@@ -13,6 +13,7 @@ export const icon = (shape: IconNode, usual = 16, line = 1.7) => ({ size = usual
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width={line * 24 / size} stroke-linecap="round" stroke-linejoin="round" {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}>{shape.map(([tag, at]) => h(tag, at))}</svg>
 )
 export const Close = icon(X, 20, 2)
+const Shut = icon(X, 16, 2.1)
 export const Plus = icon(PlusShape, 16, 2.1)
 export const Down = icon(ChevronDown, 16, 2)
 /** Opens the settings of one thing, such as a board. */
@@ -78,6 +79,11 @@ export function Pop({ close, children, class: c = '', style }: { close: () => vo
   }, [])
   return <div ref={ref} class={'pop ' + c} style={style}>{children}</div>
 }
+
+/** A button that opens a form under it, and closes it again. Its width stays the same, so it stays under the pointer. */
+export const Opener = ({ open, icon: Icon = Plus, button, class: c = '', children, ...rest }: { open: boolean; icon?: typeof Plus | null; button: Ref<HTMLButtonElement>; class?: string; children: ComponentChildren } & Record<string, unknown>) => (
+  <button class={'btn opens ' + c} ref={button} data-open={open} aria-expanded={open} {...rest}><span>{Icon && <Icon />}{children}</span><span><Shut />Close</span></button>
+)
 
 /** A text box that saves when it is left or on Enter, and Escape puts it back. */
 export function Edit({ value, save, done, multiline, take: outer, ...rest }: { take?: (el: HTMLElement | null) => void; value: string; save: (v: string) => void; done?: () => void; multiline?: boolean } & Record<string, unknown>) {

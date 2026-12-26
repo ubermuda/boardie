@@ -358,7 +358,7 @@ fn flag(comptime v: bool) []const u8 {
 const tools = .{
     // Reading
     .{ .name = "list_boards", .kind = Kind.reads, .title = "List boards", .run = listBoards, .description = "Lists all boards that are not archived." },
-    .{ .name = "get_board", .kind = Kind.reads, .title = "Get a board", .run = getBoard, .description = "Shows a board, or only some of its lists, with the cards in them. get_card shows everything on one card." },
+    .{ .name = "get_board", .kind = Kind.reads, .title = "Get a board", .run = getBoard, .description = "Shows a board, or only some of its lists, with the cards in them. A list can leave out its older cards, unless you ask for it in lists. get_card shows everything on one card." },
     .{ .name = "find_cards", .kind = Kind.reads, .title = "Find cards", .run = findCards, .description = "Finds cards by words in their title, description, comments or checklists. At most 25, not from the archive." },
     .{ .name = "get_card", .kind = Kind.reads, .title = "Get a card", .run = getCard, .description = "Shows everything on a card: description, checklists, comments and attachments. get_card_history has who changed it." },
     .{ .name = "get_card_history", .kind = Kind.reads, .title = "Get a card's history", .run = getHistory, .description = "Shows who changed a card and when, newest first, 50 at a time." },
@@ -368,7 +368,7 @@ const tools = .{
     .{ .name = "create_board", .kind = Kind.changes, .title = "Create a board", .run = createBoard, .description = "Creates a board. It starts with the lists To do, Doing and Done, unless you name others." },
     .{ .name = "update_board", .kind = Kind.repeats, .title = "Change a board", .run = updateBoard, .description = "Changes a board's name, color or code. Links with the old code keep working." },
     .{ .name = "create_list", .kind = Kind.changes, .title = "Add a list", .run = createList, .description = "Adds a list to a board." },
-    .{ .name = "update_list", .kind = Kind.repeats, .title = "Change a list", .run = updateList, .description = "Changes a list's name, color, card limit, or whether it starts collapsed." },
+    .{ .name = "update_list", .kind = Kind.repeats, .title = "Change a list", .run = updateList, .description = "Changes a list's name, color, card limit, how many cards show, or whether it starts collapsed." },
     .{ .name = "move_list", .kind = Kind.repeats, .title = "Move a list", .run = moveList, .description = "Moves a list to another place on its board." },
     // Cards
     .{ .name = "create_card", .kind = Kind.changes, .title = "Add a card", .run = createCard, .description = "Adds a card to a list." },
@@ -449,13 +449,16 @@ const List = struct {
     name: []const u8,
     color: ?[]const u8,
     cardLimit: ?i64,
+    showLast: ?i64,
+    showDays: ?bool,
     collapsed: ?bool,
     cards: ?[]const Front = null,
+    olderCards: ?i64 = null,
 
-    pub const about = .{ .cards = "in the order shown, from top to bottom" };
+    pub const about = .{ .showLast = "only this many cards show, the last that came in, or those of this many days with showDays", .olderCards = "how many older cards are left out here. Ask for this list in lists to get them too", .cards = "in the order shown, from top to bottom" };
 
     fn of(l: m.List) List {
-        return .{ .id = l.id, .name = l.name, .color = l.color, .cardLimit = number(l.cardLimit), .collapsed = truth(l.collapsed) };
+        return .{ .id = l.id, .name = l.name, .color = l.color, .cardLimit = number(l.cardLimit), .showLast = number(l.showLast), .showDays = truth(l.showDays), .collapsed = truth(l.collapsed) };
     }
 };
 const Front = struct {
@@ -598,6 +601,9 @@ fn wholeBoard(x: Agent, v: m.BoardView) E!WholeBoard {
             try fronts.append(r.a, f);
         };
         l.cards = some(Front, fronts.items);
+        for (v.older orelse &.{}) |o| if (eql(u8, o.listId, l.id)) {
+            l.olderCards = o.count;
+        };
     }
     return .{ .id = b.id, .code = b.code, .name = b.name, .color = b.color, .url = try x.url(b.code), .archived = truth(b.archivedAt != null), .readOnly = truth(v.role == .read), .people = try names(r, v.people), .lists = out };
 }
@@ -610,7 +616,7 @@ fn getBoard(x: Agent, in: struct {
 
     pub const about = .{ .boardId = "ID or code, such as HOME", .lists = "only these lists, by ID or name", .descriptions = "also the cards' descriptions", .comments = "also the texts of the comments" };
 }) E!WholeBoard {
-    return wholeBoard(x, try x.app.boards.board(x.r, x.actor, in.boardId, .{ .lists = in.lists orelse &.{}, .descriptions = in.descriptions, .comments = in.comments }));
+    return wholeBoard(x, try x.app.boards.board(x.r, x.actor, in.boardId, .{ .lists = in.lists orelse &.{}, .descriptions = in.descriptions, .comments = in.comments, .recent = true }));
 }
 
 const Found = struct {
@@ -768,6 +774,9 @@ fn updateBoard(x: Agent, in: struct {
     return .{};
 }
 
+const show_last = "show only the last cards, for a list such as Done. The older ones are hidden, not archived";
+const show_days = "showLast counts days instead of cards";
+
 fn createList(x: Agent, in: struct {
     after: ?Id = null,
     first: bool = false,
@@ -775,10 +784,12 @@ fn createList(x: Agent, in: struct {
     name: []const u8,
     color: []const u8 = "",
     cardLimit: i64 = 0,
+    showLast: i64 = 0,
+    showDays: bool = false,
 
-    pub const about = .{ .boardId = "ID or code, such as HOME", .color = list_colors, .cardLimit = "the list is highlighted when it has more cards than this" };
+    pub const about = .{ .showLast = show_last, .showDays = show_days, .boardId = "ID or code, such as HOME", .color = list_colors, .cardLimit = "the list is highlighted when it has more cards than this" };
 }) E!List {
-    return .of(try x.save(Tx.createList, .{ in.boardId, m.NewList{ .after = in.after, .first = in.first, .name = in.name, .cardLimit = in.cardLimit, .color = if (in.color.len > 0) try x.color(m.ListColor, in.color) else .none } }));
+    return .of(try x.save(Tx.createList, .{ in.boardId, m.NewList{ .after = in.after, .first = in.first, .name = in.name, .cardLimit = in.cardLimit, .showLast = in.showLast, .showDays = in.showDays, .color = if (in.color.len > 0) try x.color(m.ListColor, in.color) else .none } }));
 }
 
 fn updateList(x: Agent, in: struct {
@@ -786,11 +797,13 @@ fn updateList(x: Agent, in: struct {
     name: ?[]const u8 = null,
     color: ?[]const u8 = null,
     cardLimit: ?i64 = null,
+    showLast: ?i64 = null,
+    showDays: ?bool = null,
     collapsed: ?bool = null,
 
-    pub const about = .{ .color = list_colors, .cardLimit = "0 removes the limit", .collapsed = "for browsers that have not shown the list yet, the others remember their own" };
+    pub const about = .{ .showLast = show_last ++ ". 0 shows all", .showDays = show_days, .color = list_colors, .cardLimit = "0 removes the limit", .collapsed = "for browsers that have not shown the list yet, the others remember their own" };
 }) E!List {
-    return .of(try x.save(Tx.updateList, .{ in.listId, m.ListPatch{ .name = in.name, .color = if (in.color) |c| try x.color(m.ListColor, c) else null, .cardLimit = in.cardLimit, .collapsed = in.collapsed } }));
+    return .of(try x.save(Tx.updateList, .{ in.listId, m.ListPatch{ .name = in.name, .color = if (in.color) |c| try x.color(m.ListColor, c) else null, .cardLimit = in.cardLimit, .showLast = in.showLast, .showDays = in.showDays, .collapsed = in.collapsed } }));
 }
 
 fn moveList(x: Agent, in: struct { after: ?Id = null, first: bool = false, listId: Id }) E!Done {

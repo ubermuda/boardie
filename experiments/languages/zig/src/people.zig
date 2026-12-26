@@ -6,6 +6,7 @@ const rules = @import("rules.zig");
 const store = @import("store.zig");
 const access = @import("access.zig");
 const signin = @import("signin.zig");
+const gravatar = @import("gravatar.zig");
 const Access = access.Access;
 const Call = main.Call;
 const Reply = main.Reply;
@@ -84,6 +85,17 @@ pub fn picture(c: *Call, id: []const u8) E!Reply {
     try c.r.header("cache-control", "private, max-age=31536000, immutable");
     try c.r.header("cross-origin-resource-policy", "same-origin");
     return .{ .kind = "image/jpeg", .body = bytes };
+}
+
+/// Gets the picture that somebody keeps at Gravatar for their email address.
+pub fn useGravatar(c: *Call) E!Reply {
+    const r = c.r;
+    const given = (try c.take(struct { email: []const u8 = "" })).email;
+    if (given.len > 254) return r.unfit(422, "expected length <= 254");
+    try signin.person(c);
+    const email = try access.cleanEmail(r, if (given.len > 0) given else (try c.app.access.person(r, c.v.actor.?.person)).email);
+    const small = try c.app.attachments.squareOf(r, try gravatar.picture(&c.app.fetch, r, c.app.config.gravatar, email));
+    return c.save(Access.setPicture, .{@as(?[]const u8, small)});
 }
 
 pub fn remove(c: *Call, id: []const u8) E!Reply {

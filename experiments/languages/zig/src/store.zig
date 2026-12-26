@@ -245,26 +245,26 @@ pub fn updateBoard(c: C, r: R, b: m.Board) E!void {
 // Lists
 
 pub fn lists(c: C, r: R, on: Id) E![]m.List {
-    return c.all(r, m.List, "SELECT id, board_id, name, color, card_limit, collapsed, position, archived_at FROM lists WHERE board_id = ?1 AND archived_at IS NULL ORDER BY position, id", .{on});
+    return c.all(r, m.List, "SELECT id, board_id, name, color, card_limit, show_last, show_days, collapsed, position, archived_at FROM lists WHERE board_id = ?1 AND archived_at IS NULL ORDER BY position, id", .{on});
 }
 
 pub fn list(c: C, r: R, person: Id, id: Id) E!m.List {
-    return c.one(r, "list", m.List, "SELECT l.id, l.board_id, l.name, l.color, l.card_limit, l.collapsed, l.position, l.archived_at FROM lists l JOIN board_people m ON m.board_id = l.board_id WHERE m.person_id = ?1 AND l.id = ?2", .{ person, id });
+    return c.one(r, "list", m.List, "SELECT l.id, l.board_id, l.name, l.color, l.card_limit, l.show_last, l.show_days, l.collapsed, l.position, l.archived_at FROM lists l JOIN board_people m ON m.board_id = l.board_id WHERE m.person_id = ?1 AND l.id = ?2", .{ person, id });
 }
 
 pub fn insertList(c: C, r: R, l: m.List) E!void {
-    return c.insert(r, "list", "INSERT INTO lists (id, board_id, name, color, card_limit, collapsed, position) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)", .{ l.id, l.boardId, l.name, l.color, l.cardLimit, l.collapsed, l.position });
+    return c.insert(r, "list", "INSERT INTO lists (id, board_id, name, color, card_limit, collapsed, position, show_last, show_days) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)", .{ l.id, l.boardId, l.name, l.color, l.cardLimit, l.collapsed, l.position, l.showLast, l.showDays });
 }
 
 pub fn updateList(c: C, r: R, l: m.List) E!void {
-    _ = try c.run(r, "UPDATE lists SET name = ?2, color = ?3, card_limit = ?4, collapsed = ?5, position = ?6, archived_at = ?7 WHERE id = ?1", .{ l.id, l.name, l.color, l.cardLimit, l.collapsed, l.position, l.archivedAt });
+    _ = try c.run(r, "UPDATE lists SET name = ?2, color = ?3, card_limit = ?4, collapsed = ?5, position = ?6, archived_at = ?7, show_last = ?8, show_days = ?9 WHERE id = ?1", .{ l.id, l.name, l.color, l.cardLimit, l.collapsed, l.position, l.archivedAt, l.showLast, l.showDays });
 }
 
 // Cards
 
 const card_columns = "c.id, b.code || '-' || c.number, c.board_id, c.list_id, c.title, c.position, c.description <> '', c.items_done, c.items_total, c.comment_count, c.attachment_count, " ++
     "CASE WHEN g.id IS NULL THEN a.name ELSE g.name END, g.id IS NOT NULL, a.id, CASE WHEN g.id IS NOT NULL THEN a.name END, g.id, CASE WHEN g.id IS NULL THEN a.color ELSE g.color END, g.icon, " ++
-    "CASE WHEN g.id IS NULL THEN a.picture END, c.created_at, c.archived_at";
+    "CASE WHEN g.id IS NULL THEN a.picture END, c.created_at, c.in_list_since, c.archived_at";
 /// Who has the card: an agent or script and whose it is, or a person.
 const card_assignee = " LEFT JOIN agents g ON g.id = c.assignee_agent LEFT JOIN people a ON a.id = coalesce(g.person_id, c.assignee_person) ";
 
@@ -274,6 +274,26 @@ pub fn cards(c: C, r: R, on: Id) E![]m.Card {
     ++ card_assignee ++
         \\WHERE c.board_id = ?1 AND c.archived_at IS NULL AND l.archived_at IS NULL ORDER BY c.position, c.id
     , .{on});
+}
+
+/// A place among the cards of a list, by when they came into it. ID decides between those of the same time.
+pub const Place = struct {
+    at: m.Time = .{ .us = 253_370_764_800_000_000 }, // the year 9999
+    id: Id = "ffffffff-ffff-ffff-ffff-ffffffffffff",
+};
+
+/// The cards of a list that came in after a time, from a place on. The one that came in last is first.
+pub fn latestCards(c: C, r: R, in: Id, after: m.Time, from: Place, limit: i64) E![]m.Card {
+    return c.all(r, m.Card, "SELECT " ++ card_columns ++
+        \\ FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id
+    ++ card_assignee ++
+        \\WHERE c.list_id = ?1 AND c.archived_at IS NULL AND c.in_list_since > ?2 AND c.in_list_since <= ?3 AND (c.in_list_since < ?3 OR c.id <= ?4)
+        \\ORDER BY c.in_list_since DESC, c.id DESC LIMIT ?5
+    , .{ in, after, from.at, from.id, limit });
+}
+
+pub fn countCards(c: C, r: R, in: Id, from: Place) E!i64 {
+    return c.one(r, "list", i64, "SELECT count(*) FROM cards c WHERE c.list_id = ?1 AND c.archived_at IS NULL AND c.in_list_since <= ?2 AND (c.in_list_since < ?2 OR c.id <= ?3)", .{ in, from.at, from.id });
 }
 
 pub fn card(c: C, r: R, person: Id, id: Id) E!m.Card {
@@ -296,12 +316,12 @@ pub fn deleteList(c: C, r: R, id: Id) E!void {
 pub fn insertCard(c: C, r: R, x: m.Card, text: []const u8) E![]const u8 {
     const Next = struct { code: []const u8, number: i64 };
     const n = try c.one(r, "board", Next, "UPDATE boards SET last_card = last_card + 1 WHERE id = ?1 RETURNING code, last_card", .{x.boardId});
-    try c.insert(r, "card", "INSERT INTO cards (id, board_id, list_id, title, description, position, created_at, number, assignee_person, assignee_agent) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)", .{ x.id, x.boardId, x.listId, x.title, text, x.position, x.createdAt, n.number } ++ assigned(x.assignee));
+    try c.insert(r, "card", "INSERT INTO cards (id, board_id, list_id, title, description, position, created_at, in_list_since, number, assignee_person, assignee_agent) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)", .{ x.id, x.boardId, x.listId, x.title, text, x.position, x.createdAt, x.inListSince, n.number } ++ assigned(x.assignee));
     return r.print("{s}-{d}", .{ n.code, n.number });
 }
 
 pub fn updateCard(c: C, r: R, x: m.Card) E!void {
-    _ = try c.run(r, "UPDATE cards SET list_id = ?2, title = ?3, position = ?4, items_done = ?5, items_total = ?6, comment_count = ?7, attachment_count = ?8, archived_at = ?9, assignee_person = ?10, assignee_agent = ?11 WHERE id = ?1", .{ x.id, x.listId, x.title, x.position, x.itemsDone, x.itemsTotal, x.comments, x.attachments, x.archivedAt } ++ assigned(x.assignee));
+    _ = try c.run(r, "UPDATE cards SET list_id = ?2, title = ?3, position = ?4, items_done = ?5, items_total = ?6, comment_count = ?7, attachment_count = ?8, archived_at = ?9, in_list_since = ?10, assignee_person = ?11, assignee_agent = ?12 WHERE id = ?1", .{ x.id, x.listId, x.title, x.position, x.itemsDone, x.itemsTotal, x.comments, x.attachments, x.archivedAt, x.inListSince } ++ assigned(x.assignee));
 }
 
 /// What a card keeps of who has it: the person, or the agent or script.
@@ -584,6 +604,8 @@ pub const Person = struct {
     invite_until: ?m.Time = null,
     created_at: m.Time,
     last_active_at: ?m.Time = null,
+    /// Without a message about what changed while they were away.
+    quiet: bool = false,
 
     /// Without a way to sign in, they only get in on the local network, by picking who they are.
     pub fn canSignIn(p: Person) bool {
@@ -598,7 +620,7 @@ pub const Person = struct {
     }
 };
 
-const person_columns = "p.id, p.name, p.color, p.picture, p.owner_id, p.named, p.email, p.password_hash, p.oidc_issuer, p.oidc_subject, p.round, p.invite_until, p.created_at, p.last_active_at";
+const person_columns = "p.id, p.name, p.color, p.picture, p.owner_id, p.named, p.email, p.password_hash, p.oidc_issuer, p.oidc_subject, p.round, p.invite_until, p.created_at, p.last_active_at, p.quiet";
 const one_person = "SELECT " ++ person_columns ++ " FROM people p WHERE p.removed_at IS NULL AND ";
 
 /// Everyone who wasn't removed, in the order they came.
@@ -634,8 +656,8 @@ pub fn insertPerson(c: C, r: R, p: Person, invite: ?[]const u8) E!void {
 
 /// Leaves the invite and the round alone.
 pub fn updatePerson(c: C, r: R, p: Person) E!void {
-    return c.insert(r, "person", "UPDATE people SET name = ?2, named = ?3, color = ?4, picture = ?5, email = ?6, password_hash = ?7, oidc_issuer = ?8, oidc_subject = ?9 WHERE id = ?1", .{
-        p.ref.id, p.ref.name, p.named, p.ref.color, @as([]const u8, p.ref.picture orelse ""), p.email, p.password_hash, p.oidc_issuer, p.oidc_subject,
+    return c.insert(r, "person", "UPDATE people SET name = ?2, named = ?3, color = ?4, picture = ?5, email = ?6, password_hash = ?7, oidc_issuer = ?8, oidc_subject = ?9, quiet = ?10 WHERE id = ?1", .{
+        p.ref.id, p.ref.name, p.named, p.ref.color, @as([]const u8, p.ref.picture orelse ""), p.email, p.password_hash, p.oidc_issuer, p.oidc_subject, p.quiet,
     });
 }
 

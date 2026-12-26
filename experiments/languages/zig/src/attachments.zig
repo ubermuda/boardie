@@ -87,13 +87,17 @@ pub const Attachments = struct {
         return .{ .value = a, .seq = done.seq };
     }
 
-    fn smaller(x: *Attachments, io: Io, kind: image.Kind, file: Io.File, size: u64, face: bool) ?[]u8 {
+    fn smaller(x: *Attachments, io: Io, kind: image.Kind, file: Io.File, size: u64, square_it: bool) ?[]u8 {
         // Not read, but looked at where it is.
         const bytes = std.posix.mmap(null, @intCast(size), .{ .READ = true }, .{ .TYPE = .PRIVATE }, file.handle, 0) catch return null;
         defer std.posix.munmap(bytes);
+        return x.shrink(io, kind, bytes, square_it);
+    }
+
+    fn shrink(x: *Attachments, io: Io, kind: image.Kind, bytes: []const u8, square_it: bool) ?[]u8 {
         x.turn.lockUncancelable(io);
         defer x.turn.unlock(io);
-        return image.shrink(std.heap.page_allocator, x.gpa, kind, bytes, face);
+        return image.shrink(std.heap.page_allocator, x.gpa, kind, bytes, square_it);
     }
 
     /// Makes a small square version of a picture, for somebody's face.
@@ -101,10 +105,22 @@ pub const Attachments = struct {
         const size = d.file.length(r.io) catch |e| return r.internal("reading a file: {t}", .{e});
         var head: [512]u8 = undefined;
         const n = d.file.readPositionalAll(r.io, &head, 0) catch |e| return r.internal("reading a file: {t}", .{e});
-        const kind = image.Kind.of(sniff(head[0..n])) orelse return r.fail(422, "That isn’t a picture that Boardie can show. Choose a PNG, JPEG, GIF, or WebP file.", .{});
-        const small = x.smaller(r.io, kind, d.file, size, true) orelse return r.fail(422, "That picture can’t be opened. Try another one, or a smaller one.", .{});
-        defer x.gpa.free(small);
-        return r.a.dupe(u8, small);
+        return x.face(r, x.smaller(r.io, try kindOf(r, head[0..n]), d.file, size, true));
+    }
+
+    /// The same, for one that is in memory.
+    pub fn squareOf(x: *Attachments, r: R, bytes: []const u8) E![]const u8 {
+        return x.face(r, x.shrink(r.io, try kindOf(r, bytes[0..@min(bytes.len, 512)]), bytes, true));
+    }
+
+    fn kindOf(r: R, head: []const u8) E!image.Kind {
+        return image.Kind.of(sniff(head)) orelse r.fail(422, "That isn’t a picture that Boardie can show. Choose a PNG, JPEG, GIF, or WebP file.", .{});
+    }
+
+    fn face(x: *Attachments, r: R, small: ?[]u8) E![]const u8 {
+        const s = small orelse return r.fail(422, "That picture can’t be opened. Try another one, or a smaller one.", .{});
+        defer x.gpa.free(s);
+        return r.a.dupe(u8, s);
     }
 
     /// Deletes the files of an attachment that was never saved.

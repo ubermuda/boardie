@@ -113,7 +113,7 @@ const Session = struct {
     update: ?updates.Notice = null,
 
     /// What somebody knows about themselves.
-    const Me = struct { id: m.Id, name: []const u8, color: []const u8, picture: ?[]const u8, owner: bool, named: bool, hasPassword: bool };
+    const Me = struct { id: m.Id, name: []const u8, color: []const u8, picture: ?[]const u8, owner: bool, named: bool, hasPassword: bool, recap: bool };
     /// Somebody to pick on the local network.
     const Who = struct { id: m.Id, name: []const u8, color: []const u8, picture: ?[]const u8, named: bool, locked: bool, oidc: ?bool };
 };
@@ -401,6 +401,7 @@ const Route = enum {
     @"GET /people/*/picture/*",
     @"DELETE /people/*",
     @"PATCH /me",
+    @"POST /me/picture/gravatar",
     @"DELETE /me/picture",
     @"POST /invites",
     @"GET /invites/*",
@@ -434,6 +435,7 @@ const Route = enum {
     @"POST /lists/*/move",
     @"POST /lists/*/archive",
     @"POST /lists/*/restore",
+    @"GET /lists/*/cards",
     @"POST /lists/*/cards",
     @"PATCH /cards",
     @"PATCH /cards/*",
@@ -544,6 +546,12 @@ pub const Query = struct {
         var it = q;
         while (try it.next(a)) |p| if (eql(u8, p[0], name)) return p[1];
         return "";
+    }
+
+    fn truth(q: Query, r: *Request, comptime name: []const u8) E!bool {
+        const s = try q.get(r.a, name);
+        const yes: std.StaticStringMap(bool) = .initComptime(.{ .{ "", false }, .{ "1", true }, .{ "t", true }, .{ "T", true }, .{ "true", true }, .{ "TRUE", true }, .{ "True", true }, .{ "0", false }, .{ "f", false }, .{ "F", false }, .{ "false", false }, .{ "FALSE", false }, .{ "False", false } });
+        return yes.get(s) orelse r.unfit(422, "invalid " ++ name);
     }
 
     fn number(q: Query, r: *Request, comptime name: []const u8) E!i64 {
@@ -1622,6 +1630,7 @@ pub const App = struct {
             .@"GET /people/*/picture/*" => return people.picture(c, id),
             .@"DELETE /people/*" => return people.remove(c, id),
             .@"PATCH /me" => return change.save(access.Access.changeMe, .{try c.take(access.Access.FacePatch)}),
+            .@"POST /me/picture/gravatar" => return people.useGravatar(c),
             .@"DELETE /me/picture" => return change.save(access.Access.setPicture, .{@as(?[]const u8, null)}),
             .@"POST /invites" => return people.invite(c),
             .@"GET /invites/*" => return people.whoseInvite(c, id),
@@ -1647,7 +1656,7 @@ pub const App = struct {
                 var lists: std.ArrayList([]const u8) = .empty;
                 var it = q;
                 while (try it.next(r.a)) |p| if (eql(u8, p[0], "list")) try lists.append(r.a, p[1]);
-                var part: boards.Part = .{ .lists = lists.items };
+                var part: boards.Part = .{ .lists = lists.items, .recent = try q.truth(r, "recent") };
                 var include = std.mem.splitScalar(u8, try q.get(r.a, "include"), ',');
                 while (include.next()) |x| {
                     if (eql(u8, x, "descriptions")) part.descriptions = true else if (eql(u8, x, "comments")) part.comments = true else if (x.len > 0) return r.unfit(422, "expected value to be one of \"descriptions, comments\"");
@@ -1681,6 +1690,7 @@ pub const App = struct {
             .@"POST /lists/*/move" => return change.save(Tx.moveList, .{ id, try take(m.Placement, r, body) }),
             .@"POST /lists/*/archive" => return change.save(Tx.archiveList, .{id}),
             .@"POST /lists/*/restore" => return change.save(Tx.restoreList, .{id}),
+            .@"GET /lists/*/cards" => return json(r, try b.latestCards(r, actor, id, try q.get(r.a, "from"))),
             .@"POST /lists/*/cards" => return change.save(Tx.createCard, .{ id, try take(m.NewCard, r, body) }),
             .@"PATCH /cards" => {
                 const all = (try take(m.CardChanges, r, body)).cards;
@@ -1759,7 +1769,7 @@ pub const App = struct {
         if (v.actor) |a| {
             const p = v.person orelse try app.access.person(r, a.person);
             s.state = .open;
-            s.person = .{ .id = p.ref.id, .name = p.ref.name, .color = p.ref.color, .picture = p.ref.picture, .owner = p.owns(), .named = p.named, .hasPassword = p.password_hash.len > 0 };
+            s.person = .{ .id = p.ref.id, .name = p.ref.name, .color = p.ref.color, .picture = p.ref.picture, .owner = p.owns(), .named = p.named, .hasPassword = p.password_hash.len > 0, .recap = !p.quiet };
             s.readOnly = truth(a.read_only);
             s.commit = if (build.commit.len > 0) build.commit else null;
             s.oidcLinked = truth(app.linked(p));
@@ -1896,6 +1906,7 @@ test {
     _ = Config;
     _ = @import("attachments.zig");
     _ = @import("mail.zig");
+    _ = @import("gravatar.zig");
     _ = updates;
     _ = reference;
 }

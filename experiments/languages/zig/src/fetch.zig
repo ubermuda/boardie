@@ -16,6 +16,8 @@ pub const Ask = struct {
     accept: []const u8 = "application/json",
     /// The site whose pages want to use the answer.
     origin: []const u8 = "",
+    /// Whether to go on where the answer says that it is somewhere else.
+    follow: bool = true,
     limit: usize = 1 << 20,
     seconds: i64 = 10,
 };
@@ -25,6 +27,8 @@ pub const Answer = struct {
     body: []const u8,
     /// The sites whose pages can use it.
     allows: []const u8 = "",
+    /// Where it is, when that is somewhere else.
+    location: []const u8 = "",
 };
 
 pub const Fetch = struct {
@@ -52,7 +56,7 @@ pub const Fetch = struct {
             const headers = [_]std.http.Header{ .{ .name = "accept", .value = j.ask.accept }, .{ .name = "origin", .value = j.ask.origin } };
             var request = try j.client.request(method, uri, .{
                 .connection = given,
-                .redirect_behavior = if (j.ask.stranger or j.ask.form != null) .not_allowed else @fromBackingInt(3),
+                .redirect_behavior = if (j.ask.stranger or j.ask.form != null) .not_allowed else if (j.ask.follow) @fromBackingInt(3) else .unhandled,
                 .keep_alive = false,
                 .headers = .{
                     .accept_encoding = .omit,
@@ -69,14 +73,15 @@ pub const Fetch = struct {
             const status = @backingInt(response.head.status);
             // What the head holds is gone once the rest is read.
             var allows: []const u8 = "";
+            const location = if (response.head.location) |l| try j.a.dupe(u8, l) else "";
             var lines = std.mem.splitSequence(u8, response.head.bytes, "\r\n");
             while (lines.next()) |line| {
                 const colon = std.mem.findScalar(u8, line, ':') orelse continue;
                 if (std.ascii.eqlIgnoreCase(line[0..colon], "access-control-allow-origin")) allows = try j.a.dupe(u8, std.mem.trim(u8, line[colon + 1 ..], " \t"));
             }
             var transfer: [1024]u8 = undefined;
-            _ = try response.reader(&transfer).streamRemaining(&out);
-            return .{ .status = status, .body = out.buffered(), .allows = allows };
+            _ = response.reader(&transfer).streamRemaining(&out) catch |e| return if (e == error.WriteFailed) error.TooLarge else e;
+            return .{ .status = status, .body = out.buffered(), .allows = allows, .location = location };
         }
 
         /// Connects to the server of an address, unless that is inside a network. The name is only

@@ -175,7 +175,7 @@ pub const Access = struct {
     const person_colors = [_][]const u8{ "blue", "rose", "green", "violet", "teal", "orange", "amber", "lime" };
     pub const PersonColor = enum { blue, rose, green, violet, teal, orange, amber, lime };
     pub const Face = struct { name: []const u8, color: ?PersonColor = null };
-    pub const FacePatch = struct { name: ?[]const u8 = null, color: ?PersonColor = null };
+    pub const FacePatch = struct { name: ?[]const u8 = null, color: ?PersonColor = null, recap: ?bool = null };
 
     pub fn people(x: *Access, r: R) E![]store.Person {
         const c = try x.b.db.read(r);
@@ -259,6 +259,7 @@ pub const Access = struct {
         p.ref = try cleanFace(t, .{ .name = f.name orelse was.name, .color = color }, was.id);
         p.ref.picture = was.picture;
         p.named = p.named or f.name != null;
+        if (f.recap) |recap| p.quiet = !recap;
         return tellIfNew(t, a, p, was);
     }
 
@@ -817,7 +818,8 @@ pub const Access = struct {
 
 // Email addresses
 
-fn cleanEmail(r: R, given: []const u8) E![]const u8 {
+/// Without the spaces around it.
+pub fn cleanEmail(r: R, given: []const u8) E![]const u8 {
     const e = rules.trim(given);
     const at = std.mem.findScalarLast(u8, e, '@') orelse 0;
     if (e.len > 254 or !dotted(e[0..at]) or !dotted(e[@min(at + 1, e.len)..])) return r.fail(422, "Enter a valid email address.", .{});

@@ -12,7 +12,7 @@ does all that the Go server does, for a comparison of two complete servers: see 
   translated to Go. `go-tuned` keeps prepared statements, and makes the text of an event once instead
   of once for everybody who follows.
 - `load/`: asks for things and measures.
-- `check.mjs`: makes the same 214 calls to the Go server and another one, and compares every answer, the
+- `check.mjs`: makes the same 255 calls to the Go server and another one, and compares every answer, the
   live stream, and what is in the database afterwards.
 - `broken.mjs`: sends the server what no program would send, over a raw socket: 103 requests with
   the answer each should get, the same ones cut off early, thousands with random damage, and crowds of
@@ -53,7 +53,7 @@ tests that reach into the Go app itself (its clock, its log, or its network) fai
 
 It does what the Go server does, several people included: signing in, OpenID Connect, agents that are
 approved in the browser, MCP, attachments in a folder or S3 with previews, email, the check for
-updates, the reference at `/api`, `/agents.md`, both databases with their migrations, and the server's
+updates, pictures from Gravatar, the reference at `/api`, `/agents.md`, both databases with their migrations, and the server's
 own commands. It takes over a database that the Go server made. It uses no Zig library but the standard
 one, so what a library does in Go had to be written here:
 
@@ -70,6 +70,7 @@ one, so what a library does in Go had to be written here:
 - `mcp.zig`: the protocol, and the descriptions of the tools, made from the types of their functions.
 - `fetch.zig`: requests to other servers, with a time limit and no way into the private network.
 - `files.zig`: attachments in a folder or S3. `image.zig`: previews.
+- `gravatar.zig`: the picture that somebody keeps at Gravatar.
 - `mail.zig`: email over SMTP.
 - `reference.zig`: the description of the API, made from the same types.
 - `migrate.zig`: runs the Go server's migrations.
@@ -92,7 +93,7 @@ What is not the same:
   `broken.mjs` tests them. The program is built with safety checks (`safe`): a wrong index or a number that
   gets too large stops it, instead of going on with the wrong memory. That doesn't catch everything.
 
-Of Go's tests of the app, 79 of 81 pass on it with SQLite, and 80 with PostgreSQL. The others read the log
+Of Go's tests of the app, all but two pass on it with SQLite, and all but one with PostgreSQL. The others read the log
 of the Go program, or need a second server on one SQLite file.
 
 ### Measured

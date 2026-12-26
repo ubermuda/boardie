@@ -376,6 +376,8 @@ pub const Tx = struct {
                 .name = try r.line("The list name", list, rules.max_name),
                 .color = "none",
                 .cardLimit = 0,
+                // Done only gets longer.
+                .showLast = if (n.lists == null and i == lists.len - 1) 20 else 0,
                 .collapsed = false,
                 .position = position,
             };
@@ -477,6 +479,11 @@ pub const Tx = struct {
             if (limit < 0 or limit > rules.max_card_limit) return t.r.fail(422, "The card limit must be between 0 and {d}. 0 means no limit.", .{rules.max_card_limit});
             l.cardLimit = limit;
         }
+        if (p.showLast) |last| {
+            if (last < 0 or last > rules.max_card_limit) return t.r.fail(422, "The number of cards or days to show must be between 0 and {d}. 0 shows all cards.", .{rules.max_card_limit});
+            l.showLast = last;
+        }
+        if (p.showDays) |days| l.showDays = days;
         if (p.collapsed) |collapsed| l.collapsed = collapsed;
     }
 
@@ -486,7 +493,7 @@ pub const Tx = struct {
         var w = t.begin("list.created");
         const b = try w.activeBoard(board);
         var l: m.List = .{ .id = id, .boardId = b.id, .name = "", .color = "", .cardLimit = 0, .collapsed = false, .position = "" };
-        try t.apply(&l, .{ .name = n.name, .color = n.color, .cardLimit = n.cardLimit });
+        try t.apply(&l, .{ .name = n.name, .color = n.color, .cardLimit = n.cardLimit, .showLast = n.showLast, .showDays = n.showDays });
         l.position = try place(r, try store.lists(t.c, r, b.id), .{ .after = n.after, .first = n.first });
         try w.setList(l);
         try w.tell("added the list {s}", .{try rules.short(r.a, l.name)});
@@ -506,6 +513,7 @@ pub const Tx = struct {
         if (!eql(u8, l.name, was.name)) try w.tell("renamed the list {s} to {s}", .{ try rules.short(r.a, was.name), name });
         if (!eql(u8, l.color, was.color)) try w.tell("changed the color of the list {s}", .{name});
         if (l.cardLimit != was.cardLimit) try w.tell("changed the card limit of the list {s}", .{name});
+        if (l.showLast != was.showLast or l.showDays != was.showDays) try w.tell("changed which cards the list {s} shows", .{name});
         try w.setList(l);
         try store.updateList(t.c, r, l);
         try w.save();
@@ -585,6 +593,7 @@ pub const Tx = struct {
         try r.length("The description", n.description, rules.max_description);
         var w = t.begin("card.created");
         const l = try w.activeList(list);
+        const now = r.now();
         var x: m.Card = .{
             .id = id,
             .code = "",
@@ -593,7 +602,8 @@ pub const Tx = struct {
             .title = title,
             .position = try t.cardPosition(l.id, id, .{ .after = n.after, .first = n.first }),
             .hasDescription = n.description.len > 0,
-            .createdAt = r.now(),
+            .createdAt = now,
+            .inListSince = now,
         };
         x.assignee = try t.somebody(l.boardId, n.assignee);
         x.code = try store.insertCard(t.c, r, x, n.description);
@@ -676,7 +686,10 @@ pub const Tx = struct {
         }
         x.position = try t.cardPosition(l.id, x.id, to);
         const moved = !eql(u8, x.listId, l.id);
-        if (moved) w.from = .{ .id = x.listId, .name = (try store.list(t.c, r, t.actor.person, x.listId)).name };
+        if (moved) {
+            w.from = .{ .id = x.listId, .name = (try store.list(t.c, r, t.actor.person, x.listId)).name };
+            x.inListSince = r.now();
+        }
         x.listId = l.id;
         try store.updateCard(t.c, r, x);
         try w.setCard(x);
@@ -789,6 +802,7 @@ pub const Tx = struct {
         }
         x.position = try t.cardPosition(x.listId, x.id, .{});
         x.archivedAt = null;
+        x.inListSince = r.now();
         try w.setCard(x);
         try store.updateCard(t.c, r, x);
         try w.history(x.id, null, "restored this card", .{});
@@ -1144,7 +1158,13 @@ fn replaced(r: R, text: []const u8, change: m.Replacement) E![]const u8 {
 }
 
 /// What to read of a board besides the front of its cards.
-pub const Part = struct { lists: []const []const u8 = &.{}, descriptions: bool = false, comments: bool = false };
+pub const Part = struct {
+    lists: []const []const u8 = &.{},
+    descriptions: bool = false,
+    comments: bool = false,
+    /// Without the older cards of lists that show only their last ones. Lists that were asked for have all.
+    recent: bool = false,
+};
 
 /// How much text can be read from the cards of a board at once, in bytes.
 const max_text = 5 << 20;
@@ -1152,7 +1172,8 @@ const max_text = 5 << 20;
 fn readBoard(c: C, r: R, a: Actor, id: []const u8, p: Part) E!m.BoardView {
     const seen = try findBoard(c, r, a, id);
     const b = seen.board;
-    var v: m.BoardView = .{ .seq = try store.lastSeq(c, r, a.owner), .board = b, .role = seen.role, .people = try store.boardPeople(c, r, b.id), .lists = try store.lists(c, r, b.id), .cards = try store.cards(c, r, b.id) };
+    var v: m.BoardView = .{ .seq = try store.lastSeq(c, r, a.owner), .board = b, .role = seen.role, .people = try store.boardPeople(c, r, b.id), .lists = try store.lists(c, r, b.id), .cards = &.{} };
+    if (p.recent and p.lists.len == 0) try readRecent(c, r, &v) else v.cards = try store.cards(c, r, b.id);
     if (p.lists.len > 0) {
         var chosen: std.ArrayList(m.List) = .empty;
         for (p.lists) |name| {
@@ -1176,9 +1197,67 @@ fn readBoard(c: C, r: R, a: Actor, id: []const u8, p: Part) E!m.BoardView {
         if (p.descriptions) try descriptions.appendSlice(r.a, try store.descriptions(c, r, l.id));
         if (p.comments) try comments.appendSlice(r.a, try store.listComments(c, r, l.id));
     }
+    if (v.older != null) {
+        try onlyOn(r, m.Description, &descriptions, v.cards);
+        try onlyOn(r, m.Comment, &comments, v.cards);
+    }
     if (descriptions.items.len > 0) v.descriptions = descriptions.items;
     if (comments.items.len > 0) v.comments = comments.items;
     return v;
+}
+
+/// The cards that each list shows, and what it leaves out.
+fn readRecent(c: C, r: R, v: *m.BoardView) E!void {
+    var cards: std.ArrayList(m.Card) = .empty;
+    var older: std.ArrayList(m.Older) = .empty;
+    const all = std.math.maxInt(i32);
+    for (v.lists) |l| {
+        if (l.showLast > 0 and !l.showDays) {
+            const few, const rest = try latest(c, r, l.id, .{}, l.showLast);
+            try cards.appendSlice(r.a, few);
+            if (rest) |x| try older.append(r.a, x);
+            continue;
+        }
+        const after: m.Time = if (l.showLast > 0) .{ .us = r.now().us - l.showLast * 86_400_000_000 } else .{ .us = 0 };
+        try cards.appendSlice(r.a, try store.latestCards(c, r, l.id, after, .{}, all));
+        if (l.showLast > 0) if ((try latest(c, r, l.id, .{ .at = after }, 0))[1]) |x| try older.append(r.a, x);
+    }
+    std.mem.sort(m.Card, cards.items, {}, struct {
+        fn before(_: void, a: m.Card, b: m.Card) bool {
+            return switch (std.mem.order(u8, a.position, b.position)) {
+                .lt => true,
+                .gt => false,
+                .eq => std.mem.lessThan(u8, a.id, b.id),
+            };
+        }
+    }.before);
+    v.cards = cards.items;
+    if (older.items.len > 0) v.older = older.items;
+}
+
+/// Some cards of a list, from a place on, and what comes after them.
+fn latest(c: C, r: R, in: Id, from: store.Place, few: i64) E!struct { []const m.Card, ?m.Older } {
+    const cards = try store.latestCards(c, r, in, .{ .us = 0 }, from, few + 1);
+    if (cards.len <= few) return .{ cards, null };
+    const next = cards[@intCast(few)];
+    var b: [27]u8 = undefined;
+    return .{ cards[0..@intCast(few)], .{
+        .listId = in,
+        .count = try store.countCards(c, r, in, .{ .at = next.inListSince, .id = next.id }),
+        .from = try r.print("{s}_{s}", .{ next.inListSince.text(&b), next.id }),
+    } };
+}
+
+/// Leaves out what is on cards that aren't there.
+fn onlyOn(r: R, comptime T: type, all: *std.ArrayList(T), cards: []const m.Card) E!void {
+    var there: std.StringHashMapUnmanaged(void) = .empty;
+    for (cards) |x| try there.put(r.a, x.id, {});
+    var n: usize = 0;
+    for (all.items) |x| if (there.contains(x.cardId)) {
+        all.items[n] = x;
+        n += 1;
+    };
+    all.shrinkRetainingCapacity(n);
 }
 
 fn readCard(c: C, r: R, a: Actor, id: []const u8) E!m.CardView {
@@ -1270,6 +1349,24 @@ pub const Boards = struct {
         return readBoard(c, r, a, id, p);
     }
 
+    /// The cards of a list by when they came into it, one page at a time.
+    pub fn latestCards(b: *Boards, r: R, a: Actor, id: Id, from: []const u8) E!m.LatestCards {
+        var first: store.Place = .{};
+        if (from.len > 0) {
+            const wrong = "Use from as it was in the answer before.";
+            const at, const card_id = std.mem.cutScalar(u8, from, '_') orelse return r.fail(422, wrong, .{});
+            first.at = m.Time.parse(at) orelse return r.fail(422, wrong, .{});
+            first.id = try rules.parseId(r.a, card_id) orelse return r.fail(422, wrong, .{});
+        }
+        const c = try b.db.read(r);
+        defer b.db.done(r, c);
+        const l = try store.list(c, r, a.person, id);
+        if (l.archivedAt != null) return r.fail(409, "This list is archived. Restore it first.", .{});
+        const seq = try store.lastSeq(c, r, a.owner);
+        const cards, const older = try latest(c, r, l.id, first, 100);
+        return .{ .seq = seq, .cards = cards, .older = older };
+    }
+
     pub fn card(b: *Boards, r: R, a: Actor, id: []const u8) E!m.CardView {
         const c = try b.db.read(r);
         defer b.db.done(r, c);
@@ -1343,10 +1440,10 @@ pub const Boards = struct {
         } else if (std.mem.cutPrefix(u8, path, "/b/")) |code| {
             const upper = try rules.upper(r.a, code);
             if (rules.isBoardCode(upper)) {
-                s.board = try readBoard(c, r, a, code, .{});
+                s.board = try readBoard(c, r, a, code, .{ .recent = true });
             } else if (rules.cardCode(upper) != null) {
                 s.card = try readCard(c, r, a, code);
-                s.board = try readBoard(c, r, a, s.card.?.card.boardId, .{});
+                s.board = try readBoard(c, r, a, s.card.?.card.boardId, .{ .recent = true });
             } else return r.fail(404, "There is nothing at this address.", .{});
         }
         return s;

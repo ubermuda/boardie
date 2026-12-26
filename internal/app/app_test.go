@@ -89,6 +89,9 @@ func startOther(t *testing.T, program, address string, c config.Config) *exec.Cm
 	if c.Releases != "" {
 		cmd.Env = append(cmd.Env, "BOARDIE_RELEASES_URL="+c.Releases)
 	}
+	if c.Gravatar != "" {
+		cmd.Env = append(cmd.Env, "BOARDIE_GRAVATAR_URL="+c.Gravatar)
+	}
 	cmd.Stderr = t.Output()
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)

@@ -1,6 +1,8 @@
 // Makes the same calls to the Go server and to another one, and compares every answer, the live
 // stream, and what is in the database afterwards.
 //   node check.mjs rust
+import { createHash } from 'node:crypto'
+import { createServer } from 'node:http'
 import { DatabaseSync } from 'node:sqlite'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { follow, known, start } from './lib.mjs'
@@ -9,6 +11,18 @@ const other = process.argv[2], k = known(), began = new Date().toISOString()
 const B = k.boards[50], big = k.boards[1000]
 const id = (n) => `0190a000-0000-7000-8000-${String(n).padStart(12, '0')}`
 const long = 'Naïve “quotes” <b>&amp;</b> 日本語 🐦 \\ / \u2028 tab\tend'
+
+// Stands in for Gravatar. What it answers depends on the address.
+const picture = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+const hash = (email) => createHash('sha256').update(email).digest('hex')
+const faces = {
+  [hash('sam@example.com')]: (r) => r.end(picture), [hash('moved@example.com')]: (r) => r.writeHead(302, { Location: `/avatar/${hash('sam@example.com')}?s=512` }).end(),
+  [hash('away@example.com')]: (r) => r.writeHead(302, { Location: 'http://127.0.0.2:1/x' }).end(), [hash('round@example.com')]: (r) => r.writeHead(302, { Location: `/avatar/${hash('round@example.com')}` }).end(),
+  [hash('ill@example.com')]: (r) => r.writeHead(500).end(), [hash('text@example.com')]: (r) => r.end('Not a picture'), [hash('large@example.com')]: (r) => r.end(Buffer.alloc((5 << 20) + 1)),
+}
+const gravatar = createServer((q, r) => (faces[q.url.slice(8, 72)] ?? ((x) => x.writeHead(404).end()))(r)).listen(0, '127.0.0.1')
+await new Promise((ok) => gravatar.on('listening', ok))
+const person = { Cookie: k.cookie, Authorization: '' }
 
 const calls = [
   ['GET', '/api/v1/session'], ['GET', '/api/v1/boards'],
@@ -39,6 +53,12 @@ const calls = [
   ['POST', `/api/v1/lists/${id(100)}/cards`, { id: id(320), title: 'For Sam', assignee: 'Sam' }], ['POST', `/api/v1/lists/${id(100)}/cards`, { title: 'For nobody', assignee: 'x' }],
   ['PATCH', '/api/v1/cards', { cards: [{ cardId: B.codes[1], assignee: 'me', comment: 'On it' }, { cardId: B.cards[2], listId: 'Done', assignee: 'Sam' }] }], ['PATCH', '/api/v1/cards', { cards: [{ cardId: B.codes[1], assignee: '' }, { cardId: B.cards[2], assignee: 'x' }] }],
   ['GET', '/api/v1/cards/' + id(200)], ['GET', `/api/v1/cards/${id(200)}/history`], ['GET', '/api/v1/cards?text=mine'],
+  // Lists that show only their last cards
+  ['PATCH', '/api/v1/lists/' + big.lists[0], { showLast: 3 }], ['PATCH', '/api/v1/lists/' + big.lists[1], { showLast: 2, showDays: true }], ['PATCH', '/api/v1/lists/' + big.lists[1], { showLast: 2 }], ['PATCH', '/api/v1/lists/' + big.lists[2], { showLast: 10000 }],
+  ['GET', `/api/v1/boards/${big.code}?recent=true`], ['GET', `/api/v1/boards/${big.code}?recent=true&include=descriptions,comments`], ['GET', `/api/v1/boards/${big.code}?recent=true&list=${big.lists[0]}`], ['GET', `/api/v1/boards/${big.code}?recent=perhaps`], ['GET', `/api/v1/boards/${big.code}?recent=false`],
+  ['GET', `/api/v1/lists/${big.lists[0]}/cards`], ['GET', `/api/v1/lists/${big.lists[0]}/cards?from={from}`], ['GET', `/api/v1/lists/${big.lists[0]}/cards?from={from}`], ['GET', `/api/v1/lists/${big.lists[0]}/cards?from=x`], ['GET', `/api/v1/lists/${big.lists[0]}/cards?from=x_${id(1)}`], ['GET', `/api/v1/lists/${big.lists[0]}/cards?from=2026-01-01T00:00:00Z_x`], ['GET', `/api/v1/lists/${big.lists[0]}/cards?from=2020-01-01T02:00:00%2B02:00_${id(1)}`], ['GET', `/api/v1/lists/${id(9)}/cards`],
+  ['POST', `/api/v1/cards/${big.cards[9]}/move`, { listId: big.lists[0] }], ['POST', `/api/v1/cards/${big.cards[9]}/move`, { listId: big.lists[0], first: true }], ['GET', `/api/v1/boards/${big.code}?recent=true`],
+  ['POST', `/api/v1/boards/${B.id}/lists`, { id: id(110), name: 'Last ones', showLast: 5, showDays: true }], ['POST', `/api/v1/lists/${id(110)}/archive`], ['GET', `/api/v1/lists/${id(110)}/cards`],
   // Batches
   ['PATCH', '/api/v1/cards', { cards: [{ cardId: B.codes[1], title: 'Batch', comment: 'Said **this**' }, { cardId: B.cards[2], listId: 'Done', first: true }, { cardId: B.codes[1], comment: 'And that' }, { cardId: B.cards[3], first: true }] }],
   ['PATCH', '/api/v1/cards', { cards: [{ cardId: B.codes[4], title: 'Undone' }, { cardId: 'BO5-9999', title: 'x' }] }], ['PATCH', '/api/v1/cards', { cards: [{ cardId: B.codes[4] }] }], ['PATCH', '/api/v1/cards', { cards: [] }], ['GET', '/api/v1/cards/' + B.codes[4]],
@@ -72,6 +92,9 @@ const calls = [
     ['DELETE', '/api/v1/people/{person}'], ['DELETE', '/api/v1/people/{person}'], ['GET', '/api/v1/people'], ['GET', '/api/v1/settings/sign-in'], ['PATCH', '/api/v1/settings/sign-in', { localSignIn: 'skip' }], ['GET', '/api/v1/agents'], ['GET', '/api/v1/updates'],
   ].map((c) => [c[0], c[1], c[2], { Cookie: k.cookie, Authorization: '' }]),
   ['GET', '/api/v1/session', undefined, { Authorization: '' }], ['POST', '/api/v1/people', { name: 'Lou' }, { Authorization: '' }], ['POST', '/api/v1/people', { name: 'LOU', color: 'lime' }, { Authorization: '' }],
+  // The message about what changed, and pictures from Gravatar
+  ['PATCH', '/api/v1/me', { recap: false }, person], ['GET', '/api/v1/session', undefined, person], ['PATCH', '/api/v1/me', { recap: true }, person], ['PATCH', '/api/v1/me', { recap: 'no' }, person], ['PATCH', '/api/v1/me', { recap: false }, person],
+  ...[{}, { email: ' SAM@example.com ' }, ...['moved', 'away', 'round', 'ill', 'text', 'large', 'nobody'].map((x) => ({ email: x + '@example.com' })), { email: 'nothing' }, { email: 'x'.repeat(300) }, { other: 1 }].map((body) => ['POST', '/api/v1/me/picture/gravatar', body, person]), ['POST', '/api/v1/me/picture/gravatar', {}],
   // Pages
   ['GET', '/join/x', undefined, { Authorization: '' }], ['GET', '/', undefined, { Authorization: '' }], ['GET', '/settings/you', undefined, { Authorization: '', Cookie: k.cookie }],
   ['GET', '/', undefined, { Authorization: '', Cookie: k.cookie }], ['GET', '/b/' + big.code, undefined, { Authorization: '', Cookie: k.cookie }], ['GET', '/b/' + big.codes[7], undefined, { Authorization: '', Cookie: k.cookie }], ['GET', '/b/NOPE', undefined, { Authorization: '', Cookie: k.cookie }], ['GET', '/b/' + big.code, undefined, { Authorization: '' }], ['GET', '/icon.svg'], ['GET', '/manifest.json'], ['GET', '/assets/none.js'],
@@ -82,12 +105,12 @@ const time = /\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?Z/g
 const sorted = (v) => Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((x) => [x, sorted(v[x])])) : v
 /** The same for both, apart from new IDs and the time. */
 function plain(seen, text) {
-  return text.replace(time, (t) => t > began ? 'NOW' : t).replace(uuid, (u) => u.startsWith('0190a000') || u < k.edge ? u : (seen.get(u) ?? (seen.set(u, `new-${seen.size}`), seen.get(u))))
+  return text.replace(time, (t) => t > began ? 'NOW' : t).replace(/"picture":"[\w-]{12}"/g, '"picture":"KEY"').replace(uuid, (u) => u.startsWith('0190a000') || u < k.edge ? u : (seen.get(u) ?? (seen.set(u, `new-${seen.size}`), seen.get(u))))
 }
 k.edge = new Date().getTime().toString(16).padStart(12, '0').replace(/^(.{8})(.{4})$/, '$1-$2')
 
 async function run(name, port) {
-  const s = await start(name, port), seen = new Map(), log = [], told = [], some = [], reset = []
+  const s = await start(name, port, { env: { BOARDIE_GRAVATAR_URL: `http://127.0.0.1:${gravatar.address().port}/avatar/` } }), seen = new Map(), log = [], told = [], some = [], reset = []
   s.key = k.key
   const seq = (await s.send('GET', '/api/v1/boards/' + B.id)).json.seq
   const ends = [follow(s, '?after=' + seq, (e) => told.push(e)), follow(s, `?after=${seq - 60}&board=${big.code}`, (e) => some.push(e)), follow(s, '?after=99999999', (e) => reset.push(e))]
@@ -95,14 +118,17 @@ async function run(name, port) {
   // Each server keeps sessions in its own way.
   const signed = await s.send('POST', '/api/v1/session', { email: 'sam@example.com', password: 'correct horse battery' }, { headers: { Authorization: '' } })
   const cookie = signed.headers['set-cookie'].map((c) => c.split(';')[0]).join('; ')
-  const last = { person: '', code: '' }
+  const last = { person: '', code: '', from: '' }
   for (const [method, asked, body, given] of calls) {
     const path = asked.replace(/\{(\w+)\}/g, (_, x) => last[x])
     const headers = given?.Cookie === k.cookie ? { ...given, Cookie: cookie } : given
     const r = await s.send(method, path, body?.assignee === '{person}' ? { assignee: last.person } : body, { headers })
     if (r.json?.url && r.json.person) Object.assign(last, { person: r.json.person.id, code: r.json.url.split('/').pop() })
+    if (r.json?.older?.from) last.from = r.json.older.from
     const boot = /id="boot">(.*?)<\/script>/s.exec(r.text)
     const h = Object.fromEntries(['content-type', 'boardie-seq', 'cache-control', 'x-content-type-options', 'referrer-policy', 'x-frame-options', 'cross-origin-opener-policy', 'www-authenticate', 'content-security-policy', 'content-encoding'].map((x) => [x, r.headers[x]]))
+    // Go doesn't fill this in for cards that were searched for.
+    if (path.startsWith('/api/v1/cards?')) for (const c of r.json?.cards ?? []) delete c.inListSince
     // What is wrong with a body that doesn't fit is worded by a library.
     const worded = r.status >= 400 && r.json?.errors
     log.push(plain(seen, JSON.stringify({ call: `${method} ${asked} ${JSON.stringify(body)?.slice(0, 200) ?? ''}`, status: r.status, h, json: worded ? 'errors' : sorted(r.json), boot: boot ? sorted(JSON.parse(boot[1])) : undefined, page: r.json ? undefined : r.text.replace(boot?.[0], '').replaceAll(String(port), 'PORT') }).replaceAll(last.code || 'no code yet', 'CODE').replaceAll(`localhost:${port}`, 'HOST')))
@@ -114,8 +140,9 @@ async function run(name, port) {
   const db = new DatabaseSync(s.data + '/boardie.db'), rows = []
   for (const t of ['boards', 'board_codes', 'lists', 'cards', 'checklists', 'checklist_items', 'comments', 'card_history', 'streams', 'events', 'people', 'board_people', 'unseen']) for (const r of db.prepare(`SELECT * FROM ${t} ORDER BY ${t === 'events' ? 'seq' : 'rowid'}`.replace(/(streams|board_people|unseen) ORDER BY rowid/, '$1')).all()) {
     if (r.payload) r.payload = sorted(JSON.parse(r.payload))
-    for (const c of ['created_at', 'at', 'archived_at', 'edited_at', 'last_active_at', 'invite_until', 'removed_at']) if (typeof r[c] === 'number' && r[c] / 1000 > Date.parse(began)) r[c] = 'NOW'
+    for (const c of ['created_at', 'at', 'archived_at', 'in_list_since', 'edited_at', 'last_active_at', 'invite_until', 'removed_at']) if (typeof r[c] === 'number' && r[c] / 1000 > Date.parse(began)) r[c] = 'NOW'
     for (const c of ['password_hash', 'invite_hash']) if (r[c]) r[c] = 'SECRET'
+    if (r.picture) r.picture = 'KEY'
     rows.push(plain(seen, t + ' ' + JSON.stringify(r)))
   }
   if (db.prepare('PRAGMA integrity_check').get().integrity_check !== 'ok') throw new Error('the database is damaged')

@@ -20,6 +20,8 @@ pub const Config = struct {
     requests: u32,
     /// What answers with the latest release.
     releases: []const u8,
+    /// Has pictures of people by the hash of their email address.
+    gravatar: []const u8,
     /// Another address with the files of the web app, such as a CDN, or empty.
     assets: []const u8,
     smtp: ?Smtp,
@@ -69,6 +71,7 @@ pub const Config = struct {
             .only_local = std.mem.eql(u8, env.get("BOARDIE_ONLY_LOCAL") orelse "", "true"),
             .files = given(env, "BOARDIE_FILES", "/data/files"),
             .releases = given(env, "BOARDIE_RELEASES_URL", "https://api.github.com/repos/ubermuda/boardie/releases/latest"),
+            .gravatar = std.mem.trimEnd(u8, given(env, "BOARDIE_GRAVATAR_URL", "https://gravatar.com/avatar/"), "/"),
             .assets = assets,
             .smtp = if (mail.len == 0) null else .{
                 .host = mail,

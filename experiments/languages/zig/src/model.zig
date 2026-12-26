@@ -113,7 +113,7 @@ pub const Member = struct { id: Id, name: []const u8, color: []const u8, picture
 
 pub const BoardSummary = struct { id: Id, code: []const u8, name: []const u8, color: []const u8, createdAt: Time, role: Role, people: []const Member, cardsPerList: Raw };
 
-pub const List = struct { id: Id, boardId: Id, name: []const u8, color: []const u8, cardLimit: i64, collapsed: bool, position: []const u8, archivedAt: ?Time = null };
+pub const List = struct { id: Id, boardId: Id, name: []const u8, color: []const u8, cardLimit: i64, showLast: i64 = 0, showDays: bool = false, collapsed: bool, position: []const u8, archivedAt: ?Time = null };
 
 pub const Card = struct {
     id: Id,
@@ -130,6 +130,8 @@ pub const Card = struct {
     /// Somebody on its board, or an agent or script.
     assignee: ?ActorRef = null,
     createdAt: Time,
+    /// When it came into its list.
+    inListSince: Time,
     archivedAt: ?Time = null,
 };
 
@@ -204,7 +206,11 @@ pub const Attachment = struct { id: Id, cardId: Id, name: []const u8, size: i64,
 /// The Go server's description in internal/access/model.go says what each is.
 pub const Agent = struct { id: Id, name: []const u8, color: []const u8, icon: ?[]const u8, kind: []const u8, keyEnding: ?[]const u8, createdAt: Time, lastActiveAt: ?Time = null, readOnly: bool, paused: bool };
 
-pub const BoardView = struct { seq: i64, board: Board, role: Role, people: []const Member, lists: []const List, cards: []const Card, descriptions: ?[]const Description = null, comments: ?[]const Comment = null };
+pub const BoardView = struct { seq: i64, board: Board, role: Role, people: []const Member, lists: []const List, cards: []const Card, older: ?[]const Older = null, descriptions: ?[]const Description = null, comments: ?[]const Comment = null };
+
+/// The cards that a list leaves out, because it shows only its last ones, and where they start.
+pub const Older = struct { listId: Id, count: i64, from: []const u8 };
+pub const LatestCards = struct { seq: i64, cards: []const Card, older: ?Older };
 
 pub const CardView = struct {
     seq: i64,
@@ -232,6 +238,7 @@ pub const FoundCard = struct {
     attachments: i64,
     assignee: ?ActorRef,
     createdAt: Time,
+    inListSince: Time,
     archivedAt: ?Time,
     listName: []const u8,
     boardName: []const u8,
@@ -339,8 +346,8 @@ pub const BoardColor = enum { blue, plum, forest, coral, yellow, teal, lime, ros
 pub const ListColor = enum { none, sky, lime, amber, rose, lilac };
 pub const NewBoard = struct { id: ?Id = null, name: []const u8, code: []const u8 = "", color: ?BoardColor = null, lists: ?[]const []const u8 = null, listIds: []const Id = &.{} };
 pub const BoardPatch = struct { name: ?[]const u8 = null, code: ?[]const u8 = null, color: ?BoardColor = null };
-pub const NewList = struct { id: ?Id = null, after: ?Id = null, first: bool = false, name: []const u8, color: ListColor = .none, cardLimit: i64 = 0 };
-pub const ListPatch = struct { name: ?[]const u8 = null, color: ?ListColor = null, cardLimit: ?i64 = null, collapsed: ?bool = null };
+pub const NewList = struct { id: ?Id = null, after: ?Id = null, first: bool = false, name: []const u8, color: ListColor = .none, cardLimit: i64 = 0, showLast: i64 = 0, showDays: bool = false };
+pub const ListPatch = struct { name: ?[]const u8 = null, color: ?ListColor = null, cardLimit: ?i64 = null, showLast: ?i64 = null, showDays: ?bool = null, collapsed: ?bool = null };
 pub const NewCard = struct { id: ?Id = null, after: ?Id = null, first: bool = false, title: []const u8, description: []const u8 = "", assignee: []const u8 = "" };
 pub const Replacement = struct { old: []const u8, new: []const u8 };
 pub const CardPatch = struct { title: ?[]const u8 = null, description: ?[]const u8 = null, replace: []const Replacement = &.{}, assignee: ?[]const u8 = null };

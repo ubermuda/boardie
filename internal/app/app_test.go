@@ -5,10 +5,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +31,8 @@ type install struct {
 	t   *testing.T
 	app *app.App
 	url string
+	// other is the server when it isn't the app.
+	other *exec.Cmd
 }
 
 func start(t *testing.T, change ...func(*config.Config)) *install {
@@ -50,11 +55,47 @@ func start(t *testing.T, change ...func(*config.Config)) *install {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if program := os.Getenv("BOARDIE_TEST_SERVER"); program != "" {
+		srv.Listener.Close()
+		cancel()
+		t.Cleanup(a.Close)
+		return &install{t: t, app: a, url: "http://" + srv.Listener.Addr().String(), other: startOther(t, program, srv.Listener.Addr().String(), c)}
+	}
 	handler = a.Handler
 	go a.Run(ctx)
 	srv.Start()
 	t.Cleanup(func() { a.Stop(); srv.Close(); cancel(); a.Close() })
 	return &install{t: t, app: a, url: srv.URL}
+}
+
+// startOther runs another program as the server, on the database that the app made. The app
+// itself only helps the test then, and answers nothing.
+func startOther(t *testing.T, program, address string, c config.Config) *exec.Cmd {
+	t.Helper()
+	cmd := exec.Command(program)
+	cmd.Env = append(os.Environ(),
+		"BOARDIE_URL="+c.URL, "BOARDIE_DATABASE_URL="+c.Database, "BOARDIE_LISTEN="+address, "BOARDIE_FILES="+c.Files,
+		fmt.Sprintf("BOARDIE_MAX_UPLOAD_MB=%d", c.MaxUploadMB), fmt.Sprintf("BOARDIE_REQUESTS_PER_MINUTE=%d", c.RequestsLimit),
+		"BOARDIE_TRUSTED_PROXIES="+strings.Join(c.TrustedProxies, ","),
+		"BOARDIE_OIDC_ISSUER="+c.OIDC.Issuer, "BOARDIE_OIDC_CLIENT_ID="+c.OIDC.ClientID, "BOARDIE_OIDC_CLIENT_SECRET="+c.OIDC.ClientSecret,
+	)
+	if c.OIDC.Name != "" {
+		cmd.Env = append(cmd.Env, "BOARDIE_OIDC_NAME="+c.OIDC.Name)
+	}
+	cmd.Stderr = t.Output()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	for range 200 {
+		if res, err := http.Get("http://" + address + "/healthz"); err == nil {
+			res.Body.Close()
+			return cmd
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	t.Fatal("the server doesn't answer")
+	return nil
 }
 
 // client is a browser, script or agent.

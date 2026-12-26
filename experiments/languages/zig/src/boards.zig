@@ -27,6 +27,8 @@ pub const Actor = struct {
     }
 };
 
+const archive_first = "Only archived items can be deleted. Archive it first.";
+
 fn same(a: anytype, b: @TypeOf(a)) bool {
     inline for (@typeInfo(@TypeOf(a)).@"struct".field_names) |f| {
         const x, const y = .{ @field(a, f), @field(b, f) };
@@ -107,7 +109,7 @@ fn place(r: R, siblings: []const m.List, p: m.Placement) E![]const u8 {
 }
 
 /// One change being made: what it is about, and what it does.
-const Write = struct {
+pub const Write = struct {
     t: *Tx,
     type: []const u8,
     board: Id = "",
@@ -123,10 +125,10 @@ const Write = struct {
     fn tell(w: *Write, comptime format: []const u8, args: anytype) E!void {
         try w.did.append(w.t.r.a, try w.t.r.print(format, args));
     }
-    fn set(w: *Write, kind: []const u8, id: Id, v: anytype) E!void {
+    pub fn set(w: *Write, kind: []const u8, id: Id, v: anytype) E!void {
         try w.changes.append(w.t.r.a, .{ .kind = kind, .id = id, .value = .{ .text = try rules.json(w.t.r.a, v) } });
     }
-    fn gone(w: *Write, kind: []const u8, id: Id) E!void {
+    pub fn gone(w: *Write, kind: []const u8, id: Id) E!void {
         try w.changes.append(w.t.r.a, .{ .kind = kind, .id = id, .value = null });
     }
     fn setList(w: *Write, l: m.List) E!void {
@@ -158,7 +160,7 @@ const Write = struct {
     }
 
     /// Saves the event, and what to publish. One that changes nothing publishes nothing.
-    fn save(w: *Write) E!void {
+    pub fn save(w: *Write) E!void {
         if (w.changes.items.len == 0 and w.seen == null) return;
         const t = w.t;
         const seq = try store.nextSeq(t.c, t.r, t.actor.owner);
@@ -185,7 +187,7 @@ const Write = struct {
         const payload = try rules.json(t.r.a, e);
         const unseen = t.actor.automated() and w.board.len > 0 and w.did.items.len > 0;
         try store.insertEvent(t.c, t.r, t.actor.owner, seq, payload, at, !unseen);
-        try t.said.append(t.r.a, .{ .seq = seq, .board = w.board, .hidden = w.seen != null, .payload = payload });
+        try t.said.append(t.r.a, .{ .seq = seq, .board = w.board, .hidden = w.seen != null or std.mem.startsWith(u8, w.type, "agent."), .payload = payload });
     }
 
     // What a change is about, which can't be archived.
@@ -244,8 +246,10 @@ pub const Tx = struct {
     actor: Actor,
     client: []const u8,
     said: std.ArrayList(Told) = .empty,
+    /// Whether somebody may have lost access.
+    recheck: bool = false,
 
-    fn begin(t: *Tx, event: []const u8) Write {
+    pub fn begin(t: *Tx, event: []const u8) Write {
         return .{ .t = t, .type = event };
     }
 
@@ -266,6 +270,72 @@ pub const Tx = struct {
     }
 
     // Boards
+
+    pub fn createBoard(t: *Tx, n: m.NewBoard) E!m.Board {
+        const c, const r, const owner = .{ t.c, t.r, t.actor.owner };
+        const lists = n.lists orelse &[_][]const u8{ "To do", "Doing", "Done" };
+        if (n.listIds.len > 0 and n.listIds.len != lists.len) return r.fail(422, "Give one ID for each list.", .{});
+        const name = try r.line("The board name", n.name, rules.max_name);
+        const colors = std.enums.values(m.BoardColor);
+        const color = n.color orelse colors[(try store.boards(c, r, owner)).len % colors.len];
+        const code = if (n.code.len > 0) try rules.upper(r.a, rules.trim(n.code)) else try rules.freeCode(r.a, name, try store.codes(c, r, owner));
+        if (!rules.isBoardCode(code)) return r.fail(422, "The code needs 2 to 10 letters and digits, and starts with a letter.", .{});
+        const b: m.Board = .{ .id = try r.orNew(n.id), .code = code, .name = name, .color = @tagName(color), .createdAt = r.now() };
+        var w = t.begin("board.created");
+        w.board = b.id;
+        try store.insertBoard(c, r, owner, b);
+        try t.claim(b.id, b.code);
+        try w.set("board", b.id, b);
+        var position: []const u8 = "";
+        for (lists, 0..) |list, i| {
+            position = try between(r, position, "");
+            const l: m.List = .{
+                .id = try r.orNew(if (n.listIds.len > 0) n.listIds[i] else null),
+                .boardId = b.id,
+                .name = try r.line("The list name", list, rules.max_name),
+                .color = "none",
+                .cardLimit = 0,
+                .collapsed = false,
+                .position = position,
+            };
+            try store.insertList(c, r, l);
+            try w.set("list", l.id, l);
+        }
+        try w.save();
+        return b;
+    }
+
+    pub fn archiveBoard(t: *Tx, id: []const u8) E!void {
+        var w = t.begin("board.archived");
+        var b = try w.activeBoard(id);
+        b.archivedAt = t.r.now();
+        try w.tell("archived this board", .{});
+        try w.set("board", b.id, b);
+        try store.updateBoard(t.c, t.r, b);
+        try w.save();
+    }
+
+    pub fn restoreBoard(t: *Tx, id: []const u8) E!void {
+        var w = t.begin("board.restored");
+        var b = try findBoard(t.c, t.r, t.actor.owner, id);
+        if (b.archivedAt == null) return;
+        w.board = b.id;
+        b.archivedAt = null;
+        try w.tell("restored this board", .{});
+        try w.set("board", b.id, b);
+        try store.updateBoard(t.c, t.r, b);
+        try w.save();
+    }
+
+    pub fn deleteBoard(t: *Tx, id: []const u8) E!void {
+        var w = t.begin("board.deleted");
+        const b = try findBoard(t.c, t.r, t.actor.owner, id);
+        if (b.archivedAt == null) return t.r.fail(409, archive_first, .{});
+        w.board = b.id;
+        try w.gone("board", b.id);
+        try store.deleteBoard(t.c, t.r, b.id);
+        try w.save();
+    }
 
     pub fn updateBoard(t: *Tx, id: []const u8, p: m.BoardPatch) E!m.Board {
         const r = t.r;
@@ -798,23 +868,29 @@ pub const Boards = struct {
         b.db.writing.lockUncancelable(r.io);
         defer b.db.writing.unlock(r.io);
         const c = &b.db.writer;
-        _ = try c.run(r, "BEGIN IMMEDIATE", .{});
+        try c.change(r);
         var t: Tx = .{ .c = c, .r = r, .actor = actor, .client = client };
         const value = value: {
             errdefer b.undo(r);
             const value = try @call(.auto, f, .{&t} ++ args);
-            _ = try c.run(r, "COMMIT", .{});
+            try c.commit(r);
             break :value value;
         };
         // Still under the lock, so events are told in order.
         for (t.said.items) |s| b.hub.tell(r.io, try live.Said.make(b.hub.gpa, s.seq, s.board, s.hidden, s.payload));
+        if (t.recheck) b.hub.recheck(r.io);
         return .{ .value = value, .seq = if (t.said.getLastOrNull()) |s| s.seq else 0 };
+    }
+
+    /// A change that isn't made by somebody who is known already.
+    pub fn write(b: *Boards, r: R, comptime f: anytype, args: anytype) E!Result(f) {
+        return (try b.change(r, .{ .owner = "" }, "", f, args)).value;
     }
 
     fn undo(b: *Boards, r: R) void {
         // What went wrong before is what to show.
         const status, const message = .{ r.status, r.message };
-        _ = b.db.writer.run(r, "ROLLBACK", .{}) catch {};
+        b.db.writer.undo(r) catch {};
         r.status, r.message = .{ status, message };
     }
 

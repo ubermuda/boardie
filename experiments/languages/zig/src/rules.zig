@@ -20,6 +20,8 @@ pub const Request = struct {
     message: []const u8 = "",
     /// Set when a body or query doesn't fit.
     wrong: ?[]const u8 = null,
+    /// More headers for the answer, such as cookies.
+    headers: std.ArrayList(std.http.Header) = .empty,
 
     pub const Error = error{ Known, OutOfMemory };
 
@@ -103,7 +105,7 @@ pub const Request = struct {
 
 var last_id: std.atomic.Value(u64) = .init(0);
 
-fn hyphens(a: Allocator, b: [16]u8) Allocator.Error![]const u8 {
+pub fn hyphens(a: Allocator, b: [16]u8) Allocator.Error![]const u8 {
     const h = std.fmt.bytesToHex(b, .lower);
     return std.mem.concat(a, u8, &.{ h[0..8], "-", h[8..12], "-", h[12..16], "-", h[16..20], "-", h[20..] });
 }
@@ -229,6 +231,81 @@ pub fn isBoardCode(s: []const u8) bool {
     if (s.len < 2 or s.len > 10 or !std.ascii.isUpper(s[0])) return false;
     for (s) |c| if (!std.ascii.isUpper(c) and !std.ascii.isDigit(c)) return false;
     return true;
+}
+
+const max_code = 10;
+
+/// Suggests a code for a board that isn't among the ones in use.
+pub fn freeCode(a: Allocator, name: []const u8, used: []const []const u8) Allocator.Error![]const u8 {
+    const code = try codeFor(a, name);
+    var c = code;
+    var i: usize = 2;
+    while (true) : (i += 1) {
+        for (used) |u| {
+            if (eql(u8, u, c)) break;
+        } else return c;
+        const n = try std.fmt.allocPrint(a, "{d}", .{i});
+        c = try std.mem.concat(a, u8, &.{ code[0..@min(code.len, max_code - n.len)], n });
+    }
+}
+
+/// The first letter of each word, or all of one short word.
+fn codeFor(a: Allocator, name: []const u8) Allocator.Error![]const u8 {
+    const big = try upper(a, name);
+    var words: std.ArrayList([]const u8) = .empty;
+    var word: std.ArrayList(u8) = .empty;
+    var i: usize = 0;
+    while (i <= big.len) {
+        const n = if (i < big.len) std.unicode.utf8ByteSequenceLength(big[i]) catch 1 else 1;
+        const c: u21 = if (i < big.len) std.unicode.utf8Decode(big[i..@min(i + n, big.len)]) catch ' ' else ' ';
+        i += n;
+        switch (c) {
+            '\'', '’', 0x300...0x36f => continue,
+            else => {},
+        }
+        const plain = withoutAccent(c);
+        if (plain != 0) {
+            try word.append(a, plain);
+        } else if (word.items.len > 0) {
+            if (words.items.len > 0 or !std.ascii.isDigit(word.items[0])) try words.append(a, word.items);
+            word = .empty;
+        }
+    }
+    const w = words.items;
+    var code: std.ArrayList(u8) = .empty;
+    if (w.len == 1) {
+        try code.appendSlice(a, if (w[0].len <= 7) w[0] else w[0][0..4]);
+    } else for (w[0..@min(w.len, 5)]) |x| try code.append(a, x[0]);
+    return if (code.items.len < 2) "BOARD" else code.items;
+}
+
+/// The letter A to Z or digit that a capital is, or 0. Zig has no tables for accents, so this knows
+/// those of Western and Central Europe. A board in another language gets fewer letters in its code
+/// than in the Go server, and people can change it.
+fn withoutAccent(c: u21) u8 {
+    if (c < 0x80) return if (std.ascii.isUpper(@intCast(c)) or std.ascii.isDigit(@intCast(c))) @intCast(c) else 0;
+    return switch (c) {
+        'À'...'Å', 'Ā', 'Ă', 'Ą' => 'A',
+        'Ç', 'Ć', 'Ĉ', 'Ċ', 'Č' => 'C',
+        'Ď' => 'D',
+        'È'...'Ë', 'Ē', 'Ĕ', 'Ė', 'Ę', 'Ě' => 'E',
+        'Ĝ', 'Ğ', 'Ġ', 'Ģ' => 'G',
+        'Ĥ' => 'H',
+        'Ì'...'Ï', 'Ĩ', 'Ī', 'Ĭ', 'Į', 'İ' => 'I',
+        'Ĵ' => 'J',
+        'Ķ' => 'K',
+        'Ĺ', 'Ļ', 'Ľ' => 'L',
+        'Ñ', 'Ń', 'Ņ', 'Ň' => 'N',
+        'Ò'...'Ö', 'Ō', 'Ŏ', 'Ő' => 'O',
+        'Ŕ', 'Ŗ', 'Ř' => 'R',
+        'Ś', 'Ŝ', 'Ş', 'Š', 'Ș' => 'S',
+        'Ţ', 'Ť', 'Ț' => 'T',
+        'Ù'...'Ü', 'Ũ', 'Ū', 'Ŭ', 'Ů', 'Ű', 'Ų' => 'U',
+        'Ŵ' => 'W',
+        'Ý', 'Ŷ', 'Ÿ' => 'Y',
+        'Ź', 'Ż', 'Ž' => 'Z',
+        else => 0,
+    };
 }
 
 /// The code of the board and the number, for a card code in capitals.

@@ -4,6 +4,7 @@ const Allocator = std.mem.Allocator;
 const model = @import("model.zig");
 const rules = @import("rules.zig");
 const Request = rules.Request;
+const Blob = @import("db.zig").Blob;
 
 const c = struct {
     extern fn sqlite3_open_v2(path: [*:0]const u8, db: *?*Db, flags: c_int, vfs: ?[*:0]const u8) c_int;
@@ -40,9 +41,6 @@ const c = struct {
 
 pub const Error = Request.Error;
 
-/// Binary data, such as the hash of a key.
-pub const Blob = struct { bytes: []const u8 };
-
 pub const Connection = struct {
     db: *c.Db,
     /// Prepared statements by the address of their SQL, which is part of the program.
@@ -68,7 +66,7 @@ pub const Connection = struct {
         return r.internal("{s}", .{c.sqlite3_errmsg(self.db)});
     }
 
-    fn prepare(self: *Connection, r: *Request, comptime sql: []const u8) Error!*c.Statement {
+    fn prepare(self: *Connection, r: *Request, comptime sql: [:0]const u8) Error!*c.Statement {
         const slot = try self.statements.getOrPut(self.gpa, @intFromPtr(sql.ptr));
         if (slot.found_existing) return slot.value_ptr.*;
         errdefer _ = self.statements.remove(@intFromPtr(sql.ptr));
@@ -87,19 +85,19 @@ pub const Connection = struct {
             model.Time => c.sqlite3_bind_int64(s, i, v.us),
             []const u8 => c.sqlite3_bind_text(s, i, v.ptr, @intCast(v.len), null),
             Blob => c.sqlite3_bind_blob(s, i, v.bytes.ptr, @intCast(v.bytes.len), null),
-            ?[]const u8, ?model.Time => if (v) |x| bind(s, i, x) else c.sqlite3_bind_null(s, i),
+            ?[]const u8, ?model.Time, ?Blob => if (v) |x| bind(s, i, x) else c.sqlite3_bind_null(s, i),
             else => |T| @compileError("can't save " ++ @typeName(T)),
         };
     }
 
-    fn start(self: *Connection, r: *Request, comptime sql: []const u8, args: anytype) Error!*c.Statement {
+    fn start(self: *Connection, r: *Request, comptime sql: [:0]const u8, args: anytype) Error!*c.Statement {
         const s = try self.prepare(r, sql);
         inline for (args, 1..) |v, i| if (bind(s, i, v) != 0) return self.failed(r);
         return s;
     }
 
     /// Runs a statement and returns how many rows it changed.
-    pub fn run(self: *Connection, r: *Request, comptime sql: []const u8, args: anytype) Error!usize {
+    pub fn run(self: *Connection, r: *Request, comptime sql: [:0]const u8, args: anytype) Error!usize {
         const s = try self.start(r, sql, args);
         defer _ = c.sqlite3_reset(s);
         if (c.sqlite3_step(s) != c.done) return self.failed(r);
@@ -107,7 +105,7 @@ pub const Connection = struct {
     }
 
     /// Adds a row about something that may be there already.
-    pub fn insert(self: *Connection, r: *Request, comptime what: []const u8, comptime sql: []const u8, args: anytype) Error!void {
+    pub fn insert(self: *Connection, r: *Request, comptime what: []const u8, comptime sql: [:0]const u8, args: anytype) Error!void {
         const s = try self.start(r, sql, args);
         defer _ = c.sqlite3_reset(s);
         if (c.sqlite3_step(s) == c.done) return;
@@ -117,7 +115,7 @@ pub const Connection = struct {
         };
     }
 
-    pub fn all(self: *Connection, r: *Request, comptime T: type, comptime sql: []const u8, args: anytype) Error![]T {
+    pub fn all(self: *Connection, r: *Request, comptime T: type, comptime sql: [:0]const u8, args: anytype) Error![]T {
         const s = try self.start(r, sql, args);
         defer _ = c.sqlite3_reset(s);
         var out: std.ArrayList(T) = .empty;
@@ -131,7 +129,7 @@ pub const Connection = struct {
         };
     }
 
-    pub fn maybe(self: *Connection, r: *Request, comptime T: type, comptime sql: []const u8, args: anytype) Error!?T {
+    pub fn maybe(self: *Connection, r: *Request, comptime T: type, comptime sql: [:0]const u8, args: anytype) Error!?T {
         const s = try self.start(r, sql, args);
         defer _ = c.sqlite3_reset(s);
         switch (c.sqlite3_step(s)) {
@@ -142,11 +140,6 @@ pub const Connection = struct {
             c.done => return null,
             else => return self.failed(r),
         }
-    }
-
-    /// One thing, or an answer that it isn't there.
-    pub fn one(self: *Connection, r: *Request, comptime what: []const u8, comptime T: type, comptime sql: []const u8, args: anytype) Error!T {
-        return try self.maybe(r, T, sql, args) orelse r.fail(404, "That " ++ what ++ " doesn’t exist.", .{});
     }
 };
 
@@ -165,6 +158,7 @@ fn column(a: Allocator, comptime T: type, s: *c.Statement, i: *c_int) Allocator.
             const p = c.sqlite3_column_text(s, i.*) orelse return "";
             return a.dupe(u8, p[0..@intCast(c.sqlite3_column_bytes(s, i.*))]);
         },
+        Blob => return .{ .bytes = try column(a, []const u8, s, i) },
         // No text and empty text are the same.
         ?[]const u8 => {
             const t = try column(a, []const u8, s, i);

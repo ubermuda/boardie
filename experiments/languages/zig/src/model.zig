@@ -88,6 +88,9 @@ pub const Comment = struct { id: Id, cardId: Id, author: ActorRef, text: []const
 pub const HistoryEntry = struct { id: Id, cardId: Id, actor: ActorRef, text: []const u8, at: Time, hasPrevious: ?bool = null };
 pub const Attachment = struct { id: Id, cardId: Id, name: []const u8, size: i64, type: []const u8, hasPreview: bool, createdAt: Time };
 
+/// The Go server's description in internal/access/model.go says what each is.
+pub const Agent = struct { id: Id, name: []const u8, color: []const u8, icon: ?[]const u8, kind: []const u8, keyEnding: ?[]const u8, createdAt: Time, lastActiveAt: ?Time = null, readOnly: bool, paused: bool };
+
 pub const BoardView = struct { seq: i64, board: Board, lists: []const List, cards: []const Card, descriptions: ?[]const Description = null, comments: ?[]const Comment = null };
 
 pub const CardView = struct {
@@ -152,8 +155,9 @@ pub const Event = struct {
 // What requests bring
 
 pub const Placement = struct { after: ?Id = null, first: bool = false };
-pub const BoardColor = enum { blue, coral, forest, plum, graphite };
+pub const BoardColor = enum { blue, plum, forest, coral, graphite };
 pub const ListColor = enum { none, sky, lime, amber, rose, lilac };
+pub const NewBoard = struct { id: ?Id = null, name: []const u8, code: []const u8 = "", color: ?BoardColor = null, lists: ?[]const []const u8 = null, listIds: []const Id = &.{} };
 pub const BoardPatch = struct { name: ?[]const u8 = null, code: ?[]const u8 = null, color: ?BoardColor = null };
 pub const NewList = struct { id: ?Id = null, after: ?Id = null, first: bool = false, name: []const u8, color: ListColor = .none, cardLimit: i64 = 0 };
 pub const ListPatch = struct { name: ?[]const u8 = null, color: ?ListColor = null, cardLimit: ?i64 = null, collapsed: ?bool = null };

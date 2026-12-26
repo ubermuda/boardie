@@ -11,6 +11,12 @@ const store = @import("store.zig");
 const live = @import("live.zig");
 const boards = @import("boards.zig");
 const web = @import("web.zig");
+const network = @import("network.zig");
+const postgres = @import("postgres.zig");
+const access = @import("access.zig");
+const signin = @import("signin.zig");
+const Config = @import("config.zig").Config;
+const Limit = @import("limits.zig").Limit;
 const Request = rules.Request;
 const E = Request.Error;
 const Tx = boards.Tx;
@@ -29,10 +35,12 @@ pub fn main(init: std.process.Init) !void {
     const env = init.environ_map;
     const a = init.arena.allocator();
     const gpa = std.heap.smp_allocator;
-    const url = env.get("BOARDIE_URL") orelse return error.UrlIsRequired;
-    const database = env.get("BOARDIE_DATABASE_URL") orelse return error.DatabaseUrlIsRequired;
-    const path = std.mem.cutPrefix(u8, database, "sqlite:") orelse return error.OnlySqlite;
-    const listen = env.get("BOARDIE_LISTEN") orelse ":8080";
+    const config = Config.load(a, env) catch |e| switch (e) {
+        error.WrongSetting => std.process.exit(1), // it says why
+        else => return e,
+    };
+    if (!std.mem.startsWith(u8, config.database, "sqlite:")) postgres.load() catch std.process.exit(1);
+    const listen = config.listen;
     const colon = std.mem.findScalarLast(u8, listen, ':') orelse return error.WrongListen;
     const address: Io.net.IpAddress = try .parse(if (colon == 0) "0.0.0.0" else listen[0..colon], try std.fmt.parseInt(u16, listen[colon + 1 ..], 10));
     // For capitals and small letters outside of ASCII.
@@ -51,9 +59,24 @@ pub fn main(init: std.process.Init) !void {
     app.* = .{
         .io = io,
         .gpa = gpa,
-        .boards = .{ .db = try .open(gpa, try a.dupeSentinel(u8, path, 0)), .hub = .{ .gpa = gpa } },
-        .web = try .init(a, std.mem.trimEnd(u8, url, "/")),
+        .config = config,
+        .cookie = if (config.https) "__Host-boardie" else "boardie",
+        .known_cookie = if (config.https) "__Host-boardie-known" else "boardie-known",
+        .network = .{
+            .https = config.https,
+            .host = config.host,
+            .hostname = config.hostname,
+            .proxies = config.proxies,
+            .gateways = if (config.only_local) &.{} else try network.gateways(a, io),
+        },
+        .boards = .{ .db = try .open(gpa, try a.dupeSentinel(u8, config.database, 0)), .hub = .{ .gpa = gpa } },
+        .access = undefined,
+        .requests = .{ .gpa = gpa, .most = config.requests },
+        .guesses = .{ .gpa = gpa, .most = 10 },
+        .web = try .init(a, config.url),
     };
+    var start: Request = .{ .io = io, .a = a };
+    app.access = .{ .b = &app.boards, .browsers = try access.Access.secret(&app.boards, &start, "browsers") };
     var server = try address.listen(io, .{ .reuse_address = true });
     var all: Io.Group = .init;
     try all.concurrent(io, App.accept, .{ app, &server, &all });
@@ -65,7 +88,25 @@ pub fn main(init: std.process.Init) !void {
     std.process.exit(0);
 }
 
-const Visitor = struct { actor: ?boards.Actor = null, signed_in: bool = false, failed: bool = false };
+/// Who a request comes from.
+const Visitor = struct {
+    actor: ?boards.Actor = null,
+    /// False for someone let in by the local network setting, unless there is no way to sign in.
+    /// Then everyone on that network is the owner.
+    signed_in: bool = false,
+    /// Whether it came without a key. Only then the next one says something.
+    browser: bool = false,
+    /// Why the visit doesn't count as local.
+    not_local: ?network.Reason = null,
+    /// A key was refused, for the reason that is in the request.
+    failed: bool = false,
+    how: enum { nobody, key, session, local } = .nobody,
+
+    /// Whether the same access still holds.
+    fn holds(v: Visitor, now: Visitor) bool {
+        return now.actor != null and v.how == now.how;
+    }
+};
 
 const Session = struct {
     state: []const u8,
@@ -73,8 +114,13 @@ const Session = struct {
     readOnly: ?bool = null,
     version: []const u8 = version,
     released: bool = false,
+    oidcName: ?[]const u8 = null,
+    oidcLinked: ?bool = null,
     canEmail: bool = false,
-    maxUploadMb: u32 = 25,
+    maxUploadMb: u32,
+    askLocal: ?bool = null,
+    canSkip: ?bool = null,
+    notLocal: ?network.Reason = null,
     noPassword: ?bool = null,
 };
 
@@ -85,22 +131,87 @@ const Headers = struct {
     @"accept-encoding": []const u8 = "",
     @"last-event-id": []const u8 = "",
     @"sec-fetch-site": []const u8 = "",
+    origin: []const u8 = "",
+    host: []const u8 = "",
+    @"content-type": []const u8 = "",
+    accept: []const u8 = "",
+    @"x-forwarded-for": []const u8 = "",
+    @"x-real-ip": []const u8 = "",
+    forwarded: []const u8 = "",
+    @"x-forwarded-host": []const u8 = "",
+    @"x-forwarded-proto": []const u8 = "",
+    @"cf-connecting-ip": []const u8 = "",
+    via: []const u8 = "",
     @"boardie-client": []const u8 = "",
 
     fn read(a: Allocator, request: *const std.http.Server.Request) Allocator.Error!Headers {
         var h: Headers = .{};
         var it = request.iterateHeaders();
         while (it.next()) |x| inline for (@typeInfo(Headers).@"struct".field_names) |name| {
-            if (std.ascii.eqlIgnoreCase(name, x.name)) @field(h, name) = try a.dupe(u8, x.value);
+            if (std.ascii.eqlIgnoreCase(name, x.name)) {
+                // A header that comes twice is one list.
+                const had = @field(h, name);
+                @field(h, name) = if (had.len == 0) try a.dupe(u8, x.value) else try std.mem.concat(a, u8, &.{ had, if (comptime eql(u8, name, "cookie")) "; " else ",", x.value });
+            }
         };
         return h;
     }
+
+    fn copy(h: Headers, a: Allocator) Allocator.Error!Headers {
+        var out: Headers = undefined;
+        inline for (@typeInfo(Headers).@"struct".field_names) |name| @field(out, name) = try a.dupe(u8, @field(h, name));
+        return out;
+    }
+
+    fn cookieNamed(h: Headers, name: []const u8) []const u8 {
+        var it = std.mem.splitScalar(u8, h.cookie, ';');
+        while (it.next()) |c| {
+            const x = std.mem.trim(u8, c, " ");
+            if (x.len > name.len and x[name.len] == '=' and std.mem.startsWith(u8, x, name)) return x[name.len + 1 ..];
+        }
+        return "";
+    }
+
+    fn visit(h: Headers, peer: network.Address) network.Visit {
+        const forwarded = h.@"x-forwarded-for".len + h.@"x-real-ip".len + h.forwarded.len + h.@"x-forwarded-host".len +
+            h.@"x-forwarded-proto".len + h.@"cf-connecting-ip".len + h.via.len > 0;
+        return .{ .peer = peer, .host = h.host, .forwarded_for = h.@"x-forwarded-for", .forwarded = forwarded };
+    }
+
+    /// Whether another website made a browser send this. Those can't use its session or its place
+    /// on the network.
+    fn foreign(h: Headers, method: []const u8) bool {
+        if (eql(u8, method, "GET") or eql(u8, method, "HEAD") or eql(u8, method, "OPTIONS")) return false;
+        const site = h.@"sec-fetch-site";
+        if (site.len > 0) return !eql(u8, site, "same-origin") and !eql(u8, site, "none");
+        if (h.origin.len == 0) return false;
+        const at = std.mem.find(u8, h.origin, "://") orelse return true;
+        return !eql(u8, h.origin[at + 3 ..], h.host);
+    }
 };
 
-const Reply = struct { status: u16 = 200, kind: []const u8 = "", body: []const u8 = "", seq: i64 = 0 };
+pub const Reply = struct { status: u16 = 200, kind: []const u8 = "", body: []const u8 = "", seq: i64 = 0 };
 
 const Route = enum {
     @"GET /session",
+    @"POST /session",
+    @"DELETE /session",
+    @"POST /setup",
+    @"POST /setup/skip",
+    @"PUT /password",
+    @"POST /password",
+    @"POST /password/forgot",
+    @"POST /password/reset",
+    @"GET /settings/sign-in",
+    @"PATCH /settings/sign-in",
+    @"GET /agents",
+    @"POST /agents",
+    @"PATCH /agents/*",
+    @"DELETE /agents/*",
+    @"POST /boards",
+    @"POST /boards/*/archive",
+    @"POST /boards/*/restore",
+    @"DELETE /boards/*",
     @"GET /boards",
     @"GET /boards/*",
     @"GET /boards/*/activity",
@@ -131,8 +242,18 @@ const Route = enum {
     @"DELETE /comments/*",
 
     /// The route and the ID in a path.
+    fn public(route: Route) bool {
+        return switch (route) {
+            .@"GET /session", .@"POST /session", .@"DELETE /session", .@"POST /setup", .@"POST /setup/skip", .@"POST /password/forgot", .@"POST /password/reset" => true,
+            else => false,
+        };
+    }
+
     fn find(method: []const u8, path: []const u8) struct { ?Route, []const u8 } {
         var b: [64]u8 = undefined;
+        if (std.fmt.bufPrint(&b, "{s} {s}", .{ method, path })) |name| {
+            if (std.meta.stringToEnum(Route, name)) |found| return .{ found, "" };
+        } else |_| return .{ null, "" };
         const from = 1 + (std.mem.findScalarPos(u8, path, 1, '/') orelse path.len);
         const to = if (from < path.len) std.mem.findScalarPos(u8, path, from, '/') orelse path.len else path.len;
         const name = if (from < path.len)
@@ -177,10 +298,63 @@ const Query = struct {
     }
 };
 
-const App = struct {
+/// One call of the API, and who makes it.
+pub const Call = struct {
+    app: *App,
+    r: *Request,
+    h: Headers,
+    visit: network.Visit,
+    v: Visitor,
+    q: Query,
+    body: []const u8,
+
+    pub fn take(c: *const Call, comptime T: type) E!T {
+        return App.take(T, c.r, c.body);
+    }
+
+    pub fn session(c: *const Call) []const u8 {
+        return c.h.cookieNamed(c.app.cookie);
+    }
+
+    pub fn keep(c: *const Call, name: []const u8, value: []const u8, seconds: u32) E!void {
+        return c.app.giveCookie(c.r, name, value, seconds);
+    }
+
+    /// What this visitor is counted by.
+    pub fn counted(c: *const Call) E![]const u8 {
+        return c.app.counted(c.r, c.h, c.visit);
+    }
+
+    pub fn save(c: *const Call, comptime f: anytype, args: anytype) E!Reply {
+        const client = if (c.h.@"boardie-client".len <= 64) c.h.@"boardie-client" else "";
+        const d = try c.app.boards.change(c.r, c.v.actor.?, client, f, args);
+        if (@TypeOf(d.value) == void) return .{ .status = 204, .seq = d.seq };
+        var reply = try json(c.r, d.value);
+        reply.seq = d.seq;
+        return reply;
+    }
+};
+
+pub fn json(r: *Request, v: anytype) E!Reply {
+    return .{ .kind = "application/json", .body = try rules.json(r.a, v) };
+}
+
+pub fn tooMany(r: *Request, comptime message: []const u8) E {
+    try r.headers.append(r.a, .{ .name = "retry-after", .value = "60" });
+    return r.fail(429, message, .{});
+}
+
+pub const App = struct {
     io: Io,
     gpa: Allocator,
+    config: Config,
+    cookie: []const u8,
+    known_cookie: []const u8,
+    network: network.Network,
     boards: boards.Boards,
+    access: access.Access,
+    requests: Limit,
+    guesses: Limit,
     web: web.Web,
 
     /// Memory of earlier requests, for the next ones.
@@ -225,9 +399,10 @@ const App = struct {
         var reader = stream.reader(app.io, &in);
         var writer = stream.writer(app.io, &out);
         var http: std.http.Server = .init(&reader.interface, &writer.interface);
+        const peer: network.Address = .from(stream.socket.address);
         while (http.reader.state == .ready) {
             var request = http.receiveHead() catch return;
-            app.handle(&request) catch return;
+            app.handle(&request, peer) catch return;
         }
     }
 
@@ -239,13 +414,13 @@ const App = struct {
     };
 
     fn respond(request: *std.http.Server.Request, status: u16, body: []const u8, headers: []const std.http.Header) !void {
-        var all: [12]std.http.Header = undefined;
+        var all: [24]std.http.Header = undefined;
         @memcpy(all[0..4], &safe_headers);
         @memcpy(all[4..][0..headers.len], headers);
         try request.respond(body, .{ .status = @fromBackingInt(@intCast(status)), .extra_headers = all[0 .. 4 + headers.len] });
     }
 
-    fn handle(app: *App, request: *std.http.Server.Request) !void {
+    fn handle(app: *App, request: *std.http.Server.Request, peer: network.Address) !void {
         var arena = app.takeArena();
         var given = false;
         defer if (!given) app.giveArena(arena);
@@ -261,7 +436,7 @@ const App = struct {
         if (!std.mem.startsWith(u8, path, "/api/") and !isPage(path)) return app.file(a, request, path, h);
         var r: Request = .{ .io = app.io, .a = a };
         if (method == .GET and eql(u8, path, "/api/v1/events")) {
-            var s = app.follow(&r, h, query) catch |e| return failure(&r, request, e);
+            var s = app.follow(&r, h, query, peer) catch |e| return failure(&r, request, e);
             // What came with the request isn't needed any more.
             given = true;
             app.giveArena(arena);
@@ -273,9 +448,10 @@ const App = struct {
             error.StreamTooLong => return failure(&r, request, r.fail(413, "The request is too large.", .{})),
             else => return e,
         };
-        const reply = app.answer(&r, @tagName(method), path, query, h, body) catch |e| return failure(&r, request, e);
+        const reply = app.answer(&r, @tagName(method), path, query, h, body, peer) catch |e| return failure(&r, request, e);
 
-        var headers: std.ArrayList(std.http.Header) = try .initCapacity(a, 8);
+        var headers: std.ArrayList(std.http.Header) = try .initCapacity(a, 8 + r.headers.items.len);
+        headers.appendSliceAssumeCapacity(r.headers.items);
         headers.appendAssumeCapacity(.{ .name = "vary", .value = "Accept-Encoding" });
         if (reply.kind.len > 0) headers.appendAssumeCapacity(.{ .name = "content-type", .value = reply.kind });
         if (reply.seq > 0) headers.appendAssumeCapacity(.{ .name = "boardie-seq", .value = try r.print("{d}", .{reply.seq}) });
@@ -313,8 +489,9 @@ const App = struct {
             .detail = r.message,
             .errors = if (r.wrong) |w| &.{.{ .message = w }} else null,
         });
-        const headers = [_]std.http.Header{ .{ .name = "content-type", .value = "application/problem+json" }, .{ .name = "www-authenticate", .value = "Bearer" } };
-        try respond(request, r.status, body, headers[0..if (r.status == 401) 2 else 1]);
+        try r.headers.append(r.a, .{ .name = "content-type", .value = "application/problem+json" });
+        if (r.status == 401) try r.headers.append(r.a, .{ .name = "www-authenticate", .value = "Bearer" });
+        try respond(request, r.status, body, r.headers.items);
     }
 
     fn file(app: *App, a: Allocator, request: *std.http.Server.Request, path: []const u8, h: Headers) !void {
@@ -333,65 +510,95 @@ const App = struct {
 
     // Who a request comes from
 
-    /// A key that is refused leaves the reason in the request.
-    fn identify(app: *App, r: *Request, h: Headers) E!Visitor {
+    /// A key is judged on its own: one that doesn't work never falls back to a session or the local
+    /// network. When it is refused, the reason is in the request.
+    fn identify(app: *App, r: *Request, h: Headers, visit: network.Visit) E!Visitor {
         if (h.authorization.len > 0) {
             const at = std.mem.findScalar(u8, h.authorization, ' ') orelse 0;
             const key = if (std.ascii.eqlIgnoreCase(h.authorization[0..at], "bearer")) rules.trim(h.authorization[at..]) else "";
             const actor = app.checkKey(r, key) catch |e| {
                 return if (e == error.Known and r.status != 500) .{ .failed = true } else e;
             };
-            return .{ .actor = actor };
+            return .{ .actor = actor, .how = .key };
         }
-        var it = std.mem.splitScalar(u8, h.cookie, ';');
-        const cookie = while (it.next()) |c| {
-            if (std.mem.cutPrefix(u8, std.mem.trim(u8, c, " "), "boardie=")) |t| break t;
-        } else return .{};
-        var hash: [32]u8 = undefined;
-        Sha256.hash(cookie, &hash, .{});
-        var b: [43]u8 = undefined;
-        const token = std.base64.url_safe_no_pad.Encoder.encode(&b, &hash);
-        const c = try app.boards.db.read(r);
-        defer app.boards.db.done(r, c);
-        if (!try store.hasSession(c, r, token)) return .{};
-        const account = try store.account(c, r) orelse return .{};
-        return .{ .actor = .{ .owner = account.owner }, .signed_in = true };
+        const token = h.cookieNamed(app.cookie);
+        if (token.len > 0) if (try app.access.session(r, token)) |s| if (s.owner.len > 0) {
+            return .{ .actor = .{ .owner = s.owner }, .signed_in = true, .browser = true, .how = .session, .not_local = app.network.notLocal(visit) };
+        };
+        const why = app.network.notLocal(visit);
+        const nobody: Visitor = .{ .browser = true, .not_local = why };
+        if (why != null and why != .hidden) return nobody;
+        const account = try app.access.account(r) orelse return nobody;
+        if (!account.skips() or (why == .hidden and !account.hidden_is_local)) return nobody;
+        return .{ .actor = .{ .owner = account.owner }, .signed_in = !account.canSignIn(), .browser = true, .how = .local };
     }
 
     fn checkKey(app: *App, r: *Request, key: []const u8) E!boards.Actor {
         if (!std.mem.startsWith(u8, key, "kb_")) return r.fail(401, "This access has ended. Connect again.", .{});
-        var hash: [32]u8 = undefined;
-        Sha256.hash(key, &hash, .{});
-        const found = found: {
-            const c = try app.boards.db.read(r);
-            defer app.boards.db.done(r, c);
-            break :found try store.agentByKey(c, r, &hash);
-        };
-        const g = found orelse return r.fail(401, "This key doesn’t work. It may have been disconnected.", .{});
-        if (g.paused) return r.fail(403, "The owner has paused your access. Only they can resume it, in Settings, under “Agents and scripts”.", .{});
-        const now = r.now();
-        if (g.last_active == null or now.us - g.last_active.?.us > 60_000_000) {
-            app.boards.db.writing.lockUncancelable(r.io);
-            defer app.boards.db.writing.unlock(r.io);
-            try store.touchAgent(&app.boards.db.writer, r, g.id, now);
+        return app.access.checkKey(r, key);
+    }
+
+    pub fn giveCookie(app: *App, r: *Request, name: []const u8, value: []const u8, seconds: u32) E!void {
+        const secure = if (app.config.https) "; Secure" else "";
+        try r.headers.append(r.a, .{ .name = "set-cookie", .value = try r.print("{s}={s}; Path=/; Max-Age={d}; HttpOnly; SameSite=Lax{s}", .{ name, value, seconds, secure }) });
+    }
+
+    /// Tells visitors apart: by browser when it signed in before, and by address otherwise.
+    fn counted(app: *App, r: *Request, h: Headers, visit: network.Visit) E![]const u8 {
+        if (app.access.knownBrowser(h.cookieNamed(app.known_cookie))) |id| return r.print("browser {s}", .{id});
+        return app.network.client(visit)[0].counted(try r.a.create([32]u8));
+    }
+
+    /// Whether the account is linked to the provider that is set up now.
+    pub fn linked(app: *const App, a: store.Account) bool {
+        const p = app.config.oidc orelse return false;
+        return a.oidc_subject.len > 0 and eql(u8, a.oidc_issuer, p.issuer);
+    }
+
+    /// Everything that comes before the answer to a request: who it is, and whether they may.
+    fn enter(app: *App, r: *Request, method: []const u8, q: Query, h: Headers, body: []const u8, peer: network.Address) E!Call {
+        const visit = h.visit(peer);
+        const v = try app.identify(r, h, visit);
+        if (h.authorization.len == 0) {
+            if (h.foreign(method)) return r.fail(403, "This request came from another website.", .{});
+            if (app.network.unknownProxy(visit)) app.warnOfProxy(visit.peer);
+            if (v.how == .session and app.access.knownBrowser(h.cookieNamed(app.known_cookie)) == null)
+                try app.giveCookie(r, app.known_cookie, try app.access.newBrowser(r), access.known_time);
         }
-        return .{ .owner = g.owner, .agent = g.id, .name = g.name, .color = g.color, .icon = g.icon, .read_only = g.read_only };
+        const who = if (v.actor != null and v.actor.?.automated()) v.actor.?.agent.? else try app.counted(r, h, visit);
+        // The reason a key was refused stays in the request.
+        if (!try app.requests.allows(r.io, who)) return tooMany(r, "Too many requests. Wait a moment and try again.");
+        return .{ .app = app, .r = r, .h = h, .visit = visit, .v = v, .q = q, .body = body };
+    }
+
+    /// Unknown proxies that were logged. Anyone can seem to be one, so it stops after a few.
+    var warned: [10]network.Address = undefined;
+    var warned_len: usize = 0;
+    var warning: Io.Mutex = .init;
+
+    fn warnOfProxy(app: *App, a: network.Address) void {
+        warning.lockUncancelable(app.io);
+        defer warning.unlock(app.io);
+        for (warned[0..warned_len]) |x| if (x.eql(a)) return;
+        if (warned_len == warned.len) return;
+        warned[warned_len] = a;
+        warned_len += 1;
+        std.log.warn("a visit came through a reverse proxy that Boardie doesn’t know, so everyone behind it counts as one visitor. If the proxy is yours, list its address in BOARDIE_TRUSTED_PROXIES, and let it add the visitor’s address to X-Forwarded-For. Its address is {f}", .{a});
     }
 
     // Answers
 
-    fn answer(app: *App, r: *Request, method: []const u8, path: []const u8, query: Query, h: Headers, body: []const u8) E!Reply {
-        if (std.mem.cutPrefix(u8, path, "/api/v1")) |rest| return app.api(r, method, rest, query, h, body);
-        if (isPage(path)) return app.page(r, path, h);
+    fn answer(app: *App, r: *Request, method: []const u8, path: []const u8, query: Query, h: Headers, body: []const u8, peer: network.Address) E!Reply {
+        const rest = std.mem.cutPrefix(u8, path, "/api/v1");
+        if (rest == null and !isPage(path)) return nothing(r);
+        var c = try app.enter(r, method, query, h, body, peer);
+        if (rest) |x| return api(&c, method, x);
+        if (isPage(path)) return page(&c, path);
         return nothing(r);
     }
 
     fn nothing(r: *Request) E {
         return r.fail(404, "There is nothing at this address.", .{});
-    }
-
-    fn json(r: *Request, v: anytype) E!Reply {
-        return .{ .kind = "application/json", .body = try rules.json(r.a, v) };
     }
 
     fn take(comptime T: type, r: *Request, body: []const u8) E!T {
@@ -403,21 +610,37 @@ const App = struct {
         };
     }
 
-    fn api(app: *App, r: *Request, method: []const u8, path: []const u8, q: Query, h: Headers, body: []const u8) E!Reply {
-        const v = try app.identify(r, h);
+    fn api(c: *Call, method: []const u8, path: []const u8) E!Reply {
+        const r, const q, const body = .{ c.r, c.q, c.body };
         const found, const id = Route.find(method, path);
-        if (found == .@"GET /session") return json(r, try app.session(r, v));
-        if (v.failed) return error.Known;
-        const actor = v.actor orelse return r.fail(401, "Sign in, or use a valid key.", .{});
-        const b = &app.boards;
-        if (!eql(u8, method, "GET")) {
-            const site = h.@"sec-fetch-site";
-            if (v.signed_in and site.len > 0 and !eql(u8, site, "same-origin") and !eql(u8, site, "none")) return r.fail(403, "This request came from another website.", .{});
-            if (actor.read_only) return r.fail(403, "You have read-only access, so you can’t change anything. The owner can change that in Settings, under “Agents and scripts”.", .{});
-        }
-        const change: Change = .{ .app = app, .r = r, .actor = actor, .client = if (h.@"boardie-client".len <= 64) h.@"boardie-client" else "" };
+        if (found == .@"GET /session") return json(r, try session(c));
+        if (c.v.failed) return error.Known;
+        const public = found != null and found.?.public();
+        if (c.v.actor == null and !public) return r.fail(401, "Sign in, or use a valid key.", .{});
+        const actor = c.v.actor orelse boards.Actor{ .owner = "" };
+        if (actor.read_only and !eql(u8, method, "GET")) return r.fail(403, "You have read-only access, so you can’t change anything. The owner can change that in Settings, under “Agents and scripts”.", .{});
+        const b = &c.app.boards;
+        const change = c;
         switch (found orelse return nothing(r)) {
             .@"GET /session" => unreachable,
+            .@"POST /session" => return signin.signIn(c),
+            .@"DELETE /session" => return signin.signOut(c),
+            .@"POST /setup" => return signin.setup(c),
+            .@"POST /setup/skip" => return signin.skip(c),
+            .@"PUT /password" => return signin.addPassword(c),
+            .@"POST /password" => return signin.changePassword(c),
+            .@"POST /password/forgot" => return signin.forgot(c),
+            .@"POST /password/reset" => return signin.reset(c),
+            .@"GET /settings/sign-in" => return signin.settings(c),
+            .@"PATCH /settings/sign-in" => return signin.changeSettings(c),
+            .@"GET /agents" => return signin.agents(c),
+            .@"POST /agents" => return signin.addAgent(c),
+            .@"PATCH /agents/*" => return signin.changeAgent(c, id),
+            .@"DELETE /agents/*" => return signin.disconnect(c, id),
+            .@"POST /boards" => return change.save(Tx.createBoard, .{try take(m.NewBoard, r, body)}),
+            .@"POST /boards/*/archive" => return change.save(Tx.archiveBoard, .{id}),
+            .@"POST /boards/*/restore" => return change.save(Tx.restoreBoard, .{id}),
+            .@"DELETE /boards/*" => return change.save(Tx.deleteBoard, .{id}),
             .@"GET /boards" => return json(r, try b.boards(r, actor)),
             .@"GET /boards/*" => {
                 var lists: std.ArrayList([]const u8) = .empty;
@@ -483,39 +706,36 @@ const App = struct {
         }
     }
 
-    const Change = struct {
-        app: *App,
-        r: *Request,
-        actor: boards.Actor,
-        client: []const u8,
-
-        fn save(c: Change, comptime f: anytype, args: anytype) E!Reply {
-            const d = try c.app.boards.change(c.r, c.actor, c.client, f, args);
-            if (@TypeOf(d.value) == void) return .{ .status = 204, .seq = d.seq };
-            var reply = try json(c.r, d.value);
-            reply.seq = d.seq;
-            return reply;
-        }
-    };
-
     // Pages
 
-    fn session(app: *App, r: *Request, v: Visitor) E!Session {
-        const c = try app.boards.db.read(r);
-        defer app.boards.db.done(r, c);
-        const account = try store.account(c, r);
+    fn session(c: *Call) E!Session {
+        const app, const v = .{ c.app, c.v };
+        const account = try app.access.account(c.r);
+        const new = account == null;
+        const open = !new and v.actor != null;
         return .{
-            .state = if (account == null) "setup" else if (v.actor == null) "signed-out" else "open",
+            .state = if (new) "setup" else if (open) "open" else "signed-out",
             .signedIn = v.signed_in,
-            .readOnly = if (v.actor != null and v.actor.?.read_only) true else null,
-            .noPassword = if (account != null and !account.?.has_password) true else null,
+            .readOnly = truth(open and v.actor.?.read_only),
+            .oidcName = if (app.config.oidc) |p| p.name else null,
+            .oidcLinked = truth(!new and app.linked(account.?)),
+            .maxUploadMb = app.config.max_upload_mb,
+            .askLocal = truth(open and v.signed_in and eql(u8, account.?.local_sign_in, "unset")),
+            .canSkip = truth(new and v.browser and v.not_local == null),
+            .notLocal = if (new) v.not_local else null,
+            .noPassword = truth(!new and account.?.password_hash.len == 0),
         };
     }
 
-    fn page(app: *App, r: *Request, path: []const u8, h: Headers) E!Reply {
+    /// True, or left out.
+    fn truth(v: bool) ?bool {
+        return if (v) true else null;
+    }
+
+    fn page(call: *Call, path: []const u8) E!Reply {
+        const app, const r, const v = .{ call.app, call.r, call.v };
         const Boot = struct { session: Session, seq: i64 = 0, boards: ?[]const m.BoardSummary = null, board: ?m.BoardView = null, card: ?m.CardView = null };
-        const v = try app.identify(r, h);
-        var boot: Boot = .{ .session = try app.session(r, v) };
+        var boot: Boot = .{ .session = try session(call) };
         const open = eql(u8, boot.session.state, "open");
         var status: u16 = 200;
         var name: []const u8 = "";
@@ -546,11 +766,11 @@ const App = struct {
 
     // The live stream
 
-    fn follow(app: *App, r: *Request, h: Headers, q: Query) E!Stream {
+    fn follow(app: *App, r: *Request, h: Headers, q: Query, peer: network.Address) E!Stream {
         // Listening starts first, so nothing falls between that and what is read.
         var news = app.boards.hub.follow(app.io);
         errdefer news.leave(app.io);
-        const v = try app.identify(r, h);
+        const v = (try app.enter(r, "GET", q, h, "", peer)).v;
         if (v.failed) return error.Known;
         const actor = v.actor orelse return r.fail(401, "Sign in, or use a valid key.", .{});
         const c = try app.boards.db.read(r);
@@ -564,9 +784,9 @@ const App = struct {
         var keep: std.heap.ArenaAllocator = .init(app.gpa);
         errdefer keep.deinit();
         const k = keep.allocator();
-        const headers: Headers = .{ .authorization = try k.dupe(u8, h.authorization), .cookie = try k.dupe(u8, h.cookie) };
+        const headers = try h.copy(k);
         const owner, const kept_board = .{ try k.dupe(u8, actor.owner), try k.dupe(u8, on) };
-        return .{ .app = app, .keep = keep, .headers = headers, .owner = owner, .automated = actor.automated(), .board = kept_board, .after = from, .news = news };
+        return .{ .app = app, .keep = keep, .headers = headers, .peer = peer, .visitor = .{ .how = v.how }, .owner = owner, .automated = actor.automated(), .board = kept_board, .after = from, .news = news };
     }
 };
 
@@ -579,6 +799,8 @@ const Stream = struct {
     app: *App,
     keep: std.heap.ArenaAllocator,
     headers: Headers,
+    peer: network.Address,
+    visitor: Visitor,
     owner: m.Id,
     automated: bool,
     board: m.Id,
@@ -616,6 +838,11 @@ const Stream = struct {
                 behind = try s.catchUp(w);
             } else switch (s.news.hear(io, said.addDuration(.{ .raw = heartbeat, .clock = .awake }))) {
                 .nothing => try w.writeAll("event: ping\ndata: {}\n\n"),
+                .check => {
+                    if (!try s.welcome()) return body.end();
+                    checked = .now(io, .awake);
+                    continue;
+                },
                 .behind => {
                     behind = true;
                     continue;
@@ -651,7 +878,7 @@ const Stream = struct {
         var arena = s.app.takeArena();
         defer s.app.giveArena(arena);
         var r: Request = .{ .io = s.app.io, .a = arena.allocator() };
-        return (try s.app.identify(&r, s.headers)).actor != null;
+        return s.visitor.holds(try s.app.identify(&r, s.headers, s.headers.visit(s.peer)));
     }
 
     /// Sends events from the database, and says whether there may be more.
@@ -683,4 +910,7 @@ const Stream = struct {
 
 test {
     _ = rules;
+    _ = network;
+    _ = access;
+    _ = @import("limits.zig");
 }

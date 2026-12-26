@@ -27,6 +27,10 @@ var (
 )
 
 func start() {
+	// A server that runs already, for a computer without Docker.
+	if server = os.Getenv("BOARDIE_TEST_POSTGRES_URL"); server != "" {
+		return
+	}
 	image := os.Getenv("BOARDIE_TEST_POSTGRES")
 	if image == "" {
 		image = "postgres:18-alpine"
@@ -64,7 +68,7 @@ func URL(t testing.TB) string {
 		t.Fatal(err)
 	}
 	defer c.Close(ctx)
-	name := fmt.Sprintf("test%d", n.Add(1))
+	name := fmt.Sprintf("test%d_%d", os.Getpid(), n.Add(1))
 	if _, err := c.Exec(ctx, "CREATE DATABASE "+name); err != nil {
 		t.Fatal(err)
 	}

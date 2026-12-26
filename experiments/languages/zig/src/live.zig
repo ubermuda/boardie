@@ -35,6 +35,8 @@ pub const Hub = struct {
     /// How many have been told.
     count: u64 = 0,
     followers: usize = 0,
+    /// How often access may have ended for somebody.
+    checks: u64 = 0,
     lock: Io.Mutex = .init,
     news: Io.Condition = .init,
 
@@ -55,24 +57,37 @@ pub const Hub = struct {
         h.lock.lockUncancelable(io);
         defer h.lock.unlock(io);
         h.followers += 1;
-        return .{ .hub = h, .next = h.count };
+        return .{ .hub = h, .next = h.count, .checks = h.checks };
+    }
+
+    /// Makes everyone who follows check that they still may.
+    pub fn recheck(h: *Hub, io: Io) void {
+        h.lock.lockUncancelable(io);
+        defer h.lock.unlock(io);
+        h.checks += 1;
+        h.news.broadcast(io);
     }
 };
 
 pub const Follower = struct {
     hub: *Hub,
     next: u64,
+    checks: u64,
 
-    pub const Heard = union(enum) { said: *Said, behind, nothing };
+    pub const Heard = union(enum) { said: *Said, behind, nothing, check };
 
     /// Waits for the next event until a moment.
     pub fn hear(f: *Follower, io: Io, until: Io.Clock.Timestamp) Heard {
         const h = f.hub;
         h.lock.lockUncancelable(io);
         defer h.lock.unlock(io);
-        while (f.next == h.count) h.news.waitTimeout(io, &h.lock, .{ .deadline = until }) catch {
-            if (f.next == h.count) return .nothing;
+        while (f.next == h.count and f.checks == h.checks) h.news.waitTimeout(io, &h.lock, .{ .deadline = until }) catch {
+            if (f.next == h.count and f.checks == h.checks) return .nothing;
         };
+        if (f.checks != h.checks) {
+            f.checks = h.checks;
+            return .check;
+        }
         if (h.count - f.next > Hub.room) {
             f.next = h.count;
             return .behind;

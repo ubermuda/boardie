@@ -37,6 +37,8 @@ if (step === 'fill') {
   // The demo is a program of its own. A new file or folder at the top needs a line in .dockerignore.
   const known = files(execFileSync('git', ['ls-files', '-co', '--exclude-standard']).toString()).filter((f) => !f.startsWith('demo/') && fs.existsSync(f))
   assert.deepEqual(packed.sort(), known, 'the source is every file that belongs to the repository, and no other')
+  const licenses = (await call('GET', '/licenses.txt')).toString()
+  for (const part of ['Go 1.', 'modernc.org/sqlite', 'preact', 'lucide']) assert.ok(licenses.includes(`\n${part}`), `${part} is in the license notices`)
   const s = { board: b.id, card: c.id }
   fs.writeFileSync(state, JSON.stringify({ ...s, all: await everything(s) }))
 } else if (step === 'empty') {

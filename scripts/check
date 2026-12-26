@@ -16,11 +16,12 @@ web() (
 )
 server() (
 	set -eo pipefail
-	unformatted=$(docker run --rm -v "$PWD":/src -w /src "$(scripts/image server)" gofmt -l cmd internal demo)
+	unformatted=$(docker run --rm -v "$PWD":/src -w /src "$(scripts/image server)" gofmt -l cmd internal demo scripts)
 	[ -z "$unformatted" ] || { echo "Not formatted: $unformatted"; exit 1; }
 	docker run --rm -v "$PWD":/src -w /src "$(scripts/image sqlc)" diff
 	scripts/go run ./cmd/boardie openapi | cmp - web/openapi.json || { echo "web/openapi.json is out of date. Run: just generate"; exit 1; }
 	scripts/go vet ./...
+	scripts/go run ./scripts/notices -web ./cmd/boardie ./cmd/cli
 	scripts/go test ./internal/...
 	scripts/go -C demo vet ./...
 	scripts/go -C demo test ./...

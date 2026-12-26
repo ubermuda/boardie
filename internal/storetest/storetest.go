@@ -36,6 +36,7 @@ func Run(t *testing.T, open func(testing.TB) DB) {
 		"delete":        testDelete,
 		"description":   testDescription,
 		"descriptions":  testKeptDescriptions,
+		"text sizes":    testTextSizes,
 		"checklists":    testChecklists,
 		"full list":     testFullChecklist,
 		"comments":      testComments,
@@ -400,6 +401,31 @@ func testDescription(t *testing.T, f *fixture) {
 	equal(t, must(f.s.PreviousDescription(f.ctx, v.History[0].ID))(t).Text, "two")
 	none := ""
 	equal(t, must(f.s.UpdateCard(f.ctx, c.ID, boards.CardPatch{Description: &none}))(t).HasDescription, false)
+}
+
+func testTextSizes(t *testing.T, f *fixture) {
+	b := f.board(t)
+	list := b.Lists[0].ID
+	size := func(texts, comments, card int64, c core.ID) {
+		t.Helper()
+		equal(t, must(f.db.DescriptionsSize(f.ctx, list))(t), texts)
+		equal(t, must(f.db.ListCommentsSize(f.ctx, list))(t), comments)
+		equal(t, must(f.db.CommentsSize(f.ctx, c))(t), card)
+	}
+	c, old := f.add(t, list, "a"), f.add(t, list, "archived")
+	size(0, 0, 0, c.ID)
+	for _, id := range []core.ID{c.ID, old.ID} {
+		text := "héé" // in bytes
+		must(f.s.UpdateCard(f.ctx, id, boards.CardPatch{Description: &text}))(t)
+		must(f.s.CreateComment(f.ctx, id, nil, "é"))(t)
+		must(f.s.CreateComment(f.ctx, id, nil, "abc"))(t)
+	}
+	size(10, 10, 5, c.ID)
+	if err := f.s.ArchiveCard(f.ctx, old.ID); err != nil {
+		t.Fatal(err)
+	}
+	size(5, 5, 5, c.ID)
+	size(5, 5, 5, old.ID)
 }
 
 func testKeptDescriptions(t *testing.T, f *fixture) {

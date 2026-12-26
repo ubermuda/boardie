@@ -2,9 +2,12 @@ package api
 
 import (
 	"context"
+	"errors"
 	"io"
 	"mime"
+	"mime/multipart"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -27,26 +30,29 @@ func (s *Server) attachmentRoutes(api huma.API) {
 			return
 		}
 		takeTime(w)
-		next(ctx)
+		r.Body = http.MaxBytesReader(w, r.Body, upload.MaxBodyBytes)
+		parts, _ := r.MultipartReader()
+		next(huma.WithValue(ctx, formKey{}, uploadForm{parts}))
 	}}
-	type form struct {
-		ID   string        `form:"id" required:"false" doc:"Choose the ID yourself"`
-		File huma.FormFile `form:"file" required:"true"`
-	}
-	add(api, upload, func(ctx context.Context, in *struct {
-		ByCard
-		RawBody huma.MultipartFormFiles[form]
-	}) (attachments.Attachment, error) {
-		defer in.RawBody.Form.RemoveAll()
-		f := in.RawBody.Data()
-		defer f.File.Close()
-		var id *core.ID
-		if f.ID != "" {
-			chosen := core.ID(f.ID)
-			id = &chosen
+	add(api, upload, func(ctx context.Context, in *ByCard) (a attachments.Attachment, err error) {
+		file, name, id, err := ctx.Value(formKey{}).(uploadForm).read(s.Config.MaxUploadMB)
+		if file != nil {
+			defer os.Remove(file.Name())
+			defer file.Close()
 		}
-		return s.Attachments.Add(ctx, in.ID, id, f.File.Filename, f.File)
+		if err != nil {
+			return a, err
+		}
+		return s.Attachments.Add(ctx, in.ID, id, name, file)
 	})
+	// Only for the reference. The library would read all of the form if it knew before.
+	api.OpenAPI().Paths[Prefix+upload.Path].Post.RequestBody = &huma.RequestBody{Content: map[string]*huma.MediaType{"multipart/form-data": {
+		Schema: &huma.Schema{Type: "object", Required: []string{"file"}, Properties: map[string]*huma.Schema{
+			"id":   {Type: "string", Description: "Choose the ID yourself"},
+			"file": {Type: "string", Format: "binary", ContentEncoding: "binary", Extensions: map[string]any{"contentMediaType": "application/octet-stream"}},
+		}},
+		Encoding: map[string]*huma.Encoding{"id": {ContentType: "text/plain"}, "file": {ContentType: "application/octet-stream"}},
+	}}}
 	do(api, operation("DELETE", "/attachments/{id}", "delete-attachment", inFiles, "Remove an attachment", "For good."),
 		func(ctx context.Context, in *ByID) error { return s.Attachments.Delete(ctx, in.ID) })
 	for _, preview := range []bool{false, true} {
@@ -67,6 +73,74 @@ func (s *Server) attachmentRoutes(api huma.API) {
 			}}, nil
 		})
 	}
+}
+
+// uploadForm is a form with a file. The file goes to the disk while it arrives. Go's own way
+// to read a form can keep 10 MB of the other fields in memory, for each upload.
+type uploadForm struct{ parts *multipart.Reader }
+
+type formKey struct{}
+
+var errNoFile = core.Invalid("Send a form with the file in the field “file”.")
+
+// read returns the file, which the caller removes, also after an error.
+func (u uploadForm) read(mostMB int64) (file *os.File, name string, id *core.ID, err error) {
+	if u.parts == nil {
+		return nil, "", nil, errNoFile
+	}
+	for {
+		p, err := u.parts.NextPart()
+		if err == io.EOF && file != nil {
+			return file, name, id, nil
+		}
+		if err != nil {
+			return file, "", nil, badForm(err, mostMB)
+		}
+		switch {
+		case p.FormName() == "id":
+			b, err := io.ReadAll(io.LimitReader(p, 100))
+			if err != nil {
+				return file, "", nil, badForm(err, mostMB)
+			}
+			if chosen := core.ID(b); chosen != "" {
+				id = &chosen
+			}
+		case p.FormName() == "file" && p.FileName() != "" && file == nil:
+			if file, err = os.CreateTemp("", "upload-"); err != nil {
+				return nil, "", nil, err
+			}
+			name = p.FileName()
+			// What can't be written is our problem, and what can't be read is theirs.
+			if _, err := io.Copy(file, reading{p}); err != nil {
+				var theirs *readError
+				if errors.As(err, &theirs) {
+					err = badForm(theirs.error, mostMB)
+				}
+				return file, "", nil, err
+			}
+		}
+	}
+}
+
+func badForm(err error, mostMB int64) error {
+	var large *http.MaxBytesError
+	if errors.As(err, &large) {
+		return tooLarge(mostMB)
+	}
+	return errNoFile
+}
+
+type (
+	reading   struct{ io.Reader }
+	readError struct{ error }
+)
+
+func (r reading) Read(b []byte) (int, error) {
+	n, err := r.Reader.Read(b)
+	if err != nil && err != io.EOF {
+		err = &readError{err}
+	}
+	return n, err
 }
 
 func tooLarge(mb int64) error { return core.TooLarge("That file is over the %d MB limit.", mb) }

@@ -265,6 +265,18 @@ func (d *DB) ListComments(ctx context.Context, list core.ID) ([]boards.Comment, 
 	return each(rows, err, func(r db.ListCommentsRow) boards.Comment { return comment(db.CommentsRow(r)) })
 }
 
+func (d *DB) DescriptionsSize(ctx context.Context, list core.ID) (int64, error) {
+	return d.q(ctx).DescriptionsSize(ctx, list)
+}
+
+func (d *DB) ListCommentsSize(ctx context.Context, list core.ID) (int64, error) {
+	return d.q(ctx).ListCommentsSize(ctx, list)
+}
+
+func (d *DB) CommentsSize(ctx context.Context, card core.ID) (int64, error) {
+	return d.q(ctx).CommentsSize(ctx, card)
+}
+
 func (d *DB) ExistingCards(ctx context.Context, ids []core.ID) ([]core.ID, error) {
 	return d.q(ctx).ExistingCards(ctx, ids)
 }

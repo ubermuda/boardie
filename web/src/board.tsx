@@ -2,7 +2,7 @@ import { Bar, Page } from './bar'
 import { Component, type JSX } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { signal, useComputed } from '@preact/signals'
-import { Archive, Clock, Eye, Share as Out, Users } from 'lucide'
+import { Archive, ArrowLeft, ArrowRight, Clock, Eye, Share as Out, Users } from 'lucide'
 import { archiveBoard, archiveCard, archiveList, boardColors, createCard, createList, listColors, moveCard, moveList, renameCard, updateBoard, updateList } from './actions'
 import { cardContext, CardMenu, cardMenu, held, menuAt } from './cardmenu'
 import { cancel, drag, dropped, ghost, missed, over, press } from './drag'
@@ -15,7 +15,7 @@ import { toast } from './toast'
 import type { Card, List } from './types'
 import { Act, By, Check, Clip, Cog, Dots, Edit, focus, Fold, Heads, icon, later, list as names, Mark, nameOf, others, plural, Plus, Pop, question, saving, Speech, State, Text, useLeave, Wait } from './ui'
 
-const Past = icon(Clock), Box = icon(Archive), Give = icon(Out), Group = icon(Users), Look = icon(Eye, 14)
+const Past = icon(Clock), Box = icon(Archive), Give = icon(Out), Group = icon(Users), Look = icon(Eye, 14), Left = icon(ArrowLeft), Right = icon(ArrowRight)
 const Share = later(() => import('./rest').then((m) => m.Share))
 const reads = () => role.value === 'read'
 
@@ -164,10 +164,12 @@ function ListMenu({ list: l, index, last, collapse }: { list: List; index: numbe
         onKeyDown={(e) => { if (e.key === 'Enter') { e.currentTarget.blur(); close() } }}
         onChange={(e) => { const n = Math.min(9999, Math.max(0, parseInt(e.currentTarget.value, 10) || 0)); if (n !== l.cardLimit) updateList(l.id, { cardLimit: n }) }} />
       <p class="hint" style="margin:6px 0 8px">Past the limit the list is outlined. You can still add cards.</p>
-      {index > 0 && <button class="item" onClick={() => moveList(l.boardId, l.id, index - 1)}>Move left</button>}
-      {!last && <button class="item" onClick={() => moveList(l.boardId, l.id, index + 1)}>Move right</button>}
-      <button class="item" onClick={collapse}>Collapse</button>
-      <button class="item" onClick={() => { close(); question.value = { title: `Archive ${l.name}?`, text: 'The list and its cards leave the board. You can bring them back from the archive.', label: 'Archive', safe: true, yes: () => { if (adding.peek() === l.id) adding.value = null; archiveList(l.boardId, l.id) } } }}>Archive list</button>
+      <div class="abreast">
+        <button class="item" disabled={!index} onClick={() => moveList(l.boardId, l.id, index - 1)}><Left />Move left</button>
+        <button class="item" disabled={last} onClick={() => moveList(l.boardId, l.id, index + 1)}><Right />Move right</button>
+        <button class="item" onClick={collapse}><Fold size={16} />Collapse</button>
+        <button class="item" onClick={() => { close(); question.value = { title: `Archive ${l.name}?`, text: 'The list and its cards leave the board. You can bring them back from the archive.', label: 'Archive', safe: true, yes: () => { if (adding.peek() === l.id) adding.value = null; archiveList(l.boardId, l.id) } } }}><Box />Archive list</button>
+      </div>
     </Pop>
   )
 }

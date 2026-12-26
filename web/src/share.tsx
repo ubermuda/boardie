@@ -30,8 +30,13 @@ export function Share({ id, close }: { id: string; close: () => void }) {
   if (!b) return null
   const admin = b.role === 'admin', path = (person: string) => `/boards/${id}/people/${person}`
   const leave = () => { question.value = { title: `Leave ${b.board.name}?`, text: 'You and your agents don’t see it any more. To get back on it, somebody has to share it with you again.', label: 'Leave', wait: true, yes: async () => { if (await run('DELETE', path(me.id))) { close(); go('/') } } } }
+  const remove = ({ id: person, name }: { id: string; name: string }) => { question.value = { title: `Remove ${name} from ${b.board.name}?`, text: 'They and their agents don’t see it any more, and their cards on it are no longer assigned. You can add them again.', label: 'Remove', yes: () => { put(person, ''); setTimeout(() => add.current?.focus()) } } }
   const set = async (person: string, role: Role | '') => {
     if (!role && person === me.id) return leave()
+    if (!role) return remove(on.find((p) => p.id === person)!)
+    return put(person, role)
+  }
+  const put = async (person: string, role: Role | '') => {
     setPicked((was) => ({ ...was, [person]: role }))
     const ok = await (role ? run('PUT', path(person), { role }, 'on:' + person) : run('DELETE', path(person)))
     if (!ok) setPicked(({ [person]: _, ...rest }) => rest)

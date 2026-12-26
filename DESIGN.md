@@ -89,7 +89,8 @@ Corners are variables at the top of `web/src/style.css`. Always use those:
 | `--r-bubble` | Comments, except their top left corner | 20 px |
 
 What sits inside something never has larger corners than what is around it, except the
-bubble of a comment. Faces, radio buttons, and the loading ring are always circles.
+bubble of a comment. Radio buttons, the loading ring, and faces are always circles, except
+the faces in comments.
 
 ## The bar
 
@@ -97,8 +98,8 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
 - ★ The bird opens a menu to switch boards, which can also start a new one. It ends with
   "All boards", so "Boards" can disappear on a phone, and "Archive". The bird is still a
   link to all boards, for a new tab.
-- ★ All the links are on the right: Boards, Shortcuts, Settings. The archive is only in the
-  menu on the bird, also on a phone.
+- ★ All the links are on the right: Boards and Shortcuts. The archive is only in the menu
+  on the bird, also on a phone.
 - ★ An extra for the season is an icon before the links, which turns it on and off. While it
   is on, the icon has the same background as the page that is open.
 - ★ The board name is close to the bird: 16 px, or 10 px on a phone.
@@ -112,9 +113,9 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
 - The faces of the others on a board are next to its name, and open the window to share it. A
   board that can only be read has an eye and "Read-only" beside them. On a phone that is only
   the eye. There is no cog then, because there is nothing to set.
-- The person's own face is at the right end. Its menu says who is here, and leads to the
-  settings and to somebody else. On a phone *Settings* is only there, because the bar has no
-  room for both.
+- The person's own face is at the right end. Its menu says who is here, and leads to
+  somebody else. ★ *Settings* is only there, not in the bar. While the settings are open, the
+  face has the background of the page that is open.
 - In a window of its own, the title bar or status bar above it has the same color, in the
   theme picked in the app.
 
@@ -150,6 +151,8 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
   out, so that the others keep their place. The arrow keys go through it, and closing it
   gives the focus back. Typing goes to the item that starts with it. A board or a list has a dot in its color instead of an icon, and
   the one that is open has the background of something selected.
+- ★ In the menu of a list, *Move left* and *Move right* are side by side, and so are *Collapse*
+  and *Archive list*.
 - When a menu doesn't fit, the boards in it scroll, and what is under the line stays.
 - After a click nothing stays focused where it can't be seen, or a stray Space would press
   it again. After a key, the focus stays with what was used.
@@ -332,6 +335,8 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
 - ★ On a touch screen they are in a menu instead, behind three dots in the same place.
 - ★ The oldest comment is first. The box to write one is under the newest, and stays in
   view while it is used. When it is out of sight, a button next to the title goes to it.
+- ★ The person's own face is next to the box to write one.
+- ★ The bottom left corner of a face in the comments is sharp, to match the bubble under it.
 - An agent's face is the logo of its app, a picture, or its initial. What people look like is
   under "People".
 - ★ A logo has no ring around it. It is as its company draws it, in its own colors or in
@@ -626,8 +631,7 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
 - ★ Inviting somebody to a board happens in that window too: their name, what they can do on
   the board, and then the link. Nobody is sent to the settings for it.
 - ★ *Remove from board* is the last choice in the menu of a person's access, under a line. It
-  asks nothing, because adding them again undoes it. Leaving a board asks, because there is no
-  way back without somebody's help.
+  asks first, and so does leaving a board.
 - A choice in that menu has a line under it that says what it allows. Use `text` in `<Choose>`.
 - Up to four faces show, on top of each other. With more, the last circle has how many.
 - What can't be changed looks like text: no button, no hand cursor, and no empty places that

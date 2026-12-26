@@ -154,15 +154,23 @@ func query(t *testing.T, tx *sql.Tx, q string) [][]any {
 	return out
 }
 
+// copied leaves out what each database has of its own.
+func copied(rows []string) []string {
+	return slices.DeleteFunc(slices.Clone(rows), func(r string) bool { return strings.HasPrefix(r, "install ") })
+}
+
 func TestCopy(t *testing.T) {
 	first := dbtest.Open(t, pgtest.URL(t))
 	fill(t, first)
 	want, wantColumns := everything(t, first)
+	want = copied(want)
+	before, _ := everything(t, first)
+	installs := slices.DeleteFunc(before, func(r string) bool { return !strings.HasPrefix(r, "install ") })
 	tables := map[string]bool{}
 	for _, r := range want {
 		tables[strings.Fields(r)[0]] = true
 	}
-	if len(tables) != len(wantColumns) {
+	if len(tables) != len(wantColumns)-1 { // without install
 		t.Fatalf("rows in %d of %d tables, add the new table to fill", len(tables), len(wantColumns))
 	}
 	from := first
@@ -171,7 +179,13 @@ func TestCopy(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, columns := everything(t, to)
+		all, columns := everything(t, to)
+		got := copied(all)
+		if install := slices.DeleteFunc(all, func(r string) bool { return !strings.HasPrefix(r, "install ") }); len(install) != 1 || slices.Contains(installs, install[0]) {
+			t.Fatalf("the copy has the ID of another install, or not one: %v", install)
+		} else {
+			installs = append(installs, install[0])
+		}
 		if !slices.Equal(columns, wantColumns) {
 			t.Fatalf("the tables differ:\n%s\n\n%s", strings.Join(columns, "\n"), strings.Join(wantColumns, "\n"))
 		}

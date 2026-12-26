@@ -1,0 +1,65 @@
+// Who is on a board, and what they can do there. An admin of the board can change it.
+import { Eye, LogOut, Pencil, ShieldCheck, UserMinus, UserPlus } from 'lucide'
+import { useEffect, useRef, useState } from 'preact/hooks'
+import { Menu } from './cardmenu'
+import { Choose } from './choose'
+import { go } from './router'
+import { loadPeople, problem, run, session, shownBoard, shownPeople } from './store'
+import type { Role } from './types'
+import { Act, Close, Dialog, icon, Mug, Plus, question, State } from './ui'
+
+const roles = [
+  { id: 'read', name: 'Read-only', text: 'See everything, change nothing', icon: icon(Eye) },
+  { id: 'write', name: 'Read and write', text: 'Add, change, and delete cards and lists', icon: icon(Pencil) },
+  { id: 'admin', name: 'Admin', text: 'Also share, rename, archive, and delete the board', icon: icon(ShieldCheck) },
+]
+const off = { id: '', name: 'Remove from board', text: 'They don’t see it any more', icon: icon(UserMinus), apart: true }
+const out = { ...off, name: 'Leave this board', text: 'You don’t see it any more', icon: icon(LogOut) }
+const Invite = icon(UserPlus)
+
+export function Share({ id, close }: { id: string; close: () => void }) {
+  const b = shownBoard(id).value, all = shownPeople.value, me = session.value.person!
+  // What was picked shows at once, until the server's answer is here.
+  const [picked, setPicked] = useState<Record<string, Role | ''>>({}), [adding, setAdding] = useState<{ keys: boolean } | null>(null)
+  const add = useRef<HTMLButtonElement>(null)
+  useEffect(() => setPicked({}), [b?.people])
+  useEffect(() => { loadPeople().catch(() => { problem.value = 'The people couldn’t be loaded. Try again.' }) }, [])
+  if (!b) return null
+  const admin = b.role === 'admin', path = (person: string) => `/boards/${id}/people/${person}`
+  const leave = () => { question.value = { title: `Leave ${b.board.name}?`, text: 'You and your agents don’t see it any more. To get back on it, somebody has to share it with you again.', label: 'Leave', wait: true, yes: async () => { if (await run('DELETE', path(me.id))) { close(); go('/') } } } }
+  const set = async (person: string, role: Role | '') => {
+    if (!role && person === me.id) return leave()
+    setPicked((was) => ({ ...was, [person]: role }))
+    const ok = await (role ? run('PUT', path(person), { role }, 'on:' + person) : run('DELETE', path(person)))
+    if (!ok) setPicked(({ [person]: _, ...rest }) => rest)
+  }
+  const on = [...b.people, ...(all ?? []).filter((p) => picked[p.id] && !b.people.some((m) => m.id === p.id)).map((p) => ({ ...p, role: picked[p.id] as Role }))].filter((p) => picked[p.id] !== '')
+  const more = all?.filter((p) => !on.some((m) => m.id === p.id)) ?? []
+  const shut = () => { setAdding(null); add.current?.focus() }
+  const r = adding && add.current!.getBoundingClientRect()
+  return (
+    <Dialog label={`Share ${b.board.name}`} width={520} close={close}>
+      <div class="head slim"><h2>{admin ? 'Share' : 'Who is on'} {b.board.name}</h2><button class="ico big" aria-label="Close" onClick={close}><Close /></button></div>
+      <div>{on.map((p) => {
+        const role = picked[p.id] || p.role, mine = p.id === me.id
+        return (
+          <div class="srow" key={p.id}><Mug p={p} class="s40" />
+            <div class="mid"><div class="strong">{p.name}</div>{mine ? <div class="hint">You</div> : p.invited && <div class="hint">Invited</div>}</div>
+            {admin ? <Choose label={`What ${p.name} can do`} value={role} options={[...roles, mine ? out : off]} pick={(to) => set(p.id, to as Role)} mark={<State id={'on:' + p.id} />} />
+              : <span class="hint">{roles.find((x) => x.id === role)!.name}</span>}
+          </div>
+        )
+      })}</div>
+      {admin ? (more.length > 0 || me.owner) && <div><button class="btn sec" ref={add} aria-haspopup="menu" aria-expanded={!!adding} onClick={(e) => setAdding({ keys: !e.detail })}><Plus />Add someone</button></div>
+        : <Act class="btn sec" quiet act={async () => leave()}>Leave this board</Act>}
+      {admin && on.length < 2 && !more.length && !me.owner && <p>Nobody else uses this Boardie yet.</p>}
+      <p class="hint">Someone’s agents can do what that person can do here, and never more.</p>
+      {r && <div class="veil" onClick={(e) => { if (e.target === e.currentTarget) shut() }}>
+        <Menu x={r.left} y={r.bottom + 6} above={r.top - 6} width={250} label="Add someone" take={adding.keys || 'menu'} close={shut}>
+          {more.map((p) => <button key={p.id} class="item" role="menuitem" onClick={() => { shut(); set(p.id, 'write') }}><Mug p={p} class="s20" /><span class="cut">{p.name}</span></button>)}
+          {me.owner && <button class="item" role="menuitem" data-apart={more.length > 0} onClick={() => { close(); go('/settings/people') }}><Invite />Invite someone new</button>}
+        </Menu>
+      </div>}
+    </Dialog>
+  )
+}

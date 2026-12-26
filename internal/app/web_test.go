@@ -41,6 +41,7 @@ func TestPages(t *testing.T) {
 		t.Errorf("card page: %d", status)
 	}
 	// The page names the later files it needs, so that they load at once.
+	owner.ok("PATCH", "/api/v1/me", map[string]any{"name": "Owner", "color": "blue"}, nil)
 	owner.ok("PATCH", "/api/v1/settings/sign-in", map[string]any{"localSignIn": "ask"}, nil)
 	for at, parts := range map[string][]string{card: {"rest"}, "/archive": {"rest"}, "/settings": {"settings"}, "/reset": {"gate", "settings"}} {
 		_, _, body := owner.send("GET", at, nil)

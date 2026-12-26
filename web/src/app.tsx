@@ -5,9 +5,10 @@ import { BoardMenu, BoardScreen } from './board'
 import { BoardsScreen } from './boards'
 import { About, answered, apple, install, offer, suggest, title } from './install'
 import { letters } from './keyboard'
+import { Me } from './me'
 import { dismiss, fresh, lines, opened, recent, show, watch } from './recap'
 import { fromCli, path, rename } from './router'
-import { boardID, boardOf, boardPath, cardID, cardPath, installed, isCard, isID, loadBoard, loadCard, online, run, session, settled, shownBoard } from './store'
+import { boardPath, cardPath, here, installed, isCard, isID, loadBoard, loadCard, online, run, session, settled, shownBoard } from './store'
 import { season, seasonal, snowing, toggleSnow } from './seasons'
 import { Switcher } from './switcher'
 import { shownToast } from './toast'
@@ -28,10 +29,9 @@ export function preload() {
 export function App() {
   const [, kind, id] = path.value.split('/')
   const s = session.value
-  const closed = s.state !== 'open' || s.askLocal || kind === 'sign-in' && (!s.signedIn || !!fromCli) || kind === 'reset' || kind === 'approve'
+  const closed = s.state !== 'open' || s.askLocal || !s.person?.named || kind === 'sign-in' && !!fromCli || /^(reset|approve|join)$/.test(kind ?? '')
   // An address has the short code. From here on it is the ID.
-  const ref = kind === 'b' && id || '', card = cardID(ref)
-  const board = card ? boardOf(card) : boardID(ref)
+  const { ref, card, board } = here.value
   const at = closed ? undefined : card && board ? cardPath(card) : board ? boardPath(board) : undefined
   // The code of something new comes a moment later, and an old one is replaced.
   useLayoutEffect(() => { if (at && at !== path.peek()) rename(at) }, [at, ref])
@@ -58,7 +58,7 @@ export function App() {
 function Find({ id, card }: { id: string; card: boolean }) {
   const [missing, setMissing] = useState(isID(id) && !card)
   useEffect(() => { if (!missing) (card ? loadCard : loadBoard)(id).catch(() => setMissing(true)) }, [id])
-  return missing ? <Page><div class="wrap"><h1>This {card ? 'card' : 'board'} doesn’t exist</h1><p class="hint big">It may have been deleted. <a href="/">See your boards</a></p></div></Page> : <main class="lists"><Wait /></main>
+  return missing ? <Page><div class="wrap"><h1>This {card ? 'card' : 'board'} doesn’t exist</h1><p class="hint big">It may have been deleted, or it isn’t shared with you any more. <a href="/">See your boards</a></p></div></Page> : <main class="lists"><Wait /></main>
 }
 
 const Flake = icon(Snowflake, 20)
@@ -73,16 +73,17 @@ function Bar({ board, at }: { board: string | undefined; at: string }) {
     addEventListener('keydown', key)
     return () => removeEventListener('keydown', key)
   }, [])
-  const here = (k: string) => at === k ? 'page' as const : undefined
+  const on = (k: string) => at === k ? 'page' as const : undefined
   return (
     <header class="top">
       <Switcher board={board} />
-      {board && <><BoardMenu key={board} id={board} /><State id={board} /></>}
+      {board && <BoardMenu key={board} id={board} />}
       <div class="gap" />
       {seasonal.value && !season() && <button class="flake" aria-label="Let it snow" aria-pressed={snowing.value} data-tip="Let it snow" onClick={toggleSnow}><Flake /></button>}
-      <a class="wide" href="/" aria-current={here('')}>Boards</a>
+      <a class="wide" href="/" aria-current={on('')}>Boards</a>
       <button class="wide" onClick={() => setKeys(true)}>Shortcuts</button>
-      <a href="/settings" aria-current={here('settings')} onPointerEnter={Settings.preload}>Settings</a>
+      <a class="wide" href="/settings" aria-current={on('settings')} onPointerEnter={Settings.preload}>Settings</a>
+      <Me />
       {keys && <Shortcuts close={() => setKeys(false)} />}
     </header>
   )

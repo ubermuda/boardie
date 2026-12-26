@@ -80,7 +80,7 @@ Then list the proxy's address in `BOARDIE_TRUSTED_PROXIES`, as IPs or ranges:
 BOARDIE_TRUSTED_PROXIES=172.26.0.0/16
 ```
 
-Without it, everyone behind the proxy counts as one visitor. The log and Settings, Sign-in say
+Without it, everyone behind the proxy counts as one visitor. The log and Settings, People say
 so when that happens. The limit on wrong passwords is then shared too, except by browsers that
 have signed in before: each of those has its own.
 

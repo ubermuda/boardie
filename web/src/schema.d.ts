@@ -1843,6 +1843,8 @@ export interface components {
             people?: components["schemas"]["Who"][];
             /** @description Who you are, or whose agent or script */
             person?: components["schemas"]["Me"];
+            /** @description People can pick who they are here, without signing in */
+            picks?: boolean;
             /** @description This agent or script can see everything on the boards, and change nothing */
             readOnly?: boolean;
             /** @description False when somebody built this version themselves */

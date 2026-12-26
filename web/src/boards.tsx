@@ -1,12 +1,16 @@
 import { signal } from '@preact/signals'
 import { useEffect, useState } from 'preact/hooks'
+import { Eye } from 'lucide'
 import { createBoard, createBoardAs } from './actions'
 import { ApiError } from './api'
 import { Page } from './bar'
 import { goodCode, suggestCode } from './codes'
 import { go } from './router'
 import { boardPath, canEdit, loadBoard, shownBoards, watchBoards } from './store'
-import { focus, plural, Plus, saving, State, useLeave, Wait } from './ui'
+import { focus, Heads, icon, others, plural, Plus, saving, State, useLeave, Wait } from './ui'
+import nest from './nest.svg?url'
+
+const Look = icon(Eye, 14)
 
 /** Whether the form for a new board is open. */
 export const newBoard = signal(false)
@@ -21,12 +25,12 @@ export function BoardsScreen() {
       <div class="head"><h1>Your boards</h1><button class="btn" onClick={() => setMaking(true)}><Plus />New board</button></div>
       {making && <NewBoard close={() => setMaking(false)} />}
       {!all && <Wait />}
-      {all?.length === 0 && !making && <div class="empty"><h2>Create your first board</h2><p class="hint big">It starts with three lists: To do, Doing and Done.</p></div>}
+      {all?.length === 0 && !making && <div class="empty"><img src={nest} width="342" height="112" alt="" /><h2>Create your first board</h2><p class="hint big">Only you see it, until you share it.<br />Boards that others share with you show up here too.</p></div>}
       <div class="tiles">{all?.map((b) => {
         const n = b.cardsPerList.reduce((t, c) => t + c, 0), early = () => { loadBoard(b.id).catch(() => {}) }
         return (
           <a key={b.id} class="tile" data-c={b.color} href={boardPath(b.id)} onPointerEnter={early} onFocus={early}>
-            <span><span class="tn">{b.name}</span><span class="ts">{plural(b.cardsPerList.length, 'list')}, {plural(n, 'card')}</span></span>
+            <span><span class="thead"><span class="tn">{b.name}</span>{b.people.length > 1 && <Heads people={others(b.people)} />}</span><span class="ts">{plural(b.cardsPerList.length, 'list')}, {plural(n, 'card')}</span>{b.role === 'read' && <span class="tag"><Look />Read-only</span>}</span>
             <State id={b.id} /><span class="bars" aria-hidden="true">{b.cardsPerList.slice(0, 6).map((c, i) => <span key={i} style={`height:${Math.min(76, 12 + c * 17)}px`} />)}</span>
           </a>
         )

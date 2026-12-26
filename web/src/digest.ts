@@ -53,7 +53,7 @@ function described(all: string[]) {
 export function actorsOf(lines: Line[]): ActorRef[] {
   const all = new Map<string, ActorRef>()
   // Whoever came first stays first, also when more happens.
-  for (const l of lines.toReversed()) all.set(l.actor.agentId ?? l.actor.name, l.actor)
+  for (const l of lines.toReversed()) all.set(l.actor.agentId ?? l.actor.personId ?? l.actor.name, l.actor)
   return [...all.values()]
 }
 

@@ -29,7 +29,7 @@ var example []byte
 // boardie is the server behind the filter.
 type boardie struct {
 	program, dir string
-	key          string // what visitors come in with
+	key          string      // what visitors come in with
 	owner        http.Client // signed in as the owner, while the board is made
 	died         chan error
 

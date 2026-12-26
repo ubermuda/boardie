@@ -1672,6 +1672,8 @@ export interface components {
             by: string;
             color: string;
             name: string;
+            /** @description They have to choose an email and password. Not on a local network where nobody signs in */
+            needsPassword: boolean;
         };
         InviteRequest: {
             /** @description They can still change it */
@@ -1688,9 +1690,10 @@ export interface components {
         JoinRequest: {
             /** @enum {string} */
             color?: "blue" | "rose" | "green" | "violet" | "teal" | "orange" | "amber" | "lime";
-            email: string;
+            /** @description Not needed when needsPassword is false, and neither is the password */
+            email?: string;
             name?: string;
-            password: string;
+            password?: string;
         };
         List: {
             /** Format: date-time */

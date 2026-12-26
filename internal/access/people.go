@@ -251,12 +251,17 @@ func (s *Service) Invited(ctx context.Context, code string) (p, by Person, err e
 }
 
 // Joining is what somebody who was invited fills in: an email and password, or the sign-in
-// they just used.
+// they just used. Trusted is for a visit from where people pick who they are, which needs neither.
 type Joining struct {
 	Face
 	Email, Password     string
 	OIDCIssuer, Subject string
+	Trusted             bool
 }
+
+// NeedsPassword says whether somebody has to choose one to come in with their invite. Whoever
+// was here before only gets a link to be able to sign in, so they always do.
+func NeedsPassword(p Person, trusted bool) bool { return !trusted || !p.Invited() }
 
 // Join lets somebody in with an invite, which then stops working.
 func (s *Service) Join(ctx context.Context, code string, j Joining) (Person, error) {
@@ -265,7 +270,7 @@ func (s *Service) Join(ctx context.Context, code string, j Joining) (Person, err
 		return Person{}, err
 	}
 	var email, secret string
-	if j.Subject == "" {
+	if j.Subject == "" && (j.Email != "" || j.Password != "" || NeedsPassword(who, j.Trusted)) {
 		if email, err = cleanEmail(j.Email); err != nil {
 			return Person{}, err
 		}

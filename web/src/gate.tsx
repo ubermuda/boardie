@@ -227,14 +227,17 @@ function Join() {
     send(async () => { const { data } = await call<Invited>('GET', '/invites/' + encodeURIComponent(code)); setAsk(data); setName(data.name) }).then((ok) => { if (ok && failed) setError(failed === 'taken' ? `This ${oidcName} account is already connected to somebody else here.` : `Signing in with ${oidcName} didn’t work. Try again.`) })
   }, [])
   if (!ask) return alert ? <section><Bird /><h1>This link doesn’t work any more</h1><p>An invite works once, for 7 days. Ask for a new one.</p><a class="btn" data-plain href="/">Open Boardie</a></section> : <Wait />
+  const title = `Join ${ask.by}’s Boardie`, text = 'You get your own boards, and see the ones that are shared with you.'
+  const join = (body: object) => call('POST', `/invites/${encodeURIComponent(code)}/join`, body).then(next)
+  if (!ask.needsPassword) return <Named title={title} text={text} name={ask.name} color={ask.color} label="Join" save={(name, color) => join({ name, color })} />
   return (
     <form onSubmit={async (e) => {
       e.preventDefault()
       if (!name.trim() || !email.includes('@') || !password) return setError('Enter your name, email, and password.')
       if (password.length < 10) return setError('Use at least 10 characters for the password.')
-      if (await send(() => call('POST', `/invites/${encodeURIComponent(code)}/join`, { name: name.trim(), email, password }))) next()
+      send(() => join({ name: name.trim(), email, password }))
     }}>
-      <Meet name={name} color={ask.color} /><div><h1>Join {ask.by}’s Boardie</h1><p class="hint big">You get your own boards, and see the ones that are shared with you.</p></div>
+      <Meet name={name} color={ask.color} /><div><h1>{title}</h1><p class="hint big">{text}</p></div>
       <div><label class="l" for="wn">Name</label><input class="field" id="wn" autocomplete="given-name" maxLength={80} value={name} onInput={(e) => setName(e.currentTarget.value)} /></div>
       <Email value={email} set={setEmail} first />
       <Password value={password} set={setPassword} fresh />

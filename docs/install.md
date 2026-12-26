@@ -113,7 +113,8 @@ you to sign in once more, because it can keep its own sign-in.
 Whoever sets up Boardie is its owner, and decides who else uses it, under Settings, People:
 
 - **Invite somebody** to get a link for them. It works once, for 7 days. Boardie doesn't send
-  it for you.
+  it for you. They choose a password with it, except on your local network when
+  [nobody signs in there](#no-sign-in-on-your-local-network). They can add one later.
 - **On your local network** people can also add themselves, when
   [nobody signs in there](#no-sign-in-on-your-local-network).
 - **Remove somebody** to end their access at once, and that of their agents. What they wrote

@@ -175,7 +175,11 @@ body:not(.dragging) .card:active { background: color-mix(in oklab, var(--act) 9%
 .dlg { position: relative } .drop { position: absolute; inset: 0; z-index: 5; pointer-events: none; border-radius: inherit; background: color-mix(in oklab, var(--dlg) 82%, transparent); outline: 3px dashed var(--act); outline-offset: -12px } .drop span { position: sticky; top: calc(50dvh - 60px); display: block; width: max-content; margin: 80px auto; padding: 12px 22px; border-radius: var(--r-button); background: var(--act); color: var(--on); font-size: 17px; font-weight: 700 }
 .sect { display: flex; align-items: center; gap: 10px } .sect svg, .kh > svg { flex: none; color: var(--soft) }
 /* What is in a section lines up with its title, past the icon. A phone has no room for that. */
-@media not (max-width: 680px) { .body section { padding-left: 26px } .body section > :is(.head, .kh, .sect) { margin-left: -26px } }
+@media not (max-width: 680px) {
+  .body section { padding-left: 26px } .body section > :is(.head, .kh, .sect) { margin-left: -26px }
+  /* A face is under that icon, so the name lines up too. */
+  .body :is(.cm, .hl) { grid-template-columns: 28px minmax(0, 1fr); gap: 6px; margin-left: -34px } .body .face { width: 28px; height: 28px; margin-top: 3px } .body .face :is(i, img) { width: 17px; height: 17px }
+}
 .desc { margin: -6px -12px -8px; padding: 8px 12px; border-radius: var(--r-card); cursor: pointer } @media (hover: hover) { .desc:hover { background: var(--panel) } } .desc.none { margin: 0; padding: 12px 14px; border: 0; color: var(--soft); background: var(--panel); font-weight: 550 } @media (hover: hover) { .desc.none:hover { background: var(--quiet); color: var(--ink) } }
 /* Shorter while the keyboard of a phone is open, so that all of it fits above that. */
 .long { display: block; field-sizing: content; min-height: 180px; max-height: calc(50dvh - var(--keys, 0px) / 2); line-height: 1.6 }

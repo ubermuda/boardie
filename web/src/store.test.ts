@@ -8,9 +8,9 @@ const card = (id: string, listId: string, position: string, title = id): Card =>
   ({ id, listId, boardId: 'b', title, position, hasDescription: false, itemsDone: 0, itemsTotal: 0, comments: 0, attachments: 0, createdAt: '' }) as Card
 const view = (seq = 1) => ({
   seq, board: { id: 'b', name: 'Board', color: 'blue', createdAt: '' },
-  role: 'admin', people: [], lists: [{ id: 'l1', name: 'One', position: 'a0' }, { id: 'l2', name: 'Two', position: 'a1' }].map((l) => ({ ...l, boardId: 'b', color: 'none', cardLimit: 0, collapsed: false })),
+  people: [], lists: [{ id: 'l1', name: 'One', position: 'a0' }, { id: 'l2', name: 'Two', position: 'a1' }].map((l) => ({ ...l, boardId: 'b', color: 'none', cardLimit: 0, collapsed: false })),
   cards: [card('x', 'l1', 'a0'), card('y', 'l1', 'a1'), card('z', 'l2', 'a0')],
-}) as Parameters<typeof internals.keepBoard>[0]
+}) as unknown as Parameters<typeof internals.keepBoard>[0]
 const event = (seq: number, value: Card | undefined, id = value!.id): Event =>
   ({ seq, type: 'card.updated', boardId: 'b', cardId: id, actor: { name: 'Owner', automated: false }, at: '', changes: [{ kind: 'card', id, value }] }) as unknown as Event
 

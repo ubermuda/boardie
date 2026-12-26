@@ -9,6 +9,8 @@ primary_region = "iad"
 [env]
   DEMO_VISITORS = "3000"
   DEMO_TRAFFIC_CENTS = "200"
+  # Without this, or while the files there are of another version, they come from the server.
+  DEMO_ASSETS_URL = "https://boardie-assets.pages.dev"
 
 [[mounts]]
   source = "demo"

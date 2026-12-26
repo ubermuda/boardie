@@ -33,6 +33,10 @@ does too. For another version of Boardie, change `BOARDIE` in the `Dockerfile`. 
 folder:
 
 ```sh
+# The files of the web app, which come from a CDN (DEMO_ASSETS_URL in fly.toml)
+mkdir files && docker run --rm ghcr.io/ubermuda/boardie:<version> assets | tar x -C files
+wrangler pages deploy files --project-name boardie-assets --branch main
+
 fly deploy --ha=false   # two servers would each have their own board
 ```
 

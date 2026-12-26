@@ -129,7 +129,7 @@ function fly(id: string, s: Start, to: HTMLElement, el: HTMLElement | null) {
     if (t < 1) { frame = requestAnimationFrame(step); return }
     flight.stop()
     // The highlight waits for the card.
-    if (el?.matches('.hot')) el.animate([{ boxShadow: '0 0 0 0 #ffb30000' }, {}], { duration: 300, easing: 'ease-out' })
+    if (el?.matches('.hot')) el.animate([{ boxShadow: '0 0 #0000', backgroundColor: 'var(--card)' }, {}], { duration: 300, easing: 'ease-out' })
   }
   flights.set(id, flight)
   step()

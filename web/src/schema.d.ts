@@ -794,7 +794,7 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Change your name or color
+         * Change your name, color, or messages
          * @description What is left out stays as it is. Your past changes and comments get the new name too.
          */
         patch: operations["update-me"];
@@ -1757,6 +1757,8 @@ export interface components {
             owner: boolean;
             /** @description Changes with their picture. Left out when they have none */
             picture?: string;
+            /** @description The web app shows a message about what changed while they were away */
+            recap: boolean;
         };
         Member: {
             /**
@@ -2029,6 +2031,8 @@ export interface components {
             /** @enum {string} */
             color?: "blue" | "rose" | "green" | "violet" | "teal" | "orange" | "amber" | "lime";
             name?: string;
+            /** @description Show a message in the web app about what changed while you were away */
+            recap?: boolean;
         };
         "Update-sign-in-settingsRequest": {
             /** @description Count every visit as local when Docker hides where it comes from. If the app can be reached from a public network, those visitors count as local too */

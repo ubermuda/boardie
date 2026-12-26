@@ -512,6 +512,7 @@ the faces in comments.
   thin line that says "You stopped reading here", and then the rest. Without anything new
   there is no such line. "Show older" at the end goes further back.
 - It tells what agents, scripts, and other people did, and never what the person did.
+- ★ Each person can turn the message off in the settings. "Recent changes" still opens it.
 - ★ When more comes in, it lights up like a card that an agent changed, with the same
   color and times. Open, only the lines with something new do, or the heading when they are
   folded away. More in a row keeps the light on instead of flashing again. In a tab in the

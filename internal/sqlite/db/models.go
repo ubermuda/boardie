@@ -206,6 +206,7 @@ type Person struct {
 	CreatedAt    time.Time
 	LastActiveAt *time.Time
 	RemovedAt    *time.Time
+	Quiet        bool
 }
 
 type Picture struct {

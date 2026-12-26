@@ -127,14 +127,15 @@ func (s *Server) peopleRoutes(api huma.API) {
 			}
 			return out, err
 		})
-	add(api, operation("PATCH", "/me", "update-me", inPeople, "Change your name or color", "What is left out stays as it is. Your past changes and comments get the new name too."),
+	add(api, operation("PATCH", "/me", "update-me", inPeople, "Change your name, color, or messages", "What is left out stays as it is. Your past changes and comments get the new name too."),
 		func(ctx context.Context, in *struct {
 			Body struct {
 				Name  *string `json:"name,omitempty" maxLength:"200"`
 				Color *string `json:"color,omitempty" enum:"blue,rose,green,violet,teal,orange,amber,lime"`
+				Recap *bool   `json:"recap,omitempty" doc:"Show a message in the web app about what changed while you were away"`
 			}
 		}) (core.PersonRef, error) {
-			p, err := s.Access.ChangeMe(ctx, in.Body.Name, in.Body.Color)
+			p, err := s.Access.ChangeMe(ctx, in.Body.Name, in.Body.Color, in.Body.Recap)
 			return p.PersonRef, err
 		})
 	picture := operation("PUT", "/me/picture", "set-my-picture", inPeople, "Use a picture instead of the color", "Sent as a form, with the file in it. Boardie keeps a small square version.")

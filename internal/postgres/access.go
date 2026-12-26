@@ -37,7 +37,7 @@ func personRef(r db.Person) core.PersonRef {
 func person(r db.Person) access.Person {
 	return access.Person{
 		PersonRef: personRef(r), OwnerID: r.OwnerID, Named: r.Named, Email: r.Email, PasswordHash: r.PasswordHash, OIDCIssuer: r.OidcIssuer, OIDCSubject: r.OidcSubject,
-		Round: int(r.Round), InviteUntil: r.InviteUntil, CreatedAt: r.CreatedAt, LastActiveAt: r.LastActiveAt,
+		Round: int(r.Round), InviteUntil: r.InviteUntil, CreatedAt: r.CreatedAt, LastActiveAt: r.LastActiveAt, Quiet: r.Quiet,
 	}
 }
 
@@ -76,7 +76,7 @@ func (d *DB) InsertPerson(ctx context.Context, p access.Person, inviteHash []byt
 func (d *DB) UpdatePerson(ctx context.Context, p access.Person) error {
 	return translate(d.ending(ctx, func(q *db.Queries) (int64, error) {
 		return 1, q.UpdatePerson(ctx, db.UpdatePersonParams{
-			ID: p.ID, Name: p.Name, Named: p.Named, Color: p.Color, Picture: p.Picture, Email: p.Email, PasswordHash: p.PasswordHash, OidcIssuer: p.OIDCIssuer, OidcSubject: p.OIDCSubject,
+			ID: p.ID, Name: p.Name, Named: p.Named, Color: p.Color, Picture: p.Picture, Email: p.Email, PasswordHash: p.PasswordHash, OidcIssuer: p.OIDCIssuer, OidcSubject: p.OIDCSubject, Quiet: p.Quiet,
 		})
 	}), "person")
 }

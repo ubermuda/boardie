@@ -413,3 +413,25 @@ func TestAgentsHearWhatTheyMayDoOnABoard(t *testing.T) {
 		}
 	}
 }
+
+func TestQuiet(t *testing.T) {
+	in, owner := trusting(t)
+	laura := in.laura()
+	recap := func(c *client) bool {
+		var s struct{ Person struct{ Recap bool } }
+		c.ok("GET", "/api/v1/session", nil, &s)
+		return s.Person.Recap
+	}
+	if !recap(owner) || !recap(laura) {
+		t.Fatal("the message is on at first")
+	}
+	laura.ok("PATCH", "/api/v1/me", obj{"recap": false}, nil)
+	laura.ok("PATCH", "/api/v1/me", obj{"color": "teal"}, nil) // this leaves it alone
+	if recap(laura) || !recap(owner) {
+		t.Fatal("it is off for her only")
+	}
+	laura.ok("PATCH", "/api/v1/me", obj{"recap": true}, nil)
+	if !recap(laura) {
+		t.Fatal("it is on again")
+	}
+}

@@ -14,7 +14,7 @@ import (
 )
 
 const allBoardPeople = `-- name: AllBoardPeople :many
-SELECT m.board_id, m.role, p.id, p.owner_id, p.name, p.named, p.color, p.picture, p.email, p.password_hash, p.oidc_issuer, p.oidc_subject, p.round, p.invite_hash, p.invite_until, p.created_at, p.last_active_at, p.removed_at FROM board_people mine JOIN board_people m ON m.board_id = mine.board_id JOIN people p ON p.id = m.person_id
+SELECT m.board_id, m.role, p.id, p.owner_id, p.name, p.named, p.color, p.picture, p.email, p.password_hash, p.oidc_issuer, p.oidc_subject, p.round, p.invite_hash, p.invite_until, p.created_at, p.last_active_at, p.removed_at, p.quiet FROM board_people mine JOIN board_people m ON m.board_id = mine.board_id JOIN people p ON p.id = m.person_id
 WHERE mine.person_id = ?1 ORDER BY p.created_at, p.id
 `
 
@@ -53,6 +53,7 @@ func (q *Queries) AllBoardPeople(ctx context.Context, personID core.ID) ([]AllBo
 			&i.Person.CreatedAt,
 			&i.Person.LastActiveAt,
 			&i.Person.RemovedAt,
+			&i.Person.Quiet,
 		); err != nil {
 			return nil, err
 		}
@@ -239,7 +240,7 @@ func (q *Queries) BoardByCode(ctx context.Context, arg BoardByCodeParams) (core.
 }
 
 const boardPeople = `-- name: BoardPeople :many
-SELECT m.board_id, m.role, p.id, p.owner_id, p.name, p.named, p.color, p.picture, p.email, p.password_hash, p.oidc_issuer, p.oidc_subject, p.round, p.invite_hash, p.invite_until, p.created_at, p.last_active_at, p.removed_at FROM board_people m JOIN people p ON p.id = m.person_id
+SELECT m.board_id, m.role, p.id, p.owner_id, p.name, p.named, p.color, p.picture, p.email, p.password_hash, p.oidc_issuer, p.oidc_subject, p.round, p.invite_hash, p.invite_until, p.created_at, p.last_active_at, p.removed_at, p.quiet FROM board_people m JOIN people p ON p.id = m.person_id
 WHERE m.board_id = ?1 ORDER BY p.created_at, p.id
 `
 
@@ -277,6 +278,7 @@ func (q *Queries) BoardPeople(ctx context.Context, boardID core.ID) ([]BoardPeop
 			&i.Person.CreatedAt,
 			&i.Person.LastActiveAt,
 			&i.Person.RemovedAt,
+			&i.Person.Quiet,
 		); err != nil {
 			return nil, err
 		}

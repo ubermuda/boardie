@@ -102,7 +102,7 @@ const Past = icon(Clock), Version = icon(RefreshCw)
 function Recap({ board }: { board: string | undefined }) {
   const n = lines.value.length, open = opened.value
   const says = <b role="status">{recent.value ? 'Recent changes' : plural(n, 'change') + ' while you were away'}</b>
-  return <div>{(n > 0 || open) && (
+  return <div>{(n > 0 && session.value.person?.recap || open) && (
     <section class={'news recap ' + (!open && fresh.value?.touch || '')} aria-label={recent.value ? 'Recent changes' : 'While you were away'}>
       {open ? <div class="sum"><Past />{says}</div> : <button class="sum" aria-expanded={false} onClick={show}><Past />{says}<Down /></button>}
       {/* The arrow is gone once it is open, so the focus goes to what closes it. */}

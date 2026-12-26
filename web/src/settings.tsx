@@ -250,9 +250,14 @@ export function Networks({ value, pick, only, hidden }: { value: string; pick: (
 const Option = ({ on, off, pick, children }: { on: boolean; off?: boolean; pick: () => void; children: ComponentChildren }) => <button type="button" class="opt" aria-pressed={on} disabled={off} onClick={pick}><span class="dot" /><span>{children}</span></button>
 
 const fromPublic = (hiddenIsLocal: boolean) => hiddenIsLocal ? 'Visits from a public network need sign-in, unless Docker hides where they come from.' : 'Visits from a public network always need sign-in.'
+/** One thing to turn on or off. `id` is also what says that it is being saved. */
+const Toggle = ({ class: c = 'row', id, label, hint, on, off, set }: { class?: string; id: string; label: string; hint: string; on: boolean; off?: boolean | undefined; set: (on: boolean) => void }) => (
+  <div class={c}><div class="mid"><h3 id={id}>{label} <State id={id} /></h3><p class="hint">{hint}</p></div><button type="button" class="switch" role="switch" aria-checked={on} aria-labelledby={id} disabled={off} onClick={() => set(!on)}><span /></button></div>
+)
+
 /** For visits whose address Docker hides, once local ones don’t have to sign in. */
 const HiddenVisits = ({ on, off, set }: { on: boolean; off?: boolean; set: (on: boolean) => void }) => (
-  <div class="also hid"><div class="mid"><h3 id="hid">Count visits that Docker hides as local <State id="hidden-visits" /></h3><p class="hint">Docker hides where some visits come from. On a Mac it hides all of them. With this on, those get in without sign-in too. That includes visits from a public network, if the app can be reached from there.</p></div><button type="button" class="switch" role="switch" aria-checked={on} aria-labelledby="hid" disabled={off} onClick={() => set(!on)}><span /></button></div>
+  <Toggle class="also hid" id="hidden-visits" label="Count visits that Docker hides as local" hint="Docker hides where some visits come from. On a Mac it hides all of them. With this on, those get in without sign-in too. That includes visits from a public network, if the app can be reached from there." on={on} off={off} set={set} />
 )
 
 const why: Record<string, string> = {
@@ -356,11 +361,11 @@ function You() {
     if (result) { if (result === 'connected') toast(`${name} is connected`, 'done'); else problem.value = `Connecting ${name} didn’t work. Try again.`; history.replaceState(history.state, '', location.pathname) }
   }, [])
   if (!s) return <Wait />
-  const change = async (v: Partial<Pick<Me, 'name'> & { color: Hue }>) => {
-    const was = { name: me.name, color: me.color }
+  const change = async (v: Partial<Pick<Me, 'name' | 'recap'> & { color: Hue }>, id = 'me') => {
+    const was = { name: me.name, color: me.color, recap: me.recap }
     if (!canEdit()) return
     setMe(v)
-    if (!await run('PATCH', '/me', v, 'me')) setMe(was)
+    if (!await run('PATCH', '/me', v, id)) setMe(was)
   }
   const picture = async (file: File | undefined) => {
     if (!file) return
@@ -385,6 +390,7 @@ function You() {
       {changing && (s.email ? <ChangePassword close={close} leave={shut} /> : <AddPassword close={close} leave={shut} done={load} />)}
       {name && <div class="row"><div class="mid"><h3>{name}</h3><p class="hint">{s.oidcLinked ? 'Connected' : 'Not connected yet'}</p></div>
         {s.oidcLinked ? <button class="btn sm sec" onClick={unlink}>Disconnect</button> : <Act class="btn sm sec" act={link}>Connect</Act>}</div>}
+      <Toggle id="recap" label="Tell me what changed while I was away" hint="A message on each board, on all of your devices. Without it, “Recent changes” in the menu of a board still shows everything." on={me.recap} set={(recap) => change({ recap }, 'recap')} />
       <div class="row"><div class="mid"><h3>This device</h3><p class="hint">{picks ? `It remembers that you are ${me.name}.` : 'You’re signed in.'}</p></div><Act class="btn sm sec" quiet act={leave}>{picks ? <><Switch />Switch person</> : <><Out />Sign out</>}</Act></div>
     </div>
   </>
@@ -446,8 +452,8 @@ const themes: { id: Theme; label: string }[] = [{ id: 'system', label: 'Match my
 const Appearance = () => (
   <div class="rows">
     <Seg class="themes" label="Theme" options={themes} value={theme.value} pick={setTheme} />
-    <div class="row"><div class="mid"><h3 id="seasonal">Seasonal surprises</h3><p class="hint">Small extras for the time of year, such as snow in winter.</p></div><button class="switch" role="switch" aria-checked={seasonal.value} aria-labelledby="seasonal" onClick={() => setSeasonal(!seasonal.value)}><span /></button></div>
-    <div class="row"><div class="mid"><h3 id="letters">Single-letter shortcuts</h3><p class="hint">Keys such as N for a new card. Turn them off if you control the browser by voice.</p></div><button class="switch" role="switch" aria-checked={letters.value} aria-labelledby="letters" onClick={() => setLetters(!letters.value)}><span /></button></div>
+    <Toggle id="seasonal" label="Seasonal surprises" hint="Small extras for the time of year, such as snow in winter." on={seasonal.value} set={setSeasonal} />
+    <Toggle id="letters" label="Single-letter shortcuts" hint="Keys such as N for a new card. Turn them off if you control the browser by voice." on={letters.value} set={setLetters} />
     {(offer.value || apple) && <div class="row"><div class="mid"><h3>{title}</h3><p class="hint"><About /></p></div>{offer.value && <button class="btn sm sec" onClick={install}>Set it up</button>}</div>}
   </div>
 )
@@ -472,7 +478,7 @@ function News() {
         <div><h3>How to update</h3><p>Run this in the folder where you installed Boardie. It makes a backup first.</p><Code text={'scripts/backup && docker compose pull && docker compose up -d'} />
           <p class="hint under">Not using Docker Compose? <a href={repo + '/blob/main/docs/install.md#update'} target="_blank" rel="noreferrer">The install guide</a> has the other ways.</p></div>
       </Box>}
-      <div class="row"><div class="mid"><h3 id="daily">Check every day <State id="daily" /></h3><p class="hint">Asks GitHub once a day, and shows a message when there is a new version. Nothing about your install is sent.</p></div><button class="switch" role="switch" aria-checked={u.daily} aria-labelledby="daily" onClick={daily}><span /></button></div>
+      <Toggle id="daily" label="Check every day" hint="Asks GitHub once a day, and shows a message when there is a new version. Nothing about your install is sent." on={u.daily} set={daily} />
     </div>
   )
 }

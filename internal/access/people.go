@@ -122,7 +122,7 @@ func (s *Service) AddMyself(ctx context.Context, f Face) (Person, error) {
 }
 
 // ChangeMe changes how others see the actor.
-func (s *Service) ChangeMe(ctx context.Context, name, color *string) (Person, error) {
+func (s *Service) ChangeMe(ctx context.Context, name, color *string, recap *bool) (Person, error) {
 	return s.changeFace(ctx, func(ctx context.Context, p *Person) error {
 		f := Face{Name: p.Name, Color: p.Color}
 		if name != nil {
@@ -137,6 +137,9 @@ func (s *Service) ChangeMe(ctx context.Context, name, color *string) (Person, er
 		}
 		p.Name, p.Color = r.Name, r.Color
 		p.Named = p.Named || name != nil
+		if recap != nil {
+			p.Quiet = !*recap
+		}
 		return nil
 	})
 }

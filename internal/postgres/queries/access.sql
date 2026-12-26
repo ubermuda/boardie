@@ -27,7 +27,7 @@ INSERT INTO people (id, owner_id, name, named, color, email, password_hash, oidc
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12);
 
 -- name: UpdatePerson :exec
-UPDATE people SET name = $2, named = $3, color = $4, picture = $5, email = $6, password_hash = $7, oidc_issuer = $8, oidc_subject = $9 WHERE id = $1;
+UPDATE people SET name = $2, named = $3, color = $4, picture = $5, email = $6, password_hash = $7, oidc_issuer = $8, oidc_subject = $9, quiet = $10 WHERE id = $1;
 
 -- name: SetInvite :exec
 UPDATE people SET invite_hash = $2, invite_until = $3 WHERE id = $1;

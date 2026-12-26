@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Every request needs a new one.
@@ -258,5 +259,58 @@ func TestRequestsThatCantBeApproved(t *testing.T) {
 	owner.ok("GET", "/api/v1/agents", nil, &agents)
 	if len(agents) != 1 {
 		t.Fatalf("%+v", agents)
+	}
+}
+
+// What an agent sends before anyone approved it is kept only as far as it is needed.
+func TestWhatIsKeptOfARequest(t *testing.T) {
+	in := start(t)
+	owner, db := in.setUp(), in.app.DB
+	id := owner.register("http://localhost/callback")
+	send := func(change obj) string {
+		t.Helper()
+		status, h, _ := owner.send("GET", ask(in, id, change), nil)
+		_, request, ok := strings.Cut(h.Get("Location"), "/approve?request=")
+		if status != 303 || !ok {
+			t.Fatalf("%d %v", status, h)
+		}
+		return request
+	}
+	first := send(obj{"note": "Not used", "scope": "read", "response_mode": "query"})
+	kept, err := db.Request(t.Context(), first)
+	if err != nil || strings.Contains(kept, "note") {
+		t.Fatalf("%q %v", kept, err)
+	}
+	var v struct{ ReadOnly bool }
+	if owner.ok("GET", "/api/v1/approvals/"+first, nil, &v); !v.ReadOnly {
+		t.Fatal("the scope is gone")
+	}
+	owner.ok("GET", "/api/v1/approvals/"+send(obj{"state": strings.Repeat("x", 7000)}), nil, nil)
+	owner.fails(404, "GET", "/api/v1/approvals/"+send(obj{"state": strings.Repeat("x", 9000)}), nil)
+
+	// Only the newest are kept. Agents that were approved always are.
+	if err := db.ApproveClient(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	early := owner.register("http://localhost/callback")
+	at := time.Now()
+	for i := range 1000 {
+		soon := at.Add(time.Duration(i+1) * time.Second)
+		if err := db.SaveRequest(t.Context(), fmt.Sprint("request ", i), "x=1", soon.Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.SaveClient(t.Context(), fmt.Sprint("client ", i), []byte("{}"), soon); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for id, want := range map[string]bool{first: false, "request 0": true, "request 999": true} {
+		if _, err := db.Request(t.Context(), id); (err == nil) != want {
+			t.Errorf("request %s: %v", id, err)
+		}
+	}
+	for id, want := range map[string]bool{id: true, early: false, "client 0": true, "client 999": true} {
+		if _, _, err := db.Client(t.Context(), id); (err == nil) != want {
+			t.Errorf("client %s: %v", id, err)
+		}
 	}
 }

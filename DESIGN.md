@@ -325,8 +325,8 @@ radio buttons, and the loading ring are always circles.
   one, so the lists to move to take its place.
 - ★ Below 680 px, scrolling sideways ends with an open list at the left edge, or at the end
   of the board. Collapsed lists don't count. The one before that list stays in view beside it, as
-  far as there is room. Only with three or more in a row does it also stop at those in the
-  middle, which would be out of reach otherwise. A fast swipe passes several. It is off while something is dragged. If the
+  far as there is room. It only stops at one that would be out of reach otherwise, such as
+  those in the middle of three or more in a row. A fast swipe passes several. It is off while something is dragged. If the
   board scrolled meanwhile, it then glides to the list where that was dropped.
   A list that is opened glides to the edge too, and one that is collapsed there gives its
   place to the next open one.

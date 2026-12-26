@@ -48,7 +48,7 @@ func run() error {
 	if err := leaveRoot(kept); err != nil {
 		return err
 	}
-	used, err := openTraffic(kept, number("DEMO_TRAFFIC_GB", 20)*1e9)
+	used, err := openTraffic(kept, float64(number("DEMO_TRAFFIC_CENTS", 200))/100)
 	if err != nil {
 		return err
 	}
@@ -58,6 +58,8 @@ func run() error {
 	}
 	defer b.stop()
 	f := newFilter(b, used, int(number("DEMO_VISITORS", 200)))
+	b.back = f.live.back
+	go f.live.run(ctx)
 	srv := &http.Server{Addr: text("DEMO_LISTEN", ":8080"), Handler: f, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 20 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 16 << 10}
 	failed := make(chan error, 1)
 	go func() { failed <- srv.ListenAndServe() }()

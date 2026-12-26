@@ -267,7 +267,15 @@ radio buttons, and the loading ring are always circles.
   Only the icon is in the left margin. ★ On a phone nothing is indented: all of it starts
   at the left edge, and a comment's text is under the face instead of next to it.
 - ★ A second view, like a card's history, replaces the content of the dialog.
-  Don't stack windows, except to ask a question. Unsaved text is kept behind it.
+  Don't stack windows, except to ask a question or to look at an attachment. Unsaved text
+  is kept behind it.
+- A picture opens over its card, with "Back to the card" on the left, its name in the
+  middle, and Download on the right. On a phone the name is under the buttons. Back,
+  Escape, and a tap outside lead to the card too. Any other file is downloaded.
+- An iPhone's Home Screen version has no back button, and a download there takes over the
+  whole window. So every file opens over its card, also one without a preview, and "Save or
+  share" opens the phone's own sheet instead of a download.
+- A window over the page stays clear of the phone's clock and battery.
 - An open card is never taller than the window. The title and the sidebar stay, and the
   rest scrolls, with the same fade at its edges as a list. Only a phone held sideways
   scrolls everything.

@@ -11,12 +11,17 @@ import { Bar } from './bar'
 import { Choose } from './choose'
 import { Markdown } from './markdown'
 import { Checklist, Clock, pastIcon } from './past'
-import { back } from './router'
+import { back, view, viewing } from './router'
 import { boardPath, canEdit, loadCard, loadHistory, problem, run, session, shownBoard, shownCard, type ShownCard } from './store'
 import { toast } from './toast'
 import type { Attachment, Comment, HistoryEntry, Item } from './types'
-import { Act, Auto, Clip, Close, Dialog, Edit, Face, focus, icon, Person, plural, Plus, question, Speech, State, Text, Time, useLeave, Wait, who } from './ui'
+import { Viewer } from './viewer'
+import { Act, Auto, Clip, Close, Dialog, Edit, Face, focus, icon, Person, plural, Plus, question, size, Speech, State, Text, Time, useLeave, Wait, who } from './ui'
 
+/** Opened from the Home Screen of an iPhone. Other browsers don't have this. */
+const inApp = !!(navigator as { standalone?: boolean }).standalone
+/** What the server lets a browser show. */
+const isPicture = (a: Attachment) => /^image\/(jpeg|png|gif|webp)$/.test(a.type)
 const Box = icon(Archive), Side = icon(ChevronRight, 16, 2)
 // Whether the sidebar is only icons, remembered in this browser.
 const strip = signal(localStorage.getItem('stripCard') === 'y')
@@ -36,11 +41,14 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
   let front = d?.card
   if (!front && b) for (const cards of b.cards.values()) front ??= cards.find((c) => c.id === id)
   const close = () => back(boardPath(board))
+  const file = d?.attachments.find((a) => a.id === viewing.value)
+  // Removed meanwhile by an agent, or on another device.
+  useEffect(() => { if (d && viewing.value && !file) window.history.back() }, [d, file])
   if (!front) return missing ? <Dialog label="Card" width={420} close={close}><h2>This card doesn’t exist</h2><p>It may have been deleted.</p><button class="btn sec" onClick={close}>Close</button></Dialog> : null
   const c = front, archived = !!c.archivedAt, noList = !archived && !!b && !b.lists.some((l) => l.id === c.listId)
   const restore = async () => { const ok = await run('POST', `/cards/${id}/restore`); if (ok) toast(`${c.title} is back`); return ok }
   const add = (files: Iterable<File>) => { if (!d || archived) return; show(false); added.current = '.ft'; for (const f of files) attach(id, f, session.value.maxUploadMb) }
-  return (
+  return <>
     <Dialog label={c.title} width={820} close={close} padded={false} tall drop={add} dropText={d && !archived ? 'Drop to attach' : ''}>
       <div class="ct">
         <div class="tt"><span class="cid">{c.code}</span><Edit class="field title" multiline aria-label="Card title" maxLength={500} value={c.title} readOnly={archived} save={(t: string) => renameCard(id, t)} /></div>
@@ -71,7 +79,8 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
         <Bar />
       </div>
     </Dialog>
-  )
+    {file && <Viewer key={file.id} a={file} picture={isPicture(file)} inApp={inApp} close={() => window.history.back()} />}
+  </>
 }
 
 function Details({ d }: { d: ShownCard }) {
@@ -310,13 +319,12 @@ function HistoryLine({ card, h, fixed }: { card: string; h: HistoryEntry; fixed:
   )
 }
 
-const size = (n: number) => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'
 function FileTile({ card, a }: { card: string; a: Attachment }) {
-  const sending = 'uploading' in a
+  const sending = 'uploading' in a, shows = inApp || isPicture(a)
   const picture = <>{a.hasPreview ? <img src={`/api/v1/attachments/${a.id}/preview`} alt="" loading="lazy" /> : <span class="ext">{(a.name.includes('.') ? a.name.split('.').pop()! : 'file').toUpperCase().slice(0, 5)}</span>}</>
   return (
     <div class="ft">
-      {sending ? <div class="pic">{picture}</div> : <a class="pic" data-plain href={`/api/v1/attachments/${a.id}/file`} target="_blank" rel="noopener" aria-label={`Open ${a.name}`}>{picture}</a>}
+      {sending ? <div class="pic">{picture}</div> : <a class="pic" data-plain href={`/api/v1/attachments/${a.id}/file`} {...shows ? { onClick: (e: MouseEvent) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); view(a.id) } } : { download: a.name }} aria-label={`${shows ? 'Open' : 'Download'} ${a.name}`}>{picture}</a>}
       <div class="fd"><p data-tip={a.name}>{a.name}</p><div><span class="hint">{sending ? 'Uploading…' : size(a.size)}<State id={a.id} /></span>{!sending && <button class="link" aria-label={`Remove ${a.name}`} onClick={() => sure('Remove this file?', `${a.name} will be deleted. This can’t be undone.`, 'Remove', () => deleteAttachment(card, a.id))}>Remove</button>}</div></div>
     </div>
   )

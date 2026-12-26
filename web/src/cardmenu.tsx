@@ -12,7 +12,8 @@ import { cardPath, problem, type ShownBoard } from './store'
 import { toast } from './toast'
 import { icon, question } from './ui'
 
-const Open = icon(Maximize2), Rename = icon(Pencil), Move = icon(ArrowRight), Top = icon(ArrowUpToLine), Bottom = icon(ArrowDownToLine), Copy = icon(Link), Box = icon(Archive), More = icon(ChevronRight), Back = icon(ChevronLeft)
+const Open = icon(Maximize2), Rename = icon(Pencil), Move = icon(ArrowRight), Top = icon(ArrowUpToLine), Bottom = icon(ArrowDownToLine), Copy = icon(Link), Box = icon(Archive), More = icon(ChevronRight)
+export const Back = icon(ChevronLeft)
 
 export const cardMenu = signal<{ id: string; x: number; y: number; keys: boolean; finger?: boolean } | null>(null)
 

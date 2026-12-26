@@ -29,7 +29,7 @@ const (
 type Release struct {
 	Version     string    `json:"version" doc:"Such as 1.2.3"`
 	URL         string    `json:"url" doc:"Its page on GitHub"`
-	Notes       string    `json:"notes" doc:"What is new, in Markdown"`
+	Notes       string    `json:"notes" doc:"What is new, in Markdown, without the list of pull requests that GitHub adds. Can be empty."`
 	PublishedAt time.Time `json:"publishedAt"`
 }
 
@@ -230,7 +230,9 @@ func read(res *http.Response) (*Release, error) {
 	if !semver.IsValid(v.Tag) || !strings.HasPrefix(v.URL, "https://") {
 		return nil, fmt.Errorf("not a release: %q at %q", v.Tag, v.URL)
 	}
-	return &Release{Version: v.Tag[1:], URL: v.URL, Notes: v.Body, PublishedAt: v.PublishedAt}, nil
+	// Below this mark GitHub lists every pull request, which is only for its own page.
+	notes, _, _ := strings.Cut(v.Body, "<!-- Release notes generated")
+	return &Release{Version: v.Tag[1:], URL: v.URL, Notes: strings.TrimSpace(notes), PublishedAt: v.PublishedAt}, nil
 }
 
 // Run looks once a day while that is turned on, until ctx ends. When it

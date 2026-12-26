@@ -1449,7 +1449,7 @@ export interface components {
             first?: boolean;
         };
         Release: {
-            /** @description What is new, in Markdown */
+            /** @description What is new, in Markdown, without the list of pull requests that GitHub adds. Can be empty. */
             notes: string;
             /** Format: date-time */
             publishedAt: string;

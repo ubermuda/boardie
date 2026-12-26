@@ -275,7 +275,33 @@ const Counted = struct {
     }
 };
 
-pub const Reply = struct { status: u16 = 200, kind: []const u8 = "", body: []const u8 = "", seq: i64 = 0, file: ?File = null };
+pub const Reply = struct {
+    status: u16 = 200,
+    kind: []const u8 = "",
+    body: []const u8 = "",
+    seq: i64 = 0,
+    file: ?File = null,
+    /// The body, when it is always the same.
+    kept: ?*const Kept = null,
+};
+
+/// An answer that stays where it is as long as the server runs. So nobody has to copy or compress it,
+/// and a crowd that asks for it can't keep the server busy.
+const Kept = struct { plain: []const u8 = "", compressed: []const u8 = "" };
+
+/// What compressing needs: too much to get and give back for every answer when many come at once.
+const Zip = struct {
+    const flate = std.compress.flate;
+    state: flate.Compress,
+    window: [flate.max_window_len]u8,
+
+    /// Not inlined, because starting takes 224 KB of stack, which would stay with every connection.
+    noinline fn run(z: *Zip, out: *Io.Writer, body: []const u8) !void {
+        z.state = try .init(out, &z.window, .gzip, .level_4);
+        try z.state.writer.writeAll(body);
+        try z.state.finish();
+    }
+};
 
 /// A file to send, which is closed after that.
 const File = struct { from: Io.File, about: m.Attachment, small: bool };
@@ -517,6 +543,15 @@ pub const App = struct {
     /// Work that nobody waits for.
     behind: Io.Group = .init,
     web: web.Web,
+    /// The API reference, for people and for programs, made when somebody first asks for it.
+    reference_page: Kept = .{},
+    reference_file: Kept = .{},
+    reference_lock: Io.Mutex = .init,
+    /// As many answers are compressed at once. Those that aren't in use are the first of these.
+    zips: [4]?*Zip = @splat(null),
+    zips_len: usize = 4,
+    zips_lock: Io.Mutex = .init,
+    zips_free: Io.Semaphore = .{ .permits = 4 },
     streams: *following.Streams = undefined,
     lobby: *lobby.Lobby = undefined,
     /// How long a stream says nothing at most. Access is checked again then too.
@@ -730,7 +765,8 @@ pub const App = struct {
                 .last => c.last = true,
                 .next => {},
             }
-            if (c.last or c.answering()) break;
+            // Whoever sends many requests at once has to wait for others between them.
+            if (c.last or c.answering() or app.lobby.waiting.load(.monotonic)) break;
             var found = c.look();
             if (found == .more and app.open.load(.monotonic) <= relaxed) {
                 if (!soon(c, app.gpa)) return c.close(app);
@@ -917,7 +953,7 @@ pub const App = struct {
                 request.http.head.keep_alive = false;
                 return failure(&r, &request, if (e == error.OutOfMemory) error.OutOfMemory else error.Known);
             };
-            return send(&r, &request, reply, h);
+            return app.send(&r, &request, reply, h);
         };
         if (method == .PUT and eql(u8, path, "/api/v1/me/picture")) {
             const reply = app.receiveFace(&r, &request, query, h, peer) catch |e| {
@@ -925,7 +961,7 @@ pub const App = struct {
                 request.http.head.keep_alive = false;
                 return failure(&r, &request, if (e == error.OutOfMemory) error.OutOfMemory else error.Known);
             };
-            return send(&r, &request, reply, h);
+            return app.send(&r, &request, reply, h);
         }
         // Agents say who they are before anything they send is read, because it can be large: a file
         // is sent as text.
@@ -941,7 +977,7 @@ pub const App = struct {
         const reply = (if (agent) |x| mcp.answer(app, &r, x, @tagName(method), h, body, &held) else app.answer(&r, @tagName(method), path, query, h, body, peer)) catch |e| return failure(&r, &request, e);
 
         if (reply.file) |f| return sendFile(&r, &request, f, h);
-        return send(&r, &request, reply, h);
+        return app.send(&r, &request, reply, h);
     }
 
     /// Whether a request says only once, and clearly, how long it is. Something in front of this server
@@ -1194,29 +1230,45 @@ pub const App = struct {
         return if (from >= size or to <= from) .none else .{ .part = .{ from, @min(to, size) } };
     }
 
-    fn send(r: *Request, request: *const Incoming, reply: Reply, h: Headers) !void {
+    fn send(app: *App, r: *Request, request: *const Incoming, reply: Reply, h: Headers) !void {
         const a = r.a;
         var headers: std.ArrayList(std.http.Header) = try .initCapacity(a, 8 + r.headers.items.len);
         headers.appendSliceAssumeCapacity(r.headers.items);
         if (reply.kind.len > 0) headers.appendAssumeCapacity(.{ .name = "content-type", .value = reply.kind });
         if (reply.seq > 0) headers.appendAssumeCapacity(.{ .name = "boardie-seq", .value = try r.print("{d}", .{reply.seq}) });
+        const zipped = std.mem.find(u8, h.@"accept-encoding", "gzip") != null;
         var content = reply.body;
-        if (content.len >= 1024 and !std.mem.startsWith(u8, reply.kind, "image/") and std.mem.find(u8, h.@"accept-encoding", "gzip") != null) {
-            content = try gzip(a, content);
+        if (reply.kept) |k| {
+            content = if (zipped) k.compressed else k.plain;
+            request.out.still = content;
+        }
+        if (zipped and (reply.kept != null or content.len >= 1024 and !std.mem.startsWith(u8, reply.kind, "image/"))) {
+            if (reply.kept == null) content = try app.gzip(a, content);
             headers.appendAssumeCapacity(.{ .name = "content-encoding", .value = "gzip" });
         }
         try request.respond(reply.status, content, headers.items);
     }
 
-    /// Not inlined, because starting takes 224 KB of stack, which would stay with every connection.
-    noinline fn gzip(a: Allocator, body: []const u8) ![]const u8 {
-        const flate = std.compress.flate;
+    fn gzip(app: *App, a: Allocator, body: []const u8) ![]const u8 {
         var out: Io.Writer.Allocating = try .initCapacity(a, body.len / 6 + 64);
-        // Too large for the stack.
-        const z = try a.create(flate.Compress);
-        z.* = try .init(&out.writer, try a.alloc(u8, flate.max_window_len), .gzip, .level_4);
-        try z.writer.writeAll(body);
-        try z.finish();
+        app.zips_free.waitUncancelable(app.io);
+        defer app.zips_free.post(app.io);
+        const z = z: {
+            app.zips_lock.lockUncancelable(app.io);
+            defer app.zips_lock.unlock(app.io);
+            app.zips_len -= 1;
+            break :z app.zips[app.zips_len] orelse app.gpa.create(Zip) catch |e| {
+                app.zips_len += 1;
+                return e;
+            };
+        };
+        defer {
+            app.zips_lock.lockUncancelable(app.io);
+            defer app.zips_lock.unlock(app.io);
+            app.zips[app.zips_len] = z;
+            app.zips_len += 1;
+        }
+        try z.run(&out.writer, body);
         return out.written();
     }
 
@@ -1233,6 +1285,18 @@ pub const App = struct {
         });
         try r.headers.append(r.a, .{ .name = "content-type", .value = "application/problem+json" });
         try request.respond(r.status, body, r.headers.items);
+    }
+
+    fn prepared(app: *App, r: *Request, k: *Kept, make: *const fn (Allocator) anyerror![]const u8) E!*const Kept {
+        app.reference_lock.lockUncancelable(app.io);
+        defer app.reference_lock.unlock(app.io);
+        if (k.plain.len == 0) {
+            const made = make(r.a) catch |e| return if (e == error.OutOfMemory) error.OutOfMemory else r.internal("the API reference: {t}", .{e});
+            const compressed = try app.gpa.dupe(u8, app.gzip(r.a, made) catch return error.OutOfMemory);
+            errdefer app.gpa.free(compressed);
+            k.* = .{ .plain = try app.gpa.dupe(u8, made), .compressed = compressed };
+        }
+        return k;
     }
 
     fn file(app: *App, a: Allocator, request: *const Incoming, path: []const u8, h: Headers) !void {
@@ -1408,11 +1472,11 @@ pub const App = struct {
             }
             if (eql(u8, path, "/api") or eql(u8, path, "/api/")) {
                 try r.header("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'");
-                return .{ .kind = "text/html; charset=utf-8", .body = reference.html(r.a) catch |e| return if (e == error.OutOfMemory) error.OutOfMemory else r.internal("the API reference: {t}", .{e}) };
+                return .{ .kind = "text/html; charset=utf-8", .kept = try app.prepared(r, &app.reference_page, reference.html) };
             }
             if (eql(u8, path, "/api/openapi.json")) {
                 _ = try app.enter(r, method, query, h, body, peer, true);
-                return .{ .kind = "application/openapi+json", .body = try reference.openapi(r.a, version) };
+                return .{ .kind = "application/openapi+json", .kept = try app.prepared(r, &app.reference_file, reference.openapi) };
             }
         }
         if (forAgents(path)) {

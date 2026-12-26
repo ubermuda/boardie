@@ -214,6 +214,8 @@ await crowd('stalled by an agent, in pieces', 1100, `${mcp}${chunked}\r\n3d0900\
 await crowd('stalled files', 1100, file + spaces, 300)
 await crowd('the source that nobody takes', 1500, `GET /source.tar.gz HTTP/1.1\r\n${H}\r\n`, most, false)
 await crowd('a page that nobody takes', 1500, `GET /api/openapi.json HTTP/1.1\r\n${H}\r\n`.repeat(20), 300, false)
+await crowd('a compressed page that nobody takes', 1500, `GET / HTTP/1.1\r\n${H}Accept-Encoding: gzip\r\n\r\n`.repeat(20), 300, false)
+await crowd('the API reference that nobody takes', 1500, `GET /api HTTP/1.1\r\n${H}Accept-Encoding: gzip\r\n\r\n`.repeat(20), 300, false)
 await crowd('a large board that nobody takes', 600, `GET /api/v1/boards/${k.boards[5000]?.id ?? k.boards[1000].id} HTTP/1.1\r\n${H}${key}\r\n`, 300, false)
 
 await s.stop()

@@ -12,9 +12,9 @@ does all that the Go server does, for a comparison of two complete servers: see 
   translated to Go. `go-tuned` keeps prepared statements, and makes the text of an event once instead
   of once for everybody who follows.
 - `load/`: asks for things and measures.
-- `check.mjs`: makes the same 194 calls to the Go server and another one, and compares every answer, the
+- `check.mjs`: makes the same 214 calls to the Go server and another one, and compares every answer, the
   live stream, and what is in the database afterwards.
-- `broken.mjs`: sends the server what no program would send, over a raw socket: 102 requests with
+- `broken.mjs`: sends the server what no program would send, over a raw socket: 103 requests with
   the answer each should get, the same ones cut off early, thousands with random damage, and crowds of
   connections that stop halfway. The server has to go on, also for others, without using too much
   memory. `DATABASE` makes it use a copy of the data in PostgreSQL.
@@ -92,7 +92,7 @@ What is not the same:
   `broken.mjs` tests them. The program is built with safety checks (`safe`): a wrong index or a number that
   gets too large stops it, instead of going on with the wrong memory. That doesn't catch everything.
 
-Of Go's tests of the app, 74 of 76 pass on it with SQLite, and 75 with PostgreSQL. The others read the log
+Of Go's tests of the app, 79 of 81 pass on it with SQLite, and 80 with PostgreSQL. The others read the log
 of the Go program, or need a second server on one SQLite file.
 
 ### Measured

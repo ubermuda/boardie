@@ -5,6 +5,7 @@ const Allocator = std.mem.Allocator;
 const Value = std.json.Value;
 const Object = std.json.ObjectMap;
 const eql = std.mem.eql;
+const build = @import("build_options");
 
 const described = @embedFile("openapi.json");
 const look = look: {
@@ -14,13 +15,8 @@ const look = look: {
 };
 
 /// The description, for this version.
-pub fn openapi(a: Allocator, version: []const u8) Allocator.Error![]const u8 {
-    const at = "\"version\":\"dev\"";
-    const i = comptime i: {
-        @setEvalBranchQuota(1_000_000);
-        break :i std.mem.find(u8, described, at).?;
-    };
-    return std.mem.concat(a, u8, &.{ described[0..i], "\"version\":\"", version, "\"", described[i + at.len ..] });
+pub fn openapi(a: Allocator) ![]const u8 {
+    return std.mem.replaceOwned(u8, a, described, "\"version\":\"dev\"", "\"version\":\"" ++ build.version ++ "\"");
 }
 
 const Page = struct {
@@ -247,9 +243,9 @@ test html {
     const a = arena.allocator();
     const page = try html(a);
     for ([_][]const u8{ "<h3>Card</h3>", "id=\"archive\"", ">list of ", "One of: " }) |s| try t.expect(std.mem.find(u8, page, s) != null);
-    const text = try openapi(a, "1.2.3");
+    const text = try openapi(a);
     const v = try std.json.parseFromSliceLeaky(Value, a, text, .{});
-    try t.expectEqualStrings("1.2.3", v.object.get("info").?.object.get("version").?.string);
+    try t.expectEqualStrings(build.version, v.object.get("info").?.object.get("version").?.string);
     const g = try guide(a, "https://b.example.com", "0.1.2", "abc");
     try t.expect(std.mem.find(u8, g, "{{") == null and std.mem.find(u8, g, "/v0.1.2/skills") != null);
 }

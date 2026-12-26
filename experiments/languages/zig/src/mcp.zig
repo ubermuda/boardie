@@ -167,7 +167,9 @@ pub fn answer(app: *App, r: R, actor: boards.Actor, http: []const u8, h: main.He
         .@"tools/list" => return if (new) s.result(.{ .tools = m.Raw{ .text = tools_json }, .ttlMs = @as(i64, 0), .cacheScope = @as([]const u8, "public") }) else s.result(.{ .tools = m.Raw{ .text = tools_json } }),
         .@"tools/call" => {
             const name = text(params.get("name"));
-            inline for (tools) |tool| if (eql(u8, name, tool.name)) return call(s, tool, params.get("arguments") orelse .{ .object = .empty });
+            var arguments = params.get("arguments") orelse .null;
+            if (arguments == .null) arguments = .{ .object = .empty };
+            inline for (tools) |tool| if (eql(u8, name, tool.name)) return call(s, tool, arguments);
             return s.problem(200, wrong_params, try r.print("unknown tool \"{s}\"", .{name}));
         },
     }

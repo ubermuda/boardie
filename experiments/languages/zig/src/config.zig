@@ -72,7 +72,7 @@ pub const Config = struct {
                 .from = from,
             },
             .max_upload_mb = try number(env, "BOARDIE_MAX_UPLOAD_MB", 25),
-            .requests = try number(env, "BOARDIE_REQUESTS_PER_MINUTE", 600),
+            .requests = try number(env, "BOARDIE_REQUESTS_PER_MINUTE", 3000),
             .oidc = if (issuer.len == 0) null else .{
                 .issuer = issuer,
                 .id = id,

@@ -882,6 +882,9 @@ pub const App = struct {
         if (asset) {
             headers.appendAssumeCapacity(.{ .name = "cache-control", .value = "public, max-age=31536000, immutable" });
             headers.appendAssumeCapacity(.{ .name = "vary", .value = "Accept-Encoding" });
+        } else if (std.mem.endsWith(u8, path, ".svg") or std.mem.endsWith(u8, path, ".png")) {
+            // The browser asks for an icon with every page. A new one may come a day later.
+            headers.appendAssumeCapacity(.{ .name = "cache-control", .value = "public, max-age=86400" });
         }
         if (f.encoding) |e| headers.appendAssumeCapacity(.{ .name = "content-encoding", .value = e });
         try request.respond(200, f.bytes, headers.items);

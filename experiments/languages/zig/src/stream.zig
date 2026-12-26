@@ -97,13 +97,16 @@ pub const Stream = struct {
         s.on = on;
     }
 
+    fn sees(s: *const Stream, board: []const u8) bool {
+        for (s.on) |*b| if (eql(u8, b, board)) return true;
+        return false;
+    }
+
     fn wants(s: *const Stream, e: live.About) bool {
         if (e.to.len > 0) {
             if (!boards.among(e.to, s.person)) return false;
         } else if (e.board.len > 0) {
-            for (s.on) |*b| {
-                if (eql(u8, b, e.board)) break;
-            } else return false;
+            if (!s.sees(e.board)) return false;
         }
         // Agents only follow boards, and only the devices of a person need to know what was seen.
         if (s.automated and (e.board.len == 0 or e.seen)) return false;
@@ -153,9 +156,11 @@ pub const Stream = struct {
         };
         if (if (rows.len > 0) rows[0].seq != s.after + 1 else last != s.after) {
             s.after = last;
-            // One of those that are gone may have said so.
+            try s.say("event: reset\ndata: {{\"seq\":{d}}}\n\n", .{last});
+            // What isn't kept any more may have been about who follows, or about who is on a board.
             try s.look();
-            return s.say("event: reset\ndata: {{\"seq\":{d}}}\n\n", .{last});
+            s.over = !try s.welcome() or s.board.len > 0 and !s.sees(s.board);
+            return;
         }
         for (rows) |row| {
             const Head = struct { seq: i64 = 0, type: []const u8 = "", boardId: ?[]const u8 = null, to: ?[]const []const u8 = null, seen: ?m.Seen = null };

@@ -209,6 +209,10 @@ func (s *Service) update(ctx context.Context, id core.ID, fn func(ctx context.Co
 			}); err != nil {
 				return err
 			}
+			// A link they didn't use would replace how they sign in now.
+			if err := s.store.SetInvite(ctx, p.ID, nil, nil); err != nil {
+				return err
+			}
 		}
 		if err := canGetIn(a, p); err != nil {
 			return err

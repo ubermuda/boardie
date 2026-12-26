@@ -250,7 +250,7 @@ func (s *Service) InviteAgain(ctx context.Context, id core.ID) (p Person, link s
 // Invited returns who a link is for, and who sent it.
 func (s *Service) Invited(ctx context.Context, code string) (p, by Person, err error) {
 	p, err = s.store.PersonByInvite(ctx, hash(code))
-	if core.KindOf(err) == core.KindNotFound || err == nil && p.InviteUntil.Before(core.Now()) {
+	if core.KindOf(err) == core.KindNotFound || err == nil && (p.InviteUntil.Before(core.Now()) || p.CanSignIn()) {
 		return p, by, core.NotFound("This link has expired or was already used. Ask for a new one.")
 	}
 	if err != nil {

@@ -59,6 +59,49 @@ func TestPhotosAreTurnedTheRightWayUp(t *testing.T) {
 	}
 }
 
+// What is kept while an image is opened depends on how it is stored, and not only
+// on its size.
+func TestImagesThatNeedTooMuchMemory(t *testing.T) {
+	encode := func(img image.Image) []byte {
+		var b bytes.Buffer
+		if err := png.Encode(&b, img); err != nil {
+			t.Fatal(err)
+		}
+		return b.Bytes()
+	}
+	photo := func(w, h int) []byte {
+		var b bytes.Buffer
+		if err := jpeg.Encode(&b, image.NewYCbCr(image.Rect(0, 0, w, h), image.YCbCrSubsampleRatio420), nil); err != nil {
+			t.Fatal(err)
+		}
+		return b.Bytes()
+	}
+	// The same photo, but it says that it is progressive. Only the header is read.
+	progressive := bytes.Replace(photo(6000, 4000), []byte{0xff, 0xc0}, []byte{0xff, 0xc2}, 1)
+	for _, c := range []struct {
+		name, kind string
+		file       []byte
+		preview    bool
+	}{
+		{"a photo of 24 megapixels", "image/jpeg", photo(6000, 4000), true},
+		{"a progressive one", "image/jpeg", progressive, false},
+		{"a screenshot of 24 megapixels", "image/png", encode(image.NewNRGBA(image.Rect(0, 0, 6000, 4000))), false},
+		{"one with few colors", "image/png", encode(image.NewPaletted(image.Rect(0, 0, 6000, 4000), color.Palette{color.Black})), true},
+		{"a normal screenshot", "image/png", encode(image.NewNRGBA(image.Rect(0, 0, 3840, 2160))), true},
+	} {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		small := shrink(bytes.NewReader(c.file), pictures[c.kind])
+		runtime.ReadMemStats(&after)
+		if (small != nil) != c.preview {
+			t.Errorf("%s: preview %v", c.name, small != nil)
+		}
+		if mb := (after.TotalAlloc - before.TotalAlloc) >> 20; mb > 80 {
+			t.Errorf("%s used %d MB", c.name, mb)
+		}
+	}
+}
+
 func TestLargeAndClearImages(t *testing.T) {
 	var b bytes.Buffer
 	png.Encode(&b, image.NewPaletted(image.Rect(0, 0, 6000, 5000), color.Palette{color.Black}))

@@ -70,6 +70,8 @@ services:
       BOARDIE_DATABASE_URL: sqlite:/data/db/boardie.db
     ports: ["8080:8080"]
     volumes: ["data:/data/db", "files:/data/files"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
 volumes:
   data:
   files:
@@ -94,6 +96,8 @@ services:
       BOARDIE_DATABASE_URL: postgres://boardie:change-me@db/boardie?sslmode=disable
     ports: ["8080:8080"]
     volumes: ["files:/data/files"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
   db:
     image: postgres:18-alpine
     restart: unless-stopped

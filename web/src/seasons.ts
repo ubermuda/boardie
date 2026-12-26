@@ -23,5 +23,5 @@ export function setSeasonal(on: boolean) {
 }
 export function toggleSnow() {
   snowing.value = !snowing.value
-  if (snowing.value) import('./snow').then((m) => m.snow(), () => { snowing.value = false })
+  if (snowing.value) import('./rest').then((m) => m.snow(), () => { snowing.value = false })
 }

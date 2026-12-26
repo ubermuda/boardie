@@ -110,7 +110,7 @@ function Recap({ board }: { board: string | undefined }) {
 /** Loads the page again, but never throws away text without asking. */
 async function reload() {
   await settled()
-  const typed = [...document.querySelectorAll<HTMLInputElement>('input, textarea')].some((i) => /^(text|email|password)/.test(i.type) && !i.readOnly && i.value.trim() && i.value !== i.defaultValue)
+  const typed = [...document.querySelectorAll<HTMLInputElement>(':is(input, textarea):not([data-kept])')].some((i) => /^(text|email|password)/.test(i.type) && !i.readOnly && i.value.trim() && i.value !== i.defaultValue)
   if (typed) question.value = { title: 'Reload this page?', text: 'You have text here that isn’t saved. It will be lost.', label: 'Reload', yes: () => location.reload() }
   else location.reload()
 }

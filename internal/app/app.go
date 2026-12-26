@@ -96,7 +96,7 @@ func New(ctx context.Context, c config.Config, version string) (*App, error) {
 		Sessions: d.Sessions(), Ping: d.Ping, Stopping: stopping,
 	})
 	r := chi.NewRouter()
-	r.Use(api.Recover, api.Secure)
+	r.Use(api.Recover, a.API.Secure, api.InTime)
 	a.API.Mount(r)
 	a.API.MountOIDC(r)
 	a.API.MountMCP(r, mcpserver.New(a.Boards, a.Files, a.Access, c.URL, version))

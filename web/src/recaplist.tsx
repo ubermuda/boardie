@@ -6,10 +6,10 @@ import { Bar } from './bar'
 import { numberOf } from './codes'
 import { actorsOf, byKind, digest, span, type Fact, type Note, type Sum } from './digest'
 import { pastIcon } from './past'
-import { fresh, lines, type Line, type Place } from './recap'
+import { earlier, fresh, lines, recall, recent, type Line, type Place } from './recap'
 import { codeOf, shownBoard } from './store'
 import type { ActorRef } from './types'
-import { Auto, Down, Face, icon, plural, Seg } from './ui'
+import { Act, Auto, Down, Face, icon, plural, Seg, Wait } from './ui'
 
 const Tree = icon(ListTree), Rows = icon(Rows3)
 // Up to this many cards nothing is folded away.
@@ -111,24 +111,35 @@ function Cards({ cards, board, several, all }: { cards: Sum[]; board: Line[]; se
   </>
 }
 
+function Changes({ lines, several, lists }: { lines: Line[]; several: boolean; lists: string[] }) {
+  const { cards, board } = digest(lines)
+  // More can come in while it is open, and that shouldn't close anything.
+  const [all] = useState(cards.length <= few), same = { cards, board, all }
+  return byCard.value ? <Cards {...same} several={several} /> : <Kinds {...same} lists={lists} />
+}
+
 /** The changes, by what happened or by card. */
 export function RecapList({ board }: { board: string }) {
   const lists = shownBoard(board).value?.lists ?? []
   // A card shows the list as it is now. What was done to a list keeps the name from then.
-  const now = lines.value.map((l) => {
+  const placed = (l: Line): Line => {
     const is = lists.find((x) => x.id === l.place?.id), name = (l.card ? is?.name : l.place?.name) || l.place?.name || is?.name
     return { ...l, place: name ? { id: l.place!.id, name, color: is?.color ?? 'none' } : undefined }
-  })
-  const { cards, board: rest } = digest(now), actors = actorsOf(now), several = actors.length > 1
-  // More can come in while it is open, and that shouldn't close anything.
-  const [all] = useState(cards.length <= few)
+  }
+  const now = lines.value.map(placed), was = earlier.value.map(placed), past = recent.value
+  const actors = actorsOf([...now, ...was]), several = actors.length > 1, both = { several, lists: lists.map((l) => l.id) }
   return (
     <div class="away">
-      <div class="by">
-        <Stack actors={actors} most={6} /><span class="names">{several ? actors.length + ' authors' : actors[0]?.name}</span>{!several && <Auto />}
+      {actors.length > 0 && <div class="by">
+        <Stack actors={actors} most={6} /><span class="names">{several ? actors.length + ' authors' : actors[0]?.name}</span>{actors.length === 1 && <Auto />}
         <Seg label="Show the changes" value={byCard.value ? 'card' : 'kind'} pick={(id) => show(id === 'card')} options={[{ id: 'kind', label: 'By what happened', icon: Tree }, { id: 'card', label: 'By card', icon: Rows }]} />
-      </div>
-      <div class="told">{byCard.value ? <div key="cards"><Cards cards={cards} board={rest} several={several} all={all} /></div> : <div key="kinds"><Kinds cards={cards} board={rest} lists={lists.map((l) => l.id)} all={all} /></div>}</div>
+      </div>}
+      <div class="told"><div key={byCard.value ? 'cards' : 'kinds'}>
+        {now.length > 0 && <Changes lines={now} {...both} />}
+        {now.length > 0 && was.length > 0 && <div class="stop">You stopped reading here</div>}
+        {was.length > 0 && <Changes key={past?.from} lines={was} {...both} />}
+        {past && (!past.from ? <Wait /> : past.more ? <Act class="link" quiet act={recall}>Show older</Act> : !actors.length && <div class="stop">Agents and scripts did nothing here in the last 7 days</div>)}
+      </div></div>
       <Bar />
     </div>
   )

@@ -7,7 +7,7 @@
 // moment before they tell something, so that this can come first.
 import { computed, signal } from '@preact/signals'
 import { call, get } from './api'
-import { latest, listener, run, type Touch } from './store'
+import { latest, listener, run, send, type Touch } from './store'
 import type { ActorRef, Event } from './types'
 
 const idle = 5 * 60_000, together = 500, patience = 1500
@@ -24,20 +24,29 @@ let batch: Seen | null = null, sending = 0
 let during: Seen[] | null = null // what is seen while loading
 const waiting = new Map<number, Event>()
 const told = signal<Told>(new Map())
+const last = (of: Told) => Math.max(...of.keys())
+
+/** Whether the message is open. What was read in it is forgotten when it folds up or the board is left. */
+export const opened = signal(false)
+/** Everything since `from`, seen or not, while the open message shows the recent changes. There is nothing in it until it has loaded. */
+export const recent = signal<{ events: Told; from?: number; more?: boolean } | null>(null)
+let read = 0 // somebody had the open message in front up to this one
+const reading = () => { if (opened.value && here()) read = last(told.value) }
 
 /** What came after this one is new to whoever already had the message on screen, and lights up like a card does. */
 export const fresh = signal<{ after: number; touch: Touch } | null>(null)
 let cooling = 0, up = 0
 
 function tell(next: Told) {
-  const was = told.value, last = Math.max(...was.keys())
+  const was = told.value, before = last(was)
   told.value = next
-  if (!next.size) { clearTimeout(cooling); fresh.value = null }
+  reading()
+  if (!next.size) { clearTimeout(cooling); fresh.value = null; if (!recent.value) opened.value = false }
   else if (!was.size) up = Date.now()
   // What comes right after the first change came together with it.
-  else if (Date.now() - up > 1000 && Math.max(...next.keys()) > last) {
+  else if (Date.now() - up > 1000 && last(next) > before) {
     // More in a row keeps the light on, without starting over.
-    if (fresh.value?.touch !== 'hot') fresh.value = { after: last, touch: 'hot' }
+    if (fresh.value?.touch !== 'hot') fresh.value = { after: before, touch: 'hot' }
     cool()
   }
 }
@@ -72,6 +81,18 @@ function leave() {
   flush()
   present = false
 }
+function fold() { opened.value = false; recent.value = null }
+/** The board is left, and not only for another window that may be next to it. */
+function finish() {
+  leave()
+  if (!opened.value) return
+  fold()
+  if (!told.value.size) return
+  const seen = { after: 0, through: read }
+  saw(seen)
+  // As above, it is told again if this fails.
+  call('POST', `/boards/${board}/activity/seen`, seen, true).catch(() => {})
+}
 
 async function load() {
   const id = board!, seen: Seen[] = during = []
@@ -99,7 +120,7 @@ async function arrive() {
   const now = await latest()
   arriving = false
   if (id !== board) return arrive()
-  if (here()) { since = now; present = true }
+  if (here()) { since = now; present = true; reading() }
 }
 
 /** Something was done on the page. */
@@ -107,17 +128,17 @@ function alive() {
   const now = Date.now()
   if (present && now - active < 1000) return
   // The computer may have slept, and then the timer didn't run.
-  if (now - active >= idle) leave()
+  if (now - active >= idle) finish()
   active = now
   clearTimeout(timer)
-  timer = window.setTimeout(leave, idle)
+  timer = window.setTimeout(finish, idle)
   arrive()
 }
 
 /** Says which board is on screen. */
 export function watch(id: string | undefined) {
   if (id === board) return
-  leave()
+  finish()
   board = id
   loaded = false
   known = since = 0
@@ -128,8 +149,26 @@ export function watch(id: string | undefined) {
   arrive()
 }
 
+/** Opens the message, or folds it up for good. */
+export function toggle() {
+  if (opened.value) dismiss()
+  else { opened.value = true; reading() }
+}
+
+/** Opens the message with everything of the last days in it. Again it goes further back. */
+export async function recall() {
+  const id = board, from = recent.value?.from
+  if (!from) { recent.value = { events: new Map() }; opened.value = true; reading() }
+  const v = await send<{ events: Event[] }>('GET', `/boards/${id}/activity?before=${from ?? 0}`)
+  if (id !== board || !recent.value) return
+  if (!v) { if (!from) fold(); return }
+  recent.value = { events: new Map([...v.events.filter((e) => e.actor.automated).map((e) => [e.seq, e] as const), ...recent.value.events]), from: v.events[0]?.seq ?? 1, more: v.events.length >= 500 }
+}
+
 export async function dismiss() {
-  const was = told.value, id = board, seen = { after: 0, through: Math.max(...was.keys()) }
+  fold()
+  if (!told.value.size) return
+  const was = told.value, id = board, seen = { after: 0, through: last(was) }
   saw(seen)
   if (!await run('POST', `/boards/${id}/activity/seen`, seen) && id === board) tell(new Map([...was, ...told.value]))
 }
@@ -143,21 +182,25 @@ function placeOf(e: Event, did: string): Place | undefined {
   return e.listId || name ? { id: e.listId ?? '', name, color: 'none' } : undefined
 }
 /** One line for each thing that was done, the newest first. The same thing done again only counts once, but each comment counts. */
-export const lines = computed((): Line[] => {
+const linesOf = (events: Iterable<Event>): Line[] => {
   const all = new Map<string, Line>()
-  for (const e of told.value.values()) for (const did of e.did!) {
+  for (const e of events) for (const did of e.did!) {
     const k = [e.cardId, e.actor.name, did, /^(commented|(edited|deleted) a comment)/.test(did) && e.seq].join('\n')
     all.delete(k)
     all.set(k, { seq: e.seq, card: e.cardId, title: e.title, code: e.code, actor: e.actor, did, at: e.at, gone: e.type === 'card.deleted', place: placeOf(e, did), comment: e.commentId, excerpt: /comment|description/.test(did) ? e.excerpt : undefined })
   }
   return [...all.values()].reverse()
-})
+}
+export const lines = computed(() => linesOf(told.value.values()))
+/** What was seen before, among the recent changes. */
+export const earlier = computed(() => linesOf([...recent.value?.events.values() ?? []].filter((e) => !told.value.has(e.seq))))
 
 function hear(e: Event) {
   if (e.boardId !== board) return
   if (e.seen) return saw(e.seen)
   // What the person does isn't told, whichever device it was on.
   if (!e.actor.automated || !e.did?.length) return
+  if (recent.value) recent.value = { ...recent.value, events: new Map(recent.value.events).set(e.seq, e) }
   // The computer may have slept, and this can come before the timer does.
   if (present && !here()) leave()
   if (present && e.seq > since) {
@@ -174,8 +217,8 @@ export function startRecap() {
   listener.event = hear
   listener.missed = () => { if (board) load() }
   active = Date.now()
-  timer = window.setTimeout(leave, idle)
+  timer = window.setTimeout(finish, idle)
   for (const what of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'focus']) addEventListener(what, alive, { passive: true, capture: true })
   addEventListener('blur', (e) => { if (e.target === window) leave() })
-  document.addEventListener('visibilitychange', () => { if (document.hidden) leave(); else { alive(); if (fresh.value?.touch === 'hot') cool() } })
+  document.addEventListener('visibilitychange', () => { if (document.hidden) finish(); else { alive(); if (fresh.value?.touch === 'hot') cool() } })
 }

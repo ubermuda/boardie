@@ -3,18 +3,18 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Page } from './bar'
 import { BoardMenu, BoardScreen } from './board'
 import { BoardsScreen } from './boards'
-import { dismiss, fresh, lines, watch } from './recap'
+import { dismiss, fresh, lines, opened, recent, toggle, watch } from './recap'
 import { fromCli, path, rename } from './router'
 import { boardID, boardOf, boardPath, cardID, cardPath, installed, isCard, isID, loadBoard, loadCard, online, run, session, settled, shownBoard } from './store'
 import { season, seasonal, snowing, toggleSnow } from './seasons'
 import { Switcher } from './switcher'
 import { shownToast } from './toast'
-import { Act, Ask, Close, Dialog, Down, icon, later, plural, question, State, Wait } from './ui'
+import { Act, Ask, Close, Dialog, Down, icon, focus, later, plural, question, State, Wait } from './ui'
 
-const CardDialog = later(() => import('./card').then((m) => m.CardDialog))
-const Archive = later(() => import('./archive').then((m) => m.ArchiveScreen))
+const CardDialog = later(() => import('./rest').then((m) => m.CardDialog))
+const Archive = later(() => import('./rest').then((m) => m.ArchiveScreen))
 const Settings = later(() => import('./settings').then((m) => m.SettingsScreen))
-const RecapList = later(() => import('./recaplist').then((m) => m.RecapList))
+const RecapList = later(() => import('./rest').then((m) => m.RecapList))
 const Gate = later(() => import('./gate').then((m) => m.Gate))
 
 /** Gets the rest of the app while nothing else is going on. */
@@ -97,12 +97,10 @@ const Shortcuts = ({ close }: { close: () => void }) => (
 
 /** What happened on the board while nobody was looking. */
 function Recap({ board }: { board: string | undefined }) {
-  const n = lines.value.length
-  const [open, setOpen] = useState(false)
-  useEffect(() => { if (!n) setOpen(false) }, [!n])
-  return <div>{n > 0 && (
-    <section class={'news recap ' + (!open && fresh.value?.touch || '')} aria-label="While you were away">
-      <button class="sum" aria-expanded={open} onClick={() => setOpen(!open)}><b role="status">{plural(n, 'change')} while you were away</b><Down /></button>
+  const n = lines.value.length, open = opened.value
+  return <div>{(n > 0 || open) && (
+    <section class={'news recap ' + (!open && fresh.value?.touch || '')} aria-label={recent.value ? 'Recent changes' : 'While you were away'}>
+      <button class="sum" ref={recent.value && focus} aria-expanded={open} onClick={toggle}><b role="status">{recent.value ? 'Recent changes' : plural(n, 'change') + ' while you were away'}</b><Down /></button>
       <button class="ico" onClick={dismiss}><Close size={14} label="Dismiss" /></button>
       {open && board && <RecapList board={board} />}
     </section>

@@ -71,15 +71,16 @@ func (s *Server) boardRoutes(api huma.API) {
 		func(ctx context.Context, in *struct {
 			ByBoard
 			After  int64 `query:"after" minimum:"0" doc:"Only events after this sequence number"`
-			Unseen bool  `query:"unseen" doc:"Only what agents and scripts did that the person hasn't seen yet. Can't be used together with after"`
+			Before int64 `query:"before" minimum:"0" doc:"Only events before this sequence number, to go further back"`
+			Unseen bool  `query:"unseen" doc:"Only what agents and scripts did that the person hasn't seen yet. Can't be used together with after or before"`
 		}) (v boards.Activity, err error) {
 			switch {
-			case in.Unseen && in.After > 0:
-				return v, core.Invalid("Use either unseen or after.")
+			case in.Unseen && (in.After > 0 || in.Before > 0):
+				return v, core.Invalid("Use unseen without after or before.")
 			case in.Unseen:
 				return b().Unseen(ctx, in.ID)
 			}
-			return b().Activity(ctx, in.ID, in.After)
+			return b().Activity(ctx, in.ID, in.After, in.Before)
 		})
 	do(api, operation("POST", "/boards/{id}/activity/seen", "see-activity", inBoards, "Mark what was done on a board as seen", "The web app does this for what happens while the board is in front, and when the message about it is closed. Only a person can do this."),
 		func(ctx context.Context, in *struct {

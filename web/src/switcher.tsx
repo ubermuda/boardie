@@ -1,15 +1,16 @@
 // The bird in the bar. A click on it, or B, opens a menu to go to another board.
 import { Bar } from './bar'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { LayoutGrid } from 'lucide'
+import { Clock, LayoutGrid } from 'lucide'
 import { newBoard } from './boards'
 import { Menu } from './cardmenu'
 import { drag } from './drag'
+import { recall, recent } from './recap'
 import { go, path } from './router'
 import { boardPath, canEdit, loadBoard, loadBoards, shownBoards, watchBoards } from './store'
 import { icon, Logo, Plus } from './ui'
 
-const All = icon(LayoutGrid)
+const All = icon(LayoutGrid), Past = icon(Clock)
 
 export function Switcher({ board }: { board: string | undefined }) {
   const [open, setOpen] = useState<{ keys: boolean } | null>(null)
@@ -49,6 +50,7 @@ function Boards({ board, at, keys, close, leave }: { board: string | undefined; 
           const early = () => { loadBoard(b.id).catch(() => {}) }
           return <a key={b.id} class="item" role="menuitem" href={boardPath(b.id)} data-first={b.id === next ? '' : undefined} aria-current={b.id === board ? 'page' : undefined} onClick={leave} onPointerEnter={early} onFocus={early}><span class="dot" data-c={b.color} /><span class="cut">{b.name}</span></a>
         })}</div><hr /><Bar /></>}
+        {board && <button class="item" role="menuitem" onClick={() => { leave(); if (!recent.value) recall() }}><Past />Recent changes</button>}
         <button class="item" role="menuitem" onClick={() => { leave(); if (canEdit()) { newBoard.value = true; go('/') } }}><Plus />New board</button>
         <a class="item" role="menuitem" href="/" onClick={leave}><All />All boards</a>
       </Menu>

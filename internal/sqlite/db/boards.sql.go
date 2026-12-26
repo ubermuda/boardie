@@ -629,13 +629,14 @@ func (q *Queries) EventsSince(ctx context.Context, arg EventsSinceParams) ([]str
 
 const eventsTold = `-- name: EventsTold :many
 SELECT CAST(json_remove(payload, '$.changes') AS text) AS payload FROM events
-WHERE owner_id = ?1 AND seq > ?2 AND payload ->> 'boardId' = CAST(?3 AS text) AND payload ->> 'did' IS NOT NULL
-ORDER BY seq DESC LIMIT ?4
+WHERE owner_id = ?1 AND seq > ?2 AND seq < ?3 AND payload ->> 'boardId' = CAST(?4 AS text) AND payload ->> 'did' IS NOT NULL
+ORDER BY seq DESC LIMIT ?5
 `
 
 type EventsToldParams struct {
 	OwnerID core.ID
-	Seq     int64
+	After   int64
+	Before  int64
 	Board   string
 	Max     int64
 }
@@ -643,7 +644,8 @@ type EventsToldParams struct {
 func (q *Queries) EventsTold(ctx context.Context, arg EventsToldParams) ([]string, error) {
 	rows, err := q.db.QueryContext(ctx, eventsTold,
 		arg.OwnerID,
-		arg.Seq,
+		arg.After,
+		arg.Before,
 		arg.Board,
 		arg.Max,
 	)

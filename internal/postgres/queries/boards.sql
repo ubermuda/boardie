@@ -23,8 +23,8 @@ SELECT payload FROM events WHERE owner_id = $1 AND seq > $2 ORDER BY seq LIMIT $
 
 -- name: EventsTold :many
 SELECT (payload - 'changes')::jsonb AS payload FROM events
-WHERE owner_id = $1 AND seq > $2 AND payload->>'boardId' = sqlc.arg(board)::text AND payload ? 'did'
-ORDER BY seq DESC LIMIT $3;
+WHERE owner_id = $1 AND seq > sqlc.arg(after) AND seq < sqlc.arg(before) AND payload->>'boardId' = sqlc.arg(board)::text AND payload ? 'did'
+ORDER BY seq DESC LIMIT $2;
 
 -- name: EventsUnseen :many
 SELECT (payload - 'changes')::jsonb AS payload FROM events

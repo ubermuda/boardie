@@ -31,6 +31,8 @@ function see(after: number, through: number) {
 async function answer(path: string, init?: RequestInit) {
   if (broken) throw new TypeError('offline')
   if (init?.method === 'POST') { const r = JSON.parse(init.body as string); posts.push(`${r.after}-${r.through}`); see(r.after, r.through); return new Response(null, { status: 204 }) }
+  const before = /activity\?before=(\d+)$/.exec(path)?.[1]
+  if (before) return Response.json({ seq: head, events: journal.filter((e) => e.did && (!+before || e.seq < +before)).slice(-500) })
   if (!path.endsWith('?unseen=true')) throw new Error(path)
   return Response.json({ seq: head, events: journal.filter((e) => e.boardId === 'b' && unseen.has(e.seq)) })
 }
@@ -231,4 +233,115 @@ it('still tells after the server went back to a backup', async () => {
   happen(['commented'])
   await moment()
   expect(told()).toEqual(['commented'])
+})
+
+it('starts over once the open message is folded up', async () => {
+  const { recap, told } = await open()
+  blur()
+  happen(['a'])
+  await moment()
+  await focus()
+  recap.toggle()
+  expect(posts).toEqual([])
+  expect(told()).toEqual(['a'])
+  recap.toggle(); await settle()
+  expect(posts).toEqual(['0-11'])
+  expect(told()).toEqual([])
+  expect(recap.opened.value).toBe(false)
+  blur()
+  happen(['b'])
+  await moment()
+  expect(told()).toEqual(['b'])
+})
+
+it('starts over when the board is left with the message open', async () => {
+  const { recap, told } = await open()
+  const stay = async (min: number) => { for (let i = 0; i < min * 4; i++) { streams.at(-1)!.on.ping!({ data: '{}' }); await vi.advanceTimersByTimeAsync(15_000) } }
+  const read = async () => { blur(); happen(['a']); await moment(); await focus(); recap.toggle(); posts = [] }
+  await read()
+  blur() // another window may be next to it
+  expect(told()).toEqual(['a'])
+  page.hidden = true; fire('visibilitychange'); await settle()
+  expect([posts.length, told(), unseen.size]).toEqual([1, [], 0])
+  page.hidden = false; fire('visibilitychange')
+  await read()
+  await stay(5)
+  expect([posts.length, told(), unseen.size]).toEqual([1, [], 0])
+  await read()
+  recap.watch(undefined); await settle()
+  expect([posts.length, told(), unseen.size]).toEqual([1, [], 0])
+})
+
+it('keeps what came into the open message after the window was left', async () => {
+  const { recap, told } = await open()
+  blur()
+  happen(['a'])
+  await moment()
+  await focus()
+  recap.toggle()
+  blur()
+  happen(['b'])
+  await moment()
+  expect(told()).toEqual(['b', 'a'])
+  page.hidden = true; fire('visibilitychange'); await settle()
+  expect(told()).toEqual(['b'])
+  expect(recap.opened.value).toBe(false)
+  expect([...unseen]).toEqual([head - 1])
+})
+
+it('keeps counting while nobody opens it', async () => {
+  const { told } = await open()
+  for (const did of ['a', 'b']) {
+    blur()
+    happen([did])
+    page.hidden = true; fire('visibilitychange')
+    await moment()
+    page.hidden = false; fire('visibilitychange')
+    await focus()
+  }
+  expect(told()).toEqual(['b', 'a'])
+})
+
+it('shows the recent changes, and what of them is new', async () => {
+  const { recap, told } = await open(), before = () => recap.earlier.value.map((l) => l.did)
+  happen(['a'])
+  happen(['mine'], { actor: { name: 'Owner', automated: false } as Event['actor'] })
+  await moment()
+  blur()
+  happen(['b'])
+  await moment()
+  await focus()
+  await recap.recall()
+  expect([told(), before()]).toEqual([['b'], ['a']])
+  happen(['c']) // in front of somebody
+  await moment()
+  expect([told(), before()]).toEqual([['b'], ['c', 'a']])
+  see(0, head) // closed on another device
+  expect([told(), before(), recap.opened.value]).toEqual([[], ['c', 'b', 'a'], true])
+  recap.toggle(); await settle()
+  expect([recap.recent.value, recap.opened.value]).toEqual([null, false])
+  posts = []
+  await recap.recall()
+  expect(before()).toEqual(['c', 'b', 'a'])
+  recap.toggle(); await settle()
+  expect(posts).toEqual([])
+})
+
+it('goes further back in the recent changes', async () => {
+  const { recap } = await open()
+  for (let i = 1; i <= 501; i++) happen(['change ' + i])
+  await moment()
+  await recap.recall()
+  expect([recap.earlier.value.length, recap.recent.value!.more]).toEqual([500, true])
+  await recap.recall()
+  expect([recap.earlier.value.length, recap.recent.value!.more]).toEqual([501, false])
+  expect(recap.earlier.value.at(-1)!.did).toBe('change 1')
+})
+
+it('closes the recent changes when they can’t be loaded', async () => {
+  const { recap, store } = await open()
+  broken = true
+  await recap.recall()
+  expect([recap.recent.value, recap.opened.value]).toEqual([null, false])
+  expect(store.problem.value).toMatch('can’t be reached')
 })

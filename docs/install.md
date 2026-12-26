@@ -56,7 +56,7 @@ the app creates and updates its own tables when it starts.
 
 ### What the containers may do
 
-In both compose files, the containers can only write to their volumes, and run without the
+In both compose files of the repository, the containers can only write to their volumes, and run without the
 special rights that Docker gives by default. If you change `BOARDIE_FILES` to another folder,
 mount a volume there.
 

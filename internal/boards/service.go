@@ -224,7 +224,7 @@ func (s *Service) BoardPart(ctx context.Context, id core.ID, p Part) (v BoardVie
 		return v, err
 	}
 	if p.Descriptions || p.Comments {
-		if err := s.roomFor(ctx, a.OwnerID, id, p); err != nil {
+		if err := s.roomFor(ctx, a, id, p); err != nil {
 			return v, err
 		}
 	}
@@ -278,8 +278,8 @@ const mostText = 5 << 20
 
 // roomFor waits until the server has room for the texts on a board, because there can be
 // any number of them.
-func (s *Service) roomFor(ctx context.Context, owner, board core.ID, p Part) error {
-	b, err := s.board(ctx, owner, board)
+func (s *Service) roomFor(ctx context.Context, a core.Actor, board core.ID, p Part) error {
+	b, _, err := s.board(ctx, a, board)
 	if err != nil {
 		return err
 	}

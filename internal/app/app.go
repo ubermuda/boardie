@@ -66,7 +66,10 @@ func New(ctx context.Context, c config.Config, version string) (*App, error) {
 		d.Close()
 		return nil, err
 	}
-	a.Files = attachments.NewService(d, d, a.Boards, files, c.MaxUploadMB)
+	if a.Files, err = attachments.NewService(ctx, d, d, a.Boards, files, c.MaxUploadMB); err != nil {
+		d.Close()
+		return nil, err
+	}
 	a.Hub = live.NewHub(d, d)
 	grants, err := oauth.New(ctx, d, d, a.Access, c.URL)
 	if err != nil {

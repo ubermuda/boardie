@@ -9,7 +9,8 @@ import (
 )
 
 // tables is everything there is to copy. A table comes after the ones it
-// refers to.
+// refers to. Only install stays behind: the copy is an install of its own, so that the
+// two never clean up each other's files.
 var tables = []string{
 	"account", "secrets", "sessions", "agents",
 	"boards", "board_codes", "lists", "cards", "checklists", "checklist_items", "comments", "card_history", "attachments",

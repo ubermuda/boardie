@@ -8,7 +8,7 @@ import {
 } from './actions'
 import { get } from './api'
 import { Bar } from './bar'
-import { Menu } from './cardmenu'
+import { Copy, copyLink, Menu } from './cardmenu'
 import { Choose } from './choose'
 import { keep, keepDescription, kept, keptDescription } from './drafts'
 import { Markdown } from './markdown'
@@ -53,7 +53,7 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
   return <>
     <Dialog label={c.title} width={820} close={close} padded={false} tall drop={add} dropText={d && !archived && !reads ? 'Drop to attach' : ''}>
       <div class="ct">
-        <div class="tt"><span class="cid">{c.code}</span><Edit class="field title" multiline aria-label="Card title" maxLength={500} value={c.title} readOnly={archived || reads} save={(t: string) => renameCard(id, t)} /></div>
+        <div class="tt"><div class="ref"><span class="cid">{c.code}</span>{c.code && <button class="ico" aria-label="Copy link" data-tip="Copy link" onClick={() => copyLink(id)}><Copy /></button>}</div><Edit class="field title" multiline aria-label="Card title" maxLength={500} value={c.title} readOnly={archived || reads} save={(t: string) => renameCard(id, t)} /></div>
         <span class="slot"><State id={'title:' + id} /></span>
         <button class="ico big" aria-label="Close" onClick={close}><Close /></button>
       </div>

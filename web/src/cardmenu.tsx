@@ -9,11 +9,13 @@ import { dropped, holding } from './drag'
 import { turn } from './motion'
 import { go } from './router'
 import { cardPath, problem, role, type ShownBoard } from './store'
-import { toast } from './toast'
+import { copy, toast } from './toast'
 import { icon, question } from './ui'
 
-const Open = icon(Maximize2), Rename = icon(Pencil), Move = icon(ArrowRight), Top = icon(ArrowUpToLine), Bottom = icon(ArrowDownToLine), Copy = icon(Link), Box = icon(Archive), More = icon(ChevronRight)
-export const Back = icon(ChevronLeft)
+const Open = icon(Maximize2), Rename = icon(Pencil), Move = icon(ArrowRight), Top = icon(ArrowUpToLine), Bottom = icon(ArrowDownToLine), Box = icon(Archive), More = icon(ChevronRight)
+export const Back = icon(ChevronLeft), Copy = icon(Link)
+
+export const copyLink = (id: string) => copy(location.origin + cardPath(id)).then(() => toast('Link copied', 'link'), () => { problem.value = 'The link couldn’t be copied. Open the card and copy its address.' })
 
 export const cardMenu = signal<{ id: string; x: number; y: number; keys: boolean; finger?: boolean } | null>(null)
 
@@ -102,10 +104,6 @@ function Shown({ b, list, m, rename, follow }: { b: ShownBoard; list: string; m:
   // The pointer may cross other items on its way to the lists.
   const elsewhere = () => { clearTimeout(timer.current); timer.current = window.setTimeout(() => setSub(null), 220) }
   const back = () => { setSub(null); parent.current?.focus() }
-  const copy = () => {
-    const no = () => { problem.value = 'The link couldn’t be copied. Open the card and copy its address.' }
-    navigator.clipboard?.writeText(location.origin + cardPath(id)).then(() => toast('Link copied', 'link'), no) ?? no()
-  }
   const item = (Icon: typeof Open, text: string, act: () => void, off = false) => <button class="item" role="menuitem" disabled={off} onClick={act} onPointerEnter={elsewhere}><Icon />{text}</button>
   const paged = !!m.finger && !!sub
   const to = b.lists.map((l) => <button key={l.id} class="item" role="menuitem" disabled={l.id === list} onClick={move(l.id, -1)}><span class="dot" data-lc={l.color} /><span class="cut">{l.name}</span></button>)
@@ -127,7 +125,7 @@ function Shown({ b, list, m, rename, follow }: { b: ShownBoard; list: string; m:
           onKeyDown={(e) => { if (e.key === 'ArrowRight') { e.preventDefault(); lists(true) } }}><Move />Move to<More /></button>
         {item(Top, 'Move to top', move(list, 0), i === 0)}
         {item(Bottom, 'Move to bottom', move(list, -1), i === cards.length - 1)}
-        {item(Copy, 'Copy link', pick(copy))}
+        {item(Copy, 'Copy link', pick(() => copyLink(id)))}
         {item(Box, 'Archive', pick(() => { question.value = { title: 'Archive this card?', text: 'It leaves the board. You can bring it back from the archive.', label: 'Archive', safe: true, yes: () => archiveCard(b.board.id, id) } }))}
       </>}
       </Menu>

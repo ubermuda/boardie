@@ -13,4 +13,16 @@ export function toast(text: string, kind: Kind, undo?: () => void, at?: string, 
   timer = setTimeout(() => { shownToast.value = null }, undo ? 7000 : 4500)
 }
 
+/** Browsers only offer the clipboard over HTTPS. Over plain HTTP, the old command takes the text from the event it causes. */
+export async function copy(text: string) {
+  if (navigator.clipboard) return navigator.clipboard.writeText(text)
+  const put = (e: Event) => { e.preventDefault(); (e as ClipboardEvent).clipboardData?.setData('text/plain', text) }
+  // Safari asks with the first one if there is anything to copy.
+  const events = ['beforecopy', 'copy']
+  for (const e of events) document.addEventListener(e, put, true)
+  const ok = document.execCommand('copy')
+  for (const e of events) document.removeEventListener(e, put, true)
+  if (!ok) throw new Error()
+}
+
 effect(() => { if (problem.value) { toast(problem.value, 'problem'); problem.value = null } })

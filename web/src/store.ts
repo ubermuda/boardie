@@ -197,7 +197,8 @@ function toCard(d: CardBase, e: Event) {
     if (c.kind === 'board' && c.id === d.card.boardId && c.value) d.card = recoded(d.card, c.value as Board)
     if (c.kind === 'description' && c.id === d.card.id) d.description = (c.value as { text: string }).text
     const part = parts[c.kind as keyof typeof parts]
-    if (part) put(d[part] as Table<Row>, c.id, c.value)
+    // An event can be about several cards.
+    if (part && ((c.value as { cardId: string } | undefined)?.cardId ?? d.card.id) === d.card.id) put(d[part] as Table<Row>, c.id, c.value)
   }
 }
 
@@ -221,7 +222,7 @@ function apply(e: Event) {
   if (e.boardId) {
     const b = boards.get(e.boardId)
     if (b) toBoard(b, e)
-    if (e.type === 'board.updated') for (const c of cards.values()) if (c.card.boardId === e.boardId) toCard(c, e)
+    if (!e.cardId) for (const c of cards.values()) if (c.card.boardId === e.boardId) toCard(c, e)
     if (!b || e.type.startsWith('board.')) staleSummaries()
     // Deleted, or not shared with the person any more.
     if (/^board\.(deleted|removed)$/.test(e.type)) {
@@ -237,8 +238,12 @@ function apply(e: Event) {
     if (e.type === 'card.deleted') cards.delete(e.cardId)
     if (!mine(e.actor)) touch(e.cardId)
   }
-  // Comments show the icon the agent has now.
-  for (const c of e.changes) if (c.kind === 'agent' && c.value) for (const d of cards.values()) for (const [id, m] of d.comments) if (m.author.agentId === c.id) d.comments.set(id, { ...m, author: { ...m.author, icon: (c.value as Agent).icon } })
+  // Comments show the icon the agent has now, and assigned cards also its name.
+  for (const c of e.changes) if (c.kind === 'agent' && c.value) {
+    const { name, icon } = c.value as Agent
+    for (const d of cards.values()) for (const [id, m] of d.comments) if (m.author.agentId === c.id) d.comments.set(id, { ...m, author: { ...m.author, icon } })
+    reassign((a) => a.agentId === c.id ? { ...a, name, icon } : a)
+  }
   if (agents) for (const c of e.changes) if (c.kind === 'agent') {
     agents = agents.filter((a) => a.id !== c.id)
     if (c.value) agents = [...agents, c.value as Agent].sort((a, b) => a.createdAt < b.createdAt ? -1 : 1)
@@ -254,12 +259,20 @@ function apply(e: Event) {
   listener.event(e)
 }
 
+/** Somebody who has cards goes by another name or face. */
+function reassign(now: (a: ActorRef) => ActorRef) {
+  const to = (c: Card): Card => { const a = c.assignee && now(c.assignee); return a === c.assignee ? c : { ...c, assignee: a } }
+  for (const b of boards.values()) for (const [id, c] of b.cards) b.cards.set(id, to(c))
+  for (const d of cards.values()) d.card = to(d.card)
+}
 /** What somebody wrote, and where they are shown, has the name, color, and picture they have now. */
 function renamed(p: PersonRef) {
   const now = <T extends PersonRef>(m: T): T => m.id === p.id ? { ...m, picture: undefined, ...p } : m
+  const ref = (a: ActorRef): ActorRef => a.personId !== p.id ? a : a.automated ? { ...a, for: p.name } : { ...a, name: p.name, color: p.color, picture: p.picture }
   for (const b of boards.values()) b.people = b.people.map(now)
   summaries = summaries?.map((s) => ({ ...s, people: s.people.map(now) })) ?? null
-  for (const d of cards.values()) for (const [id, m] of d.comments) if (m.author.personId === p.id) d.comments.set(id, { ...m, author: m.author.automated ? { ...m.author, for: p.name } : { ...m.author, name: p.name, color: p.color, picture: p.picture } })
+  for (const d of cards.values()) for (const [id, m] of d.comments) if (m.author.personId === p.id) d.comments.set(id, { ...m, author: ref(m.author) })
+  reassign(ref)
   if (session.value.person?.id === p.id) setMe({ picture: undefined, ...p })
 }
 

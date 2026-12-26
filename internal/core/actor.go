@@ -78,6 +78,17 @@ func (r ActorRef) Resolve(person *ID, name, color, picture *string) ActorRef {
 	return r
 }
 
+// Key is the ID of the agent or script, or of the person.
+func (r ActorRef) Key() ID {
+	if r.AgentID != nil {
+		return *r.AgentID
+	}
+	return r.PersonID
+}
+
+// Is says whether both are the same person, agent or script.
+func (r ActorRef) Is(o ActorRef) bool { return r.Key() == o.Key() }
+
 // To is the name that somebody reads: agents and scripts of other people come with the name
 // of whoever they belong to.
 func (r ActorRef) To(person ID) string {

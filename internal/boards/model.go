@@ -44,19 +44,20 @@ type List struct {
 
 // Card is what the front of a card shows.
 type Card struct {
-	ID             core.ID    `json:"id"`
-	Code           string     `json:"code" doc:"Code of its board and its number there, such as HOME-42. Works wherever the ID does"`
-	BoardID        core.ID    `json:"boardId"`
-	ListID         core.ID    `json:"listId"`
-	Title          string     `json:"title"`
-	Position       string     `json:"position" doc:"Sorts the cards of a list, compared byte by byte"`
-	HasDescription bool       `json:"hasDescription"`
-	ItemsDone      int        `json:"itemsDone" doc:"Ticked checklist items"`
-	ItemsTotal     int        `json:"itemsTotal"`
-	Comments       int        `json:"comments"`
-	Attachments    int        `json:"attachments"`
-	CreatedAt      time.Time  `json:"createdAt"`
-	ArchivedAt     *time.Time `json:"archivedAt,omitempty"`
+	ID             core.ID        `json:"id"`
+	Code           string         `json:"code" doc:"Code of its board and its number there, such as HOME-42. Works wherever the ID does"`
+	BoardID        core.ID        `json:"boardId"`
+	ListID         core.ID        `json:"listId"`
+	Title          string         `json:"title"`
+	Position       string         `json:"position" doc:"Sorts the cards of a list, compared byte by byte"`
+	HasDescription bool           `json:"hasDescription"`
+	ItemsDone      int            `json:"itemsDone" doc:"Ticked checklist items"`
+	ItemsTotal     int            `json:"itemsTotal"`
+	Comments       int            `json:"comments"`
+	Attachments    int            `json:"attachments"`
+	Assignee       *core.ActorRef `json:"assignee,omitempty" doc:"Who has this card: a person, or an agent or script. Left out when nobody does"`
+	CreatedAt      time.Time      `json:"createdAt"`
+	ArchivedAt     *time.Time     `json:"archivedAt,omitempty"`
 }
 
 type Description struct {

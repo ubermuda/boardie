@@ -181,7 +181,7 @@ function named(a: ActorRef): ActorRef {
 }
 
 /** Reads "with you" where the server has the name of whoever looks. */
-const toMe = (e: Event, did: string) => e.type === 'board.shared' && e.changes?.some((c) => c.kind === 'member' && c.id === session.value.person?.id)
+const toMe = (e: Event, did: string) => e.assignee && mine(e.assignee) ? did.replace(/^(assigned this card to) .*/s, '$1 you') : e.type === 'board.shared' && e.changes?.some((c) => c.kind === 'member' && c.id === session.value.person?.id)
   ? did.replace(/^(shared this board with|changed what) .*?( can do here)?$/s, (_, start, end = '') => `${start} you${end}`) : did
 
 function placeOf(e: Event, did: string): Place | undefined {

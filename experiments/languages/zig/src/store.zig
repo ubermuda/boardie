@@ -262,17 +262,22 @@ pub fn updateList(c: C, r: R, l: m.List) E!void {
 
 // Cards
 
-const card_columns = "c.id, b.code || '-' || c.number, c.board_id, c.list_id, c.title, c.position, c.description <> '', c.items_done, c.items_total, c.comment_count, c.attachment_count, c.created_at, c.archived_at";
+const card_columns = "c.id, b.code || '-' || c.number, c.board_id, c.list_id, c.title, c.position, c.description <> '', c.items_done, c.items_total, c.comment_count, c.attachment_count, " ++
+    "CASE WHEN g.id IS NULL THEN a.name ELSE g.name END, g.id IS NOT NULL, a.id, CASE WHEN g.id IS NOT NULL THEN a.name END, g.id, CASE WHEN g.id IS NULL THEN a.color ELSE g.color END, g.icon, " ++
+    "CASE WHEN g.id IS NULL THEN a.picture END, c.created_at, c.archived_at";
+/// Who has the card: an agent or script and whose it is, or a person.
+const card_assignee = " LEFT JOIN agents g ON g.id = c.assignee_agent LEFT JOIN people a ON a.id = coalesce(g.person_id, c.assignee_person) ";
 
 pub fn cards(c: C, r: R, on: Id) E![]m.Card {
     return c.all(r, m.Card, "SELECT " ++ card_columns ++
         \\ FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id
+    ++ card_assignee ++
         \\WHERE c.board_id = ?1 AND c.archived_at IS NULL AND l.archived_at IS NULL ORDER BY c.position, c.id
     , .{on});
 }
 
 pub fn card(c: C, r: R, person: Id, id: Id) E!m.Card {
-    return c.one(r, "card", m.Card, "SELECT " ++ card_columns ++ " FROM cards c JOIN boards b ON b.id = c.board_id JOIN board_people m ON m.board_id = c.board_id WHERE m.person_id = ?1 AND c.id = ?2", .{ person, id });
+    return c.one(r, "card", m.Card, "SELECT " ++ card_columns ++ " FROM cards c JOIN boards b ON b.id = c.board_id JOIN board_people m ON m.board_id = c.board_id" ++ card_assignee ++ "WHERE m.person_id = ?1 AND c.id = ?2", .{ person, id });
 }
 
 pub fn cardByCode(c: C, r: R, owner: Id, code: []const u8, number: i64) E!Id {
@@ -291,12 +296,24 @@ pub fn deleteList(c: C, r: R, id: Id) E!void {
 pub fn insertCard(c: C, r: R, x: m.Card, text: []const u8) E![]const u8 {
     const Next = struct { code: []const u8, number: i64 };
     const n = try c.one(r, "board", Next, "UPDATE boards SET last_card = last_card + 1 WHERE id = ?1 RETURNING code, last_card", .{x.boardId});
-    try c.insert(r, "card", "INSERT INTO cards (id, board_id, list_id, title, description, position, created_at, number) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)", .{ x.id, x.boardId, x.listId, x.title, text, x.position, x.createdAt, n.number });
+    try c.insert(r, "card", "INSERT INTO cards (id, board_id, list_id, title, description, position, created_at, number, assignee_person, assignee_agent) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)", .{ x.id, x.boardId, x.listId, x.title, text, x.position, x.createdAt, n.number } ++ assigned(x.assignee));
     return r.print("{s}-{d}", .{ n.code, n.number });
 }
 
 pub fn updateCard(c: C, r: R, x: m.Card) E!void {
-    _ = try c.run(r, "UPDATE cards SET list_id = ?2, title = ?3, position = ?4, items_done = ?5, items_total = ?6, comment_count = ?7, attachment_count = ?8, archived_at = ?9 WHERE id = ?1", .{ x.id, x.listId, x.title, x.position, x.itemsDone, x.itemsTotal, x.comments, x.attachments, x.archivedAt });
+    _ = try c.run(r, "UPDATE cards SET list_id = ?2, title = ?3, position = ?4, items_done = ?5, items_total = ?6, comment_count = ?7, attachment_count = ?8, archived_at = ?9, assignee_person = ?10, assignee_agent = ?11 WHERE id = ?1", .{ x.id, x.listId, x.title, x.position, x.itemsDone, x.itemsTotal, x.comments, x.attachments, x.archivedAt } ++ assigned(x.assignee));
+}
+
+/// What a card keeps of who has it: the person, or the agent or script.
+fn assigned(to: ?m.ActorRef) struct { ?Id, ?Id } {
+    const a = to orelse return .{ null, null };
+    return if (a.automated) .{ null, a.agentId } else .{ a.personId, null };
+}
+
+/// What an agent has on a board, or a person and all their agents. Archived cards too.
+pub fn assignedCards(c: C, r: R, on: Id, a: m.ActorRef) E![]Id {
+    const person, const by = assigned(a);
+    return c.all(r, Id, "SELECT c.id FROM cards c LEFT JOIN agents g ON g.id = c.assignee_agent WHERE c.board_id = ?1 AND (c.assignee_person = ?2 OR g.person_id = ?2 OR c.assignee_agent = ?3) ORDER BY c.id", .{ on, person, by });
 }
 
 pub fn description(c: C, r: R, of: Id) E![]const u8 {
@@ -323,6 +340,7 @@ pub fn descriptions(c: C, r: R, in: Id) E![]m.Description {
 pub fn findCards(c: C, r: R, person: Id, on: ?Id, words: []const u8, limit: i64) E![]m.FoundCard {
     return c.all(r, m.FoundCard, .{ .sqlite = "SELECT " ++ card_columns ++
         \\, l.name, b.name FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id JOIN board_people p ON p.board_id = c.board_id
+    ++ card_assignee ++
         \\WHERE p.person_id = ?1 AND (?2 IS NULL OR c.board_id = ?2) AND c.archived_at IS NULL AND l.archived_at IS NULL AND b.archived_at IS NULL
         \\  AND NOT EXISTS (SELECT 1 FROM json_each(?3) w
         \\    WHERE instr(fold(c.title), w.value) = 0 AND instr(fold(c.description), w.value) = 0
@@ -331,6 +349,7 @@ pub fn findCards(c: C, r: R, person: Id, on: ?Id, words: []const u8, limit: i64)
         \\ORDER BY EXISTS (SELECT 1 FROM json_each(?3) w WHERE instr(fold(c.title), w.value) = 0), c.created_at DESC, c.id LIMIT ?4
     , .postgres = "SELECT " ++ card_columns ++
         \\, l.name, b.name FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id JOIN board_people p ON p.board_id = c.board_id
+    ++ card_assignee ++
         \\WHERE p.person_id = $1 AND ($2::uuid IS NULL OR c.board_id = $2) AND c.archived_at IS NULL AND l.archived_at IS NULL AND b.archived_at IS NULL
         \\  AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text($3::jsonb) AS w(word)
         \\    WHERE strpos(lower(c.title), w.word) = 0 AND strpos(lower(c.description), w.word) = 0

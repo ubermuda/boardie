@@ -8,7 +8,7 @@ import { goodCode, suggestCode } from './codes'
 import { go } from './router'
 import { boardPath, canEdit, loadBoard, shownBoards, watchBoards } from './store'
 import { focus, Heads, icon, others, plural, Plus, saving, State, useLeave, Wait } from './ui'
-import nest from './nest.svg?url'
+import bird from '../node_modules/bird.svg?url'
 
 const Look = icon(Eye, 14)
 
@@ -25,7 +25,7 @@ export function BoardsScreen() {
       <div class="head"><h1>Your boards</h1><button class="btn" onClick={() => setMaking(true)}><Plus />New board</button></div>
       {making && <NewBoard close={() => setMaking(false)} />}
       {!all && <Wait />}
-      {all?.length === 0 && !making && <div class="empty"><img src={nest} width="342" height="112" alt="" /><h2>Create your first board</h2><p class="hint big">Only you see it, until you share it.<br />Boards that others share with you show up here too.</p></div>}
+      {all?.length === 0 && <div class="empty"><img src={bird} width="210" height="150" alt="" /><h2>Create your first board</h2><p class="hint big">Only you see it, until you share it.<br />Boards that others share with you show up here too.</p></div>}
       <div class="tiles">{all?.map((b) => {
         const n = b.cardsPerList.reduce((t, c) => t + c, 0), early = () => { loadBoard(b.id).catch(() => {}) }
         return (

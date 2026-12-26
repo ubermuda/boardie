@@ -4,7 +4,7 @@ import { generateKeyBetween } from 'fractional-indexing'
 import { call } from './api'
 import { canEdit, change, imagine, loadBoard, problem, session, shownBoard, shownBoards, shownCard, type Edit } from './store'
 import { toast } from './toast'
-import type { Attachment, Board, Card, Item, List } from './types'
+import type { ActorRef, Attachment, Board, Card, Item, List } from './types'
 
 const now = () => new Date().toISOString()
 
@@ -138,6 +138,8 @@ export function archiveCard(boardId: string, id: string) {
 }
 
 export const renameCard = (id: string, title: string) => change('The title', [{ kind: 'card', id, set: { title } }], () => call('PATCH', '/cards/' + id, { title }), { at: 'title:' + id })
+/** To nobody without `to`. */
+export const assignCard = (id: string, to: ActorRef | undefined) => change('The assignee', [{ kind: 'card', id, set: { assignee: to } }], () => call('PATCH', '/cards/' + id, { assignee: to?.agentId ?? to?.personId ?? '' }), { at: 'who:' + id })
 export const describeCard = (id: string, text: string) =>
   change('The description', [{ kind: 'description', id, set: { text } }, { kind: 'card', id, set: { hasDescription: text !== '' } }], () => call('PATCH', '/cards/' + id, { description: text }))
 export const restoreDescription = (id: string, entry: string, text: string) =>

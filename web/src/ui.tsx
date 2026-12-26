@@ -3,7 +3,7 @@ import type { ComponentChildren, FunctionComponent } from 'preact'
 import { h } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { signal } from '@preact/signals'
-import { Bot, ChevronDown, ChevronsRightLeft, Ellipsis, Settings, type IconNode, MessageSquare, Paperclip, Plus as PlusShape, SquareCheck, TextAlignStart, X } from 'lucide'
+import { Bot, ChevronDown, ChevronsRightLeft, Ellipsis, MessageSquare, Paperclip, Plus as PlusShape, Settings, SquareCheck, TextAlignStart, type IconNode, UserPlus, X } from 'lucide'
 import { mine, session, states } from './store'
 import type { ActorRef, PersonRef } from './types'
 
@@ -27,6 +27,7 @@ export const Text = icon(TextAlignStart)
 export const Check = icon(SquareCheck)
 export const Speech = icon(MessageSquare)
 export const Clip = icon(Paperclip)
+export const Join = icon(UserPlus)
 
 export const size = (n: number) => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'
 

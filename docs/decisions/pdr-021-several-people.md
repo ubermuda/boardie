@@ -27,7 +27,8 @@ they can't share a board.
   Laura".
 - People edit only their own comments. An admin of the board can delete any.
 - An invite is a link that works once, for 7 days, and is sent by hand, so that it also
-  works without a mail server.
+  works without a mail server. It asks for an email and password, except where people pick
+  who they are: there a name is enough, as for those who add themselves.
 
 ## Turned down
 

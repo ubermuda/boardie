@@ -98,6 +98,7 @@ boardie card add "Fix login" --list Doing --description - < notes.md
 boardie card move "Fix login" --list Done
 boardie card move WEB-42 WEB-43 --list Done --comment "Released."
 boardie card edit WEB-42 --replace "on Safari" --with "on Safari 26"
+boardie card edit WEB-42 --assign Laura
 boardie checklist add "Fix login" Steps --item Reproduce --item Fix
 boardie comment add "Fix login" "It only happens on Safari."
 boardie file add "Fix login" screenshot.png
@@ -116,6 +117,8 @@ boardie card delete "Fix login" --yes
   moved, none is.
 - `--replace` changes one piece of a description, and fails when that text isn't there
   exactly once. So it never undoes what someone else changed in the meantime.
+- `--assign` takes a person on the board, one of your own agents or scripts, or `me`. An empty
+  one, `--assign ""`, takes the card away from whoever has it. It works for `card add` too.
 - `card find` looks for all the words in titles, descriptions, comments, and checklists,
   and shows at most 25 cards. It leaves out the archive.
 - Deleting is for good and asks first. Without a terminal to ask on, it needs `--yes`.

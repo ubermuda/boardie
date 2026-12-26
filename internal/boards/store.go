@@ -49,6 +49,11 @@ type Store interface {
 	InsertCard(ctx context.Context, c Card, description string) (code string, err error)
 	UpdateCard(ctx context.Context, c Card) error
 	DeleteCard(ctx context.Context, id core.ID) error
+	// AssignedCards returns what somebody has on a board, archived cards too. For a
+	// person, that includes what their agents and scripts have.
+	AssignedCards(ctx context.Context, board core.ID, a core.ActorRef) ([]core.ID, error)
+	// AgentRefs returns the agents and scripts of a person.
+	AgentRefs(ctx context.Context, person core.ID) ([]core.ActorRef, error)
 	Description(ctx context.Context, card core.ID) (string, error)
 	SetDescription(ctx context.Context, card core.ID, text string) error
 	// CardPositionAfter returns the lowest position above pos in a list, or "".

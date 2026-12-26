@@ -37,18 +37,17 @@ feature does isn't design. If the reason for it isn't obvious, it gets a record 
 - ★ Figtree for all text. It comes with the app: nothing loads from elsewhere.
 - ★ A list's name sits in a small label in the list's color, never in a colored band
   across the full width of the list.
-- ★ Every color carries a meaning. It stands for a board, a list, an agent, the main action,
-  a change, a success, or a problem.
+- ★ Every color carries a meaning. It stands for a board, a list, a person, an agent, the main
+  action, a change, a success, or a problem.
 - ★ The accent color is dim, with low contrast to what is around it. The owner chose
   it on 2026-12-24, after stronger blues were too much. Text on it keeps a contrast of
   at least 4.5 to 1, also when hovering, so buttons get darker when hovered.
 - ★ The focus outline is quiet: 2 px in a light tone of the accent. It sits on
   the edge of a field and just outside anything else, and has a contrast of at
   least 3 to 1.
-- ★ A card on the board shows only its number, such as `#42`. The whole code made the
-  cards look crowded. The number is small and gray, at the right end of the line with the
-  icons. That line is there from the start, so a new card doesn't change size when its
-  number arrives.
+- ★ A card on the board shows no number. With the face of who it is assigned to, that was
+  too much. Its line with the icons is 8 px under the title, and is only there when there is
+  something to show.
 - The open card has its whole code, such as `HOME-42`, small and gray above the title.
 - Shadows are soft and tinted by the board. Only what floats has a strong one:
   a dialog, a menu, a message, a card being dragged.
@@ -169,9 +168,8 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
 
 - ★ Every action that uses the API has a loading state and a success state. They
   are small cues on the thing that was used.
-- ★ On a card in a list they take the place of its number: the ring while it saves, then
-  the tick, and then the number fades back in. A quick save only shows the tick. A new card
-  has them before it has its number.
+- On a card in a list they are in its top right corner, over nothing else. A quick save only
+  shows the tick.
 - ★ Nobody waits for them: the change itself shows right away.
 - The loading state is a small ring. It only appears after a quarter of a
   second, so a fast answer doesn't flicker.
@@ -214,9 +212,9 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
   every shape. It is also the picture for sharing a page, because an iPhone shows an icon
   small in the middle of a white tile, and only a picture fills it.
 - ★ It winks now and then on setup and sign-in, and flaps its wing once when "You're
-  connected" opens. Everywhere else in the app it is still, also in the bar and the browser
+  connected" opens. Apart from the page without boards, it is still everywhere else in the app, also in the bar and the browser
   tab, where it is too small for it.
-- ★ In the README it tweets: it lifts its head, opens its beak five times in quick
+- ★ In the README and on the page without boards it tweets: it lifts its head, opens its beak five times in quick
   succession, and big notes fly out past the square. Then it lowers its head, flutters its
   wing in eight very quick beats, and rests for four seconds. The open beak shows the
   background, not a mouth.
@@ -613,9 +611,12 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
 - ★ What somebody else's agent does says whose it is, such as "Codex for Laura". The person's
   own agents only have their name.
 - The person is "You" everywhere, also when it is about them: "Sam shared this board with you".
+- ★ In the menu on the board name, a line separates its settings from what opens or archives
+  something.
 - ★ *Share* is in the menu on the board name, with the icon that phones use for it.
 - ★ The window to share a board lists only who is on it, each with what they may do. *Add
-  someone* opens a menu with everybody else, and the way to invite somebody new.
+  someone* opens a menu with everybody else, and the way to invite somebody new. ★ That
+  leads to *People* in the settings, with the form already open.
 - ★ *Remove from board* is the last choice in the menu of a person's access, under a line. It
   asks nothing, because adding them again undoes it. Leaving a board asks, because there is no
   way back without somebody's help.
@@ -623,8 +624,17 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
 - Up to four faces show, on top of each other. With more, the last circle has how many.
 - What can't be changed looks like text: no button, no hand cursor, and no empty places that
   ask to be filled.
-- ★ Without any board there is the bird building its nest, above the button for the first
-  one. It is a picture of its own (`web/src/nest.svg`), and follows the theme.
+- ★ A card is assigned to one person or agent. In a list only the face shows, 22 px, at the
+  right end of the line with the icons.
+- ★ In the open card the assignee is alone on a line under the title, such as "Assigned to
+  Laura". The whole line opens the menu to change it. With nobody it says "Assign to
+  someone", and it isn't there for a person who is alone and has no agents.
+- That menu has the person first, then the others on the board, and the person's agents under
+  a line. *Nobody* is last, and only when there is somebody to take off.
+- ★ Without any board the bird sings and flutters, as in the README. The build makes that
+  picture from `docs/images/bird.svg` and `bird-dark.svg`, so a new bird only has to go there.
+- ★ The form for a new board slides in above what is on the page, also when that is the bird.
+- ★ In the settings *You* comes first, then *People*, then *Agents and scripts*.
 - An invite is a plain address to send to somebody, and is only shown once.
 
 ## Emails

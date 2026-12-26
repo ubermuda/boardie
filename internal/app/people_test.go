@@ -206,6 +206,28 @@ func TestInvites(t *testing.T) {
 	}
 	in.from(home).fails(404, "POST", "/api/v1/people/"+id+"/pick", nil)
 
+	// Where people pick who they are, a name is enough.
+	_, near := owner.invite("Mila")
+	mila, needs := in.from(home), struct{ NeedsPassword bool }{true}
+	if mila.ok("GET", "/api/v1/invites/"+near, nil, &needs); needs.NeedsPassword {
+		t.Fatal("it asks for a password at home")
+	}
+	in.from(outside).fails(422, "POST", "/api/v1/invites/"+near+"/join", obj{"name": "Mila"})
+	mila.fails(422, "POST", "/api/v1/invites/"+near+"/join", obj{"email": "mila@example.com"})
+	mila.ok("POST", "/api/v1/invites/"+near+"/join", obj{"name": "Mila B", "color": "teal"}, nil)
+	if me := mila.session().Person; me.Name != "Mila B" || me.Color != "teal" || me.HasPassword {
+		t.Fatalf("%+v", me)
+	}
+	in.from(home).fails(404, "GET", "/api/v1/invites/"+near, nil)
+	// Another link is for signing in from elsewhere, so that one does ask.
+	var link struct{ URL string }
+	owner.ok("POST", "/api/v1/people/"+mila.session().Person.ID+"/invite", nil, &link)
+	near = link.URL[strings.LastIndex(link.URL, "/")+1:]
+	if mila.ok("GET", "/api/v1/invites/"+near, nil, &needs); !needs.NeedsPassword {
+		t.Fatal("the link to sign in doesn't ask for a password")
+	}
+	mila.fails(422, "POST", "/api/v1/invites/"+near+"/join", obj{"name": "Mila"})
+
 	noor := in.from(outside)
 	old := code
 	var again struct{ URL string }

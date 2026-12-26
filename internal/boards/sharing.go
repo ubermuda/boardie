@@ -91,6 +91,9 @@ func (s *Service) RemovePerson(ctx context.Context, board, person core.ID) error
 			}
 			on = b.ID
 			w.gone("member", person)
+			if err := w.takeBack(ctx, person, people[i].PersonRef.Ref()); err != nil {
+				return err
+			}
 			w.tell(cmpOr(did, "removed "+people[i].Name+" from this board"))
 			return s.store.RemoveBoardPerson(ctx, b.ID, person)
 		})
@@ -165,7 +168,13 @@ func (s *Service) Leave(ctx context.Context, person core.ID) error {
 			return err
 		}
 		for _, board := range slices.Sorted(maps.Keys(all)) {
-			e := core.Event{Type: "board.shared", BoardID: board, Did: []string{"removed " + p.Name + " from this board"}, Changes: []core.Change{core.Gone("member", person)}}
+			w := s.newWrite(a, core.Admin)
+			w.board = board
+			w.gone("member", person)
+			if err := w.takeBack(ctx, person, p.Ref()); err != nil {
+				return err
+			}
+			e := core.Event{Type: "board.shared", BoardID: board, Did: []string{"removed " + p.Name + " from this board"}, Changes: w.changes}
 			if err := s.store.RemoveBoardPerson(ctx, board, person); err != nil {
 				return err
 			}

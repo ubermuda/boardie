@@ -50,6 +50,7 @@ type (
 		Code           string    `json:"code" jsonschema:"works as its ID"`
 		Title          string    `json:"title"`
 		HasDescription bool      `json:"hasDescription,omitempty"`
+		Assignee       string    `json:"assignee,omitempty"`
 		Checklist      string    `json:"checklist,omitempty" jsonschema:"ticked items of all items, such as 2/5"`
 		Comments       int       `json:"comments,omitempty"`
 		Attachments    int       `json:"attachments,omitempty"`
@@ -61,10 +62,11 @@ type (
 		More  bool        `json:"more,omitempty" jsonschema:"there are others, use more words"`
 	}
 	foundCard struct {
-		Code  string `json:"code"`
-		Title string `json:"title"`
-		List  string `json:"list"`
-		Board string `json:"board"`
+		Code     string `json:"code"`
+		Title    string `json:"title"`
+		List     string `json:"list"`
+		Board    string `json:"board"`
+		Assignee string `json:"assignee,omitempty"`
 	}
 	changedCards struct {
 		Cards []changedCard `json:"cards"`
@@ -84,6 +86,7 @@ type (
 		Title       string      `json:"title"`
 		URL         string      `json:"url"`
 		Archived    bool        `json:"archived,omitempty"`
+		Assignee    string      `json:"assignee,omitempty"`
 		Description string      `json:"description,omitempty" jsonschema:"Markdown"`
 		Checklists  []checklist `json:"checklists,omitempty"`
 		Comments    []comment   `json:"comments,omitempty" jsonschema:"oldest first"`
@@ -183,6 +186,14 @@ func name(ctx context.Context, r core.ActorRef) string {
 	return r.To(a.PersonID)
 }
 
+// assignee is empty when nobody has the card.
+func assignee(ctx context.Context, c boards.Card) string {
+	if c.Assignee == nil {
+		return ""
+	}
+	return name(ctx, *c.Assignee)
+}
+
 func toComment(ctx context.Context, m boards.Comment) comment {
 	return comment{ID: m.ID, Author: name(ctx, m.Author), Text: m.Text, At: m.CreatedAt}
 }
@@ -255,7 +266,7 @@ func (s *Server) tools(srv *toolbox) {
 				said[m.CardID] = append(said[m.CardID], toComment(ctx, m))
 			}
 			for _, c := range v.Cards {
-				f := front{Code: c.Code, Title: c.Title, Description: texts[c.ID], CommentTexts: said[c.ID], Attachments: c.Attachments}
+				f := front{Code: c.Code, Title: c.Title, Assignee: assignee(ctx, c), Description: texts[c.ID], CommentTexts: said[c.ID], Attachments: c.Attachments}
 				// No need to say that there is something, next to the thing itself.
 				f.HasDescription = c.HasDescription && f.Description == ""
 				if len(f.CommentTexts) == 0 {
@@ -277,7 +288,7 @@ func (s *Server) tools(srv *toolbox) {
 			f, err := s.boards.FindCards(ctx, in.BoardID, in.Text)
 			out := foundCards{Cards: []foundCard{}, More: f.More}
 			for _, c := range f.Cards {
-				out.Cards = append(out.Cards, foundCard{c.Code, c.Title, c.ListName, c.BoardName})
+				out.Cards = append(out.Cards, foundCard{c.Code, c.Title, c.ListName, c.BoardName, assignee(ctx, c.Card)})
 			}
 			return out, err
 		})
@@ -289,7 +300,7 @@ func (s *Server) tools(srv *toolbox) {
 			}
 			c := v.Card
 			out := card{ID: c.ID, Code: c.Code, BoardID: c.BoardID, ListID: c.ListID, List: v.ListName, Title: c.Title, URL: s.url + "/b/" + c.Code, Archived: c.ArchivedAt != nil,
-				Description: v.Description}
+				Assignee: assignee(ctx, c), Description: v.Description}
 			for _, k := range v.Checklists {
 				ck := checklist{ID: k.ID, Name: k.Name}
 				for _, i := range v.Items {
@@ -405,20 +416,22 @@ func (s *Server) tools(srv *toolbox) {
 			BoardID     core.ID `json:"boardId,omitempty" jsonschema:"ID or code"`
 			Title       string  `json:"title"`
 			Description string  `json:"description,omitempty" jsonschema:"Markdown"`
+			Assignee    string  `json:"assignee,omitempty" jsonschema:"who gets it: somebody on the board or an agent of the same person, by name. me is you"`
 		}) (placedCard, error) {
-			c, err := s.boards.CreateCard(ctx, in.ListID, boards.NewCard{Board: in.BoardID, Title: in.Title, Description: in.Description, Placement: in.to()})
+			c, err := s.boards.CreateCard(ctx, in.ListID, boards.NewCard{Board: in.BoardID, Title: in.Title, Description: in.Description, Assignee: in.Assignee, Placement: in.to()})
 			return s.placed(c), err
 		})
-	add(srv, repeats, "update_card", "Change a card", "Changes a card's title or description. The history keeps the last 100 descriptions. To change only a part of it, use update_cards.",
+	add(srv, repeats, "update_card", "Change a card", "Changes a card's title, description, or assignee. The history keeps the last 100 descriptions. To change only a part of it, use update_cards.",
 		func(ctx context.Context, in struct {
 			CardID      core.ID `json:"cardId" jsonschema:"ID or code, such as HOME-42"`
 			Title       *string `json:"title,omitempty"`
 			Description *string `json:"description,omitempty" jsonschema:"Markdown. Replaces the whole description"`
+			Assignee    *string `json:"assignee,omitempty" jsonschema:"who gets it: somebody on the board or an agent of the same person, by name. me is you, and empty is nobody"`
 		}) (placedCard, error) {
-			c, err := s.boards.UpdateCard(ctx, in.CardID, boards.CardPatch{Title: in.Title, Description: in.Description})
+			c, err := s.boards.ChangeCard(ctx, boards.CardChange{Card: in.CardID, CardPatch: boards.CardPatch{Title: in.Title, Description: in.Description}, Assignee: in.Assignee})
 			return s.placed(c), err
 		})
-	add(srv, changes, "update_cards", "Change cards", "Changes, moves and comments on one or more cards in a single call, in the order given. If one change fails, none is made.",
+	add(srv, changes, "update_cards", "Change cards", "Changes, moves, assigns and comments on one or more cards in a single call, in the order given. If one change fails, none is made.",
 		func(ctx context.Context, in struct {
 			Cards []struct {
 				place
@@ -427,13 +440,14 @@ func (s *Server) tools(srv *toolbox) {
 				Description *string              `json:"description,omitempty" jsonschema:"Markdown. Replaces the whole description"`
 				Replace     []boards.Replacement `json:"replace,omitempty" jsonschema:"changes only these pieces of the description"`
 				ListID      core.ID              `json:"listId,omitempty" jsonschema:"moves it to this list, by ID or name"`
+				Assignee    *string              `json:"assignee,omitempty" jsonschema:"who gets it: somebody on the board or an agent of the same person, by name. me is you, and empty is nobody"`
 				Comment     *string              `json:"comment,omitempty" jsonschema:"Markdown"`
 			} `json:"cards" jsonschema:"at most 100"`
 		}) (changedCards, error) {
 			var all []boards.CardChange
 			for _, c := range in.Cards {
 				all = append(all, boards.CardChange{Card: c.CardID, CardPatch: boards.CardPatch{Title: c.Title, Description: c.Description, Replace: c.Replace},
-					List: c.ListID, To: c.to(), Comment: c.Comment})
+					List: c.ListID, To: c.to(), Assignee: c.Assignee, Comment: c.Comment})
 			}
 			changed, err := s.boards.UpdateCards(ctx, all)
 			out := changedCards{Cards: []changedCard{}}

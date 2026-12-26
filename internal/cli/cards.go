@@ -56,14 +56,14 @@ func (a *app) cards() *cobra.Command {
 		return nil
 	}))
 
-	var list, description string
+	var list, description, forWho string
 	var at place
 	add := a.onBoard(command("add <title>", "Add a card", "boardie card add \"Fix login\" --list Doing\nboardie card add \"Fix login\" --list Doing --board Website --description - < notes.md", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
 		text, err := a.text(description)
 		if err != nil {
 			return err
 		}
-		body := some(obj{"title": args[0], "description": text})
+		body := some(obj{"title": args[0], "description": text, "assignee": forWho})
 		l, err := a.findList(ctx, list)
 		if err != nil {
 			return err
@@ -81,6 +81,7 @@ func (a *app) cards() *cobra.Command {
 	}))
 	add.Flags().StringVarP(&list, "list", "l", "", "the list, by name or ID")
 	add.Flags().StringVarP(&description, "description", "d", "", "Markdown, or - to read it from the input")
+	add.Flags().StringVarP(&forWho, "assign", "a", "", "who gets it: somebody on the board, one of your agents or scripts, or me")
 	add.MarkFlagRequired("list")
 	at.flags(add, "card")
 
@@ -112,9 +113,9 @@ func (a *app) cards() *cobra.Command {
 		return nil
 	}))
 
-	var title, newText, old, by string
+	var title, newText, old, by, assignee string
 	var edit *cobra.Command
-	edit = a.onBoard(command("edit <card>", "Change a card's title or description", "boardie card edit \"Fix login\" --title \"Fix login on Safari\"\nboardie card edit \"Fix login\" --replace \"on Safari\" --with \"on Safari 26\"", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
+	edit = a.onBoard(command("edit <card>", "Change a card's title, description, or assignee", "boardie card edit \"Fix login\" --title \"Fix login on Safari\"\nboardie card edit WEB-42 --assign Laura\nboardie card edit \"Fix login\" --replace \"on Safari\" --with \"on Safari 26\"", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
 		body := some(obj{"title": title})
 		if edit.Flags().Changed("description") {
 			text, err := a.text(newText)
@@ -122,6 +123,9 @@ func (a *app) cards() *cobra.Command {
 				return err
 			}
 			body["description"] = text
+		}
+		if edit.Flags().Changed("assign") {
+			body["assignee"] = assignee
 		}
 		if old != "" {
 			body["replace"] = []boards.Replacement{{Old: old, New: by}}
@@ -140,7 +144,8 @@ func (a *app) cards() *cobra.Command {
 	edit.Flags().StringVarP(&newText, "description", "d", "", "Markdown that replaces the description, or - to read it from the input")
 	edit.Flags().StringVar(&old, "replace", "", "exact text that is in the description once, to change only that")
 	edit.Flags().StringVar(&by, "with", "", "what to put in place of --replace; empty takes it out")
-	edit.MarkFlagsOneRequired("title", "description", "replace")
+	edit.Flags().StringVarP(&assignee, "assign", "a", "", "who gets it: somebody on the board, one of your agents or scripts, or me; empty is nobody")
+	edit.MarkFlagsOneRequired("title", "description", "replace", "assign")
 	edit.MarkFlagsMutuallyExclusive("description", "replace")
 	edit.MarkFlagsRequiredTogether("replace", "with")
 
@@ -234,6 +239,9 @@ func (a *app) showCard(v cardView, b boards.BoardView, me core.ID) {
 	}
 	code := v.Card.Code
 	a.line("%s%s\n%s  %s/b/%s\nIn %s%s", v.Card.Title, archivedMark(v.Card.ArchivedAt != nil), code, a.api.url, code, list, b.Board.Name)
+	if to := v.Card.Assignee; to != nil {
+		a.line("Assigned to %s", to.To(me))
+	}
 	if v.Description != "" {
 		a.line("\n%s", v.Description)
 	}

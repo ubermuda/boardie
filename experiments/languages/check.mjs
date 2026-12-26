@@ -34,6 +34,11 @@ const calls = [
   ['PATCH', '/api/v1/cards/' + id(200), { description: '' }], ['PATCH', '/api/v1/cards/' + id(200), { description: 'A line\nand a second one that is quite a lot longer than forty characters, to change near its end' }], ['PATCH', '/api/v1/cards/' + id(200), { description: 'A line\nand a second one that is quite a lot longer than forty characters, to change close to its end' }],
   ['POST', `/api/v1/cards/${id(200)}/move`, { listId: B.lists[0] }], ['POST', `/api/v1/cards/${id(200)}/move`, { listId: 'renamed', first: true }], ['POST', `/api/v1/cards/${id(200)}/move`, { listId: id(100), after: id(201) }], ['POST', `/api/v1/cards/${id(200)}/move`, { listId: id(100), after: id(200) }], ['POST', `/api/v1/cards/${id(200)}/move`, { listId: 'none' }], ['POST', `/api/v1/cards/${id(200)}/move`, { listId: big.lists[0] }], ['POST', `/api/v1/cards/${id(200)}/move`, {}], ['POST', `/api/v1/cards/${id(200)}/move`, { listId: B.lists[0], after: B.codes[5].toLowerCase() }],
   ['GET', '/api/v1/cards/' + id(200)], ['GET', `/api/v1/cards/${id(200)}/history`],
+  // Who has a card
+  ...['me', ' ME ', '', '', 'sam', 'Nobody Here', id(9), 7].map((assignee) => ['PATCH', '/api/v1/cards/' + id(200), { assignee }]), ['PATCH', '/api/v1/cards/' + id(200), { title: 'Mine', assignee: 'me' }],
+  ['POST', `/api/v1/lists/${id(100)}/cards`, { id: id(320), title: 'For Sam', assignee: 'Sam' }], ['POST', `/api/v1/lists/${id(100)}/cards`, { title: 'For nobody', assignee: 'x' }],
+  ['PATCH', '/api/v1/cards', { cards: [{ cardId: B.codes[1], assignee: 'me', comment: 'On it' }, { cardId: B.cards[2], listId: 'Done', assignee: 'Sam' }] }], ['PATCH', '/api/v1/cards', { cards: [{ cardId: B.codes[1], assignee: '' }, { cardId: B.cards[2], assignee: 'x' }] }],
+  ['GET', '/api/v1/cards/' + id(200)], ['GET', `/api/v1/cards/${id(200)}/history`], ['GET', '/api/v1/cards?text=mine'],
   // Batches
   ['PATCH', '/api/v1/cards', { cards: [{ cardId: B.codes[1], title: 'Batch', comment: 'Said **this**' }, { cardId: B.cards[2], listId: 'Done', first: true }, { cardId: B.codes[1], comment: 'And that' }, { cardId: B.cards[3], first: true }] }],
   ['PATCH', '/api/v1/cards', { cards: [{ cardId: B.codes[4], title: 'Undone' }, { cardId: 'BO5-9999', title: 'x' }] }], ['PATCH', '/api/v1/cards', { cards: [{ cardId: B.codes[4] }] }], ['PATCH', '/api/v1/cards', { cards: [] }], ['GET', '/api/v1/cards/' + B.codes[4]],
@@ -60,8 +65,9 @@ const calls = [
     ['GET', '/api/v1/people'], ['PATCH', '/api/v1/me', { name: '  Sam   Doe ' }], ['PATCH', '/api/v1/me', { color: 'teal' }], ['PATCH', '/api/v1/me', { color: 'pink' }], ['PATCH', '/api/v1/me', { name: '' }], ['PATCH', '/api/v1/me', { name: 'x'.repeat(41) }],
     ['POST', '/api/v1/invites', { name: 'Kim' }], ['POST', '/api/v1/invites', { name: 'sam doe' }], ['GET', '/api/v1/people'], ['GET', '/api/v1/invites/{code}'], ['GET', '/api/v1/invites/nothing'],
     ['PUT', `/api/v1/boards/${B.id}/people/{person}`, { role: 'read' }], ['PUT', `/api/v1/boards/${B.id}/people/{person}`, { role: 'write' }], ['PUT', `/api/v1/boards/${B.id}/people/{person}`, { role: 'write' }], ['PUT', `/api/v1/boards/${B.id}/people/${id(9)}`, { role: 'read' }], ['PUT', `/api/v1/boards/${B.id}/people/x`, { role: 'read' }], ['PUT', `/api/v1/boards/${B.id}/people/{person}`, { role: 'boss' }],
+    ['PATCH', '/api/v1/cards/' + id(200), { assignee: '{person}' }], ['PATCH', '/api/v1/cards/' + B.cards[2], { assignee: 'Kim' }], ['PATCH', '/api/v1/cards/' + B.cards[3], { assignee: 'me' }],
     ['GET', '/api/v1/boards'], ['GET', '/api/v1/boards/' + B.id], ['POST', '/api/v1/people/{person}/invite'], ['POST', '/api/v1/invites/{code}/join', { email: 'kim', password: 'long enough for this' }], ['POST', '/api/v1/invites/{code}/join', { email: 'kim@example.com', password: 'short' }], ['POST', '/api/v1/invites/{code}/join', { name: 'Kim Lee', email: 'sam@example.com', password: 'long enough for this' }],
-    ['PUT', `/api/v1/boards/${big.code}/people/{person}`, { role: 'admin' }], ['DELETE', `/api/v1/boards/${B.id}/people/{person}`], ['DELETE', `/api/v1/boards/${B.id}/people/{person}`], ['GET', `/api/v1/boards/${B.id}/activity`],
+    ['PUT', `/api/v1/boards/${big.code}/people/{person}`, { role: 'admin' }], ['PATCH', '/api/v1/cards/' + big.cards[2], { assignee: 'kim' }], ['DELETE', `/api/v1/boards/${B.id}/people/{person}`], ['DELETE', `/api/v1/boards/${B.id}/people/{person}`], ['GET', `/api/v1/boards/${B.id}/activity`],
     ['POST', '/api/v1/people', { name: 'Lou' }], ['POST', '/api/v1/people/{person}/pick', {}], ['GET', '/api/v1/people/{person}/picture/x'], ['DELETE', '/api/v1/me/picture'],
     ['DELETE', '/api/v1/people/{person}'], ['DELETE', '/api/v1/people/{person}'], ['GET', '/api/v1/people'], ['GET', '/api/v1/settings/sign-in'], ['PATCH', '/api/v1/settings/sign-in', { localSignIn: 'skip' }], ['GET', '/api/v1/agents'], ['GET', '/api/v1/updates'],
   ].map((c) => [c[0], c[1], c[2], { Cookie: k.cookie, Authorization: '' }]),
@@ -93,7 +99,7 @@ async function run(name, port) {
   for (const [method, asked, body, given] of calls) {
     const path = asked.replace(/\{(\w+)\}/g, (_, x) => last[x])
     const headers = given?.Cookie === k.cookie ? { ...given, Cookie: cookie } : given
-    const r = await s.send(method, path, body, { headers })
+    const r = await s.send(method, path, body?.assignee === '{person}' ? { assignee: last.person } : body, { headers })
     if (r.json?.url && r.json.person) Object.assign(last, { person: r.json.person.id, code: r.json.url.split('/').pop() })
     const boot = /id="boot">(.*?)<\/script>/s.exec(r.text)
     const h = Object.fromEntries(['content-type', 'boardie-seq', 'cache-control', 'x-content-type-options', 'referrer-policy', 'x-frame-options', 'cross-origin-opener-policy', 'www-authenticate', 'content-security-policy', 'content-encoding'].map((x) => [x, r.headers[x]]))

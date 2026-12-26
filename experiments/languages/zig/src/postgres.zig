@@ -336,6 +336,13 @@ const Row = struct {
                 }
                 return try self.next(a, @typeInfo(T).optional.child);
             },
+            ?model.ActorRef => {
+                if (pq.PQgetisnull(self.result, self.row, self.column) != 0) {
+                    self.column += @typeInfo(model.ActorRef).@"struct".field_names.len;
+                    return null;
+                }
+                return try self.next(a, model.ActorRef);
+            },
             else => {
                 // What isn't known is the first, which allows the least.
                 if (@typeInfo(T) == .@"enum") return std.meta.stringToEnum(T, try self.next(a, []const u8)) orelse @fromBackingInt(0);

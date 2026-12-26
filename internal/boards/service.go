@@ -23,23 +23,24 @@ func NewService(store Store, tx core.Transactor, journal core.Journal) *Service 
 
 // write is one change being made: who makes it, and what it does.
 type write struct {
-	s       *Service
-	actor   core.Actor
-	owner   core.ID   // of the install
-	person  core.ID   // whose boards there are
-	needs   core.Role // what they have to be on the board
-	role    core.Role // what they are, once that is checked
-	to      []core.ID // who gets to know, when that isn't everyone on the board
-	board   core.ID
-	card    core.ID
-	title   string        // of the card
-	code    string        // of the card
-	list    core.ID       // of the card, or the one that changes
-	from    *core.ListRef // where a card was before it moved to another list
-	comment core.ID
-	excerpt string // of what was written
-	did     []string
-	changes []core.Change
+	s        *Service
+	actor    core.Actor
+	owner    core.ID   // of the install
+	person   core.ID   // whose boards there are
+	needs    core.Role // what they have to be on the board
+	role     core.Role // what they are, once that is checked
+	to       []core.ID // who gets to know, when that isn't everyone on the board
+	board    core.ID
+	card     core.ID
+	title    string         // of the card
+	code     string         // of the card
+	list     core.ID        // of the card, or the one that changes
+	from     *core.ListRef  // where a card was before it moved to another list
+	assignee *core.ActorRef // who a card was given to
+	comment  core.ID
+	excerpt  string // of what was written
+	did      []string
+	changes  []core.Change
 }
 
 // tell adds what was done, in words that read after the actor's name.
@@ -108,7 +109,7 @@ func (s *Service) change(ctx context.Context, needs core.Role, event string, fn 
 		if w.role == "" {
 			return errors.New(event + " didn’t check who may change the board")
 		}
-		e := core.Event{Type: event, To: w.to, BoardID: w.board, CardID: w.card, ListID: w.list, From: w.from, Did: w.did, Comment: w.comment, Excerpt: w.excerpt, Changes: w.changes}
+		e := core.Event{Type: event, To: w.to, BoardID: w.board, CardID: w.card, ListID: w.list, From: w.from, Did: w.did, Assignee: w.assignee, Comment: w.comment, Excerpt: w.excerpt, Changes: w.changes}
 		if w.card != "" {
 			e.Title, e.Code = w.title, w.code
 		}
@@ -196,6 +197,12 @@ func (s *Service) Boards(ctx context.Context) ([]BoardSummary, error) {
 		return err
 	})
 	return all, err
+}
+
+// HasAny says whether somebody is on any board, also an archived one.
+func (s *Service) HasAny(ctx context.Context, person core.ID) (bool, error) {
+	all, err := s.store.BoardsOf(ctx, person)
+	return len(all) > 0, err
 }
 
 // Part says what to read of a board. The zero value is all lists, with only the

@@ -127,6 +127,8 @@ pub const Card = struct {
     itemsTotal: i64 = 0,
     comments: i64 = 0,
     attachments: i64 = 0,
+    /// Somebody on its board, or an agent or script.
+    assignee: ?ActorRef = null,
     createdAt: Time,
     archivedAt: ?Time = null,
 };
@@ -148,6 +150,25 @@ pub const ActorRef = struct {
 
     pub fn is(a: ActorRef, person: Id) bool {
         return std.mem.eql(u8, a.personId orelse "", person);
+    }
+
+    /// A person, from what is known about them.
+    pub fn of(p: anytype) ActorRef {
+        return .{ .name = p.name, .automated = false, .personId = p.id, .color = p.color, .picture = p.picture };
+    }
+
+    pub fn ofAgent(g: Agent, whose: PersonRef) ActorRef {
+        return .{ .name = g.name, .automated = true, .personId = whose.id, .@"for" = whose.name, .agentId = g.id, .color = g.color, .icon = g.icon };
+    }
+
+    /// The ID of the agent or script, or of the person.
+    pub fn key(a: ActorRef) Id {
+        return a.agentId orelse a.personId orelse "";
+    }
+
+    /// Whether both are the same person, agent, or script.
+    pub fn same(a: ActorRef, b: ActorRef) bool {
+        return std.mem.eql(u8, a.key(), b.key());
     }
 
     /// The name that somebody reads: agents and scripts of other people come with the name of whoever
@@ -209,6 +230,7 @@ pub const FoundCard = struct {
     itemsTotal: i64,
     comments: i64,
     attachments: i64,
+    assignee: ?ActorRef,
     createdAt: Time,
     archivedAt: ?Time,
     listName: []const u8,
@@ -237,6 +259,8 @@ pub const Event = struct {
     listId: ?Id,
     from: ?ListRef,
     did: ?[]const []const u8,
+    /// Who a card was given to.
+    assignee: ?ActorRef,
     commentId: ?Id,
     excerpt: ?[]const u8,
     client: ?[]const u8,
@@ -317,9 +341,9 @@ pub const NewBoard = struct { id: ?Id = null, name: []const u8, code: []const u8
 pub const BoardPatch = struct { name: ?[]const u8 = null, code: ?[]const u8 = null, color: ?BoardColor = null };
 pub const NewList = struct { id: ?Id = null, after: ?Id = null, first: bool = false, name: []const u8, color: ListColor = .none, cardLimit: i64 = 0 };
 pub const ListPatch = struct { name: ?[]const u8 = null, color: ?ListColor = null, cardLimit: ?i64 = null, collapsed: ?bool = null };
-pub const NewCard = struct { id: ?Id = null, after: ?Id = null, first: bool = false, title: []const u8, description: []const u8 = "" };
+pub const NewCard = struct { id: ?Id = null, after: ?Id = null, first: bool = false, title: []const u8, description: []const u8 = "", assignee: []const u8 = "" };
 pub const Replacement = struct { old: []const u8, new: []const u8 };
-pub const CardPatch = struct { title: ?[]const u8 = null, description: ?[]const u8 = null, replace: []const Replacement = &.{} };
+pub const CardPatch = struct { title: ?[]const u8 = null, description: ?[]const u8 = null, replace: []const Replacement = &.{}, assignee: ?[]const u8 = null };
 pub const MoveCard = struct { after: ?Id = null, first: bool = false, listId: Id };
 pub const CardChange = struct {
     after: ?Id = null,
@@ -329,6 +353,8 @@ pub const CardChange = struct {
     description: ?[]const u8 = null,
     replace: []const Replacement = &.{},
     listId: Id = "",
+    /// Empty is nobody.
+    assignee: ?[]const u8 = null,
     comment: ?[]const u8 = null,
 };
 pub const CardChanges = struct { cards: []const CardChange };

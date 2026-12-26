@@ -52,8 +52,6 @@ function useSend() {
   return { send, busy, setError, alert: error && <p role="alert" class="alert">{error}</p> }
 }
 
-let fresh = false // just set up, so there are no boards yet
-
 /** Two ways to use the app, side by side. Neither is the default. */
 function SetUp() {
   const [at, go] = useState<'choose' | 'account' | 'without'>('choose'), back = () => go('choose')
@@ -62,7 +60,6 @@ function SetUp() {
   if (at === 'without') return session.value.notLocal === 'hidden' ? <CountHidden back={back} /> : <NotYet back={back} />
   const without = async () => {
     if (!session.value.canSkip) return go('without')
-    fresh = true
     await send(() => call('POST', '/setup/skip').then(onward))
   }
   return (
@@ -94,7 +91,7 @@ function CountHidden({ back }: { back: () => void }) {
       <p>Docker hides where visits come from, so Boardie can’t tell your local network from a public one. Without an account, it counts every visit that Docker hides as local.</p>
       <p>Anyone who can reach the app then gets in, and can pick who they are or add themselves. That includes people on a public network, if it can be reached from there.</p>
       {alert}
-      <Act class="btn" act={() => { fresh = true; return send(() => call('POST', '/setup/skip', { hiddenIsLocal: true }).then(onward)) }}>Open your boards</Act>
+      <Act class="btn" act={() => send(() => call('POST', '/setup/skip', { hiddenIsLocal: true }).then(onward))}>Open your boards</Act>
       <button class="btn sec" type="button" onClick={back}>Back</button>
     </section>
   )
@@ -112,8 +109,7 @@ function NewAccount({ back }: { back: () => void }) {
       e.preventDefault()
       if (!email.includes('@') || !password) return setError('Enter your email and password.')
       if (password.length < 10) return setError('Use at least 10 characters for the password.')
-      fresh = true
-      send(() => call('POST', '/setup', { email, password }).then(onward))
+        send(() => call('POST', '/setup', { email, password }).then(onward))
     }}>
       <Bird /><div><h1>Set up your boards</h1><p class="hint big">Create your own account first. You can invite others later, and nobody else can sign up.</p></div>
       <Email value={email} set={setEmail} first />
@@ -182,7 +178,7 @@ function Named({ title, text, name: was = '', color: first, label, back, save }:
 const seen = 'Others see this next to what you change.'
 /** Asked once: Boardie didn’t need it before. */
 function YourName({ id, color = session.value.person?.color ?? 'blue' }: { id?: string; color?: string }) {
-  return <Named title="What’s your name?" text={fresh ? seen : 'Boardie can now be used by several people. All your boards are still yours, and nobody else sees them until you share them.'} color={color} label={session.value.askLocal ? 'Continue' : 'Open your boards'}
+  return <Named title="What’s your name?" text={session.value.hadBoards ? 'Boardie can now be used by several people. All your boards are still yours, and nobody else sees them until you share them.' : seen} color={color} label={session.value.askLocal ? 'Continue' : 'Open your boards'}
     save={async (name, color) => { if (id) await call('POST', `/people/${id}/pick`); await call('PATCH', '/me', { name, color }); await onward() }} />
 }
 
@@ -231,14 +227,17 @@ function Join() {
     send(async () => { const { data } = await call<Invited>('GET', '/invites/' + encodeURIComponent(code)); setAsk(data); setName(data.name) }).then((ok) => { if (ok && failed) setError(failed === 'taken' ? `This ${oidcName} account is already connected to somebody else here.` : `Signing in with ${oidcName} didn’t work. Try again.`) })
   }, [])
   if (!ask) return alert ? <section><Bird /><h1>This link doesn’t work any more</h1><p>An invite works once, for 7 days. Ask for a new one.</p><a class="btn" data-plain href="/">Open Boardie</a></section> : <Wait />
+  const title = `Join ${ask.by}’s Boardie`, text = 'You get your own boards, and see the ones that are shared with you.'
+  const join = (body: object) => call('POST', `/invites/${encodeURIComponent(code)}/join`, body).then(next)
+  if (!ask.needsPassword) return <Named title={title} text={text} name={ask.name} color={ask.color} label="Join" save={(name, color) => join({ name, color })} />
   return (
     <form onSubmit={async (e) => {
       e.preventDefault()
       if (!name.trim() || !email.includes('@') || !password) return setError('Enter your name, email, and password.')
       if (password.length < 10) return setError('Use at least 10 characters for the password.')
-      if (await send(() => call('POST', `/invites/${encodeURIComponent(code)}/join`, { name: name.trim(), email, password }))) next()
+      send(() => join({ name: name.trim(), email, password }))
     }}>
-      <Meet name={name} color={ask.color} /><div><h1>Join {ask.by}’s Boardie</h1><p class="hint big">You get your own boards, and see the ones that are shared with you.</p></div>
+      <Meet name={name} color={ask.color} /><div><h1>{title}</h1><p class="hint big">{text}</p></div>
       <div><label class="l" for="wn">Name</label><input class="field" id="wn" autocomplete="given-name" maxLength={80} value={name} onInput={(e) => setName(e.currentTarget.value)} /></div>
       <Email value={email} set={setEmail} first />
       <Password value={password} set={setPassword} fresh />

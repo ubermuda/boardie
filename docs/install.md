@@ -113,7 +113,8 @@ you to sign in once more, because it can keep its own sign-in.
 Whoever sets up Boardie is its owner, and decides who else uses it, under Settings, People:
 
 - **Invite somebody** to get a link for them. It works once, for 7 days. Boardie doesn't send
-  it for you.
+  it for you. They choose a password with it, except on your local network when
+  [nobody signs in there](#no-sign-in-on-your-local-network). They can add one later.
 - **On your local network** people can also add themselves, when
   [nobody signs in there](#no-sign-in-on-your-local-network).
 - **Remove somebody** to end their access at once, and that of their agents. What they wrote
@@ -188,7 +189,7 @@ services other than Amazon's, add
 
 ### Files on a CDN
 
-Boardie serves everything itself, and that is enough for one person and their agents. For
+Boardie serves everything itself, and that is enough for a few people and their agents. For
 an install that many people visit from far away, its scripts, styles, and fonts can come
 from a CDN. They are most of a first visit. Write them to a folder, and put that on a host
 for static files, such as Cloudflare Pages:

@@ -330,7 +330,7 @@ export interface paths {
         head?: never;
         /**
          * Change several cards
-         * @description Changes, moves, and comments on up to 100 cards, in the order given. Either everything is saved or nothing: when one change fails, the message says which card it was. A card can also be changed, moved, and commented on at once this way.
+         * @description Changes, moves, assigns, and comments on up to 100 cards, in the order given. Either everything is saved or nothing: when one change fails, the message says which card it was. A card can also be changed, moved, and commented on at once this way.
          */
         patch: operations["update-cards"];
         trace?: never;
@@ -358,7 +358,7 @@ export interface paths {
         head?: never;
         /**
          * Change a card
-         * @description Its title or description. The description from before is kept in the history, which has the last 100 of them.
+         * @description Its title, description, or who has it. The description from before is kept in the history, which has the last 100 of them.
          */
         patch: operations["update-card"];
         trace?: never;
@@ -1345,6 +1345,8 @@ export interface components {
         Card: {
             /** Format: date-time */
             archivedAt?: string;
+            /** @description Who has this card: a person, or an agent or script. Left out when nobody does */
+            assignee?: components["schemas"]["ActorRef"];
             /** Format: int64 */
             attachments: number;
             boardId: string;
@@ -1371,6 +1373,8 @@ export interface components {
         CardChange: {
             /** @description Put it right after this one, by ID. For cards, a code works too */
             after?: string;
+            /** @description Who gets it: somebody on the board, or one of your own agents and scripts, by ID or name. It can also be me. Empty is nobody */
+            assignee?: string;
             /** @description ID or code */
             cardId: string;
             /** @description Markdown. Added after the rest */
@@ -1457,6 +1461,8 @@ export interface components {
         "Create-cardRequest": {
             /** @description Put it right after this one, by ID. For cards, a code works too */
             after?: string;
+            /** @description Who gets it: somebody on the board, or one of your own agents and scripts, by ID or name. It can also be me */
+            assignee?: string;
             /** @description Markdown */
             description?: string;
             /** @description Put it first. Without after or first, it goes last. */
@@ -1564,6 +1570,8 @@ export interface components {
         };
         Event: {
             actor: components["schemas"]["ActorRef"];
+            /** @description With card.assigned: who has the card from then on. Absent when nobody does */
+            assignee?: components["schemas"]["ActorRef"];
             /** Format: date-time */
             at: string;
             boardId?: string;
@@ -1616,6 +1624,8 @@ export interface components {
         FoundCard: {
             /** Format: date-time */
             archivedAt?: string;
+            /** @description Who has this card: a person, or an agent or script. Left out when nobody does */
+            assignee?: components["schemas"]["ActorRef"];
             /** Format: int64 */
             attachments: number;
             boardId: string;
@@ -1662,6 +1672,8 @@ export interface components {
             by: string;
             color: string;
             name: string;
+            /** @description They have to choose an email and password. Not on a local network where nobody signs in */
+            needsPassword: boolean;
         };
         InviteRequest: {
             /** @description They can still change it */
@@ -1678,9 +1690,10 @@ export interface components {
         JoinRequest: {
             /** @enum {string} */
             color?: "blue" | "rose" | "green" | "violet" | "teal" | "orange" | "amber" | "lime";
-            email: string;
+            /** @description Not needed when needsPassword is false, and neither is the password */
+            email?: string;
             name?: string;
-            password: string;
+            password?: string;
         };
         List: {
             /** Format: date-time */
@@ -1826,6 +1839,8 @@ export interface components {
             canSkip?: boolean;
             /** @description The full hash of the commit it was built from, when that is known. Only when the boards can be used. */
             commit?: string;
+            /** @description The owner hasn’t said their name yet, and has boards from before that was asked */
+            hadBoards?: boolean;
             /** Format: int64 */
             maxUploadMb: number;
             /** @description Nobody here has an email and password */
@@ -1945,6 +1960,8 @@ export interface components {
             name?: string;
         };
         "Update-cardRequest": {
+            /** @description Who gets it: somebody on the board, or one of your own agents and scripts, by ID or name. It can also be me. Empty is nobody */
+            assignee?: string;
             /** @description Markdown */
             description?: string;
             /** @description Change only these pieces of the description, instead of all of it */

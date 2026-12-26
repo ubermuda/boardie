@@ -105,6 +105,8 @@ const Session = struct {
     canEmail: bool,
     maxUploadMb: u32,
     askLocal: ?bool = null,
+    /// Tells an install from before there were people from one that was just set up.
+    hadBoards: ?bool = null,
     canSkip: ?bool = null,
     notLocal: ?network.Reason = null,
     noPassword: ?bool = null,
@@ -1543,7 +1545,10 @@ pub const App = struct {
                 if (all.len == 0 or all.len > 100) return r.unfit(422, "expected between 1 and 100 cards");
                 return change.save(Tx.updateCards, .{all});
             },
-            .@"PATCH /cards/*" => return change.save(Tx.updateCard, .{ id, try take(m.CardPatch, r, body) }),
+            .@"PATCH /cards/*" => {
+                const p = try take(m.CardPatch, r, body);
+                return if (p.assignee != null) change.save(Tx.changeCard, .{ id, p }) else change.save(Tx.updateCard, .{ id, p });
+            },
             .@"POST /cards/*/move" => {
                 const to = try take(m.MoveCard, r, body);
                 return change.save(Tx.moveCard, .{ id, to.listId, m.Placement{ .after = to.after, .first = to.first } });
@@ -1616,6 +1621,7 @@ pub const App = struct {
             s.readOnly = truth(a.read_only);
             s.commit = if (build.commit.len > 0) build.commit else null;
             s.oidcLinked = truth(app.linked(p));
+            if (!p.named) s.hadBoards = truth(try app.boards.any(r, p.ref.id));
             if (v.person != null and p.owns()) {
                 s.askLocal = truth(eql(u8, account.local_sign_in, "unset"));
                 s.update = try app.updates.notice(r);
@@ -1628,7 +1634,9 @@ pub const App = struct {
         for (try app.access.people(r)) |p| {
             if (app.linked(p)) s.oidcLinked = true;
             if (p.password_hash.len > 0) s.noPassword = null;
-            if (s.picks != null and !p.invited()) try who.append(r.a, .{ .id = p.ref.id, .name = p.ref.name, .color = p.ref.color, .picture = p.ref.picture, .named = p.named, .locked = p.canSignIn(), .oidc = truth(p.canSignIn() and p.password_hash.len == 0) });
+            if (s.picks == null or p.invited()) continue;
+            if (!p.named) s.hadBoards = truth(try app.boards.any(r, p.ref.id));
+            try who.append(r.a, .{ .id = p.ref.id, .name = p.ref.name, .color = p.ref.color, .picture = p.ref.picture, .named = p.named, .locked = p.canSignIn(), .oidc = truth(p.canSignIn() and p.password_hash.len == 0) });
         }
         if (who.items.len > 0) s.people = who.items;
         return s;

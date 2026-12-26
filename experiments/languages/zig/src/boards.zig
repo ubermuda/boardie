@@ -144,6 +144,8 @@ pub const Write = struct {
     card: ?m.Card = null,
     list: Id = "",
     from: ?m.ListRef = null,
+    /// Who a card was given to.
+    assignee: ?m.ActorRef = null,
     comment: Id = "",
     excerpt: []const u8 = "",
     did: std.ArrayList([]const u8) = .empty,
@@ -187,6 +189,20 @@ pub const Write = struct {
         try w.did.append(r.a, h.text);
     }
 
+    /// Leaves the cards of somebody who goes with nobody. as is a person who still sees the board.
+    fn takeBack(w: *Write, as: Id, a: m.ActorRef) E!void {
+        const t = w.t;
+        for (try store.assignedCards(t.c, t.r, w.board, a)) |id| {
+            var x = try store.card(t.c, t.r, as, id);
+            const h: m.HistoryEntry = .{ .id = try t.r.newId(), .cardId = x.id, .actor = t.actor.ref(), .text = try t.assigned(x.assignee, null), .at = t.r.now() };
+            x.assignee = null;
+            try store.updateCard(t.c, t.r, x);
+            try store.insertHistory(t.c, t.r, h, null);
+            try w.set("card", x.id, x);
+            try w.set("history", h.id, h);
+        }
+    }
+
     /// Saves the event, and what to publish. One that changes nothing publishes nothing.
     pub fn save(w: *Write) E!void {
         if (w.changes.items.len == 0 and w.seen == null) return;
@@ -207,6 +223,7 @@ pub const Write = struct {
             .listId = some(w.list),
             .from = w.from,
             .did = if (w.did.items.len > 0) w.did.items else null,
+            .assignee = w.assignee,
             .commentId = some(w.comment),
             .excerpt = some(w.excerpt),
             .client = some(t.client),
@@ -578,9 +595,11 @@ pub const Tx = struct {
             .hasDescription = n.description.len > 0,
             .createdAt = r.now(),
         };
+        x.assignee = try t.somebody(l.boardId, n.assignee);
         x.code = try store.insertCard(t.c, r, x, n.description);
         try w.setCard(x);
         try w.history(x.id, null, "added this card", .{});
+        if (x.assignee) |to| try w.history(x.id, null, "{s}", .{try t.assigned(null, to)});
         try w.save();
         return x;
     }
@@ -609,6 +628,11 @@ pub const Tx = struct {
         if (w.changes.items.len > 0) try w.setCard(x);
         try w.save();
         return x;
+    }
+
+    /// Changes a card and who has it.
+    pub fn changeCard(t: *Tx, id: []const u8, p: m.CardPatch) E!m.Card {
+        return (try t.updateCards(&.{.{ .cardId = id, .title = p.title, .description = p.description, .replace = p.replace, .assignee = p.assignee }}))[0].card;
     }
 
     /// Changes a card's description and keeps the earlier one.
@@ -659,6 +683,79 @@ pub const Tx = struct {
         if (moved) try w.history(x.id, null, "moved this card to {s}", .{l.name});
         try w.save();
         return x;
+    }
+
+    // A card has one assignee or none: somebody on its board, or an agent or script.
+
+    /// Gives a card to somebody: a person on its board, or an agent or script of the actor's person, by ID
+    /// or name. "me" is the actor, and an empty text is nobody.
+    fn assign(t: *Tx, id: []const u8, name: []const u8) E!m.Card {
+        var w = t.begin("card.assigned");
+        var x = try w.activeCard(id);
+        const was = x.assignee;
+        x.assignee = try t.somebody(x.boardId, name);
+        if (was == null and x.assignee == null) return x;
+        if (was != null and x.assignee != null and was.?.same(x.assignee.?)) return x;
+        w.assignee = x.assignee;
+        try store.updateCard(t.c, t.r, x);
+        try w.setCard(x);
+        try w.history(x.id, null, "{s}", .{try t.assigned(was, x.assignee)});
+        try w.save();
+        return x;
+    }
+
+    /// Finds who can have a card on a board, and never guesses.
+    fn somebody(t: *Tx, board_id: Id, given: []const u8) E!?m.ActorRef {
+        const r = t.r;
+        const name = try rules.joined(r.a, given);
+        if (name.len == 0) return null;
+        const small = try rules.lower(r.a, name);
+        if (eql(u8, small, "me")) return t.actor.ref();
+        var all: std.ArrayList(m.ActorRef) = .empty;
+        for (try store.boardPeople(t.c, r, board_id)) |p| try all.append(r.a, .of(p));
+        const whose = try store.thePerson(t.c, r, t.actor.person);
+        for (try store.agents(t.c, r, t.actor.person)) |g| try all.append(r.a, .ofAgent(g, whose.ref));
+        const id = try rules.parseId(r.a, name) orelse "";
+        var names: std.ArrayList(u8) = .empty;
+        var ids: std.ArrayList(u8) = .empty;
+        var found: ?m.ActorRef = null;
+        var n: usize = 0;
+        for (all.items, 0..) |a, i| {
+            if (eql(u8, a.key(), id)) return a;
+            try names.print(r.a, "{s}{s}", .{ if (i > 0) ", " else "", a.name });
+            if (!eql(u8, small, try rules.lower(r.a, a.name))) continue;
+            try ids.print(r.a, "{s}{s}", .{ if (n > 0) ", " else "", a.key() });
+            found = a;
+            n += 1;
+        }
+        if (n == 1) return found;
+        const s = try rules.short(r.a, name);
+        if (n == 0) return r.fail(404, "There is nobody called “{s}” to assign this to. It can be: {s}.", .{ s, names.items });
+        return r.fail(409, "More than one is called “{s}”. Use the ID of the one you mean: {s}.", .{ s, ids.items });
+    }
+
+    /// Says what happened, in words that read after the actor's name.
+    fn assigned(t: *Tx, was: ?m.ActorRef, now: ?m.ActorRef) E![]const u8 {
+        const a, const me = .{ t.r.a, t.actor.ref() };
+        if (now) |to| return if (to.same(me)) "took this card" else t.r.print("assigned this card to {s}", .{try to.to(a, t.actor.person)});
+        return if (was.?.same(me)) "left this card" else t.r.print("removed {s} from this card", .{try was.?.to(a, t.actor.person)});
+    }
+
+    /// Leaves the cards of an agent or script that is being disconnected with nobody.
+    pub fn takeBack(t: *Tx, id: Id) E!void {
+        const whose = try store.thePerson(t.c, t.r, t.actor.person);
+        const agent = for (try store.agents(t.c, t.r, t.actor.person)) |g| {
+            if (eql(u8, g.id, id)) break g;
+        } else return;
+        for (try store.boardsOf(t.c, t.r, t.actor.person)) |b| {
+            var w = t.begin("card.assigned");
+            w.board = b.board;
+            w.role = .read;
+            try w.takeBack(t.actor.person, .ofAgent(agent, whose.ref));
+            if (w.changes.items.len == 0) continue;
+            try w.tell("removed {s} from its cards", .{agent.name});
+            try w.save();
+        }
     }
 
     pub fn archiveCard(t: *Tx, id: []const u8) E!void {
@@ -720,6 +817,7 @@ pub const Tx = struct {
         if (change.listId.len > 0 or change.after != null or change.first) {
             id = (try t.moveCard(change.cardId, change.listId, .{ .after = change.after, .first = change.first })).id;
         }
+        if (change.assignee) |to| id = (try t.assign(change.cardId, to)).id;
         var said: ?m.Comment = null;
         if (change.comment) |text| {
             said = try t.createComment(change.cardId, .{ .text = text });
@@ -978,6 +1076,7 @@ pub const Tx = struct {
         const x = memberOf(people, id) orelse return r.fail(404, "That person isn’t on this board.", .{});
         if (lastAdmin(people, x)) return t.needsAdmin();
         try w.gone("member", id);
+        try w.takeBack(id, .of(x));
         if (myself) try w.tell("left this board", .{}) else try w.tell("removed {s} from this board", .{x.name});
         try store.removeBoardPerson(c, r, b.id, id);
         try w.save();
@@ -1000,6 +1099,7 @@ pub const Tx = struct {
             w.role = .admin;
             try w.tell("removed {s} from this board", .{p.name});
             try w.gone("member", p.id);
+            try w.takeBack(p.id, .of(p));
             try store.removeBoardPerson(c, r, b.board, p.id);
             if (b.alone) {
                 try store.setBoardPerson(c, r, b.board, t.actor.owner, .admin);
@@ -1146,6 +1246,13 @@ pub const Boards = struct {
         const c = try b.db.read(r);
         defer b.db.done(r, c);
         return store.boards(c, r, a.person, a.read_only);
+    }
+
+    /// Whether somebody is on any board, also an archived one.
+    pub fn any(b: *Boards, r: R, person: Id) E!bool {
+        const c = try b.db.read(r);
+        defer b.db.done(r, c);
+        return (try store.boardsOf(c, r, person)).len > 0;
     }
 
     pub fn board(b: *Boards, r: R, a: Actor, id: []const u8, p: Part) E!m.BoardView {

@@ -1,13 +1,14 @@
-import { Archive, ArrowRight, Clock as ClockShape, ListChecks, Pencil, Square, Trash, Undo2 } from 'lucide'
+import { Archive, ArrowRight, Clock as ClockShape, ListChecks, Pencil, Square, Trash, Undo2, UserRound } from 'lucide'
 import { Check, Clip, icon, Plus, Speech, Text } from './ui'
 
-const Move = icon(ArrowRight), Box = icon(Archive), Back = icon(Undo2), Rename = icon(Pencil), Bin = icon(Trash), Unticked = icon(Square)
+const Move = icon(ArrowRight), Box = icon(Archive), Back = icon(Undo2), Rename = icon(Pencil), Bin = icon(Trash), Unticked = icon(Square), Person = icon(UserRound)
 export const Checklist = icon(ListChecks)
 export const Clock = icon(ClockShape)
 
 // The server writes a fixed phrase first, and names come after it, so the
 // first words tell what happened. The first match counts.
 const kinds: [RegExp, typeof Text][] = [
+  [/^(assigned|took|left) this card|^removed .* from this card$/s, Person],
   [/^(removed|deleted) /, Bin],
   [/^moved /, Move],
   [/^archived /, Box],

@@ -42,7 +42,7 @@ var watchable = map[string][]string{
 var watchTypes = []string{
 	"board.created", "board.updated", "board.archived", "board.restored", "board.deleted",
 	"list.created", "list.updated", "list.moved", "list.archived", "list.restored", "list.deleted",
-	"card.created", "card.updated", "card.moved", "card.archived", "card.restored", "card.deleted",
+	"card.created", "card.updated", "card.moved", "card.assigned", "card.archived", "card.restored", "card.deleted",
 	"checklist.created", "checklist.updated", "checklist.deleted", "item.created", "item.updated", "item.deleted",
 	"comment.created", "comment.updated", "comment.deleted", "attachment.created", "attachment.deleted",
 }

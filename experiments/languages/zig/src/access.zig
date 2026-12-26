@@ -346,13 +346,21 @@ pub const Access = struct {
     /// How somebody who was invited will sign in: an email and password, or the sign-in they just used.
     pub const Joining = struct { name: []const u8 = "", color: ?PersonColor = null, email: []const u8 = "", password_hash: []const u8 = "", issuer: []const u8 = "", subject: []const u8 = "" };
 
+    /// Whether somebody has to choose a password to come in with their invite. Not from where people pick
+    /// who they are. Whoever was here before only gets a link to be able to sign in, so they always do.
+    pub fn needsPassword(p: store.Person, trusted: bool) bool {
+        return !trusted or !p.invited();
+    }
+
     /// Lets somebody in with an invite, which then stops working.
-    pub fn joinWithPassword(x: *Access, r: R, code: []const u8, how: Joining, password: []const u8) E!store.Person {
+    pub fn joinWithPassword(x: *Access, r: R, code: []const u8, how: Joining, password: []const u8, trusted: bool) E!store.Person {
         // First, because a wrong link is no reason to spend time on the password.
-        _ = try x.whoseInvite(r, code);
+        const p = (try x.whoseInvite(r, code))[0];
         var j = how;
-        j.email = try cleanEmail(r, how.email);
-        j.password_hash = try x.hashPassword(r, password);
+        if (how.email.len > 0 or password.len > 0 or needsPassword(p, trusted)) {
+            j.email = try cleanEmail(r, how.email);
+            j.password_hash = try x.hashPassword(r, password);
+        }
         return x.b.write(r, join, .{ code, j });
     }
 
@@ -745,6 +753,7 @@ pub const Access = struct {
     /// Removes an agent's access at once. What it did stays.
     pub fn disconnect(t: *Tx, id: []const u8) E!void {
         const clean = try rules.clean(t.r.a, id);
+        try t.takeBack(clean);
         if (try store.deleteAgent(t.c, t.r, t.actor.person, clean) == 0) return t.r.fail(404, disconnected, .{});
         var w = t.begin("agent.disconnected");
         w.to = &.{t.actor.person};

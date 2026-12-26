@@ -211,11 +211,17 @@ func (s *Server) peopleRoutes(api huma.API) {
 		Name  string `json:"name"`
 		Color string `json:"color"`
 		By    string `json:"by" doc:"Whose Boardie it is"`
+		// NeedsPassword is false where people pick who they are.
+		NeedsPassword bool `json:"needsPassword" doc:"They have to choose an email and password. Not on a local network where nobody signs in"`
 	}
 	add(api, slow(open(operation("GET", "/invites/{code}", "get-invite", inSession, "See who an invite is for", "Doesn't use it up."))),
 		func(ctx context.Context, in *ByCode) (invited, error) {
 			p, by, err := s.Access.Invited(ctx, in.Code)
-			return invited{Name: p.Name, Color: p.Color, By: by.Name}, err
+			if err != nil {
+				return invited{}, err
+			}
+			trusted, err := s.trusts(ctx, visitor(ctx))
+			return invited{Name: p.Name, Color: p.Color, By: by.Name, NeedsPassword: access.NeedsPassword(p, trusted)}, err
 		})
 	do(api, slow(open(operation("POST", "/invites/{code}/join", "join", inSession, "Come in with an invite", "The link stops working. Starts a browser session."))),
 		func(ctx context.Context, in *struct {
@@ -223,11 +229,15 @@ func (s *Server) peopleRoutes(api huma.API) {
 			Body struct {
 				Name     string `json:"name,omitempty" maxLength:"200"`
 				Color    string `json:"color,omitempty" enum:"blue,rose,green,violet,teal,orange,amber,lime"`
-				Email    string `json:"email" maxLength:"254"`
-				Password string `json:"password" maxLength:"1000"`
+				Email    string `json:"email,omitempty" maxLength:"254" doc:"Not needed when needsPassword is false, and neither is the password"`
+				Password string `json:"password,omitempty" maxLength:"1000"`
 			}
 		}) error {
-			p, err := s.Access.Join(ctx, in.Code, access.Joining{Face: access.Face{Name: in.Body.Name, Color: in.Body.Color}, Email: in.Body.Email, Password: in.Body.Password})
+			trusted, err := s.trusts(ctx, visitor(ctx))
+			if err != nil {
+				return err
+			}
+			p, err := s.Access.Join(ctx, in.Code, access.Joining{Face: access.Face{Name: in.Body.Name, Color: in.Body.Color}, Email: in.Body.Email, Password: in.Body.Password, Trusted: trusted})
 			if err != nil {
 				return err
 			}

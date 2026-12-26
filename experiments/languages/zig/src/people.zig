@@ -113,11 +113,12 @@ pub fn inviteAgain(c: *Call, id: []const u8) E!Reply {
 pub fn whoseInvite(c: *Call, code: []const u8) E!Reply {
     try slow(c);
     const p, const by = try c.app.access.whoseInvite(c.r, code);
-    return main.json(c.r, .{ .name = p.ref.name, .color = p.ref.color, .by = by.ref.name });
+    return main.json(c.r, .{ .name = p.ref.name, .color = p.ref.color, .by = by.ref.name, .needsPassword = Access.needsPassword(p, try c.app.trusts(c.r, c.v)) });
 }
 
 pub fn join(c: *Call, code: []const u8) E!Reply {
     try slow(c);
-    const in = try c.take(struct { name: []const u8 = "", color: ?Access.PersonColor = null, email: []const u8, password: []const u8 });
-    return signin.enter(c, try c.app.access.joinWithPassword(c.r, code, .{ .name = in.name, .color = in.color, .email = in.email }, in.password));
+    const in = try c.take(struct { name: []const u8 = "", color: ?Access.PersonColor = null, email: []const u8 = "", password: []const u8 = "" });
+    const trusted = try c.app.trusts(c.r, c.v);
+    return signin.enter(c, try c.app.access.joinWithPassword(c.r, code, .{ .name = in.name, .color = in.color, .email = in.email }, in.password, trusted));
 }

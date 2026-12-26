@@ -30,6 +30,7 @@ type CardChange struct {
 	Description *string              `json:"description,omitempty" doc:"Markdown"`
 	Replace     []boards.Replacement `json:"replace,omitempty" maxItems:"50" doc:"Change only these pieces of the description"`
 	ListID      core.ID              `json:"listId,omitempty" doc:"Move it to this list of the same board, by ID or name. With only after or first, it moves within its list"`
+	Assignee    *string              `json:"assignee,omitempty" doc:"Who gets it: somebody on the board, or one of your own agents and scripts, by ID or name. It can also be me. Empty is nobody"`
 	Comment     *string              `json:"comment,omitempty" doc:"Markdown. Added after the rest"`
 }
 
@@ -160,10 +161,11 @@ func (s *Server) boardRoutes(api huma.API) {
 				Placement
 				Title       string `json:"title"`
 				Description string `json:"description,omitempty" doc:"Markdown"`
+				Assignee    string `json:"assignee,omitempty" doc:"Who gets it: somebody on the board, or one of your own agents and scripts, by ID or name. It can also be me"`
 			}
 		}) (boards.Card, error) {
 			i := in.Body
-			return b().CreateCard(ctx, in.ID, boards.NewCard{ID: i.ID, Title: i.Title, Description: i.Description, Placement: i.to()})
+			return b().CreateCard(ctx, in.ID, boards.NewCard{ID: i.ID, Title: i.Title, Description: i.Description, Assignee: i.Assignee, Placement: i.to()})
 		})
 	add(api, operation("GET", "/cards", "find-cards", inCards, "Find cards", "Cards that have every word somewhere: in the title, the description, a comment, or a checklist. At most 25, and nothing from the archive."),
 		func(ctx context.Context, in *struct {
@@ -172,7 +174,7 @@ func (s *Server) boardRoutes(api huma.API) {
 		}) (boards.Found, error) {
 			return b().FindCards(ctx, in.Board, in.Text)
 		})
-	add(api, operation("PATCH", "/cards", "update-cards", inCards, "Change several cards", "Changes, moves, and comments on up to 100 cards, in the order given. Either everything is saved or nothing: when one change fails, the message says which card it was. A card can also be changed, moved, and commented on at once this way."),
+	add(api, operation("PATCH", "/cards", "update-cards", inCards, "Change several cards", "Changes, moves, assigns, and comments on up to 100 cards, in the order given. Either everything is saved or nothing: when one change fails, the message says which card it was. A card can also be changed, moved, and commented on at once this way."),
 		func(ctx context.Context, in *struct {
 			Body struct {
 				Cards []CardChange `json:"cards" minItems:"1" maxItems:"100"`
@@ -181,22 +183,28 @@ func (s *Server) boardRoutes(api huma.API) {
 			var all []boards.CardChange
 			for _, c := range in.Body.Cards {
 				all = append(all, boards.CardChange{Card: c.CardID, CardPatch: boards.CardPatch{Title: c.Title, Description: c.Description, Replace: c.Replace},
-					List: c.ListID, To: c.to(), Comment: c.Comment})
+					List: c.ListID, To: c.to(), Assignee: c.Assignee, Comment: c.Comment})
 			}
 			return b().UpdateCards(ctx, all)
 		})
 	add(api, operation("GET", "/cards/{id}", "get-card", inCards, "Get a card", "Everything on the card."),
 		func(ctx context.Context, in *ByCard) (CardView, error) { return s.Card(ctx, in.ID) })
-	add(api, operation("PATCH", "/cards/{id}", "update-card", inCards, "Change a card", "Its title or description. The description from before is kept in the history, which has the last 100 of them."),
+	add(api, operation("PATCH", "/cards/{id}", "update-card", inCards, "Change a card", "Its title, description, or who has it. The description from before is kept in the history, which has the last 100 of them."),
 		func(ctx context.Context, in *struct {
 			ByCard
 			Body struct {
 				Title       *string              `json:"title,omitempty"`
 				Description *string              `json:"description,omitempty" doc:"Markdown"`
 				Replace     []boards.Replacement `json:"replace,omitempty" maxItems:"50" doc:"Change only these pieces of the description, instead of all of it"`
+				Assignee    *string              `json:"assignee,omitempty" doc:"Who gets it: somebody on the board, or one of your own agents and scripts, by ID or name. It can also be me. Empty is nobody"`
 			}
 		}) (boards.Card, error) {
-			return b().UpdateCard(ctx, in.ID, boards.CardPatch(in.Body))
+			i := in.Body
+			p := boards.CardPatch{Title: i.Title, Description: i.Description, Replace: i.Replace}
+			if i.Assignee == nil {
+				return b().UpdateCard(ctx, in.ID, p)
+			}
+			return b().ChangeCard(ctx, boards.CardChange{Card: in.ID, CardPatch: p, Assignee: i.Assignee})
 		})
 	add(api, operation("POST", "/cards/{id}/move", "move-card", inCards, "Move a card", "Within its list, or to another list of the same board."),
 		func(ctx context.Context, in *struct {

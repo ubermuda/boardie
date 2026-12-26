@@ -277,6 +277,13 @@ fn column(a: Allocator, comptime T: type, s: *c.Statement, i: *c_int) Allocator.
             }
             return try column(a, @typeInfo(T).optional.child, s, i);
         },
+        ?model.ActorRef => {
+            if (c.sqlite3_column_type(s, i.*) == c.null_type) {
+                i.* += @typeInfo(model.ActorRef).@"struct".field_names.len;
+                return null;
+            }
+            return try column(a, model.ActorRef, s, i);
+        },
         else => {
             // What isn't known is the first, which allows the least.
             if (@typeInfo(T) == .@"enum") return std.meta.stringToEnum(T, try column(a, []const u8, s, i)) orelse @fromBackingInt(0);

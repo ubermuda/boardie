@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { archiveCard, createCard, moveCard, newId, renameCard, spot } from './actions'
+import { archiveCard, assignCard, createCard, moveCard, newId, renameCard, spot } from './actions'
 import { aboutToMove, boardID, boardPath, cardID, cardPath, internals, online, problem, session, shownBoard, shownCard } from './store'
 import { shownToast } from './toast'
 import type { Card, Event } from './types'
@@ -8,9 +8,9 @@ const card = (id: string, listId: string, position: string, title = id): Card =>
   ({ id, listId, boardId: 'b', title, position, hasDescription: false, itemsDone: 0, itemsTotal: 0, comments: 0, attachments: 0, createdAt: '' }) as Card
 const view = (seq = 1) => ({
   seq, board: { id: 'b', name: 'Board', color: 'blue', createdAt: '' },
-  lists: [{ id: 'l1', name: 'One', position: 'a0' }, { id: 'l2', name: 'Two', position: 'a1' }].map((l) => ({ ...l, boardId: 'b', color: 'none', cardLimit: 0, collapsed: false })),
+  people: [], lists: [{ id: 'l1', name: 'One', position: 'a0' }, { id: 'l2', name: 'Two', position: 'a1' }].map((l) => ({ ...l, boardId: 'b', color: 'none', cardLimit: 0, collapsed: false })),
   cards: [card('x', 'l1', 'a0'), card('y', 'l1', 'a1'), card('z', 'l2', 'a0')],
-}) as Parameters<typeof internals.keepBoard>[0]
+}) as unknown as Parameters<typeof internals.keepBoard>[0]
 const event = (seq: number, value: Card | undefined, id = value!.id): Event =>
   ({ seq, type: 'card.updated', boardId: 'b', cardId: id, actor: { name: 'Owner', automated: false }, at: '', changes: [{ kind: 'card', id, value }] }) as unknown as Event
 
@@ -52,6 +52,22 @@ describe('changes by the person', () => {
     await settle()
     expect(shown().l1).toEqual(['x', 'y'])
     expect(shownToast.value?.text).toBe('The title wasn’t saved. Too long.')
+  })
+
+  it('show who a card is assigned to, by the name they have now', async () => {
+    const laura = { automated: false, name: 'Laura', personId: 'p1' }, who = () => shownBoard('b').value!.cards.get('l1')![0]!.assignee
+    replies = [{ seq: 5 }]
+    assignCard('x', laura)
+    expect(who()?.name).toBe('Laura')
+    await settle()
+    expect(sent).toEqual([{ method: 'PATCH', path: '/cards/x', body: { assignee: 'p1' } }])
+    internals.apply(event(5, { ...card('x', 'l1', 'a0'), assignee: laura }))
+    internals.apply({ seq: 6, type: 'person.updated', actor: laura, at: '', changes: [{ kind: 'person', id: 'p1', value: { id: 'p1', name: 'Laura B.', color: 'teal' } }] } as unknown as Event)
+    expect(who()).toMatchObject({ name: 'Laura B.', color: 'teal' })
+    assignCard('x', undefined)
+    expect(who()).toBeUndefined()
+    await settle()
+    expect(sent[1]!.body).toEqual({ assignee: '' })
   })
 
   it('keep what others changed on the same card meanwhile', async () => {

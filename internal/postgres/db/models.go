@@ -81,6 +81,8 @@ type Card struct {
 	CreatedAt       time.Time
 	ArchivedAt      *time.Time
 	Number          int32
+	AssigneePerson  *core.ID
+	AssigneeAgent   *core.ID
 }
 
 type CardHistory struct {

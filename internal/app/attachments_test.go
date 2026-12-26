@@ -439,3 +439,85 @@ func TestFilesOfAnotherDatabase(t *testing.T) {
 		there(moved, a)
 	}
 }
+
+// What is left of something deleted must not turn up in something new with the same ID.
+func TestDeletedIDsAreNotUsedAgain(t *testing.T) {
+	in := start(t)
+	owner := in.setUp()
+	board, card := "0198c0de-2222-7000-8000-000000000001", "0198c0de-2222-7000-8000-000000000002"
+	remove := func(path string) {
+		owner.ok("POST", path+"/archive", nil, nil)
+		owner.ok("DELETE", path, nil, nil)
+	}
+	status := func(path string, body any) int { n, _, _ := owner.send("POST", path, body); return n }
+
+	var other struct{ ID string }
+	owner.ok("POST", "/api/v1/boards", map[string]any{"name": "Other"}, &other)
+	var b struct{ Lists []struct{ ID string } }
+	owner.ok("GET", "/api/v1/boards/"+other.ID, nil, &b)
+	cards := "/api/v1/lists/" + b.Lists[0].ID + "/cards"
+	owner.ok("POST", cards, map[string]any{"id": card, "title": "Secret"}, nil)
+	owner.upload(card, "", "secret.txt", []byte("secret"))
+	again := func(path string, body any, want string) {
+		if n, _, got := owner.send("POST", path, body); n != 409 || !strings.Contains(string(got), want) {
+			t.Errorf("%s again: %d %s", path, n, got)
+		}
+	}
+	again(cards, map[string]any{"id": card, "title": "Again"}, "That card already exists.")
+	remove("/api/v1/cards/" + card)
+	if n := status(cards, map[string]any{"id": card, "title": "New"}); n != 409 {
+		var v struct{ Attachments []struct{ Name string } }
+		owner.ok("GET", "/api/v1/cards/"+card, nil, &v)
+		t.Errorf("a card: %d, with %v", n, v)
+	}
+
+	owner.ok("POST", "/api/v1/boards", map[string]any{"id": board, "name": "Secret plans"}, nil)
+	again("/api/v1/boards", map[string]any{"id": board, "name": "Again"}, "That board already exists.")
+	remove("/api/v1/boards/" + board)
+	if n := status("/api/v1/boards", map[string]any{"id": board, "name": "New"}); n != 409 {
+		var v struct{ Events []struct{ Did []string } }
+		owner.ok("GET", "/api/v1/boards/"+board+"/activity", nil, &v)
+		t.Errorf("a board: %d, with %v", n, v)
+	}
+
+	// An ID that was never used is fine.
+	owner.ok("POST", "/api/v1/boards", map[string]any{"id": "0198c0de-2222-7000-8000-000000000003", "name": "New"}, nil)
+	owner.ok("POST", cards, map[string]any{"id": "0198c0de-2222-7000-8000-000000000004", "title": "New"}, nil)
+}
+
+// Whoever may not add a file hears it at once, instead of when all of it is there.
+func TestUploadsAreCheckedFirst(t *testing.T) {
+	in, owner := trusting(t)
+	laura := in.laura()
+	b := owner.board("Files")
+	var card thing
+	owner.ok("POST", "/api/v1/lists/"+b.Lists[0].ID+"/cards", map[string]any{"title": "Card"}, &card)
+	owner.ok("PUT", "/api/v1/boards/"+b.Board.ID+"/people/"+laura.session().Person.ID, obj{"role": "read"}, nil)
+	for want, c := range map[int]*client{403: laura, 404: owner} {
+		id := card.ID
+		if want == 404 {
+			id = "0198c0de-3333-7000-8000-000000000001"
+		}
+		r, w := io.Pipe()
+		t.Cleanup(func() { w.Close() })
+		req := c.request("POST", "/api/v1/cards/"+id+"/attachments", nil)
+		req.Body, req.ContentLength = r, 1000
+		req.Header.Set("Content-Type", "multipart/form-data; boundary=x")
+		go io.WriteString(w, "--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.txt\"\r\n\r\nhalf")
+		got := make(chan int, 1)
+		go func() {
+			if res, err := c.http.Do(req); err == nil {
+				res.Body.Close()
+				got <- res.StatusCode
+			}
+		}()
+		select {
+		case n := <-got:
+			if n != want {
+				t.Errorf("got %d, want %d", n, want)
+			}
+		case <-time.After(3 * time.Second):
+			t.Errorf("it waits for the rest of a file that it won't take (%d)", want)
+		}
+	}
+}

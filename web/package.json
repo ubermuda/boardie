@@ -13,7 +13,6 @@
     "@fontsource-variable/figtree": "^5.3.1",
     "@lobehub/icons-static-svg": "^1.107.0",
     "@preact/signals": "^2.12.0",
-    "dompurify": "^3.5.2",
     "fractional-indexing": "^4.0.0",
     "lucide": "^1.96.0",
     "lucide-static": "^1.96.0",

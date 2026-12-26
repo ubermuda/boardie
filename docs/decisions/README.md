@@ -31,12 +31,12 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [ADR-015](adr-015-files-on-a-cdn.md) | The files of the web app can come from a CDN, off by default |
 | [ADR-016](adr-016-small-files-over-mcp.md) | A file can be 3 MB at most over MCP |
 | [ADR-017](adr-017-room-for-large-answers.md) | Large answers share a fixed part of the memory |
+| [ADR-018](adr-018-text-as-new-elements.md) | The page builds what a text says from its own elements |
 
 ## Product
 
 | | Decision |
 |---|---|
-| [PDR-001](pdr-001-one-person.md) | One person and their agents |
 | [PDR-002](pdr-002-simple-first.md) | Simple first, and what is left out |
 | [PDR-004](pdr-004-agpl.md) | Open source under the AGPL |
 | [PDR-006](pdr-006-names-are-never-changed.md) | A taken name is an error |
@@ -52,6 +52,12 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [PDR-018](pdr-018-opened-is-read.md) | Opening the message about changes while away counts as reading it, and recent changes can be looked up |
 | [PDR-019](pdr-019-password-and-agents.md) | A new password pauses only the agents that the owner picks |
 | [PDR-020](pdr-020-last-100-descriptions.md) | A card keeps its last 100 earlier descriptions |
+| [PDR-021](pdr-021-several-people.md) | Several people, and boards that are private until they are shared |
+| [PDR-022](pdr-022-one-assignee.md) | A card is assigned to one person or agent |
+| [PDR-023](pdr-023-older-cards.md) | A list can show only its last cards, and hides the older ones |
+| [PDR-024](pdr-024-gravatar.md) | The server gets a Gravatar once, when its owner asks |
+| [PDR-025](pdr-025-first-password.md) | Picking a name isn't proof, so a first password can need the owner's yes |
+| [PDR-026](pdr-026-who-is-writing.md) | Who is writing shows in the open card, and is never saved |
 
 ## When to write one
 

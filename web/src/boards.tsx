@@ -1,12 +1,16 @@
 import { signal } from '@preact/signals'
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
+import { Eye } from 'lucide'
 import { createBoard, createBoardAs } from './actions'
 import { ApiError } from './api'
 import { Page } from './bar'
 import { goodCode, suggestCode } from './codes'
 import { go } from './router'
 import { boardPath, canEdit, loadBoard, shownBoards, watchBoards } from './store'
-import { focus, plural, Plus, saving, State, useLeave, Wait } from './ui'
+import { focus, Heads, icon, others, Opener, plural, saving, State, useLeave, Wait } from './ui'
+import bird from '../node_modules/bird.svg?url'
+
+const Look = icon(Eye, 14)
 
 /** Whether the form for a new board is open. */
 export const newBoard = signal(false)
@@ -14,19 +18,20 @@ export const newBoard = signal(false)
 export function BoardsScreen() {
   const all = shownBoards.value
   const making = newBoard.value, setMaking = (on: boolean) => { newBoard.value = on }
+  const opener = useRef<HTMLButtonElement>(null), close = () => { setMaking(false); opener.current?.focus() }
   useEffect(() => () => setMaking(false), [])
   useEffect(watchBoards, [])
   return (
     <Page><div class="wrap">
-      <div class="head"><h1>Your boards</h1><button class="btn" onClick={() => setMaking(true)}><Plus />New board</button></div>
-      {making && <NewBoard close={() => setMaking(false)} />}
+      <div class="head"><h1>Your boards</h1><Opener open={making} button={opener} onClick={() => setMaking(!making)}>New board</Opener></div>
+      {making && <NewBoard close={close} leave={() => setMaking(false)} />}
       {!all && <Wait />}
-      {all?.length === 0 && !making && <div class="empty"><h2>Create your first board</h2><p class="hint big">It starts with three lists: To do, Doing and Done.</p></div>}
+      {all?.length === 0 && <div class="empty"><img src={bird} width="210" height="150" alt="" /><h2>Create your first board</h2><p class="hint big">Only you see it, until you share it.<br />Boards that others share with you show up here too.</p></div>}
       <div class="tiles">{all?.map((b) => {
         const n = b.cardsPerList.reduce((t, c) => t + c, 0), early = () => { loadBoard(b.id).catch(() => {}) }
         return (
           <a key={b.id} class="tile" data-c={b.color} href={boardPath(b.id)} onPointerEnter={early} onFocus={early}>
-            <span><span class="tn">{b.name}</span><span class="ts">{plural(b.cardsPerList.length, 'list')}, {plural(n, 'card')}</span></span>
+            <span><span class="thead"><span class="tn">{b.name}</span>{b.people.length > 1 && <Heads people={others(b.people)} />}</span><span class="ts">{plural(b.cardsPerList.length, 'list')}, {plural(n, 'card')}</span>{b.role === 'read' && <span class="tag"><Look />Read-only</span>}</span>
             <State id={b.id} /><span class="bars" aria-hidden="true">{b.cardsPerList.slice(0, 6).map((c, i) => <span key={i} style={`height:${Math.min(76, 12 + c * 17)}px`} />)}</span>
           </a>
         )
@@ -35,12 +40,12 @@ export function BoardsScreen() {
   )
 }
 
-function NewBoard({ close }: { close: () => void }) {
+function NewBoard({ close, leave }: { close: () => void; leave: () => void }) {
   const [name, setName] = useState(''), [own, setOwn] = useState<string | null>(null)
   const [error, setError] = useState(''), [busy, setBusy] = useState(false)
   const idea = name.trim() ? suggestCode(name, (shownBoards.value ?? []).map((b) => b.code)) : ''
   const code = own?.trim() || undefined
-  const form = useLeave<HTMLFormElement>(close)
+  const form = useLeave<HTMLFormElement>(leave)
   const add = async (e: Event) => {
     e.preventDefault()
     if (busy || !name.trim() || !canEdit()) return
@@ -54,7 +59,7 @@ function NewBoard({ close }: { close: () => void }) {
     <form class="newb" ref={form} onSubmit={add} onKeyDown={(e) => { if (e.key === 'Escape') close() }}>
       <div class="grow"><label class="l" for="nb">Board name</label><input class="field" id="nb" ref={focus} maxLength={200} placeholder="For example: Home renovation" value={name} onInput={(e) => setName(e.currentTarget.value)} /></div>
       <div class="short"><label class="l" for="nc">Code</label><input class="field caps" id="nc" maxLength={10} autocomplete="off" autocapitalize="characters" spellcheck={false} placeholder={idea || 'HOME'} aria-invalid={!!error} aria-describedby="nch" value={own ?? idea} onInput={(e) => { setOwn(e.currentTarget.value || null); setError('') }} /></div>
-      <button class="btn" type="submit" {...saving(busy)}>Create board</button><button class="btn sec" type="button" onClick={close}>Cancel</button>
+      <button class="btn" type="submit" {...saving(busy)}>Create board</button>
       {error ? <p role="alert" class="alert" id="nch">{error}</p> : <p class="hint" id="nch">{idea || code ? `Cards will be ${(code ?? idea).toUpperCase()}-1, ${(code ?? idea).toUpperCase()}-2, and so on.` : 'The code goes in front of the number of each card, such as HOME-1.'}</p>}
     </form>
   )

@@ -9,7 +9,7 @@ import { pastIcon } from './past'
 import { earlier, fresh, lines, recall, recent, type Line, type Place } from './recap'
 import { codeOf, shownBoard } from './store'
 import type { ActorRef } from './types'
-import { Act, Auto, Down, Face, icon, plural, Seg, Wait } from './ui'
+import { Act, Auto, By, Down, icon, nameOf, plural, Seg, Wait } from './ui'
 
 const Tree = icon(ListTree), Rows = icon(Rows3)
 // Up to this many cards nothing is folded away.
@@ -28,10 +28,10 @@ const lit = (...seqs: number[]) => fresh.value && Math.max(...seqs) > fresh.valu
 /** The faces of a few, on top of each other. */
 function Stack({ actors, most, small }: { actors: ActorRef[]; most: number; small?: boolean }) {
   const shown = actors.length > most ? actors.slice(0, most - 1) : actors, others = actors.slice(shown.length)
-  const one = (a: ActorRef) => <span key={a.name} data-tip={a.name} {...(!small && { tabIndex: 0, role: 'img', 'aria-label': a.name })}><Face name={a.name} color={a.color} icon={a.icon} /></span>
-  const names = others.map((a) => a.name).join(', ')
+  const one = (a: ActorRef) => <span key={a.agentId ?? a.personId} data-tip={nameOf(a)} {...(!small && { tabIndex: 0, role: 'img', 'aria-label': nameOf(a) })}><By a={a} /></span>
+  const names = others.map(nameOf).join(', ')
   return (
-    <span class={small ? 'heads mini' : 'heads'} {...(small && { role: 'img', 'aria-label': 'By ' + actors.map((a) => a.name).join(', ') })}>
+    <span class={small ? 'heads mini' : 'heads'} {...(small && { role: 'img', 'aria-label': 'By ' + actors.map(nameOf).join(', ') })}>
       {shown.map(one)}
       {others.length > 0 && <span data-tip={names} {...(!small && { tabIndex: 0, role: 'img', 'aria-label': names })}><span class="face others" aria-hidden="true">+{others.length}</span></span>}
     </span>
@@ -131,14 +131,14 @@ export function RecapList({ board }: { board: string }) {
   return (
     <div class="away">
       {actors.length > 0 && <div class="by">
-        <Stack actors={actors} most={6} /><span class="names">{several ? actors.length + ' authors' : actors[0]?.name}</span>{actors.length === 1 && <Auto />}
+        <Stack actors={actors} most={6} /><span class="names">{several ? actors.length + ' authors' : actors[0] && nameOf(actors[0])}</span>{actors.length === 1 && actors[0]!.automated && <Auto />}
         <Seg label="Show the changes" value={byCard.value ? 'card' : 'kind'} pick={(id) => show(id === 'card')} options={[{ id: 'kind', label: 'By what happened', icon: Tree }, { id: 'card', label: 'By card', icon: Rows }]} />
       </div>}
       <div class="told"><div key={byCard.value ? 'cards' : 'kinds'}>
         {now.length > 0 && <Changes lines={now} {...both} />}
         {now.length > 0 && was.length > 0 && <div class="stop">You stopped reading here</div>}
         {was.length > 0 && <Changes key={past?.from} lines={was} {...both} />}
-        {past && (!past.from ? <Wait /> : past.more ? <Act class="link" quiet act={recall}>Show older</Act> : !actors.length && <div class="stop">Agents and scripts did nothing here in the last 7 days</div>)}
+        {past && (!past.from ? <Wait /> : past.more ? <Act class="link" quiet act={recall}>Show older</Act> : !actors.length && <div class="stop">Nobody else changed anything here in the last 7 days</div>)}
       </div></div>
       <Bar />
     </div>

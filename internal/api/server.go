@@ -24,6 +24,7 @@ import (
 	"github.com/ubermuda/boardie/internal/boards"
 	"github.com/ubermuda/boardie/internal/config"
 	"github.com/ubermuda/boardie/internal/core"
+	"github.com/ubermuda/boardie/internal/gravatar"
 	"github.com/ubermuda/boardie/internal/live"
 	"github.com/ubermuda/boardie/internal/oauth"
 	"github.com/ubermuda/boardie/internal/room"
@@ -41,7 +42,9 @@ type Deps struct {
 	OAuth       *oauth.Service
 	Attachments *attachments.Service
 	Updates     *updates.Service
+	Gravatar    *gravatar.Service
 	Hub         *live.Hub
+	Signs       *live.Signs
 	Journal     core.Journal
 	Sessions    scs.CtxStore
 	Ping        func(context.Context) error
@@ -126,6 +129,7 @@ func (s *Server) register(r chi.Router) {
 	s.attachmentRoutes(v1)
 	s.eventRoutes(v1)
 	s.accessRoutes(v1)
+	s.peopleRoutes(v1)
 	s.agentRoutes(v1)
 	s.approvalRoutes(v1)
 	s.updateRoutes(v1)
@@ -226,6 +230,21 @@ func (s *Server) clientKey(r *http.Request) string {
 	if id, ok := s.knownBrowser(r); ok {
 		return "browser " + id
 	}
+	return s.addressKey(r)
+}
+
+// attemptKey is like clientKey, but by person. See browsers.go.
+func (s *Server) attemptKey(r *http.Request) string {
+	if p := visitor(r.Context()).Person; p.CanSignIn() {
+		return "person " + string(p.ID)
+	}
+	if id, ok := s.knownBrowser(r); ok && signedInBefore(id) != "" {
+		return "person " + signedInBefore(id)
+	}
+	return s.addressKey(r)
+}
+
+func (s *Server) addressKey(r *http.Request) string {
 	a, _ := s.Network.Client(r)
 	return httprate.CanonicalizeIP(a.String())
 }
@@ -291,7 +310,7 @@ func (s *Server) Secure(next http.Handler) http.Handler {
 var bodyTime = 30 * time.Second
 
 // InTime ends requests whose body takes too long to arrive. Uploads get all the time they
-// need, once it is known who sends them.
+// need, as long as they keep moving.
 func InTime(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.ContentLength != 0 {
@@ -301,11 +320,6 @@ func InTime(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
-}
-
-// takeTime lets a request take as long as it needs to arrive.
-func takeTime(w http.ResponseWriter) {
-	http.NewResponseController(w).SetReadDeadline(time.Time{})
 }
 
 type timed struct {

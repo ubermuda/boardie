@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"reflect"
@@ -14,6 +13,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 
 	"github.com/ubermuda/boardie/internal/core"
+	"github.com/ubermuda/boardie/internal/live"
 )
 
 // heartbeat is how long a stream says nothing at most. That keeps the connection
@@ -24,10 +24,11 @@ const heartbeat = 15 * time.Second
 const eventsDoc = `Follow every change as it happens, as [server-sent events](https://developer.mozilla.org/docs/Web/API/Server-sent_events).
 
 - ` + "`change`" + `: something changed. The data is an Event and the ID is its sequence number.
+- ` + "`working`" + `: somebody is busy on a card right now, or not any more. The data has ` + "`cardId`, `boardId`, `who`" + `, and ` + "`on`" + `: ` + "`thinking`, `comment`, or `description`" + `. Without ` + "`on`" + ` they stopped. It isn’t a change: it has no ID, and isn’t kept. After connecting you get the ones there are, so forget those from before. You don’t get your own.
 - ` + "`reset`" + `: events after the one you gave are no longer kept. Load what you need again and continue from the ` + "`seq`" + ` in the data.
 - ` + "`ping`" + `: sent when there was nothing else to send for 15 seconds, also while other boards change. The first one comes at once, and its ` + "`seq`" + ` is the last event from before you connected. Its ` + "`version`" + ` is the version of Boardie that is running.
 
-To miss nothing, load a board or card first, then pass its ` + "`seq`" + ` as ` + "`after`" + `. When reconnecting, pass the last ID you saw, as ` + "`after`" + ` or in the Last-Event-ID header. Events are kept for 7 days. The stream ends as soon as you lose access.`
+To miss nothing, load a board or card first, then pass its ` + "`seq`" + ` as ` + "`after`" + `. When reconnecting, pass the last ID you saw, as ` + "`after`" + ` or in the Last-Event-ID header. Events are kept for 7 days. You only get what happens on boards you are on, and the last thing about one you are taken off is ` + "`board.removed`" + `. The stream ends as soon as you lose access.`
 
 func (s *Server) eventRoutes(api huma.API) {
 	op := operation("GET", "/events", "follow-events", "Live updates", "Follow changes", eventsDoc)
@@ -95,17 +96,83 @@ func (s *Server) stream(ctx context.Context, w http.ResponseWriter, a core.Actor
 	if err != nil {
 		return
 	}
+	// Somebody can be put on a board or taken off it at any time. An event says so, and is
+	// always before the ones that depend on it.
+	var on map[core.ID]bool
+	look := func() bool {
+		on, err = s.Boards.Sees(ctx, a.PersonID)
+		return err == nil
+	}
+	sees := func(board core.ID) bool { return on[board] }
+	if !look() {
+		return
+	}
 	// Something to read at once tells the other side it is connected, and which
 	// of the events that follow are from before that. A page that was open during an
 	// update sees by the version that it is from before it.
 	if !send("event: ping\ndata: {\"seq\":%d,\"version\":%q}\n\n", now, s.Version) || out.Flush() != nil {
 		return
 	}
+	// told are the signs that the reader has. Only what is different is sent.
+	told := map[live.SignKey]core.Sign{}
+	var signs context.Context
+	signed := func() bool {
+		all, changed := s.Signs.Now()
+		signs = changed
+		shown := func(is core.Sign) bool {
+			return sees(is.BoardID) && (board == "" || is.BoardID == board) && !a.Ref().Is(is.Who)
+		}
+		say := func(is core.Sign) bool {
+			b, err := json.Marshal(is)
+			return err == nil && send("event: working\ndata: %s\n\n", b)
+		}
+		before := len(told)
+		for k, was := range told {
+			if is, ok := all[k]; !ok || !shown(is.Sign) {
+				delete(told, k)
+				was.On = ""
+				if !say(was) {
+					return false
+				}
+			}
+		}
+		var fresh []live.SignKey
+		for k, is := range all {
+			if shown(is.Sign) && told[k].On != is.On {
+				fresh = append(fresh, k)
+			}
+		}
+		more := false
+		if len(fresh) > 0 {
+			// Signs come at once, but the event that takes the reader off a board may still be
+			// on its way.
+			still, err := s.Boards.Sees(ctx, a.PersonID)
+			if err != nil {
+				return false
+			}
+			for _, k := range fresh {
+				is := all[k]
+				if !still[is.BoardID] {
+					continue
+				}
+				told[k], more = is.Sign, true
+				if !say(is.Sign) {
+					return false
+				}
+			}
+		}
+		return !more && len(told) == before || out.Flush() == nil
+	}
 	for {
+		if !signed() {
+			return
+		}
 		wait, cancel := context.WithDeadline(ctx, said.Add(s.Heartbeat))
-		unhook := context.AfterFunc(access, cancel)
+		unhook, unsign := context.AfterFunc(access, cancel), context.AfterFunc(signs, cancel)
 		events, ok, err := s.Hub.Next(wait, a.OwnerID, after)
 		unhook()
+		unsign()
+		woken := wait.Err() != nil
 		cancel()
 		if ctx.Err() != nil {
 			return
@@ -115,25 +182,41 @@ func (s *Server) stream(ctx context.Context, w http.ResponseWriter, a core.Actor
 			return
 		}
 		switch {
-		case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
-			// Nothing is new.
+		case err != nil && woken:
+			// Nothing is new, or it is read again.
 		case err != nil:
 			return // the reader reconnects
 		case !ok:
 			if after, err = s.Journal.LastSeq(ctx, a.OwnerID); err != nil || !send("event: reset\ndata: {\"seq\":%d}\n\n", after) {
 				return
 			}
+			// What isn't kept any more may have been about the reader, or about who is on a board.
+			if !check() || !look() {
+				return
+			}
+			if board != "" && !sees(board) {
+				out.Flush()
+				return
+			}
 		}
 		for _, e := range events {
 			after = e.Seq
-			if strings.HasPrefix(e.Type, "agent.") {
-				// This may have been about the reader itself.
-				if !check() {
+			switch e.Type {
+			case "board.created", "board.shared", "board.removed":
+				if !look() {
 					return
 				}
-				if a.Automated() {
-					continue
-				}
+			}
+			// This may have been about the reader itself.
+			if (strings.HasPrefix(e.Type, "agent.") || e.Type == "person.removed") && !check() {
+				return
+			}
+			if !e.For(a.PersonID, sees) {
+				continue
+			}
+			// Agents and scripts only follow boards.
+			if a.Automated() && e.BoardID == "" {
+				continue
 			}
 			// Only the devices of the person need to know what was seen.
 			if e.Seen != nil && a.Automated() {
@@ -142,8 +225,13 @@ func (s *Server) stream(ctx context.Context, w http.ResponseWriter, a core.Actor
 			if board != "" && e.BoardID != board {
 				continue
 			}
+			e.To = nil
 			b, err := json.Marshal(e)
 			if err != nil || !send("event: change\nid: %d\ndata: %s\n\n", e.Seq, b) {
+				return
+			}
+			if e.Type == "board.removed" && board != "" {
+				out.Flush()
 				return
 			}
 		}

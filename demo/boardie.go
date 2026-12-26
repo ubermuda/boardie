@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,7 +29,8 @@ var example []byte
 // boardie is the server behind the filter.
 type boardie struct {
 	program, dir string
-	key          string // what visitors come in with
+	key          string      // what visitors come in with
+	owner        http.Client // signed in as the owner, while the board is made
 	died         chan error
 	back         func() // called when the board has been put back, before anybody can use it
 
@@ -199,7 +201,15 @@ func (b *boardie) fill(ctx context.Context) error {
 	if err := json.Unmarshal(example, &board); err != nil {
 		return err
 	}
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		return err
+	}
+	b.owner.Jar = jar
 	if err := b.call(ctx, "POST", "/setup/skip", nil, nil); err != nil {
+		return err
+	}
+	if err := b.call(ctx, "PATCH", "/me", map[string]any{"name": "Boardie"}, nil); err != nil {
 		return err
 	}
 	var agent struct{ Key string }
@@ -263,7 +273,7 @@ func (b *boardie) call(ctx context.Context, method, path string, in, out any) er
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	res, err := http.DefaultClient.Do(req)
+	res, err := b.owner.Do(req)
 	if err != nil {
 		return err
 	}

@@ -22,6 +22,6 @@ running.
 
 ## What follows
 
-- This is the only request to the outside that Boardie makes on its own, and only when
+- This is the only request to the outside that Boardie can repeat on its own, and only when
   asked for or turned on. No usage data is sent.
 - Agents and scripts can't look for updates.

@@ -43,18 +43,17 @@ feature does isn't design. If the reason for it isn't obvious, it gets a record 
 - ★ Figtree for all text. It comes with the app: nothing loads from elsewhere.
 - ★ A list's name sits in a small label in the list's color, never in a colored band
   across the full width of the list.
-- ★ Every color carries a meaning. It stands for a board, a list, an agent, the main action,
-  a change, a success, or a problem.
+- ★ Every color carries a meaning. It stands for a board, a list, a person, an agent, the main
+  action, a change, a success, or a problem.
 - ★ The accent color is dim, with low contrast to what is around it. The owner chose
   it on 2026-12-24, after stronger blues were too much. Text on it keeps a contrast of
   at least 4.5 to 1, also when hovering, so buttons get darker when hovered.
 - ★ The focus outline is quiet: 2 px in a light tone of the accent. It sits on
   the edge of a field and just outside anything else, and has a contrast of at
   least 3 to 1.
-- ★ A card on the board shows only its number, such as `#42`. The whole code made the
-  cards look crowded. The number is small and gray, at the right end of the line with the
-  icons. That line is there from the start, so a new card doesn't change size when its
-  number arrives.
+- ★ A card on the board shows no number. With the face of who it is assigned to, that was
+  too much. Its line with the icons is 8 px under the title, and is only there when there is
+  something to show.
 - The open card has its whole code, such as `HOME-42`, small and gray above the title.
 - ★ Next to that code is a button that copies the card's link. It shows when the pointer is
   on the code or the keyboard is on the button, and always on a touch screen. Its space is
@@ -93,7 +92,8 @@ Corners are variables at the top of `web/src/style.css`. Always use those:
 | `--r-bubble` | Comments, except their top left corner | 20 px |
 
 What sits inside something never has larger corners than what is around it, except the
-bubble of a comment. Faces, radio buttons, and the loading ring are always circles.
+bubble of a comment. ★ Faces, radio buttons, and the loading ring are always circles. A
+sharp corner on the faces in comments was tried and dropped.
 
 ## The bar
 
@@ -101,8 +101,8 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
 - ★ The bird opens a menu to switch boards, which can also start a new one. It ends with
   "All boards", so "Boards" can disappear on a phone, and "Archive". The bird is still a
   link to all boards, for a new tab.
-- ★ All the links are on the right: Boards, Shortcuts, Settings. The archive is only in the
-  menu on the bird, also on a phone.
+- ★ All the links are on the right: Boards and Shortcuts. The archive is only in the menu
+  on the bird, also on a phone.
 - ★ An extra for the season is an icon before the links, which turns it on and off. While it
   is on, the icon has the same background as the page that is open.
 - ★ The board name is close to the bird: 16 px, or 10 px on a phone.
@@ -113,6 +113,12 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
   and while its menu is open, and always on a touch screen. It keeps its place while hidden,
   so nothing moves when it appears.
 - Board name and its menu on the left, everything else on the right.
+- The faces of the others on a board are next to its name, and open the window to share it. A
+  board that can only be read has an eye and "Read-only" beside them. On a phone that is only
+  the eye. There is no cog then, because there is nothing to set.
+- The person's own face is at the right end. Its menu says who is here, and leads to
+  somebody else. ★ *Settings* is only there, not in the bar. While the settings are open, the
+  face has the background of the page that is open.
 - In a window of its own, the title bar or status bar above it has the same color, in the
   theme picked in the app.
 
@@ -148,6 +154,17 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
   out, so that the others keep their place. The arrow keys go through it, and closing it
   gives the focus back. Typing goes to the item that starts with it. A board or a list has a dot in its color instead of an icon, and
   the one that is open has the background of something selected.
+- ★ In the menu of a list, *Move left* and *Move right* are side by side, and so are *Collapse*
+  and *Archive list*. Lines separate its color, its limits, and those actions.
+- When a list hides its older cards, a quiet line above the cards says how many, with a clock.
+  It is a button that shows them in their places, and then hides them again. It shows 100 at a
+  time, and then *Show more* is next to it.
+- ★ Older cards that are shown look quieter than recent ones: an outline and the background of the
+  list, no shadow, and softer text. They keep their places among the others, so there is no line
+  where they start.
+- ★ The number next to the name of a list is "20 of 134" while older cards are hidden, and "3/5"
+  with a card limit, which goes first when a list has both. From 1,000 up it is short, such as
+  "20 of 1.2k". The tooltip and screen readers have all of it in words.
 - When a menu doesn't fit, the boards in it scroll, and what is under the line stays.
 - After a click nothing stays focused where it can't be seen, or a stray Space would press
   it again. After a key, the focus stays with what was used.
@@ -172,9 +189,8 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
 
 - ★ Every action that uses the API has a loading state and a success state. They
   are small cues on the thing that was used.
-- ★ On a card in a list they take the place of its number: the ring while it saves, then
-  the tick, and then the number fades back in. A quick save only shows the tick. A new card
-  has them before it has its number.
+- On a card in a list they are in its top right corner, over nothing else. A quick save only
+  shows the tick.
 - ★ Nobody waits for them: the change itself shows right away.
 - The loading state is a small ring. It only appears after a quarter of a
   second, so a fast answer doesn't flicker.
@@ -218,9 +234,9 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
   every shape. It is also the picture for sharing a page, because an iPhone shows an icon
   small in the middle of a white tile, and only a picture fills it.
 - ★ It winks now and then on setup and sign-in, and flaps its wing once when "You're
-  connected" opens. Everywhere else in the app it is still, also in the bar and the browser
+  connected" opens. Apart from the page without boards, it is still everywhere else in the app, also in the bar and the browser
   tab, where it is too small for it.
-- ★ In the README it tweets: it lifts its head, opens its beak five times in quick
+- ★ In the README and on the page without boards it tweets: it lifts its head, opens its beak five times in quick
   succession, and big notes fly out past the square. Then it lowers its head, flutters its
   wing in eight very quick beats, and rests for four seconds. The open beak shows the
   background, not a mouth.
@@ -246,6 +262,15 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
 ## Forms
 
 - ★ A form to add something hides behind a button: "Add a card", "Add an item".
+- ★ A "New" or "Add" button that stays while its form is open shows an X and "Close" then,
+  and a click closes the form. Use `Opener`: it keeps its width, so it stays under the
+  pointer. The form has no Cancel button next to it, and a title when its first field doesn't
+  say what it is for. "Add a card" is replaced by its form, so nothing changes there.
+- ★ The plus turns into the X on its way to its new place, by 135 degrees in 220 ms. A whole
+  turn was too much. One label fades out before the other fades in.
+- A box that asks "Are you sure?" says what will happen, to each person if it differs. It has
+  no other tasks in it. What someone may have to do later is on the page, where they look
+  for it.
 - ★ The form to add a card closes when it is left empty. So do other small
   forms, and any form with text in it stays. Use `useLeave`: it waits for the mouse
   button to come up, so that nothing moves under a click.
@@ -331,8 +356,9 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
 - ★ On a touch screen they are in a menu instead, behind three dots in the same place.
 - ★ The oldest comment is first. The box to write one is under the newest, and stays in
   view while it is used. When it is out of sight, a button next to the title goes to it.
-- A person's face is an icon in the main color. An agent's is the logo of its app, a
-  picture, or its initial.
+- ★ The person's own face is next to the box to write one.
+- An agent's face is the logo of its app, a picture, or its initial. What people look like is
+  under "People".
 - ★ A logo has no ring around it. It is as its company draws it, in its own colors or in
   black or white, on a plain gray circle. Boardie only gives it to that app. A picture is drawn in the agent's color. Both are files,
   listed in `web/src/faces.ts`, so only the ones on screen are downloaded.
@@ -342,6 +368,19 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
 - A time doesn't break over two lines.
 - ★ A robot icon marks what an agent or script did, in comments and in the history. Its
   tooltip and its name for screen readers are "Automated".
+
+### Who is writing
+
+- ★ It shows only in the open card, never on the board, and where the result will be.
+- ★ Who writes a comment, or thinks about an answer, has a comment of their own under the
+  newest one: face, name, "is writing" or "is thinking" where the time goes, and a bubble with
+  three dots. The dots are 5 px, in the main color.
+- ★ Who edits the description is on the line of its title: a small face, "Laura is editing", and
+  three dots of 3 px in gray. The large dots were too much there.
+- The dots get lighter and darker one after the other, in 1.8 seconds. With less motion they
+  stand still.
+- The bubble fades in like a comment. The finished comment takes its place without any motion.
+- When two edit the same description, both read so next to *Save*. Nothing is locked.
 
 ## Fields and dropdowns
 
@@ -407,9 +446,9 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
   in 180 ms. Every such switch is `Seg` in `web/src/ui.tsx`.
 - ★ Another theme fades in over 250 ms, on the whole page at once.
 - Menus slide 8 px out of where they were opened, while they fade in.
-- ★ On a phone the lists of *Move to* are a second page of the card's menu. It slides in
-  from the right and pushes the first one out, and *Back* slides them the other way. The
-  menu takes the size of the new page at the same time, all in 240 ms.
+- ★ On a phone, what *Move to* and *Assign to* open is a second page of the card's menu. It
+  slides in from the right and pushes the first one out, and *Back* slides them the other way.
+  The menu takes the size of the new page at the same time, all in 240 ms.
 - What takes the place of something else, such as the history of a card or a text that
   becomes a field, just changes. So do errors, and more lines at the end of a list.
 - ★ The highlight fades in and out. A new card only fades in, at its full size and in its
@@ -499,6 +538,8 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
   new. It has that name in its line instead of a number. What is new comes first, then a
   thin line that says "You stopped reading here", and then the rest. Without anything new
   there is no such line. "Show older" at the end goes further back.
+- It tells what agents, scripts, and other people did, and never what the person did.
+- ★ Each person can turn the message off in the settings. "Recent changes" still opens it.
 - ★ When more comes in, it lights up like a card that an agent changed, with the same
   color and times. Open, only the lines with something new do, or the heading when they are
   folded away. More in a row keeps the light on instead of flashing again. In a tab in the
@@ -547,14 +588,22 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
 - ★ A box slides out from under its button and pushes down what is below it, and
   slides back when it closes. When one box takes over from another, they fade
   into each other and only the height moves.
-- The button of an open box is highlighted, and a second click closes the box.
+- The button of an open box is highlighted and says "Close", see [Forms](#forms).
   One box is open at a time.
+- The buttons of such a box are at its right edge, with the main one outermost.
 - Forms open in place, in a gray box where they were asked for, not in a
   dialog. A box that opens scrolls into view and has the focus. Escape closes it
   and the focus goes back to its button. A new key is the exception: it can't be
   shown again, so only its Done button closes it, and the buttons above it are
   off until then.
 - Click a name to rename it, so a row only has the buttons to pause and to disconnect.
+- ★ Somebody who already uses Boardie adds their own password, so the owner has no button for
+  that. Only while everyone has to sign in, a person without a password gets *Make a sign-in
+  link*, since they couldn't get in otherwise.
+- ★ A choice that needs something else first isn't turned off. It can be clicked, and asks for
+  that right there: *Ask everyone to sign in* opens the form for the owner's own email and
+  password, and is done once they are saved. Before that it says who has no password yet.
+- ★ When a person or agent was last active is on a line of its own.
 - The access of an agent is the first thing on the line under its name, with a small arrow.
   It opens a menu, so it needs no button. An eye stands for read-only, and a
   pencil for full access.
@@ -572,6 +621,8 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
 - ★ One switch in Appearance turns all the extras for the seasons off.
 - Two or three short choices are a row of buttons in one gray bar, like the
   theme. Choices that need explaining are boxes with a radio button.
+- What is about the person is under *You*, which comes first. *People* and *Updates* are only
+  there for the owner.
 - On a phone the menu is a row of tabs without icons, the content isn't
   indented, a row keeps its button on the same line, an agent's two are under its text, and Copy is under the
   command. Tabs that don't fit scroll sideways and fade at the edge. A line
@@ -598,6 +649,17 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
   too busy.
 - Approving an agent asks two things: its access and its name. The line under the access
   says what it can do, and changes with the choice. Creating a key asks the same.
+- ★ What is about a person is centered: a big face, the title under it, one line of text,
+  and then the form. The face takes the place of the bird, because both together looked
+  strange. Until there is a name, it shows the bird in the color that was picked.
+- ★ "Who are you?" has the faces loose, without boxes, in two columns, also on a computer.
+  They are 104 px, with 48 px between the columns and 36 px between the rows. The name is
+  under the face. "Someone new" is the last one, with a plus.
+- Who has a password has a small lock on the face.
+- ★ Above the last buttons is a short trail of the bird's steps instead of a line, with the
+  same space above and below. ★ They appear one after the other, from left to right. That
+  happens once for each page, and not for people who ask their device for less motion.
+- ★ *Back* and the main button share that last line, one third and two thirds of it.
 - The first page is a choice between equal boxes. Each has an icon in place of the radio
   button, because a click goes straight on, and none is marked or filled as the main one.
 - Boxes to choose from have a thin line of 1 px, here and in Settings. The owner wasn't sure
@@ -607,6 +669,50 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
   screen readers skip it.
 - When the page opens, the cards fade in and rise a little, once, in 900 ms. The form is there from the first frame.
 - Below 861 px only the form is left. With less motion the cards stand still.
+
+## People
+
+- A person's face is their initial in white on a full circle in their own color, or their
+  picture. An agent's circle is pale, so the two can't be mixed up.
+- The eight colors for people are the hues of the agents, all equally dark. In dark mode the
+  circle is light and the letter dark. Someone new starts with a color that nobody has yet.
+- ★ What somebody else's agent does says whose it is, such as "Codex for Laura". The person's
+  own agents only have their name.
+- The person is "You" everywhere, also when it is about them: "Sam shared this board with you".
+- ★ In the menu on the board name, a line separates its settings from what opens or archives
+  something.
+- ★ *Share* is in the menu on the board name, with the icon that phones use for it.
+- ★ The window to share a board lists only who is on it, each with what they may do. *Add
+  someone* opens a menu with everybody else, and the way to invite somebody new.
+- ★ Inviting somebody to a board happens in that window too: their name, what they can do on
+  the board, and then the link. Nobody is sent to the settings for it.
+- ★ *Remove from board* is the last choice in the menu of a person's access, under a line. It
+  asks first, and so does leaving a board.
+- A choice in that menu has a line under it that says what it allows. Use `text` in `<Choose>`.
+- Up to four faces show, on top of each other. With more, the last circle has how many.
+- What can't be changed looks like text: no button, no hand cursor, and no empty places that
+  ask to be filled.
+- ★ A card is assigned to one person or agent. In a list only the face shows, 22 px, at the
+  right end of the line with the icons.
+- ★ In the open card the assignee is alone on a line under the title, such as "Assigned to
+  Laura". The whole line opens the menu to change it. With nobody it says "Assign to
+  someone", and it isn't there for a person who is alone and has no agents.
+- That menu has the person first, then the others on the board, and the person's agents under
+  a line. *Nobody* is last, and only when there is somebody
+- ★ *Assign to* in the menu of a card on the board opens the same list next to it. It is left
+  out when there is nobody else to choose. to take off.
+- ★ Without any board the bird sings and flutters, as in the README. The build makes that
+  picture from `docs/images/bird.svg` and `bird-dark.svg`, so a new bird only has to go there.
+- ★ The form for a new board slides in above what is on the page, also when that is the bird.
+- ★ In the settings *You* comes first, then *People*, then *Agents and scripts*.
+- ★ To change their picture, a person clicks their face in the settings. A pencil covers it
+  while the pointer is on it. On a touch screen a small one always shows at its edge. A menu
+  opens: upload a picture, use a Gravatar, or go back to a color. Gravatar asks for the
+  address in a box, which starts with the one they sign in with.
+- ★ Nothing cuts an uploaded picture on its own. In a box under the face, the person drags it
+  under a circle and zooms with a slider, the wheel, or two fingers. What is outside the
+  circle is darker, and the arrow keys move it too.
+- An invite is a plain address to send to somebody, and is only shown once.
 
 ## Emails
 

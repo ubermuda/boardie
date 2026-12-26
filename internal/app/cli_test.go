@@ -143,6 +143,22 @@ func TestCommandLine(t *testing.T) {
 		t.Error(seen)
 	}
 
+	// A list that shows only its last cards.
+	refused(t, 2, "--show-last takes a number", "list", "edit", "Paint", "--show-last", "week")
+	worked(t, "", "card", "add", "Red wall", "-l", "Paint")
+	worked(t, "", "card", "add", "Blue wall", "-l", "Paint")
+	worked(t, "", "list", "edit", "Paint", "--show-last", "1")
+	if seen = worked(t, "", "board", "show", "House"); strings.Contains(seen, "Red wall") || !strings.Contains(seen, "Blue wall") || !strings.Contains(seen, `and 1 older card, see them with --list "Paint"`) || !strings.Contains(seen, "Paint (2 cards") {
+		t.Error(seen)
+	}
+	if seen = worked(t, "", "board", "show", "House", "--list", "Paint"); !strings.Contains(seen, "Red wall") || strings.Contains(seen, "older") {
+		t.Error(seen)
+	}
+	worked(t, "", "list", "edit", "Paint", "--show-last", "7d")
+	if seen = worked(t, "", "board", "show", "House"); !strings.Contains(seen, "Red wall") {
+		t.Error(seen)
+	}
+
 	// Codes, former codes and short links.
 	worked(t, "", "board", "add", "Garden", "--code", "grdn", "--list", "Beds")
 	if seen = worked(t, "", "card", "add", "Water it", "-l", "Beds", "-b", "GRDN"); !strings.Contains(seen, "GRDN-1  "+in.url+"/b/GRDN-1") {

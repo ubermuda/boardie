@@ -30,6 +30,7 @@ type CardChange struct {
 	Description *string              `json:"description,omitempty" doc:"Markdown"`
 	Replace     []boards.Replacement `json:"replace,omitempty" maxItems:"50" doc:"Change only these pieces of the description"`
 	ListID      core.ID              `json:"listId,omitempty" doc:"Move it to this list of the same board, by ID or name. With only after or first, it moves within its list"`
+	Assignee    *string              `json:"assignee,omitempty" doc:"Who gets it: somebody on the board, or one of your own agents and scripts, by ID or name. It can also be me. Empty is nobody"`
 	Comment     *string              `json:"comment,omitempty" doc:"Markdown. Added after the rest"`
 }
 
@@ -46,7 +47,7 @@ func (s *Server) boardRoutes(api huma.API) {
 	// Boards
 	add(api, operation("GET", "/boards", "list-boards", inBoards, "List boards", "Boards that are not archived, oldest first."),
 		func(ctx context.Context, _ *none) ([]boards.BoardSummary, error) { return b().Boards(ctx) })
-	add(api, operation("POST", "/boards", "create-board", inBoards, "Create a board", "It starts with the lists To do, Doing and Done, unless you name others."),
+	add(api, operation("POST", "/boards", "create-board", inBoards, "Create a board", "It starts with the lists To do, Doing and Done, unless you name others. Done then shows only its last 20 cards."),
 		func(ctx context.Context, in *struct {
 			Body struct {
 				ChosenID
@@ -64,8 +65,9 @@ func (s *Server) boardRoutes(api huma.API) {
 			ByBoard
 			List    []string `query:"list,explode" doc:"Only this list, by ID or name. Repeat it for more"`
 			Include []string `query:"include" enum:"descriptions,comments" doc:"Also the descriptions of the cards, the comments on them, or both with a comma in between"`
+			Recent  bool     `query:"recent" doc:"Leave out the older cards of lists that show only their last ones. A list that you ask for by name always has all of them"`
 		}) (boards.BoardView, error) {
-			return b().BoardPart(ctx, in.ID, boards.Part{Lists: in.List, Descriptions: slices.Contains(in.Include, "descriptions"), Comments: slices.Contains(in.Include, "comments")})
+			return b().BoardPart(ctx, in.ID, boards.Part{Lists: in.List, Descriptions: slices.Contains(in.Include, "descriptions"), Comments: slices.Contains(in.Include, "comments"), Recent: in.Recent})
 		})
 	add(api, operation("GET", "/boards/{id}/activity", "get-activity", inBoards, "See what was done on a board", "The latest 500 events at most, without the changes themselves. Events are kept for 7 days."),
 		func(ctx context.Context, in *struct {
@@ -111,6 +113,13 @@ func (s *Server) boardRoutes(api huma.API) {
 		func(ctx context.Context, in *ByBoard) error { return b().DeleteBoard(ctx, in.ID) })
 
 	// Lists
+	add(api, operation("GET", "/lists/{id}/cards", "latest-cards", inLists, "Get the latest cards of a list", "The front of its cards, 100 at a time, by when they came into the list."),
+		func(ctx context.Context, in *struct {
+			ByID
+			From string `query:"from" doc:"What older said, on the board or in the answer before. Without it, it starts with the latest card"`
+		}) (boards.LatestCards, error) {
+			return b().LatestCards(ctx, in.ID, in.From)
+		})
 	add(api, operation("POST", "/boards/{id}/lists", "create-list", inLists, "Add a list", ""),
 		func(ctx context.Context, in *struct {
 			ByBoard
@@ -120,18 +129,22 @@ func (s *Server) boardRoutes(api huma.API) {
 				Name      string `json:"name"`
 				Color     string `json:"color,omitempty" enum:"none,sky,lime,amber,rose,lilac"`
 				CardLimit int    `json:"cardLimit,omitempty" minimum:"0"`
+				ShowLast  int    `json:"showLast,omitempty" minimum:"0" doc:"Show only the last cards, and hide the older ones"`
+				ShowDays  bool   `json:"showDays,omitempty" doc:"Count days instead of cards"`
 			}
 		}) (boards.List, error) {
 			i := in.Body
-			return b().CreateList(ctx, in.ID, boards.NewList{ID: i.ID, Name: i.Name, Color: i.Color, CardLimit: i.CardLimit, Placement: i.to()})
+			return b().CreateList(ctx, in.ID, boards.NewList{ID: i.ID, Name: i.Name, Color: i.Color, CardLimit: i.CardLimit, ShowLast: i.ShowLast, ShowDays: i.ShowDays, Placement: i.to()})
 		})
-	add(api, operation("PATCH", "/lists/{id}", "update-list", inLists, "Change a list", "Its name, color, card limit, or whether it starts collapsed."),
+	add(api, operation("PATCH", "/lists/{id}", "update-list", inLists, "Change a list", "Its name, color, card limit, how many cards show, or whether it starts collapsed."),
 		func(ctx context.Context, in *struct {
 			ByID
 			Body struct {
 				Name      *string `json:"name,omitempty"`
 				Color     *string `json:"color,omitempty" enum:"none,sky,lime,amber,rose,lilac"`
 				CardLimit *int    `json:"cardLimit,omitempty" minimum:"0" doc:"0 removes the limit"`
+				ShowLast  *int    `json:"showLast,omitempty" minimum:"0" doc:"Show only the last cards, and hide the older ones. 0 shows all"`
+				ShowDays  *bool   `json:"showDays,omitempty" doc:"Count days instead of cards"`
 				Collapsed *bool   `json:"collapsed,omitempty" doc:"For browsers that haven't shown the list yet. The others remember their own."`
 			}
 		}) (boards.List, error) {
@@ -160,10 +173,11 @@ func (s *Server) boardRoutes(api huma.API) {
 				Placement
 				Title       string `json:"title"`
 				Description string `json:"description,omitempty" doc:"Markdown"`
+				Assignee    string `json:"assignee,omitempty" doc:"Who gets it: somebody on the board, or one of your own agents and scripts, by ID or name. It can also be me"`
 			}
 		}) (boards.Card, error) {
 			i := in.Body
-			return b().CreateCard(ctx, in.ID, boards.NewCard{ID: i.ID, Title: i.Title, Description: i.Description, Placement: i.to()})
+			return b().CreateCard(ctx, in.ID, boards.NewCard{ID: i.ID, Title: i.Title, Description: i.Description, Assignee: i.Assignee, Placement: i.to()})
 		})
 	add(api, operation("GET", "/cards", "find-cards", inCards, "Find cards", "Cards that have every word somewhere: in the title, the description, a comment, or a checklist. At most 25, and nothing from the archive."),
 		func(ctx context.Context, in *struct {
@@ -172,7 +186,7 @@ func (s *Server) boardRoutes(api huma.API) {
 		}) (boards.Found, error) {
 			return b().FindCards(ctx, in.Board, in.Text)
 		})
-	add(api, operation("PATCH", "/cards", "update-cards", inCards, "Change several cards", "Changes, moves, and comments on up to 100 cards, in the order given. Either everything is saved or nothing: when one change fails, the message says which card it was. A card can also be changed, moved, and commented on at once this way."),
+	add(api, operation("PATCH", "/cards", "update-cards", inCards, "Change several cards", "Changes, moves, assigns, and comments on up to 100 cards, in the order given. Either everything is saved or nothing: when one change fails, the message says which card it was. A card can also be changed, moved, and commented on at once this way."),
 		func(ctx context.Context, in *struct {
 			Body struct {
 				Cards []CardChange `json:"cards" minItems:"1" maxItems:"100"`
@@ -181,22 +195,28 @@ func (s *Server) boardRoutes(api huma.API) {
 			var all []boards.CardChange
 			for _, c := range in.Body.Cards {
 				all = append(all, boards.CardChange{Card: c.CardID, CardPatch: boards.CardPatch{Title: c.Title, Description: c.Description, Replace: c.Replace},
-					List: c.ListID, To: c.to(), Comment: c.Comment})
+					List: c.ListID, To: c.to(), Assignee: c.Assignee, Comment: c.Comment})
 			}
 			return b().UpdateCards(ctx, all)
 		})
 	add(api, operation("GET", "/cards/{id}", "get-card", inCards, "Get a card", "Everything on the card."),
 		func(ctx context.Context, in *ByCard) (CardView, error) { return s.Card(ctx, in.ID) })
-	add(api, operation("PATCH", "/cards/{id}", "update-card", inCards, "Change a card", "Its title or description. The description from before is kept in the history, which has the last 100 of them."),
+	add(api, operation("PATCH", "/cards/{id}", "update-card", inCards, "Change a card", "Its title, description, or who has it. The description from before is kept in the history, which has the last 100 of them."),
 		func(ctx context.Context, in *struct {
 			ByCard
 			Body struct {
 				Title       *string              `json:"title,omitempty"`
 				Description *string              `json:"description,omitempty" doc:"Markdown"`
 				Replace     []boards.Replacement `json:"replace,omitempty" maxItems:"50" doc:"Change only these pieces of the description, instead of all of it"`
+				Assignee    *string              `json:"assignee,omitempty" doc:"Who gets it: somebody on the board, or one of your own agents and scripts, by ID or name. It can also be me. Empty is nobody"`
 			}
 		}) (boards.Card, error) {
-			return b().UpdateCard(ctx, in.ID, boards.CardPatch(in.Body))
+			i := in.Body
+			p := boards.CardPatch{Title: i.Title, Description: i.Description, Replace: i.Replace}
+			if i.Assignee == nil {
+				return b().UpdateCard(ctx, in.ID, p)
+			}
+			return b().ChangeCard(ctx, boards.CardChange{Card: in.ID, CardPatch: p, Assignee: i.Assignee})
 		})
 	add(api, operation("POST", "/cards/{id}/move", "move-card", inCards, "Move a card", "Within its list, or to another list of the same board."),
 		func(ctx context.Context, in *struct {
@@ -207,6 +227,22 @@ func (s *Server) boardRoutes(api huma.API) {
 			}
 		}) (boards.Card, error) {
 			return b().MoveCard(ctx, in.ID, in.Body.ListID, in.Body.to())
+		})
+	do(api, operation("POST", "/cards/{id}/working", "show-working", inCards, "Show that you are working on a card", "Whoever has the card open sees it at once, with your name. It isn’t saved. It goes away by itself after a while, and once you did what it is about. Call it again to keep it longer."),
+		func(ctx context.Context, in *struct {
+			ByCard
+			Body struct {
+				On      string `json:"on,omitempty" enum:"thinking,comment,description" default:"thinking" doc:"What you are busy with. The sign for a comment goes away once you add one, the one for the description once you change the card, and thinking with any change to the card."`
+				Seconds int    `json:"seconds,omitempty" minimum:"1" maximum:"1800" doc:"How long to show it. Without it, that is 5 minutes for agents and scripts. For a person it is 15 seconds with a comment, and 2 minutes with the description."`
+			}
+		}) error {
+			_, err := b().Working(ctx, in.ID, in.Body.On, time.Duration(in.Body.Seconds)*time.Second)
+			return err
+		})
+	do(api, operation("DELETE", "/cards/{id}/working", "stop-working", inCards, "Stop showing that you are working on a card", ""),
+		func(ctx context.Context, in *ByCard) error {
+			_, err := b().DoneWorking(ctx, in.ID)
+			return err
 		})
 	do(api, operation("POST", "/cards/{id}/archive", "archive-card", inArch, "Archive a card", ""),
 		func(ctx context.Context, in *ByCard) error { return b().ArchiveCard(ctx, in.ID) })

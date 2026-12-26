@@ -8,17 +8,17 @@ import {
 } from './actions'
 import { get } from './api'
 import { Bar } from './bar'
-import { Copy, copyLink, Menu } from './cardmenu'
+import { assignees, Copy, copyLink, keyOf, Menu } from './cardmenu'
 import { Choose } from './choose'
 import { keep, keepDescription, kept, keptDescription } from './drafts'
 import { Markdown } from './markdown'
 import { Checklist, Clock, pastIcon } from './past'
 import { back, view, viewing } from './router'
-import { boardPath, canEdit, loadCard, loadHistory, problem, run, session, shownBoard, shownCard, type ShownCard } from './store'
+import { boardPath, canEdit, loadCard, loadHistory, mine, problem, role, run, session, signs, shownBoard, shownCard, type ShownCard, writing, wrote } from './store'
 import { toast } from './toast'
-import type { Attachment, Comment, HistoryEntry, Item } from './types'
+import type { ActorRef, Attachment, Card, Comment, HistoryEntry, Item, Member } from './types'
 import { Viewer } from './viewer'
-import { Act, Auto, Clip, Close, Dialog, Dots, Edit, Face, focus, icon, Person, plural, Plus, question, size, Speech, State, Text, Time, useLeave, Wait, who } from './ui'
+import { Act, Auto, Busy, By, Clip, Close, Dialog, Dots, Edit, focus, icon, plural, Plus, question, size, Speech, State, Text, Time, nameOf, list, useLeave, Mug, Wait, who, whose, Join } from './ui'
 
 /** Opened from the Home Screen of an iPhone. Other browsers don't have this. */
 const inApp = !!(navigator as { standalone?: boolean }).standalone
@@ -47,27 +47,28 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
   // Removed meanwhile by an agent, or on another device.
   useEffect(() => { if (d && viewing.value && !file) window.history.back() }, [d, file])
   if (!front) return missing ? <Dialog label="Card" width={420} close={close}><h2>This card doesn’t exist</h2><p>It may have been deleted.</p><button class="btn sec" onClick={close}>Close</button></Dialog> : null
-  const c = front, archived = !!c.archivedAt, noList = !archived && !!b && !b.lists.some((l) => l.id === c.listId)
+  const c = front, archived = !!c.archivedAt, reads = role.value === 'read', noList = !archived && !!b && !b.lists.some((l) => l.id === c.listId)
   const restore = async () => { const ok = await run('POST', `/cards/${id}/restore`); if (ok) toast(`${c.title} is back`, 'back'); return ok }
-  const add = (files: Iterable<File>) => { if (!d || archived) return; show(false); added.current = '.ft'; for (const f of files) attach(id, f, session.value.maxUploadMb) }
+  const add = (files: Iterable<File>) => { if (!d || archived || reads) return; show(false); added.current = '.ft'; for (const f of files) attach(id, f, session.value.maxUploadMb) }
   return <>
-    <Dialog label={c.title} width={820} close={close} padded={false} tall drop={add} dropText={d && !archived ? 'Drop to attach' : ''}>
+    <Dialog label={c.title} width={820} close={close} padded={false} tall drop={add} dropText={d && !archived && !reads ? 'Drop to attach' : ''}>
       <div class="ct">
-        <div class="tt"><div class="ref"><span class="cid">{c.code}</span>{c.code && <button class="ico" aria-label="Copy link" data-tip="Copy link" onClick={() => copyLink(id)}><Copy /></button>}</div><Edit class="field title" multiline aria-label="Card title" maxLength={500} value={c.title} readOnly={archived} save={(t: string) => renameCard(id, t)} /></div>
+        <div class="tt"><div class="ref"><span class="cid">{c.code}</span>{c.code && <button class="ico" aria-label="Copy link" data-tip="Copy link" onClick={() => copyLink(id)}><Copy /></button>}</div><Edit class="field title" multiline aria-label="Card title" maxLength={500} value={c.title} readOnly={archived || reads} save={(t: string) => renameCard(id, t)} /></div>
         <span class="slot"><State id={'title:' + id} /></span>
         <button class="ico big" aria-label="Close" onClick={close}><Close /></button>
       </div>
-      {archived && <div class="note"><span class="grow">This card is archived.</span><Act class="btn sm" act={restore}>Restore</Act></div>}
-      {noList && <div class="note"><span class="grow">This card’s list is archived. Restore the list to change the card.</span><Act class="btn sm" act={() => run('POST', `/lists/${c.listId}/restore`)}>Restore list</Act></div>}
+      {b && <Assignee c={c} people={b.people} fixed={archived || reads || noList} />}
+      {archived && <div class="note"><span class="grow">This card is archived.</span>{!reads && <Act class="btn sm" act={restore}>Restore</Act>}</div>}
+      {noList && <div class="note"><span class="grow">This card’s list is archived. {!reads && ' Restore the list to change the card.'}</span>{!reads && <Act class="btn sm" act={() => run('POST', `/lists/${c.listId}/restore`)}>Restore list</Act>}</div>}
       <div class={'two' + (strip.value ? ' strip' : '')}>
         <div class="does" data-tips={strip.value ? 'left' : undefined}>
-          <div class="tools" inert={archived}>
+          {!reads && <div class="tools" inert={archived}>
             {b && !noList && <Choose label="List" value={c.listId} options={b.lists.map((l) => ({ id: l.id, name: l.name, dot: l.color }))} pick={(to) => moveCard(board, id, to, -1)} mark={<State id={'list:' + id} />} />}
             <button class="btn sec" data-tip="Add checklist" onClick={() => { show(false); added.current = '.kh'; createChecklist(id) }}><Checklist /><span>Add checklist</span></button>
             <label class="btn sec file" data-tip="Attach a file"><Clip /><span>Attach a file</span><input type="file" multiple onChange={(e) => { add([...e.currentTarget.files ?? []]); e.currentTarget.value = '' }} /></label>
-          </div>
+          </div>}
           <button class="btn sec" data-tip="History" aria-pressed={history} onClick={() => show(!history)}><Clock /><span>History</span></button>
-          {!archived && <button class="btn sec" data-tip="Archive card" onClick={() => {
+          {!archived && !reads && <button class="btn sec" data-tip="Archive card" onClick={() => {
             question.value = { title: 'Archive this card?', text: 'It leaves the board. You can bring it back from the archive.', label: 'Archive', safe: true, yes: () => { close(); archiveCard(board, id) } }
           }}><Box /><span>Archive card</span></button>}
           <button class="btn sec fit" data-tip={strip.value ? 'Expand' : 'Collapse'} aria-label={strip.value ? 'Expand the sidebar' : 'Collapse the sidebar'} onClick={() => { strip.value = !strip.value; localStorage.setItem('stripCard', strip.value ? 'y' : '') }}><Side /><span>Collapse</span></button>
@@ -75,8 +76,8 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
         {/* It has the focus at first, so that the keys scroll it. */}
         <div class="body" ref={body} tabIndex={-1} data-met>
           {/* The card stays there behind its history, so unsaved text is kept. */}
-          <div class="parts" inert={archived} style={history ? 'display:none' : ''}>{d ? <Details d={d} fixed={archived} /> : <Wait />}</div>
-          {history && d && <History d={d} archived={archived} back={() => show(false)} />}
+          <div class="parts" inert={archived} style={history ? 'display:none' : ''}>{d ? <Details d={d} fixed={archived || reads} reads={reads} /> : <Wait />}</div>
+          {history && d && <History d={d} archived={archived || reads} back={() => show(false)} />}
         </div>
         <Bar />
       </div>
@@ -86,20 +87,29 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
   </>
 }
 
-function Details({ d, fixed }: { d: ShownCard; fixed: boolean }) {
+/** The line under the title. There is nothing to choose for somebody on their own. */
+function Assignee({ c, people, fixed }: { c: Card; people: Member[]; fixed: boolean }) {
+  const a = c.assignee, options = fixed ? null : assignees(c, people)
+  const say = a ? <><By a={a} /><span class="cut">Assigned to <b>{mine(a) ? 'you' : nameOf(a)}</b></span></> : <><Join />Assign to someone</>
+  if (!options) return a ? <div class="has give">{say}</div> : null
+  return <div class="give"><Choose plain label="Assignee" value={keyOf(a)} say={say} mark={<State id={'who:' + c.id} />} pick={(id) => options.find((o) => o.id === id)!.pick()} options={options} /></div>
+}
+
+/** Archived, everything is still in its place, and can't be used. Who can only read sees no buttons that they can't use. */
+function Details({ d, fixed, reads }: { d: ShownCard; fixed: boolean; reads: boolean }) {
   const id = d.card.id
   return (
     <>
-      <DescriptionPart id={id} text={d.description} fixed={fixed} />
+      <DescriptionPart id={id} text={d.description} fixed={fixed} reads={reads} />
       {d.checklists.map(({ checklist: k, items }) => {
         const n = items.filter((i) => i.done).length, hiding = hidden.value.includes(k.id)
         return (
           <section key={k.id}>
-            <div class="kh"><Checklist size={16} /><Edit class="field bare" aria-label="Checklist name" maxLength={200} value={k.name} save={(v: string) => renameChecklist(k.id, v)} /><State id={k.id} /><span class="hint">{n} of {items.length}</span>{(n > 0 || hiding) && <button class="btn sm sec" onClick={() => hide(k.id, !hiding)}>{hiding ? 'Show completed' : 'Hide completed'}</button>}<button class="btn sm sec" onClick={() => sure(`Remove “${k.name}”?`, items.length ? `Its ${plural(items.length, 'item')} ${items.length === 1 ? 'goes' : 'go'} too. This can’t be undone.` : 'This can’t be undone.', 'Remove', () => deleteChecklist(id, k.id))}>Remove</button></div>
+            <div class="kh"><Checklist size={16} /><Edit class="field bare" aria-label="Checklist name" maxLength={200} readOnly={reads} value={k.name} save={(v: string) => renameChecklist(k.id, v)} /><State id={k.id} /><span class="hint">{n} of {items.length}</span>{(n > 0 || hiding) && <button class="btn sm sec" onClick={() => hide(k.id, !hiding)}>{hiding ? 'Show completed' : 'Hide completed'}</button>}{!reads && <button class="btn sm sec" onClick={() => sure(`Remove “${k.name}”?`, items.length ? `Its ${plural(items.length, 'item')} ${items.length === 1 ? 'goes' : 'go'} too. This can’t be undone.` : 'This can’t be undone.', 'Remove', () => deleteChecklist(id, k.id))}>Remove</button>}</div>
             <div class="bar" role="progressbar" aria-label={k.name} aria-valuemin={0} aria-valuemax={items.length} aria-valuenow={n}><div style={`width:${items.length ? n / items.length * 100 : 0}%`} /></div>
             {hiding && n > 0 && n === items.length && <p class="hint">All items are completed and hidden.</p>}
             {items.map((i) => <ItemLine key={i.id} card={id} i={i} off={hiding && i.done} />)}
-            <AddItem add={(t) => createItem(id, k.id, t)} />
+            {!reads && <AddItem add={(t) => createItem(id, k.id, t)} />}
           </section>
         )
       })}
@@ -131,8 +141,12 @@ function Leave({ close, untouched, onKeyDown, children }: { close: () => void; u
   return <div ref={useLeave<HTMLDivElement>(close, untouched)} onKeyDown={onKeyDown}>{children}</div>
 }
 
-function DescriptionPart({ id, text, fixed }: { id: string; text: string; fixed: boolean }) {
+/** Who else is busy on the card: with its description, or with an answer. */
+const busy = (id: string, description: boolean) => signs.value.filter((s) => s.cardId === id && (s.on === 'description') === description)
+
+function DescriptionPart({ id, text, fixed, reads }: { id: string; text: string; fixed: boolean; reads: boolean }) {
   const [draft, show] = useState<string | null>(null), [old, setOld] = useState(false)
+  const others = busy(id, true).map((s) => <span key={keyOf(s.who)} class="to hint"><By a={s.who} /><span class="cut">{nameOf(s.who)} is editing</span><Busy /></span>)
   const from = useRef(''), down = useRef([0, 0] as [number, number])
   const setDraft = (v: string | null) => { show(v); keepDescription(id, v, from.current) }
   const edit = () => { from.current = text; setOld(false); setDraft(text) }
@@ -141,17 +155,21 @@ function DescriptionPart({ id, text, fixed }: { id: string; text: string; fixed:
     const was = !fixed && draft === null && keptDescription(id, text)
     if (was) { from.current = was[1]; setOld(true); show(was[0]) }
   }, [fixed])
+  const cancel = () => { wrote(id, 'description'); setDraft(null) }
+  useEffect(() => () => wrote(id, 'description'), [id])
   const save = () => {
     const v = draft!
-    if (v === text) return setDraft(null)
+    if (v === text) return cancel()
     if (!canEdit()) return
+    wrote(id, 'description', true)
     setDraft(null)
     // What was written comes back when it can't be saved.
     describeCard(id, v).then((ok) => { if (!ok && !kept(id)) setDraft(v) })
   }
+  if (reads && draft === null) return text || others.length ? <section><div class="head slim"><h3 class="sect"><Text size={16} />Description</h3>{others}</div>{text && <div class="desc still read"><Markdown text={text} /></div>}</section> : null
   return (
     <section>
-      <div class="head slim"><h3 class="sect"><Text size={16} />Description<State id={'description:' + id} /></h3>{draft === null && <button class="btn sm sec unseen" onClick={edit}>Edit description</button>}</div>
+      <div class="head slim"><h3 class="sect"><Text size={16} />Description<State id={'description:' + id} /></h3>{others}{draft === null && <button class="btn sm sec unseen" onClick={edit}>Edit description</button>}</div>
       {draft === null ? (
         // The button above is the same thing for the keyboard and screen readers.
         <div class={'desc read' + (text ? '' : ' none')} onPointerDown={(e) => { down.current = [e.clientX, e.clientY] }}
@@ -163,17 +181,17 @@ function DescriptionPart({ id, text, fixed }: { id: string; text: string; fixed:
           {text ? <Markdown text={text} /> : 'Add a description'}
         </div>
       ) : (
-        <Leave close={() => setDraft(null)} untouched={() => draft === from.current} onKeyDown={(e: KeyboardEvent) => {
+        <Leave close={cancel} untouched={() => draft === from.current} onKeyDown={(e: KeyboardEvent) => {
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save() }
           // Escape would close the card and lose what was written.
-          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (draft === from.current) setDraft(null) }
+          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (draft === from.current) cancel() }
         }}>
-          <textarea class="field long" aria-label="Description" rows={7} data-kept ref={old ? undefined : focus} value={draft} onInput={(e) => setDraft(e.currentTarget.value)} />
+          <textarea class="field long" aria-label="Description" rows={7} data-kept ref={old ? undefined : focus} value={draft} onInput={(e) => { setDraft(e.currentTarget.value); writing(id, 'description') }} />
           <p class="hint" style="margin:6px 0 10px">Markdown works: **bold**, `code`, # headings and - lists.</p>
           {old && <p class="hint" style="margin-bottom:10px">You wrote this earlier, and it isn’t saved yet.</p>}
           {text !== from.current && <p class="warn">The description changed while you were writing. Saving replaces it, and the other version stays in the history.</p>}
           {/* Above the preview, which can be long. */}
-          <div class="acts"><button class="btn sm" onClick={save}>Save</button><button class="btn sm sec" onClick={() => setDraft(null)}>Cancel</button></div>
+          <div class="acts"><button class="btn sm" onClick={save}>Save</button><button class="btn sm sec" onClick={cancel}>Cancel</button>{others.length > 0 && <span class="hint">{list(busy(id, true).map((s) => nameOf(s.who)))} {others.length > 1 ? 'are' : 'is'} editing this too. Whoever saves last replaces the other version, which stays in the history.</span>}</div>
           {draft.trim() && <div class="preview" style="margin-top:14px"><p class="hint strong">Preview</p><Markdown text={draft} /></div>}
         </Leave>
       )}
@@ -197,6 +215,7 @@ function useFold(off: boolean) {
 }
 
 function ItemLine({ card, i, off }: { card: string; i: Item; off: boolean }) {
+  const reads = role.value === 'read'
   const line = useFold(off)
   const [editing, setEditing] = useState(false)
   const at = useRef(1e4), byKey = useRef(false), text = useRef<HTMLButtonElement>(null)
@@ -212,12 +231,12 @@ function ItemLine({ card, i, off }: { card: string; i: Item; off: boolean }) {
   useEffect(() => { if (!editing && byKey.current) text.current?.focus() }, [editing])
   return (
     <div class={'it' + (off ? ' off' : '')} ref={line}>
-      <label class="tick"><input class="check" type="checkbox" aria-label={i.text} checked={i.done} onChange={() => updateItem(card, i.id, { done: !i.done })} /></label>
+      <label class="tick"><input class="check" type="checkbox" aria-label={i.text} checked={i.done} disabled={reads} onChange={() => updateItem(card, i.id, { done: !i.done })} /></label>
       {editing
         ? <div key="box" class="grow" onKeyDownCapture={(e) => { byKey.current = e.key === 'Enter' || e.key === 'Escape' }}><Edit aria-label="Checklist item" multiline maxLength={1000} take={start} value={i.text} save={(t) => updateItem(card, i.id, { text: t })} done={() => setEditing(false)} /></div>
-        : <button key="text" class={'itx' + (i.done ? ' done' : '')} ref={text} aria-label={`Edit ${i.text}`} onClick={edit}>{i.text}</button>}
+        : reads ? <span class={'itx' + (i.done ? ' done' : '')}>{i.text}</span> : <button key="text" class={'itx' + (i.done ? ' done' : '')} ref={text} aria-label={`Edit ${i.text}`} onClick={edit}>{i.text}</button>}
       <span class="slot"><State id={i.id} /></span>
-      <button key="remove" class="ico" aria-label={`Remove ${i.text}`} data-tip="Remove" onClick={() => sure('Remove this item?', `“${i.text}” will be gone. This can’t be undone.`, 'Remove', () => deleteItem(card, i.id))}><Close size={12} /></button>
+      {!reads && <button key="remove" class="ico" aria-label={`Remove ${i.text}`} data-tip="Remove" onClick={() => sure('Remove this item?', `“${i.text}” will be gone. This can’t be undone.`, 'Remove', () => deleteItem(card, i.id))}><Close size={12} /></button>}
     </div>
   )
 }
@@ -248,11 +267,13 @@ function NewItem({ add, close }: { add: (t: string) => Promise<boolean>; close: 
 function Comments({ id, all }: { id: string; all: Comment[] }) {
   const [text, show] = useState(() => kept('c' + id)), [open, setOpen] = useState(!!text)
   const set = (t: string) => { show(t); keep('c' + id, t) }
+  const reads = role.value === 'read' && !text
   const form = useLeave<HTMLFormElement>(() => setOpen(false))
   const [seen, setSeen] = useState(true), sent = useRef(0)
   // The box is under the comments. While it is used, and while it closes after sending, it stays in view when it or what is above it grows.
   useEffect(() => {
-    const el = form.current!
+    const el = form.current
+    if (!el) return
     let near = false
     const view = new IntersectionObserver((all) => { near = all.at(-1)!.isIntersecting; setSeen(near) })
     const size = new ResizeObserver(() => { if (near && (el.contains(document.activeElement) || Date.now() - sent.current < 600)) el.scrollIntoView({ block: 'nearest' }) })
@@ -262,9 +283,11 @@ function Comments({ id, all }: { id: string; all: Comment[] }) {
     view.observe(el)
     size.observe(el.parentElement!)
     return () => { el.removeEventListener('focusin', used); view.disconnect(); size.disconnect() }
-  }, [])
+  }, [reads])
   const write = () => form.current!.querySelector('textarea')!.focus()
+  useEffect(() => () => wrote(id, 'comment'), [id])
   const shut = () => {
+    wrote(id, 'comment')
     setOpen(false)
     // The keys scroll the card again.
     form.current!.closest<HTMLElement>('.body')!.focus({ preventScroll: true })
@@ -273,28 +296,33 @@ function Comments({ id, all }: { id: string; all: Comment[] }) {
     e.preventDefault()
     const t = text.trim()
     if (!t || !canEdit()) return
+    wrote(id, 'comment', true)
     set('')
     shut()
     sent.current = Date.now()
     createComment(id, t).then((ok) => { if (!ok) { if (!kept('c' + id)) set(t); setOpen(true) } })
   }
+  const others = busy(id, false)
+  if (reads && !all.length && !others.length) return null
   return (
     <section>
-      <div class="head slim"><h3 class="sect"><Speech size={16} />Comments</h3>{!seen && <button class="btn sm sec" onClick={write}>Write a comment</button>}</div>
+      <div class="head slim"><h3 class="sect"><Speech size={16} />Comments</h3>{!seen && !reads && <button class="btn sm sec" onClick={write}>Write a comment</button>}</div>
       {all.map((m) => <CommentLine key={m.id} card={id} m={m} />)}
-      <form class={'addc' + (open ? ' open' : '')} ref={form} onSubmit={post} onKeyDown={(e) => { if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); shut() } }}>
-        <textarea class="field" aria-label="Write a comment" data-kept placeholder="Write a comment" rows={open ? 3 : 1} value={text} onFocus={() => setOpen(true)} onInput={(e) => set(e.currentTarget.value)}
+      {others.map(({ who: a, on }) => <article key={keyOf(a)} class="cm now"><By a={a} /><div><div class="cmh"><strong>{who(a)}</strong><Whose a={a} />{a.automated && <Auto />}<span class="hint">{on === 'comment' ? 'is writing' : 'is thinking'}</span></div><div class="say"><Busy /></div></div></article>)}
+      {!reads && <form class={'addc' + (open ? ' open' : '')} ref={form} onSubmit={post} onKeyDown={(e) => { if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); shut() } }}>
+        <Mug p={session.value.person!} class="s28" />
+        <textarea class="field" aria-label="Write a comment" data-kept placeholder="Write a comment" rows={open ? 3 : 1} value={text} onFocus={() => setOpen(true)} onInput={(e) => { set(e.currentTarget.value); if (e.currentTarget.value.trim()) writing(id, 'comment'); else wrote(id, 'comment') }}
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) post(e) }} />
         {/* Always there, so that they stay right under the box while it opens and closes. */}
         <div class="post"><div class="acts"><button class="btn sm" type="submit">Post</button><button class="btn sm sec" type="button" onClick={() => { set(''); shut() }}>Cancel</button></div></div>
-      </form>
+      </form>}
     </section>
   )
 }
 
 // With a finger a comment has a menu instead of its buttons. Some phones say that they can hover.
 const touch = matchMedia('(hover: none), (pointer: coarse)').matches
-const commentMenu = signal<{ id: string; button: HTMLElement; keys: boolean; edit: () => void; remove: () => void } | null>(null)
+const commentMenu = signal<{ id: string; button: HTMLElement; keys: boolean; edit?: (() => void) | undefined; remove: () => void } | null>(null)
 
 /** Outside of what scrolls, which would cut it off and fade it. */
 function CommentMenu() {
@@ -305,12 +333,14 @@ function CommentMenu() {
   return (
     <div class="veil" onClick={(e) => { if (e.target === e.currentTarget) close() }}>
       <Menu x={r.right - 190} y={r.bottom + 6} above={r.top - 6} label="Options for this comment" take={m.keys || 'menu'} close={close}>
-        <button class="item" role="menuitem" onClick={() => { close(); m.edit() }}><Pen />Edit</button>
+        {m.edit && <button class="item" role="menuitem" onClick={() => { close(); m.edit!() }}><Pen />Edit</button>}
         <button class="item" role="menuitem" onClick={() => { close(); m.remove() }}><Bin />Delete</button>
       </Menu>
     </div>
   )
 }
+
+const Whose = ({ a }: { a: ActorRef }) => whose(a) ? <span class="for">{whose(a)}</span> : null
 
 function CommentLine({ card, m }: { card: string; m: Comment }) {
   const [draft, show] = useState(() => kept(m.id) || null), old = useRef(draft !== null)
@@ -321,20 +351,21 @@ function CommentLine({ card, m }: { card: string; m: Comment }) {
     set(null)
     if (t !== m.text) updateComment(m.id, t).then((ok) => { if (!ok && !kept(m.id)) set(t) })
   }
-  const edit = () => { old.current = false; set(m.text) }
+  // Of their own, and what their agents wrote. An admin of the board can also delete the others.
+  const own = role.value !== 'read' && m.author.personId === session.value.person?.id
+  const edit = own ? () => { old.current = false; set(m.text) } : undefined
   const remove = () => sure('Delete this comment?', 'This can’t be undone.', 'Delete', () => deleteComment(card, m.id))
   // Somebody else can delete the comment while its menu is open.
   useEffect(() => () => { if (commentMenu.peek()?.id === m.id) commentMenu.value = null }, [])
-  const name = who(m.author)
   return (
     <article class="cm">
-      {m.author.automated ? <Face name={name} color={m.author.color} icon={m.author.icon} /> : <span class="face" aria-hidden="true"><Person /></span>}
+      <By a={m.author} />
       <div>
-        <div class="cmh"><strong>{name}</strong>{m.author.automated && <Auto />}<Time at={m.createdAt} />{m.editedAt && <span class="hint">Edited</span>}<State id={m.id} /></div>
+        <div class="cmh"><strong>{who(m.author)}</strong><Whose a={m.author} />{m.author.automated && <Auto />}<Time at={m.createdAt} />{m.editedAt && <span class="hint">Edited</span>}<State id={m.id} /></div>
         {draft === null
-          ? <><div class="say"><Markdown text={m.text} /></div>{touch
+          ? <><div class="say"><Markdown text={m.text} /></div>{own || role.value === 'admin' ? touch
             ? <button class="ico cma" aria-label="Options for this comment" aria-haspopup="menu" aria-expanded={commentMenu.value?.id === m.id} onClick={(e) => { commentMenu.value = { id: m.id, button: e.currentTarget, keys: !e.detail, edit, remove } }}><Dots /></button>
-            : <div class="cma"><button aria-label="Edit comment" onClick={edit}>Edit</button><button aria-label="Delete comment" onClick={remove}>Delete</button></div>}</>
+            : <div class="cma">{edit && <button aria-label="Edit comment" onClick={edit}>Edit</button>}<button aria-label="Delete comment" onClick={remove}>Delete</button></div> : null}</>
           : <><textarea class="field" aria-label="Edit comment" data-kept ref={old.current ? undefined : focus} rows={3} value={draft} onInput={(e) => set(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save(); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (draft === m.text) set(null) } }} />
             <div class="acts" style="margin-top:8px"><button class="btn sm" onClick={save}>Save</button><button class="btn sm sec" onClick={() => set(null)}>Cancel</button></div></>}
       </div>
@@ -350,7 +381,7 @@ function HistoryLine({ card, h, fixed }: { card: string; h: HistoryEntry; fixed:
   }
   const Icon = pastIcon(h.text)
   return (
-    <div class="hl"><span class="hi"><Icon /></span><div><strong>{who(h.actor)}</strong> {h.actor.automated && <><Auto /> </>}{h.text} <Time at={h.at} />
+    <div class="hl"><span class="hi"><Icon /></span><div><strong>{who(h.actor)}</strong> <Whose a={h.actor} /> {h.actor.automated && <><Auto /> </>}{h.text} <Time at={h.at} />
       {h.hasPrevious && <> <Act class="link" quiet aria-expanded={text !== null} act={show}>{text === null ? 'See earlier version' : 'Hide earlier version'}</Act></>}
       {text !== null && <div class="preview"><p class="pre">{text || 'It was empty.'}</p>{!fixed && <button class="btn sm sec" onClick={() => { restoreDescription(card, h.id, text); set(null) }}>Restore this version</button>}</div>}
     </div></div>
@@ -363,7 +394,7 @@ function FileTile({ card, a }: { card: string; a: Attachment }) {
   return (
     <div class="ft">
       {sending ? <div class="pic">{picture}</div> : <a class="pic" data-plain href={`/api/v1/attachments/${a.id}/file`} {...shows ? { onClick: (e: MouseEvent) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); view(a.id) } } : { download: a.name }} aria-label={`${shows ? 'Open' : 'Download'} ${a.name}`}>{picture}</a>}
-      <div class="fd"><p data-tip={a.name}>{a.name}</p><div><span class="hint">{sending ? 'Uploading…' : size(a.size)}<State id={a.id} /></span>{!sending && <button class="link" aria-label={`Remove ${a.name}`} onClick={() => sure('Remove this file?', `${a.name} will be deleted. This can’t be undone.`, 'Remove', () => deleteAttachment(card, a.id))}>Remove</button>}</div></div>
+      <div class="fd"><p data-tip={a.name}>{a.name}</p><div><span class="hint">{sending ? 'Uploading…' : size(a.size)}<State id={a.id} /></span>{!sending && role.value !== 'read' && <button class="link" aria-label={`Remove ${a.name}`} onClick={() => sure('Remove this file?', `${a.name} will be deleted. This can’t be undone.`, 'Remove', () => deleteAttachment(card, a.id))}>Remove</button>}</div></div>
     </div>
   )
 }

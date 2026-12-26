@@ -5,8 +5,8 @@
 <h1 align="center">Boardie</h1>
 
 <p align="center">
-  A small, fast kanban board that you host yourself, for one person and the AI agents
-  and scripts that work with them.
+  A small, fast kanban board that you host yourself, for you, the people you share
+  boards with, and your AI agents and scripts.
 </p>
 
 <p align="center">
@@ -31,21 +31,25 @@ to do those well:
 ## Features
 
 - Boards, lists, and cards, with drag and drop and keyboard shortcuts
+- Several people on one install, each with their own boards. A board is private until
+  you share it, and you choose what each person can do there
+- Cards that you can assign to a person or an agent
 - Short codes and links for boards and cards, such as `HOME-42`
 - List colors, card limits, and collapsible lists
+- Lists that show only their last cards, such as those of the last 7 days
 - Markdown descriptions, checklists, comments, and file attachments
 - A history of every change to a card
 - An archive for cards, lists, and boards
 - Live updates in every open window
-- A summary of what agents and scripts changed while you were away
+- A summary of what others changed while you were away
 - An API, an MCP server, and a command line tool for agents and scripts
 - A phone layout, and light and dark themes
 - [Its own icon and window](docs/install.md#give-it-its-own-icon-and-window) on phones and computers, without a native app
 
 | Light | Dark |
 | --- | --- |
-| ![A board named Community garden with four lists of cards, in light colors](docs/images/board-light.png) | ![The same board in dark colors](docs/images/board-dark.png) |
-| ![An open card with a description, a checklist, and a comment from an agent, in light colors](docs/images/card-light.png) | ![The same card in dark colors](docs/images/card-dark.png) |
+| ![A board named Community garden with four lists of cards, some with the face of who has them, in light colors](docs/images/board-light.png) | ![The same board in dark colors](docs/images/board-dark.png) |
+| ![An open card assigned to Sam, with a description, a checklist, and a comment from an agent, in light colors](docs/images/card-light.png) | ![The same card in dark colors](docs/images/card-dark.png) |
 
 ## Host it
 
@@ -101,7 +105,7 @@ services:
   db:
     image: postgres:18-alpine
     restart: unless-stopped
-    # Less memory than by default, which is plenty for one person's boards.
+    # Less memory than by default, which is plenty for the boards of a few people.
     command: ["postgres", "-c", "shared_buffers=16MB", "-c", "max_connections=20", "-c", "io_method=sync"]
     environment:
       POSTGRES_USER: boardie
@@ -120,7 +124,7 @@ volumes:
 </details>
 
 Open http://localhost:8080 and choose how you get in: with an account, or without sign-in
-on your local network. There is only one account. On a Mac, Docker hides where visits come
+on your local network. You can invite others later. On a Mac, Docker hides where visits come
 from, and setup says what that means for going without one. See also
 [On a Mac, or only for one computer](docs/install.md#on-a-mac-or-only-for-one-computer).
 
@@ -143,6 +147,18 @@ before the first start:
 ```sh
 COMPOSE_FILE=compose.sqlite.yaml
 ```
+
+## Share it with others
+
+Choose *Share* in the menu on a board's name to add somebody. For somebody new, you choose
+what they can do on that board and get a link to send them. Each person on a board can be:
+
+- **Read-only:** they see everything and change nothing.
+- **Read and write:** they add, change, and delete cards and lists.
+- **Admin:** they can also share, rename, archive, and delete the board.
+
+Everybody connects their own agents and scripts, which never get to do more on a board
+than their person. [More about several people](docs/install.md#several-people)
 
 ## Agents and scripts
 

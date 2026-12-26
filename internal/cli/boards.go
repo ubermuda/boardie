@@ -89,7 +89,7 @@ func (a *app) boards() *cobra.Command {
 			for _, c := range b.CardsPerList {
 				n += c
 			}
-			rows = append(rows, []string{b.Code, b.Name, count(n, "card")})
+			rows = append(rows, []string{b.Code, b.Name, count(n, "card"), sharing(b.Role, b.People)})
 		}
 		a.table(rows)
 		return nil
@@ -104,11 +104,16 @@ func (a *app) boards() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		v, err := call[boards.BoardView](ctx, a, "GET", "/boards/"+string(b.id)+"?"+url.Values{"list": only, "include": {strings.Join(with, ",")}}.Encode(), nil)
+		q := url.Values{"list": only, "include": {strings.Join(with, ",")}, "recent": {strconv.FormatBool(!a.json)}}
+		v, err := call[boards.BoardView](ctx, a, "GET", "/boards/"+string(b.id)+"?"+q.Encode(), nil)
 		if err != nil || a.json {
 			return a.sayIf(err, v)
 		}
-		a.showBoard(v.v)
+		me, err := a.me(ctx)
+		if err != nil {
+			return err
+		}
+		a.showBoard(v.v, me)
 		return nil
 	})
 	show.Flags().StringArrayVarP(&only, "list", "l", nil, "only this list, by name or ID; repeat for more")
@@ -158,9 +163,29 @@ func (a *app) boards() *cobra.Command {
 	return group("board", "List, show, add and change boards", append([]*cobra.Command{list, show, add, edit}, a.archiving("board", "/boards/", a.findBoard)...)...)
 }
 
-func (a *app) showBoard(v boards.BoardView) {
+// sharing says who else is on a board, and what you can do there. It is empty for one of
+// your own.
+func sharing(role core.Role, people []boards.Member) string {
+	var parts []string
+	if len(people) > 1 {
+		names := make([]string, len(people))
+		for i, p := range people {
+			names[i] = p.Name
+		}
+		parts = append(parts, "shared: "+strings.Join(names, ", "))
+	}
+	if role == core.Read {
+		parts = append(parts, "read-only")
+	}
+	return strings.Join(parts, ", ")
+}
+
+func (a *app) showBoard(v boards.BoardView, me core.ID) {
 	code := v.Board.Code
 	a.line("%s%s\n%s  %s/b/%s", v.Board.Name, archivedMark(v.Board.ArchivedAt != nil), code, a.api.url, code)
+	if s := sharing(v.Role, v.People); s != "" {
+		a.line("%s%s", strings.ToUpper(s[:1]), s[1:])
+	}
 	for _, l := range v.Lists {
 		var cards []boards.Card
 		for _, c := range v.Cards {
@@ -168,13 +193,19 @@ func (a *app) showBoard(v boards.BoardView) {
 				cards = append(cards, c)
 			}
 		}
-		n := count(len(cards), "card")
+		older := 0
+		for _, o := range v.Older {
+			if o.ListID == l.ID {
+				older = o.Count
+			}
+		}
+		n := count(len(cards)+older, "card")
 		if l.CardLimit > 0 {
 			n += fmt.Sprintf(", limit %d", l.CardLimit)
 		}
 		a.line("\n%s (%s)  %s", l.Name, n, l.ID)
 		for _, c := range cards {
-			a.line("  %s  %s%s", c.Code, c.Title, extras(c))
+			a.line("  %s  %s%s", c.Code, c.Title, extras(c, me))
 			for _, d := range v.Descriptions {
 				if d.CardID == c.ID {
 					a.line("    %s", strings.ReplaceAll(d.Text, "\n", "\n    "))
@@ -182,19 +213,25 @@ func (a *app) showBoard(v boards.BoardView) {
 			}
 			for _, m := range v.Comments {
 				if m.CardID == c.ID {
-					a.comment(m, "    ")
+					a.comment(m, me, "    ")
 				}
 			}
+		}
+		if older > 0 {
+			a.line("  and %s, see them with --list %q", count(older, "older card"), l.Name)
 		}
 	}
 }
 
-func (a *app) comment(m boards.Comment, indent string) {
-	a.line("%s%s  %s, %s\n%s  %s", indent, m.ID, m.Author.Name, when(m.CreatedAt), indent, strings.ReplaceAll(m.Text, "\n", "\n  "+indent))
+func (a *app) comment(m boards.Comment, me core.ID, indent string) {
+	a.line("%s%s  %s, %s\n%s  %s", indent, m.ID, m.Author.To(me), when(m.CreatedAt), indent, strings.ReplaceAll(m.Text, "\n", "\n  "+indent))
 }
 
-func extras(c boards.Card) string {
+func extras(c boards.Card, me core.ID) string {
 	var s []string
+	if c.Assignee != nil {
+		s = append(s, c.Assignee.To(me))
+	}
 	if c.ItemsTotal > 0 {
 		s = append(s, fmt.Sprintf("%d/%d done", c.ItemsDone, c.ItemsTotal))
 	}
@@ -218,7 +255,7 @@ func archivedMark(yes bool) string {
 }
 
 func (a *app) lists() *cobra.Command {
-	var color, limit string
+	var color, limit, last string
 	var at place
 	add := a.onBoard(command("add <name>", "Add a list to a board", "boardie list add Review --board Website --after Doing", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
 		b, err := a.findBoard(ctx, a.board)
@@ -226,7 +263,7 @@ func (a *app) lists() *cobra.Command {
 			return err
 		}
 		body := obj{"name": args[0]}
-		if err := listFlags(body, color, limit); err != nil {
+		if err := listFlags(body, color, limit, last); err != nil {
 			return err
 		}
 		if err := at.add(ctx, body, a.findList); err != nil {
@@ -240,12 +277,13 @@ func (a *app) lists() *cobra.Command {
 	}))
 	add.Flags().StringVar(&color, "color", "", "sky, lime, amber, rose, lilac or none")
 	add.Flags().StringVar(&limit, "limit", "", "how many cards it should hold at most")
+	add.Flags().StringVar(&last, "show-last", "", showLast)
 	at.flags(add, "list")
 
-	var name, newColor, newLimit string
-	edit := a.onBoard(command("edit <list>", "Change a list's name, color or card limit", "boardie list edit Doing --limit 3", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
+	var name, newColor, newLimit, newLast string
+	edit := a.onBoard(command("edit <list>", "Change a list's name, color, card limit, or how many cards show", "boardie list edit Doing --limit 3\nboardie list edit Done --show-last 7d", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
 		body := some(obj{"name": name})
-		if err := listFlags(body, newColor, newLimit); err != nil {
+		if err := listFlags(body, newColor, newLimit, newLast); err != nil {
 			return err
 		}
 		l, err := a.findList(ctx, args[0])
@@ -261,7 +299,8 @@ func (a *app) lists() *cobra.Command {
 	edit.Flags().StringVar(&name, "name", "", "the new name")
 	edit.Flags().StringVar(&newColor, "color", "", "sky, lime, amber, rose, lilac or none")
 	edit.Flags().StringVar(&newLimit, "limit", "", "how many cards it should hold at most; 0 for no limit")
-	edit.MarkFlagsOneRequired("name", "color", "limit")
+	edit.Flags().StringVar(&newLast, "show-last", "", showLast)
+	edit.MarkFlagsOneRequired("name", "color", "limit", "show-last")
 
 	var to place
 	move := a.onBoard(command("move <list>", "Move a list on its board; without a flag it goes last", "boardie list move Review --after Doing", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
@@ -286,7 +325,9 @@ func (a *app) lists() *cobra.Command {
 	return group("list", "Add, move and change the lists on a board", append([]*cobra.Command{add, edit, move}, all...)...)
 }
 
-func listFlags(body obj, color, limit string) error {
+const showLast = "show only the last cards, such as 20, or 7d for those of the last 7 days; 0 for all"
+
+func listFlags(body obj, color, limit, last string) error {
 	if color != "" {
 		body["color"] = color
 	}
@@ -296,6 +337,14 @@ func listFlags(body obj, color, limit string) error {
 			return fail(exitUsage, "--limit takes a number, such as 3, or 0 for no limit.")
 		}
 		body["cardLimit"] = n
+	}
+	if last != "" {
+		number, days := strings.CutSuffix(last, "d")
+		n, err := strconv.Atoi(number)
+		if err != nil || n < 0 {
+			return fail(exitUsage, "--show-last takes a number of cards, such as 20, or of days, such as 7d, or 0 for all.")
+		}
+		body["showLast"], body["showDays"] = n, days
 	}
 	return nil
 }

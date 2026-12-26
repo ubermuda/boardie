@@ -1,0 +1,345 @@
+package access
+
+import (
+	"context"
+	"crypto/rand"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/ubermuda/boardie/internal/core"
+)
+
+const (
+	inviteTime = 7 * 24 * time.Hour
+	maxPerson  = 40
+)
+
+// People are all who use the install, the owner first, with those who were invited.
+func (s *Service) People(ctx context.Context) ([]Person, error) { return s.store.People(ctx) }
+
+// Person returns a core not-found error for somebody who was removed.
+func (s *Service) Person(ctx context.Context, id core.ID) (Person, error) {
+	return s.store.Person(ctx, id)
+}
+
+// Active notes that a person is here now.
+func (s *Service) Active(ctx context.Context, p Person) error {
+	now := core.Now()
+	if p.LastActiveAt != nil && now.Sub(*p.LastActiveAt) <= time.Minute {
+		return nil
+	}
+	return s.store.TouchPerson(ctx, p.ID, now)
+}
+
+// Pick returns the person that somebody on the local network says they are. Whoever can sign
+// in has to enter their password. The caller makes sure that people can pick from there.
+func (s *Service) Pick(ctx context.Context, id core.ID, password string) (Person, error) {
+	p, err := s.store.Person(ctx, id)
+	if err != nil {
+		return Person{}, err
+	}
+	switch {
+	case p.Invited():
+		return Person{}, core.NotFound("That person doesn’t exist.")
+	case !p.CanSignIn():
+		return p, nil
+	case p.PasswordHash == "":
+		return Person{}, core.Unauthorized("%s has no password here. Sign in the other way.", p.Name)
+	}
+	return s.checkPassword(ctx, p, password, "That password isn’t right.")
+}
+
+// Face is what people see of a person.
+type Face struct {
+	Name  string `json:"name" maxLength:"200"`
+	Color string `json:"color,omitempty" enum:"blue,rose,green,violet,teal,orange,amber,lime" doc:"Without one, they get one that few others have"`
+}
+
+func (f Face) clean(ctx context.Context, s *Service, self core.ID) (core.PersonRef, error) {
+	r := core.PersonRef{ID: self, Name: strings.Join(strings.Fields(f.Name), " "), Color: f.Color}
+	if r.Name == "" {
+		return r, core.Invalid("Enter a name.")
+	}
+	if len([]rune(r.Name)) > maxPerson {
+		return r, core.Invalid("The name can’t be longer than %d characters.", maxPerson)
+	}
+	all, err := s.store.People(ctx)
+	if err != nil {
+		return r, err
+	}
+	used := map[string]int{}
+	for _, p := range all {
+		if p.ID == self {
+			continue
+		}
+		used[p.Color]++
+		if strings.EqualFold(p.Name, r.Name) {
+			return r, core.Conflict("There is already somebody called %s here. Choose another name.", p.Name)
+		}
+	}
+	if r.Color == "" {
+		r.Color = slices.MinFunc(PersonColors, func(a, b string) int { return used[a] - used[b] })
+	}
+	if !slices.Contains(PersonColors, r.Color) {
+		return r, core.Invalid("There is no such color.")
+	}
+	return r, nil
+}
+
+// add saves a new person. An invited one can't get in yet.
+func (s *Service) add(ctx context.Context, f Face, invite []byte, until *time.Time, by *core.Actor) (p Person, err error) {
+	err = s.tx.InTx(ctx, func(ctx context.Context) error {
+		a, err := s.lock(ctx)
+		if err != nil {
+			return err
+		}
+		r, err := f.clean(ctx, s, core.NewID())
+		if err != nil {
+			return err
+		}
+		p = Person{PersonRef: r, OwnerID: a.OwnerID, Named: true, InviteUntil: until, CreatedAt: core.Now()}
+		if err := s.store.InsertPerson(ctx, p, invite); err != nil {
+			return err
+		}
+		if by == nil {
+			me := p.Actor()
+			by = &me
+		}
+		return s.tell(ctx, *by, "person.added", core.Set("person", p.ID, p.PersonRef))
+	})
+	return p, err
+}
+
+func (s *Service) tell(ctx context.Context, by core.Actor, event string, c core.Change) error {
+	return core.Publish(ctx, s.journal, by, core.Event{Type: event, Changes: []core.Change{c}})
+}
+
+// AddMyself is for somebody new on the local network. The caller makes sure that people can
+// come in from there without signing in.
+func (s *Service) AddMyself(ctx context.Context, f Face) (Person, error) {
+	return s.add(ctx, f, nil, nil, nil)
+}
+
+// ChangeMe changes how others see the actor.
+func (s *Service) ChangeMe(ctx context.Context, name, color *string, recap *bool) (Person, error) {
+	return s.changeFace(ctx, func(ctx context.Context, p *Person) error {
+		f := Face{Name: p.Name, Color: p.Color}
+		if name != nil {
+			f.Name = *name
+		}
+		if color != nil {
+			f.Color = *color
+		}
+		r, err := f.clean(ctx, s, p.ID)
+		if err != nil {
+			return err
+		}
+		p.Name, p.Color = r.Name, r.Color
+		if name != nil && !p.Named {
+			p.Named = true
+			// The first to say it is the owner, as during setup, unless somebody already was.
+			// After an update from a version without people, there is no other way to tell.
+			if err := s.claim(ctx, *p); err != nil {
+				return err
+			}
+		}
+		if recap != nil {
+			p.Quiet = !*recap
+		}
+		return nil
+	})
+}
+
+// SetPicture gives the actor a picture, or none. The caller makes it small.
+func (s *Service) SetPicture(ctx context.Context, data []byte) (Person, error) {
+	return s.changeFace(ctx, func(ctx context.Context, p *Person) error {
+		p.Picture = ""
+		if data != nil {
+			p.Picture = strings.ToLower(rand.Text()[:12])
+		}
+		return s.store.SetPicture(ctx, p.ID, data)
+	})
+}
+
+// Picture returns what somebody looks like.
+func (s *Service) Picture(ctx context.Context, person core.ID) ([]byte, error) {
+	return s.store.Picture(ctx, person)
+}
+
+func (s *Service) changeFace(ctx context.Context, fn func(ctx context.Context, p *Person) error) (Person, error) {
+	return s.updateMe(ctx, func(ctx context.Context, p *Person) error {
+		was := p.PersonRef
+		if err := fn(ctx, p); err != nil || p.PersonRef == was {
+			return err
+		}
+		return s.tell(ctx, p.Actor(), "person.changed", core.Set("person", p.ID, p.PersonRef))
+	})
+}
+
+// asOwner returns the actor, when the install is theirs.
+func (s *Service) asOwner(ctx context.Context) (core.Actor, error) {
+	a, err := core.ActorFrom(ctx)
+	if err == nil && (a.Automated() || a.PersonID != a.OwnerID) {
+		err = core.Forbidden("Only the owner of this Boardie can do that.")
+	}
+	return a, err
+}
+
+// Invites
+
+// The letters and digits that are hard to mix up.
+const inviteLetters = "23456789abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ"
+
+// newInvite makes a code such as h7Qw-2mXv-9Rk4-tB81.
+func newInvite() string {
+	var b strings.Builder
+	raw := make([]byte, 1)
+	for n := 0; n < 16; {
+		rand.Read(raw)
+		i := int(raw[0])
+		if i >= 256/len(inviteLetters)*len(inviteLetters) {
+			continue // so that each one is as likely
+		}
+		if n > 0 && n%4 == 0 {
+			b.WriteByte('-')
+		}
+		b.WriteByte(inviteLetters[i%len(inviteLetters)])
+		n++
+	}
+	return b.String()
+}
+
+func (s *Service) inviteLink(code string) string { return s.baseURL + "/join/" + code }
+
+// Invite adds somebody who can come in with the link, once, for a week. Boards can be shared
+// with them before that.
+func (s *Service) Invite(ctx context.Context, name string) (p Person, link string, err error) {
+	a, err := s.asOwner(ctx)
+	if err != nil {
+		return p, "", err
+	}
+	code, until := newInvite(), core.Now().Add(inviteTime)
+	p, err = s.add(ctx, Face{Name: name}, hash(code), &until, &a)
+	return p, s.inviteLink(code), err
+}
+
+// InviteAgain makes a new link for somebody who can't sign in: they haven't come in yet, or
+// only on the local network. The one before stops working.
+func (s *Service) InviteAgain(ctx context.Context, id core.ID) (p Person, link string, err error) {
+	if err := s.asKnownOwner(ctx); err != nil {
+		return p, "", err
+	}
+	code, until := newInvite(), core.Now().Add(inviteTime)
+	err = s.tx.InTx(ctx, func(ctx context.Context) error {
+		if _, err := s.lock(ctx); err != nil {
+			return err
+		}
+		if p, err = s.store.Person(ctx, id); err != nil {
+			return err
+		}
+		if p.Owner() || p.CanSignIn() {
+			return core.Conflict("%s can already sign in.", p.Name)
+		}
+		p.InviteUntil = &until
+		return s.store.SetInvite(ctx, id, hash(code), &until)
+	})
+	return p, s.inviteLink(code), err
+}
+
+// Invited returns who a link is for, and who sent it.
+func (s *Service) Invited(ctx context.Context, code string) (p, by Person, err error) {
+	p, err = s.store.PersonByInvite(ctx, hash(code))
+	if core.KindOf(err) == core.KindNotFound || err == nil && (p.InviteUntil.Before(core.Now()) || p.CanSignIn()) {
+		return p, by, core.NotFound("This link has expired or was already used. Ask for a new one.")
+	}
+	if err != nil {
+		return p, by, err
+	}
+	by, err = s.store.Person(ctx, p.OwnerID)
+	return p, by, err
+}
+
+// Joining is what somebody who was invited fills in: an email and password, or the sign-in
+// they just used. Trusted is for a visit from where people pick who they are, which needs neither.
+type Joining struct {
+	Face
+	Email, Password     string
+	OIDCIssuer, Subject string
+	Trusted             bool
+}
+
+// NeedsPassword says whether somebody has to choose one to come in with their invite. Whoever
+// was here before only gets a link to be able to sign in, so they always do.
+func NeedsPassword(p Person, trusted bool) bool { return !trusted || !p.Invited() }
+
+// Join lets somebody in with an invite, which then stops working.
+func (s *Service) Join(ctx context.Context, code string, j Joining) (Person, error) {
+	who, _, err := s.Invited(ctx, code)
+	if err != nil {
+		return Person{}, err
+	}
+	var email, secret string
+	if j.Subject == "" && (j.Email != "" || j.Password != "" || NeedsPassword(who, j.Trusted)) {
+		if email, err = CleanEmail(j.Email); err != nil {
+			return Person{}, err
+		}
+		if secret, err = hashPassword(ctx, j.Password); err != nil {
+			return Person{}, err
+		}
+	}
+	return s.update(ctx, who.ID, func(ctx context.Context, p *Person) error {
+		// Again, now that nobody else can use it.
+		if _, _, err := s.Invited(ctx, code); err != nil {
+			return err
+		}
+		if j.Name == "" {
+			j.Name = p.Name
+		}
+		if j.Color == "" {
+			j.Color = p.Color
+		}
+		r, err := j.clean(ctx, s, p.ID)
+		if err != nil {
+			return err
+		}
+		p.PersonRef, p.Named = r, true
+		p.Email, p.PasswordHash, p.OIDCIssuer, p.OIDCSubject = email, secret, j.OIDCIssuer, j.Subject
+		if err := s.store.SetInvite(ctx, p.ID, nil, nil); err != nil {
+			return err
+		}
+		// Elsewhere it may be somebody who only picked this name.
+		if err := s.store.EndSessions(ctx, p.ID); err != nil {
+			return err
+		}
+		return s.tell(ctx, p.Actor(), "person.changed", core.Set("person", p.ID, p.PersonRef))
+	})
+}
+
+// Remove ends somebody's access at once, and that of their agents. What they wrote stays, and
+// the boards that only they managed go to the owner.
+func (s *Service) Remove(ctx context.Context, id core.ID) error {
+	a, err := s.asOwner(ctx)
+	if err != nil {
+		return err
+	}
+	return s.tx.InTx(ctx, func(ctx context.Context) error {
+		if _, err := s.lock(ctx); err != nil {
+			return err
+		}
+		p, err := s.store.Person(ctx, id)
+		if err != nil {
+			return err
+		}
+		if p.Owner() {
+			return core.Conflict("This Boardie is yours, so you can’t be removed.")
+		}
+		if err := s.boards.Leave(ctx, p.ID); err != nil {
+			return err
+		}
+		if err := s.store.RemovePerson(ctx, p.ID, core.Now()); err != nil {
+			return err
+		}
+		return s.tell(ctx, a, "person.removed", core.Gone("person", p.ID))
+	})
+}

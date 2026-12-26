@@ -259,6 +259,9 @@ function look(all: MutationRecord[]) {
     const a = [...came].filter((el) => !moved.has(el) && fits(el)), g = [...went.values()].filter((x) => fits(x.el))
     // Many at once is a new page or a filter, not something that happened.
     if (a.length + g.length > 4 || box.matches('.wrap') && a.length + g.length < came.size + went.size) continue
+    // A comment that was being written is there: it just takes the place of its sign.
+    const sign = g.findIndex((x) => x.el.matches('.now')), said = a.findIndex((el) => el.matches('.cm:not(.now)'))
+    if (sign >= 0 && said >= 0) { g.splice(sign, 1); a.splice(said, 1) }
     // The form for a new card is with the cards, and its button is below them.
     const below = box.matches('.cards') ? boxes.get(box.parentElement!) : undefined
     const opener = [...(below ?? { went }).went.keys()].find((el) => el.matches(openers)), closer = [...(below ?? { came }).came].find((el) => el.matches(openers))

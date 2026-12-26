@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { expect, it } from 'vitest'
-import { html } from './markdown'
+import { h, render } from 'preact'
+import { Markdown } from './markdown'
 
-const page = (text: string) => { const el = document.createElement('div'); el.innerHTML = html(text); return el }
+const page = (text: string) => { const el = document.createElement('div'); render(h(Markdown, { text }), el); return el }
 
 it('shows task lists as checkboxes that cannot be clicked', () => {
   const boxes = [...page('- [ ] Measure the wall\n- [x] Buy paint').querySelectorAll('input')]
@@ -30,4 +31,17 @@ it('drops scripts, and never loads anything from another server', () => {
   const el = page('<script>alert(1)</script><img src="https://example.com/a.png" onerror="alert(1)"><iframe src="https://example.com"></iframe>\n\n![A picture](https://example.com/b.png)\n\n[Bad](javascript:alert(1))')
   expect(el.querySelectorAll('script, img, iframe, [src], [onerror]')).toHaveLength(0)
   expect([...el.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['A picture', 'https://example.com/b.png'], ['Bad', null]])
+})
+
+it('keeps only text and harmless elements of any HTML', () => {
+  const all = ['<b onclick="alert(1)" style="color: red" id="x">bold</b>', '<svg><a href="javascript:alert(1)">s</a><style><img src=x onerror=alert(1)></style></svg>',
+    '<math><mtext><table><mglyph><style><!--</style><img title="--&gt;&lt;img src=1 onerror=alert(1)&gt;">', '<noscript><p title="</noscript><img src=x onerror=alert(1)>">',
+    '<form><input name=childNodes><input name=nodeName><u>under</u></form>', '<a href=" javascript:alert(1)">a</a><a href="&#106;avascript:alert(1)">b</a>', '<template><img src=x></template><title>t</title><details>more</details>']
+  for (const el of all.flatMap((t) => [...page(t).querySelectorAll('.md *')])) {
+    expect(el.localName).toMatch(/^(a|b|br|input|p|table|tbody|td|tr)$/)
+    for (const name of el.getAttributeNames()) expect(name).toMatch(/^(target|rel|type|disabled|data-tip)$/)
+  }
+  const text = all.map((t) => page(t).textContent).join()
+  for (const kept of ['bold', 'under', 'more']) expect(text).toContain(kept)
+  expect(text).not.toContain('alert')
 })

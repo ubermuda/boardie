@@ -85,6 +85,6 @@ func (s *Service) Meet(ctx context.Context, app string) error {
 		if err := s.store.SetAgentIcon(ctx, g.ID, icon); err != nil {
 			return err
 		}
-		return core.Publish(ctx, s.journal, a, core.Event{Type: "agent.changed", Changes: []core.Change{core.Set("agent", g.ID, g)}})
+		return core.Publish(ctx, s.journal, a, core.Event{Type: "agent.changed", To: []core.ID{a.PersonID}, Changes: []core.Change{core.Set("agent", g.ID, g)}})
 	})
 }

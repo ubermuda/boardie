@@ -17,9 +17,18 @@ type Board struct {
 	ArchivedAt *time.Time `json:"archivedAt,omitempty"`
 }
 
+// Member is somebody on a board.
+type Member struct {
+	core.PersonRef
+	Role    core.Role `json:"role" enum:"read,write,admin" doc:"What they may do there: only look, also change cards and lists, or also share, rename, archive, and delete the board"`
+	Invited bool      `json:"invited,omitempty" doc:"True until they come in with their invite"`
+}
+
 type BoardSummary struct {
 	Board
-	CardsPerList []int `json:"cardsPerList" doc:"Number of cards in each list, in list order"`
+	Role         core.Role `json:"role" enum:"read,write,admin" doc:"What you may do on it"`
+	People       []Member  `json:"people" doc:"Everyone on it, you included"`
+	CardsPerList []int     `json:"cardsPerList" doc:"Number of cards in each list, in list order"`
 }
 
 type List struct {
@@ -28,6 +37,8 @@ type List struct {
 	Name       string     `json:"name"`
 	Color      string     `json:"color" enum:"none,sky,lime,amber,rose,lilac"`
 	CardLimit  int        `json:"cardLimit" doc:"0 means no limit"`
+	ShowLast   int        `json:"showLast" doc:"The web app shows only this many cards, the last that came in, and hides the older ones. 0 shows all. The API has all of them, unless you ask for recent ones"`
+	ShowDays   bool       `json:"showDays" doc:"True when showLast is a number of days instead of cards"`
 	Collapsed  bool       `json:"collapsed" doc:"How it starts in a browser that hasn't shown it yet"`
 	Position   string     `json:"position" doc:"Sorts the lists of a board, compared byte by byte"`
 	ArchivedAt *time.Time `json:"archivedAt,omitempty"`
@@ -35,19 +46,21 @@ type List struct {
 
 // Card is what the front of a card shows.
 type Card struct {
-	ID             core.ID    `json:"id"`
-	Code           string     `json:"code" doc:"Code of its board and its number there, such as HOME-42. Works wherever the ID does"`
-	BoardID        core.ID    `json:"boardId"`
-	ListID         core.ID    `json:"listId"`
-	Title          string     `json:"title"`
-	Position       string     `json:"position" doc:"Sorts the cards of a list, compared byte by byte"`
-	HasDescription bool       `json:"hasDescription"`
-	ItemsDone      int        `json:"itemsDone" doc:"Ticked checklist items"`
-	ItemsTotal     int        `json:"itemsTotal"`
-	Comments       int        `json:"comments"`
-	Attachments    int        `json:"attachments"`
-	CreatedAt      time.Time  `json:"createdAt"`
-	ArchivedAt     *time.Time `json:"archivedAt,omitempty"`
+	ID             core.ID        `json:"id"`
+	Code           string         `json:"code" doc:"Code of its board and its number there, such as HOME-42. Works wherever the ID does"`
+	BoardID        core.ID        `json:"boardId"`
+	ListID         core.ID        `json:"listId"`
+	Title          string         `json:"title"`
+	Position       string         `json:"position" doc:"Sorts the cards of a list, compared byte by byte"`
+	HasDescription bool           `json:"hasDescription"`
+	ItemsDone      int            `json:"itemsDone" doc:"Ticked checklist items"`
+	ItemsTotal     int            `json:"itemsTotal"`
+	Comments       int            `json:"comments"`
+	Attachments    int            `json:"attachments"`
+	Assignee       *core.ActorRef `json:"assignee,omitempty" doc:"Who has this card: a person, or an agent or script. Left out when nobody does"`
+	CreatedAt      time.Time      `json:"createdAt"`
+	InListSince    time.Time      `json:"inListSince" doc:"When it came into its list"`
+	ArchivedAt     *time.Time     `json:"archivedAt,omitempty"`
 }
 
 type Description struct {
@@ -91,10 +104,13 @@ type HistoryEntry struct {
 }
 
 type BoardView struct {
-	Seq   int64  `json:"seq" doc:"Last event included. Follow the event stream from here."`
-	Board Board  `json:"board"`
-	Lists []List `json:"lists"`
-	Cards []Card `json:"cards"`
+	Seq    int64     `json:"seq" doc:"Last event included. Follow the event stream from here."`
+	Board  Board     `json:"board"`
+	Role   core.Role `json:"role" enum:"read,write,admin" doc:"What you may do on it"`
+	People []Member  `json:"people" doc:"Everyone on it, you included"`
+	Lists  []List    `json:"lists"`
+	Cards  []Card    `json:"cards"`
+	Older  []Older   `json:"older,omitempty" doc:"What lists left out, when only recent cards were asked for"`
 	// Only when asked for.
 	Descriptions []Description `json:"descriptions,omitempty" doc:"Of the cards that have one, when asked for"`
 	Comments     []Comment     `json:"comments,omitempty" doc:"On all these cards, oldest first, when asked for"`
@@ -142,4 +158,8 @@ var (
 	firstLists  = []string{"To do", "Doing", "Done"}
 )
 
-const HistoryPage = 50
+const (
+	HistoryPage = 50
+	// firstShown is how many cards the last of firstLists shows. Done only gets longer.
+	firstShown = 20
+)

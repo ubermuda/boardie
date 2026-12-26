@@ -12,7 +12,8 @@ Every agent could do everything on boards. A program that only listens for chang
 ## Decision
 
 An agent or script has one of two kinds of access: full, or read-only. Full access is
-everything the person can do on boards, including deleting them. With read-only access it
+everything the person can do on each board, including deleting it, except sharing it
+([PDR-021](pdr-021-several-people.md)). With read-only access it
 sees the same, and changes nothing.
 
 - The owner chooses when approving an agent or creating a key, and can change it later in

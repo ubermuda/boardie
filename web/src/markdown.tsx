@@ -1,39 +1,44 @@
-import DOMPurify from 'dompurify'
-import { Marked } from 'marked'
+import { getDefaults, Lexer, Parser, Renderer } from 'marked'
+import { h, type ComponentChild } from 'preact'
 import { useMemo } from 'preact/hooks'
 
 const escape = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
-const marked = new Marked({
-  gfm: true, breaks: true, async: false,
-  renderer: {
-    // Pictures elsewhere stay links: opening a card never contacts another server.
-    image: ({ href, text }) => `<a href="${escape(href)}">${escape(text || href)}</a>`,
-  },
-})
+const renderer = new Renderer()
+// Pictures elsewhere stay links: opening a card never contacts another server.
+renderer.image = ({ href, text }) => `<a href="${escape(href)}">${escape(text || href)}</a>`
+// Not with `marked` itself, which is larger. vite.config.ts leaves that out.
+const options = { ...getDefaults(), breaks: true, renderer }
+const parse = (text: string) => Parser.parse(Lexer.lex(text, options), options)
 
-const clean = DOMPurify()
-clean.addHook('afterSanitizeAttributes', (el) => {
-  const title = el.getAttribute('title')
-  if (title) el.setAttribute('data-tip', title)
-  el.removeAttribute('title')
-  if (el.tagName === 'INPUT') {
-    el.setAttribute('type', 'checkbox'); el.setAttribute('disabled', '')
+const allowed = /^(A|B|BLOCKQUOTE|BR|CODE|DEL|EM|H[1-6R]|I|INPUT|LI|OL|P|PRE|S|STRONG|TABLE|TBODY|TD|TH|THEAD|TR|UL)$/
+// What is in these isn't text to read. Any other element goes, and what is in it stays.
+const dropped = /^(AUDIO|IFRAME|NOEMBED|NOFRAMES|NOSCRIPT|PLAINTEXT|SCRIPT|STYLE|TEMPLATE|TITLE|VIDEO|XMP|[^A-Z].*)$/
+// A form can have a field named "childNodes", which hides its own.
+const childNodes = Object.getOwnPropertyDescriptor(Node.prototype, 'childNodes')!.get!
+
+/** Makes new elements from what a text says. Nothing from the text itself reaches the page:
+ *  only the elements above, with the attributes here, and plain text. */
+const copy = (from: Node): ComponentChild[] => [...childNodes.call(from) as NodeListOf<Element>].flatMap((el) => {
+  if (el.nodeType === 3) return el.nodeValue
+  if (el.nodeType !== 1 || dropped.test(el.nodeName)) return []
+  if (!allowed.test(el.nodeName)) return copy(el)
+  const has: Record<string, unknown> = {}, get = (name: string) => el.getAttribute(name)
+  for (const name of ['start', 'align']) if (get(name)) has[name] = get(name)
+  if (get('title')) has['data-tip'] = get('title')
+  if (el.nodeName === 'A') {
+    if (/^(?:https?|mailto|tel):|^[/#]/i.test(get('href') ?? '')) has.href = get('href')
+    has.target = '_blank'; has.rel = 'noopener noreferrer'
+  }
+  if (el.nodeName === 'INPUT') {
+    has.type = 'checkbox'; has.disabled = true; has.checked = get('checked') !== null
     // Its name is its own line, without the lists under it.
     const line = [...el.closest('li')?.childNodes ?? []].map((n) => /^[OU]L$/.test(n.nodeName) ? '' : n.textContent).join('').trim().split('\n')[0]
-    if (line) el.setAttribute('aria-label', line)
+    if (line) has['aria-label'] = line
   }
-  if (el.tagName === 'A') { el.setAttribute('target', '_blank'); el.setAttribute('rel', 'noopener noreferrer') }
-})
-
-export const html = (text: string) => clean.sanitize(marked.parse(text) as string, {
-  ALLOWED_TAGS: ['a', 'b', 'blockquote', 'br', 'code', 'del', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'i', 'input', 'li', 'ol', 'p', 'pre', 's', 'strong', 'table', 'tbody', 'td', 'th', 'thead', 'tr', 'ul'],
-  ALLOWED_ATTR: ['href', 'title', 'checked', 'disabled', 'start', 'align', 'target', 'rel'],
-  // Without this their values would have to look like a link too.
-  ADD_URI_SAFE_ATTR: ['start', 'align'],
-  ALLOW_DATA_ATTR: false, ALLOWED_URI_REGEXP: /^(?:https?|mailto|tel):|^[/#]/i,
+  return h(el.nodeName.toLowerCase(), has, ...copy(el))
 })
 
 export function Markdown({ text }: { text: string }) {
-  const safe = useMemo(() => html(text), [text])
-  return <div class="md" dangerouslySetInnerHTML={{ __html: safe }} />
+  // A document of its own runs and loads nothing.
+  return <div class="md">{useMemo(() => copy(new DOMParser().parseFromString(parse(text), 'text/html').body), [text])}</div>
 }

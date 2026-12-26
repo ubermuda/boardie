@@ -1,23 +1,24 @@
-import { Archive as ArchiveShape, Check, Clock, Link, RefreshCw, Snowflake, Trash, TriangleAlert, Undo2 } from 'lucide'
+import { Archive as ArchiveShape, Check, Clock, Link, RefreshCw, Snowflake, Trash, TriangleAlert, Undo2, UserRound } from 'lucide'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Page } from './bar'
 import { BoardMenu, BoardScreen } from './board'
 import { BoardsScreen } from './boards'
 import { About, answered, apple, install, offer, suggest, title } from './install'
 import { letters } from './keyboard'
+import { Me } from './me'
 import { dismiss, fresh, lines, opened, recent, show, watch } from './recap'
 import { fromCli, path, rename } from './router'
-import { boardID, boardOf, boardPath, cardID, cardPath, installed, isCard, isID, loadBoard, loadCard, notesOf, online, run, session, settled, shownBoard } from './store'
+import { boardPath, cardPath, here, installed, isCard, isID, loadBoard, loadCard, notesOf, online, run, session, settled, shownBoard } from './store'
 import { season, seasonal, snowing, toggleSnow } from './seasons'
 import { Switcher } from './switcher'
 import { type Kind, shownToast } from './toast'
-import { Act, Ask, Close, Dialog, Down, icon, focus, later, Logo, plural, question, State, Wait } from './ui'
+import { Act, Ask, Close, Dialog, Down, icon, focus, later, list, Logo, plural, question, State, Wait } from './ui'
 
 const CardDialog = later(() => import('./rest').then((m) => m.CardDialog))
 const Archive = later(() => import('./rest').then((m) => m.ArchiveScreen))
-const Settings = later(() => import('./settings').then((m) => m.SettingsScreen))
+const Settings = later(() => import('./pages').then((m) => m.SettingsScreen))
 const RecapList = later(() => import('./rest').then((m) => m.RecapList))
-const Gate = later(() => import('./gate').then((m) => m.Gate))
+const Gate = later(() => import('./pages').then((m) => m.Gate))
 
 /** Gets the rest of the app while nothing else is going on. */
 export function preload() {
@@ -28,10 +29,9 @@ export function preload() {
 export function App() {
   const [, kind, id] = path.value.split('/')
   const s = session.value
-  const closed = s.state !== 'open' || s.askLocal || kind === 'sign-in' && (!s.signedIn || !!fromCli) || kind === 'reset' || kind === 'approve'
+  const closed = s.state !== 'open' || s.askLocal || !s.person?.named || kind === 'sign-in' && !!fromCli || /^(reset|approve|join)$/.test(kind ?? '')
   // An address has the short code. From here on it is the ID.
-  const ref = kind === 'b' && id || '', card = cardID(ref)
-  const board = card ? boardOf(card) : boardID(ref)
+  const { ref, card, board } = here.value
   const at = closed ? undefined : card && board ? cardPath(card) : board ? boardPath(board) : undefined
   // The code of something new comes a moment later, and an old one is replaced.
   useLayoutEffect(() => { if (at && at !== path.peek()) rename(at) }, [at, ref])
@@ -58,7 +58,7 @@ export function App() {
 function Find({ id, card }: { id: string; card: boolean }) {
   const [missing, setMissing] = useState(isID(id) && !card)
   useEffect(() => { if (!missing) (card ? loadCard : loadBoard)(id).catch(() => setMissing(true)) }, [id])
-  return missing ? <Page><div class="wrap"><h1>This {card ? 'card' : 'board'} doesn’t exist</h1><p class="hint big">It may have been deleted. <a href="/">See your boards</a></p></div></Page> : <main class="lists"><Wait /></main>
+  return missing ? <Page><div class="wrap"><h1>This {card ? 'card' : 'board'} doesn’t exist</h1><p class="hint big">It may have been deleted, or it isn’t shared with you any more. <a href="/">See your boards</a></p></div></Page> : <main class="lists"><Wait /></main>
 }
 
 const Flake = icon(Snowflake, 20)
@@ -73,16 +73,16 @@ function Bar({ board, at }: { board: string | undefined; at: string }) {
     addEventListener('keydown', key)
     return () => removeEventListener('keydown', key)
   }, [])
-  const here = (k: string) => at === k ? 'page' as const : undefined
+  const on = (k: string) => at === k ? 'page' as const : undefined
   return (
     <header class="top">
       <Switcher board={board} />
-      {board && <><BoardMenu key={board} id={board} /><State id={board} /></>}
+      {board && <BoardMenu key={board} id={board} />}
       <div class="gap" />
       {seasonal.value && !season() && <button class="flake" aria-label="Let it snow" aria-pressed={snowing.value} data-tip="Let it snow" onClick={toggleSnow}><Flake /></button>}
-      <a class="wide" href="/" aria-current={here('')}>Boards</a>
+      <a class="wide" href="/" aria-current={on('')}>Boards</a>
       <button class="wide" onClick={() => setKeys(true)}>Shortcuts</button>
-      <a href="/settings" aria-current={here('settings')} onPointerEnter={Settings.preload}>Settings</a>
+      <Me here={on('settings')} soon={Settings.preload} />
       {keys && <Shortcuts close={() => setKeys(false)} />}
     </header>
   )
@@ -97,12 +97,12 @@ const Shortcuts = ({ close }: { close: () => void }) => (
   </Dialog>
 )
 
-const Past = icon(Clock), Version = icon(RefreshCw)
+const Past = icon(Clock), Version = icon(RefreshCw), Person = icon(UserRound)
 /** What happened on the board while nobody was looking. */
 function Recap({ board }: { board: string | undefined }) {
   const n = lines.value.length, open = opened.value
   const says = <b role="status">{recent.value ? 'Recent changes' : plural(n, 'change') + ' while you were away'}</b>
-  return <div>{(n > 0 || open) && (
+  return <div>{(n > 0 && session.value.person?.recap || open) && (
     <section class={'news recap ' + (!open && fresh.value?.touch || '')} aria-label={recent.value ? 'Recent changes' : 'While you were away'}>
       {open ? <div class="sum"><Past />{says}</div> : <button class="sum" aria-expanded={false} onClick={show}><Past />{says}<Down /></button>}
       {/* The arrow is gone once it is open, so the focus goes to what closes it. */}
@@ -122,11 +122,12 @@ async function reload() {
 
 /** Says that the server runs another version than this page, or once that there is a new one. Reading about that counts as seen. When there is nothing to say, it can suggest a window of its own. */
 function News() {
-  const { update } = session.value, there = path.value === '/settings/updates'
+  const { update, asks } = session.value, there = path.value === '/settings/updates'
   const seen = () => { run('POST', '/updates/dismiss', { version: update!.version }); session.value = { ...session.value, update: undefined } }
   useEffect(() => { if (update && there) seen() }, [update, there])
   const other = installed.value, notes = notesOf(other?.version)
   if (other) return <div role="status"><div class="news"><Version /><p><b>{other.version ? `Boardie ${other.version}` : 'Another version'} is installed</b><span class="both">{notes && <a href={notes} target="_blank" rel="noreferrer">See what’s new</a>}<Act class="link" act={reload}>Reload this page</Act></span></p><button class="ico" onClick={() => { installed.value = null }}><Close size={14} label="Dismiss" /></button></div></div>
+  if (asks && path.value !== '/settings/people') return <div role="status"><div class="news"><Person /><p><b>{list(asks)} {asks.length > 1 ? 'ask' : 'asks'} for your OK</b><a href="/settings/people">Have a look</a></p></div></div>
   return <div role="status">{update && !there && <div class="news"><Version /><p><b>Boardie {update.version} is out</b><a href="/settings/updates">See what’s new</a></p><button class="ico" onClick={seen}><Close size={14} label="Dismiss" /></button></div>}
     {!update && suggest.value && (offer.value || apple) && path.value !== '/settings/appearance' && <div class="news"><Logo size={18} /><p><b>{title}</b><About />{offer.value && <button onClick={install}>Set it up</button>}</p><button class="ico" onClick={answered}><Close size={14} label="Dismiss" /></button></div>}</div>
 }

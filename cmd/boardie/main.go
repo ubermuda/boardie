@@ -26,7 +26,8 @@ import (
 const usage = `Usage: boardie [command]
 
   serve            run the server (default)
-  reset-password   print a link to choose a new password
+  reset-password [email]
+                   print a link to choose a new password, for the owner or whoever has that email
   copy <address>   fill an empty database with everything from another one
   backup           write a copy of a SQLite database to standard output
   restore          replace a SQLite database with a copy from standard input
@@ -50,7 +51,7 @@ func main() {
 	case "serve":
 		err = serve(ctx)
 	case "reset-password":
-		err = resetPassword(ctx)
+		err = resetPassword(ctx, os.Args[2:])
 	case "copy":
 		err = copyFrom(ctx, os.Args[2:])
 	case "backup":
@@ -112,7 +113,10 @@ func serve(ctx context.Context) error {
 	return nil
 }
 
-func resetPassword(ctx context.Context) error {
+func resetPassword(ctx context.Context, args []string) error {
+	if len(args) > 1 {
+		return errors.New("give one email address, or none for the owner")
+	}
 	c, err := config.Load()
 	if err != nil {
 		return err
@@ -122,7 +126,7 @@ func resetPassword(ctx context.Context) error {
 		return err
 	}
 	defer a.Close()
-	link, err := a.Access.NewResetLink(ctx)
+	link, err := a.Access.NewResetLink(ctx, strings.Join(args, ""))
 	if err != nil {
 		return err
 	}

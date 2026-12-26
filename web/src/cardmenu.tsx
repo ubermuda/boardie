@@ -3,19 +3,35 @@
 import { signal } from '@preact/signals'
 import type { ComponentChildren } from 'preact'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { Archive, ArrowDownToLine, ArrowRight, ArrowUpToLine, ChevronLeft, ChevronRight, Link, Maximize2, Pencil } from 'lucide'
-import { archiveCard, moveCard } from './actions'
+import { Archive, ArrowDownToLine, ArrowRight, ArrowUpToLine, Ban, ChevronLeft, ChevronRight, Link, Maximize2, Pencil } from 'lucide'
+import { archiveCard, assignCard, moveCard } from './actions'
 import { dropped, holding } from './drag'
 import { turn } from './motion'
 import { go } from './router'
-import { cardPath, problem, type ShownBoard } from './store'
+import { cardPath, mine, problem, role, session, shownAgents, type ShownBoard } from './store'
 import { copy, toast } from './toast'
-import { icon, question } from './ui'
+import type { ActorRef, Card, Member } from './types'
+import { By, icon, Join, nameOf, question } from './ui'
 
-const Open = icon(Maximize2), Rename = icon(Pencil), Move = icon(ArrowRight), Top = icon(ArrowUpToLine), Bottom = icon(ArrowDownToLine), Box = icon(Archive), More = icon(ChevronRight)
+const Open = icon(Maximize2), Rename = icon(Pencil), Move = icon(ArrowRight), Top = icon(ArrowUpToLine), Bottom = icon(ArrowDownToLine), Box = icon(Archive), More = icon(ChevronRight), Nobody = icon(Ban)
 export const Back = icon(ChevronLeft), Copy = icon(Link)
 
 export const copyLink = (id: string) => copy(location.origin + cardPath(id)).then(() => toast('Link copied', 'link'), () => { problem.value = 'The link couldn’t be copied. Open the card and copy its address.' })
+
+export const keyOf = (a: ActorRef | undefined) => a?.agentId ?? a?.personId ?? ''
+/** Who a card can be assigned to: people first, then the agents of whoever is asking. Nothing when it can only be themselves. */
+export function assignees(c: Card, people: Member[]) {
+  const a = c.assignee, me = session.value.person!
+  const all: ActorRef[] = [
+    ...people.map((p) => ({ automated: false, name: p.name, personId: p.id, color: p.color, picture: p.picture })).sort((x, y) => +mine(y) - +mine(x)),
+    ...(shownAgents.value ?? []).map((g) => ({ automated: true, name: g.name, personId: me.id, for: me.name, agentId: g.id, color: g.color, icon: g.icon })),
+  ]
+  if (!a && all.length < 2) return null
+  // Somebody else's agent, which only they can choose.
+  if (a && !all.some((x) => keyOf(x) === keyOf(a))) all.push(a)
+  const option = (x: ActorRef | undefined, name: string, face: ComponentChildren, apart: boolean) => ({ id: keyOf(x), name, face: <span class="to">{face}</span>, apart, pick: () => { assignCard(c.id, x) } })
+  return [...all.map((x, i) => option(x, nameOf(x) === 'You' ? `${x.name} (you)` : nameOf(x), <By a={x} />, x.automated && !!i && !all[i - 1]!.automated)), ...(a ? [option(undefined, 'Nobody', <Nobody />, true)] : [])]
+}
 
 export const cardMenu = signal<{ id: string; x: number; y: number; keys: boolean; finger?: boolean } | null>(null)
 
@@ -52,9 +68,9 @@ export function Menu({ x, y, other, above, width, page, label, take, close, chil
     const w = el.offsetWidth, h = el.offsetHeight
     el.style.left = Math.max(8, x + w > innerWidth - 8 ? Math.min(other ?? x, innerWidth - 8) - w : x) + 'px'
     el.style.top = Math.max(8, above !== undefined && y + h > innerHeight - 8 ? above - h : Math.min(y, innerHeight - h - 8)) + 'px'
-    // It slides out from where it was opened.
+    // It slides out from where it was opened. Only a menu next to another one goes sideways.
     if (el.offsetTop < y && y + h > innerHeight - 8) el.style.setProperty('--from', '0 8px')
-    if (other !== undefined) el.style.setProperty('--from', el.offsetLeft < x ? '8px 0' : '-8px 0')
+    if (other! < x) el.style.setProperty('--from', el.offsetLeft < x ? '8px 0' : '-8px 0')
     el.querySelector('[aria-checked=true]')?.scrollIntoView({ block: 'nearest' })
     // After a finger, a ring around the first item would look like a choice already made.
     if (take) (take !== 'menu' && (el.querySelector<HTMLElement>('[data-first]') ?? el.querySelector<HTMLElement>(items)) || el).focus()
@@ -84,15 +100,15 @@ export function Menu({ x, y, other, above, width, page, label, take, close, chil
 
 export function CardMenu({ b, rename, follow }: { b: ShownBoard; rename: (id: string) => void; follow: (id: string) => void }) {
   const m = cardMenu.value
-  const list = m && b.lists.find((l) => b.cards.get(l.id)!.some((c) => c.id === m.id))
+  const list = m && b.lists.find((l) => b.seen.get(l.id)!.some((c) => c.id === m.id))
   // Somebody else can archive the card meanwhile.
   return list ? <Shown key={`${m.id} ${m.x} ${m.y}`} b={b} list={list.id} m={m} rename={rename} follow={follow} /> : null
 }
 
 function Shown({ b, list, m, rename, follow }: { b: ShownBoard; list: string; m: NonNullable<typeof cardMenu.value>; rename: (id: string) => void; follow: (id: string) => void }) {
-  const { id } = m, cards = b.cards.get(list)!, i = cards.findIndex((c) => c.id === id)
-  const [sub, setSub] = useState<{ x: number; y: number; other: number; keys: boolean } | null>(null)
-  const parent = useRef<HTMLButtonElement>(null), timer = useRef(0)
+  const { id } = m, cards = b.seen.get(list)!, i = cards.findIndex((c) => c.id === id)
+  const [sub, setSub] = useState<{ what: 'Assign to' | 'Move to'; x: number; y: number; other: number; keys: boolean } | null>(null)
+  const parent = useRef<HTMLButtonElement | null>(null), timer = useRef(0)
   const close = () => { cardMenu.value = null; if (!m.finger) document.querySelector<HTMLElement>(`[data-card="${id}"]`)?.focus({ preventScroll: true }) }
   const pick = (act: () => void) => () => { close(); act() }
   const move = (to: string, index: number) => pick(() => {
@@ -100,13 +116,15 @@ function Shown({ b, list, m, rename, follow }: { b: ShownBoard; list: string; m:
     if (m.keys) follow(id)
     moveCard(b.board.id, id, to, index, !!b.lists.find((l) => l.id === to)?.collapsed)
   })
-  const lists = (keys: boolean) => { clearTimeout(timer.current); const r = parent.current!.getBoundingClientRect(); setSub({ x: r.right + 2, y: r.top - 7, other: r.left - 2, keys }) }
-  // The pointer may cross other items on its way to the lists.
+  const next = (what: 'Assign to' | 'Move to', el: HTMLButtonElement, keys: boolean) => { clearTimeout(timer.current); parent.current = el; const r = el.getBoundingClientRect(); setSub({ what, x: r.right + 2, y: r.top - 7, other: r.left - 2, keys }) }
+  // The pointer may cross other items on its way to the second menu.
   const elsewhere = () => { clearTimeout(timer.current); timer.current = window.setTimeout(() => setSub(null), 220) }
   const back = () => { setSub(null); parent.current?.focus() }
   const item = (Icon: typeof Open, text: string, act: () => void, off = false) => <button class="item" role="menuitem" disabled={off} onClick={act} onPointerEnter={elsewhere}><Icon />{text}</button>
-  const paged = !!m.finger && !!sub
-  const to = b.lists.map((l) => <button key={l.id} class="item" role="menuitem" disabled={l.id === list} onClick={move(l.id, -1)}><span class="dot" data-lc={l.color} /><span class="cut">{l.name}</span></button>)
+  const deeper = (Icon: typeof Open, what: 'Assign to' | 'Move to') => <button class="item" role="menuitem" aria-haspopup="menu" aria-expanded={sub?.what === what} onPointerEnter={(e) => { if (e.pointerType !== 'touch') next(what, e.currentTarget, false) }} onClick={(e) => next(what, e.currentTarget, !e.detail)}
+    onKeyDown={(e) => { if (e.key === 'ArrowRight') { e.preventDefault(); next(what, e.currentTarget, true) } }}><Icon />{what}<More /></button>
+  const paged = !!m.finger && !!sub, card = cards[i]!, people = assignees(card, b.people)
+  const to = sub?.what === 'Assign to' ? people?.map((o) => <button key={o.id} class="item" role="menuitemradio" aria-checked={o.id === keyOf(card.assignee)} data-first={o.id === keyOf(card.assignee) ? '' : undefined} data-apart={o.apart} onClick={pick(o.pick)}>{o.face}<span class="cut">{o.name}</span></button>) : b.lists.map((l) => <button key={l.id} class="item" role="menuitem" disabled={l.id === list} onClick={move(l.id, -1)}><span class="dot" data-lc={l.color} /><span class="cut">{l.name}</span></button>)
   return (
     <div class="veil" onClickCapture={(e) => { if (dropped()) e.stopPropagation() }} onClick={(e) => { if (e.target === e.currentTarget) close() }}
       onContextMenu={(e) => {
@@ -116,13 +134,13 @@ function Shown({ b, list, m, rename, follow }: { b: ShownBoard; list: string; m:
         if (under) cardMenu.value = { id: under.dataset.card!, x: e.clientX, y: e.clientY, keys: false }
         else close()
       }}>
-      {/* A phone has no room for two menus next to each other, so there the lists are a second page. */}
-      <Menu x={m.x} y={m.y} page={paged} label={paged ? 'Move to' : cards[i]!.title} take={m.finger ? 'menu' : true} close={paged ? back : close}>
-      {paged ? <>{item(Back, 'Back', back)}{to}</> : <>
+      {/* A phone has no room for two menus next to each other, so there the second one is another page. */}
+      <Menu x={m.x} y={m.y} page={paged} label={paged ? sub!.what : card.title} take={m.finger ? 'menu' : true} close={paged ? back : close}>
+      {role.value === 'read' ? <>{item(Open, 'Open', pick(() => go(cardPath(id))))}{item(Copy, 'Copy link', pick(() => copyLink(id)))}</> : paged ? <>{item(Back, 'Back', back)}{to}</> : <>
         {item(Open, 'Open', pick(() => go(cardPath(id))))}
         {item(Rename, 'Rename', pick(() => rename(id)))}
-        <button class="item" role="menuitem" aria-haspopup="menu" aria-expanded={!!sub} ref={parent} onPointerEnter={(e) => { if (e.pointerType !== 'touch') lists(false) }} onClick={(e) => lists(!e.detail)}
-          onKeyDown={(e) => { if (e.key === 'ArrowRight') { e.preventDefault(); lists(true) } }}><Move />Move to<More /></button>
+        {people && deeper(Join, 'Assign to')}
+        {deeper(Move, 'Move to')}
         {item(Top, 'Move to top', move(list, 0), i === 0)}
         {item(Bottom, 'Move to bottom', move(list, -1), i === cards.length - 1)}
         {item(Copy, 'Copy link', pick(() => copyLink(id)))}
@@ -130,7 +148,7 @@ function Shown({ b, list, m, rename, follow }: { b: ShownBoard; list: string; m:
       </>}
       </Menu>
       {sub && !m.finger && <div class="sub" onPointerEnter={() => clearTimeout(timer.current)}>
-        <Menu key={String(sub.keys)} x={sub.x} y={sub.y} other={sub.other} label="Move to" take={sub.keys} close={back}>
+        <Menu key={sub.what + sub.keys} x={sub.x} y={sub.y} other={sub.other} label={sub.what} take={sub.keys} close={back}>
           {to}
         </Menu>
       </div>}

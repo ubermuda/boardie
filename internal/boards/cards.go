@@ -15,10 +15,11 @@ func (s *Service) Card(ctx context.Context, id core.ID) (v CardView, err error) 
 		return v, err
 	}
 	// Everything else on a card is small, but it can have any number of comments.
-	if id, err = s.cardID(ctx, a.OwnerID, id); err != nil {
+	c, err := s.card(ctx, a, id)
+	if err != nil {
 		return v, err
 	}
-	n, err := s.store.CommentsSize(ctx, id)
+	n, err := s.store.CommentsSize(ctx, c.ID)
 	if err == nil {
 		err = room.Take(ctx, n)
 	}
@@ -26,7 +27,7 @@ func (s *Service) Card(ctx context.Context, id core.ID) (v CardView, err error) 
 		return v, err
 	}
 	err = s.tx.InSnapshot(ctx, func(ctx context.Context) error {
-		if v.Card, err = s.card(ctx, a.OwnerID, id); err != nil {
+		if v.Card, err = s.card(ctx, a, id); err != nil {
 			return err
 		}
 		if v.Seq, err = s.journal.LastSeq(ctx, a.OwnerID); err != nil {
@@ -35,7 +36,7 @@ func (s *Service) Card(ctx context.Context, id core.ID) (v CardView, err error) 
 		if v.Description, err = s.store.Description(ctx, v.Card.ID); err != nil {
 			return err
 		}
-		l, err := s.store.List(ctx, a.OwnerID, v.Card.ListID)
+		l, err := s.store.List(ctx, a.PersonID, v.Card.ListID)
 		if err != nil {
 			return err
 		}
@@ -61,7 +62,7 @@ func (s *Service) History(ctx context.Context, card, before core.ID) ([]HistoryE
 	if err != nil {
 		return nil, err
 	}
-	c, err := s.card(ctx, a.OwnerID, card)
+	c, err := s.card(ctx, a, card)
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +75,7 @@ func (s *Service) PreviousDescription(ctx context.Context, entry core.ID) (Descr
 	if err != nil {
 		return Description{}, err
 	}
-	card, text, err := s.store.PreviousDescription(ctx, a.OwnerID, entry)
+	card, text, err := s.store.PreviousDescription(ctx, a.PersonID, entry)
 	return Description{CardID: card, Text: text}, err
 }
 
@@ -83,6 +84,7 @@ type NewCard struct {
 	ID          *core.ID
 	Title       string
 	Description string
+	Assignee    string // as in Assign
 	Placement   Placement
 }
 
@@ -114,23 +116,35 @@ func (s *Service) CreateCard(ctx context.Context, list core.ID, n NewCard) (c Ca
 		if board != "" && l.BoardID != board {
 			return core.Invalid("That list isn’t on this board.")
 		}
-		c = Card{ID: id, BoardID: l.BoardID, ListID: l.ID, Title: title, HasDescription: n.Description != "", CreatedAt: core.Now()}
-		if c.Position, err = s.cardPosition(ctx, w.owner, l.ID, id, n.Placement); err != nil {
+		now := core.Now()
+		c = Card{ID: id, BoardID: l.BoardID, ListID: l.ID, Title: title, HasDescription: n.Description != "", CreatedAt: now, InListSince: now}
+		if c.Position, err = s.cardPosition(ctx, w.actor, l.ID, id, n.Placement); err != nil {
+			return err
+		}
+		if c.Assignee, err = w.somebody(ctx, c.BoardID, n.Assignee); err != nil {
 			return err
 		}
 		w.card = c.ID
 		if c.Code, err = s.store.InsertCard(ctx, c, n.Description); err != nil {
 			return err
 		}
+		if n.ID != nil {
+			if err := unused(s.store.CardLeftovers(ctx, id)); err != nil {
+				return err
+			}
+		}
 		w.setCard(c)
-		return w.history(ctx, c.ID, "added this card", nil)
+		if err := w.history(ctx, c.ID, "added this card", nil); err != nil || c.Assignee == nil {
+			return err
+		}
+		return w.history(ctx, c.ID, w.assigned(nil, c.Assignee), nil)
 	})
 	return c, err
 }
 
 // cardPosition returns the position for a card placed in a list. card itself
 // is ignored when it is already there.
-func (s *Service) cardPosition(ctx context.Context, owner, list, card core.ID, p Placement) (string, error) {
+func (s *Service) cardPosition(ctx context.Context, by core.Actor, list, card core.ID, p Placement) (string, error) {
 	if err := p.check(); err != nil {
 		return "", err
 	}
@@ -138,7 +152,7 @@ func (s *Service) cardPosition(ctx context.Context, owner, list, card core.ID, p
 	var err error
 	switch {
 	case p.After != nil:
-		prev, err := s.card(ctx, owner, *p.After)
+		prev, err := s.card(ctx, by, *p.After)
 		if err != nil && core.KindOf(err) != core.KindNotFound {
 			return "", err
 		}
@@ -278,7 +292,7 @@ func cmpOr(a, b string) string {
 // RestoreDescription brings back the description kept with a history entry.
 func (s *Service) RestoreDescription(ctx context.Context, entry core.ID) (c Card, err error) {
 	err = s.write(ctx, "card.updated", func(ctx context.Context, w *write) error {
-		card, text, err := s.store.PreviousDescription(ctx, w.owner, entry)
+		card, text, err := s.store.PreviousDescription(ctx, w.person, entry)
 		if err != nil {
 			return err
 		}
@@ -324,16 +338,17 @@ func (s *Service) MoveCard(ctx context.Context, id, list core.ID, to Placement) 
 			}
 			to.After = &after
 		}
-		if c.Position, err = s.cardPosition(ctx, w.owner, l.ID, c.ID, to); err != nil {
+		if c.Position, err = s.cardPosition(ctx, w.actor, l.ID, c.ID, to); err != nil {
 			return err
 		}
 		moved := c.ListID != l.ID
 		if moved {
-			was, err := s.store.List(ctx, w.owner, c.ListID)
+			was, err := s.store.List(ctx, w.person, c.ListID)
 			if err != nil {
 				return err
 			}
 			w.from = &core.ListRef{ID: was.ID, Name: was.Name}
+			c.InListSince = core.Now()
 		}
 		c.ListID = l.ID
 		if err := s.store.UpdateCard(ctx, c); err != nil {
@@ -367,7 +382,7 @@ func (s *Service) ArchiveCard(ctx context.Context, id core.ID) error {
 // from the board, the card goes to the first list.
 func (s *Service) RestoreCard(ctx context.Context, id core.ID) error {
 	return s.write(ctx, "card.restored", func(ctx context.Context, w *write) error {
-		c, err := s.card(ctx, w.owner, id)
+		c, err := s.card(ctx, w.actor, id)
 		if err != nil || c.ArchivedAt == nil {
 			return err
 		}
@@ -394,10 +409,10 @@ func (s *Service) RestoreCard(ctx context.Context, id core.ID) error {
 			}
 			c.ListID = lists[0].ID
 		}
-		if c.Position, err = s.cardPosition(ctx, w.owner, c.ListID, c.ID, Placement{}); err != nil {
+		if c.Position, err = s.cardPosition(ctx, w.actor, c.ListID, c.ID, Placement{}); err != nil {
 			return err
 		}
-		c.ArchivedAt = nil
+		c.ArchivedAt, c.InListSince = nil, core.Now()
 		w.setCard(c)
 		if err := s.store.UpdateCard(ctx, c); err != nil {
 			return err
@@ -408,14 +423,17 @@ func (s *Service) RestoreCard(ctx context.Context, id core.ID) error {
 
 func (s *Service) DeleteCard(ctx context.Context, id core.ID) error {
 	return s.write(ctx, "card.deleted", func(ctx context.Context, w *write) error {
-		c, err := s.card(ctx, w.owner, id)
+		c, err := s.card(ctx, w.actor, id)
 		if err != nil {
+			return err
+		}
+		if _, err := w.enter(ctx, c.BoardID); err != nil {
 			return err
 		}
 		if c.ArchivedAt == nil {
 			return core.Conflict(archiveFirst)
 		}
-		w.board, w.card, w.title, w.code, w.list = c.BoardID, c.ID, c.Title, c.Code, c.ListID
+		w.card, w.title, w.code, w.list = c.ID, c.Title, c.Code, c.ListID
 		w.gone("card", c.ID)
 		w.tell("deleted this card")
 		return s.store.DeleteCard(ctx, c.ID)
@@ -483,7 +501,7 @@ func (s *Service) RenameChecklist(ctx context.Context, id core.ID, name string) 
 		return k, err
 	}
 	err = s.write(ctx, "checklist.updated", func(ctx context.Context, w *write) error {
-		if k, err = s.store.Checklist(ctx, w.owner, id); err != nil {
+		if k, err = s.store.Checklist(ctx, w.person, id); err != nil {
 			return err
 		}
 		if _, err := w.activeCard(ctx, k.CardID); err != nil || k.Name == name {
@@ -502,7 +520,7 @@ func (s *Service) RenameChecklist(ctx context.Context, id core.ID, name string) 
 
 func (s *Service) DeleteChecklist(ctx context.Context, id core.ID) error {
 	return s.write(ctx, "checklist.deleted", func(ctx context.Context, w *write) error {
-		k, err := s.store.Checklist(ctx, w.owner, id)
+		k, err := s.store.Checklist(ctx, w.person, id)
 		if err != nil {
 			return err
 		}
@@ -530,7 +548,7 @@ func (s *Service) CreateItem(ctx context.Context, checklist core.ID, chosen *cor
 		return i, err
 	}
 	err = s.write(ctx, "item.created", func(ctx context.Context, w *write) error {
-		k, err := s.store.Checklist(ctx, w.owner, checklist)
+		k, err := s.store.Checklist(ctx, w.person, checklist)
 		if err != nil {
 			return err
 		}
@@ -571,7 +589,7 @@ type ItemPatch struct {
 
 func (s *Service) UpdateItem(ctx context.Context, id core.ID, p ItemPatch) (i Item, err error) {
 	err = s.write(ctx, "item.updated", func(ctx context.Context, w *write) error {
-		if i, err = s.store.Item(ctx, w.owner, id); err != nil {
+		if i, err = s.store.Item(ctx, w.person, id); err != nil {
 			return err
 		}
 		c, err := w.activeCard(ctx, i.CardID)
@@ -616,7 +634,7 @@ func (s *Service) UpdateItem(ctx context.Context, id core.ID, p ItemPatch) (i It
 
 func (s *Service) DeleteItem(ctx context.Context, id core.ID) error {
 	return s.write(ctx, "item.deleted", func(ctx context.Context, w *write) error {
-		i, err := s.store.Item(ctx, w.owner, id)
+		i, err := s.store.Item(ctx, w.person, id)
 		if err != nil {
 			return err
 		}
@@ -678,11 +696,17 @@ func (s *Service) UpdateComment(ctx context.Context, id core.ID, text string) (m
 		return m, err
 	}
 	err = s.write(ctx, "comment.updated", func(ctx context.Context, w *write) error {
-		if m, err = s.store.Comment(ctx, w.owner, id); err != nil {
+		if m, err = s.store.Comment(ctx, w.person, id); err != nil {
 			return err
 		}
-		if _, err := w.activeCard(ctx, m.CardID); err != nil || m.Text == text {
+		if _, err := w.activeCard(ctx, m.CardID); err != nil {
 			return err
+		}
+		if m.Author.PersonID != w.person {
+			return core.Forbidden("Only %s can edit this comment.", cmpOr(m.Author.For, m.Author.Name))
+		}
+		if m.Text == text {
+			return nil
 		}
 		m.Text, m.EditedAt = text, ptr(core.Now())
 		w.comment, w.excerpt = m.ID, excerpt(m.Text)
@@ -690,20 +714,23 @@ func (s *Service) UpdateComment(ctx context.Context, id core.ID, text string) (m
 		if err := s.store.UpdateComment(ctx, m); err != nil {
 			return err
 		}
-		return w.history(ctx, m.CardID, "edited a comment"+by(m.Author), nil)
+		return w.history(ctx, m.CardID, "edited a comment"+w.by(m.Author), nil)
 	})
 	return m, err
 }
 
 func (s *Service) DeleteComment(ctx context.Context, id core.ID) error {
 	return s.write(ctx, "comment.deleted", func(ctx context.Context, w *write) error {
-		m, err := s.store.Comment(ctx, w.owner, id)
+		m, err := s.store.Comment(ctx, w.person, id)
 		if err != nil {
 			return err
 		}
 		c, err := w.activeCard(ctx, m.CardID)
 		if err != nil {
 			return err
+		}
+		if m.Author.PersonID != w.person && w.role != core.Admin {
+			return core.Forbidden("Only %s or an admin of this board can delete this comment.", cmpOr(m.Author.For, m.Author.Name))
 		}
 		if err := s.store.DeleteComment(ctx, m.ID); err != nil {
 			return err
@@ -715,7 +742,7 @@ func (s *Service) DeleteComment(ctx context.Context, id core.ID) error {
 		if err := s.store.UpdateCard(ctx, c); err != nil {
 			return err
 		}
-		return w.history(ctx, c.ID, "deleted a comment"+by(m.Author), nil)
+		return w.history(ctx, c.ID, "deleted a comment"+w.by(m.Author), nil)
 	})
 }
 
@@ -757,7 +784,7 @@ func (s *Service) CheckCard(ctx context.Context, ref core.ID) (core.ID, error) {
 	if err := a.MayChange(); err != nil {
 		return "", err
 	}
-	w := &write{s: s, actor: a, owner: a.OwnerID}
+	w := s.newWrite(a, core.Write)
 	c, err := w.activeCard(ctx, ref)
 	return c.ID, err
 }
@@ -768,7 +795,7 @@ func (s *Service) OwnsCard(ctx context.Context, ref core.ID) (core.ID, error) {
 	if err != nil {
 		return "", err
 	}
-	c, err := s.card(ctx, a.OwnerID, ref)
+	c, err := s.card(ctx, a, ref)
 	return c.ID, err
 }
 
@@ -777,13 +804,13 @@ func (s *Service) ExistingCards(ctx context.Context, ids []core.ID) ([]core.ID, 
 	return s.store.ExistingCards(ctx, ids)
 }
 
-// by names an agent or script. The person reads their own history, so they go
-// unnamed.
-func by(a core.ActorRef) string {
-	if a.Automated {
-		return " by " + a.Name
+// by names somebody else, or an agent or script. What people do with their own things
+// doesn't need it.
+func (w *write) by(a core.ActorRef) string {
+	if a.PersonID == w.person && !a.Automated {
+		return ""
 	}
-	return ""
+	return " by " + a.To(w.person)
 }
 
 // short keeps names readable inside a history line.

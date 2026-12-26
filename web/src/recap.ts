@@ -1,4 +1,4 @@
-// What agents and scripts did on a board while nobody was looking at it.
+// What agents, scripts, and other people did on a board while nobody was looking at it.
 // Someone is away when the window isn't in front, or after five minutes of
 // nothing.
 //
@@ -7,7 +7,7 @@
 // moment before they tell something, so that this can come first.
 import { computed, signal } from '@preact/signals'
 import { call, get } from './api'
-import { latest, listener, run, send, type Touch } from './store'
+import { latest, listener, mine, run, send, session, shownBoard, type Touch } from './store'
 import type { ActorRef, Event } from './types'
 
 const idle = 5 * 60_000, together = 500, patience = 1500
@@ -159,7 +159,7 @@ export async function recall() {
   const v = await send<{ events: Event[] }>('GET', `/boards/${id}/activity?before=${from ?? 0}`)
   if (id !== board || !recent.value) return
   if (!v) { if (!from) fold(); return }
-  recent.value = { events: new Map([...v.events.filter((e) => e.actor.automated).map((e) => [e.seq, e] as const), ...recent.value.events]), from: v.events[0]?.seq ?? 1, more: v.events.length >= 500 }
+  recent.value = { events: new Map([...v.events.filter((e) => !mine(e.actor)).map((e) => [e.seq, e] as const), ...recent.value.events]), from: v.events[0]?.seq ?? 1, more: v.events.length >= 500 }
 }
 
 export async function dismiss() {
@@ -174,6 +174,16 @@ export async function dismiss() {
 export interface Place { id: string; name: string; color: string }
 export interface Line { seq: number; card?: string | undefined; title?: string | undefined; code?: string | undefined; actor: ActorRef; did: string; at: string; gone: boolean; place?: Place | undefined; comment?: string | undefined; excerpt?: string | undefined }
 /** The list that something was done to, or that the card was in from then on, with the name that the server wrote. */
+/** An event keeps the name and face somebody had then. This has the ones they have now. */
+function named(a: ActorRef): ActorRef {
+  const p = shownBoard(board ?? '').value?.people?.find((p) => p.id === a.personId)
+  return !p ? a : a.automated ? { ...a, for: p.name } : { ...a, name: p.name, color: p.color, picture: p.picture }
+}
+
+/** Reads "with you" where the server has the name of whoever looks. */
+const toMe = (e: Event, did: string) => e.assignee && mine(e.assignee) ? did.replace(/^(assigned this card to) .*/s, '$1 you') : e.type === 'board.shared' && e.changes?.some((c) => c.kind === 'member' && c.id === session.value.person?.id)
+  ? did.replace(/^(shared this board with|changed what) .*?( can do here)?$/s, (_, start, end = '') => `${start} you${end}`) : did
+
 function placeOf(e: Event, did: string): Place | undefined {
   const name = /^(?:moved this card to|(?:added|moved|archived|restored|deleted) the list|changed the (?:color|card limit) of the list) (.+)$/s.exec(did)?.[1] ?? ''
   return e.listId || name ? { id: e.listId ?? '', name, color: 'none' } : undefined
@@ -181,10 +191,11 @@ function placeOf(e: Event, did: string): Place | undefined {
 /** One line for each thing that was done, the newest first. The same thing done again only counts once, but each comment counts. */
 const linesOf = (events: Iterable<Event>): Line[] => {
   const all = new Map<string, Line>()
-  for (const e of events) for (const did of e.did!) {
-    const k = [e.cardId, e.actor.name, did, /^(commented|(edited|deleted) a comment)/.test(did) && e.seq].join('\n')
+  for (const e of events) for (const said of e.did!) {
+    const did = toMe(e, said)
+    const k = [e.cardId, e.actor.agentId ?? e.actor.personId ?? e.actor.name, did, /^(commented|(edited|deleted) a comment)/.test(did) && e.seq].join('\n')
     all.delete(k)
-    all.set(k, { seq: e.seq, card: e.cardId, title: e.title, code: e.code, actor: e.actor, did, at: e.at, gone: e.type === 'card.deleted', place: placeOf(e, did), comment: e.commentId, excerpt: /comment|description/.test(did) ? e.excerpt : undefined })
+    all.set(k, { seq: e.seq, card: e.cardId, title: e.title, code: e.code, actor: named(e.actor), did, at: e.at, gone: e.type === 'card.deleted', place: placeOf(e, did), comment: e.commentId, excerpt: /comment|description/.test(did) ? e.excerpt : undefined })
   }
   return [...all.values()].reverse()
 }
@@ -196,7 +207,7 @@ function hear(e: Event) {
   if (e.boardId !== board) return
   if (e.seen) return saw(e.seen)
   // What the person does isn't told, whichever device it was on.
-  if (!e.actor.automated || !e.did?.length) return
+  if (mine(e.actor) || !e.did?.length) return
   if (recent.value) recent.value = { ...recent.value, events: new Map(recent.value.events).set(e.seq, e) }
   // The computer may have slept, and this can come before the timer does.
   if (present && !here()) leave()

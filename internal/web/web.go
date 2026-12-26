@@ -86,7 +86,7 @@ func (s *Site) addresses(at string) map[string]string {
 	return out
 }
 
-var pages = []string{"/", "/b/{code}", "/archive", "/settings", "/settings/{tab}", "/setup", "/sign-in", "/reset", "/approve"}
+var pages = []string{"/", "/b/{code}", "/archive", "/settings", "/settings/{tab}", "/setup", "/sign-in", "/reset", "/approve", "/join/{invite}"}
 
 // Mount adds the pages and files of the web app to a router.
 func (s *Site) Mount(r chi.Router) {
@@ -187,7 +187,7 @@ func (s *Site) load(ctx context.Context, at, code string) (b boot, name string, 
 	case at == "/":
 		b.Boards, err = s.api.Boards.Boards(ctx)
 	case boards.IsBoardCode(code):
-		v, err := s.api.Boards.Board(ctx, core.ID(code))
+		v, err := s.api.Boards.BoardPart(ctx, core.ID(code), boards.Part{Recent: true})
 		if err != nil {
 			return b, "", err
 		}
@@ -198,7 +198,7 @@ func (s *Site) load(ctx context.Context, at, code string) (b boot, name string, 
 			return b, "", err
 		}
 		b.Card, name = &c, c.Card.Title
-		v, err := s.api.Boards.Board(ctx, c.Card.BoardID)
+		v, err := s.api.Boards.BoardPart(ctx, c.Card.BoardID, boards.Part{Recent: true})
 		if err != nil {
 			return b, "", err
 		}
@@ -212,12 +212,12 @@ func (s *Site) load(ctx context.Context, at, code string) (b boot, name string, 
 // parts names the pieces of the app a page needs, besides the main one.
 func parts(b boot, at string) []string {
 	switch {
-	case b.Session.State != "open" || b.Session.AskLocal || at == "/reset" || at == "/approve":
-		return []string{"gate", "settings"}
+	case b.Session.State != "open" || b.Session.AskLocal || b.Session.Person != nil && !b.Session.Person.Named || at == "/reset" || at == "/approve" || strings.HasPrefix(at, "/join/"):
+		return []string{"pages"}
 	case b.Card != nil || at == "/archive":
 		return []string{"rest"}
 	case strings.HasPrefix(at, "/settings"):
-		return []string{"settings"}
+		return []string{"pages"}
 	}
 	return nil
 }

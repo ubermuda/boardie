@@ -26,8 +26,8 @@ count as leaving, because the two may be next to each other. What comes in then 
 "Recent changes" in the menu on the board name opens the same message with everything from the
 last 7 days, and a line where reading stopped. Opening it counts as reading too.
 
-Only what agents and scripts did is told. What the person did isn't, whichever device it
-was on.
+What agents and scripts did is told, and on a shared board what other people did. What the
+person did isn't, whichever device it was on. Each person has their own message.
 
 ## How devices agree
 

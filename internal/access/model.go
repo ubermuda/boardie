@@ -1,4 +1,4 @@
-// Package access owns the person's account, how they sign in, and the agents
+// Package access owns the people of an install, how they get in, and the agents
 // and scripts they connect. It decides who a request comes from.
 package access
 
@@ -9,24 +9,51 @@ import (
 	"github.com/ubermuda/boardie/internal/core"
 )
 
-// Account is the one person of an install. Without a way to sign in,
-// the local network gets in without it, and nobody does from a public one.
+// Account is what holds for the whole install. It is there once somebody has set it up.
 type Account struct {
-	OwnerID      core.ID
-	Email        string
-	PasswordHash string
-	LocalSignIn  LocalSignIn
+	// OwnerID is the first person, who decides who else gets in.
+	OwnerID     core.ID
+	LocalSignIn LocalSignIn
 	// HiddenIsLocal counts visits as local when Docker hides where they come
 	// from. Some of those can come from a public network.
 	HiddenIsLocal bool
+	CreatedAt     time.Time
+}
+
+// Person is somebody who uses the install. Without a way to sign in they only get in on
+// the local network, by picking who they are.
+type Person struct {
+	core.PersonRef
+	OwnerID      core.ID // of the install
+	Named        bool    // false until the owner has said what their name is
+	Email        string
+	PasswordHash string
 	// OIDCIssuer and OIDCSubject identify the linked OpenID Connect sign-in.
 	OIDCIssuer  string
 	OIDCSubject string
-	CreatedAt   time.Time
+	// Round goes up to end all their sessions.
+	Round int
+	// InviteUntil is there while they have a link to come in with.
+	InviteUntil  *time.Time
+	CreatedAt    time.Time
+	LastActiveAt *time.Time
+	Quiet        bool // no message about what changed while they were away
 }
 
 // CanSignIn says whether there is any way to sign in.
-func (a Account) CanSignIn() bool { return a.PasswordHash != "" || a.OIDCSubject != "" }
+func (p Person) CanSignIn() bool { return p.PasswordHash != "" || p.OIDCSubject != "" }
+
+// Invited says whether they have a link, and never came in yet.
+func (p Person) Invited() bool { return p.InviteUntil != nil && p.LastActiveAt == nil }
+
+// Owner says whether the install is theirs.
+func (p Person) Owner() bool { return p.ID == p.OwnerID }
+
+// Actor is them, for what they change.
+func (p Person) Actor() core.Actor { return core.PersonActor(p.OwnerID, p.PersonRef) }
+
+// PersonColors are what people can pick. The web app has a light and a dark version of each.
+var PersonColors = []string{"blue", "rose", "green", "violet", "teal", "orange", "amber", "lime"}
 
 // LocalSignIn is what happens on the local network.
 type LocalSignIn string
@@ -34,7 +61,7 @@ type LocalSignIn string
 const (
 	NotChosen LocalSignIn = "unset" // works like Ask
 	Ask       LocalSignIn = "ask"
-	Skip      LocalSignIn = "skip"
+	Skip      LocalSignIn = "skip" // people pick who they are
 )
 
 // Agent is a connected agent or script.
@@ -48,7 +75,9 @@ type Agent struct {
 	CreatedAt    time.Time  `json:"createdAt"`
 	LastActiveAt *time.Time `json:"lastActiveAt,omitempty"`
 	ReadOnly     bool       `json:"readOnly" doc:"It can see everything on the boards, and change nothing"`
-	Paused       bool       `json:"paused" doc:"It is refused everywhere until the owner resumes it. It keeps its key, and everything else"`
+	Paused       bool       `json:"paused" doc:"It is refused everywhere until it is resumed. It keeps its key, and everything else"`
+	// Picked is for one that was added in a browser that only picked the person's name.
+	Picked bool `json:"-"`
 }
 
 // Colors are what agents can have. The web app has a light and a dark version of each.
@@ -59,33 +88,59 @@ const (
 	ByApproval = "approved"
 )
 
-// Store is what this module needs from a database. UpdateAccount and EndSessions
-// make the feed say that access has to be checked again.
+// Store is what this module needs from a database. UpdateAccount, UpdatePerson,
+// RemovePerson and EndSessions make the feed say that access has to be checked again.
 type Store interface {
 	// Account returns a core not-found error on a new install.
 	Account(ctx context.Context) (Account, error)
 	// InsertAccount returns a core conflict error when there is one already.
 	InsertAccount(ctx context.Context, a Account) error
 	UpdateAccount(ctx context.Context, a Account) error
-	// EndSessions signs out every browser.
-	EndSessions(ctx context.Context) error
 
-	// AddResetLink also removes the ones that are too old. HasResetLink says whether one
-	// still works.
-	AddResetLink(ctx context.Context, hash []byte, until, now time.Time) error
-	HasResetLink(ctx context.Context, hash []byte, now time.Time) (bool, error)
-	DeleteResetLinks(ctx context.Context) error
+	// People are all but those who were removed, in the order they came. The other ways to
+	// find somebody leave those out too, and return a core not-found error.
+	People(ctx context.Context) ([]Person, error)
+	Person(ctx context.Context, id core.ID) (Person, error)
+	PersonByEmail(ctx context.Context, email string) (Person, error)
+	PersonByOIDC(ctx context.Context, issuer, subject string) (Person, error)
+	PersonByInvite(ctx context.Context, hash []byte) (Person, error)
+	// InsertPerson takes what an invite goes by, or nil.
+	InsertPerson(ctx context.Context, p Person, inviteHash []byte) error
+	// UpdatePerson leaves the invite and the round alone. The error is a core conflict when
+	// the email or the linked sign-in is somebody else's.
+	UpdatePerson(ctx context.Context, p Person) error
+	SetInvite(ctx context.Context, person core.ID, hash []byte, until *time.Time) error
+	TouchPerson(ctx context.Context, id core.ID, at time.Time) error
+	// RemovePerson ends their access, and that of their agents. The name next to what they
+	// did stays.
+	RemovePerson(ctx context.Context, id core.ID, at time.Time) error
+	Picture(ctx context.Context, person core.ID) ([]byte, error)
+	SetPicture(ctx context.Context, person core.ID, data []byte) error // nil removes it
+	// EndSessions signs out every browser of a person, and forgets how each became them.
+	EndSessions(ctx context.Context, person core.ID) error
 
-	Agents(ctx context.Context, owner core.ID) ([]Agent, error)
-	Agent(ctx context.Context, id core.ID) (owner core.ID, a Agent, err error)
-	AgentByKey(ctx context.Context, keyHash []byte) (owner core.ID, a Agent, err error)
-	InsertAgent(ctx context.Context, owner core.ID, a Agent, keyHash []byte) error
+	// Browsers are those that changed since then, the oldest first.
+	Browsers(ctx context.Context, since time.Time) ([]Browser, error)
+	// SaveBrowser replaces what is known about the same browser and person, and removes
+	// everything that is as old as old.
+	SaveBrowser(ctx context.Context, b Browser, old time.Time) error
+
+	// AddResetLink also removes the ones that are too old. ResetLink says whose it is, while
+	// it still works.
+	AddResetLink(ctx context.Context, person core.ID, hash []byte, until, now time.Time) error
+	ResetLink(ctx context.Context, hash []byte, now time.Time) (core.ID, error)
+	DeleteResetLinks(ctx context.Context, person core.ID) error
+
+	Agents(ctx context.Context, person core.ID) ([]Agent, error)
+	Agent(ctx context.Context, id core.ID) (whose Person, a Agent, err error)
+	AgentByKey(ctx context.Context, keyHash []byte) (whose Person, a Agent, err error)
+	InsertAgent(ctx context.Context, person core.ID, a Agent, keyHash []byte) error
 	RenameAgent(ctx context.Context, id core.ID, name string) error
 	// SetAgentIcon also changes it on the comments of the agent.
 	SetAgentIcon(ctx context.Context, id core.ID, icon string) error
 	SetAgentReadOnly(ctx context.Context, id core.ID, readOnly bool) error
 	SetAgentPaused(ctx context.Context, id core.ID, paused bool) error
-	DeleteAgent(ctx context.Context, owner, id core.ID) error
+	DeleteAgent(ctx context.Context, person, id core.ID) error
 	TouchAgent(ctx context.Context, id core.ID, at time.Time) error
 
 	// Secret returns a stored random value, saving fresh the first time.

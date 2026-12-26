@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ubermuda/boardie/internal/access"
 	"github.com/ubermuda/boardie/internal/boards"
 	"github.com/ubermuda/boardie/internal/core"
 	"github.com/ubermuda/boardie/internal/live"
@@ -19,6 +20,7 @@ import (
 // DB is everything the server needs from a database for boards and live updates.
 type DB interface {
 	boards.Store
+	access.Store
 	core.Transactor
 	core.Journal
 	core.Feed
@@ -30,6 +32,7 @@ func Run(t *testing.T, open func(testing.TB) DB) {
 		"codes":         testCodes,
 		"card order":    testCardOrder,
 		"list order":    testListOrder,
+		"last cards":    testLastCards,
 		"archive":       testArchive,
 		"delete":        testDelete,
 		"description":   testDescription,
@@ -53,13 +56,16 @@ func Run(t *testing.T, open func(testing.TB) DB) {
 		"capitals":      testCapitals,
 		"find":          testFind,
 		"batch":         testBatch,
+		"roles":         testRoles,
+		"sharing":       testSharing,
+		"people":        testPeople,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			db := open(t)
-			f := &fixture{db: db, s: boards.NewService(db, db, db), owner: core.NewID()}
-			f.ctx = core.WithActor(t.Context(), core.Actor{OwnerID: f.owner, Name: "sam@example.com"})
-			f.agent = core.WithActor(t.Context(), core.Actor{OwnerID: f.owner, AgentID: core.NewID(), Name: "Claude Code", Color: "rose"})
+			f := &fixture{db: db, s: boards.NewService(db, db, db, live.NewSigns()), owner: core.NewID()}
+			f.ctx = f.person(t, f.owner, f.owner, "Sam")
+			f.agent = agent(f.ctx, "Claude Code")
 			fn(t, f)
 		})
 	}
@@ -70,6 +76,21 @@ type fixture struct {
 	s          *boards.Service
 	owner      core.ID
 	ctx, agent context.Context
+}
+
+// person adds somebody to the install that owner owns, and returns a context with them.
+func (f *fixture) person(t testing.TB, owner, id core.ID, name string) context.Context {
+	t.Helper()
+	p := access.Person{PersonRef: core.PersonRef{ID: id, Name: name, Color: "blue"}, OwnerID: owner, Named: true, CreatedAt: core.Now()}
+	ok(t, f.db.InsertPerson(t.Context(), p, nil))
+	return core.WithActor(t.Context(), p.Actor())
+}
+
+// agent is one of somebody's.
+func agent(whose context.Context, name string) context.Context {
+	a, _ := core.ActorFrom(whose)
+	a.AgentID, a.Name, a.Color = core.NewID(), name, "rose"
+	return core.WithActor(whose, a)
 }
 
 func must[T any](v T, err error) func(testing.TB) T {
@@ -188,8 +209,9 @@ func testCodes(t *testing.T, f *fixture) {
 		fails(t, second(f.s.Card(f.ctx, bad)), core.KindInvalid)
 	}
 
-	// Somebody else has their own codes.
-	them := core.WithActor(t.Context(), core.Actor{OwnerID: core.NewID(), Name: "x"})
+	// Another install has its own codes.
+	id := core.NewID()
+	them := f.person(t, id, id, "x")
 	fails(t, second(f.s.Card(them, "HOME-1")), core.KindNotFound)
 	equal(t, must(f.s.CreateBoard(them, boards.NewBoard{Name: "Home"}))(t).Code, "HOME")
 
@@ -204,6 +226,7 @@ func testBoards(t *testing.T, f *fixture) {
 	b := f.board(t)
 	equal(t, f.lists(t, b.Board.ID), "To do, Doing, Done")
 	equal(t, b.Board.Color, "blue")
+	equal(t, fmt.Sprint(b.Lists[0].ShowLast, b.Lists[1].ShowLast, b.Lists[2].ShowLast), "0 0 20")
 	f.add(t, b.Lists[1].ID, "a")
 
 	name := "  Home \n renovation "
@@ -273,12 +296,96 @@ func testListOrder(t *testing.T, f *fixture) {
 	must(f.s.CreateList(f.ctx, b.Board.ID, boards.NewList{Name: "Later"}))(t)
 	equal(t, f.lists(t, b.Board.ID), "To do, Done, Doing, Later")
 
-	color, limit, shut := "amber", 3, true
-	l := must(f.s.UpdateList(f.ctx, todo.ID, boards.ListPatch{Color: &color, CardLimit: &limit, Collapsed: &shut}))(t)
-	if l.Color != color || l.CardLimit != limit || !l.Collapsed || l.Name != "To do" {
+	color, limit, last, shut := "amber", 3, 7, true
+	l := must(f.s.UpdateList(f.ctx, todo.ID, boards.ListPatch{Color: &color, CardLimit: &limit, ShowLast: &last, ShowDays: &shut, Collapsed: &shut}))(t)
+	if l.Color != color || l.CardLimit != limit || l.ShowLast != last || !l.ShowDays || !l.Collapsed || l.Name != "To do" {
 		t.Fatalf("list after update: %+v", l)
 	}
 	equal(t, must(f.s.Board(f.ctx, b.Board.ID))(t).Lists[0], l)
+}
+
+func testLastCards(t *testing.T, f *fixture) {
+	b := f.board(t)
+	todo, done := b.Lists[0].ID, must(f.s.CreateList(f.ctx, b.Board.ID, boards.NewList{Name: "Finished", ShowLast: 2}))(t)
+	equal(t, done.ShowLast, 2)
+	// What the list shows, and how many cards it leaves out.
+	shown := func(want string, older int) string {
+		t.Helper()
+		v := must(f.s.BoardPart(f.ctx, b.Board.ID, boards.Part{Recent: true, Descriptions: true}))(t)
+		var got []string
+		for _, c := range v.Cards {
+			if c.ListID == done.ID {
+				got = append(got, c.Title)
+			}
+		}
+		equal(t, strings.Join(got, " "), want)
+		if older == 0 {
+			equal(t, len(v.Older), 0)
+			return ""
+		}
+		equal(t, len(v.Older), 1)
+		equal(t, v.Older[0].ListID, done.ID)
+		equal(t, v.Older[0].Count, older)
+		equal(t, len(v.Descriptions), strings.Count(want, "D")) // the only card that has one
+		return v.Older[0].From
+	}
+	page := func(from string) (string, *boards.Older) {
+		t.Helper()
+		v := must(f.s.LatestCards(f.ctx, done.ID, from))(t)
+		var got []string
+		for _, c := range v.Cards {
+			got = append(got, c.Title)
+		}
+		return strings.Join(got, " "), v.Older
+	}
+	pause := func() { time.Sleep(2 * time.Millisecond) } // so that no two come in at once
+	var all []boards.Card
+	for _, title := range []string{"a", "b", "c", "d"} {
+		all = append(all, f.add(t, todo, title))
+		pause()
+	}
+	a, d := all[0], all[3]
+	equal(t, a.InListSince, a.CreatedAt)
+	for _, i := range []int{3, 2, 1, 0} { // the last card made is the first one done
+		must(f.s.MoveCard(f.ctx, all[i].ID, done.ID, boards.Placement{}))(t)
+		pause()
+	}
+	shown("b a", 2)
+
+	// Neither a new place in the list nor another change brings an older card back.
+	title, text := "D", "What it is about"
+	must(f.s.MoveCard(f.ctx, d.ID, done.ID, boards.Placement{First: true}))(t)
+	must(f.s.UpdateCard(f.ctx, d.ID, boards.CardPatch{Title: &title, Description: &text}))(t)
+	got, older := page(shown("b a", 2))
+	equal(t, got, "c D")
+	equal(t, older, nil)
+	got, _ = page("")
+	equal(t, got, "a b c D")
+	equal(t, len(must(f.s.Board(f.ctx, b.Board.ID))(t).Cards), 4)
+	equal(t, len(must(f.s.BoardPart(f.ctx, b.Board.ID, boards.Part{Recent: true, Lists: []string{"Finished"}}))(t).Cards), 4)
+	_, err := f.s.LatestCards(f.ctx, done.ID, "yesterday")
+	fails(t, err, core.KindInvalid)
+	ok(t, f.s.ArchiveCard(f.ctx, d.ID))
+	pause()
+	ok(t, f.s.RestoreCard(f.ctx, d.ID))
+	shown("a D", 2)
+
+	// By days, and more than a page of cards that came in at the same time.
+	last, days := 7, true
+	must(f.s.UpdateList(f.ctx, done.ID, boards.ListPatch{ShowLast: &last, ShowDays: &days}))(t)
+	shown("c b a D", 0)
+	long := core.Now().AddDate(0, 0, -8)
+	for i := range boards.LatestPage + 50 {
+		c := f.add(t, done.ID, fmt.Sprint(i))
+		c.InListSince = long
+		ok(t, f.db.UpdateCard(f.ctx, c))
+	}
+	first, older := page(shown("c b a D", boards.LatestPage+50))
+	equal(t, older.Count, 50)
+	second, end := page(older.From)
+	equal(t, end, nil)
+	equal(t, len(strings.Fields(first)), boards.LatestPage)
+	equal(t, strings.Fields(first)[99]+" "+strings.Fields(second)[0]+" "+strings.Fields(second)[49], "50 49 0")
 }
 
 func testArchive(t *testing.T, f *fixture) {
@@ -509,7 +616,11 @@ func testFullChecklist(t *testing.T, f *fixture) {
 func testReadOnly(t *testing.T, f *fixture) {
 	v := f.board(t)
 	c := f.add(t, v.Lists[0].ID, "Kept")
-	ctx := core.WithActor(t.Context(), core.Actor{OwnerID: f.owner, AgentID: core.NewID(), Name: "Watcher", ReadOnly: true})
+	a, _ := core.ActorFrom(f.agent)
+	a.ReadOnly = true
+	ctx := core.WithActor(t.Context(), a)
+	equal(t, must(f.s.Board(ctx, v.Board.ID))(t).Role, core.Read)
+	equal(t, must(f.s.Boards(ctx))(t)[0].Role, core.Read)
 	must(f.s.Card(ctx, c.ID))(t)
 	title := "Changed"
 	fails(t, second(f.s.UpdateCard(ctx, c.ID, boards.CardPatch{Title: &title})), core.KindForbidden)
@@ -533,7 +644,7 @@ func testComments(t *testing.T, f *fixture) {
 	v := must(f.s.Card(f.ctx, c.ID))(t)
 	equal(t, v.Card.Comments, 1)
 	equal(t, len(v.Comments), 1)
-	equal(t, v.Comments[0].Author, core.ActorRef{Name: v.Comments[0].Author.Name})
+	equal(t, v.Comments[0].Author, core.ActorRef{Name: "Sam", PersonID: f.owner, Color: "blue"})
 	equal(t, v.History[0].Text, "deleted a comment by Claude Code")
 	fails(t, second(f.s.CreateComment(f.ctx, c.ID, nil, " \n")), core.KindInvalid)
 }
@@ -607,7 +718,8 @@ func testOwners(t *testing.T, f *fixture) {
 	k := must(f.s.CreateChecklist(f.ctx, c.ID, nil, "k"))(t)
 	i := must(f.s.CreateItem(f.ctx, k.ID, nil, "i"))(t)
 	m := must(f.s.CreateComment(f.ctx, c.ID, nil, "m"))(t)
-	stranger := core.WithActor(t.Context(), core.Actor{OwnerID: core.NewID(), Name: "x"})
+	// Somebody on the same install, whom the board isn't shared with.
+	stranger := f.person(t, f.owner, core.NewID(), "x")
 	name := "x"
 	yes := true
 	for what, err := range map[string]error{
@@ -896,6 +1008,7 @@ func testValidation(t *testing.T, f *fixture) {
 		"board color": second(f.s.UpdateBoard(f.ctx, b.Board.ID, boards.BoardPatch{Color: &pink})),
 		"list color":  second(f.s.UpdateList(f.ctx, list, boards.ListPatch{Color: &pink})),
 		"limit":       second(f.s.UpdateList(f.ctx, list, boards.ListPatch{CardLimit: &minus})),
+		"last cards":  second(f.s.UpdateList(f.ctx, list, boards.ListPatch{ShowLast: &minus})),
 		"kind":        second(f.s.Archived(f.ctx, "file", time.Time{}, 0)),
 	} {
 		if core.KindOf(err) != core.KindInvalid {
@@ -966,9 +1079,10 @@ func testFind(t *testing.T, f *fixture) {
 	equal(t, find(core.ID(b.Board.Code), "login"), "Élan login, Other")
 	got := must(f.s.FindCards(f.ctx, "", "élan"))(t).Cards[0]
 	equal(t, got.ListName+" "+got.BoardName+" "+got.Code, "To do Work "+a.Code)
+	equal(t, got.InListSince.Equal(a.InListSince), true)
 	other := must(f.s.CreateBoard(f.ctx, boards.NewBoard{Name: "Else"}))(t)
 	equal(t, find(other.ID, "login"), "")
-	stranger := core.WithActor(t.Context(), core.Actor{OwnerID: core.NewID(), Name: "x"})
+	stranger := f.person(t, f.owner, core.NewID(), "x")
 	equal(t, len(must(f.s.FindCards(stranger, "", "login"))(t).Cards), 0)
 	fails(t, second(f.s.FindCards(f.ctx, "", " ")), core.KindInvalid)
 	fails(t, second(f.s.FindCards(f.ctx, "", "a b c d e f g h i j k")), core.KindInvalid)

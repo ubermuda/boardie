@@ -12,6 +12,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
+	"net/http"
 	"runtime/debug"
 
 	"github.com/kovidgoyal/imaging"
@@ -19,6 +20,8 @@ import (
 	"github.com/kovidgoyal/imaging/prism/meta"
 	"gocloud.dev/blob"
 	"golang.org/x/image/webp"
+
+	"github.com/ubermuda/boardie/internal/core"
 )
 
 const (
@@ -253,22 +256,20 @@ func (s *Service) makePreview(ctx context.Context, a Attachment, file io.ReadSee
 	if !IsPicture(a.Type) {
 		return false, nil
 	}
-	// One at a time, to keep memory low.
-	select {
-	case s.turn <- struct{}{}:
-	case <-ctx.Done():
-		return false, ctx.Err()
+	done, err := s.wait(ctx)
+	if err != nil {
+		return false, err
 	}
-	defer func() { <-s.turn }()
-	small := shrink(file, pictures[a.Type])
+	defer done()
+	small := shrink(file, pictures[a.Type], nil)
 	if small == nil {
 		return false, nil
 	}
-	defer debug.FreeOSMemory()
 	return true, s.files.WriteAll(ctx, previewKey(a.Key), small, &blob.WriterOptions{ContentType: "image/jpeg"})
 }
 
-func shrink(file io.ReadSeeker, d decoder) (preview []byte) {
+// shrink returns nil when it can't. then is optional, and changes the small image.
+func shrink(file io.ReadSeeker, d decoder, then func(image.Image) image.Image) (preview []byte) {
 	// Broken images shouldn't, but could, crash a decoder.
 	defer func() {
 		if recover() != nil {
@@ -289,6 +290,9 @@ func shrink(file io.ReadSeeker, d decoder) (preview []byte) {
 	if err != nil {
 		return nil
 	}
+	if then != nil {
+		img = then(img)
+	}
 	if !imaging.IsOpaque(img) {
 		img = imaging.PasteOntoBackground(img, color.White)
 	}
@@ -297,4 +301,42 @@ func shrink(file io.ReadSeeker, d decoder) (preview []byte) {
 		return nil
 	}
 	return b.Bytes()
+}
+
+// faceSize is enough for the largest circle that shows somebody.
+const faceSize = 208
+
+// Square makes a small square version of a picture, from its middle.
+func (s *Service) Square(ctx context.Context, file io.ReadSeeker) ([]byte, error) {
+	head := make([]byte, 512)
+	n, err := io.ReadFull(file, head)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return nil, err
+	}
+	d, ok := pictures[http.DetectContentType(head[:n])]
+	if !ok {
+		return nil, core.Invalid("That isn’t a picture that Boardie can show. Choose a PNG, JPEG, GIF, or WebP file.")
+	}
+	done, err := s.wait(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	b := shrink(file, d, func(img image.Image) image.Image {
+		return imaging.Fill(img, faceSize, faceSize, imaging.Center, imaging.Lanczos)
+	})
+	if b == nil {
+		return nil, core.Invalid("That picture can’t be opened. Try another one, or a smaller one.")
+	}
+	return b, nil
+}
+
+// wait lets one picture be opened at a time, to keep memory low.
+func (s *Service) wait(ctx context.Context) (done func(), err error) {
+	select {
+	case s.turn <- struct{}{}:
+		return func() { debug.FreeOSMemory(); <-s.turn }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }

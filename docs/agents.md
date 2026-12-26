@@ -1,9 +1,11 @@
 # Agents and scripts
 
-Everything you can do on your boards, agents and scripts can do too, including
-deleting, unless you make them [read-only](#read-only-access). Only sign-in settings,
-looking for updates, and managing agents and scripts need you. What they do is marked with
-a robot in a card's history.
+On each board, agents and scripts can do what you can do there, including deleting, unless
+you make them [read-only](#read-only-access). Only sharing, settings, and managing agents
+and scripts need you. What they do is marked with a robot in a card's history.
+
+Your agents and scripts are yours: other people don't see them in Settings, and on a board
+that you share they read "Codex for Laura". Two people can each have one with the same name.
 
 ## Read-only access
 
@@ -18,14 +20,14 @@ An agent can ask for it: `boardie login --read-only` does, and so does an MCP cl
 asks for the OAuth scope `read`. You still decide on the page that opens.
 
 It limits what an agent can do with its own key or approval. If you turned off sign-in on
-your local network, any program on that network can also open the app without a key, as you
-do in your browser, and change everything.
+your local network, any program on that network can also open the app and say that it is
+you, as long as you have no password.
 
 ## Pausing one
 
 Pause an agent or script in Settings, under "Agents and scripts", when it should stop for
 now. It is refused everywhere at once, also where it was following changes, and is told
-that you paused it. It keeps its name, key, and access, so *Resume* is all it takes to go
+so. It keeps its name, key, and access, so *Resume* is all it takes to go
 on. A `boardie watch` that is still running then continues by itself. No agent can pause or
 resume one.
 
@@ -35,7 +37,8 @@ pause all of them. Do that when someone else may have gotten in, look at the lis
 Settings, disconnect what you don't know, and resume the rest.
 
 As with read-only access, pausing stops a key or approval, not a program. Where sign-in is
-off on your local network, a program there can still get in without its key.
+off on your local network, a program there can still say that it is you, unless you have a
+password.
 
 ## Icons
 
@@ -144,6 +147,9 @@ any agent what this app is and how to connect, and needs no sign-in. With
 checklist item, or move a card to a list, and react soon after. Agents know this and may
 offer it. It needs an app that keeps running on your computer. How long it waits for you to
 finish is a number in that command, so ask your agent to change it if it is too slow.
+
+An open card shows when an agent is thinking about an answer, as it shows when a person is
+writing. Agents are told to say so before they start.
 
 When a card needs several things from you, agents are told to add a checklist that you can
 tick, instead of a comment.

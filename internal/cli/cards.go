@@ -48,18 +48,22 @@ func (a *app) cards() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		a.showCard(v.v, b.v)
+		me, err := a.me(ctx)
+		if err != nil {
+			return err
+		}
+		a.showCard(v.v, b.v, me)
 		return nil
 	}))
 
-	var list, description string
+	var list, description, forWho string
 	var at place
 	add := a.onBoard(command("add <title>", "Add a card", "boardie card add \"Fix login\" --list Doing\nboardie card add \"Fix login\" --list Doing --board Website --description - < notes.md", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
 		text, err := a.text(description)
 		if err != nil {
 			return err
 		}
-		body := some(obj{"title": args[0], "description": text})
+		body := some(obj{"title": args[0], "description": text, "assignee": forWho})
 		l, err := a.findList(ctx, list)
 		if err != nil {
 			return err
@@ -77,6 +81,7 @@ func (a *app) cards() *cobra.Command {
 	}))
 	add.Flags().StringVarP(&list, "list", "l", "", "the list, by name or ID")
 	add.Flags().StringVarP(&description, "description", "d", "", "Markdown, or - to read it from the input")
+	add.Flags().StringVarP(&forWho, "assign", "a", "", "who gets it: somebody on the board, one of your agents or scripts, or me")
 	add.MarkFlagRequired("list")
 	at.flags(add, "card")
 
@@ -108,9 +113,9 @@ func (a *app) cards() *cobra.Command {
 		return nil
 	}))
 
-	var title, newText, old, by string
+	var title, newText, old, by, assignee string
 	var edit *cobra.Command
-	edit = a.onBoard(command("edit <card>", "Change a card's title or description", "boardie card edit \"Fix login\" --title \"Fix login on Safari\"\nboardie card edit \"Fix login\" --replace \"on Safari\" --with \"on Safari 26\"", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
+	edit = a.onBoard(command("edit <card>", "Change a card's title, description, or assignee", "boardie card edit \"Fix login\" --title \"Fix login on Safari\"\nboardie card edit WEB-42 --assign Laura\nboardie card edit \"Fix login\" --replace \"on Safari\" --with \"on Safari 26\"", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
 		body := some(obj{"title": title})
 		if edit.Flags().Changed("description") {
 			text, err := a.text(newText)
@@ -118,6 +123,9 @@ func (a *app) cards() *cobra.Command {
 				return err
 			}
 			body["description"] = text
+		}
+		if edit.Flags().Changed("assign") {
+			body["assignee"] = assignee
 		}
 		if old != "" {
 			body["replace"] = []boards.Replacement{{Old: old, New: by}}
@@ -136,7 +144,8 @@ func (a *app) cards() *cobra.Command {
 	edit.Flags().StringVarP(&newText, "description", "d", "", "Markdown that replaces the description, or - to read it from the input")
 	edit.Flags().StringVar(&old, "replace", "", "exact text that is in the description once, to change only that")
 	edit.Flags().StringVar(&by, "with", "", "what to put in place of --replace; empty takes it out")
-	edit.MarkFlagsOneRequired("title", "description", "replace")
+	edit.Flags().StringVarP(&assignee, "assign", "a", "", "who gets it: somebody on the board, one of your agents or scripts, or me; empty is nobody")
+	edit.MarkFlagsOneRequired("title", "description", "replace", "assign")
 	edit.MarkFlagsMutuallyExclusive("description", "replace")
 	edit.MarkFlagsRequiredTogether("replace", "with")
 
@@ -184,9 +193,39 @@ func (a *app) cards() *cobra.Command {
 	move.Flags().StringVarP(&saying, "comment", "c", "", "also add this comment to each card; Markdown, or - to read it from the input")
 	to.flags(move, "card")
 
+	var on string
+	var long time.Duration
+	var stop bool
+	working := a.onBoard(command("working <card>", "Show for 5 minutes that you are working on a card, until you comment on it or change it", "boardie card working WEB-42\nboardie card working WEB-42 --for 20m\nboardie card working WEB-42 --stop", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
+		c, err := a.findCard(ctx, args[0])
+		if err != nil {
+			return err
+		}
+		path := "/cards/" + string(c.id) + "/working"
+		if stop {
+			if err := do(ctx, a, "DELETE", path); err != nil {
+				return err
+			}
+			return a.say(ok, "Nobody sees any more that you are working on %s", c.name)
+		}
+		body := obj{"on": on}
+		if long != 0 {
+			body["seconds"] = int(long.Seconds())
+		}
+		if _, err := call[struct{}](ctx, a, "POST", path, body); err != nil {
+			return err
+		}
+		return a.say(ok, "Whoever has %s open sees that you are working on it", c.name)
+	}))
+	working.Flags().DurationVar(&long, "for", 0, "how long to show it, up to 30m")
+	working.Flags().StringVar(&on, "on", core.OnThinking, "what you are doing: thinking, or writing a comment or the description")
+	working.Flags().BoolVar(&stop, "stop", false, "stop showing it")
+	working.MarkFlagsMutuallyExclusive("stop", "for")
+	working.MarkFlagsMutuallyExclusive("stop", "on")
+
 	all := a.archiving("card", "/cards/", a.findCard)
 	a.onBoard(all[0])
-	return group("card", "Show, find, add, move and change cards", append([]*cobra.Command{show, find, add, edit, move}, all...)...)
+	return group("card", "Show, find, add, move and change cards", append([]*cobra.Command{show, find, add, edit, move, working}, all...)...)
 }
 
 // moveAll moves cards together, so that they stay in the order given, and either
@@ -221,7 +260,7 @@ func (a *app) moveAll(ctx context.Context, first found, others []string, body ob
 	return a.say(m, "%s", strings.Join(names, "\n"))
 }
 
-func (a *app) showCard(v cardView, b boards.BoardView) {
+func (a *app) showCard(v cardView, b boards.BoardView, me core.ID) {
 	list := ""
 	for _, l := range b.Lists {
 		if l.ID == v.Card.ListID {
@@ -230,6 +269,9 @@ func (a *app) showCard(v cardView, b boards.BoardView) {
 	}
 	code := v.Card.Code
 	a.line("%s%s\n%s  %s/b/%s\nIn %s%s", v.Card.Title, archivedMark(v.Card.ArchivedAt != nil), code, a.api.url, code, list, b.Board.Name)
+	if to := v.Card.Assignee; to != nil {
+		a.line("Assigned to %s", to.To(me))
+	}
 	if v.Description != "" {
 		a.line("\n%s", v.Description)
 	}
@@ -250,7 +292,7 @@ func (a *app) showCard(v cardView, b boards.BoardView) {
 		a.line("\nComments:")
 	}
 	for _, c := range v.Comments {
-		a.comment(c, "  ")
+		a.comment(c, me, "  ")
 	}
 	if len(v.Attachments) > 0 {
 		a.line("\nFiles:")
@@ -395,12 +437,16 @@ func (a *app) history() *cobra.Command {
 		if err != nil || a.json {
 			return a.sayIf(err, all)
 		}
+		me, err := a.me(ctx)
+		if err != nil {
+			return err
+		}
 		for _, h := range all.v {
 			more := ""
 			if h.HasPrevious {
 				more = " (has the earlier description)"
 			}
-			a.line("%s  %s  %s %s%s", h.ID, when(h.At), h.Actor.Name, h.Text, more)
+			a.line("%s  %s  %s %s%s", h.ID, when(h.At), h.Actor.To(me), h.Text, more)
 		}
 		return nil
 	}))

@@ -42,7 +42,7 @@ var watchable = map[string][]string{
 var watchTypes = []string{
 	"board.created", "board.updated", "board.archived", "board.restored", "board.deleted",
 	"list.created", "list.updated", "list.moved", "list.archived", "list.restored", "list.deleted",
-	"card.created", "card.updated", "card.moved", "card.archived", "card.restored", "card.deleted",
+	"card.created", "card.updated", "card.moved", "card.assigned", "card.archived", "card.restored", "card.deleted",
 	"checklist.created", "checklist.updated", "checklist.deleted", "item.created", "item.updated", "item.deleted",
 	"comment.created", "comment.updated", "comment.deleted", "attachment.created", "attachment.deleted",
 }
@@ -60,8 +60,9 @@ and --out-of add up: a change is shown when one of them fits. --by applies to al
 --quiet waits until nothing happened for that many seconds, then shows everything
 as one result. More changes to the same cards make it wait longer. A card that was
 moved away and back, or only passed through a list, is left out of --into and
---out-of, so use it to skip moves that somebody corrects right away. 10 seconds is
-often enough for comments, and 15 for the rest.
+--out-of, so use it to skip moves that somebody corrects right away. It also waits
+while a person is still writing on one of those cards. 10 seconds is often enough for
+comments, and 15 for the rest.
 
 Every change has a number, which comes first on its line, and is "seq" with
 --json. Give the last one you saw to --since to continue after it. Without
@@ -81,9 +82,6 @@ It is shown whatever the filters say, and --once stops after it.
 --json prints one JSON object per line: the event, as the API sends it. With
 --quiet it is {"type":"changes","seq":812,"events":[...]}, with those in "events".
 
-Where the board opens in a browser without signing in, this works without it too.
-Set BOARDIE_URL to the address then.
-
 Exit codes are those of "boardie --help": 3 when the board or a list is gone, and
 4 when you have to sign in.`
 
@@ -93,6 +91,7 @@ type watch struct {
 	ref     string // the board as it was given
 	board   core.ID
 	found   bool
+	me      core.ID            // whose sign-in this is
 	names   map[core.ID]string // of all boards, when none was given
 	types   []string
 	into    followed
@@ -114,6 +113,8 @@ type watch struct {
 	held   []holding
 	due    time.Time // when what is held is shown, unless something happens
 	trails map[core.ID]*trail
+	// writing are the people who are busy on a card right now, by card and person.
+	writing map[[2]core.ID]bool
 }
 
 // followed are lists, as they were given and then by ID.
@@ -188,7 +189,6 @@ boardie watch Website --into "To do" --out-of Blocked --quiet 15 --once --json -
 			if w.ref = defaultBoard(); len(args) > 0 {
 				w.ref = args[0]
 			}
-			a.open = true
 			return w.run(ctx)
 		})
 	c.Long = watchLong
@@ -302,7 +302,7 @@ func (w *watch) follow(ctx context.Context) error {
 	if !strings.HasPrefix(res.Header.Get("Content-Type"), "text/event-stream") {
 		return fail(exitFailed, "%s didn't answer like Boardie does. Check the address.", c.url)
 	}
-	w.before = -1
+	w.before, w.writing = -1, map[[2]core.ID]bool{}
 	// A connection can also die without a word, for example when the computer sleeps.
 	quiet := time.AfterFunc(silence, cancel)
 	defer quiet.Stop()
@@ -339,7 +339,7 @@ func (w *watch) follow(ctx context.Context) error {
 	for {
 		var due <-chan time.Time
 		// Not before the server said what was missed.
-		if len(w.held) > 0 && w.before >= 0 {
+		if len(w.held) > 0 && w.before >= 0 && !w.unfinished() {
 			due = time.After(time.Until(w.due))
 		}
 		select {
@@ -375,6 +375,12 @@ func (w *watch) find(ctx context.Context) error {
 		w.names = map[core.ID]string{}
 		for _, b := range all.v {
 			w.names[b.ID] = b.Name
+		}
+	}
+	if w.me == "" {
+		var err error
+		if w.me, err = w.a.me(ctx); err != nil {
+			return err
 		}
 	}
 	if w.found || len(w.into.refs)+len(w.outOf.refs) == 0 {
@@ -415,6 +421,16 @@ func (w *watch) handle(event string, data []byte) error {
 	}
 	w.received = true
 	switch event {
+	case "working":
+		var s core.Sign
+		if err := json.Unmarshal(data, &s); err != nil {
+			return err
+		}
+		if by := [2]core.ID{s.CardID, s.Who.Key()}; s.On == "" {
+			delete(w.writing, by)
+		} else if !s.Who.Automated {
+			w.writing[by] = true
+		}
 	case "ping":
 		if w.after < 0 {
 			w.after = e.Seq
@@ -462,6 +478,8 @@ func (w *watch) handle(event string, data []byte) error {
 		gone := ""
 		if w.board != "" && e.Type == "board.deleted" {
 			gone = "The board was deleted."
+		} else if w.board != "" && e.Type == "board.removed" {
+			gone = "The board isn’t shared with you any more."
 		} else if e.Type == "list.deleted" && (w.into.has(e.ListID) || w.outOf.has(e.ListID)) {
 			gone = "A list that you follow was deleted."
 		}
@@ -574,6 +592,22 @@ func (w *watch) hold(e core.Event, data []byte, m match) {
 	}
 }
 
+// unfinished says whether somebody is still writing on a card with changes that wait. The
+// server says when they stop, also when they only went away.
+func (w *watch) unfinished() bool {
+	if w.by == "agents" {
+		return false
+	}
+	return slices.ContainsFunc(w.held, func(h holding) bool {
+		for by := range w.writing {
+			if by[0] == h.event.CardID {
+				return true
+			}
+		}
+		return false
+	})
+}
+
 // wait puts off showing what is held for at least this long.
 func (w *watch) wait(d time.Duration) {
 	if at := time.Now().Add(d); at.After(w.due) {
@@ -655,5 +689,5 @@ func (w *watch) tell(e core.Event) string {
 	if about != "" {
 		s += about + "  "
 	}
-	return s + cmp.Or(e.Actor.Name, "Someone") + " " + did
+	return s + cmp.Or(e.Actor.To(w.me), "Someone") + " " + did
 }

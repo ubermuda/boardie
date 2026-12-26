@@ -61,31 +61,38 @@ func (s *Service) cardID(ctx context.Context, owner, ref core.ID) (core.ID, erro
 	return s.store.CardByCode(ctx, owner, m[1], n)
 }
 
-// board finds a board by its ID, its code, or a code it had before.
-func (s *Service) board(ctx context.Context, owner, ref core.ID) (Board, error) {
-	id, err := s.boardID(ctx, owner, ref)
+// board finds a board by its ID, its code, or a code it had before, and says what the
+// actor may do there. When they aren't on it, it is as if there is none.
+func (s *Service) board(ctx context.Context, a core.Actor, ref core.ID) (Board, core.Role, error) {
+	id, err := s.boardID(ctx, a.OwnerID, ref)
 	if err != nil {
-		return Board{}, err
+		return Board{}, "", err
 	}
-	return s.store.Board(ctx, owner, id)
+	b, role, err := s.store.Board(ctx, a.PersonID, id)
+	if a.ReadOnly {
+		role = core.Read
+	}
+	return b, role, err
 }
 
 // card finds a card by its ID or code. The code of its board can be an earlier one.
-func (s *Service) card(ctx context.Context, owner, ref core.ID) (Card, error) {
-	id, err := s.cardID(ctx, owner, ref)
+func (s *Service) card(ctx context.Context, a core.Actor, ref core.ID) (Card, error) {
+	id, err := s.cardID(ctx, a.OwnerID, ref)
 	if err != nil {
 		return Card{}, err
 	}
-	return s.store.Card(ctx, owner, id)
+	return s.store.Card(ctx, a.PersonID, id)
 }
 
-// BoardID returns the ID of the board that an ID or code stands for.
+// BoardID returns the ID of the board that an ID or code stands for, and fails unless the
+// actor can see it.
 func (s *Service) BoardID(ctx context.Context, ref core.ID) (core.ID, error) {
 	a, err := core.ActorFrom(ctx)
 	if err != nil {
 		return "", err
 	}
-	return s.boardID(ctx, a.OwnerID, ref)
+	b, _, err := s.board(ctx, a, ref)
+	return b.ID, err
 }
 
 // claim gives a board a code. One it had before is still its own.
@@ -94,7 +101,11 @@ func (w *write) claim(ctx context.Context, board core.ID, code string) error {
 	if err != nil || has == board {
 		return err
 	}
-	b, err := w.s.store.Board(ctx, w.owner, has)
+	b, _, err := w.s.store.Board(ctx, w.actor.PersonID, has)
+	if core.KindOf(err) == core.KindNotFound {
+		// Its name is none of their business.
+		return core.Conflict("The code %s is taken. Choose another one.", code)
+	}
 	if err != nil {
 		return err
 	}

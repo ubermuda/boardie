@@ -18,6 +18,7 @@ import (
 	"github.com/ubermuda/boardie/internal/config"
 	"github.com/ubermuda/boardie/internal/core"
 	"github.com/ubermuda/boardie/internal/database"
+	"github.com/ubermuda/boardie/internal/gravatar"
 	"github.com/ubermuda/boardie/internal/live"
 	"github.com/ubermuda/boardie/internal/mail"
 	"github.com/ubermuda/boardie/internal/mcpserver"
@@ -56,8 +57,9 @@ func New(ctx context.Context, c config.Config, version string) (*App, error) {
 			return nil, err
 		}
 	}
-	a.Boards = boards.NewService(d, d, d)
-	a.Access = access.NewService(d, d, d, mailer, c.URL)
+	signs := live.NewSigns()
+	a.Boards = boards.NewService(d, d, d, signs)
+	a.Access = access.NewService(d, d, d, a.Boards, mailer, c.URL)
 	files, err := attachments.OpenFiles(ctx, c.Files)
 	if err != nil {
 		d.Close()
@@ -68,6 +70,7 @@ func New(ctx context.Context, c config.Config, version string) (*App, error) {
 		return nil, err
 	}
 	a.Hub = live.NewHub(d, d)
+	a.Hub.On(signs.Handle)
 	grants, err := oauth.New(ctx, d, d, a.Access, c.URL)
 	if err != nil {
 		d.Close()
@@ -93,7 +96,7 @@ func New(ctx context.Context, c config.Config, version string) (*App, error) {
 		hidden = gateways()
 	}
 	a.API = api.New(api.Deps{
-		Config: c, Version: version, Boards: a.Boards, Access: a.Access, OAuth: grants, Attachments: a.Files, Updates: a.Updates, Hub: a.Hub, Journal: d,
+		Config: c, Version: version, Boards: a.Boards, Access: a.Access, OAuth: grants, Attachments: a.Files, Updates: a.Updates, Gravatar: gravatar.New(c.Gravatar), Hub: a.Hub, Signs: signs, Journal: d,
 		Network:  access.Network{Base: c.Base, Proxies: c.Proxies, Gateways: hidden},
 		Sessions: d.Sessions(), Ping: d.Ping, Stopping: stopping, BrowserSecret: browsers,
 	})

@@ -1,37 +1,39 @@
-import { Contrast, Eye, Lock, Pause, Pencil, Play, RefreshCw, SquareTerminal } from 'lucide'
+import { CircleUserRound, Contrast, Eye, ImageUp, Palette, Pause, Pencil, Play, RefreshCw, SquareTerminal, UserRound, Users } from 'lucide'
 import { Fragment, type ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ApiError, call, get } from './api'
 import { Page } from './bar'
+import { Menu } from './cardmenu'
 import { Choose } from './choose'
-import { anyKept, forget } from './drafts'
 import { harnesses, skill, skillRef, type Step } from './harnesses'
 import { letters, setLetters } from './keyboard'
+import { leave, Out, Switch } from './me'
 import { About, apple, install, offer, title } from './install'
-import { go, path } from './router'
-import { canEdit, loadAgents, online, problem, repo, run, session, shownAgents, track } from './store'
+import { go } from './router'
+import { canEdit, loadAgents, loadPeople, online, problem, repo, run, session, setMe, shownAgents, shownPeople, track } from './store'
 import { seasonal, setSeasonal } from './seasons'
 import { setTheme, theme, type Theme } from './theme'
 import { copy, toast } from './toast'
-import type { Agent, SignInSettings, Updates } from './types'
+import type { Agent, Ask, Invite, Me, PersonRef, Session, SignInSettings, Somebody, Updates } from './types'
 import { logos, pictures } from './faces'
-import { Act, Down, Face, focus, icon, later, plural, Plus, Pop, question, saving, State, useLeave, Wait, when, Seg } from './ui'
+import { Act, Down, Edit, Face, focus, icon, later, list, Mug, Opener, plural, Pop, question, saving, State, useLeave, Wait, when, Seg, Join } from './ui'
 
 // The sign-in page uses parts of this file, and doesn't need this one.
 const Markdown = later(() => import('./rest').then((m) => m.Markdown))
-const parts = [['', 'Agents and scripts', icon(SquareTerminal, 18)], ['sign-in', 'Sign-in', icon(Lock, 18)], ['appearance', 'Appearance', icon(Contrast, 18)], ['updates', 'Updates', icon(RefreshCw, 18)]] as const
+const parts = [['', 'You', icon(UserRound, 18)], ['people', 'People', icon(Users, 18)], ['agents', 'Agents and scripts', icon(SquareTerminal, 18)], ['appearance', 'Appearance', icon(Contrast, 18)], ['updates', 'Updates', icon(RefreshCw, 18)]] as const
 
 const inView = (tab: HTMLElement | null) => tab?.scrollIntoView({ block: 'nearest', inline: 'center' })
 
 export function SettingsScreen({ tab }: { tab: string }) {
-  const [id, title, Icon] = parts.find(([x]) => x === tab) ?? parts[0]
-  const locked = id !== 'appearance' && id !== 'updates' && !session.value.signedIn
+  // Who else uses this Boardie, and its updates, are only for the owner.
+  const mine = parts.filter(([x]) => session.value.person!.owner || x !== 'people' && x !== 'updates')
+  const [id, title, Icon] = mine.find(([x]) => x === tab) ?? mine[0]!
   return (
     <Page><div class="wrap set">
       <h1>Settings</h1>
-      <nav class="tabs" aria-label="Settings">{parts.map(([x, label, I]) => <a key={x} class="tab" ref={id === x ? inView : undefined} aria-current={id === x ? 'page' : undefined} href={'/settings' + (x && '/' + x)}><I />{label}</a>)}</nav>
+      <nav class="tabs" aria-label="Settings">{mine.map(([x, label, I]) => <a key={x} class="tab" ref={id === x ? inView : undefined} aria-current={id === x ? 'page' : undefined} href={'/settings' + (x && '/' + x)}><I />{label}</a>)}</nav>
       <section class="sheet" key={id} aria-labelledby="part">
-        {locked ? <SignInFirst /> : <><div class="sect"><Icon /><h2 id="part">{title}</h2></div><div class="in">{id === 'updates' ? <News /> : id === 'appearance' ? <Appearance /> : id === 'sign-in' ? <SignIn /> : <Agents />}</div></>}
+        <div class="sect"><Icon /><h2 id="part">{title}</h2></div><div class="in">{id === 'updates' ? <News /> : id === 'appearance' ? <Appearance /> : id === 'agents' ? <Agents /> : id === 'people' ? <People /> : <You />}</div>
       </section>
       <p class="foot"><a data-plain href="/api">API<span class="room"> reference</span></a><a data-plain href="/source.tar.gz">Source code</a><Version /></p>
     </div></Page>
@@ -44,10 +46,6 @@ function Version() {
   const { version, commit } = session.value
   return <span>{version === 'dev' ? 'Built from source' : <><span class={version.includes('+') ? 'room' : ''}>Version </span>{spoken(version)}</>}{commit && <> (<a href={`${repo}/commit/${commit}`} target="_blank" rel="noreferrer">{commit.slice(0, 7)}</a>)</>}</span>
 }
-
-const SignInFirst = () => (
-  <><h2 id="part">Sign in to change this</h2><p class="gapped lead">Sign-in is turned off for your local network, so you’re in without it. These settings decide who has access, so you have to sign in for them.</p><a class="btn" data-plain href={'/sign-in?next=' + encodeURIComponent(path.value)}>Sign in</a></>
-)
 
 /** A form or steps that open in place. When asked for, it scrolls into view once it has slid out. Escape closes it, and so does leaving it empty when `leave` is given. */
 function Box({ asked = true, close, leave, children }: { asked?: boolean; close?: () => void; leave?: () => void; children: ComponentChildren }) {
@@ -64,7 +62,7 @@ function Box({ asked = true, close, leave, children }: { asked?: boolean; close?
 const kinds = [{ id: 'full', label: 'Full access', name: 'Full access', icon: icon(Pencil, 14) }, { id: 'read', label: 'Read-only', name: 'Read-only', icon: icon(Eye, 14) }] as const
 /** What a new agent or script may do. */
 export const Access = ({ reads, set }: { reads: boolean; set: (reads: boolean) => void }) => (
-  <div><p class="l">Access</p><Seg label="Access" options={kinds.map(({ id, label }) => ({ id, label }))} value={reads ? 'read' : 'full'} pick={(id) => set(id === 'read')} /><p class="hint under" aria-live="polite">{reads ? 'It can see everything on your boards, and change nothing.' : 'It can see, change, and delete anything on your boards.'}</p></div>
+  <div><p class="l">Access</p><Seg label="Access" options={kinds.map(({ id, label }) => ({ id, label }))} value={reads ? 'read' : 'full'} pick={(id) => set(id === 'read')} /><p class="hint under" aria-live="polite">{reads ? 'It can see everything that you can see, and change nothing.' : 'On each board, it can see, change, and delete what you can.'}</p></div>
 )
 /** Where the name of an agent or script shows. */
 export const shownWhere = (reads: boolean) => reads ? 'Shown in your settings.' : 'Shown next to every change it makes.'
@@ -88,11 +86,11 @@ function Agents() {
   if (!all) return <Wait />
   return (
     <>
-      <p class="soft">Connect AI agents and scripts to your boards. Each one can do anything you can do on a board, unless you make it read-only. Its changes show under its name.</p>
+      <p class="soft">Connect your AI agents and scripts. On each board, they can do what you can do there, unless you make them read-only. Other people see them as yours.</p>
       {none && <p>Nothing is connected yet.</p>}
       <div class="acts wraps">
-        <button class="btn" ref={connect} disabled={made} aria-expanded={box === 'connect'} onClick={() => show(box === 'connect' ? null : 'connect')}><Plus />Connect an agent</button>
-        <button class="btn sec" ref={key} disabled={made} aria-expanded={box === 'key'} onClick={() => show(box === 'key' ? null : 'key')}><Plus />Create a key</button>
+        <Opener open={box === 'connect'} button={connect} disabled={made} onClick={() => show(box === 'connect' ? null : 'connect')}>Connect an agent</Opener>
+        <Opener open={box === 'key' && !made} class="sec" button={key} disabled={made} onClick={() => show(box === 'key' ? null : 'key')}>Create a key</Opener>
       </div>
       {box === 'connect' && <Connect key="connect" asked={asked} close={close} done={!none} makeKey={() => show('key')} />}
       {box === 'key' && <AddKey key="key" close={close} leave={() => setOpen((o) => o === 'key' ? null : o)} made={() => setMade(true)} />}
@@ -132,8 +130,8 @@ function Code({ text, first }: { text: string; first?: boolean }) {
   )
 }
 
-const active = (a: Agent) => a.lastActiveAt ? 'Last active: ' + when(a.lastActiveAt).replace(/^./, (c) => c.toLowerCase()) : 'Not used yet'
-export const about = (a: Agent) => `${a.kind === 'key' ? `Uses a key ending in ${a.keyEnding}` : 'Approved in the browser'}. ${active(a)}`
+export const active = (a: { lastActiveAt?: string | undefined }) => a.lastActiveAt ? 'Last active: ' + when(a.lastActiveAt).replace(/^./, (c) => c.toLowerCase()) : 'Not used yet'
+export const about = (a: Agent) => a.kind === 'key' ? `Uses a key ending in ${a.keyEnding}` : 'Approved in the browser'
 
 const intoView = (el: HTMLElement | null) => el?.parentElement!.scrollIntoView({ block: 'nearest' })
 
@@ -195,14 +193,17 @@ function AgentLine({ a }: { a: Agent }) {
       {draft !== null ? <input class="nm" aria-label="Name" aria-invalid={!!error} ref={start} maxLength={80} autocomplete="off" value={draft} onInput={(e) => setDraft(e.currentTarget.value)} onBlur={save}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); byKey.current = true; save() } if (e.key === 'Escape') { e.preventDefault(); byKey.current = true; stop() } }} />
         : <><button class="nm" ref={button} data-tip="Click to rename" onClick={edit}>{name}</button><State id={a.id} /></>}
-      {error ? <p role="alert" class="alert">{error}</p> : <div class="hint has">{paused && <span class="strong">Paused</span>}<Choose plain label={`Access of ${name}`} value={readOnly ? 'read' : 'full'} options={[...kinds]} pick={(id) => set({ readOnly: id === 'read' })} /><span>{about(a)}</span></div>}</div>
+      {error ? <p role="alert" class="alert">{error}</p> : <div class="hint has">{paused && <span class="strong">Paused</span>}<Choose plain label={`Access of ${name}`} value={readOnly ? 'read' : 'full'} options={[...kinds]} pick={(id) => set({ readOnly: id === 'read' })} /><span>{about(a)}</span></div>}<p class="hint">{active(a)}</p></div>
       <div class="acts"><button class="btn sm sec" aria-label={`${paused ? 'Resume' : 'Pause'} ${name}`} onClick={() => set({ paused: !paused })}>{paused ? <Go /> : <Stop />}{paused ? 'Resume' : 'Pause'}</button>
       <button class="btn sm sec" onClick={cut}>Disconnect</button></div>
     </div>
   )
 }
 
-function useForm() {
+export const Email = ({ value, set, first }: { value: string; set: (v: string) => void; first?: boolean }) => <div><label class="l" for="ie">Email</label><input class="field" id="ie" type="email" autocomplete="username" ref={first ? focus : undefined} value={value} onInput={(e) => set(e.currentTarget.value)} /></div>
+export const Password = ({ value, set, fresh, first, id = 'ip', label = 'Password', hint = '' }: { value: string; set: (v: string) => void; /** One to choose. */ fresh?: boolean; first?: boolean; id?: string; label?: string; hint?: string }) => <div><label class="l" for={id}>{label}</label><input class="field" id={id} type="password" autocomplete={fresh ? 'new-password' : 'current-password'} ref={first ? focus : undefined} value={value} onInput={(e) => set(e.currentTarget.value)} />{fresh && <p class="hint under">At least 10 characters.{hint}</p>}</div>
+
+export function useForm() {
   const [error, setError] = useState(''), [busy, setBusy] = useState(false)
   const send = async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
     if (busy) return
@@ -211,7 +212,7 @@ function useForm() {
     try { return await fn() } catch (e) { setError(e instanceof ApiError ? e.message : 'The server can’t be reached. Try again.') } finally { setBusy(false) }
     return
   }
-  return { send, busy, alert: error && <p role="alert" class="alert">{error}</p> }
+  return { send, busy, setError, alert: error && <p role="alert" class="alert">{error}</p> }
 }
 
 function AddKey({ close, leave, made }: { close: () => void; leave: () => void; made: () => void }) {
@@ -237,25 +238,30 @@ function AddKey({ close, leave, made }: { close: () => void; leave: () => void; 
       <form class="stack" onSubmit={make}>
         <div><label class="l" for="ag">Name</label><input class="field" id="ag" ref={focus} maxLength={80} autocomplete="off" value={name} onInput={(e) => setName(e.currentTarget.value)} /><p class="hint under">{shownWhere(reads)} For example: Backup script.</p>{alert}</div>
         <Access reads={reads} set={setReads} />
-        <div class="acts"><button class="btn" type="submit" {...saving(busy)}>Create key</button><button class="btn sec" type="button" onClick={close}>Cancel</button></div>
+        <div class="acts"><button class="btn" type="submit" {...saving(busy)}>Create key</button></div>
       </form>
     </Box>
   )
 }
 
-/* Sign-in */
+/* People */
 
-const networks = [['ask', 'Ask me to sign in', 'As on any other network.'], ['skip', 'No sign-in', 'Anyone on your local network can open the app and change everything on the boards.']] as const
+const networks = [['ask', 'Ask everyone to sign in', 'As on any other network.'], ['skip', 'No sign-in', 'Anyone on your local network picks who they are, or adds themselves. Only people with a password have to enter it.']] as const
 /** With `hidden`, no sign-in also counts visits as local that Docker hides, and says so. */
-export function Networks({ value, pick, only, hidden }: { value: string; pick: (v: 'ask' | 'skip') => void; only?: boolean; hidden?: boolean }) {
-  return <>{networks.map(([id, label, text]) => <Option key={id} on={value === id} off={!!only && value !== id} pick={() => pick(id)}><span class="strong">{label}{value === id && <State id="networks" />}</span><span class="hint">{hidden && id === 'skip' ? 'Anyone who can reach the app gets in, even from a public network, because Docker hides where visits come from.' : text}</span></Option>)}</>
+export function Networks({ value, pick, hidden }: { value: string; pick: (v: 'ask' | 'skip') => void; hidden?: boolean }) {
+  return <>{networks.map(([id, label, text]) => <Option key={id} on={value === id} pick={() => pick(id)}><span class="strong">{label}{value === id && <State id="networks" />}</span><span class="hint">{hidden && id === 'skip' ? 'Anyone who can reach the app picks who they are, even from a public network, because Docker hides where visits come from.' : text}</span></Option>)}</>
 }
-const Option = ({ on, off, pick, children }: { on: boolean; off?: boolean; pick: () => void; children: ComponentChildren }) => <button type="button" class="opt" aria-pressed={on} disabled={off} onClick={pick}><span class="dot" /><span>{children}</span></button>
+const Option = ({ on, pick, children }: { on: boolean; pick: () => void; children: ComponentChildren }) => <button type="button" class="opt" aria-pressed={on} onClick={pick}><span class="dot" /><span>{children}</span></button>
 
 const fromPublic = (hiddenIsLocal: boolean) => hiddenIsLocal ? 'Visits from a public network need sign-in, unless Docker hides where they come from.' : 'Visits from a public network always need sign-in.'
+/** One thing to turn on or off. `id` is also what says that it is being saved. */
+const Toggle = ({ class: c = 'row', id, label, hint, on, off, set }: { class?: string; id: string; label: string; hint: string; on: boolean; off?: boolean | undefined; set: (on: boolean) => void }) => (
+  <div class={c}><div class="mid"><h3 id={id}>{label} <State id={id} /></h3><p class="hint">{hint}</p></div><button type="button" class="switch" role="switch" aria-checked={on} aria-labelledby={id} disabled={off} onClick={() => set(!on)}><span /></button></div>
+)
+
 /** For visits whose address Docker hides, once local ones don’t have to sign in. */
 const HiddenVisits = ({ on, off, set }: { on: boolean; off?: boolean; set: (on: boolean) => void }) => (
-  <div class="also hid"><div class="mid"><h3 id="hid">Count visits that Docker hides as local <State id="hidden-visits" /></h3><p class="hint">Docker hides where some visits come from. On a Mac it hides all of them. With this on, those get in without sign-in too. That includes visits from a public network, if the app can be reached from there.</p></div><button type="button" class="switch" role="switch" aria-checked={on} aria-labelledby="hid" disabled={off} onClick={() => set(!on)}><span /></button></div>
+  <Toggle class="also hid" id="hidden-visits" label="Count visits that Docker hides as local" hint="Docker hides where some visits come from. On a Mac it hides all of them. With this on, those get in without sign-in too. That includes visits from a public network, if the app can be reached from there." on={on} off={off} set={set} />
 )
 
 const why: Record<string, string> = {
@@ -264,64 +270,261 @@ const why: Record<string, string> = {
   address: 'This isn’t the app’s own address, so it always has to sign in here.',
 }
 
-function SignIn() {
+/** What the person can change about how they get in, and the owner about how everyone does. */
+function useSignIn() {
   const [s, set] = useState<SignInSettings | null>(null)
-  const [changing, setChanging] = useState(false), opener = useRef<HTMLButtonElement>(null)
-  const leave = () => setChanging(false), close = () => { leave(); opener.current?.focus() }
   const load = () => call<SignInSettings>('GET', '/settings/sign-in').then((a) => set(a.data), () => { problem.value = 'The settings couldn’t be loaded. Try again.' })
-  useEffect(() => {
-    load()
-    loadAgents().catch(() => { problem.value = 'Your agents and scripts couldn’t be loaded. Try again.' })
-    const result = new URLSearchParams(location.search).get('oidc')
-    if (result) { if (result === 'connected') toast(`${session.value.oidcName} is connected`, 'done'); else problem.value = `Connecting ${session.value.oidcName} didn’t work. Try again.`; history.replaceState(history.state, '', location.pathname) }
-  }, [])
-  if (!s) return <Wait />
-  const pick = async (v: 'ask' | 'skip') => {
-    const was = s
-    set({ ...s, localSignIn: v })
-    if (!await run('PATCH', '/settings/sign-in', { localSignIn: v }, 'networks')) set(was)
+  useEffect(() => { load() }, [])
+  return { s, set, load }
+}
+
+function People() {
+  const all = shownPeople.value, { s, set, load } = useSignIn()
+  const [inviting, setInviting] = useState<Invite | 'form' | null>(null), opener = useRef<HTMLButtonElement>(null), [next, setNext] = useState<Partial<SignInSettings> | null>(null), [asking, setAsking] = useState(false)
+  useEffect(() => { loadPeople().catch(() => { problem.value = 'The people couldn’t be loaded. Try again.' }) }, [])
+  if (!s || !all) return <Wait />
+  const closed = !s.email && !s.oidcLinked, close = () => { setInviting(null); opener.current?.focus() }
+  const save = async (v: Partial<SignInSettings>, id: string) => {
+    set((now) => ({ ...now!, ...v }))
+    await run('PATCH', '/settings/sign-in', v, id)
+    again()
   }
-  const hide = async (on: boolean) => {
-    set({ ...s, hiddenIsLocal: on })
-    if (!await run('PATCH', '/settings/sign-in', { hiddenIsLocal: on }, 'hidden-visits')) return set(s)
-    load() // whether this connection counts as local
+  const again = () => {
+    load() // also whether this connection counts as local
+    loadPeople().catch(() => {})
   }
-  const link = async () => { const r = await run<{ url: string }>('POST', '/oidc/start', { link: true }); if (r) location.assign(r.url); return r }
-  // Where nobody has to sign in, everything can still be read, so nothing is thrown away.
-  const open = s.local && s.localSignIn === 'skip'
-  const leaveNow = async () => { const ok = await run('DELETE', '/session'); if (ok) { if (!open) forget(); location.assign('/') } return ok }
-  const signOut = async () => {
-    if (open || !anyKept()) return leaveNow()
-    question.value = { title: 'Sign out?', text: 'This browser has descriptions or comments that aren’t saved. They will be lost.', label: 'Sign out', wait: true, yes: leaveNow }
+  // The owner needs a way in first, and gets the form for it right there.
+  const strict = (v: Partial<SignInSettings>, id: string) => { if (closed) setNext(v); else save(v, id) }
+  const pick = (v: 'ask' | 'skip') => {
+    setNext(null); setAsking(false)
+    if (v === s.localSignIn) return
+    if (v === 'skip') save({ localSignIn: v }, 'networks')
+    else if (all.some((p) => without(p) && !p.owner)) setAsking(true)
+    else ask()
   }
-  const name = session.value.oidcName, closed = !s.email && !s.oidcLinked
-  const unlink = () => { if (!s.email && s.localSignIn !== 'skip') { problem.value = `Nobody could get in without ${name}. Add an email and password first, or choose “No sign-in”.`; return } question.value = { title: `Disconnect ${name}?`, text: s.email ? `You won’t be able to sign in with ${name} until you connect it again. Every other browser is signed out.` : `There is no password, so Boardie will only open on your local network. ${s.local ? 'Browsers on a public network are signed out.' : 'This browser isn’t on it, so it is signed out too.'}`, label: 'Disconnect', wait: true, yes: async () => { if (await run('DELETE', '/oidc')) { if (!s.email) return location.reload(); await load(); toast(`${name} is disconnected`, 'done') } } } }
-  return (
+  const ask = () => { setAsking(false); strict({ localSignIn: 'ask' }, 'networks') }
+  const hide = (on: boolean) => { setNext(null); (on ? save : strict)({ hiddenIsLocal: on }, 'hidden-visits') }
+  return <>
+    <p class="soft">Everyone who uses this Boardie. They see the boards they make, and the ones that are shared with them.</p>
+    <div class="acts"><Opener open={inviting === 'form'} icon={Join} button={opener} disabled={!!inviting && inviting !== 'form'} onClick={() => setInviting(inviting ? null : 'form')}>Invite someone</Opener></div>
+    {inviting === 'form' && <InviteForm close={close} leave={() => setInviting((i) => i === 'form' ? null : i)} made={setInviting} />}
+    {inviting && inviting !== 'form' && <Sent key={inviting.url} invite={inviting} close={close} />}
+    <Asks />
     <div class="rows">
+      {all.map((p) => <PersonLine key={p.id} p={p} asks={s.localSignIn !== 'skip'} made={setInviting} />)}
       {s.notLocal === 'proxy' && <div class="row"><p class="alert">Boardie doesn’t know the reverse proxy in front of it, so everyone behind it counts as one visitor and has to sign in. List its address in BOARDIE_TRUSTED_PROXIES, and have it send X-Forwarded-For.</p></div>}
-      <div class="row split"><div class="mid"><h3>Email and password</h3><p class="hint">{s.email || 'Not set up'}</p></div><button class="btn sm sec" ref={opener} aria-expanded={changing} onClick={() => setChanging(!changing)}>{s.email ? 'Change password' : <><Plus />Add</>}</button></div>
-      {changing && (s.email ? <ChangePassword close={close} leave={leave} /> : <AddPassword close={close} leave={leave} done={load} />)}
-      {name && <div class="row"><div class="mid"><h3>{name}</h3><p class="hint">{s.oidcLinked ? 'Connected' : 'Not connected yet'}</p></div>
-        {s.oidcLinked ? <button class="btn sm sec" onClick={unlink}>Disconnect</button> : <Act class="btn sm sec" act={link}>Connect</Act>}</div>}
-      <div class="row"><div class="mid"><h3>On your local network</h3><p class="hint">{!closed ? fromPublic(s.localSignIn === 'skip' && s.hiddenIsLocal) : `There is no account, so anyone ${s.hiddenIsLocal ? 'who gets in' : 'on it'} can change these settings too${s.hiddenIsLocal ? '' : ', and nobody gets in from a public network'}. To change that, add an email and password.`}{why[s.notLocal!] && <><br />{why[s.notLocal!]}</>}</p>
-        <div class="opts"><Networks value={s.localSignIn === 'unset' ? 'ask' : s.localSignIn} pick={pick} only={closed} /></div>
-        {s.localSignIn === 'skip' && (s.hiddenIsLocal || s.notLocal === 'hidden') && <HiddenVisits on={s.hiddenIsLocal} off={closed && s.hiddenIsLocal} set={hide} />}</div></div>
-      {!closed && <div class="row"><div class="mid"><h3>This browser</h3><p class="hint">You’re signed in.</p></div><Act class="btn sm sec" act={signOut}>Sign out</Act></div>}
+      <div class="row"><div class="mid"><h3>On your local network</h3><p class="hint">{fromPublic(s.localSignIn === 'skip' && s.hiddenIsLocal)}{why[s.notLocal!] && <><br />{why[s.notLocal!]}</>}</p>
+        <div class="opts"><Networks value={s.localSignIn === 'unset' ? 'ask' : s.localSignIn} pick={pick} /></div>
+        {asking && <Before all={all} yes={ask} close={() => setAsking(false)} />}
+        {next && <AddPassword first={next} close={() => setNext(null)} leave={() => {}} done={again} />}
+        {s.localSignIn === 'skip' && (s.hiddenIsLocal || s.notLocal === 'hidden') && <HiddenVisits on={s.hiddenIsLocal} set={hide} />}</div></div>
     </div>
+  </>
+}
+
+const without = (p: Somebody) => !p.canSignIn && !p.invited
+/** What asking everyone to sign in means for each person, before it happens. */
+function Before({ all, yes, close }: { all: Somebody[]; yes: () => void; close: () => void }) {
+  const n = all.filter((p) => p.canSignIn).length, out = all.filter((p) => without(p) && !p.owner)
+  return (
+    <Box close={close}>
+      <h3>Ask everyone to sign in?</h3>
+      {n > 0 && <p>{n} {n > 1 ? 'people have' : 'person has'} a password already.</p>}
+      <div class="rows">{out.map((p) => <div key={p.id} class="row"><Mug p={p} class="s40" /><div class="mid"><div class="strong">{p.name}</div><p class="hint">{p.trusted ? 'Adds an email and password' : 'Asks you to let them in'} at their next visit</p></div></div>)}</div>
+      <p class="hint">If somebody can’t get in then, you can make them a sign-in link next to their name on this page.</p>
+      <div class="acts"><button class="btn" onClick={yes}>Ask everyone</button><button class="btn sec" onClick={close}>Cancel</button></div>
+    </Box>
+  )
+}
+const LinkFor = ({ p, made }: { p: Somebody; made: (i: Invite) => void }) => <Act class="btn sm sec" act={async () => { const r = await run<Invite>('POST', `/people/${p.id}/invite`); if (r) made(r); return r }}>{p.invited ? 'New link' : 'Make a sign-in link'}</Act>
+
+/** Browsers that only picked a name, and want to add a password for it. */
+function Asks() {
+  const [all, setAll] = useState<Ask[]>([]), { asks } = session.value
+  useEffect(() => { if (asks) get<Ask[]>('/people/asks').then(setAll, () => {}); else setAll([]) }, [asks])
+  const answer = async (a: Ask, allow: boolean) => { const ok = await run('POST', '/people/asks/' + a.id, { allow }); if (ok) toast(allow ? `${a.person.name} can add a password now` : 'Refused', 'done'); return ok }
+  return <>{all.map((a) => <Box key={a.id} asked={false}><div class="has"><Mug p={a.person} class="s40" /><div class="mid"><h3>Is this {a.person.name}?</h3><p class="hint">{a.browser} · {when(a.at)}</p></div></div><p>Somebody picked this name there, and wants to add an email and password. If you allow it, only they get in as {a.person.name}.</p><div class="acts"><Act class="btn" act={() => answer(a, true)}>Allow</Act><Act class="btn sec" act={() => answer(a, false)}>Refuse</Act></div></Box>)}</>
+}
+
+/** For a browser that only picked a name. It goes on by itself once the owner says yes. */
+export function Vouch() {
+  const { person, known } = session.value, me = (person ?? known)!, waits = me.asked === 'asking'
+  const look = () => get<Session>('/session').then((s) => { session.value = s }, () => {})
+  useEffect(() => { const t = waits && setInterval(look, 3000); return () => clearInterval(t || 0) }, [waits])
+  return <>
+    <p>{waits ? `Waiting for ${me.owner ? 'you to allow it there' : 'the owner to allow it'}, in Settings > People.`
+      : me.asked ? 'The owner refused this.'
+      : `This browser only picked your name, so ${me.owner ? 'allow this in the one where you set up Boardie. If that one is gone, run “boardie reset-password” on the server.' : 'the owner has to allow this first. That way nobody else can take your place.'}`}</p>
+    {waits ? <Wait /> : <Act class="btn" act={async () => { const ok = await run('POST', '/me/ask'); await look(); return ok }}>{me.asked ? 'Ask again' : me.owner ? 'Ask there' : 'Ask the owner'}</Act>}
+  </>
+}
+
+const Tag = ({ children }: { children: ComponentChildren }) => <span class="tag">{children}</span>
+
+/** With `asks`, everyone has to sign in, so somebody without a password needs a link to get in again. */
+function PersonLine({ p, asks, made }: { p: Somebody; asks: boolean; made: (i: Invite) => void }) {
+  const me = p.id === session.value.person!.id
+  const boards = p.onlyAdminOf ? ` ${plural(p.onlyAdminOf, 'board')} that only ${p.name} manages ${p.onlyAdminOf === 1 ? 'becomes' : 'become'} yours.` : ''
+  const remove = () => { question.value = { title: `Remove ${p.name}?`, text: p.invited ? 'Their link stops working.' : `${p.name} and their agents lose access right away. Their comments and changes stay, under the same name.${boards}`, label: 'Remove', wait: true, yes: async () => { if (await run('DELETE', '/people/' + p.id)) { toast(`${p.name} is removed`, 'deleted'); loadPeople().catch(() => {}) } } } }
+  const until = p.inviteUntil && new Date(p.inviteUntil)
+  const about = p.invited ? until && +until > Date.now() ? `The link works until ${until.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}` : 'The link doesn’t work any more'
+    : <>{p.email || !p.canSignIn && (asks ? p.trusted ? 'Adds a password at their next visit' : 'No password, so they can’t sign in' : 'No password, so only on your local network')}{(p.email || !p.canSignIn) && <br />}{me ? 'This is you' : active(p)}</>
+  return (
+    <div class="row agent"><Mug p={p} class="s40" /><div class="mid"><div class="strong">{p.name}{p.owner && <Tag>Owner</Tag>}{p.invited && <Tag>Invited</Tag>}</div><p class="hint">{about}</p></div>
+      {!me && <div class="acts">{(p.invited || asks && !p.canSignIn) && <LinkFor p={p} made={made} />}<button class="btn sm sec" aria-label={`Remove ${p.name}`} onClick={remove}>Remove</button></div>}</div>
   )
 }
 
-function AddPassword({ close, leave, done }: { close: () => void; leave: () => void; done: () => void }) {
-  const [email, setEmail] = useState(''), [password, setPassword] = useState('')
-  const { send, busy, alert } = useForm()
+const Sent = ({ invite, close }: { invite: Invite; close: () => void }) => <Box><div><h3>Send this link to {invite.person.name}</h3><p class="hint">{!invite.person.invited && 'They open it, and choose an email and password. '}It works once, for 7 days, and can’t be shown again. Boardie doesn’t send it for you.</p></div><Code text={invite.url} first /><div class="acts"><button class="btn" onClick={close}>Done</button></div></Box>
+/** To invite somebody to one board. `children` asks what they can do there, and `add` puts them on it. */
+export function Inviting({ close, leave, add, sent, children }: { close: () => void; leave: () => void; add: (person: string) => Promise<unknown>; sent: () => void; children: ComponentChildren }) {
+  const [made, setMade] = useState<Invite | null>(null)
+  return made ? <Sent invite={made} close={close} /> : <InviteForm close={close} leave={leave} made={(i) => { setMade(i); sent() }} add={add}>{children}</InviteForm>
+}
+
+function InviteForm({ close, leave, made, add, children }: { close: () => void; leave: () => void; made: (i: Invite) => void; add?: (person: string) => Promise<unknown>; children?: ComponentChildren }) {
+  const [name, setName] = useState(''), { send, busy, alert } = useForm()
+  const invite = async () => { const r = await call<Invite>('POST', '/invites', { name }); await add?.(r.data.person.id); return r }
   return (
     <Box close={close} leave={leave}>
-      <p>With these you can sign in from any network. From then on, changing who has access needs them too, also on your local network.</p>
-      <form class="stack" onSubmit={async (e) => { e.preventDefault(); if (await send(() => call('PUT', '/password', { email, password }))) { session.value = { ...session.value, noPassword: false }; done(); close(); toast('Email and password added', 'done') } }}>
-        <div><label class="l" for="ae">Email</label><input class="field" id="ae" type="email" autocomplete="username" ref={focus} value={email} onInput={(e) => setEmail(e.currentTarget.value)} /></div>
-        <div><label class="l" for="ap">Password</label><input class="field" id="ap" type="password" autocomplete="new-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} /><p class="hint under">At least 10 characters.</p></div>
+      <h3>Invite someone</h3>
+      <form class="stack" onSubmit={async (e) => { e.preventDefault(); const r = await send(invite); if (r) { made(r.data); loadPeople().catch(() => {}) } }}>
+        <div><label class="l" for="in">Name</label><input class="field" id="in" ref={focus} maxLength={80} autocomplete="off" value={name} onInput={(e) => setName(e.currentTarget.value)} /><p class="hint under">They can still change it.</p>{alert}</div>
+        {children}
+        <div class="acts"><button class="btn" type="submit" {...saving(busy)}>Make a link</button></div>
+      </form>
+    </Box>
+  )
+}
+
+/* You */
+
+export const hues = ['blue', 'rose', 'green', 'violet', 'teal', 'orange', 'amber', 'lime'] as const
+export type Hue = typeof hues[number]
+export const Hues = ({ value, pick }: { value: string; pick: (c: Hue) => void }) => (
+  <div><p class="l">Color</p><div class="hues" role="group" aria-label="Color">{hues.map((c) => <button key={c} type="button" class="face who" data-f={c} aria-label={c} aria-pressed={c === value} onClick={() => pick(c)} />)}</div></div>
+)
+
+const Pen = icon(Pencil), Upload = icon(ImageUp), Globe = icon(CircleUserRound), Off = icon(Palette)
+function You() {
+  const { s, load } = useSignIn(), me = session.value.person!, { oidcName: name, picks } = session.value
+  const [changing, setChanging] = useState(false), opener = useRef<HTMLButtonElement>(null)
+  const face = useRef<HTMLButtonElement>(null), file = useRef<HTMLInputElement>(null), [menu, setMenu] = useState<{ keys: boolean } | null>(null), [box, setBox] = useState<File | 'gravatar' | null>(null)
+  const shut = () => setChanging(false), close = () => { shut(); opener.current?.focus() }
+  useEffect(() => {
+    loadAgents().catch(() => { problem.value = 'Your agents and scripts couldn’t be loaded. Try again.' })
+    const result = new URLSearchParams(location.search).get('oidc')
+    if (result) { if (result === 'connected') toast(`${name} is connected`, 'done'); else problem.value = `Connecting ${name} didn’t work. Try again.`; history.replaceState(history.state, '', location.pathname) }
+  }, [])
+  if (!s) return <Wait />
+  const change = async (v: Partial<Pick<Me, 'name' | 'recap'> & { color: Hue }>, id = 'me') => {
+    const was = { name: me.name, color: me.color, recap: me.recap }
+    if (!canEdit()) return
+    setMe(v)
+    if (!await run('PATCH', '/me', v, id)) setMe(was)
+  }
+  const plain = async () => { const p = await run<PersonRef>('DELETE', '/me/picture', undefined, 'me'); if (p) setMe({ ...p, picture: '' }); return p }
+  const link = async () => { const r = await run<{ url: string }>('POST', '/oidc/start', { link: true }); if (r) location.assign(r.url); return r }
+  const unlink = () => {
+    if (!s.email && s.localSignIn !== 'skip') { problem.value = `You couldn’t get in without ${name}. Add an email and password first.`; return }
+    question.value = { title: `Disconnect ${name}?`, text: s.email ? `You won’t be able to sign in with ${name} until you connect it again. You are signed out in every other browser.` : `You have no password, so you will only get in on your local network. ${s.local ? 'You are signed out in browsers on a public network.' : 'This browser isn’t on it, so you are signed out here too.'}`, label: 'Disconnect', wait: true, yes: async () => { if (await run('DELETE', '/oidc')) { if (!s.email) return location.reload(); await load(); toast(`${name} is disconnected`, 'done') } } }
+  }
+  const unbox = () => { setBox(null); face.current?.focus() }
+  const fold = () => { setMenu(null); face.current?.focus() }, r = menu && face.current!.getBoundingClientRect()
+  const item = (Icon: typeof Pen, text: string, act: () => void, off = false) => <button class="item" role="menuitem" disabled={off} onClick={() => { fold(); act() }}><Icon />{text}</button>
+  return <>
+    <div class="that"><button class="mug" ref={face} data-tip="Change your picture" aria-label="Change your picture" aria-haspopup="menu" aria-expanded={!!menu} onClick={(e) => setMenu({ keys: !e.detail })}><Mug p={me} class="s64" /><span><Pen /></span></button><input type="file" accept="image/*" hidden ref={file} onChange={(e) => { setBox(e.currentTarget.files?.[0] ?? null); e.currentTarget.value = '' }} /><div><label class="l" for="me">Name<State id="me" /></label><Edit id="me" maxLength={80} autocomplete="off" value={me.name} save={(v) => change({ name: v })} /><p class="hint under">Others see it next to what you change.</p></div></div>
+    {!me.picture && <Hues value={me.color} pick={(color) => change({ color })} />}
+    {box && (box === 'gravatar' ? <Gravatar email={s.email} close={unbox} /> : <Crop key={box} file={box} close={unbox} />)}
+    {r && <div class="veil" onClick={(e) => { if (e.target === e.currentTarget) fold() }}>
+      <Menu x={r.left} y={r.bottom + 6} above={r.top - 6} width={210} label="Your picture" take={menu.keys || 'menu'} close={fold}>
+        {item(Upload, 'Upload a picture', () => file.current!.click())}
+        {item(Globe, 'Use your Gravatar', () => setBox('gravatar'))}
+        {item(Off, 'Use a color instead', plain, !me.picture)}
+      </Menu>
+    </div>}
+    <div class="rows">
+      <div class="row split"><div class="mid"><h3>Email and password</h3><p class="hint">{s.email || (s.oidcLinked || !picks ? 'Not set up' : `Not set up, so anyone on this network can pick “${me.name}”. With a password only you can, and you can sign in from any other network.`)}</p></div><Opener open={changing} class="sm sec" icon={s.email ? Pen : undefined} button={opener} onClick={() => setChanging(!changing)}>{s.email ? 'Change password' : 'Add'}</Opener></div>
+      {changing && (s.email ? <ChangePassword close={close} leave={shut} /> : <AddPassword close={close} leave={shut} done={load} />)}
+      {name && <div class="row"><div class="mid"><h3>{name}</h3><p class="hint">{s.oidcLinked ? 'Connected' : 'Not connected yet'}</p></div>
+        {s.oidcLinked ? <button class="btn sm sec" onClick={unlink}>Disconnect</button> : <Act class="btn sm sec" act={link}>Connect</Act>}</div>}
+      <Toggle id="recap" label="Tell me what changed while I was away" hint="A message on each board, on all of your devices. Without it, “Recent changes” in the menu of a board still shows everything." on={me.recap} set={(recap) => change({ recap }, 'recap')} />
+      <div class="row"><div class="mid"><h3>This device</h3><p class="hint">{picks ? `It remembers that you are ${me.name}.` : 'You’re signed in.'}</p></div><Act class="btn sm sec" quiet act={leave}>{picks ? <><Switch />Switch person</> : <><Out />Sign out</>}</Act></div>
+    </div>
+  </>
+}
+
+/** Somebody moves and zooms their picture under a circle. What it shows is what is sent. */
+function Crop({ file, close }: { file: File; close: () => void }) {
+  const [img, setImg] = useState<ImageBitmap | null>(null), [{ x, y, zoom }, set] = useState({ x: 0, y: 0, zoom: 1 })
+  const ref = useRef<HTMLCanvasElement>(null), fingers = useRef(new Map<number, PointerEvent>())
+  useEffect(() => { createImageBitmap(file, { resizeWidth: 1600, resizeQuality: 'high' }).then(setImg, () => { close(); problem.value = 'That picture can’t be opened. Choose a PNG, JPEG, GIF, or WebP file.' }) }, [])
+  // `x` and `y` are how far its middle is from the middle of the circle. Both count in widths of the circle.
+  const short = img ? Math.min(img.width, img.height) : 1, wide = img ? img.width / short : 1, high = img ? img.height / short : 1
+  const move = (dx: number, dy: number, by = 1) => set((s) => {
+    const zoom = Math.min(5, Math.max(1, s.zoom * by)), keep = (v: number, size: number) => { const most = (size * zoom - 1) / 2; return Math.min(most, Math.max(-most, v)) }
+    return { x: keep((s.x * zoom) / s.zoom + dx, wide), y: keep((s.y * zoom) / s.zoom + dy, high), zoom }
+  })
+  useLayoutEffect(() => {
+    const c = ref.current!.getContext('2d')!, n = c.canvas.width, w = wide * zoom * n, h = high * zoom * n
+    c.fillStyle = '#fff'
+    if (img) { c.fillRect(0, 0, n, n); c.drawImage(img, (n - w) / 2 + x * n, (n - h) / 2 + y * n, w, h) }
+  })
+  /** Where the fingers are together, and how far apart. */
+  const hand = () => { const [a, b = a] = [...fingers.current.values()]; return { x: (a!.clientX + b!.clientX) / 2, y: (a!.clientY + b!.clientY) / 2, apart: Math.hypot(a!.clientX - b!.clientX, a!.clientY - b!.clientY) } }
+  const drag = (e: PointerEvent) => {
+    if (!fingers.current.has(e.pointerId)) return
+    const was = hand(), n = ref.current!.clientWidth
+    fingers.current.set(e.pointerId, e)
+    const now = hand()
+    move((now.x - was.x) / n, (now.y - was.y) / n, was.apart ? now.apart / was.apart : 1)
+  }
+  const lift = (e: PointerEvent) => { fingers.current.delete(e.pointerId) }
+  const key = (e: KeyboardEvent) => { const d = { ArrowLeft: [-.02, 0], ArrowRight: [.02, 0], ArrowUp: [0, -.02], ArrowDown: [0, .02] }[e.key]; if (d) { e.preventDefault(); move(d[0]!, d[1]!) } }
+  const save = async () => {
+    const form = new FormData()
+    form.set('file', await new Promise<Blob>((done) => { ref.current!.toBlob((b) => done(b!)) }), 'me.png')
+    const p = await run<PersonRef>('PUT', '/me/picture', form, 'me')
+    if (p) { setMe(p); close() }
+    return p
+  }
+  return (
+    <Box close={close}>
+      <div class="crop" onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); fingers.current.set(e.pointerId, e) }} onPointerMove={drag} onPointerUp={lift} onPointerCancel={lift} onWheel={(e) => { e.preventDefault(); move(0, 0, Math.exp(-e.deltaY / 400)) }}>
+        <canvas width="416" height="416" tabIndex={0} role="application" aria-label="Your picture. Move it with the arrow keys." ref={(el) => { ref.current = el; focus(el) }} onKeyDown={key} />
+      </div>
+      <label class="l">Zoom<input type="range" min="1" max="5" step="any" value={zoom} onInput={(e) => move(0, 0, +e.currentTarget.value / zoom)} /></label>
+      <p class="hint">Drag the picture to move it.</p>
+      <div class="acts"><Act class="btn" quiet disabled={!img} act={save}>Use this picture</Act><button class="btn sec" onClick={close}>Cancel</button></div>
+    </Box>
+  )
+}
+
+function Gravatar({ email: own, close }: { email: string | undefined; close: () => void }) {
+  const [email, setEmail] = useState(own ?? ''), { send, busy, alert } = useForm()
+  return (
+    <Box close={close}>
+      <form class="stack" onSubmit={async (e) => { e.preventDefault(); const p = await send(() => call<PersonRef>('POST', '/me/picture/gravatar', { email })); if (p) { setMe(p.data); close() } }}>
+        <div><label class="l" for="ge">Email address at Gravatar</label><input class="field" id="ge" type="email" required autocomplete="email" ref={focus} value={email} onInput={(e) => setEmail(e.currentTarget.value)} /><p class="hint under">Boardie sends Gravatar a scrambled form of it, and keeps the picture but not the address. If your Gravatar changes, do this again.</p>{alert}</div>
+        <div class="acts"><button class="btn" type="submit" {...saving(busy)}>Use this Gravatar</button><button class="btn sec" type="button" onClick={close}>Cancel</button></div>
+      </form>
+    </Box>
+  )
+}
+
+/** `first` is for what can only change once this is there. */
+function AddPassword({ first, close, leave, done }: { /** What only works with a way to sign in, so it is saved together with that. */ first?: Partial<SignInSettings>; close: () => void; leave: () => void; done: () => void }) {
+  const [email, setEmail] = useState(''), [password, setPassword] = useState('')
+  const { send, busy, alert } = useForm()
+  if (!session.value.person!.trusted) return <Box close={close}><Vouch /></Box>
+  return (
+    <Box close={close} leave={leave}>
+      <p>{first ? 'First add an email and password for yourself, so that you can still get in. Your choice is saved with them.' : 'With these you can sign in from any network. From then on, each new device asks for them, also on your local network.'}</p>
+      <form class="stack" onSubmit={async (e) => { e.preventDefault(); if (await send(() => call('PUT', '/password', { email, password, ...first }))) { setMe({ hasPassword: true }); done(); close(); toast('Email and password added', 'done') } }}>
+        <Email value={email} set={setEmail} first />
+        <Password value={password} set={setPassword} fresh />
         {alert}
-        <div class="acts"><button class="btn" type="submit" {...saving(busy)}>Add</button><button class="btn sec" type="button" onClick={close}>Cancel</button></div>
+        <div class="acts"><button class="btn" type="submit" {...saving(busy)}>Add</button>{first && <button class="btn sec" type="button" onClick={close}>Cancel</button>}</div>
       </form>
     </Box>
   )
@@ -341,21 +544,21 @@ function ChangePassword({ close, leave }: { close: () => void; leave: () => void
     if (!await send(() => call('POST', '/password', { current, password, pauseAgents: pause.map((a) => a.id) }))) return
     close()
     const n = pause.length
-    if (agents.length) toast(`Password changed. ${!n ? 'Your agents and scripts still have access' : `${n > 3 ? `${n} agents and scripts` : new Intl.ListFormat('en').format(pause.map((a) => a.name))} ${n > 1 ? 'are' : 'is'} paused`}.`, 'done', () => go('/settings'), undefined, 'Check them')
-    else toast('Password changed. Other browsers were signed out.', 'done')
+    if (agents.length) toast(`Password changed. ${!n ? 'Your agents and scripts still have access' : `${n > 3 ? `${n} agents and scripts` : list(pause.map((a) => a.name))} ${n > 1 ? 'are' : 'is'} paused`}.`, 'done', () => go('/settings/agents'), undefined, 'Check them')
+    else toast('Password changed. You are signed out in every other browser.', 'done')
   }
   const { send, busy, alert } = useForm()
   return (
     <Box close={close} leave={leave}>
       <form class="stack" onSubmit={save}>
         <input type="text" autocomplete="username" hidden />
-        <div><label class="l" for="pc">Current password</label><input class="field" id="pc" type="password" autocomplete="current-password" ref={focus} value={current} onInput={(e) => setCurrent(e.currentTarget.value)} /></div>
-        <div><label class="l" for="pn">New password</label><input class="field" id="pn" type="password" autocomplete="new-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} /><p class="hint under">At least 10 characters. Every other browser is signed out.</p></div>
+        <Password id="pc" label="Current password" value={current} set={setCurrent} first />
+        <Password label="New password" value={password} set={setPassword} fresh hint=" You are signed out in every other browser." />
         {agents.length > 0 && <div role="group" aria-labelledby="pp"><p class="l" id="pp">Pause agents and scripts</p><p class="hint">They keep their access, unless you pause them here. Do that if someone else may have gotten in. You can resume them at any time.</p>
           {agents.length > 1 && <Tick on={pause.length === agents.length} some={pause.length > 0 && pause.length < agents.length} set={(on) => setIds(on ? agents.map((a) => a.id) : [])} label={`All ${agents.length}`} />}
           <div class="picks">{agents.map((a) => <Tick key={a.id} on={ids.includes(a.id)} set={(on) => setIds(on ? [...ids, a.id] : ids.filter((id) => id !== a.id))} face={<Face name={a.name} color={a.color} icon={a.icon} />} label={a.name} hint={active(a)} />)}</div></div>}
         {alert}
-        <div class="acts"><button class="btn" type="submit" {...saving(busy)}>Save</button><button class="btn sec" type="button" onClick={close}>Cancel</button></div>
+        <div class="acts"><button class="btn" type="submit" {...saving(busy)}>Save</button></div>
       </form>
     </Box>
   )
@@ -367,8 +570,8 @@ const themes: { id: Theme; label: string }[] = [{ id: 'system', label: 'Match my
 const Appearance = () => (
   <div class="rows">
     <Seg class="themes" label="Theme" options={themes} value={theme.value} pick={setTheme} />
-    <div class="row"><div class="mid"><h3 id="seasonal">Seasonal surprises</h3><p class="hint">Small extras for the time of year, such as snow in winter.</p></div><button class="switch" role="switch" aria-checked={seasonal.value} aria-labelledby="seasonal" onClick={() => setSeasonal(!seasonal.value)}><span /></button></div>
-    <div class="row"><div class="mid"><h3 id="letters">Single-letter shortcuts</h3><p class="hint">Keys such as N for a new card. Turn them off if you control the browser by voice.</p></div><button class="switch" role="switch" aria-checked={letters.value} aria-labelledby="letters" onClick={() => setLetters(!letters.value)}><span /></button></div>
+    <Toggle id="seasonal" label="Seasonal surprises" hint="Small extras for the time of year, such as snow in winter." on={seasonal.value} set={setSeasonal} />
+    <Toggle id="letters" label="Single-letter shortcuts" hint="Keys such as N for a new card. Turn them off if you control the browser by voice." on={letters.value} set={setLetters} />
     {(offer.value || apple) && <div class="row"><div class="mid"><h3>{title}</h3><p class="hint"><About /></p></div>{offer.value && <button class="btn sm sec" onClick={install}>Set it up</button>}</div>}
   </div>
 )
@@ -393,7 +596,7 @@ function News() {
         <div><h3>How to update</h3><p>Run this in the folder where you installed Boardie. It makes a backup first.</p><Code text={'scripts/backup && docker compose pull && docker compose up -d'} />
           <p class="hint under">Not using Docker Compose? <a href={repo + '/blob/main/docs/install.md#update'} target="_blank" rel="noreferrer">The install guide</a> has the other ways.</p></div>
       </Box>}
-      <div class="row"><div class="mid"><h3 id="daily">Check every day <State id="daily" /></h3><p class="hint">Asks GitHub once a day, and shows a message when there is a new version. Nothing about your install is sent.</p></div><button class="switch" role="switch" aria-checked={u.daily} aria-labelledby="daily" onClick={daily}><span /></button></div>
+      <Toggle id="daily" label="Check every day" hint="Asks GitHub once a day, and shows a message when there is a new version. Nothing about your install is sent." on={u.daily} set={daily} />
     </div>
   )
 }

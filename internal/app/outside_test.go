@@ -29,6 +29,8 @@ type provider struct {
 	wrong     string // a claim to get wrong
 	challenge string
 	nonce     string
+	invite    string // to come in with
+	during    func() // happens while the server waits for its answer
 	stop      func()
 }
 
@@ -63,6 +65,9 @@ func startProvider(t *testing.T) *provider {
 			http.Error(w, "no", http.StatusBadRequest)
 			return
 		}
+		if p.during != nil {
+			p.during()
+		}
 		claims := obj{"iss": p.url, "sub": p.subject, "aud": "boardie", "nonce": p.nonce, "iat": time.Now().Unix(), "exp": time.Now().Add(time.Minute).Unix()}
 		if p.wrong != "" {
 			claims[p.wrong] = "wrong"
@@ -83,19 +88,30 @@ func (p *provider) visit(c *client, link bool) string { return p.visitThen(c, li
 
 func (p *provider) visitThen(c *client, link bool, next string) string {
 	c.in.t.Helper()
+	return p.back(c, p.start(c, link, next))
+}
+
+// start returns the state to come back with.
+func (p *provider) start(c *client, link bool, next string) string {
+	c.in.t.Helper()
 	var v struct{ URL string }
-	c.ok("POST", "/api/v1/oidc/start", obj{"link": link, "next": next}, &v)
+	c.ok("POST", "/api/v1/oidc/start", obj{"link": link, "next": next, "invite": p.invite}, &v)
 	u, _ := url.Parse(v.URL)
 	q := u.Query()
 	p.nonce, p.challenge = q.Get("nonce"), q.Get("code_challenge")
 	if q.Get("redirect_uri") != c.in.url+"/auth/oidc/callback" || q.Get("code_challenge_method") != "S256" {
 		c.in.t.Fatal(v.URL)
 	}
-	_, h, _ := c.send("GET", "/auth/oidc/callback?code=the-code&state="+q.Get("state"), nil)
+	return q.Get("state")
+}
+
+func (p *provider) back(c *client, state string) string {
+	c.in.t.Helper()
+	_, h, _ := c.send("GET", "/auth/oidc/callback?code=the-code&state="+state, nil)
 	return h.Get("Location")
 }
 
-const connected = "/settings/sign-in?oidc=connected"
+const connected = "/settings/you?oidc=connected"
 
 func TestOpenIDConnect(t *testing.T) {
 	p := startProvider(t)
@@ -114,7 +130,7 @@ func TestOpenIDConnect(t *testing.T) {
 	if to := p.visit(c, false); to != "/" {
 		t.Fatal(to)
 	}
-	c.want("open", true)
+	c.want("open")
 
 	// Nobody else gets in, nor does a wrong answer.
 	p.subject = "someone else"
@@ -122,7 +138,7 @@ func TestOpenIDConnect(t *testing.T) {
 	if to := p.visit(c, false); to != "/sign-in?oidc=not-linked" {
 		t.Fatal(to)
 	}
-	c.want("signed-out", false)
+	c.want("signed-out")
 	p.subject = "sam"
 	for _, claim := range []string{"nonce", "aud", "iss"} {
 		p.wrong = claim
@@ -130,25 +146,25 @@ func TestOpenIDConnect(t *testing.T) {
 		if to := p.visit(c, false); to != "/sign-in?oidc=failed" {
 			t.Fatalf("with a wrong %s: %s", claim, to)
 		}
-		c.want("signed-out", false)
+		c.want("signed-out")
 	}
 	p.wrong = ""
 	c = in.from(outside)
 	if _, h, _ := c.send("GET", "/auth/oidc/callback?code=the-code&state=made-up", nil); h.Get("Location") != "/sign-in?oidc=failed" {
 		t.Fatal(h.Get("Location"))
 	}
-	c.want("signed-out", false)
+	c.want("signed-out")
 
 	// Disconnecting signs out the others, and this browser stays.
 	other := in.from(outside)
 	p.visit(other, false)
-	other.want("open", true)
+	other.want("open")
 	if !other.session().OIDCLinked {
 		t.Fatal("it is linked")
 	}
 	owner.ok("DELETE", "/api/v1/oidc", nil, nil)
-	owner.want("open", true)
-	other.want("signed-out", false)
+	owner.want("open")
+	other.want("signed-out")
 	if owner.session().OIDCLinked {
 		t.Fatal("it is not linked any more")
 	}
@@ -165,13 +181,16 @@ func TestOpenIDConnectNearby(t *testing.T) {
 	p.visit(owner, true)
 	owner.ok("PATCH", "/api/v1/settings/sign-in", obj{"localSignIn": "skip"}, nil)
 	near := in.from(home)
-	near.want("open", false)
+	near.want("who")
+	if who := near.session().People[0]; !who.Locked || who.OIDC { // there is a password too
+		t.Fatalf("%+v", who)
+	}
 	for next, want := range map[string]string{"": "/", "/settings/sign-in": "/settings/sign-in", "//evil.example": "/", "/\\evil.example": "/", "/\t/evil.example": "/", "https://evil.example": "/"} {
 		if to := p.visitThen(near, false, next); to != want {
 			t.Fatalf("after signing in for %q: %s", next, to)
 		}
 	}
-	near.want("open", true)
+	near.want("open")
 	near.ok("GET", "/api/v1/settings/sign-in", nil, nil)
 }
 
@@ -188,28 +207,27 @@ func TestOpenIDConnectWithoutAPassword(t *testing.T) {
 	if to := p.visit(near, true); to != connected {
 		t.Fatal(to)
 	}
-	near.want("open", true)
+	near.want("open")
 	near.ok("GET", "/api/v1/settings/sign-in", nil, nil)
-	phone.want("open", false)
+	phone.want("who")
 	phone.fails(401, "GET", "/api/v1/settings/sign-in", nil)
 	phone.fails(401, "POST", "/api/v1/oidc/start", obj{"link": true})
 	if to := p.visit(far, false); to != "/" || !far.session().OIDCLinked {
 		t.Fatal(to)
 	}
-	far.want("open", true)
+	far.want("open")
 
 	// When the local network has to sign in too, disconnecting would lock everybody out.
 	far.ok("PATCH", "/api/v1/settings/sign-in", obj{"localSignIn": "ask"}, nil)
 	far.fails(422, "DELETE", "/api/v1/oidc", nil)
-	far.want("open", true)
+	far.want("open")
 	far.ok("PATCH", "/api/v1/settings/sign-in", obj{"localSignIn": "skip"}, nil)
 
 	// Disconnecting closes it again to everywhere else, also for who does it.
 	far.ok("DELETE", "/api/v1/oidc", nil, nil)
-	far.want("signed-out", false)
+	far.want("signed-out")
 	far.fails(401, "GET", "/api/v1/boards", nil)
-	near.want("open", true)
-	phone.want("open", true)
+	phone.pick("Owner").want("open")
 }
 
 func TestAnotherProvider(t *testing.T) {
@@ -333,7 +351,7 @@ func TestForgottenPassword(t *testing.T) {
 	// Asking again sends nothing for a while, and the link in the email keeps working. So it
 	// does when another one is made on the server.
 	c.ok("POST", "/api/v1/password/forgot", obj{"email": email}, nil)
-	link, err := in.app.Access.NewResetLink(t.Context())
+	link, err := in.app.Access.NewResetLink(t.Context(), "")
 	if err != nil {
 		t.Fatal(err)
 	}

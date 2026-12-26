@@ -12,9 +12,9 @@ import (
 // refers to. Only install stays behind: the copy is an install of its own, so that the
 // two never clean up each other's files.
 var tables = []string{
-	"account", "reset_links", "secrets", "sessions", "agents",
-	"boards", "board_codes", "lists", "cards", "checklists", "checklist_items", "comments", "card_history", "attachments",
-	"streams", "events",
+	"account", "people", "pictures", "reset_links", "browsers", "secrets", "sessions", "agents",
+	"boards", "board_codes", "board_people", "lists", "cards", "checklists", "checklist_items", "comments", "card_history", "attachments",
+	"streams", "events", "unseen",
 	"oauth_clients", "oauth_documents", "oauth_requests", "oauth_challenges", "oauth_grants",
 	"updates",
 }

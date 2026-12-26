@@ -20,9 +20,10 @@ const (
 type CardChange struct {
 	Card core.ID
 	CardPatch
-	List    core.ID   // where it moves, by ID or name
-	To      Placement // without List, a place in its own list
-	Comment *string
+	List     core.ID   // where it moves, by ID or name
+	To       Placement // without List, a place in its own list
+	Assignee *string   // as in Assign
+	Comment  *string
 }
 
 // ChangedCard is a card after a batch.
@@ -67,11 +68,11 @@ func (s *Service) UpdateCards(ctx context.Context, all []CardChange) (out []Chan
 		}
 		// A later change can be about the same card, so they are read at the end.
 		for i := range out {
-			c, err := s.store.Card(ctx, a.OwnerID, out[i].Card.ID)
+			c, err := s.store.Card(ctx, a.PersonID, out[i].Card.ID)
 			if err != nil {
 				return err
 			}
-			l, err := s.store.List(ctx, a.OwnerID, c.ListID)
+			l, err := s.store.List(ctx, a.PersonID, c.ListID)
 			if err != nil {
 				return err
 			}
@@ -83,6 +84,15 @@ func (s *Service) UpdateCards(ctx context.Context, all []CardChange) (out []Chan
 		return nil, err
 	}
 	return out, nil
+}
+
+// ChangeCard is UpdateCards for one card.
+func (s *Service) ChangeCard(ctx context.Context, ch CardChange) (Card, error) {
+	all, err := s.UpdateCards(ctx, []CardChange{ch})
+	if err != nil {
+		return Card{}, err
+	}
+	return all[0].Card, nil
 }
 
 // CreateFullChecklist adds a checklist with its items: either all of it is saved, or
@@ -121,29 +131,38 @@ func (s *Service) CreateFullChecklist(ctx context.Context, card core.ID, name st
 // else can change anything while it has the lock.
 func (s *Service) once() *Service {
 	return &Service{
-		store:   &onceStore{Store: s.store, board: map[core.ID]Board{}, lists: map[core.ID][]List{}, list: map[core.ID]List{}},
+		store:   &onceStore{Store: s.store, board: map[core.ID]seenBoard{}, lists: map[core.ID][]List{}, list: map[core.ID]List{}},
 		tx:      s.tx,
 		journal: &onceJournal{Journal: s.journal},
 	}
 }
 
+type seenBoard struct {
+	Board
+	role core.Role
+}
+
 type onceStore struct {
 	Store
-	board map[core.ID]Board
+	board map[core.ID]seenBoard
 	lists map[core.ID][]List // by board
 	list  map[core.ID]List
 }
 
-func (o *onceStore) Board(ctx context.Context, owner, id core.ID) (Board, error) {
-	return remember(o.board, id, func() (Board, error) { return o.Store.Board(ctx, owner, id) })
+func (o *onceStore) Board(ctx context.Context, person, id core.ID) (Board, core.Role, error) {
+	b, err := remember(o.board, id, func() (seenBoard, error) {
+		b, role, err := o.Store.Board(ctx, person, id)
+		return seenBoard{b, role}, err
+	})
+	return b.Board, b.role, err
 }
 
 func (o *onceStore) Lists(ctx context.Context, board core.ID) ([]List, error) {
 	return remember(o.lists, board, func() ([]List, error) { return o.Store.Lists(ctx, board) })
 }
 
-func (o *onceStore) List(ctx context.Context, owner, id core.ID) (List, error) {
-	return remember(o.list, id, func() (List, error) { return o.Store.List(ctx, owner, id) })
+func (o *onceStore) List(ctx context.Context, person, id core.ID) (List, error) {
+	return remember(o.list, id, func() (List, error) { return o.Store.List(ctx, person, id) })
 }
 
 func remember[T any](known map[core.ID]T, id core.ID, read func() (T, error)) (T, error) {
@@ -174,7 +193,7 @@ func (o *onceJournal) Lock(ctx context.Context, owner core.ID) error {
 func (s *Service) updateOne(ctx context.Context, ch CardChange) (id core.ID, said *Comment, err error) {
 	edit := ch.Title != nil || ch.Description != nil || len(ch.Replace) > 0
 	move := ch.List != "" || ch.To != Placement{}
-	if !edit && !move && ch.Comment == nil {
+	if !edit && !move && ch.Assignee == nil && ch.Comment == nil {
 		return "", nil, core.Invalid("Say what to change.")
 	}
 	if edit {
@@ -186,6 +205,13 @@ func (s *Service) updateOne(ctx context.Context, ch CardChange) (id core.ID, sai
 	}
 	if move {
 		c, err := s.MoveCard(ctx, ch.Card, ch.List, ch.To)
+		if err != nil {
+			return "", nil, err
+		}
+		id = c.ID
+	}
+	if ch.Assignee != nil {
+		c, err := s.Assign(ctx, ch.Card, *ch.Assignee)
 		if err != nil {
 			return "", nil, err
 		}
@@ -218,13 +244,13 @@ func (s *Service) FindCards(ctx context.Context, board core.ID, text string) (f 
 	err = s.tx.InSnapshot(ctx, func(ctx context.Context) error {
 		var on *core.ID
 		if board != "" {
-			b, err := s.board(ctx, a.OwnerID, board)
+			b, _, err := s.board(ctx, a, board)
 			if err != nil {
 				return err
 			}
 			on = &b.ID
 		}
-		f.Cards, err = s.store.FindCards(ctx, a.OwnerID, on, words, maxFound+1)
+		f.Cards, err = s.store.FindCards(ctx, a.PersonID, on, words, maxFound+1)
 		return err
 	})
 	if len(f.Cards) > maxFound {

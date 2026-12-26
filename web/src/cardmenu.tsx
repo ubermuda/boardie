@@ -104,7 +104,7 @@ function Shown({ b, list, m, rename, follow }: { b: ShownBoard; list: string; m:
   const back = () => { setSub(null); parent.current?.focus() }
   const copy = () => {
     const no = () => { problem.value = 'The link couldn’t be copied. Open the card and copy its address.' }
-    navigator.clipboard?.writeText(location.origin + cardPath(id)).then(() => toast('Link copied'), no) ?? no()
+    navigator.clipboard?.writeText(location.origin + cardPath(id)).then(() => toast('Link copied', 'link'), no) ?? no()
   }
   const item = (Icon: typeof Open, text: string, act: () => void, off = false) => <button class="item" role="menuitem" disabled={off} onClick={act} onPointerEnter={elsewhere}><Icon />{text}</button>
   const paged = !!m.finger && !!sub

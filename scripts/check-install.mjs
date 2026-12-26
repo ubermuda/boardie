@@ -32,6 +32,8 @@ if (step === 'fill') {
   await attach(c.id, 'large.bin', randomBytes(20 << 20))
   const source = await call('GET', '/source.tar.gz')
   assert.ok(source.length > 100_000, 'the source is offered')
+  const licenses = (await call('GET', '/licenses.txt')).toString()
+  for (const part of ['Go 1.', 'modernc.org/sqlite', 'preact', 'lucide']) assert.ok(licenses.includes(`\n${part}`), `${part} is in the license notices`)
   const s = { board: b.id, card: c.id }
   fs.writeFileSync(state, JSON.stringify({ ...s, all: await everything(s) }))
 } else if (step === 'empty') {

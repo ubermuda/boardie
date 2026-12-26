@@ -212,6 +212,7 @@ type Part struct {
 	Lists        []string // by ID or name
 	Descriptions bool
 	Comments     bool
+	Recent       bool // without the older cards of lists that show only their last ones. Not together with Lists.
 }
 
 func (s *Service) Board(ctx context.Context, id core.ID) (BoardView, error) {
@@ -241,7 +242,20 @@ func (s *Service) BoardPart(ctx context.Context, id core.ID, p Part) (v BoardVie
 		if v.Lists, err = s.store.Lists(ctx, v.Board.ID); err != nil {
 			return err
 		}
-		if v.Cards, err = s.store.Cards(ctx, v.Board.ID); err != nil {
+		if p.Recent && len(p.Lists) == 0 {
+			v.Cards = []Card{}
+			for _, l := range v.Lists {
+				cards, older, err := s.recent(ctx, l)
+				if err != nil {
+					return err
+				}
+				v.Cards = append(v.Cards, cards...)
+				if older != nil {
+					v.Older = append(v.Older, *older)
+				}
+			}
+			slices.SortFunc(v.Cards, inOrder)
+		} else if v.Cards, err = s.store.Cards(ctx, v.Board.ID); err != nil {
 			return err
 		}
 		if len(p.Lists) > 0 {
@@ -267,6 +281,10 @@ func (s *Service) BoardPart(ctx context.Context, id core.ID, p Part) (v BoardVie
 				}
 				v.Comments = append(v.Comments, all...)
 			}
+		}
+		if len(v.Older) > 0 {
+			v.Descriptions = without(v.Descriptions, v.Cards, func(d Description) core.ID { return d.CardID })
+			v.Comments = without(v.Comments, v.Cards, func(c Comment) core.ID { return c.CardID })
 		}
 		return nil
 	})
@@ -463,7 +481,8 @@ func (s *Service) CreateBoard(ctx context.Context, n NewBoard) (b Board, err err
 	if err != nil {
 		return b, err
 	}
-	if n.Lists == nil {
+	first := n.Lists == nil
+	if first {
 		n.Lists = firstLists
 	}
 	if len(n.ListIDs) > 0 && len(n.ListIDs) != len(n.Lists) {
@@ -519,6 +538,9 @@ func (s *Service) CreateBoard(ctx context.Context, n NewBoard) (b Board, err err
 				return err
 			}
 			l := List{ID: listID, BoardID: b.ID, Name: name, Color: "none", Position: pos}
+			if first && i == len(firstLists)-1 {
+				l.ShowLast = firstShown
+			}
 			if err := s.store.InsertList(ctx, l); err != nil {
 				return err
 			}

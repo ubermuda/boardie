@@ -7,12 +7,14 @@ import { ApiError, call, get, Unreachable, type Answer } from './api'
 import { numberOf } from './codes'
 import { folded } from './folds'
 import { path } from './router'
-import type { ActorRef, Agent, Attachment, Board, BoardSummary, BoardView, Card, CardView, Checklist, Comment, Event, HistoryEntry, Item, List, Me, Member, PersonRef, Role, Session, Somebody } from './types'
+import type { ActorRef, Agent, Attachment, Board, BoardSummary, BoardView, Card, CardView, Checklist, Comment, Event, HistoryEntry, Item, LatestCards, List, Me, Member, Older, PersonRef, Role, Session, Somebody } from './types'
 
 type Row = { id: string }
 type Table<T extends Row> = Map<string, T>
 
-export interface BoardBase { seq: number; board: Board; role: Role; people: Member[]; lists: Table<List>; cards: Table<Card> }
+export interface BoardBase { seq: number; board: Board; role: Role; people: Member[]; lists: Table<List>; cards: Table<Card>
+  /** The cards of a list that aren't here, because they came in before all that are. */
+  away: Map<string, Older> }
 export interface CardBase {
   seq: number; card: Card; description: string; moreHistory: boolean
   checklists: Table<Checklist>; items: Table<Item>; comments: Table<Comment>; history: Table<HistoryEntry>; attachments: Table<Attachment>
@@ -57,7 +59,7 @@ let summariesStale = false
 
 /* Snapshots */
 
-const boardBase = (v: BoardView): BoardBase => ({ seq: v.seq, board: v.board, role: v.role, people: v.people, lists: table(v.lists), cards: table(v.cards) })
+const boardBase = (v: BoardView): BoardBase => ({ seq: v.seq, board: v.board, role: v.role, people: v.people, lists: table(v.lists), cards: table(v.cards), away: new Map(v.older?.map((o) => [o.listId, o])) })
 const cardBase = (v: CardView): CardBase => ({
   seq: v.seq, card: v.card, description: v.description, moreHistory: v.history.length >= 50,
   checklists: table(v.checklists), items: table(v.items), comments: table(v.comments), history: table(v.history), attachments: table(v.attachments),
@@ -131,7 +133,27 @@ function once(key: string, load: () => Promise<void>): Promise<void> {
   return p
 }
 
-export const loadBoard = (id: string, again = false) => boards.has(id) && !again ? Promise.resolve() : once('b' + id, async () => { const v = await get<BoardView>('/boards/' + id); know(id, v.board.id); keepBoard(v) })
+export const loadBoard = (id: string, again = false) => boards.has(id) && !again ? Promise.resolve() : once('b' + id, async () => { const v = await get<BoardView>(`/boards/${id}?recent=true`); know(id, v.board.id); keepBoard(v) })
+/** The next cards of a list that aren't here yet. */
+export const loadOlder = (id: string, list: string) => once('o' + list, async () => {
+  const from = boards.get(id)?.away.get(list)
+  if (!from) return
+  const v = await get<LatestCards>(`/lists/${list}/cards?from=${from.from}`)
+  const b = boards.get(id), o = b?.away.get(list)
+  if (o?.from !== from.from) return // the board was loaded again meanwhile
+  let left = o.count
+  for (const c of v.cards) {
+    if (b!.cards.has(c.id)) continue
+    // What happened since the answer was made.
+    const last = recent.filter((e) => e.seq > v.seq).flatMap((e) => e.changes).filter((x) => x.kind === 'card' && x.id === c.id).pop()
+    const now = last ? last.value as Card | undefined : c
+    if (!now || now.archivedAt) continue
+    b!.cards.set(c.id, now)
+    left--
+  }
+  v.older ? b!.away.set(list, { ...v.older, count: Math.max(1, left) }) : b!.away.delete(list)
+  changed()
+}).catch(() => { problem.value = 'The older cards couldn’t be loaded. Try again.' })
 export const loadCard = (id: string, again = false) => cards.has(id) && !again ? Promise.resolve() : once('c' + id, async () => {
   // A card made a moment ago may still be on its way to the server.
   if (ops.value.some((o) => o.edits.some((e) => e.id === id && 'make' in e))) await queue
@@ -172,6 +194,19 @@ export function boardOf(card: string): string | undefined {
 
 function put<T extends Row>(t: Table<T>, id: string, value: unknown) { value === undefined ? t.delete(id) : t.set(id, value as T) }
 
+/** One card less, or all of them, among those that aren't here. */
+function away(b: BoardBase, list: string, all = false) {
+  const o = b.away.get(list)
+  if (o) all || o.count < 2 ? b.away.delete(list) : b.away.set(list, { ...o, count: o.count - 1 })
+}
+/** Whether a card that isn't here is now. One that is older than what the list shows stays away. */
+function arrives(b: BoardBase, e: Event, c: Card): boolean {
+  if (e.type === 'card.moved' && e.from) away(b, e.from.id)
+  else if (e.type === 'card.archived') away(b, c.listId)
+  else return /(created|restored)$/.test(e.type) || !c.archivedAt && !b.away.has(c.listId)
+  return true
+}
+
 function toBoard(b: BoardBase, e: Event) {
   if (e.seq <= b.seq) return
   b.seq = e.seq
@@ -181,13 +216,19 @@ function toBoard(b: BoardBase, e: Event) {
       b.board = c.value as Board
       for (const [id, x] of b.cards) b.cards.set(id, recoded(x, b.board))
    }
-    if (c.kind === 'list') put(b.lists, c.id, c.value)
+    if (c.kind === 'list') {
+      const was = b.lists.get(c.id), l = c.value as List | undefined
+      put(b.lists, c.id, l)
+      if (e.type === 'list.restored') away(b, c.id, true) // they all come with it
+      // Other cards show now, and only the server has them.
+      else if (was && l && b.away.has(c.id) && (was.showLast !== l.showLast || was.showDays !== l.showDays)) setTimeout(() => loadBoard(b.board.id, true).catch(() => {}))
+    }
     if (c.kind === 'member') {
       const m = c.value as Member | undefined
       b.people = m && b.people.some((p) => p.id === c.id) ? b.people.map((p) => p.id === c.id ? m : p) : [...b.people.filter((p) => p.id !== c.id), ...(m ? [m] : [])]
       if (m && c.id === session.value.person?.id) b.role = m.role
     }
-    if (c.kind === 'card') put(b.cards, c.id, c.value)
+    if (c.kind === 'card' && (!c.value || b.cards.has(c.id) || arrives(b, e, c.value as Card))) put(b.cards, c.id, c.value)
   }
 }
 
@@ -502,8 +543,10 @@ export const byPosition = (a: { position: string; id: string }, b: { position: s
   a.position < b.position ? -1 : a.position > b.position ? 1 : a.id < b.id ? -1 : 1
 
 export interface ShownBoard { board: Board; role: Role; people: Member[]; lists: List[]; cards: Map<string, Card[]>
-  /** The cards that lists show. The others are older, and `older` has how many there are, also while they are shown. */
-  seen: Map<string, Card[]>; older: Map<string, number> }
+  /** The cards that lists show. The others are older. */
+  seen: Map<string, Card[]>
+  /** How many cards each list has, how many of them are older, also while they show, and how many of those aren't here. */
+  counts: Map<string, { all: number; older: number; away: number }> }
 export interface ShownCard {
   card: Card; description: string; checklists: { checklist: Checklist; items: Item[] }[]
   comments: Comment[]; history: HistoryEntry[]; attachments: Attachment[]; moreHistory: boolean
@@ -524,7 +567,7 @@ function one<T extends Row>(row: T, kind: string, pending: Op[]): T {
 
 /** Lists whose older cards are shown too, until the page is loaded again. */
 export const opened = signal<readonly string[]>([])
-/** The last cards that came into a list, when it shows only those. The server has the same rule in recent.go. */
+/** The last cards that came into a list, when it shows only those. The server has the same rule in recent.go, and sends no others. */
 export function lastCards(l: List, cards: Card[]): Card[] {
   if (!l.showLast) return cards
   const since = (c: Card) => Date.parse(c.inListSince)
@@ -539,13 +582,13 @@ export const shownBoard = cached((id): ShownBoard | null => {
   const lists = [...layer(b.lists, 'list', pending, (l) => l.boardId === id).values()].filter((l) => !l.archivedAt).map(folded).sort(byPosition)
   const by = new Map<string, Card[]>(lists.map((l) => [l.id, []]))
   for (const c of layer(b.cards, 'card', pending, (c) => c.boardId === id).values()) if (!c.archivedAt) by.get(c.listId)?.push(c)
-  const seen = new Map<string, Card[]>(), older = new Map<string, number>()
+  const seen = new Map<string, Card[]>(), counts: ShownBoard['counts'] = new Map()
   for (const l of lists) {
-    const all = by.get(l.id)!.sort(byPosition), last = lastCards(l, all)
-    older.set(l.id, all.length - last.length)
+    const all = by.get(l.id)!.sort(byPosition), last = lastCards(l, all), away = b.away.get(l.id)?.count ?? 0
+    counts.set(l.id, { all: all.length + away, older: all.length + away - last.length, away })
     seen.set(l.id, opened.value.includes(l.id) ? all : last)
   }
-  return { board: one(b.board, 'board', pending), role: b.role, people: b.people, lists, cards: by, seen, older }
+  return { board: one(b.board, 'board', pending), role: b.role, people: b.people, lists, cards: by, seen, counts }
 })
 
 export const shownCard = cached((id): ShownCard | null => {
@@ -572,7 +615,7 @@ export const shownBoards = computed((): BoardSummary[] | null => {
     .map((s) => {
       // An open board is more recent than its line in the overview.
       const open = shownBoard(s.id).value
-      return open ? { ...open.board, role: open.role, people: open.people, cardsPerList: open.lists.map((l) => open.cards.get(l.id)!.length) } : s
+      return open ? { ...open.board, role: open.role, people: open.people, cardsPerList: open.lists.map((l) => open.counts.get(l.id)!.all) } : s
     })
 })
 

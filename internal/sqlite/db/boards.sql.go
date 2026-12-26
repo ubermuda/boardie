@@ -765,6 +765,25 @@ func (q *Queries) CommentsSize(ctx context.Context, cardID core.ID) (int64, erro
 	return column_1, err
 }
 
+const countCards = `-- name: CountCards :one
+SELECT count(*) FROM cards c
+WHERE c.list_id = ?1 AND c.archived_at IS NULL
+    AND c.in_list_since <= ?2 AND (c.in_list_since < ?2 OR c.id <= ?3)
+`
+
+type CountCardsParams struct {
+	List core.ID
+	At   time.Time
+	ID   core.ID
+}
+
+func (q *Queries) CountCards(ctx context.Context, arg CountCardsParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countCards, arg.List, arg.At, arg.ID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteBoard = `-- name: DeleteBoard :exec
 DELETE FROM boards WHERE id = ?1
 `
@@ -1548,6 +1567,102 @@ func (q *Queries) LastSeq(ctx context.Context, ownerID core.ID) (int64, error) {
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const latestCards = `-- name: LatestCards :many
+SELECT c.id, CAST(b.code || '-' || c.number AS text) AS code, c.board_id, c.list_id, c.title, CAST(c.description <> '' AS boolean) AS has_description, c.position,
+       c.items_done, c.items_total, c.comment_count, c.attachment_count, c.created_at, c.in_list_since, c.archived_at,
+       c.assignee_agent, g.name AS agent_name, g.color AS agent_color, g.icon AS agent_icon, a.id AS assignee_person, a.name AS person_name, a.color AS person_color, a.picture AS person_picture
+FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id
+    LEFT JOIN agents g ON g.id = c.assignee_agent LEFT JOIN people a ON a.id = coalesce(g.person_id, c.assignee_person)
+WHERE c.list_id = ?1 AND c.archived_at IS NULL AND c.in_list_since > ?2
+    AND c.in_list_since <= ?3 AND (c.in_list_since < ?3 OR c.id <= ?4)
+ORDER BY c.in_list_since DESC, c.id DESC LIMIT ?5
+`
+
+type LatestCardsParams struct {
+	List  core.ID
+	After time.Time
+	At    time.Time
+	ID    core.ID
+	Max   int64
+}
+
+type LatestCardsRow struct {
+	ID              core.ID
+	Code            string
+	BoardID         core.ID
+	ListID          core.ID
+	Title           string
+	HasDescription  bool
+	Position        string
+	ItemsDone       int64
+	ItemsTotal      int64
+	CommentCount    int64
+	AttachmentCount int64
+	CreatedAt       time.Time
+	InListSince     time.Time
+	ArchivedAt      *time.Time
+	AssigneeAgent   *core.ID
+	AgentName       *string
+	AgentColor      *string
+	AgentIcon       *string
+	AssigneePerson  *core.ID
+	PersonName      *string
+	PersonColor     *string
+	PersonPicture   *string
+}
+
+func (q *Queries) LatestCards(ctx context.Context, arg LatestCardsParams) ([]LatestCardsRow, error) {
+	rows, err := q.db.QueryContext(ctx, latestCards,
+		arg.List,
+		arg.After,
+		arg.At,
+		arg.ID,
+		arg.Max,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LatestCardsRow
+	for rows.Next() {
+		var i LatestCardsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.BoardID,
+			&i.ListID,
+			&i.Title,
+			&i.HasDescription,
+			&i.Position,
+			&i.ItemsDone,
+			&i.ItemsTotal,
+			&i.CommentCount,
+			&i.AttachmentCount,
+			&i.CreatedAt,
+			&i.InListSince,
+			&i.ArchivedAt,
+			&i.AssigneeAgent,
+			&i.AgentName,
+			&i.AgentColor,
+			&i.AgentIcon,
+			&i.AssigneePerson,
+			&i.PersonName,
+			&i.PersonColor,
+			&i.PersonPicture,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const list = `-- name: List :one

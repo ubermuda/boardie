@@ -37,7 +37,7 @@ type List struct {
 	Name       string     `json:"name"`
 	Color      string     `json:"color" enum:"none,sky,lime,amber,rose,lilac"`
 	CardLimit  int        `json:"cardLimit" doc:"0 means no limit"`
-	ShowLast   int        `json:"showLast" doc:"The web app shows only this many cards, the last that came in, and hides the older ones. 0 shows all. The API always has all of them"`
+	ShowLast   int        `json:"showLast" doc:"The web app shows only this many cards, the last that came in, and hides the older ones. 0 shows all. The API has all of them, unless you ask for recent ones"`
 	ShowDays   bool       `json:"showDays" doc:"True when showLast is a number of days instead of cards"`
 	Collapsed  bool       `json:"collapsed" doc:"How it starts in a browser that hasn't shown it yet"`
 	Position   string     `json:"position" doc:"Sorts the lists of a board, compared byte by byte"`
@@ -110,6 +110,7 @@ type BoardView struct {
 	People []Member  `json:"people" doc:"Everyone on it, you included"`
 	Lists  []List    `json:"lists"`
 	Cards  []Card    `json:"cards"`
+	Older  []Older   `json:"older,omitempty" doc:"What lists left out, when only recent cards were asked for"`
 	// Only when asked for.
 	Descriptions []Description `json:"descriptions,omitempty" doc:"Of the cards that have one, when asked for"`
 	Comments     []Comment     `json:"comments,omitempty" doc:"On all these cards, oldest first, when asked for"`
@@ -157,4 +158,8 @@ var (
 	firstLists  = []string{"To do", "Doing", "Done"}
 )
 
-const HistoryPage = 50
+const (
+	HistoryPage = 50
+	// firstShown is how many cards the last of firstLists shows. Done only gets longer.
+	firstShown = 20
+)

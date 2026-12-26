@@ -226,6 +226,7 @@ func testBoards(t *testing.T, f *fixture) {
 	b := f.board(t)
 	equal(t, f.lists(t, b.Board.ID), "To do, Doing, Done")
 	equal(t, b.Board.Color, "blue")
+	equal(t, fmt.Sprint(b.Lists[0].ShowLast, b.Lists[1].ShowLast, b.Lists[2].ShowLast), "0 0 20")
 	f.add(t, b.Lists[1].ID, "a")
 
 	name := "  Home \n renovation "
@@ -307,19 +308,35 @@ func testLastCards(t *testing.T, f *fixture) {
 	b := f.board(t)
 	todo, done := b.Lists[0].ID, must(f.s.CreateList(f.ctx, b.Board.ID, boards.NewList{Name: "Finished", ShowLast: 2}))(t)
 	equal(t, done.ShowLast, 2)
-	shown := func(want string) {
+	// What the list shows, and how many cards it leaves out.
+	shown := func(want string, older int) string {
 		t.Helper()
-		var cards []boards.Card
-		for _, c := range must(f.s.Board(f.ctx, b.Board.ID))(t).Cards {
+		v := must(f.s.BoardPart(f.ctx, b.Board.ID, boards.Part{Recent: true, Descriptions: true}))(t)
+		var got []string
+		for _, c := range v.Cards {
 			if c.ListID == done.ID {
-				cards = append(cards, c)
+				got = append(got, c.Title)
 			}
 		}
+		equal(t, strings.Join(got, " "), want)
+		if older == 0 {
+			equal(t, len(v.Older), 0)
+			return ""
+		}
+		equal(t, len(v.Older), 1)
+		equal(t, v.Older[0].ListID, done.ID)
+		equal(t, v.Older[0].Count, older)
+		equal(t, len(v.Descriptions), strings.Count(want, "D")) // the only card that has one
+		return v.Older[0].From
+	}
+	page := func(from string) (string, *boards.Older) {
+		t.Helper()
+		v := must(f.s.LatestCards(f.ctx, done.ID, from))(t)
 		var got []string
-		for _, c := range done.Recent(cards, time.Now()) {
+		for _, c := range v.Cards {
 			got = append(got, c.Title)
 		}
-		equal(t, strings.Join(got, " "), want)
+		return strings.Join(got, " "), v.Older
 	}
 	pause := func() { time.Sleep(2 * time.Millisecond) } // so that no two come in at once
 	var all []boards.Card
@@ -333,17 +350,42 @@ func testLastCards(t *testing.T, f *fixture) {
 		must(f.s.MoveCard(f.ctx, all[i].ID, done.ID, boards.Placement{}))(t)
 		pause()
 	}
-	shown("b a")
+	shown("b a", 2)
 
 	// Neither a new place in the list nor another change brings an older card back.
-	title := "D"
+	title, text := "D", "What it is about"
 	must(f.s.MoveCard(f.ctx, d.ID, done.ID, boards.Placement{First: true}))(t)
-	must(f.s.UpdateCard(f.ctx, d.ID, boards.CardPatch{Title: &title}))(t)
-	shown("b a")
+	must(f.s.UpdateCard(f.ctx, d.ID, boards.CardPatch{Title: &title, Description: &text}))(t)
+	got, older := page(shown("b a", 2))
+	equal(t, got, "c D")
+	equal(t, older, nil)
+	got, _ = page("")
+	equal(t, got, "a b c D")
+	equal(t, len(must(f.s.Board(f.ctx, b.Board.ID))(t).Cards), 4)
+	equal(t, len(must(f.s.BoardPart(f.ctx, b.Board.ID, boards.Part{Recent: true, Lists: []string{"Finished"}}))(t).Cards), 4)
+	_, err := f.s.LatestCards(f.ctx, done.ID, "yesterday")
+	fails(t, err, core.KindInvalid)
 	ok(t, f.s.ArchiveCard(f.ctx, d.ID))
 	pause()
 	ok(t, f.s.RestoreCard(f.ctx, d.ID))
-	shown("a D")
+	shown("a D", 2)
+
+	// By days, and more than a page of cards that came in at the same time.
+	last, days := 7, true
+	must(f.s.UpdateList(f.ctx, done.ID, boards.ListPatch{ShowLast: &last, ShowDays: &days}))(t)
+	shown("c b a D", 0)
+	long := core.Now().AddDate(0, 0, -8)
+	for i := range boards.LatestPage + 50 {
+		c := f.add(t, done.ID, fmt.Sprint(i))
+		c.InListSince = long
+		ok(t, f.db.UpdateCard(f.ctx, c))
+	}
+	first, older := page(shown("c b a D", boards.LatestPage+50))
+	equal(t, older.Count, 50)
+	second, end := page(older.From)
+	equal(t, end, nil)
+	equal(t, len(strings.Fields(first)), boards.LatestPage)
+	equal(t, strings.Fields(first)[99]+" "+strings.Fields(second)[0]+" "+strings.Fields(second)[49], "50 49 0")
 }
 
 func testArchive(t *testing.T, f *fixture) {

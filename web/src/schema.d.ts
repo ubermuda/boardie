@@ -159,7 +159,7 @@ export interface paths {
         put?: never;
         /**
          * Create a board
-         * @description It starts with the lists To do, Doing and Done, unless you name others.
+         * @description It starts with the lists To do, Doing and Done, unless you name others. Done then shows only its last 20 cards.
          */
         post: operations["create-board"];
         delete?: never;
@@ -736,7 +736,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Get the latest cards of a list
+         * @description The front of its cards, 100 at a time, by when they came into the list.
+         */
+        get: operations["latest-cards"];
         put?: never;
         /** Add a card */
         post: operations["create-card"];
@@ -1349,6 +1353,8 @@ export interface components {
             /** @description Of the cards that have one, when asked for */
             descriptions?: components["schemas"]["Description"][];
             lists: components["schemas"]["List"][];
+            /** @description What lists left out, when only recent cards were asked for */
+            older?: components["schemas"]["Older"][];
             /** @description Everyone on it, you included */
             people: components["schemas"]["Member"][];
             /**
@@ -1732,6 +1738,17 @@ export interface components {
             name?: string;
             password?: string;
         };
+        LatestCards: {
+            /** @description The one that came into the list last is first */
+            cards: components["schemas"]["Card"][];
+            /** @description What comes after these, unless that was all */
+            older?: components["schemas"]["Older"];
+            /**
+             * Format: int64
+             * @description Last event included
+             */
+            seq: number;
+        };
         List: {
             /** Format: date-time */
             archivedAt?: string;
@@ -1753,7 +1770,7 @@ export interface components {
             showDays: boolean;
             /**
              * Format: int64
-             * @description The web app shows only this many cards, the last that came in, and hides the older ones. 0 shows all. The API always has all of them
+             * @description The web app shows only this many cards, the last that came in, and hides the older ones. 0 shows all. The API has all of them, unless you ask for recent ones
              */
             showLast: number;
         };
@@ -1813,6 +1830,16 @@ export interface components {
         Notice: {
             url: string;
             version: string;
+        };
+        Older: {
+            /**
+             * Format: int64
+             * @description How many
+             */
+            count: number;
+            /** @description Where they start. Pass it on to get them */
+            from: string;
+            listId: string;
         };
         PersonRef: {
             /**
@@ -2146,6 +2173,7 @@ export type Invited = components['schemas']['Invited'];
 export type InviteRequest = components['schemas']['InviteRequest'];
 export type Item = components['schemas']['Item'];
 export type JoinRequest = components['schemas']['JoinRequest'];
+export type LatestCards = components['schemas']['LatestCards'];
 export type List = components['schemas']['List'];
 export type ListRef = components['schemas']['ListRef'];
 export type Me = components['schemas']['Me'];
@@ -2153,6 +2181,7 @@ export type Member = components['schemas']['Member'];
 export type MoveCardRequest = components['schemas']['Move-cardRequest'];
 export type Next = components['schemas']['Next'];
 export type Notice = components['schemas']['Notice'];
+export type Older = components['schemas']['Older'];
 export type PersonRef = components['schemas']['PersonRef'];
 export type PickPersonRequest = components['schemas']['Pick-personRequest'];
 export type Placement = components['schemas']['Placement'];
@@ -2569,6 +2598,8 @@ export interface operations {
                 include?: ("descriptions" | "comments")[];
                 /** @description Only this list, by ID or name. Repeat it for more */
                 list?: string[];
+                /** @description Leave out the older cards of lists that show only their last ones. A list that you ask for by name always has all of them */
+                recent?: boolean;
             };
             header?: never;
             path: {
@@ -3814,6 +3845,40 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "latest-cards": {
+        parameters: {
+            query?: {
+                /** @description What older said, on the board or in the answer before. Without it, it starts with the latest card */
+                from?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LatestCards"];
+                };
             };
             /** @description Error */
             default: {

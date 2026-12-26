@@ -175,6 +175,16 @@ func (d *DB) Cards(ctx context.Context, board core.ID) ([]boards.Card, error) {
 	return each(rows, err, func(r db.CardsRow) boards.Card { return card(db.CardRow(r)) })
 }
 
+func (d *DB) LatestCards(ctx context.Context, list core.ID, q boards.Latest) ([]boards.Card, error) {
+	rows, err := d.q(ctx).LatestCards(ctx, db.LatestCardsParams{List: list, After: q.After, At: q.From, ID: q.ID, Max: int64(q.Limit)})
+	return each(rows, err, func(r db.LatestCardsRow) boards.Card { return card(db.CardRow(r)) })
+}
+
+func (d *DB) CountCards(ctx context.Context, list core.ID, from boards.Latest) (int, error) {
+	n, err := d.q(ctx).CountCards(ctx, db.CountCardsParams{List: list, At: from.From, ID: from.ID})
+	return int(n), err
+}
+
 func (d *DB) Card(ctx context.Context, person, id core.ID) (boards.Card, error) {
 	r, err := d.q(ctx).Card(ctx, db.CardParams{PersonID: person, ID: id})
 	return card(r), translate(err, "card")

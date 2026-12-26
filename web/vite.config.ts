@@ -30,6 +30,12 @@ const lighter: Plugin = {
       }
       return { code: less, map: null }
     }
+    if (id.includes('fractional-indexing')) {
+      // The checks of an alphabet that nobody passes, and what errors say. actions.ts catches them all.
+      const less = code.replace(/validate(Int)?Digits\(\w+\);/g, '').replace(/throw new Error\((?:"[^"]*"|[^()])*\)/g, 'throw 0')
+      if (code.length - less.length < 400) throw new Error('fractional-indexing is no longer built as it was. Look at what vite.config.ts leaves out.')
+      return { code: less, map: null }
+    }
     // Left there by DOMPurify's own build. Without these lines nothing refers to it.
     if (/dompurify.*purify\.es/.test(id)) {
       if (!code.includes('new AsyncGenerator')) code = code.replace(/^AsyncGenerator\.prototype\[[^]*?^};$/m, '')
@@ -45,13 +51,18 @@ const lighter: Plugin = {
   },
 }
 
-/** The font without what nothing here uses: the digits for fractions, the heaviest weights, and
- *  where accents go on letters that have no form with one. Browsers place those themselves. */
+/** The font without what nothing here uses: the digits for fractions, the heaviest weights,
+ *  letters that style.css has the browser take from another file, and where accents go on
+ *  letters that have no form with one. Browsers place those themselves. */
 const font: Plugin = {
   name: 'font',
   async buildStart() {
     const name = 'figtree-latin-wght-normal.woff2'
-    const every = String.fromCodePoint(...Array.from({ length: 0xd800 }, (_, i) => i), 0xfeff, 0xfffd) // as far as the font has it
+    const range = /unicode-range: ([^}]*)/.exec(readFileSync(here('src/style.css'), 'utf8'))![1]!
+    const every = range.match(/[\dA-F]+(-[\dA-F]+)?/g)!.map((r) => {
+      const [from, to = from] = r.split('-').map((x) => parseInt(x, 16))
+      return String.fromCodePoint(...Array.from({ length: to! - from! + 1 }, (_, i) => from! + i))
+    }).join('')
     writeFileSync(here('node_modules/' + name), await subset(readFileSync(here('node_modules/@fontsource-variable/figtree/files/' + name)), every, { targetFormat: 'woff2', keepFeatures: ['ccmp', 'locl', 'rvrn', 'kern', 'tnum'], variationAxes: { wght: { min: 300, max: 800 } } }))
   },
 }
@@ -71,7 +82,7 @@ const bird: Plugin = {
 export default defineConfig({
   plugins: [lighter, font, bird],
   // The tests use these as they are shipped.
-  test: { server: { deps: { inline: ['dompurify', 'marked'] } } },
+  test: { server: { deps: { inline: ['dompurify', 'fractional-indexing', 'marked'] } } },
   build: { outDir: '../internal/web/dist', emptyOutDir: true, target: 'es2023', assetsInlineLimit: 0, modulePreload: false },
   // The font is next to the styles, also when both come from another address (BOARDIE_ASSETS_URL).
   experimental: { renderBuiltUrl: (_, { hostType }) => hostType === 'css' ? { relative: true } : undefined },

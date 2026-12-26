@@ -187,7 +187,7 @@ func (s *Site) load(ctx context.Context, at, code string) (b boot, name string, 
 	case at == "/":
 		b.Boards, err = s.api.Boards.Boards(ctx)
 	case boards.IsBoardCode(code):
-		v, err := s.api.Boards.Board(ctx, core.ID(code))
+		v, err := s.api.Boards.BoardPart(ctx, core.ID(code), boards.Part{Recent: true})
 		if err != nil {
 			return b, "", err
 		}
@@ -198,7 +198,7 @@ func (s *Site) load(ctx context.Context, at, code string) (b boot, name string, 
 			return b, "", err
 		}
 		b.Card, name = &c, c.Card.Title
-		v, err := s.api.Boards.Board(ctx, c.Card.BoardID)
+		v, err := s.api.Boards.BoardPart(ctx, c.Card.BoardID, boards.Part{Recent: true})
 		if err != nil {
 			return b, "", err
 		}

@@ -1,6 +1,6 @@
 import type { components, Member, Session as S } from './schema'
 
-export type { ActorRef, Agent, ArchivedItem, Asking, Board, BoardSummary, BoardView, Card, CardView, Checklist, Comment, Event, HistoryEntry, Invite, Invited, Item, List, Me, Member, PersonRef, SignInSettings, Somebody, Updates } from './schema'
+export type { ActorRef, Agent, ArchivedItem, Asking, Board, BoardSummary, BoardView, Card, CardView, Checklist, Comment, Event, HistoryEntry, Invite, Invited, Item, LatestCards, List, Me, Member, Older, PersonRef, SignInSettings, Somebody, Updates } from './schema'
 export type Session = S
 export type Role = Member['role']
 type Schemas = components['schemas']

@@ -10,7 +10,7 @@ import { fold, settle } from './folds'
 import { letters } from './keyboard'
 import { Cards, Name, Panel, Row } from './lists'
 import { recall, recent } from './recap'
-import { byPosition, canEdit, expectCard, loadAgents, loadBoard, opened, shownAgents, role, run, shownBoard, states, touched, type ShownBoard, type Touch } from './store'
+import { byPosition, canEdit, expectCard, loadAgents, loadBoard, loadOlder, opened, shownAgents, role, run, shownBoard, states, touched, type ShownBoard, type Touch } from './store'
 import { toast } from './toast'
 import type { Card, List } from './types'
 import { Act, By, Check, Clip, Cog, Dots, Edit, focus, Fold, Heads, icon, later, list as names, Mark, nameOf, others, plural, Plus, Pop, question, saving, Seg, Speech, State, Text, useLeave, Wait } from './ui'
@@ -89,12 +89,12 @@ function Lists({ b }: { b: ShownBoard }) {
   useEffect(() => { if (lost) { toast(`${d!.title} was archived meanwhile`, 'archived'); cancel() } }, [lost])
   const space = () => <div key="hole" class="hole" style={`width:${d!.w}px;height:${Math.min(d!.h, 260)}px`} />
   for (const l of lists) {
-    if (l === gone) { out.push(<Column key={l.id} list={l} cards={[]} all={0} room={room} index={0} last moving={false} gone />); continue }
+    if (l === gone) { out.push(<Column key={l.id} list={l} cards={[]} count={{ all: 0, older: 0, away: 0 }} room={room} index={0} last moving={false} gone />); continue }
     const i = b.lists.indexOf(l)
     const moving = d?.kind === 'list' && d.id === l.id
     if (!moving && hole === at) out.push(space())
     if (!moving) at++
-    out.push(<Column key={l.id} list={l} cards={b.seen.get(l.id)!} all={b.cards.get(l.id)!.length} older={b.older.get(l.id)} room={room} index={i} last={i === b.lists.length - 1} moving={moving} />)
+    out.push(<Column key={l.id} list={l} cards={b.seen.get(l.id)!} count={b.counts.get(l.id)!} room={room} index={i} last={i === b.lists.length - 1} moving={moving} />)
   }
   if (d?.kind === 'list' && hole >= at) out.push(space())
   return (
@@ -106,7 +106,10 @@ function Lists({ b }: { b: ShownBoard }) {
   )
 }
 
-function Column({ list: l, cards, all, older, room, index, last, moving, gone }: { list: List; cards: Card[]; all: number; older?: number | undefined; room: number; index: number; last: boolean; moving: boolean; gone?: boolean }) {
+/** 1,234 is 1.2k. */
+const short = (n: number) => n < 1000 ? n : Math.floor(n / 100) / 10 + 'k'
+
+function Column({ list: l, cards, count: { all, older, away }, room, index, last, moving, gone }: { list: List; cards: Card[]; count: { all: number; older: number; away: number }; room: number; index: number; last: boolean; moving: boolean; gone?: boolean }) {
   const hole = useComputed(() => over.value?.list === l.id ? over.value.index : -1).value
   const aim = useComputed(() => drag.value?.kind === 'card' && over.value?.list === l.id).value
   const lifted = useComputed(() => drag.value?.kind === 'card' && cards.some((c) => c.id === drag.value!.id) ? drag.value.id : '').value
@@ -115,6 +118,10 @@ function Column({ list: l, cards, all, older, room, index, last, moving, gone }:
   const menuOpen = useComputed(() => menu.value === l.id).value
   const isAdding = useComputed(() => adding.value === l.id).value
   const hot = touched.value, saves = states.value, open = opened.value.includes(l.id)
+  const said = l.cardLimit ? `${plural(all, 'card')}, limit ${l.cardLimit}` : cards.length < all ? `${cards.length} of ${plural(all, 'card')}` : plural(all, 'card')
+  // When a recent card leaves, an older one takes its place.
+  const lacks = away > 0 && !l.showDays && cards.length < l.showLast
+  useEffect(() => { if (lacks) loadOlder(l.boardId, l.id) }, [lacks, cards.length])
   // It stays open while somebody is busy in it, and collapses after that.
   const shut = l.collapsed && !gone && !isAdding && !isRenaming && !menuOpen
   const down = (e: PointerEvent) => { if (!gone && !reads()) press(e, 'list', l.boardId) }
@@ -123,7 +130,7 @@ function Column({ list: l, cards, all, older, room, index, last, moving, gone }:
 
   if (shut) return (
     <Panel shut data-lc={l.color} data-list={l.id} data-title={l.name} data-shut="y" data-aim={aim ? 'y' : undefined} style={moving ? 'display:none' : ''}>
-      <button class="open" onPointerDown={down} onClick={collapse} aria-label={`Expand ${l.name}`}><span>{all}</span><span class="side"><Name text={l.name} /></span></button><State id={l.id} />
+      <button class="open" onPointerDown={down} onClick={collapse} aria-label={`Expand ${l.name}`}><span>{short(all)}</span><span class="side"><Name text={l.name} /></span></button><State id={l.id} />
     </Panel>
   )
   const items: JSX.Element[] = []
@@ -141,13 +148,16 @@ function Column({ list: l, cards, all, older, room, index, last, moving, gone }:
         {isRenaming
           ? <Edit aria-label="List name" take={focus} value={l.name} save={(name) => updateList(l.id, { name })} done={() => { renaming.value = null }} />
           : reads() ? <span class="name still"><Name text={l.name} /></span> : <button class="name" data-tip="Rename" onClick={() => { if (!gone && !dropped() && canEdit()) renaming.value = l.id }}><Name text={l.name} /></button>}
-        <span class="num" aria-label={l.cardLimit ? `${plural(all, 'card')}, limit ${l.cardLimit}` : plural(all, 'card')}>{l.cardLimit ? `${all} of ${l.cardLimit}` : all}</span>
+        <span class="num" role="img" aria-label={said} data-tip={said}>{l.cardLimit ? `${all}/${l.cardLimit}` : cards.length < all ? `${cards.length} of ${short(all)}` : short(all)}</span>
         <State id={l.id} />
         {!gone && <button class="ico fold" aria-label={`Collapse ${l.name}`} data-tip="Collapse" onClick={collapse}><Fold /></button>}
         {!gone && !reads() && <button class="ico" aria-label={`Options for ${l.name}`} aria-expanded={menuOpen} onClick={() => { menu.value = menuOpen ? null : l.id }}><Dots /></button>}
       </div>
       {menuOpen && <ListMenu list={l} index={index} last={last} collapse={collapse} />}
-      {older! > 0 && <button class="item older" aria-expanded={open} onClick={() => { opened.value = open ? opened.value.filter((x) => x !== l.id) : [...opened.value, l.id] }}><Past />{open ? 'Hide' : 'Show'} {plural(older!, 'older card')}</button>}
+      {older > 0 && <div class="older">
+        <Act class="item" quiet aria-expanded={open} act={async () => { if (!open && older === away) await loadOlder(l.boardId, l.id); opened.value = open ? opened.value.filter((x) => x !== l.id) : [...opened.value, l.id] }}><Past />{open ? 'Hide older cards' : `Show ${away > 100 ? `100 of ${short(older)}` : older} older card${older === 1 ? '' : 's'}`}</Act>
+        {open && away > 0 && <Act class="item" quiet act={() => loadOlder(l.boardId, l.id)}>Show more</Act>}
+      </div>}
       <Cards>{items}{isAdding && <AddCard list={l} gone={!!gone} />}</Cards><Bar />
       {!isAdding && !reads() && <button class="item add" onClick={() => { adding.value = l.id }}><Plus />Add a card</button>}
     </Panel>

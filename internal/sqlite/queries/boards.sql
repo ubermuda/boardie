@@ -115,6 +115,21 @@ FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id
 WHERE c.board_id = ?1 AND c.archived_at IS NULL AND l.archived_at IS NULL
 ORDER BY c.position, c.id;
 
+-- name: LatestCards :many
+SELECT c.id, CAST(b.code || '-' || c.number AS text) AS code, c.board_id, c.list_id, c.title, CAST(c.description <> '' AS boolean) AS has_description, c.position,
+       c.items_done, c.items_total, c.comment_count, c.attachment_count, c.created_at, c.in_list_since, c.archived_at,
+       c.assignee_agent, g.name AS agent_name, g.color AS agent_color, g.icon AS agent_icon, a.id AS assignee_person, a.name AS person_name, a.color AS person_color, a.picture AS person_picture
+FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id
+    LEFT JOIN agents g ON g.id = c.assignee_agent LEFT JOIN people a ON a.id = coalesce(g.person_id, c.assignee_person)
+WHERE c.list_id = sqlc.arg(list) AND c.archived_at IS NULL AND c.in_list_since > sqlc.arg(after)
+    AND c.in_list_since <= sqlc.arg(at) AND (c.in_list_since < sqlc.arg(at) OR c.id <= sqlc.arg(id))
+ORDER BY c.in_list_since DESC, c.id DESC LIMIT sqlc.arg(max);
+
+-- name: CountCards :one
+SELECT count(*) FROM cards c
+WHERE c.list_id = sqlc.arg(list) AND c.archived_at IS NULL
+    AND c.in_list_since <= sqlc.arg(at) AND (c.in_list_since < sqlc.arg(at) OR c.id <= sqlc.arg(id));
+
 -- name: Card :one
 SELECT c.id, CAST(b.code || '-' || c.number AS text) AS code, c.board_id, c.list_id, c.title, CAST(c.description <> '' AS boolean) AS has_description, c.position,
        c.items_done, c.items_total, c.comment_count, c.attachment_count, c.created_at, c.in_list_since, c.archived_at,

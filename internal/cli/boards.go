@@ -104,7 +104,8 @@ func (a *app) boards() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		v, err := call[boards.BoardView](ctx, a, "GET", "/boards/"+string(b.id)+"?"+url.Values{"list": only, "include": {strings.Join(with, ",")}}.Encode(), nil)
+		q := url.Values{"list": only, "include": {strings.Join(with, ",")}, "recent": {strconv.FormatBool(!a.json)}}
+		v, err := call[boards.BoardView](ctx, a, "GET", "/boards/"+string(b.id)+"?"+q.Encode(), nil)
 		if err != nil || a.json {
 			return a.sayIf(err, v)
 		}
@@ -112,7 +113,7 @@ func (a *app) boards() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		a.showBoard(v.v, me, len(only) > 0)
+		a.showBoard(v.v, me)
 		return nil
 	})
 	show.Flags().StringArrayVarP(&only, "list", "l", nil, "only this list, by name or ID; repeat for more")
@@ -179,9 +180,7 @@ func sharing(role core.Role, people []boards.Member) string {
 	return strings.Join(parts, ", ")
 }
 
-// showBoard leaves out the older cards of a list that shows only its last ones, unless
-// all of them were asked for.
-func (a *app) showBoard(v boards.BoardView, me core.ID, all bool) {
+func (a *app) showBoard(v boards.BoardView, me core.ID) {
 	code := v.Board.Code
 	a.line("%s%s\n%s  %s/b/%s", v.Board.Name, archivedMark(v.Board.ArchivedAt != nil), code, a.api.url, code)
 	if s := sharing(v.Role, v.People); s != "" {
@@ -194,16 +193,17 @@ func (a *app) showBoard(v boards.BoardView, me core.ID, all bool) {
 				cards = append(cards, c)
 			}
 		}
-		n := count(len(cards), "card")
+		older := 0
+		for _, o := range v.Older {
+			if o.ListID == l.ID {
+				older = o.Count
+			}
+		}
+		n := count(len(cards)+older, "card")
 		if l.CardLimit > 0 {
 			n += fmt.Sprintf(", limit %d", l.CardLimit)
 		}
 		a.line("\n%s (%s)  %s", l.Name, n, l.ID)
-		older := 0
-		if !all {
-			recent := l.Recent(cards, core.Now())
-			cards, older = recent, len(cards)-len(recent)
-		}
 		for _, c := range cards {
 			a.line("  %s  %s%s", c.Code, c.Title, extras(c, me))
 			for _, d := range v.Descriptions {

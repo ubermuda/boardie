@@ -112,7 +112,7 @@ body:not(.dragging) .card:active { background: color-mix(in oklab, var(--act) 9%
 .hole { flex: none; border-radius: var(--r-card); background: light-dark(#0000001a, #ffffff1c) } .lists > .hole { border-radius: var(--r-list) }
 .ghost { position: fixed; left: 0; top: 0; z-index: 60; pointer-events: none; background: var(--card); border-radius: var(--r-card); padding: 14px 16px; box-shadow: 0 14px 32px #00000059; font-weight: 550; overflow-wrap: anywhere; rotate: 2deg; transition: scale .16s ease-out; will-change: translate, scale } .ghost.small { scale: .4 } .dragging { cursor: grabbing; user-select: none; -webkit-user-select: none }
 .item { display: flex; width: 100%; align-items: center; gap: 8px; min-height: 40px; padding: 0 10px; border-radius: var(--r-small); font-weight: 550 } @media (hover: hover) { .item:hover { background: light-dark(#f0f2f5, #3a3f4a) } }
-.item.older { margin: 4px 10px 0; width: auto; min-height: 36px; color: var(--soft); font-size: 14px; flex: none } .older svg { flex: none }
+.older { display: flex; flex: none; margin: 4px 10px 0 } .older .item { width: auto; min-height: 36px; color: var(--soft); font-size: 14px }
 .item.add { margin: 0 6px 6px; width: auto; color: var(--soft); font-weight: 650; min-height: 44px; border-radius: var(--r-card); flex: none }
 .draft { background: var(--card); border-radius: var(--r-card); padding: 10px; display: grid; gap: 8px; flex: none }
 .addl { display: inline-flex; align-items: center; gap: 8px; flex: none; width: 200px; min-height: 48px; border-radius: var(--r-card); color: var(--soft); font-weight: 650; padding: 0 16px } @media (hover: hover) { .addl:hover { color: var(--ink) } }

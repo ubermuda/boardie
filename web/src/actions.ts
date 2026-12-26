@@ -50,9 +50,9 @@ export function createBoard(name: string): string {
   const alone = { role: 'admin' as const, people: [{ ...session.peek().person!, role: 'admin' as const }] }
   const undo = imagine({
     seq: 0, board: b, cards: [], ...alone,
-    lists: listIds.map((lid, i) => ({ id: lid, boardId: id, name: names[i]!, color: 'none', cardLimit: 0, showLast: 0, showDays: false, collapsed: false, position: last = generateKeyBetween(last, null) })),
+    lists: listIds.map((lid, i) => ({ id: lid, boardId: id, name: names[i]!, color: 'none', cardLimit: 0, showLast: i === 2 ? 20 : 0, showDays: false, collapsed: false, position: last = generateKeyBetween(last, null) })),
   })
-  change('The board', [{ kind: 'board', id, make: { ...b, ...alone, cardsPerList: [0, 0, 0] } }], () => call('POST', '/boards', { id, name, color, lists: names, listIds })).then((ok) => { if (!ok) undo() })
+  change('The board', [{ kind: 'board', id, make: { ...b, ...alone, cardsPerList: [0, 0, 0] } }], () => call('POST', '/boards', { id, name, color, listIds })).then((ok) => { if (!ok) undo() })
   return id
 }
 

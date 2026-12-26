@@ -179,21 +179,6 @@ func toList(l boards.List) list {
 	return list{ID: l.ID, Name: l.Name, Color: l.Color, CardLimit: l.CardLimit, ShowLast: l.ShowLast, ShowDays: l.ShowDays, Collapsed: l.Collapsed}
 }
 
-// olderCards are those that their lists don't show.
-func olderCards(v boards.BoardView) map[core.ID]bool {
-	in, older, now := map[core.ID][]boards.Card{}, map[core.ID]bool{}, core.Now()
-	for _, c := range v.Cards {
-		in[c.ListID] = append(in[c.ListID], c)
-		older[c.ID] = true
-	}
-	for _, l := range v.Lists {
-		for _, c := range l.Recent(in[l.ID], now) {
-			delete(older, c.ID)
-		}
-	}
-	return older
-}
-
 func (s *Server) placed(c boards.Card) placedCard {
 	return placedCard{ID: c.ID, Code: c.Code, BoardID: c.BoardID, ListID: c.ListID, Title: c.Title, URL: s.url + "/b/" + c.Code}
 }
@@ -266,7 +251,7 @@ func (s *Server) tools(srv *toolbox) {
 			Descriptions bool     `json:"descriptions,omitempty" jsonschema:"also the cards' descriptions"`
 			Comments     bool     `json:"comments,omitempty" jsonschema:"also the texts of the comments"`
 		}) (wholeBoard, error) {
-			v, err := s.boards.BoardPart(ctx, in.BoardID, boards.Part{Lists: in.Lists, Descriptions: in.Descriptions, Comments: in.Comments})
+			v, err := s.boards.BoardPart(ctx, in.BoardID, boards.Part{Lists: in.Lists, Descriptions: in.Descriptions, Comments: in.Comments, Recent: true})
 			if err != nil {
 				return wholeBoard{}, err
 			}
@@ -283,15 +268,10 @@ func (s *Server) tools(srv *toolbox) {
 			for _, m := range v.Comments {
 				said[m.CardID] = append(said[m.CardID], toComment(ctx, m))
 			}
-			older := map[core.ID]bool{}
-			if len(in.Lists) == 0 {
-				older = olderCards(v)
+			for _, o := range v.Older {
+				out.Lists[at[o.ListID]].Older = o.Count
 			}
 			for _, c := range v.Cards {
-				if older[c.ID] {
-					out.Lists[at[c.ListID]].Older++
-					continue
-				}
 				f := front{Code: c.Code, Title: c.Title, Assignee: assignee(ctx, c), Description: texts[c.ID], CommentTexts: said[c.ID], Attachments: c.Attachments}
 				// No need to say that there is something, next to the thing itself.
 				f.HasDescription = c.HasDescription && f.Description == ""

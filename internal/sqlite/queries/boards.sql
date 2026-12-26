@@ -14,7 +14,7 @@ SELECT payload FROM events WHERE owner_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?
 
 -- name: EventsTold :many
 SELECT CAST(json_remove(payload, '$.changes') AS text) AS payload FROM events
-WHERE owner_id = sqlc.arg(owner_id) AND seq > sqlc.arg(seq) AND payload ->> 'boardId' = CAST(sqlc.arg(board) AS text) AND payload ->> 'did' IS NOT NULL
+WHERE owner_id = sqlc.arg(owner_id) AND seq > sqlc.arg(after) AND seq < sqlc.arg(before) AND payload ->> 'boardId' = CAST(sqlc.arg(board) AS text) AND payload ->> 'did' IS NOT NULL
 ORDER BY seq DESC LIMIT sqlc.arg(max);
 
 -- name: EventsUnseen :many

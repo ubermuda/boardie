@@ -2163,7 +2163,9 @@ export interface operations {
             query?: {
                 /** @description Only events after this sequence number */
                 after?: number;
-                /** @description Only what agents and scripts did that the person hasn't seen yet. Can't be used together with after */
+                /** @description Only events before this sequence number, to go further back */
+                before?: number;
+                /** @description Only what agents and scripts did that the person hasn't seen yet. Can't be used together with after or before */
                 unseen?: boolean;
             };
             header?: never;

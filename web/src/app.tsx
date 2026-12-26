@@ -3,19 +3,19 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Page } from './bar'
 import { BoardMenu, BoardScreen } from './board'
 import { BoardsScreen } from './boards'
-import { answered, apple, install, offer, Steps, suggest } from './install'
-import { dismiss, fresh, lines, watch } from './recap'
+import { About, answered, apple, install, offer, suggest, title } from './install'
+import { dismiss, fresh, lines, opened, recent, toggle, watch } from './recap'
 import { fromCli, path, rename } from './router'
 import { boardID, boardOf, boardPath, cardID, cardPath, installed, isCard, isID, loadBoard, loadCard, online, run, session, settled, shownBoard } from './store'
 import { season, seasonal, snowing, toggleSnow } from './seasons'
 import { Switcher } from './switcher'
 import { shownToast } from './toast'
-import { Act, Ask, Close, Dialog, Down, icon, later, plural, question, State, Wait } from './ui'
+import { Act, Ask, Close, Dialog, Down, icon, focus, later, plural, question, State, Wait } from './ui'
 
-const CardDialog = later(() => import('./card').then((m) => m.CardDialog))
-const Archive = later(() => import('./archive').then((m) => m.ArchiveScreen))
+const CardDialog = later(() => import('./rest').then((m) => m.CardDialog))
+const Archive = later(() => import('./rest').then((m) => m.ArchiveScreen))
 const Settings = later(() => import('./settings').then((m) => m.SettingsScreen))
-const RecapList = later(() => import('./recaplist').then((m) => m.RecapList))
+const RecapList = later(() => import('./rest').then((m) => m.RecapList))
 const Gate = later(() => import('./gate').then((m) => m.Gate))
 
 /** Gets the rest of the app while nothing else is going on. */
@@ -98,12 +98,10 @@ const Shortcuts = ({ close }: { close: () => void }) => (
 
 /** What happened on the board while nobody was looking. */
 function Recap({ board }: { board: string | undefined }) {
-  const n = lines.value.length
-  const [open, setOpen] = useState(false)
-  useEffect(() => { if (!n) setOpen(false) }, [!n])
-  return <div>{n > 0 && (
-    <section class={'news recap ' + (!open && fresh.value?.touch || '')} aria-label="While you were away">
-      <button class="sum" aria-expanded={open} onClick={() => setOpen(!open)}><b role="status">{plural(n, 'change')} while you were away</b><Down /></button>
+  const n = lines.value.length, open = opened.value
+  return <div>{(n > 0 || open) && (
+    <section class={'news recap ' + (!open && fresh.value?.touch || '')} aria-label={recent.value ? 'Recent changes' : 'While you were away'}>
+      <button class="sum" ref={recent.value && focus} aria-expanded={open} onClick={toggle}><b role="status">{recent.value ? 'Recent changes' : plural(n, 'change') + ' while you were away'}</b><Down /></button>
       <button class="ico" onClick={dismiss}><Close size={14} label="Dismiss" /></button>
       {open && board && <RecapList board={board} />}
     </section>
@@ -118,7 +116,7 @@ async function reload() {
   else location.reload()
 }
 
-/** Says that the server runs another version than this page, or once that there is a new one. Reading about that counts as seen. When there is nothing to say, it can suggest the app. */
+/** Says that the server runs another version than this page, or once that there is a new one. Reading about that counts as seen. When there is nothing to say, it can suggest a window of its own. */
 function News() {
   const { update } = session.value, there = path.value === '/settings/updates'
   const seen = () => { run('POST', '/updates/dismiss', { version: update!.version }); session.value = { ...session.value, update: undefined } }
@@ -126,7 +124,7 @@ function News() {
   const other = installed.value
   if (other) return <div role="status"><div class="news"><p><b>{other.version ? `Boardie ${other.version}` : 'Another version'} is installed</b><Act class="link" act={reload}>Reload this page</Act></p><button class="ico" onClick={() => { installed.value = null }}><Close size={14} label="Dismiss" /></button></div></div>
   return <div role="status">{update && !there && <div class="news"><p><b>Boardie {update.version} is out</b><a href="/settings/updates">See what’s new</a></p><button class="ico" onClick={seen}><Close size={14} label="Dismiss" /></button></div>}
-    {!update && suggest.value && (offer.value || apple) && path.value !== '/settings/appearance' && <div class="news"><p><b>Use Boardie as an app</b>{offer.value ? <button onClick={install}>Install it</button> : <Steps />}</p><button class="ico" onClick={answered}><Close size={14} label="Dismiss" /></button></div>}</div>
+    {!update && suggest.value && (offer.value || apple) && path.value !== '/settings/appearance' && <div class="news"><p><b>{title}</b><About />{offer.value && <button onClick={install}>Set it up</button>}</p><button class="ico" onClick={answered}><Close size={14} label="Dismiss" /></button></div>}</div>
 }
 
 function Toast() {

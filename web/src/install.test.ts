@@ -10,10 +10,10 @@ beforeEach(() => {
 })
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 
-async function open(day: string, { vendor = 'Google Inc.', touch = 0, app = false } = {}) {
+async function open(day: string, { vendor = 'Google Inc.', touch = false, app = false } = {}) {
   vi.setSystemTime(new Date(day)); vi.resetModules()
-  vi.stubGlobal('navigator', { vendor, maxTouchPoints: touch })
-  vi.stubGlobal('matchMedia', () => ({ matches: app }))
+  vi.stubGlobal('navigator', { vendor })
+  vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('standalone') ? app : touch }))
   return import('./install')
 }
 
@@ -36,10 +36,15 @@ it('asks with the question of the browser, once', async () => {
   expect(offer.value).toBeUndefined()
 })
 
-it('explains it on Apple devices, but not in the app itself', async () => {
+it('explains it on Apple devices, but not in its own window', async () => {
   const vendor = 'Apple Computer, Inc.'
-  expect((await open('2026-12-01', { vendor, touch: 5 })).apple).toBe('touch')
-  expect((await open('2026-12-01', { vendor })).apple).toBe('mac')
-  expect((await open('2026-12-01', { vendor, touch: 5, app: true })).apple).toBe(false)
+  expect((await open('2026-12-01', { vendor, touch: true })).apple).toBe(true)
+  expect((await open('2026-12-01', { vendor })).apple).toBe(true)
+  expect((await open('2026-12-01', { vendor, touch: true, app: true })).apple).toBe(false)
   expect((await open('2026-12-01')).apple).toBe(false)
+})
+
+it('says where it goes, and never calls it an app', async () => {
+  expect((await open('2026-12-01', { touch: true })).title).toBe('Add Boardie to your Home Screen')
+  expect((await open('2026-12-01')).title).toBe('Open Boardie in its own window')
 })

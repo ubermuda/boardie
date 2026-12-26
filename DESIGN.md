@@ -93,7 +93,7 @@ radio buttons, and the loading ring are always circles.
 - ★ The cog is dimmed until the pointer is on the name or the cog. It is also at full
   strength with the keyboard on it and while its menu is open, and always on a touch screen.
 - Board name and its menu on the left, everything else on the right.
-- Installed as an app, the title bar or status bar above it has the same color, in the
+- In a window of its own, the title bar or status bar above it has the same color, in the
   theme picked in the app.
 
 ## Buttons
@@ -187,6 +187,8 @@ radio buttons, and the loading ring are always circles.
 - In the app it is `<Logo>`: 26 px in the bar, and 52 px above the title on the pages
   before the boards. It follows the theme picked in the app. The one in the tab follows
   the device, and has a bigger eye and gap so that it reads at 16 px.
+- Browsers that can't draw that one, such as those on an iPhone, get a picture of the light
+  bird. It has no background either, because a square stands out in a dark address bar.
 - Where the background isn't ours, such as a home screen, it sits on the
   last color. The home screen always has the light one.
 - Android cuts the icon to its own shape, so that one has a smaller bird that stays inside
@@ -336,7 +338,7 @@ radio buttons, and the loading ring are always circles.
 - Nothing depends on hovering, and hover styles are inside `@media (hover: hover)`: on
   a touch screen they stay on after a tap.
 - Held sideways, nothing is under the notch. Colors and scrolling still reach the edges.
-- Installed as an app, nothing to tap is under the bar at the bottom of an iPhone.
+- Opened from the Home Screen, nothing to tap is under the bar at the bottom of an iPhone.
 - A control that looks smaller than a finger takes taps around it too.
 - ★ The icon that collapses a list is `> <`. It shows when the pointer is over the list
   or the keyboard is on the icon, and always on touch screens. Focus elsewhere in the
@@ -412,10 +414,12 @@ radio buttons, and the loading ring are always circles.
 - It never reloads by itself. The button first waits until everything is saved, and asks when
   there is text on the page that isn't.
 
-- When there is nothing about a version, it can suggest installing the app, once somebody
-  has used Boardie for two days in that browser. Closing it or trying to install is an
-  answer, and it never comes back there. Appearance in the settings keeps the same offer.
-- It only shows where installing works. Where the browser can't be asked to do it, as on an
+- When there is nothing about a version, it can suggest a Boardie with its own icon and
+  window, once somebody has used it for two days in that browser. Closing it or trying it
+  is an answer, and it never comes back there. Appearance in the settings keeps the same offer.
+- ★ It is clear that this isn't a native app. It is never called an app, and the text says
+  that it stays this web page. Only the browser's own question says "Install app".
+- It only shows where that works. Where the browser can't be asked to do it, as on an
   iPhone, it says which buttons to use.
 
 ## What changed while away
@@ -425,6 +429,10 @@ radio buttons, and the loading ring are always circles.
 - Closed it is one line with the number of changes. The number goes up without moving
   anything. It slides open upwards from behind the line, which stays where it is, and
   closes the same way.
+- ★ "Recent changes" in the menu on the bird opens the same message, also when nothing is
+  new. It has that name in its line instead of a number. What is new comes first, then a
+  thin line that says "You stopped reading here", and then the rest. Without anything new
+  there is no such line. "Show older" at the end goes further back.
 - ★ When more comes in, it lights up like a card that an agent changed, with the same
   color and times. Open, only the lines with something new do, or the heading when they are
   folded away. More in a row keeps the light on instead of flashing again. In a tab in the

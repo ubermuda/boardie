@@ -40,10 +40,10 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [PDR-011](pdr-011-agent-logos.md) | Agents show the logo of their app |
 | [PDR-012](pdr-012-one-address.md) | A card's address is its board's address with the number added |
 | [PDR-013](pdr-013-no-sign-in-is-a-choice.md) | No sign-in on the local network is the owner's choice |
-| [PDR-014](pdr-014-seen-per-account.md) | A message tells what changed while away, and what was seen is kept for the account |
 | [PDR-015](pdr-015-hidden-visits.md) | The owner can count visits that Docker hides as local |
 | [PDR-016](pdr-016-read-only-agents.md) | An agent can do everything on boards, or only read them |
 | [PDR-017](pdr-017-seasonal-extras.md) | Extras for the seasons are visible, optional, and ask for nothing |
+| [PDR-018](pdr-018-opened-is-read.md) | Opening the message about changes while away counts as reading it, and recent changes can be looked up |
 
 ## When to write one
 

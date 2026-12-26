@@ -424,7 +424,7 @@ export async function run<T>(method: string, path: string, body?: unknown, at?: 
   if (at) track([at], work.then((r) => r !== undefined))
   return work
 }
-async function send<T>(method: string, path: string, body?: unknown): Promise<T | undefined> {
+export async function send<T>(method: string, path: string, body?: unknown): Promise<T | undefined> {
   try { return (await call<T>(method, path, body)).data ?? ({} as T) } catch (e) { problem.value = e instanceof ApiError ? e.message : 'The server can’t be reached. Try again.' }
 }
 

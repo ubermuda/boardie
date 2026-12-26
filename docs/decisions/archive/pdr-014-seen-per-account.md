@@ -1,6 +1,6 @@
 # PDR-014: What was seen is kept for the account
 
-- Status: Accepted. Replaces [PDR-008](archive/pdr-008-changes-while-away.md).
+- Status: Replaced by [PDR-018](../pdr-018-opened-is-read.md). Replaces [PDR-008](pdr-008-changes-while-away.md).
 - Date: 2026-12-25
 - Decided by: the owner. The details were chosen while building.
 

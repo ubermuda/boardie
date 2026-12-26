@@ -2,6 +2,7 @@ package boards
 
 import (
 	"context"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -302,9 +303,13 @@ func (s *Service) See(ctx context.Context, id core.ID, seen core.Seen) error {
 
 const activityPage = 500
 
-func (s *Service) Activity(ctx context.Context, id core.ID, after int64) (v Activity, err error) {
+// Activity is what was done on a board after one event and before another. No before is up to now.
+func (s *Service) Activity(ctx context.Context, id core.ID, after, before int64) (v Activity, err error) {
+	if before == 0 {
+		before = math.MaxInt64
+	}
 	return s.activity(ctx, id, func(ctx context.Context, owner, board core.ID) ([]core.Event, error) {
-		return s.journal.Told(ctx, owner, board, after, activityPage)
+		return s.journal.Told(ctx, owner, board, after, before, activityPage)
 	})
 }
 

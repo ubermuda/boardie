@@ -77,10 +77,11 @@ BOARDIE_TRUSTED_PROXIES=172.26.0.0/16
 Only list proxies that you run. The app believes what they say about where a
 visitor is, and that decides which visits count as local.
 
-## Install it as an app
+## Give it its own icon and window
 
-Boardie then has its own icon and opens in its own window, without the browser's bars. It
-still needs a connection to your server.
+There is no native app. Your browser can give the web page its own icon, and open it in
+its own window without the browser's bars. It still needs a connection to your server.
+Some browsers call this installing an app.
 
 - **iPhone and iPad:** in Safari, tap Share, then "Add to Home Screen".
 - **Android:** in Chrome, open the menu, then "Add to Home screen", and choose "Install".
@@ -90,7 +91,7 @@ still needs a connection to your server.
 After two days, Boardie suggests this once in each browser. It is also under Settings,
 Appearance.
 
-Chrome and Edge only install it from an HTTPS address, or from `localhost`. The app may ask
+Chrome and Edge only do this from an HTTPS address, or from `localhost`. Boardie may ask
 you to sign in once more, because it can keep its own sign-in.
 
 ## No sign-in on your local network

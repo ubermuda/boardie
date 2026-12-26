@@ -51,3 +51,5 @@ func (d *DB) DeleteCardAttachments(ctx context.Context, card core.ID) error {
 func (d *DB) UsedFileKeys(ctx context.Context, keys []string) ([]string, error) {
 	return d.q(ctx).UsedFileKeys(ctx, keys)
 }
+
+func (d *DB) InstallID(ctx context.Context) (core.ID, error) { return d.q(ctx).InstallID(ctx) }

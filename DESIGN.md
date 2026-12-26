@@ -167,6 +167,8 @@ radio buttons, and the loading ring are always circles.
 - Something that was archived or removed can't show a cue any more, so the
   message at the bottom does.
 - A failure puts things back as they were and shows a message.
+- ★ Closing or reloading the page while something is still being saved makes the browser ask
+  first. The question is the browser's own, and an iPhone doesn't show it.
 - Neither state moves anything around it.
 
 | When | Use |

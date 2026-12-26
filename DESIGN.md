@@ -37,8 +37,8 @@ feature does isn't design. If the reason for it isn't obvious, it gets a record 
 - ★ Figtree for all text. It comes with the app: nothing loads from elsewhere.
 - ★ A list's name sits in a small label in the list's color, never in a colored band
   across the full width of the list.
-- Color is for the board, the list, the main action, and problems. Everything else is
-  gray.
+- ★ Every color carries a meaning. It stands for a board, a list, an agent, the main action,
+  a change, a success, or a problem.
 - ★ The accent color is dim, with low contrast to what is around it. The owner chose
   it on 2026-12-24, after stronger blues were too much. Text on it keeps a contrast of
   at least 4.5 to 1, also when hovering, so buttons get darker when hovered.

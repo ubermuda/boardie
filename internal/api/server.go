@@ -47,13 +47,14 @@ type Deps struct {
 
 type Server struct {
 	Deps
-	sessions *scs.SessionManager
-	oidc     oidcClient
-	huma     huma.API
+	Heartbeat time.Duration // see heartbeat, tests can't wait that long
+	sessions  *scs.SessionManager
+	oidc      oidcClient
+	huma      huma.API
 }
 
 func New(d Deps) *Server {
-	s := &Server{Deps: d}
+	s := &Server{Deps: d, Heartbeat: heartbeat}
 	m := scs.New()
 	m.Store = d.Sessions
 	m.HashTokenInStore = true

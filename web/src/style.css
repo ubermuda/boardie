@@ -173,8 +173,8 @@ body:not(.dragging) .card:active { background: color-mix(in oklab, var(--act) 9%
 .parts { display: grid; gap: 28px; align-content: start } .parts h3 { margin-bottom: 8px } .parts .slim h3 { margin: 0 }
 .dlg { position: relative } .drop { position: absolute; inset: 0; z-index: 5; pointer-events: none; border-radius: inherit; background: color-mix(in oklab, var(--dlg) 82%, transparent); outline: 3px dashed var(--act); outline-offset: -12px } .drop span { position: sticky; top: calc(50dvh - 60px); display: block; width: max-content; margin: 80px auto; padding: 12px 22px; border-radius: var(--r-button); background: var(--act); color: var(--on); font-size: 17px; font-weight: 700 }
 .sect { display: flex; align-items: center; gap: 10px } .sect svg, .kh > svg { flex: none; color: var(--soft) }
-/* What is in a section lines up with its title, past the icon. */
-.body section { padding-left: 26px } .body section > :is(.head, .kh, .sect) { margin-left: -26px }
+/* What is in a section lines up with its title, past the icon. A phone has no room for that. */
+@media not (max-width: 680px) { .body section { padding-left: 26px } .body section > :is(.head, .kh, .sect) { margin-left: -26px } }
 .desc { margin: -6px -12px -8px; padding: 8px 12px; border-radius: var(--r-card); cursor: pointer } @media (hover: hover) { .desc:hover { background: var(--panel) } } .desc.none { margin: 0; padding: 12px 14px; border: 0; color: var(--soft); background: var(--panel); font-weight: 550 } @media (hover: hover) { .desc.none:hover { background: var(--quiet); color: var(--ink) } }
 /* Shorter while the keyboard of a phone is open, so that all of it fits above that. */
 .long { display: block; field-sizing: content; min-height: 180px; max-height: calc(50dvh - var(--keys, 0px) / 2); line-height: 1.6 }
@@ -230,7 +230,9 @@ body:not(.dragging) .card:active { background: color-mix(in oklab, var(--act) 9%
   /* A row of icons under the title, and no sidebar. */
   .two, .two.strip { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); padding: 0 } .body { grid-area: 2 / 1; padding: 10px 18px 24px } .does { grid-area: 1 / 1; padding: 0 18px 10px } .does, .tools { display: flex; gap: 8px } .tools, .does .choose { flex: 1 } .does > .btn, .tools > .btn { width: 40px; flex: none } .fit { display: none } .does > .btn > span, .tools > .btn > span { position: absolute; opacity: 0 } .strip .choose .btn > .cut { opacity: 1 } .strip .choose .mark { position: static; margin: 0 1px } .strip .choose .dot:has(~ .mark) { visibility: visible }
   .top > .wide { display: none } .ct { padding: 14px 12px 8px 20px } .note { margin-inline: 18px } .top { gap: 0; padding-inline: 6px } .top > .home { gap: 10px } .top > a, .top > button, .bn { padding: 0 9px }
-  .kh { flex-wrap: wrap } .kh .field.bare { flex-basis: calc(100% - 26px) } .kh .hint { margin-right: auto; padding-left: 26px } .kh .mark { order: 1 } .kh .btn { order: 2 }
+  .kh { flex-wrap: wrap } .kh .field.bare { flex-basis: calc(100% - 26px) } .kh .hint { margin-right: auto } .kh .mark { order: 1 } .kh .btn { order: 2 }
+  /* The face is in line with the name, and the text is under both. */
+  .cm { gap: 6px 10px } .cm > div { display: contents } .cm > div > :not(.cmh) { grid-column: 1 / -1 } .cma { margin-top: -6px }
   .lists { padding: 12px 12px max(12px, var(--low)); gap: 12px }
   /* A swipe ends with a list at the edge. drag.ts turns that off while something is held. */
   .lists { scroll-snap-type: x mandatory; scroll-padding: 0 12px } .list { scroll-snap-align: start } .addl { scroll-snap-align: end }

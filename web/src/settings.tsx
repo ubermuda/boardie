@@ -8,8 +8,8 @@ import { harnesses, skill, skillRef, type Step } from './harnesses'
 import { letters, setLetters } from './keyboard'
 import { leave, Out, Switch } from './me'
 import { About, apple, install, offer, title } from './install'
-import { go } from './router'
-import { canEdit, loadAgents, loadPeople, online, problem, run, session, setMe, shownAgents, shownPeople, track } from './store'
+import { go, rename } from './router'
+import { canEdit, loadAgents, loadPeople, online, problem, run, session, setMe, shownAgents, shownBoard, shownPeople, track } from './store'
 import { seasonal, setSeasonal } from './seasons'
 import { setTheme, theme, type Theme } from './theme'
 import { toast } from './toast'
@@ -272,7 +272,9 @@ function useSignIn() {
 
 function People() {
   const all = shownPeople.value, { s, set, load } = useSignIn()
-  const [inviting, setInviting] = useState<Invite | 'form' | null>(location.hash === '#invite' ? 'form' : null), opener = useRef<HTMLButtonElement>(null)
+  const [inviting, setInviting] = useState<Invite | 'form' | null>(location.hash ? 'form' : null), opener = useRef<HTMLButtonElement>(null)
+  // The next invite isn't for that board.
+  useEffect(() => { if (!inviting && location.hash) rename('/settings/people') }, [inviting])
   useEffect(() => { loadPeople().catch(() => { problem.value = 'The people couldn’t be loaded. Try again.' }) }, [])
   if (!s || !all) return <Wait />
   const pick = async (v: 'ask' | 'skip') => {
@@ -318,10 +320,17 @@ function PersonLine({ p, made }: { p: Somebody; made: (i: Invite) => void }) {
 
 function InviteForm({ close, leave, made }: { close: () => void; leave: () => void; made: (i: Invite) => void }) {
   const [name, setName] = useState(''), { send, busy, alert } = useForm()
+  // Somebody who came from the window to share a board wants them on it.
+  const board = location.hash.split('=')[1], on = board && shownBoard(board).value?.board.name
+  const invite = async () => {
+    const r = await call<Invite>('POST', '/invites', { name })
+    if (board) await run('PUT', `/boards/${board}/people/${r.data.person.id}`, { role: 'write' })
+    return r
+  }
   return (
     <Box close={close} leave={leave}>
-      <form class="stack" onSubmit={async (e) => { e.preventDefault(); const r = await send(() => call<Invite>('POST', '/invites', { name })); if (r) { made(r.data); loadPeople().catch(() => {}) } }}>
-        <div><label class="l" for="in">Name</label><input class="field" id="in" ref={focus} maxLength={80} autocomplete="off" value={name} onInput={(e) => setName(e.currentTarget.value)} /><p class="hint under">They can still change it.</p>{alert}</div>
+      <form class="stack" onSubmit={async (e) => { e.preventDefault(); const r = await send(invite); if (r) { made(r.data); loadPeople().catch(() => {}) } }}>
+        <div><label class="l" for="in">Name</label><input class="field" id="in" ref={focus} maxLength={80} autocomplete="off" value={name} onInput={(e) => setName(e.currentTarget.value)} /><p class="hint under">They can still change it.{board && ` They also get on ${on ?? 'that board'}, with read and write access.`}</p>{alert}</div>
         <div class="acts"><button class="btn" type="submit" {...saving(busy)}>Make a link</button><button class="btn sec" type="button" onClick={close}>Cancel</button></div>
       </form>
     </Box>

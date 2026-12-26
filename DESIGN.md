@@ -32,6 +32,12 @@ feature does isn't design. If the reason for it isn't obvious, it gets a record 
 ## The Soft look
 
 - ★ A pale background tinted by the board's color, with rounded lists and cards.
+- ★ On the page with all boards, each is a pale tile in its color, with dark text. The owner
+  chose pale tiles on 2026-12-26, and wanted no gray or brown among them. In dark they are deep, with
+  light text. There are eight colors, given in turn, and picked so that color-blind people can
+  tell them apart too.
+- What is small or only a tint, such as the dot in a menu and the background of a board, uses
+  the stronger `--g`, because a pale dot can't be seen.
 - ★ Corners are only slightly round. The owner tried rounder ones first, and
   chose these on 2026-12-24.
 - ★ Figtree for all text. It comes with the app: nothing loads from elsewhere.
@@ -65,7 +71,7 @@ feature does isn't design. If the reason for it isn't obvious, it gets a record 
 | `--lit`, `--edge` | The highlight on what an agent just changed |
 | `--bad`, `--good` | Destructive actions and problems, and something saved |
 | `--line` | Borders |
-| `--g`, `--lc` | The board's color, the list's color |
+| `--g`, `--t`, `--lc` | The board's color, its pale version for a tile, the list's color |
 
 A link in formatted text is a little stronger than the accent, so that it has a contrast of 4.5
 to 1 in a dialog and in a comment, in light and dark.
@@ -201,6 +207,7 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
   | Light | `#5370ac` | `#a9bce0` | `#ebf0f9` |
   | Dark | `#93a9d6` | `#536894` | `#161d2c` |
 
+- ★ A narrow gap of one width goes around the wing, and the background shows through it.
 - In the app it is `<Logo>`: 26 px in the bar, and 52 px above the title on the pages
   before the boards. It follows the theme picked in the app. The one in the tab follows
   the device, and has a bigger eye and gap so that it reads at 16 px.
@@ -616,7 +623,8 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
 - ★ *Share* is in the menu on the board name, with the icon that phones use for it.
 - ★ The window to share a board lists only who is on it, each with what they may do. *Add
   someone* opens a menu with everybody else, and the way to invite somebody new. ★ That
-  leads to *People* in the settings, with the form already open.
+  leads to *People* in the settings, with the form already open. It says that they get on
+  that board too, and with which access.
 - ★ *Remove from board* is the last choice in the menu of a person's access, under a line. It
   asks nothing, because adding them again undoes it. Leaving a board asks, because there is no
   way back without somebody's help.

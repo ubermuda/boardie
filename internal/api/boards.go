@@ -53,7 +53,7 @@ func (s *Server) boardRoutes(api huma.API) {
 				ChosenID
 				Name    string    `json:"name"`
 				Code    string    `json:"code,omitempty" doc:"2 to 10 letters and digits, starting with a letter. Made from the name when left out"`
-				Color   string    `json:"color,omitempty" enum:"blue,coral,forest,plum,graphite"`
+				Color   string    `json:"color,omitempty" enum:"blue,plum,forest,coral,yellow,teal,lime,rose"`
 				Lists   []string  `json:"lists,omitempty" maxItems:"50" doc:"Names of its lists"`
 				ListIDs []core.ID `json:"listIds,omitempty" maxItems:"50" doc:"IDs for its lists, in the same order"`
 			}
@@ -99,7 +99,7 @@ func (s *Server) boardRoutes(api huma.API) {
 			Body struct {
 				Name  *string `json:"name,omitempty"`
 				Code  *string `json:"code,omitempty" doc:"2 to 10 letters and digits, starting with a letter"`
-				Color *string `json:"color,omitempty" enum:"blue,coral,forest,plum,graphite"`
+				Color *string `json:"color,omitempty" enum:"blue,plum,forest,coral,yellow,teal,lime,rose"`
 			}
 		}) (boards.Board, error) {
 			return b().UpdateBoard(ctx, in.ID, boards.BoardPatch(in.Body))

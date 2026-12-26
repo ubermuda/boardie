@@ -56,7 +56,7 @@ export function Share({ id, close }: { id: string; close: () => void }) {
       {r && <div class="veil" onClick={(e) => { if (e.target === e.currentTarget) shut() }}>
         <Menu x={r.left} y={r.bottom + 6} above={r.top - 6} width={250} label="Add someone" take={adding.keys || 'menu'} close={shut}>
           {more.map((p) => <button key={p.id} class="item" role="menuitem" onClick={() => { shut(); set(p.id, 'write') }}><Mug p={p} class="s20" /><span class="cut">{p.name}</span></button>)}
-          {me.owner && <button class="item" role="menuitem" data-apart={more.length > 0} onClick={() => { close(); go('/settings/people#invite') }}><Join />Invite someone new</button>}
+          {me.owner && <button class="item" role="menuitem" data-apart={more.length > 0} onClick={() => { close(); go('/settings/people#invite=' + id) }}><Join />Invite someone new</button>}
         </Menu>
       </div>}
     </Dialog>

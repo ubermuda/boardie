@@ -1294,7 +1294,7 @@ export interface components {
             /** @description Short code, such as HOME. Works wherever the ID does */
             code: string;
             /** @enum {string} */
-            color: "blue" | "coral" | "forest" | "plum" | "graphite";
+            color: "blue" | "plum" | "forest" | "coral" | "yellow" | "teal" | "lime" | "rose";
             /** Format: date-time */
             createdAt: string;
             id: string;
@@ -1308,7 +1308,7 @@ export interface components {
             /** @description Short code, such as HOME. Works wherever the ID does */
             code: string;
             /** @enum {string} */
-            color: "blue" | "coral" | "forest" | "plum" | "graphite";
+            color: "blue" | "plum" | "forest" | "coral" | "yellow" | "teal" | "lime" | "rose";
             /** Format: date-time */
             createdAt: string;
             id: string;
@@ -1446,7 +1446,7 @@ export interface components {
             /** @description 2 to 10 letters and digits, starting with a letter. Made from the name when left out */
             code?: string;
             /** @enum {string} */
-            color?: "blue" | "coral" | "forest" | "plum" | "graphite";
+            color?: "blue" | "plum" | "forest" | "coral" | "yellow" | "teal" | "lime" | "rose";
             /**
              * Format: uuid
              * @description Choose the ID yourself, so you know it before the answer arrives
@@ -1956,7 +1956,7 @@ export interface components {
             /** @description 2 to 10 letters and digits, starting with a letter */
             code?: string;
             /** @enum {string} */
-            color?: "blue" | "coral" | "forest" | "plum" | "graphite";
+            color?: "blue" | "plum" | "forest" | "coral" | "yellow" | "teal" | "lime" | "rose";
             name?: string;
         };
         "Update-cardRequest": {

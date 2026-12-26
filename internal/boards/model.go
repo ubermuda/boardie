@@ -12,7 +12,7 @@ type Board struct {
 	ID         core.ID    `json:"id"`
 	Code       string     `json:"code" doc:"Short code, such as HOME. Works wherever the ID does"`
 	Name       string     `json:"name"`
-	Color      string     `json:"color" enum:"blue,coral,forest,plum,graphite"`
+	Color      string     `json:"color" enum:"blue,plum,forest,coral,yellow,teal,lime,rose"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	ArchivedAt *time.Time `json:"archivedAt,omitempty"`
 }
@@ -149,7 +149,7 @@ type ArchivedItem struct {
 }
 
 var (
-	BoardColors = []string{"blue", "plum", "forest", "coral", "graphite"}
+	BoardColors = []string{"blue", "plum", "forest", "coral", "yellow", "teal", "lime", "rose"}
 	ListColors  = []string{"none", "sky", "lime", "amber", "rose", "lilac"}
 	firstLists  = []string{"To do", "Doing", "Done"}
 )

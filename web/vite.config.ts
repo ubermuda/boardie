@@ -16,10 +16,10 @@ const lighter: Plugin = {
     if (id.includes('marked.esm')) {
       // How Markdown worked long ago, for those who ask for it. markdown.tsx doesn't.
       const less = code.replaceAll('this.options.pedantic', 'false').replace(/,pedantic:\w+(?=\})/g, '')
-      // Its ready-made instance with the shared settings. markdown.tsx makes its own.
-      const name = /(\w+) as Marked\b/.exec(code)?.[1], end = less.indexOf(`=new ${name};function`)
+      // What puts the parts together for any options, and an instance of that. markdown.tsx uses the parts.
+      const name = (part: string) => new RegExp(`(\\w+) as ${part}\\b`).exec(code)?.[1], end = less.indexOf(`var ${name('Marked')}=class`)
       if (code.length - less.length < 400 || end < 0) throw new Error('marked is no longer built as it was. Look at what vite.config.ts leaves out.')
-      return { code: less.slice(0, less.lastIndexOf('var ', end)) + `export{${name} as Marked}`, map: null }
+      return { code: less.slice(0, end) + `export{${['Lexer', 'Parser', 'Renderer', 'getDefaults'].map((n) => `${name(n)} as ${n}`)}}`, map: null }
     }
     // Left there by DOMPurify's own build. Without these lines nothing refers to it.
     if (/dompurify.*purify\.es/.test(id)) {

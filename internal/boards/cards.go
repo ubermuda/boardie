@@ -225,7 +225,8 @@ func (s *Service) UpdateCard(ctx context.Context, id core.ID, p CardPatch) (c Ca
 	return c, err
 }
 
-// describe changes a card's description and keeps the earlier one.
+// describe changes a card's description and keeps the earlier one, up to a number
+// of them.
 func (w *write) describe(ctx context.Context, c *Card, text, verb string) error {
 	if err := length("The description", text, maxDescription); err != nil {
 		return err
@@ -249,7 +250,10 @@ func (w *write) describe(ctx context.Context, c *Card, text, verb string) error 
 	default:
 		verb, previous = cmpOr(verb, "changed the description"), &was
 	}
-	return w.history(ctx, c.ID, verb, previous)
+	if err := w.history(ctx, c.ID, verb, previous); err != nil || previous == nil {
+		return err
+	}
+	return w.s.store.ForgetDescriptions(ctx, c.ID, KeptDescriptions)
 }
 
 func cmpOr(a, b string) string {

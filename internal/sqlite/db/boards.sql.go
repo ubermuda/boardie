@@ -826,6 +826,24 @@ func (q *Queries) FindCards(ctx context.Context, arg FindCardsParams) ([]FindCar
 	return items, nil
 }
 
+const forgetDescriptions = `-- name: ForgetDescriptions :exec
+UPDATE card_history SET previous_description = NULL
+WHERE card_history.card_id = ?1 AND previous_description IS NOT NULL AND id <= (
+    SELECT h.id FROM card_history h WHERE h.card_id = ?1 AND h.previous_description IS NOT NULL
+    ORDER BY h.id DESC LIMIT 1 OFFSET ?2
+)
+`
+
+type ForgetDescriptionsParams struct {
+	CardID core.ID
+	Keep   int64
+}
+
+func (q *Queries) ForgetDescriptions(ctx context.Context, arg ForgetDescriptionsParams) error {
+	_, err := q.db.ExecContext(ctx, forgetDescriptions, arg.CardID, arg.Keep)
+	return err
+}
+
 const history = `-- name: History :many
 SELECT id, card_id, actor_name, actor_automated, text, at, CAST(previous_description IS NOT NULL AS boolean) AS has_previous
 FROM card_history

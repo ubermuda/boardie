@@ -248,6 +248,10 @@ func (d *DB) InsertHistory(ctx context.Context, h boards.HistoryEntry, previous 
 	return d.q(ctx).InsertHistory(ctx, db.InsertHistoryParams{ID: h.ID, CardID: h.CardID, ActorName: h.Actor.Name, ActorAutomated: h.Actor.Automated, Text: h.Text, At: h.At, PreviousDescription: previous})
 }
 
+func (d *DB) ForgetDescriptions(ctx context.Context, card core.ID, keep int) error {
+	return d.q(ctx).ForgetDescriptions(ctx, db.ForgetDescriptionsParams{CardID: card, Keep: int32(keep)})
+}
+
 func (d *DB) PreviousDescription(ctx context.Context, owner, entry core.ID) (core.ID, string, error) {
 	r, err := d.q(ctx).PreviousDescription(ctx, db.PreviousDescriptionParams{OwnerID: owner, ID: entry})
 	return r.CardID, r.Text, translate(err, "earlier description")

@@ -334,7 +334,7 @@ export interface paths {
         head?: never;
         /**
          * Change a card
-         * @description Its title or description. The description from before is kept in the history.
+         * @description Its title or description. The description from before is kept in the history, which has the last 100 of them.
          */
         patch: operations["update-card"];
         trace?: never;
@@ -555,7 +555,7 @@ export interface paths {
         };
         /**
          * Get an earlier description
-         * @description For history entries that have hasPrevious.
+         * @description For history entries that have hasPrevious. Each card keeps its last 100.
          */
         get: operations["get-earlier-description"];
         put?: never;

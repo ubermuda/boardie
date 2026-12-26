@@ -17,6 +17,9 @@ const (
 	maxComment     = 50_000
 	maxDescription = 200_000
 	maxCardLimit   = 9999
+
+	// KeptDescriptions is how many earlier descriptions a card keeps, see PDR-020.
+	KeptDescriptions = 100
 )
 
 // line cleans up text that must be a single, non-empty line.

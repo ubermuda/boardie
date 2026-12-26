@@ -187,7 +187,7 @@ func (s *Server) boardRoutes(api huma.API) {
 		})
 	add(api, operation("GET", "/cards/{id}", "get-card", inCards, "Get a card", "Everything on the card."),
 		func(ctx context.Context, in *ByCard) (CardView, error) { return s.Card(ctx, in.ID) })
-	add(api, operation("PATCH", "/cards/{id}", "update-card", inCards, "Change a card", "Its title or description. The description from before is kept in the history."),
+	add(api, operation("PATCH", "/cards/{id}", "update-card", inCards, "Change a card", "Its title or description. The description from before is kept in the history, which has the last 100 of them."),
 		func(ctx context.Context, in *struct {
 			ByCard
 			Body struct {
@@ -223,7 +223,7 @@ func (s *Server) boardRoutes(api huma.API) {
 		}) ([]boards.HistoryEntry, error) {
 			return b().History(ctx, in.ID, in.Before)
 		})
-	add(api, operation("GET", "/history/{id}/description", "get-earlier-description", inCards, "Get an earlier description", "For history entries that have hasPrevious."),
+	add(api, operation("GET", "/history/{id}/description", "get-earlier-description", inCards, "Get an earlier description", "For history entries that have hasPrevious. Each card keeps its last 100."),
 		func(ctx context.Context, in *ByID) (boards.Description, error) {
 			return b().PreviousDescription(ctx, in.ID)
 		})

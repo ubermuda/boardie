@@ -405,7 +405,7 @@ func (a *app) history() *cobra.Command {
 		return nil
 	}))
 	list.Flags().StringVar(&before, "before", "", "only what is older than this entry, by ID")
-	show := command("show <entry-id>", "Show the description from before a change", "", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
+	show := command("show <entry-id>", "Show the description from before a change; the last 100 are kept", "", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
 		id, err := ids(args)
 		if err != nil {
 			return err

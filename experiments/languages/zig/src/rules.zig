@@ -252,45 +252,55 @@ pub fn json(a: Allocator, v: anytype) Allocator.Error![]const u8 {
     return written(a, v, Whole.write);
 }
 
-/// What a function writes. Something large is counted first and then written again, because text that
-/// grows needs up to three times the memory.
+/// What a function writes. Something large is only counted from there on and then written again, because
+/// text that grows needs up to three times the memory.
 pub fn written(a: Allocator, v: anytype, comptime write: anytype) Allocator.Error![]const u8 {
-    const small = 256 << 10;
-    var part: Io.Writer.Allocating = .init(a);
-    var beginning: Short = .{ .to = &part, .writer = .{ .vtable = &.{ .drain = Short.drain }, .buffer = &.{} }, .left = small };
-    if (write(v, &beginning.writer)) |_| return part.toOwnedSlice() else |_| if (beginning.left > 0) return error.OutOfMemory;
-    part.deinit();
+    // Without this, each comma and quote would go through a call that isn't inlined.
     var room: [4096]u8 = undefined;
-    var count: Io.Writer.Discarding = .init(&room);
-    write(v, &count.writer) catch return error.OutOfMemory;
-    const all = try a.alloc(u8, @intCast(count.fullCount()));
-    var w: Io.Writer = .fixed(all);
+    var beginning: Beginning = .{ .kept = .init(a), .writer = .{ .vtable = &.{ .drain = Beginning.drain }, .buffer = &room } };
+    defer beginning.kept.deinit();
+    beginning.all(v, write) catch return error.OutOfMemory;
+    if (beginning.size <= Beginning.most) return beginning.kept.toOwnedSlice();
+    const whole = try a.alloc(u8, beginning.size);
+    var w: Io.Writer = .fixed(whole);
     write(v, &w) catch return error.OutOfMemory;
     return w.buffered();
 }
 
-/// Passes on what is written, up to a limit.
-const Short = struct {
-    to: *Io.Writer.Allocating,
-    left: usize,
+/// Keeps what is written, or only counts it once it is more than this.
+const Beginning = struct {
+    const most = 1 << 20;
+
+    kept: Io.Writer.Allocating,
+    size: usize = 0,
     writer: Io.Writer,
 
+    fn all(b: *Beginning, v: anytype, comptime write: anytype) Io.Writer.Error!void {
+        try write(v, &b.writer);
+        try b.writer.flush();
+    }
+
     fn drain(w: *Io.Writer, data: []const []const u8, splat: usize) Io.Writer.Error!usize {
-        const s: *Short = @alignCast(@fieldParentPtr("writer", w));
+        const b: *Beginning = @alignCast(@fieldParentPtr("writer", w));
         const n = Io.Writer.countSplat(data, splat);
-        if (n > s.left) {
-            s.left = 0;
-            return error.WriteFailed;
+        const held = w.buffered();
+        const was = b.size;
+        b.size += held.len + n;
+        if (b.size <= most) {
+            try b.kept.writer.writeAll(held);
+            try b.kept.writer.writeSplatAll(@constCast(data), splat);
+        } else if (was <= most) {
+            b.kept.deinit();
+            b.kept = .init(b.kept.allocator);
         }
-        s.left -= n;
-        try s.to.writer.writeSplatAll(@constCast(data), splat);
+        w.end = 0;
         return n;
     }
 };
 
 test json {
     const t = std.testing;
-    for ([_]usize{ 0, 10, 300_000 }) |n| {
+    for ([_]usize{ 0, 10, 300_000, 524_281, 524_282, 700_000 }) |n| {
         const text = try t.allocator.alloc(u8, n);
         defer t.allocator.free(text);
         @memset(text, '\n');

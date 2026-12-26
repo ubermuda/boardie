@@ -218,10 +218,35 @@ pub const Headers = struct {
 /// all there is, and the system would end the server.
 const Counted = struct {
     gpa: Allocator,
+    io: Io,
     size: std.atomic.Value(usize) = .init(0),
+    /// Pieces that were given back, by size, for whoever needs one next. Giving them back to the system
+    /// each time makes every processor forget where memory is, which took a third of the speed. These are
+    /// not in the size.
+    kept: [shelves]?*Piece = @splat(null),
+    kept_size: usize = 0,
+    lock: Io.Mutex = .init,
+
+    const Piece = struct { next: ?*Piece };
+    const smallest = 64 << 10;
+    const shelves = 5;
+    const largest = smallest << (shelves - 1);
+    const most_kept = 4 << 20;
+    const page: std.mem.Alignment = .fromByteUnits(4096);
 
     fn allocator(x: *Counted) Allocator {
         return .{ .ptr = x, .vtable = &.{ .alloc = alloc, .resize = resize, .remap = remap, .free = free } };
+    }
+
+    /// The shelf for pieces of this size, if it has one.
+    fn shelf(len: usize, alignment: std.mem.Alignment) ?usize {
+        if (len <= smallest / 2 or len > largest or alignment.compare(.gt, page)) return null;
+        return std.math.log2_int_ceil(usize, @max(len, smallest)) - std.math.log2_int(usize, smallest);
+    }
+
+    /// What a piece takes: all of it when it comes from a shelf.
+    fn whole(len: usize, alignment: std.mem.Alignment) usize {
+        return if (shelf(len, alignment)) |n| @as(usize, smallest) << @intCast(n) else len;
     }
 
     fn grow(x: *Counted, by: usize) bool {
@@ -232,15 +257,28 @@ const Counted = struct {
 
     fn alloc(ptr: *anyopaque, len: usize, alignment: std.mem.Alignment, at: usize) ?[*]u8 {
         const x: *Counted = @ptrCast(@alignCast(ptr));
-        if (!x.grow(len)) return null;
-        return x.gpa.rawAlloc(len, alignment, at) orelse {
-            _ = x.size.fetchSub(len, .monotonic);
+        const size = whole(len, alignment);
+        if (!x.grow(size)) return null;
+        const n = shelf(len, alignment);
+        if (n) |i| {
+            x.lock.lockUncancelable(x.io);
+            defer x.lock.unlock(x.io);
+            if (x.kept[i]) |k| {
+                x.kept[i] = k.next;
+                x.kept_size -= size;
+                return @ptrCast(k);
+            }
+        }
+        return x.gpa.rawAlloc(size, if (n != null) page else alignment, at) orelse {
+            _ = x.size.fetchSub(size, .monotonic);
             return null;
         };
     }
 
     fn resize(ptr: *anyopaque, memory: []u8, alignment: std.mem.Alignment, len: usize, at: usize) bool {
         const x: *Counted = @ptrCast(@alignCast(ptr));
+        const n = shelf(memory.len, alignment);
+        if (n != null or shelf(len, alignment) != null) return n == shelf(len, alignment);
         if (len > memory.len and !x.grow(len - memory.len)) return false;
         const done = x.gpa.rawResize(memory, alignment, len, at);
         if (done == (len < memory.len)) _ = x.size.fetchSub(if (done) memory.len - len else len -| memory.len, .monotonic);
@@ -249,6 +287,8 @@ const Counted = struct {
 
     fn remap(ptr: *anyopaque, memory: []u8, alignment: std.mem.Alignment, len: usize, at: usize) ?[*]u8 {
         const x: *Counted = @ptrCast(@alignCast(ptr));
+        const n = shelf(memory.len, alignment);
+        if (n != null or shelf(len, alignment) != null) return if (n == shelf(len, alignment)) memory.ptr else null;
         if (len > memory.len and !x.grow(len - memory.len)) return null;
         const done = x.gpa.rawRemap(memory, alignment, len, at);
         if ((done != null) == (len < memory.len)) _ = x.size.fetchSub(if (done != null) memory.len - len else len -| memory.len, .monotonic);
@@ -257,20 +297,58 @@ const Counted = struct {
 
     fn free(ptr: *anyopaque, memory: []u8, alignment: std.mem.Alignment, at: usize) void {
         const x: *Counted = @ptrCast(@alignCast(ptr));
-        x.gpa.rawFree(memory, alignment, at);
-        _ = x.size.fetchSub(memory.len, .monotonic);
+        const size = whole(memory.len, alignment);
+        defer _ = x.size.fetchSub(size, .monotonic);
+        const i = shelf(memory.len, alignment) orelse return x.gpa.rawFree(memory, alignment, at);
+        {
+            x.lock.lockUncancelable(x.io);
+            defer x.lock.unlock(x.io);
+            if (x.kept_size + size <= most_kept) {
+                const k: *Piece = @ptrCast(@alignCast(memory.ptr));
+                k.next = x.kept[i];
+                x.kept[i] = k;
+                x.kept_size += size;
+                return;
+            }
+        }
+        x.gpa.rawFree(memory.ptr[0..size], page, at);
+    }
+
+    fn deinit(x: *Counted) void {
+        for (&x.kept, 0..) |*first, i| while (first.*) |k| {
+            first.* = k.next;
+            const all: [*]u8 = @ptrCast(k);
+            x.gpa.rawFree(all[0 .. @as(usize, smallest) << @intCast(i)], page, @returnAddress());
+        };
     }
 
     test Counted {
         const t = std.testing;
-        var x: Counted = .{ .gpa = t.allocator };
+        var x: Counted = .{ .gpa = t.allocator, .io = t.io };
+        defer x.deinit();
         const a = x.allocator();
-        var list: std.ArrayList(u8) = .empty;
-        for (0..5000) |_| try list.appendSlice(a, "abc");
-        list.shrinkAndFree(a, 10);
-        try t.expect(x.size.load(.monotonic) == list.capacity);
-        try t.expectError(error.OutOfMemory, a.alloc(u8, max_made));
-        list.deinit(a);
+        for ([_]usize{ 5000, 40_000, 300_000, 3_000_000 }) |n| {
+            var list: std.ArrayList(u8) = .empty;
+            for (0..n) |i| try list.append(a, @truncate(i));
+            for (list.items, 0..) |b, i| try t.expectEqual(@as(u8, @truncate(i)), b);
+            try t.expectEqual(whole(list.capacity, .@"1"), x.size.load(.monotonic));
+            list.shrinkAndFree(a, 10);
+            try t.expectEqual(list.capacity, x.size.load(.monotonic));
+            try t.expectError(error.OutOfMemory, a.alloc(u8, max_made));
+            list.deinit(a);
+            try t.expectEqual(0, x.size.load(.monotonic));
+        }
+        // The same piece again, also for something smaller, and never more than the limit.
+        const one = try a.alloc(u8, 100_000);
+        const first = one.ptr;
+        a.free(one);
+        const again = try a.alloc(u8, 70_000);
+        try t.expectEqual(first, again.ptr);
+        a.free(again);
+        var many: [40][]u8 = undefined;
+        for (&many) |*p| p.* = try a.alloc(u8, 1 << 20);
+        for (many) |p| a.free(p);
+        try t.expect(x.kept_size <= most_kept);
         try t.expectEqual(0, x.size.load(.monotonic));
     }
 };
@@ -586,7 +664,7 @@ pub const App = struct {
         app.* = .{
             .io = io,
             .gpa = gpa,
-            .made = .{ .gpa = gpa },
+            .made = .{ .gpa = gpa, .io = io },
             .config = config,
             .cookie = if (config.https) "__Host-boardie" else "boardie",
             .known_cookie = if (config.https) "__Host-boardie-known" else "boardie-known",

@@ -152,7 +152,7 @@ the faces in comments.
   gives the focus back. Typing goes to the item that starts with it. A board or a list has a dot in its color instead of an icon, and
   the one that is open has the background of something selected.
 - ★ In the menu of a list, *Move left* and *Move right* are side by side, and so are *Collapse*
-  and *Archive list*.
+  and *Archive list*. Lines separate its color, its limits, and those actions.
 - When a list hides its older cards, a quiet line above the cards says how many, with a clock.
   It is a button that shows them in their places, and then hides them again.
 - When a menu doesn't fit, the boards in it scroll, and what is under the line stays.

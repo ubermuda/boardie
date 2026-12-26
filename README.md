@@ -43,6 +43,7 @@ to do those well:
 - A summary of what agents and scripts changed while you were away
 - An API, an MCP server, and a command line tool for agents and scripts
 - A phone layout, and light and dark themes
+- [Installs as an app](docs/install.md#install-it-as-an-app) on phones and computers
 
 ## Host it
 

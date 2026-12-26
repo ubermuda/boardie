@@ -7,8 +7,10 @@
 <title>Boardie</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="manifest" href="/manifest.json">
-<script>document.documentElement.dataset.theme=localStorage.getItem('theme')||'system'</script>
+<link rel="manifest" href="/manifest.json" crossorigin="use-credentials">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" data-theme-color="light">
+<meta name="theme-color" content="#1c1f25" media="(prefers-color-scheme: dark)" data-theme-color="dark">
+<script>{const t=document.documentElement.dataset.theme=localStorage.getItem('theme')||'system';if(t!='system')for(const m of document.querySelectorAll('[data-theme-color]'))m.media=m.dataset.themeColor==t?'all':'not all'}</script>
 <!--head-->
 </head>
 <body>

@@ -103,7 +103,7 @@ func TestStreamsEndWithAccess(t *testing.T) {
 	t.Run("sign-in on the local network", func(t *testing.T) {
 		const docker = "172.30.0.1"
 		in := start(t)
-		in.app.API.Network.Gateway = netip.MustParseAddr(docker)
+		in.app.API.Network.Gateways = []netip.Addr{netip.MustParseAddr(docker)}
 		owner := in.setUp()
 		set := func(v obj) { t.Helper(); owner.ok("PATCH", "/api/v1/settings/sign-in", v, nil) }
 		set(obj{"localSignIn": "skip", "hiddenIsLocal": true})

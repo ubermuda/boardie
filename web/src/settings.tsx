@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ApiError, call, get } from './api'
 import { Page } from './bar'
 import { Choose } from './choose'
+import { anyKept, forget } from './drafts'
 import { harnesses, skill, skillRef, type Step } from './harnesses'
 import { About, apple, install, offer, title } from './install'
 import { path } from './router'
@@ -281,6 +282,13 @@ function SignIn() {
     load() // whether this connection counts as local
   }
   const link = async () => { const r = await run<{ url: string }>('POST', '/oidc/start', { link: true }); if (r) location.assign(r.url); return r }
+  // Where nobody has to sign in, everything can still be read, so nothing is thrown away.
+  const open = s.local && s.localSignIn === 'skip'
+  const leaveNow = async () => { const ok = await run('DELETE', '/session'); if (ok) { if (!open) forget(); location.assign('/') } return ok }
+  const signOut = async () => {
+    if (open || !anyKept()) return leaveNow()
+    question.value = { title: 'Sign out?', text: 'This browser has descriptions or comments that aren’t saved. They will be lost.', label: 'Sign out', wait: true, yes: leaveNow }
+  }
   const name = session.value.oidcName, closed = !s.email && !s.oidcLinked
   const unlink = () => { if (!s.email && s.localSignIn !== 'skip') { problem.value = `Nobody could get in without ${name}. Add an email and password first, or choose “No sign-in”.`; return } question.value = { title: `Disconnect ${name}?`, text: s.email ? `You won’t be able to sign in with ${name} until you connect it again. Every other browser is signed out.` : `There is no password, so Boardie will only open on your local network. ${s.local ? 'Browsers on a public network are signed out.' : 'This browser isn’t on it, so it is signed out too.'}`, label: 'Disconnect', wait: true, yes: async () => { if (await run('DELETE', '/oidc')) { if (!s.email) return location.reload(); await load(); toast(`${name} is disconnected`) } } } }
   return (
@@ -293,7 +301,7 @@ function SignIn() {
       <div class="row"><div class="mid"><h3>On your local network</h3><p class="hint">{!closed ? fromPublic(s.localSignIn === 'skip' && s.hiddenIsLocal) : `There is no account, so anyone ${s.hiddenIsLocal ? 'who gets in' : 'on it'} can change these settings too${s.hiddenIsLocal ? '' : ', and nobody gets in from a public network'}. To change that, add an email and password.`}{why[s.notLocal!] && <><br />{why[s.notLocal!]}</>}</p>
         <div class="opts"><Networks value={s.localSignIn === 'unset' ? 'ask' : s.localSignIn} pick={pick} only={closed} /></div>
         {s.localSignIn === 'skip' && (s.hiddenIsLocal || s.notLocal === 'hidden') && <HiddenVisits on={s.hiddenIsLocal} off={closed && s.hiddenIsLocal} set={hide} />}</div></div>
-      {!closed && <div class="row"><div class="mid"><h3>This browser</h3><p class="hint">You’re signed in.</p></div><Act class="btn sm sec" act={async () => { const ok = await run('DELETE', '/session'); if (ok) location.assign('/'); return ok }}>Sign out</Act></div>}
+      {!closed && <div class="row"><div class="mid"><h3>This browser</h3><p class="hint">You’re signed in.</p></div><Act class="btn sm sec" act={signOut}>Sign out</Act></div>}
     </div>
   )
 }

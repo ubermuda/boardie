@@ -9,6 +9,7 @@ import {
 import { get } from './api'
 import { Bar } from './bar'
 import { Choose } from './choose'
+import { keep, keepDescription, kept, keptDescription } from './drafts'
 import { Markdown } from './markdown'
 import { Checklist, Clock, pastIcon } from './past'
 import { back, view, viewing } from './router'
@@ -73,7 +74,7 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
         {/* It has the focus at first, so that the keys scroll it. */}
         <div class="body" ref={body} tabIndex={-1} data-met>
           {/* The card stays there behind its history, so unsaved text is kept. */}
-          <div class="parts" inert={archived} style={history ? 'display:none' : ''}>{d ? <Details d={d} /> : <Wait />}</div>
+          <div class="parts" inert={archived} style={history ? 'display:none' : ''}>{d ? <Details d={d} fixed={archived} /> : <Wait />}</div>
           {history && d && <History d={d} archived={archived} back={() => show(false)} />}
         </div>
         <Bar />
@@ -83,11 +84,11 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
   </>
 }
 
-function Details({ d }: { d: ShownCard }) {
+function Details({ d, fixed }: { d: ShownCard; fixed: boolean }) {
   const id = d.card.id
   return (
     <>
-      <DescriptionPart id={id} text={d.description} />
+      <DescriptionPart id={id} text={d.description} fixed={fixed} />
       {d.checklists.map(({ checklist: k, items }) => {
         const n = items.filter((i) => i.done).length, hiding = hidden.value.includes(k.id)
         return (
@@ -128,17 +129,23 @@ function Leave({ close, untouched, onKeyDown, children }: { close: () => void; u
   return <div ref={useLeave<HTMLDivElement>(close, untouched)} onKeyDown={onKeyDown}>{children}</div>
 }
 
-function DescriptionPart({ id, text }: { id: string; text: string }) {
-  const [draft, setDraft] = useState<string | null>(null)
+function DescriptionPart({ id, text, fixed }: { id: string; text: string; fixed: boolean }) {
+  const [draft, show] = useState<string | null>(null), [old, setOld] = useState(false)
   const from = useRef(''), down = useRef([0, 0] as [number, number])
-  const edit = () => { from.current = text; setDraft(text) }
+  const setDraft = (v: string | null) => { show(v); keepDescription(id, v, from.current) }
+  const edit = () => { from.current = text; setOld(false); setDraft(text) }
+  // An archived card shows what is saved, and the rest once it is restored.
+  useLayoutEffect(() => {
+    const was = !fixed && draft === null && keptDescription(id, text)
+    if (was) { from.current = was[1]; setOld(true); show(was[0]) }
+  }, [fixed])
   const save = () => {
     const v = draft!
     if (v === text) return setDraft(null)
     if (!canEdit()) return
     setDraft(null)
     // What was written comes back when it can't be saved.
-    describeCard(id, v).then((ok) => { if (!ok) setDraft((now) => now ?? v) })
+    describeCard(id, v).then((ok) => { if (!ok && !kept(id)) setDraft(v) })
   }
   return (
     <section>
@@ -159,8 +166,9 @@ function DescriptionPart({ id, text }: { id: string; text: string }) {
           // Escape would close the card and lose what was written.
           if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (draft === from.current) setDraft(null) }
         }}>
-          <textarea class="field long" aria-label="Description" rows={7} ref={focus} value={draft} onInput={(e) => setDraft(e.currentTarget.value)} />
+          <textarea class="field long" aria-label="Description" rows={7} data-kept ref={old ? undefined : focus} value={draft} onInput={(e) => setDraft(e.currentTarget.value)} />
           <p class="hint" style="margin:6px 0 10px">Markdown works: **bold**, `code`, # headings and - lists.</p>
+          {old && <p class="hint" style="margin-bottom:10px">You wrote this earlier, and it isn’t saved yet.</p>}
           {text !== from.current && <p class="warn">The description changed while you were writing. Saving replaces it, and the other version stays in the history.</p>}
           {/* Above the preview, which can be long. */}
           <div class="acts"><button class="btn sm" onClick={save}>Save</button><button class="btn sm sec" onClick={() => setDraft(null)}>Cancel</button></div>
@@ -236,7 +244,8 @@ function NewItem({ add, close }: { add: (t: string) => Promise<boolean>; close: 
 }
 
 function Comments({ id, all }: { id: string; all: Comment[] }) {
-  const [text, set] = useState(''), [open, setOpen] = useState(false)
+  const [text, show] = useState(() => kept('c' + id)), [open, setOpen] = useState(!!text)
+  const set = (t: string) => { show(t); keep('c' + id, t) }
   const form = useLeave<HTMLFormElement>(() => setOpen(false))
   const [seen, setSeen] = useState(true), sent = useRef(0)
   // The box is under the comments. While it is used, and while it closes after sending, it stays in view when it or what is above it grows.
@@ -265,14 +274,14 @@ function Comments({ id, all }: { id: string; all: Comment[] }) {
     set('')
     shut()
     sent.current = Date.now()
-    createComment(id, t).then((ok) => { if (!ok) { set((v) => v || t); setOpen(true) } })
+    createComment(id, t).then((ok) => { if (!ok) { if (!kept('c' + id)) set(t); setOpen(true) } })
   }
   return (
     <section>
       <div class="head slim"><h3 class="sect"><Speech size={16} />Comments</h3>{!seen && <button class="btn sm sec" onClick={write}>Write a comment</button>}</div>
       {all.map((m) => <CommentLine key={m.id} card={id} m={m} />)}
       <form class={'addc' + (open ? ' open' : '')} ref={form} onSubmit={post} onKeyDown={(e) => { if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); shut() } }}>
-        <textarea class="field" aria-label="Write a comment" placeholder="Write a comment" rows={open ? 3 : 1} value={text} onFocus={() => setOpen(true)} onInput={(e) => set(e.currentTarget.value)}
+        <textarea class="field" aria-label="Write a comment" data-kept placeholder="Write a comment" rows={open ? 3 : 1} value={text} onFocus={() => setOpen(true)} onInput={(e) => set(e.currentTarget.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) post(e) }} />
         {/* Always there, so that they stay right under the box while it opens and closes. */}
         <div class="post"><div class="acts"><button class="btn sm" type="submit">Post</button><button class="btn sm sec" type="button" onClick={() => { set(''); shut() }}>Cancel</button></div></div>
@@ -282,12 +291,13 @@ function Comments({ id, all }: { id: string; all: Comment[] }) {
 }
 
 function CommentLine({ card, m }: { card: string; m: Comment }) {
-  const [draft, set] = useState<string | null>(null)
+  const [draft, show] = useState(() => kept(m.id) || null), old = useRef(draft !== null)
+  const set = (v: string | null) => { show(v); keep(m.id, v === m.text ? '' : v ?? '') }
   const save = () => {
     const t = draft!.trim()
     if (!t || !canEdit()) return
     set(null)
-    if (t !== m.text) updateComment(m.id, t).then((ok) => { if (!ok) set((v) => v ?? t) })
+    if (t !== m.text) updateComment(m.id, t).then((ok) => { if (!ok && !kept(m.id)) set(t) })
   }
   const name = who(m.author)
   return (
@@ -296,8 +306,8 @@ function CommentLine({ card, m }: { card: string; m: Comment }) {
       <div>
         <div class="cmh"><strong>{name}</strong>{m.author.automated && <Auto />}<Time at={m.createdAt} />{m.editedAt && <span class="hint">Edited</span>}<State id={m.id} /></div>
         {draft === null
-          ? <><div class="say"><Markdown text={m.text} /></div><div class="cma"><button aria-label="Edit comment" onClick={() => set(m.text)}>Edit</button><button aria-label="Delete comment" onClick={() => sure('Delete this comment?', 'This can’t be undone.', 'Delete', () => deleteComment(card, m.id))}>Delete</button></div></>
-          : <><textarea class="field" aria-label="Edit comment" ref={focus} rows={3} value={draft} onInput={(e) => set(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save(); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (draft === m.text) set(null) } }} />
+          ? <><div class="say"><Markdown text={m.text} /></div><div class="cma"><button aria-label="Edit comment" onClick={() => { old.current = false; set(m.text) }}>Edit</button><button aria-label="Delete comment" onClick={() => sure('Delete this comment?', 'This can’t be undone.', 'Delete', () => deleteComment(card, m.id))}>Delete</button></div></>
+          : <><textarea class="field" aria-label="Edit comment" data-kept ref={old.current ? undefined : focus} rows={3} value={draft} onInput={(e) => set(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save(); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (draft === m.text) set(null) } }} />
             <div class="acts" style="margin-top:8px"><button class="btn sm" onClick={save}>Save</button><button class="btn sm sec" onClick={() => set(null)}>Cancel</button></div></>}
       </div>
     </article>

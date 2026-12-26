@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -13,8 +14,9 @@ import (
 type Network struct {
 	Base    *url.URL       // the address people open
 	Proxies []netip.Prefix // reverse proxies that are believed
-	// Gateway is the container's gateway. Docker can hide visitors behind it.
-	Gateway netip.Addr
+	// Gateways are the container's, for IPv4 and IPv6. Docker can hide visitors
+	// behind them.
+	Gateways []netip.Addr
 }
 
 func peer(r *http.Request) netip.Addr {
@@ -100,7 +102,7 @@ func (n Network) Local(r *http.Request) (local bool, reason string) {
 	}
 	// Last, because the owner can choose to count these as local. Nothing else
 	// may be wrong with them then.
-	if n.Gateway.IsValid() && a == n.Gateway {
+	if slices.Contains(n.Gateways, a) {
 		return false, HiddenAddress
 	}
 	return true, ""

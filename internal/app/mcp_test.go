@@ -127,6 +127,7 @@ func TestMCP(t *testing.T) {
 				Items []thing
 			}
 			var item thing
+			m.fails("Item 2", "create_checklist", obj{"cardId": first.ID, "name": "Half", "items": []string{"one", " "}})
 			m.call("create_checklist", obj{"cardId": first.ID, "name": "Steps"}, &cl)
 			m.call("add_checklist_item", obj{"checklistId": cl.ID, "text": "Write"}, &item)
 			m.call("update_checklist_item", obj{"itemId": item.ID, "done": true}, nil)

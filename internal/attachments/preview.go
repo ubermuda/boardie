@@ -1,8 +1,11 @@
 package attachments
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"encoding/binary"
+	"errors"
 	"image"
 	"image/color"
 	"image/gif"
@@ -12,30 +15,234 @@ import (
 	"runtime/debug"
 
 	"github.com/kovidgoyal/imaging"
+	"github.com/kovidgoyal/imaging/exif"
+	"github.com/kovidgoyal/imaging/prism/meta"
 	"gocloud.dev/blob"
 	"golang.org/x/image/webp"
 )
 
 const (
 	previewSize = 480
-	// Larger images need too much memory to open. They just get no preview.
-	mostPixels = 25_000_000
+	mostPixels  = 25_000_000
+	// Images that need more to open just get no preview.
+	mostMemory = 60 << 20
 )
 
 type decoder struct {
-	config func(io.Reader) (image.Config, error)
+	// needs returns the size of an image, and the bytes it takes to open it.
+	needs func(io.ReadSeeker) (c image.Config, bytes int, err error)
+	// decode returns the image, small enough for a preview.
 	decode func(io.Reader) (image.Image, error)
 }
 
 // pictures are the types that browsers can safely show. Each decoder stops at
 // the first frame: all frames of an animation could take gigabytes.
 var pictures = map[string]decoder{
-	"image/jpeg": {jpeg.DecodeConfig, func(r io.Reader) (image.Image, error) { // turned the right way up
-		return imaging.Decode(r, imaging.AutoOrientation(true), imaging.Backends(imaging.GO_IMAGE))
-	}},
-	"image/png":  {png.DecodeConfig, png.Decode},
-	"image/gif":  {gif.DecodeConfig, gif.Decode},
-	"image/webp": {webp.DecodeConfig, webp.Decode},
+	"image/jpeg": {photoNeeds, photo},
+	"image/png":  {pngNeeds, small(png.Decode)},
+	"image/gif":  {perPixel(gif.DecodeConfig, func(color.Model) int { return 2 }), small(gif.Decode)},
+	"image/webp": {perPixel(webp.DecodeConfig, func(m color.Model) int {
+		switch m {
+		case color.YCbCrModel:
+			return 2
+		case color.NYCbCrAModel: // what is see-through is an image of its own
+			return 7
+		}
+		return 5
+	}), small(webp.Decode)},
+}
+
+func fit(img image.Image) image.Image {
+	return imaging.Fit(img, previewSize, previewSize, imaging.Box)
+}
+
+func small(decode func(io.Reader) (image.Image, error)) func(io.Reader) (image.Image, error) {
+	return func(r io.Reader) (image.Image, error) {
+		img, err := decode(r)
+		if err != nil {
+			return nil, err
+		}
+		return fit(img), nil
+	}
+}
+
+func perPixel(config func(io.Reader) (image.Config, error), n func(color.Model) int) func(io.ReadSeeker) (image.Config, int, error) {
+	return func(r io.ReadSeeker) (image.Config, int, error) {
+		c, err := config(r)
+		return c, c.Width * c.Height * n(c.ColorModel), err
+	}
+}
+
+func pngNeeds(r io.ReadSeeker) (image.Config, int, error) {
+	c, n, err := perPixel(png.DecodeConfig, func(m color.Model) int {
+		switch m {
+		case color.Gray16Model, color.RGBA64Model, color.NRGBA64Model:
+			return 8
+		case color.GrayModel, color.RGBAModel, color.NRGBAModel: // gray that is see-through opens in color
+			return 4
+		}
+		return 1 // a palette
+	})(r)
+	if err != nil {
+		return c, 0, err
+	}
+	// An interlaced one is put together from seven others.
+	var interlaced [1]byte
+	if _, err := r.Seek(28, io.SeekStart); err != nil {
+		return c, 0, err
+	}
+	if _, err := io.ReadFull(r, interlaced[:]); err != nil {
+		return c, 0, err
+	}
+	if interlaced[0] != 0 {
+		n *= 2
+	}
+	return c, n, nil
+}
+
+func photoNeeds(r io.ReadSeeker) (image.Config, int, error) {
+	c, err := jpeg.DecodeConfig(r)
+	if err != nil {
+		return c, 0, err
+	}
+	samples, progressive, err := frame(r)
+	if err != nil {
+		return c, 0, err
+	}
+	pixels := c.Width * c.Height
+	n := int(samples * float64(pixels))
+	if progressive {
+		n *= 5 // it also keeps 4 bytes for each sample until the end
+	}
+	switch c.ColorModel {
+	case color.CMYKModel:
+		n += 8 * pixels
+	case color.RGBAModel:
+		n += 4 * pixels
+	}
+	return c, n, nil
+}
+
+var errNoFrame = errors.New("this JPEG has no frame")
+
+// frame reads what the header of a JPEG says about how it is stored: the samples
+// for each pixel, over all colors, and whether it is progressive.
+func frame(r io.ReadSeeker) (samples float64, progressive bool, err error) {
+	if _, err := r.Seek(2, io.SeekStart); err != nil {
+		return 0, false, err
+	}
+	in := bufio.NewReader(r)
+	for {
+		b, err := in.ReadByte()
+		if err != nil {
+			return 0, false, err
+		}
+		if b != 0xff {
+			continue
+		}
+		for b == 0xff {
+			if b, err = in.ReadByte(); err != nil {
+				return 0, false, err
+			}
+		}
+		if b == 0 || b == 1 || b >= 0xd0 && b <= 0xd7 { // these have no length
+			continue
+		}
+		var size [2]byte
+		if _, err := io.ReadFull(in, size[:]); err != nil {
+			return 0, false, err
+		}
+		length := int(binary.BigEndian.Uint16(size[:])) - 2
+		if length < 0 || b == 0xda { // the image itself starts
+			return 0, false, errNoFrame
+		}
+		if b < 0xc0 || b > 0xc2 {
+			if _, err := in.Discard(length); err != nil {
+				return 0, false, err
+			}
+			continue
+		}
+		head := make([]byte, length)
+		if _, err := io.ReadFull(in, head); err != nil {
+			return 0, false, err
+		}
+		// Precision, height, width, the number of colors, and three bytes for each.
+		if length < 6 || length < 6+3*int(head[5]) || head[5] == 0 {
+			return 0, false, errNoFrame
+		}
+		all, most := 0, 0
+		for i := range int(head[5]) {
+			each := head[6+3*i+1]
+			n := int(each>>4) * int(each&15)
+			all, most = all+n, max(most, n)
+		}
+		if most == 0 {
+			return 0, false, errNoFrame
+		}
+		return float64(all) / float64(most), b == 0xc2, nil
+	}
+}
+
+// photo makes the image small before it puts the colors and the direction right.
+// That gives the same, and needs no second copy of all of it.
+func photo(r io.Reader) (image.Image, error) {
+	all, _, err := imaging.DecodeAll(r, imaging.AutoOrientation(false), imaging.ColorSpace(imaging.NO_CHANGE_OF_COLORSPACE), imaging.Backends(imaging.GO_IMAGE))
+	if err != nil {
+		return nil, err
+	}
+	img, about := all.SingleFrame(), all.Metadata
+	if _, four := img.(*image.CMYK); four {
+		// Its profile is for four colors, and a small image has three.
+		return upright(fit(standard(img, about)), about), nil
+	}
+	return upright(standard(fit(img), about), about), nil
+}
+
+// standard brings the colors to what browsers expect.
+func standard(img image.Image, about *meta.Data) image.Image {
+	if about == nil {
+		return img
+	}
+	p, err := about.ICCProfile()
+	if err != nil || p == nil {
+		return img
+	}
+	if better, err := imaging.ConvertToSRGB(p, imaging.Relative, true, img); err == nil {
+		return better
+	}
+	return img
+}
+
+// upright turns an image the way that the camera was held.
+func upright(img image.Image, about *meta.Data) image.Image {
+	if about == nil {
+		return img
+	}
+	e, err := about.Exif()
+	if err != nil || e == nil {
+		return img
+	}
+	tag, err := e.Get(exif.Orientation)
+	if err != nil {
+		return img
+	}
+	switch way, _ := tag.Int(0); way {
+	case 2:
+		return imaging.FlipH(img)
+	case 3:
+		return imaging.Rotate180(img)
+	case 4:
+		return imaging.FlipV(img)
+	case 5:
+		return imaging.Transpose(img)
+	case 6:
+		return imaging.Rotate270(img)
+	case 7:
+		return imaging.Transverse(img)
+	case 8:
+		return imaging.Rotate90(img)
+	}
+	return img
 }
 
 func IsPicture(mediaType string) bool { return pictures[mediaType].decode != nil }
@@ -61,18 +268,18 @@ func (s *Service) makePreview(ctx context.Context, a Attachment, file io.ReadSee
 	return true, s.files.WriteAll(ctx, previewKey(a.Key), small, &blob.WriterOptions{ContentType: "image/jpeg"})
 }
 
-func shrink(file io.ReadSeeker, d decoder) (small []byte) {
+func shrink(file io.ReadSeeker, d decoder) (preview []byte) {
 	// Broken images shouldn't, but could, crash a decoder.
 	defer func() {
 		if recover() != nil {
-			small = nil
+			preview = nil
 		}
 	}()
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return nil
 	}
-	c, err := d.config(file)
-	if err != nil || c.Width < 1 || c.Height < 1 || c.Width > mostPixels/c.Height {
+	c, memory, err := d.needs(file)
+	if err != nil || c.Width < 1 || c.Height < 1 || c.Width > mostPixels/c.Height || memory > mostMemory {
 		return nil
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
@@ -82,7 +289,6 @@ func shrink(file io.ReadSeeker, d decoder) (small []byte) {
 	if err != nil {
 		return nil
 	}
-	img = imaging.Fit(img, previewSize, previewSize, imaging.Box)
 	if !imaging.IsOpaque(img) {
 		img = imaging.PasteOntoBackground(img, color.White)
 	}

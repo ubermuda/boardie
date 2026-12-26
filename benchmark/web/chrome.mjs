@@ -21,7 +21,16 @@ function inPage() {
   for (const type of ['pointermove', 'pointerup', 'keydown']) addEventListener(type, (e) => { if (b.on) heard(type, e.timeStamp) }, true)
   const add = EventSource.prototype.addEventListener
   EventSource.prototype.addEventListener = function (type, fn, ...rest) { return add.call(this, type, type !== 'change' ? fn : (e) => { const at = performance.now(); fn(e); b.lastChange = JSON.parse(e.data).seq; if (b.on) { (b.after.took ??= []).push(performance.now() - at); heard('change', at) } }, ...rest) }
-  const frame = (t) => { if (b.on) b.frames.push(t); requestAnimationFrame(frame) }
+  // Some versions add more cards after the first ones show. This is when the last came, and the longest frame until then.
+  const cards = document.getElementsByClassName('card')
+  let count = 0, before = 0, longest = 0
+  const frame = (t) => {
+    if (b.on) b.frames.push(t)
+    if (b.done) longest = Math.max(longest, t - before)
+    if (cards.length !== count && !b.on) { count = cards.length; b.filled = t; b.longest = longest }
+    before = t
+    requestAnimationFrame(frame)
+  }
   requestAnimationFrame(frame)
   const look = () => {
     const all = [...document.querySelectorAll('[data-list]')]
@@ -76,7 +85,7 @@ export class Chrome {
     return { task: m.TaskDuration * 1000, script: m.ScriptDuration * 1000, style: m.RecalcStyleDuration * 1000, layout: m.LayoutDuration * 1000, nodes: m.Nodes, heap: m.JSHeapUsedSize / 2 ** 20 }
   }
   /** Opens a board from another site, and says when each step was done. */
-  async show(url) {
+  async show(url, after = 0) {
     await this.send('Page.navigate', { url: elsewhere })
     await sleep(60)
     await this.send('Page.navigate', { url })
@@ -86,7 +95,10 @@ export class Chrome {
         const n = performance.getEntriesByType('navigation')[0], m = (x) => performance.getEntriesByName(x)[0]?.startTime
         return { answered: n.responseStart, received: n.responseEnd, read: m('read'), known: m('known'), made: m('made'), shown: bench.shown, done: bench.done }
       })()`).catch(() => null)
-      if (got) return got
+      if (got) {
+        if (after) { await sleep(after); Object.assign(got, await this.run('({ filled: bench.filled, longest: bench.longest })')) }
+        return got
+      }
     }
     throw new Error(url + " didn't show")
   }

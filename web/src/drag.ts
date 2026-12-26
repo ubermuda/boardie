@@ -55,6 +55,7 @@ function lift() {
   over.value = where(d)
   drag.value = { kind: d.kind, id: d.id, title: d.title, w: d.w, h: d.h }
   document.body.classList.add('dragging')
+  loosen()
   frame = requestAnimationFrame(step)
 }
 
@@ -149,9 +150,28 @@ function landed(list: string) {
   requestAnimationFrame(() => document.querySelector(`[data-list="${list}"][data-shut] .open > span`)?.animate({ scale: [1, 1.5, 1] }, { duration: 380, easing: 'ease-out' }))
 }
 
+// On a phone the board always rests with a list at its edge. That is off while
+// something is held, because then the board scrolls bit by bit.
+let row: HTMLElement | null = null, from = 0, resting = 0
+function loosen() {
+  clearTimeout(resting)
+  row = document.querySelector('.lists')
+  if (row) { from = row.scrollLeft; row.style.scrollSnapType = 'none' }
+}
+
+/** If the board has scrolled, it glides to the list where it was let go. Otherwise it stays. */
+function settle(list: string) {
+  const el = row, snap = () => { if (el) el.style.scrollSnapType = '' }
+  if (!el || el.scrollLeft === from || !matchMedia('(max-width: 680px)').matches) return snap()
+  // A list that was moved is only in its new place after the next render.
+  requestAnimationFrame(() => el.querySelector(`[data-list="${list}"]`)?.scrollIntoView({ block: 'nearest', inline: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }))
+  resting = window.setTimeout(snap, 600)
+}
+
 export function cancel() { end() }
 
 function end() {
+  if (held?.live) settle(over.peek()?.list ?? held.id)
   clearTimeout(timer)
   cancelAnimationFrame(frame)
   held = null

@@ -231,7 +231,10 @@ body:not(.dragging) .card:active { background: color-mix(in oklab, var(--act) 9%
   .two, .two.strip { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); padding: 0 } .body { grid-area: 2 / 1; padding: 10px 18px 24px } .does { grid-area: 1 / 1; padding: 0 18px 10px } .does, .tools { display: flex; gap: 8px } .tools, .does .choose { flex: 1 } .does > .btn, .tools > .btn { width: 40px; flex: none } .fit { display: none } .does > .btn > span, .tools > .btn > span { position: absolute; opacity: 0 } .strip .choose .btn > .cut { opacity: 1 } .strip .choose .mark { position: static; margin: 0 1px } .strip .choose .dot:has(~ .mark) { visibility: visible }
   .top > .wide { display: none } .ct { padding: 14px 12px 8px 20px } .note { margin-inline: 18px } .top { gap: 0; padding-inline: 6px } .top > .home { gap: 10px } .top > a, .top > button, .bn { padding: 0 9px }
   .kh { flex-wrap: wrap } .kh .field.bare { flex-basis: calc(100% - 26px) } .kh .hint { margin-right: auto; padding-left: 26px } .kh .mark { order: 1 } .kh .btn { order: 2 }
-  .lists { padding: 12px 12px max(12px, var(--low)); gap: 12px } h1 { font-size: 28px } .over { padding: 10px 8px } .wrap { padding-top: 22px }
+  .lists { padding: 12px 12px max(12px, var(--low)); gap: 12px }
+  /* A swipe ends with a list at the edge. drag.ts turns that off while something is held. */
+  .lists { scroll-snap-type: x mandatory; scroll-padding: 0 12px } .list { scroll-snap-align: start } .addl { scroll-snap-align: end }
+  h1 { font-size: 28px } .over { padding: 10px 8px } .wrap { padding-top: 22px }
   .set { grid-template-columns: minmax(0, 1fr); gap: 16px; padding-inline: 14px } .set .foot { grid-column: 1; padding: 0 4px; gap: 6px 14px } .foot .room { display: none } .set .tabs { display: flex; overflow-x: auto; scrollbar-width: none } .set .tab { flex: none; padding: 0 8px; font-size: 14px } .set .tab svg { display: none }
   .sheet { padding: 20px 16px } .sheet .acts.wraps > .btn { padding-inline: 12px } .row.split { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px } .split > .mid { display: contents } .split .hint { grid-area: 2 / 1 / auto / span 2 } .in { padding-left: 0 } .box { padding: 15px } .code { flex-direction: column; gap: 4px; padding: 8px 13px 11px } .code pre { width: 100%; font-size: 13.5px }
 }

@@ -298,7 +298,7 @@ func testArchive(t *testing.T, f *fixture) {
 
 	items := must(f.s.Archived(f.ctx, "", time.Time{}, 0))(t)
 	equal(t, len(items), 2)
-	if items[0].Type != "list" || items[0].Count != 1 || items[1].ListName != "To do" || items[1].BoardName != "Work" {
+	if items[0].Type != "list" || items[0].Count != 2 || items[0].Earlier != 1 || !slices.Equal(items[0].EarlierNames, []string{"a"}) || items[1].Earlier != 0 || items[1].ListName != "To do" || items[1].BoardName != "Work" {
 		t.Fatalf("archive: %+v", items)
 	}
 	equal(t, len(must(f.s.Archived(f.ctx, "card", time.Time{}, 0))(t)), 1)
@@ -307,6 +307,7 @@ func testArchive(t *testing.T, f *fixture) {
 	// Its list is archived, so the card comes back in the first one.
 	ok(t, f.s.RestoreCard(f.ctx, a.ID))
 	equal(t, f.titles(t, b.Board.ID, doing.ID), "a")
+	equal(t, must(f.s.Archived(f.ctx, "list", time.Time{}, 0))(t)[0].Earlier, 0)
 	ok(t, f.s.RestoreList(f.ctx, todo.ID))
 	equal(t, f.lists(t, b.Board.ID), "Doing, Done, To do")
 	equal(t, f.titles(t, b.Board.ID, todo.ID), "c")

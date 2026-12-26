@@ -148,7 +148,7 @@ func (s *Server) boardRoutes(api huma.API) {
 		func(ctx context.Context, in *ByID) error { return b().ArchiveList(ctx, in.ID) })
 	do(api, operation("POST", "/lists/{id}/restore", "restore-list", inArch, "Restore a list", ""),
 		func(ctx context.Context, in *ByID) error { return b().RestoreList(ctx, in.ID) })
-	do(api, operation("DELETE", "/lists/{id}", "delete-list", inArch, "Delete an archived list", "Deletes its cards too, for good."),
+	do(api, operation("DELETE", "/lists/{id}", "delete-list", inArch, "Delete an archived list", "Deletes its cards too, for good, also those that were archived before it."),
 		func(ctx context.Context, in *ByID) error { return b().DeleteList(ctx, in.ID) })
 
 	// Cards

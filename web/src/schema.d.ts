@@ -613,7 +613,7 @@ export interface paths {
         post?: never;
         /**
          * Delete an archived list
-         * @description Deletes its cards too, for good.
+         * @description Deletes its cards too, for good, also those that were archived before it.
          */
         delete: operations["delete-list"];
         options?: never;
@@ -1010,9 +1010,16 @@ export interface components {
             code?: string;
             /**
              * Format: int64
-             * @description Cards in an archived list, or lists in an archived board
+             * @description All cards in an archived list, or lists in an archived board
              */
             count: number;
+            /**
+             * Format: int64
+             * @description For lists, how many of its cards were archived before it. Restoring the list leaves them in the archive, and deleting it deletes them too
+             */
+            earlier: number;
+            /** @description The titles of those cards, latest first, at most 3 */
+            earlierNames?: string[];
             id: string;
             /** @description For cards, the list it was in */
             listName?: string;

@@ -223,6 +223,11 @@ func (s *Server) guard(ctx huma.Context, next func(huma.Context)) {
 		huma.WriteErr(s.huma, ctx, http.StatusForbidden, err.Error())
 		return
 	}
+	// What works without signing in is for browsers. A request with a key has no session.
+	if m["public"] != nil && v.Actor.Automated() && ctx.Method() != http.MethodGet {
+		huma.WriteErr(s.huma, ctx, http.StatusForbidden, "Only a person can do this.")
+		return
+	}
 	next(ctx)
 }
 

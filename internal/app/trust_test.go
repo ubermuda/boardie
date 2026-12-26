@@ -1,6 +1,10 @@
 package app_test
 
 import (
+	"fmt"
+	"maps"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -42,6 +46,8 @@ func TestPickingANameIsNotEnough(t *testing.T) {
 	}
 	eve.fails(403, "PUT", "/api/v1/password", add("eve"))
 	eve.fails(403, "POST", "/api/v1/oidc/start", obj{"link": true})
+	eve.fails(403, "DELETE", "/api/v1/oidc", nil)
+	laura.want("open")
 
 	// Nor by asking twice, answering herself, or picking the owner to do it.
 	eve.ok("POST", "/api/v1/me/ask", nil, nil)
@@ -244,5 +250,146 @@ func TestAgentsOfAPickedNameArePaused(t *testing.T) {
 		}
 		laura.pause(bot, false)
 		bad.ok("GET", "/api/v1/boards", nil, nil)
+	}
+}
+
+// changes calls everything in the API that isn't a GET, with a body that its schema allows
+// and the ID that fits its path.
+func (in *install) changes(t *testing.T, ids map[string]string, call func(method, path string, body any)) {
+	type schema struct {
+		Ref        string `json:"$ref"`
+		Type       any
+		Format     string
+		Enum       []any
+		Items      *schema
+		Properties map[string]schema
+	}
+	var doc struct {
+		Paths map[string]map[string]struct {
+			RequestBody struct {
+				Content map[string]struct{ Schema schema }
+			}
+		}
+		Components struct{ Schemas map[string]schema }
+	}
+	in.from(home).ok("GET", "/api/openapi.json", nil, &doc)
+	known := obj{"email": "eve@example.com", "password": password, "current": password, "link": false}
+	param, tried := regexp.MustCompile(`\{(\w+)\}`), 0
+	var example func(name string, s schema) any
+	example = func(name string, s schema) any {
+		if s.Ref != "" {
+			s = doc.Components.Schemas[s.Ref[strings.LastIndex(s.Ref, "/")+1:]]
+		}
+		kind, _ := s.Type.(string)
+		if all, ok := s.Type.([]any); ok {
+			kind, _ = all[0].(string)
+		}
+		switch {
+		case name == "name":
+			return fmt.Sprint("Eve ", tried) // nobody has it yet
+		case known[name] != nil:
+			return known[name]
+		case len(s.Enum) > 0:
+			return s.Enum[0]
+		case s.Format == "uuid":
+			return ids["id"]
+		case kind == "string":
+			return "x"
+		case kind == "boolean":
+			return true
+		case kind == "integer" || kind == "number":
+			return 1
+		case kind == "array":
+			return []any{}
+		}
+		out := obj{}
+		for n, p := range s.Properties {
+			if n != "$schema" {
+				out[n] = example(n, p)
+			}
+		}
+		return out
+	}
+	for _, path := range slices.Sorted(maps.Keys(doc.Paths)) {
+		for _, method := range slices.Sorted(maps.Keys(doc.Paths[path])) {
+			op := doc.Paths[path][method]
+			// Two of them contact other servers.
+			if method == "get" || strings.HasSuffix(path, "/updates/check") || strings.HasSuffix(path, "/gravatar") {
+				continue
+			}
+			tried++
+			var body any
+			if json, ok := op.RequestBody.Content["application/json"]; ok {
+				body = example("", json.Schema)
+			}
+			call(strings.ToUpper(method), param.ReplaceAllStringFunc(path, func(p string) string {
+				name := strings.Trim(p, "{}")
+				if strings.Contains(path, "/people/{id}") && name == "id" {
+					name = "person"
+				}
+				if ids[name] == "" {
+					name = "id"
+				}
+				return ids[name]
+			}), body)
+		}
+	}
+	if tried < 40 {
+		t.Fatalf("only %d calls were tried", tried)
+	}
+}
+
+// Whatever a browser does after it picked a name, it isn't trusted as that person.
+func TestNothingMakesAPickedNameTrusted(t *testing.T) {
+	p := startProvider(t)
+	in, owner := trusting(t, p.set)
+	laura := in.laura()
+	for name, real := range map[string]*client{"Laura": laura, "Sam": owner} {
+		n, worked, id := 0, 0, real.session().Person.ID
+		in.changes(t, map[string]string{"person": id, "id": real.board("Plans").Board.ID, "code": "no-such-code"}, func(method, path string, body any) {
+			n++
+			eve := in.from(fmt.Sprintf("192.168.2.%d", n)) // guesses are limited by address
+			eve.become(id)
+			status, _, answer := eve.send(method, path, body)
+			if status >= 500 {
+				t.Errorf("%s %s: %d %s", method, path, status, answer)
+			}
+			if status < 300 {
+				worked++
+			}
+			if strings.HasSuffix(path, "/session") {
+				eve = in.from(eve.from)
+			}
+			eve.become(id)
+			if eve.session().Person.Trusted {
+				t.Errorf("%s: trusted after %s %s", name, method, path)
+			}
+			for _, c := range []*client{laura, owner} {
+				if s := c.session(); s.State != "open" || !s.Person.Trusted {
+					t.Fatalf("%s %s as %s: %+v", method, path, name, s)
+				}
+			}
+		})
+		if worked < 10 {
+			t.Errorf("only %d calls worked", worked)
+		}
+	}
+}
+
+// A request with a key has no browser session, so it can't change one.
+func TestKeysNeverReachSessions(t *testing.T) {
+	in, owner := trusting(t, startProvider(t).set)
+	bot, _ := in.agent(owner, "Codex")
+	for _, path := range []string{"/session", "/people", "/people/" + owner.session().Person.ID + "/pick", "/setup/skip", "/oidc/start"} {
+		bot.fails(403, "POST", "/api/v1"+path, obj{"name": "Eve", "email": email, "password": password})
+	}
+	in.changes(t, map[string]string{"person": owner.session().Person.ID, "id": owner.board("Plans").Board.ID, "code": "no-such-code"}, func(method, path string, body any) {
+		if status, _, answer := bot.send(method, path, body); status >= 500 {
+			t.Errorf("%s %s: %d %s", method, path, status, answer)
+		}
+	})
+	bot.fails(403, "PATCH", "/api/v1/me", obj{"name": "Eve"})
+	if s := owner.session(); s.State != "open" || s.Person.Name != "Sam" {
+		t.Fatalf("%+v", s)
 	}
 }

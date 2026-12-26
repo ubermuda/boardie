@@ -453,6 +453,9 @@ func (s *Service) LinkOIDC(ctx context.Context, issuer, subject string) (Person,
 // UnlinkOIDC also signs out every browser of that person. The caller signs its own back in.
 func (s *Service) UnlinkOIDC(ctx context.Context) (Person, error) {
 	return s.updateMe(ctx, func(ctx context.Context, p *Person) error {
+		if err := s.mustKnow(ctx, *p); err != nil {
+			return err
+		}
 		p.OIDCIssuer, p.OIDCSubject = "", ""
 		return s.store.EndSessions(ctx, p.ID)
 	})

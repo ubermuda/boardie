@@ -181,6 +181,9 @@ func (s *Server) peopleRoutes(api huma.API) {
 				Recap *bool   `json:"recap,omitempty" doc:"Show a message in the web app about what changed while you were away"`
 			}
 		}) (core.PersonRef, error) {
+			if err := person(ctx); err != nil {
+				return core.PersonRef{}, err
+			}
 			p, err := s.Access.ChangeMe(s.withBrowser(ctx), in.Body.Name, in.Body.Color, in.Body.Recap)
 			return p.PersonRef, err
 		})

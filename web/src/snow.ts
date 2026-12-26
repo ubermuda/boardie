@@ -25,14 +25,14 @@ export function land({ h }: Pile, i: number, n: number, much: number) {
   }
 }
 
-/** Says true for the second hard push within a second. Putting a phone down is only one. */
+/** Says true for the third push in a row. Putting a phone down is only one or two. */
 export function shaken() {
-  let last = -Infinity
+  let last = -Infinity, pushes = 0
   return (force: number, now: number) => {
-    if (force < 13 || now - last < 100) return false
-    const again = now - last < 1000
+    if (force < 8 || now - last < 100) return false
+    pushes = now - last < 500 ? pushes + 1 : 1
     last = now
-    return again
+    return pushes > 2
   }
 }
 

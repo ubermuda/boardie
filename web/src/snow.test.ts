@@ -12,11 +12,13 @@ test('snow spreads over the list, and never gets higher than there is room for',
   expect(pile.h[0]).toBeLessThan(6)
 })
 
-test('one bump is not a shake', () => {
+test('an easy shake counts, and a bump does not', () => {
   const hard = shaken()
   expect(hard(30, 0)).toBe(false)
   expect(hard(30, 20)).toBe(false) // still the same one
+  expect(hard(30, 200)).toBe(false) // it bounces
   expect(hard(5, 300)).toBe(false)
-  expect(hard(30, 1500)).toBe(false)
-  expect(hard(20, 1700)).toBe(true)
+  expect(hard(9, 1500)).toBe(false)
+  expect(hard(9, 1700)).toBe(false)
+  expect(hard(9, 1900)).toBe(true)
 })

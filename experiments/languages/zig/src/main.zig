@@ -13,86 +13,23 @@ const boards = @import("boards.zig");
 const web = @import("web.zig");
 const network = @import("network.zig");
 const postgres = @import("postgres.zig");
+const sqlite = @import("sqlite.zig");
+const migrate = @import("migrate.zig");
 const access = @import("access.zig");
 const signin = @import("signin.zig");
 const oidc = @import("oidc.zig");
 const oauth = @import("oauth.zig");
 const mcp = @import("mcp.zig");
 const Fetch = @import("fetch.zig").Fetch;
+const build = @import("build_options");
 const Config = @import("config.zig").Config;
 const Limit = @import("limits.zig").Limit;
 const Request = rules.Request;
 const E = Request.Error;
 const Tx = boards.Tx;
 
-/// Otherwise each thread, so each connection, holds 256 KB for showing where a crash was.
-pub const std_options: std.Options = .{ .signal_stack_size = null };
-
-pub const version = "dev";
-const heartbeat: Io.Duration = .fromSeconds(15);
+pub const version = build.version;
 const max_body = 1 << 20;
-
-extern "c" fn setlocale(category: c_int, name: [*:0]const u8) ?[*:0]const u8;
-extern "c" fn sigwait(set: *const std.posix.sigset_t, signal: *c_int) c_int;
-
-pub fn main(init: std.process.Init) !void {
-    const env = init.environ_map;
-    const a = init.arena.allocator();
-    const gpa = std.heap.smp_allocator;
-    const config = Config.load(a, env) catch |e| switch (e) {
-        error.WrongSetting => std.process.exit(1), // it says why
-        else => return e,
-    };
-    if (!std.mem.startsWith(u8, config.database, "sqlite:")) postgres.load() catch std.process.exit(1);
-    const listen = config.listen;
-    const colon = std.mem.findScalarLast(u8, listen, ':') orelse return error.WrongListen;
-    const address: Io.net.IpAddress = try .parse(if (colon == 0) "0.0.0.0" else listen[0..colon], try std.fmt.parseInt(u16, listen[colon + 1 ..], 10));
-    // For capitals and small letters outside of ASCII.
-    if (setlocale(0, "C.UTF-8") == null) return error.NoUtf8;
-
-    // Only the main thread hears that it has to stop, so this comes before the others start.
-    var signals = std.posix.sigemptyset();
-    std.posix.sigaddset(&signals, .TERM);
-    std.posix.sigaddset(&signals, .INT);
-    std.posix.sigprocmask(std.posix.SIG.BLOCK, &signals, null);
-
-    // Every connection has a thread.
-    var threaded: Io.Threaded = .init(gpa, .{ .stack_size = 1 << 20 });
-    const io = threaded.io();
-    const app = try a.create(App);
-    app.* = .{
-        .io = io,
-        .gpa = gpa,
-        .config = config,
-        .cookie = if (config.https) "__Host-boardie" else "boardie",
-        .known_cookie = if (config.https) "__Host-boardie-known" else "boardie-known",
-        .network = .{
-            .https = config.https,
-            .host = config.host,
-            .hostname = config.hostname,
-            .proxies = config.proxies,
-            .gateways = if (config.only_local) &.{} else try network.gateways(a, io),
-        },
-        .boards = .{ .db = try .open(gpa, try a.dupeSentinel(u8, config.database, 0)), .hub = .{ .gpa = gpa } },
-        .access = undefined,
-        .requests = .{ .gpa = gpa, .most = config.requests },
-        .guesses = .{ .gpa = gpa, .most = 10 },
-        .trips = .{ .gpa = gpa, .most = 30 },
-        .fetch = .init(gpa, io),
-        .web = try .init(a, config.url),
-    };
-    var start: Request = .{ .io = io, .a = a };
-    app.access = .{ .b = &app.boards, .browsers = try access.Access.secret(&app.boards, &start, "browsers") };
-    var server = try address.listen(io, .{ .reuse_address = true });
-    var all: Io.Group = .init;
-    try all.concurrent(io, App.accept, .{ app, &server, &all });
-
-    var signal: c_int = 0;
-    _ = sigwait(&signals, &signal);
-    // What is being saved is finished first.
-    app.boards.db.writing.lockUncancelable(io);
-    std.process.exit(0);
-}
 
 /// Who a request comes from.
 const Visitor = struct {
@@ -382,11 +319,119 @@ pub const App = struct {
     trips: Limit,
     fetch: Fetch,
     web: web.Web,
+    /// How long a stream says nothing at most. Access is checked again then too.
+    heartbeat: Io.Duration = .fromSeconds(15),
+    /// Requests that are being answered, not counting streams.
+    busy: std.atomic.Value(u32) = .init(0),
+    stopping: std.atomic.Value(bool) = .init(false),
 
     /// Memory of earlier requests, for the next ones.
     arenas: [4]std.heap.ArenaAllocator = undefined,
     arenas_len: usize = 0,
     arenas_lock: Io.Mutex = .init,
+
+    /// Opens the database, brings it up to date, and gets everything ready.
+    pub fn init(a: Allocator, gpa: Allocator, io: Io, config: Config) !*App {
+        const app = try a.create(App);
+        app.* = .{
+            .io = io,
+            .gpa = gpa,
+            .config = config,
+            .cookie = if (config.https) "__Host-boardie" else "boardie",
+            .known_cookie = if (config.https) "__Host-boardie-known" else "boardie-known",
+            .network = .{
+                .https = config.https,
+                .host = config.host,
+                .hostname = config.hostname,
+                .proxies = config.proxies,
+                .gateways = if (config.only_local) &.{} else try network.gateways(a, io),
+            },
+            .boards = .{ .db = undefined, .hub = .{ .gpa = gpa } },
+            .access = undefined,
+            .requests = .{ .gpa = gpa, .most = config.requests },
+            .guesses = .{ .gpa = gpa, .most = 10 },
+            .trips = .{ .gpa = gpa, .most = 30 },
+            .fetch = .init(gpa, io),
+            .web = try .init(a, config.url),
+        };
+        var r: Request = .{ .io = io, .a = a };
+        app.boards.db = try openDatabase(&r, gpa, config.database);
+        app.access = .{ .b = &app.boards, .browsers = try access.Access.secret(&app.boards, &r, "browsers") };
+        return app;
+    }
+
+    pub fn openDatabase(r: *Request, gpa: Allocator, address: []const u8) !store.Db {
+        var at = try r.a.dupeSentinel(u8, address, 0);
+        if (std.mem.cutPrefix(u8, address, "sqlite:")) |path| {
+            at = try r.a.dupeSentinel(u8, try r.print("sqlite:{s}", .{try sqlite.prepare(r.io, r.a, path)}), 0);
+        } else {
+            try postgres.load();
+            try postgres.wait(r.io, at);
+        }
+        var d: store.Db = try .open(gpa, at);
+        try migrate.run(&d.writer, r);
+        return d;
+    }
+
+    /// Answers until the program is asked to stop.
+    pub fn serve(app: *App, all: *Io.Group) !void {
+        const listen = app.config.listen;
+        const colon = std.mem.findScalarLast(u8, listen, ':') orelse return error.WrongListen;
+        const port = try std.fmt.parseInt(u16, listen[colon + 1 ..], 10);
+        const server = try app.gpa.create(Io.net.Server);
+        server.* = if (colon > 0)
+            try (try Io.net.IpAddress.parse(std.mem.trim(u8, listen[0..colon], "[]"), port)).listen(app.io, .{ .reuse_address = true })
+        else both: {
+            // Every address of this machine, of both kinds where it has them.
+            const six: Io.net.IpAddress = try .parse("::", port);
+            break :both six.listen(app.io, .{ .reuse_address = true }) catch
+                try (try Io.net.IpAddress.parse("0.0.0.0", port)).listen(app.io, .{ .reuse_address = true });
+        };
+        try all.concurrent(app.io, accept, .{ app, server, all });
+        try all.concurrent(app.io, tidy, .{app});
+        if (app.boards.db.writer == .postgres) try all.concurrent(app.io, listenToOthers, .{app});
+    }
+
+    /// Ends the live streams, and gives what is being answered some time to finish.
+    pub fn stop(app: *App) void {
+        app.stopping.store(true, .release);
+        app.boards.hub.recheck(app.io);
+        for (0..100) |_| {
+            if (app.busy.load(.acquire) == 0) break;
+            app.io.sleep(.fromMilliseconds(100), .awake) catch break;
+        }
+        // What is being saved is finished first.
+        app.boards.db.writing.lockUncancelable(app.io);
+    }
+
+    fn tidy(app: *App) void {
+        while (true) {
+            var arena: std.heap.ArenaAllocator = .init(app.gpa);
+            defer arena.deinit();
+            var r: Request = .{ .io = app.io, .a = arena.allocator() };
+            app.boards.write(&r, prune, .{}) catch std.log.warn("removing what is old failed", .{});
+            app.io.sleep(.fromSeconds(6 * 3600), .awake) catch return;
+        }
+    }
+
+    fn prune(t: *Tx) E!void {
+        try store.prune(t.c, t.r, t.r.now());
+    }
+
+    /// Other servers can use the same PostgreSQL database.
+    fn listenToOthers(app: *App) void {
+        while (true) {
+            var arena: std.heap.ArenaAllocator = .init(app.gpa);
+            defer arena.deinit();
+            var r: Request = .{ .io = app.io, .a = arena.allocator() };
+            if (postgres.Connection.open(app.gpa, app.boards.db.address)) |c| {
+                var on = c;
+                defer on.close();
+                on.listen(&r, &app.boards.db.writer.postgres, &app.boards.hub) catch {};
+            } else |_| {}
+            app.io.sleep(.fromSeconds(1), .awake) catch return;
+        }
+    }
 
     fn takeArena(app: *App) std.heap.ArenaAllocator {
         app.arenas_lock.lockUncancelable(app.io);
@@ -428,6 +473,9 @@ pub const App = struct {
         const peer: network.Address = .from(stream.socket.address);
         while (http.reader.state == .ready) {
             var request = http.receiveHead() catch return;
+            if (app.stopping.load(.acquire)) return;
+            _ = app.busy.fetchAdd(1, .acq_rel);
+            defer _ = app.busy.fetchSub(1, .acq_rel);
             app.handle(&request, peer) catch return;
         }
     }
@@ -458,7 +506,12 @@ pub const App = struct {
         const h: Headers = try .read(a, request);
         const method = request.head.method;
 
-        if (eql(u8, path, "/healthz")) return respond(request, 200, "ok", &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }});
+        if (eql(u8, path, "/healthz")) {
+            var r: Request = .{ .io = app.io, .a = a };
+            const plain: std.http.Header = .{ .name = "content-type", .value = "text/plain; charset=utf-8" };
+            app.boards.db.ping(&r) catch return respond(request, 503, "The database doesn’t answer.\n", &.{plain});
+            return respond(request, 200, "ok", &.{plain});
+        }
         if (!std.mem.startsWith(u8, path, "/api/") and !isPage(path) and !eql(u8, path, oidc.callback) and !forAgents(path) and !eql(u8, path, "/mcp")) return app.file(a, request, path, h);
         var r: Request = .{ .io = app.io, .a = a };
         if (method == .GET and eql(u8, path, "/api/v1/events")) {
@@ -467,6 +520,9 @@ pub const App = struct {
             given = true;
             app.giveArena(arena);
             defer s.leave();
+            // It isn't waited for.
+            _ = app.busy.fetchSub(1, .acq_rel);
+            defer _ = app.busy.fetchAdd(1, .acq_rel);
             return s.run(request);
         }
         // Agents say who they are before anything they send is read, because it can be large: a file
@@ -564,7 +620,7 @@ pub const App = struct {
     /// Some tokens are for MCP only, and don't work for the whole app.
     pub fn checkKey(app: *App, r: *Request, key: []const u8, whole_app: bool) E!boards.Actor {
         // Agents that were approved in the browser have a token instead.
-        return if (std.mem.startsWith(u8, key, "kb_")) app.access.checkKey(r, key) else oauth.check(app, r, key, whole_app);
+        return if (access.isKey(key)) app.access.checkKey(r, key) else oauth.check(app, r, key, whole_app);
     }
 
     pub fn giveCookie(app: *App, r: *Request, name: []const u8, value: []const u8, seconds: u32) E!void {
@@ -881,13 +937,13 @@ const Stream = struct {
         var said = checked;
         var behind = true;
         while (true) {
-            if (checked.untilNow(io).raw.nanoseconds >= heartbeat.nanoseconds) {
+            if (checked.untilNow(io).raw.nanoseconds >= s.app.heartbeat.nanoseconds) {
                 if (!try s.welcome()) return body.end();
                 checked = .now(io, .awake);
             }
             if (behind) {
                 behind = try s.catchUp(w);
-            } else switch (s.news.hear(io, said.addDuration(.{ .raw = heartbeat, .clock = .awake }))) {
+            } else switch (s.news.hear(io, said.addDuration(.{ .raw = s.app.heartbeat, .clock = .awake }))) {
                 .nothing => try w.writeAll("event: ping\ndata: {}\n\n"),
                 .check => {
                     if (!try s.welcome()) return body.end();
@@ -926,6 +982,7 @@ const Stream = struct {
 
     /// Whether whoever follows still may.
     fn welcome(s: *Stream) !bool {
+        if (s.app.stopping.load(.acquire)) return false;
         var arena = s.app.takeArena();
         defer s.app.giveArena(arena);
         var r: Request = .{ .io = s.app.io, .a = arena.allocator() };
@@ -967,4 +1024,5 @@ test {
     _ = oidc;
     _ = oauth;
     _ = mcp;
+    _ = @import("copy.zig");
 }

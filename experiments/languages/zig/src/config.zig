@@ -14,11 +14,18 @@ pub const Config = struct {
     listen: []const u8,
     proxies: []const network.Range,
     only_local: bool,
+    /// A folder, or s3://bucket with its settings.
+    files: []const u8,
     max_upload_mb: u32,
     requests: u32,
+    /// What answers with the latest release.
+    releases: []const u8,
+    smtp: ?Smtp,
     oidc: ?Oidc,
 
     pub const Oidc = struct { issuer: []const u8, id: []const u8, secret: []const u8, name: []const u8 };
+
+    pub const Smtp = struct { host: []const u8, port: u16, username: []const u8, password: []const u8, from: []const u8 };
 
     pub const Error = error{ WrongSetting, OutOfMemory };
 
@@ -43,15 +50,27 @@ pub const Config = struct {
         const issuer = env.get("BOARDIE_OIDC_ISSUER") orelse "";
         const id = env.get("BOARDIE_OIDC_CLIENT_ID") orelse "";
         if (issuer.len > 0 and id.len == 0) return wrong("BOARDIE_OIDC_CLIENT_ID is needed for OpenID Connect", .{});
+        const mail = env.get("BOARDIE_SMTP_HOST") orelse "";
+        const from = env.get("BOARDIE_SMTP_FROM") orelse "";
+        if (mail.len > 0 and from.len == 0) return wrong("BOARDIE_SMTP_FROM is needed to send email", .{});
         return .{
             .url = url,
             .https = https,
             .host = host,
             .hostname = network.withoutPort(host),
             .database = try required(env, "BOARDIE_DATABASE_URL"),
-            .listen = env.get("BOARDIE_LISTEN") orelse ":8080",
+            .listen = given(env, "BOARDIE_LISTEN", ":8080"),
             .proxies = ranges.items,
             .only_local = std.mem.eql(u8, env.get("BOARDIE_ONLY_LOCAL") orelse "", "true"),
+            .files = given(env, "BOARDIE_FILES", "/data/files"),
+            .releases = given(env, "BOARDIE_RELEASES_URL", "https://api.github.com/repos/ubermuda/boardie/releases/latest"),
+            .smtp = if (mail.len == 0) null else .{
+                .host = mail,
+                .port = std.math.cast(u16, try number(env, "BOARDIE_SMTP_PORT", 587)) orelse return wrong("BOARDIE_SMTP_PORT must be a port", .{}),
+                .username = env.get("BOARDIE_SMTP_USERNAME") orelse "",
+                .password = env.get("BOARDIE_SMTP_PASSWORD") orelse "",
+                .from = from,
+            },
             .max_upload_mb = try number(env, "BOARDIE_MAX_UPLOAD_MB", 25),
             .requests = try number(env, "BOARDIE_REQUESTS_PER_MINUTE", 600),
             .oidc = if (issuer.len == 0) null else .{
@@ -61,6 +80,11 @@ pub const Config = struct {
                 .name = env.get("BOARDIE_OIDC_NAME") orelse "OpenID Connect",
             },
         };
+    }
+
+    fn given(env: *const std.process.Environ.Map, comptime name: []const u8, default: []const u8) []const u8 {
+        const v = env.get(name) orelse "";
+        return if (v.len > 0) v else default;
     }
 
     fn wrong(comptime format: []const u8, args: anytype) Error {
@@ -74,7 +98,9 @@ pub const Config = struct {
     }
 
     fn number(env: *const std.process.Environ.Map, comptime name: []const u8, default: u32) Error!u32 {
-        const n = std.fmt.parseInt(u32, env.get(name) orelse return default, 10) catch 0;
+        const v = env.get(name) orelse "";
+        if (v.len == 0) return default;
+        const n = std.fmt.parseInt(u32, v, 10) catch 0;
         return if (n > 0) n else wrong(name ++ " must be a number of at least 1", .{});
     }
 };

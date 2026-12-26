@@ -1,5 +1,6 @@
 //! The few functions of SQLite that the server needs, and how rows become structs.
 const std = @import("std");
+const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const model = @import("model.zig");
 const rules = @import("rules.zig");
@@ -11,6 +12,9 @@ const c = struct {
     extern fn sqlite3_exec(db: *Db, sql: [*:0]const u8, row: ?*anyopaque, context: ?*anyopaque, message: ?*anyopaque) c_int;
     extern fn sqlite3_prepare_v3(db: *Db, sql: [*]const u8, len: c_int, flags: c_uint, out: *?*Statement, tail: ?*anyopaque) c_int;
     extern fn sqlite3_step(s: *Statement) c_int;
+    extern fn sqlite3_finalize(s: *Statement) c_int;
+    extern fn sqlite3_close(db: *Db) c_int;
+    extern fn sqlite3_column_count(s: *Statement) c_int;
     extern fn sqlite3_reset(s: *Statement) c_int;
     extern fn sqlite3_changes(db: *Db) c_int;
     extern fn sqlite3_extended_errcode(db: *Db) c_int;
@@ -41,6 +45,57 @@ const c = struct {
 
 pub const Error = Request.Error;
 
+const wrong_address = "the address of a SQLite database is a file, such as sqlite:/data/db/boardie.db";
+
+/// Makes the folder and the file when they aren't there yet, and returns the whole path. Only the
+/// user that runs the server may read them. SQLite gives the files beside the database the same
+/// permissions.
+pub fn prepare(io: Io, a: Allocator, given: []const u8) error{ Closed, OutOfMemory }![:0]const u8 {
+    if (given.len == 0 or std.mem.startsWith(u8, given, "//") or std.mem.findScalar(u8, given, '?') != null) {
+        std.log.err(wrong_address, .{});
+        return error.Closed;
+    }
+    const cwd = Io.Dir.cwd();
+    if (std.fs.path.dirname(given)) |folder| _ = cwd.createDirPathStatus(io, folder, .fromMode(0o700)) catch |e| {
+        std.log.err("the folder for the database: {t}", .{e});
+        return error.Closed;
+    };
+    const f = cwd.createFile(io, given, .{ .read = true, .truncate = false, .permissions = .fromMode(0o600) }) catch |e| {
+        std.log.err("the database: {t}", .{e});
+        return error.Closed;
+    };
+    f.close(io);
+    return cwd.realPathFileAlloc(io, given, a) catch |e| switch (e) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => {
+            std.log.err("the database: {t}", .{e});
+            return error.Closed;
+        },
+    };
+}
+
+/// Keeps other servers off the database until this program ends. One that is just stopping gets
+/// some time for that.
+pub fn claim(io: Io, a: Allocator, path: []const u8, patience: Io.Duration) error{ Closed, OutOfMemory }!void {
+    const lock = try std.mem.concat(a, u8, &.{ path, ".lock" });
+    // The file stays open, and with it the lock.
+    const f = Io.Dir.cwd().createFile(io, lock, .{ .read = true, .truncate = false, .permissions = .fromMode(0o600) }) catch |e| {
+        std.log.err("marking the database as in use: {t}", .{e});
+        return error.Closed;
+    };
+    const started: Io.Clock.Timestamp = .now(io, .awake);
+    var told = false;
+    while (!(f.tryLock(io, .exclusive) catch false)) {
+        if (started.untilNow(io).raw.nanoseconds >= patience.nanoseconds) {
+            std.log.err("another Boardie server uses this database", .{});
+            return error.Closed;
+        }
+        if (!told) std.log.info("waiting for the other server on this database to stop", .{});
+        told = true;
+        io.sleep(.fromMilliseconds(100), .awake) catch return error.Closed;
+    }
+}
+
 pub const Connection = struct {
     db: *c.Db,
     /// Prepared statements by the address of their SQL, which is part of the program.
@@ -59,6 +114,17 @@ pub const Connection = struct {
         if (!write and c.sqlite3_exec(db.?, "PRAGMA query_only=ON", null, null, null) != 0) return error.Closed;
         // Text in UTF-8, and the same answer for the same text.
         if (c.sqlite3_create_function_v2(db.?, "fold", 1, 1 | 0x800, null, fold, null, null, null) != 0) return error.Closed;
+        return .{ .db = db.?, .gpa = gpa };
+    }
+
+    /// Opens a file only to look at it, and leaves nothing beside it.
+    pub fn openCopy(gpa: Allocator, path: [:0]const u8) error{ Closed, OutOfMemory }!Connection {
+        const uri: std.Uri = .{ .scheme = "file", .path = .{ .raw = path }, .query = .{ .raw = "immutable=1" } };
+        const at = try std.fmt.allocPrintSentinel(gpa, "{f}", .{uri}, 0);
+        defer gpa.free(at);
+        var db: ?*c.Db = null;
+        // Reading only, and the path is an address.
+        if (c.sqlite3_open_v2(at, &db, 1 | 0x40 | 0x8000, null) != 0) return error.Closed;
         return .{ .db = db.?, .gpa = gpa };
     }
 
@@ -96,12 +162,52 @@ pub const Connection = struct {
         return s;
     }
 
+    /// Runs several statements that take nothing and return nothing.
+    pub fn script(self: *Connection, r: *Request, sql: [:0]const u8) Error!void {
+        if (c.sqlite3_exec(self.db, sql, null, null, null) != 0) return self.failed(r);
+    }
+
     /// Runs a statement and returns how many rows it changed.
     pub fn run(self: *Connection, r: *Request, comptime sql: [:0]const u8, args: anytype) Error!usize {
         const s = try self.start(r, sql, args);
         defer _ = c.sqlite3_reset(s);
         if (c.sqlite3_step(s) != c.done) return self.failed(r);
         return @intCast(c.sqlite3_changes(self.db));
+    }
+
+    /// Runs SQL that isn't part of the program. All values are text, or nothing.
+    pub fn texts(self: *Connection, r: *Request, sql: [:0]const u8, args: []const ?[:0]const u8) Error![]const []const ?[:0]const u8 {
+        var made: ?*c.Statement = null;
+        if (c.sqlite3_prepare_v3(self.db, sql.ptr, @intCast(sql.len), 0, &made, null) != 0) return self.failed(r);
+        const s = made.?;
+        defer _ = c.sqlite3_finalize(s);
+        for (args, 1..) |x, i| {
+            const status = if (x) |v| c.sqlite3_bind_text(s, @intCast(i), v.ptr, @intCast(v.len), null) else c.sqlite3_bind_null(s, @intCast(i));
+            if (status != 0) return self.failed(r);
+        }
+        var out: std.ArrayList([]const ?[:0]const u8) = .empty;
+        while (true) switch (c.sqlite3_step(s)) {
+            c.row => {
+                const cells = try r.a.alloc(?[:0]const u8, @intCast(c.sqlite3_column_count(s)));
+                for (cells, 0..) |*x, j| {
+                    const col: c_int = @intCast(j);
+                    x.* = null;
+                    if (c.sqlite3_column_type(s, col) == c.null_type) continue;
+                    const text = c.sqlite3_column_text(s, col) orelse return error.OutOfMemory;
+                    x.* = try r.a.dupeSentinel(u8, text[0..@intCast(c.sqlite3_column_bytes(s, col))], 0);
+                }
+                try out.append(r.a, cells);
+            },
+            c.done => return out.items,
+            else => return self.failed(r),
+        };
+    }
+
+    pub fn close(self: *Connection) void {
+        var it = self.statements.valueIterator();
+        while (it.next()) |s| _ = c.sqlite3_finalize(s.*);
+        self.statements.deinit(self.gpa);
+        _ = c.sqlite3_close(self.db);
     }
 
     /// Adds a row about something that may be there already.

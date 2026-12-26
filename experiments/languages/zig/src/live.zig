@@ -37,6 +37,8 @@ pub const Hub = struct {
     followers: usize = 0,
     /// How often access may have ended for somebody.
     checks: u64 = 0,
+    /// How often there was something new that isn't in the ring.
+    gaps: u64 = 0,
     lock: Io.Mutex = .init,
     news: Io.Condition = .init,
 
@@ -57,7 +59,7 @@ pub const Hub = struct {
         h.lock.lockUncancelable(io);
         defer h.lock.unlock(io);
         h.followers += 1;
-        return .{ .hub = h, .next = h.count, .checks = h.checks };
+        return .{ .hub = h, .next = h.count, .checks = h.checks, .gaps = h.gaps };
     }
 
     /// Makes everyone who follows check that they still may.
@@ -67,12 +69,25 @@ pub const Hub = struct {
         h.checks += 1;
         h.news.broadcast(io);
     }
+
+    /// Makes everyone who follows look in the database, because another server saved something.
+    pub fn look(h: *Hub, io: Io) void {
+        h.lock.lockUncancelable(io);
+        defer h.lock.unlock(io);
+        h.gaps += 1;
+        h.news.broadcast(io);
+    }
 };
 
 pub const Follower = struct {
     hub: *Hub,
     next: u64,
     checks: u64,
+    gaps: u64,
+
+    fn quiet(f: *const Follower) bool {
+        return f.next == f.hub.count and f.checks == f.hub.checks and f.gaps == f.hub.gaps;
+    }
 
     pub const Heard = union(enum) { said: *Said, behind, nothing, check };
 
@@ -81,14 +96,15 @@ pub const Follower = struct {
         const h = f.hub;
         h.lock.lockUncancelable(io);
         defer h.lock.unlock(io);
-        while (f.next == h.count and f.checks == h.checks) h.news.waitTimeout(io, &h.lock, .{ .deadline = until }) catch {
-            if (f.next == h.count and f.checks == h.checks) return .nothing;
+        while (f.quiet()) h.news.waitTimeout(io, &h.lock, .{ .deadline = until }) catch {
+            if (f.quiet()) return .nothing;
         };
         if (f.checks != h.checks) {
             f.checks = h.checks;
             return .check;
         }
-        if (h.count - f.next > Hub.room) {
+        if (f.gaps != h.gaps or h.count - f.next > Hub.room) {
+            f.gaps = h.gaps;
             f.next = h.count;
             return .behind;
         }

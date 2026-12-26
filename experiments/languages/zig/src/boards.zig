@@ -939,6 +939,7 @@ pub const Boards = struct {
         const value = value: {
             errdefer b.undo(r);
             const value = try @call(.auto, f, .{&t} ++ args);
+            if (t.recheck) try store.askToCheck(c, r);
             try c.commit(r);
             break :value value;
         };

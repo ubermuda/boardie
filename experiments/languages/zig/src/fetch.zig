@@ -14,6 +14,7 @@ pub const Ask = struct {
     /// nothing is followed from there.
     stranger: bool = false,
     limit: usize = 1 << 20,
+    seconds: i64 = 10,
 };
 
 pub const Answer = struct { status: u16, body: []const u8 };
@@ -87,11 +88,11 @@ pub const Fetch = struct {
         }
     };
 
-    /// Asks, and waits at most ten seconds for the whole answer.
+    /// Asks, and waits a limited time for the whole answer.
     pub fn get(f: *Fetch, r: *rules.Request, ask: Ask) !Answer {
         var job: Job = .{ .client = &f.client, .a = r.a, .ask = ask };
         var future = try r.io.concurrent(Job.run, .{&job});
-        job.done.waitTimeout(r.io, .{ .duration = .{ .raw = .fromSeconds(10), .clock = .awake } }) catch {};
+        job.done.waitTimeout(r.io, .{ .duration = .{ .raw = .fromSeconds(ask.seconds), .clock = .awake } }) catch {};
         // Stops it when it is still busy.
         return future.cancel(r.io);
     }

@@ -4,12 +4,14 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const model = @import("model.zig");
 const rules = @import("rules.zig");
+const live = @import("live.zig");
 const Blob = @import("db.zig").Blob;
 const Request = rules.Request;
 const Error = Request.Error;
 
 const Conn = opaque {};
 const Result = opaque {};
+const Notice = extern struct { channel: [*:0]const u8, from: c_int, text: [*:0]const u8 };
 
 /// The functions of the library, by their names.
 const Library = struct {
@@ -21,6 +23,8 @@ const Library = struct {
     PQerrorMessage: *const fn (*Conn) callconv(.c) [*:0]const u8,
     PQprepare: *const fn (*Conn, [*:0]const u8, [*:0]const u8, c_int, ?*const anyopaque) callconv(.c) ?*Result,
     PQexecPrepared: *const fn (*Conn, [*:0]const u8, c_int, [*]const ?[*]const u8, [*]const c_int, [*]const c_int, c_int) callconv(.c) ?*Result,
+    PQexecParams: *const fn (*Conn, [*:0]const u8, c_int, ?*const anyopaque, [*]const ?[*:0]const u8, ?*const anyopaque, ?*const anyopaque, c_int) callconv(.c) ?*Result,
+    PQnfields: *const fn (*Result) callconv(.c) c_int,
     PQexec: *const fn (*Conn, [*:0]const u8) callconv(.c) ?*Result,
     PQresultStatus: *const fn (?*Result) callconv(.c) c_int,
     PQresultErrorField: *const fn (?*Result, c_int) callconv(.c) ?[*:0]const u8,
@@ -31,10 +35,32 @@ const Library = struct {
     PQgetvalue: *const fn (*Result, c_int, c_int) callconv(.c) [*]const u8,
     PQgetlength: *const fn (*Result, c_int, c_int) callconv(.c) c_int,
     PQgetisnull: *const fn (*Result, c_int, c_int) callconv(.c) c_int,
+    PQbackendPID: *const fn (*Conn) callconv(.c) c_int,
+    PQsocket: *const fn (*Conn) callconv(.c) c_int,
+    PQconsumeInput: *const fn (*Conn) callconv(.c) c_int,
+    PQnotifies: *const fn (*Conn) callconv(.c) ?*Notice,
+    PQfreemem: *const fn (?*anyopaque) callconv(.c) void,
     PQclear: *const fn (?*Result) callconv(.c) void,
 };
 
 var pq: Library = undefined;
+
+/// Gives a database that starts along with the server time to get ready.
+pub fn wait(io: std.Io, url: [:0]const u8) error{Closed}!void {
+    for (0..60) |i| {
+        const conn = pq.PQconnectdb(url) orelse return error.Closed;
+        defer pq.PQfinish(conn);
+        if (pq.PQstatus(conn) == ok) return;
+        const why = std.mem.span(pq.PQerrorMessage(conn));
+        // Any other answer, such as a wrong password, is final.
+        const answered = std.mem.find(u8, why, "FATAL") != null and std.mem.find(u8, why, "starting up") == null;
+        if (answered or i == 59) {
+            std.log.err("the database doesn’t answer: {s}", .{why});
+            return error.Closed;
+        }
+        io.sleep(.fromMilliseconds(500), .awake) catch return error.Closed;
+    }
+}
 
 /// Loads the library. Called once, before the first connection.
 pub fn load() error{NoLibrary}!void {
@@ -90,6 +116,29 @@ pub const Connection = struct {
 
     fn settle(self: *Connection) void {
         pq.PQclear(pq.PQexec(self.conn, "SET client_encoding TO 'UTF8'; SET client_min_messages TO warning"));
+    }
+
+    /// Hears what other servers on the same database say, until the connection is lost.
+    pub fn listen(self: *Connection, r: *Request, writer: *const Connection, hub: *live.Hub) Error!void {
+        try self.script(r, "LISTEN events");
+        // Something may have been missed while nobody listened.
+        hub.look(r.io);
+        while (true) {
+            var on = [_]std.posix.pollfd{.{ .fd = pq.PQsocket(self.conn), .events = std.posix.POLL.IN, .revents = 0 }};
+            _ = std.posix.poll(&on, -1) catch return self.failed(r);
+            if (pq.PQconsumeInput(self.conn) != 1) return self.failed(r);
+            while (pq.PQnotifies(self.conn)) |n| {
+                defer pq.PQfreemem(n);
+                // This server told its own followers already.
+                if (n.from == pq.PQbackendPID(writer.conn)) continue;
+                // Without an owner, access may have ended for somebody.
+                if (n.text[0] == ' ') hub.recheck(r.io) else hub.look(r.io);
+            }
+        }
+    }
+
+    pub fn close(self: *Connection) void {
+        pq.PQfinish(self.conn);
     }
 
     /// Starts a transaction. A connection that was lost in the meantime is made again: nothing
@@ -176,10 +225,43 @@ pub const Connection = struct {
         };
     }
 
+    /// Runs several statements that take nothing and return nothing.
+    pub fn script(self: *Connection, r: *Request, sql: [:0]const u8) Error!void {
+        const result = pq.PQexec(self.conn, sql);
+        defer pq.PQclear(result);
+        return switch (pq.PQresultStatus(result)) {
+            command_ok, tuples_ok => {},
+            else => self.failed(r),
+        };
+    }
+
     pub fn run(self: *Connection, r: *Request, comptime sql: [:0]const u8, args: anytype) Error!usize {
         const result = try self.query(r, "", sql, args);
         defer pq.PQclear(result);
         return std.fmt.parseInt(usize, std.mem.span(pq.PQcmdTuples(result)), 10) catch 0;
+    }
+
+    /// Runs SQL that isn't part of the program. All values are text, or nothing.
+    pub fn texts(self: *Connection, r: *Request, sql: [:0]const u8, args: []const ?[:0]const u8) Error![]const []const ?[:0]const u8 {
+        const values = try r.a.alloc(?[*:0]const u8, args.len);
+        for (values, args) |*v, x| v.* = if (x) |s| s.ptr else null;
+        const result = pq.PQexecParams(self.conn, sql, @intCast(args.len), null, values.ptr, null, null, 0);
+        defer pq.PQclear(result);
+        switch (pq.PQresultStatus(result)) {
+            command_ok, tuples_ok => {},
+            else => return self.failed(r),
+        }
+        const columns: usize = @intCast(pq.PQnfields(result.?));
+        const out = try r.a.alloc([]const ?[:0]const u8, @intCast(pq.PQntuples(result.?)));
+        for (out, 0..) |*row, i| {
+            const cells = try r.a.alloc(?[:0]const u8, columns);
+            for (cells, 0..) |*x, j| {
+                const at, const col = .{ @as(c_int, @intCast(i)), @as(c_int, @intCast(j)) };
+                x.* = if (pq.PQgetisnull(result.?, at, col) != 0) null else try r.a.dupeSentinel(u8, pq.PQgetvalue(result.?, at, col)[0..@intCast(pq.PQgetlength(result.?, at, col))], 0);
+            }
+            row.* = cells;
+        }
+        return out;
     }
 
     pub fn insert(self: *Connection, r: *Request, comptime what: []const u8, comptime sql: [:0]const u8, args: anytype) Error!void {

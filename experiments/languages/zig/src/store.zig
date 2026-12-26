@@ -32,6 +32,13 @@ pub const Db = struct {
         return .{ .address = address, .gpa = gpa, .writer = try .open(gpa, address, true) };
     }
 
+    /// Whether the database answers.
+    pub fn ping(d: *Db, r: R) E!void {
+        const c = try d.read(r);
+        defer d.done(r, c);
+        _ = try c.maybe(r, struct { one: i64 }, "SELECT 1", .{});
+    }
+
     /// Starts reads that all see the same moment.
     pub fn read(d: *Db, r: R) E!C {
         const c = take: {
@@ -81,7 +88,14 @@ pub fn nextSeq(c: C, r: R, owner: Id) E!i64 {
 }
 
 pub fn insertEvent(c: C, r: R, owner: Id, seq: i64, payload: []const u8, at: m.Time, is_seen: bool) E!void {
-    _ = try c.run(r, "INSERT INTO events (owner_id, seq, payload, created_at, seen) VALUES (?1, ?2, ?3, ?4, ?5)", .{ owner, seq, payload, at, is_seen });
+    const sql = "INSERT INTO events (owner_id, seq, payload, created_at, seen) VALUES (?1, ?2, ?3, ?4, ?5)";
+    // Other servers on the same database hear of it when it is saved.
+    _ = try c.run(r, .{ .sqlite = sql, .postgres = db.post(sql ++ " RETURNING pg_notify('events', owner_id::text || ' ' || seq)") }, .{ owner, seq, payload, at, is_seen });
+}
+
+/// Tells other servers that access may have ended for somebody.
+pub fn askToCheck(c: C, r: R) E!void {
+    if (c.* == .postgres) _ = try c.run(r, .{ .sqlite = "", .postgres = "SELECT pg_notify('events', ' 0')" }, .{});
 }
 
 pub const Saved = struct { seq: i64, payload: []const u8 };
@@ -577,4 +591,21 @@ pub fn deleteGrants(c: C, r: R, kind: []const u8, from: []const u8) E!void {
 
 pub fn pruneGrants(c: C, r: R, now: m.Time) E!void {
     _ = try c.run(r, "DELETE FROM oauth_grants WHERE expires_at < ?1", .{now});
+}
+
+// Tidying up
+
+pub fn prune(c: C, r: R, now: m.Time) E!void {
+    const day = 24 * 3600 * 1_000_000;
+    _ = try c.run(r, "DELETE FROM events WHERE created_at < ?1", .{m.Time{ .us = now.us - 7 * day }});
+    _ = try c.run(r, "DELETE FROM sessions WHERE expires <= ?1", .{now});
+    _ = try c.run(r, "DELETE FROM oauth_grants WHERE expires_at < ?1", .{now});
+    // Only the newest are kept.
+    _ = try c.run(r, "DELETE FROM oauth_requests WHERE expires_at < ?1 OR id NOT IN (SELECT r.id FROM oauth_requests r ORDER BY r.expires_at DESC LIMIT 1000)", .{now});
+    _ = try c.run(r, "DELETE FROM oauth_challenges WHERE expires_at < ?1", .{now});
+    // Anyone can register, so those never approved don't stay forever.
+    _ = try c.run(r,
+        \\DELETE FROM oauth_clients WHERE NOT approved AND (created_at < ?1
+        \\OR id NOT IN (SELECT c.id FROM oauth_clients c WHERE NOT c.approved ORDER BY c.created_at DESC LIMIT 1000))
+    , .{m.Time{ .us = now.us - 30 * day }});
 }

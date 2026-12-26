@@ -1,0 +1,217 @@
+//! Boardie's server in Zig, for the same databases, API, and web app as the Go server. An
+//! experiment, see ../../README.md. This is where the program starts, with its commands.
+const std = @import("std");
+const Io = std.Io;
+const Allocator = std.mem.Allocator;
+const main_app = @import("main.zig");
+const App = main_app.App;
+const build = @import("build_options");
+const Config = @import("config.zig").Config;
+const Request = @import("rules.zig").Request;
+const sqlite = @import("sqlite.zig");
+const copy = @import("copy.zig");
+
+pub const std_options: std.Options = .{
+    // Otherwise each thread, so each connection, holds 256 KB for showing where a crash was.
+    .signal_stack_size = null,
+    // Also in a fast build.
+    .log_level = .info,
+};
+
+const usage =
+    \\Usage: boardie [command]
+    \\
+    \\  serve            run the server (default)
+    \\  reset-password   print a link to choose a new password
+    \\  copy <address>   fill an empty database with everything from another one
+    \\  backup           write a copy of a SQLite database to standard output
+    \\  restore          replace a SQLite database with a copy from standard input
+    \\  health           check that a running server answers
+    \\  version          print the version
+    \\
+    \\Settings come from the environment. BOARDIE_URL and BOARDIE_DATABASE_URL are required.
+    \\
+;
+
+extern "c" fn setlocale(category: c_int, name: [*:0]const u8) ?[*:0]const u8;
+extern "c" fn sigwait(set: *const std.posix.sigset_t, signal: *c_int) c_int;
+
+const Program = struct {
+    io: Io,
+    a: Allocator,
+    gpa: Allocator,
+    env: *const std.process.Environ.Map,
+
+    fn say(p: Program, comptime format: []const u8, args: anytype) !void {
+        try Io.File.stdout().writeStreamingAll(p.io, try std.fmt.allocPrint(p.a, format, args));
+    }
+
+    /// Ends a command that can't be done, with why.
+    fn fail(comptime format: []const u8, args: anytype) error{Said} {
+        std.log.err(format, args);
+        return error.Said;
+    }
+
+    fn settings(p: Program) !Config {
+        return .load(p.a, p.env);
+    }
+
+    fn serve(p: Program) !void {
+        // Only the main thread hears that it has to stop, so this comes before the others start.
+        var signals = std.posix.sigemptyset();
+        std.posix.sigaddset(&signals, .TERM);
+        std.posix.sigaddset(&signals, .INT);
+        std.posix.sigprocmask(std.posix.SIG.BLOCK, &signals, null);
+
+        const config = try p.settings();
+        // Longer than a server takes to stop.
+        if (std.mem.cutPrefix(u8, config.database, "sqlite:")) |path| try sqlite.claim(p.io, p.a, try sqlite.prepare(p.io, p.a, path), .fromSeconds(20));
+        const app = try App.init(p.a, p.gpa, p.io, config);
+        var all: Io.Group = .init;
+        try app.serve(&all);
+        std.log.info("ready at {s}, listening on {s}, version {s}", .{ config.url, config.listen, build.version });
+        var signal: c_int = 0;
+        _ = sigwait(&signals, &signal);
+        app.stop();
+    }
+
+    fn resetPassword(p: Program) !void {
+        const app = try App.init(p.a, p.gpa, p.io, try p.settings());
+        var r: Request = .{ .io = p.io, .a = p.a };
+        const link = app.access.resetLink(&r, app.config.url) catch |e| return p.told(&r, e);
+        try p.say("Open this link to choose a new password. It works once, for one hour.\n\n{s}\n", .{link});
+    }
+
+    fn told(_: Program, r: *Request, e: anyerror) anyerror {
+        // What is wrong with the server or its database was logged already.
+        return if (e == error.Known and r.status != 500) fail("{s}", .{r.message}) else e;
+    }
+
+    fn copyFrom(p: Program, args: []const [:0]const u8) !void {
+        if (args.len != 1) return fail("give the address of the database to copy from, such as postgres://user:password@host/name or sqlite:/path/to/file", .{});
+        const config = try p.settings();
+        var r: Request = .{ .io = p.io, .a = p.a };
+        var from = App.openDatabase(&r, p.gpa, args[0]) catch |e| return p.told(&r, e);
+        var to = App.openDatabase(&r, p.gpa, config.database) catch |e| return p.told(&r, e);
+        const n = copy.run(&r, &from.writer, &to.writer) catch |e| return p.told(&r, e);
+        try p.say("Copied everything, {d} rows. The other database is still there.\n", .{n});
+    }
+
+    fn file(p: Program) ![:0]const u8 {
+        const path = std.mem.cutPrefix(u8, (try p.settings()).database, "sqlite:") orelse
+            return fail("this is only for SQLite, use pg_dump and pg_restore for PostgreSQL", .{});
+        return sqlite.prepare(p.io, p.a, path);
+    }
+
+    /// The server can keep running.
+    fn backup(p: Program) !void {
+        const path = try p.file();
+        const cwd = Io.Dir.cwd();
+        const temporary = try p.beside(path, "backup");
+        // SQLite accepts a file that exists as long as it is empty.
+        (try cwd.createFile(p.io, temporary, .{ .exclusive = true, .permissions = .fromMode(0o600) })).close(p.io);
+        defer cwd.deleteFile(p.io, temporary) catch {};
+        var r: Request = .{ .io = p.io, .a = p.a };
+        var d = try App.openDatabase(&r, p.gpa, try r.print("sqlite:{s}", .{path}));
+        _ = d.writer.texts(&r, "VACUUM INTO ?1", &.{temporary}) catch |e| return p.told(&r, e);
+        const f = try cwd.openFile(p.io, temporary, .{});
+        defer f.close(p.io);
+        try pour(p.io, f, .stdout());
+    }
+
+    /// The copy is read and checked completely before anything is replaced.
+    fn restore(p: Program) !void {
+        const path = try p.file();
+        try sqlite.claim(p.io, p.a, path, .zero);
+        const cwd = Io.Dir.cwd();
+        const temporary = try p.beside(path, "restore");
+        defer cwd.deleteFile(p.io, temporary) catch {}; // it has its new name when all went well
+        const size = size: {
+            const f = try cwd.createFile(p.io, temporary, .{ .exclusive = true, .permissions = .fromMode(0o600) });
+            defer f.close(p.io);
+            try pour(p.io, .stdin(), f);
+            try f.sync(p.io);
+            break :size try f.length(p.io);
+        };
+        try p.check(temporary, size);
+        // What these hold belongs to the old file, and would damage the new one.
+        for ([_][]const u8{ "-wal", "-shm" }) |end| cwd.deleteFile(p.io, try std.mem.concat(p.a, u8, &.{ path, end })) catch |e| if (e != error.FileNotFound) return e;
+        try cwd.rename(temporary, cwd, path, p.io);
+    }
+
+    fn check(p: Program, path: [:0]const u8, size: u64) !void {
+        const bad = "this isn't a complete backup, so nothing was replaced: {s}";
+        var r: Request = .{ .io = p.io, .a = p.a };
+        var c = sqlite.Connection.openCopy(p.gpa, path) catch return fail(bad, .{"it can't be opened"});
+        defer c.close();
+        // When less than a page is missing at the end, SQLite reads zeros there and says nothing.
+        const pages = c.texts(&r, "SELECT page_count * page_size FROM pragma_page_count, pragma_page_size", &.{}) catch return fail(bad, .{"it can't be read"});
+        if (size < try std.fmt.parseInt(u64, pages[0][0].?, 10)) return fail(bad, .{"the end is missing"});
+        const result = c.texts(&r, "PRAGMA quick_check(1)", &.{}) catch return fail(bad, .{"it can't be read"});
+        if (!std.mem.eql(u8, result[0][0].?, "ok")) return fail(bad, .{result[0][0].?});
+        _ = c.texts(&r, "SELECT count(*) FROM boards", &.{}) catch return fail(bad, .{"it has no boards"});
+    }
+
+    /// A new name in the same folder.
+    fn beside(p: Program, path: []const u8, what: []const u8) ![:0]const u8 {
+        var b: [8]u8 = undefined;
+        try p.io.randomSecure(&b);
+        return std.fs.path.joinZ(p.a, &.{ std.fs.path.dirname(path) orelse ".", try std.fmt.allocPrint(p.a, "{s}-{x}.tmp", .{ what, b }) });
+    }
+
+    fn pour(io: Io, from: Io.File, to: Io.File) !void {
+        var in: [64 << 10]u8 = undefined;
+        var out: [64 << 10]u8 = undefined;
+        var reader = from.readerStreaming(io, &in);
+        var writer = to.writerStreaming(io, &out);
+        _ = try reader.interface.streamRemaining(&writer.interface);
+        try writer.interface.flush();
+    }
+
+    fn health(p: Program) !void {
+        const listen = p.env.get("BOARDIE_LISTEN") orelse "";
+        const at = if (listen.len > 0) listen else ":8080";
+        const port = at[(std.mem.findScalarLast(u8, at, ':') orelse return fail("BOARDIE_LISTEN has no port", .{})) + 1 ..];
+        var fetch: @import("fetch.zig").Fetch = .init(p.gpa, p.io);
+        var r: Request = .{ .io = p.io, .a = p.a };
+        const answer = fetch.get(&r, .{ .url = try r.print("http://127.0.0.1:{s}/healthz", .{port}), .seconds = 5 }) catch |e| return fail("the server doesn't answer: {t}", .{e});
+        if (answer.status != 200) return fail("the server answered {d}", .{answer.status});
+    }
+};
+
+pub fn main(init: std.process.Init) !void {
+    const gpa = std.heap.smp_allocator;
+    const a = init.arena.allocator();
+    // For capitals and small letters outside of ASCII.
+    if (setlocale(0, "C.UTF-8") == null) return error.NoUtf8;
+    // Every connection has a thread.
+    var threaded: Io.Threaded = .init(gpa, .{ .stack_size = 1 << 20 });
+    const p: Program = .{ .io = threaded.io(), .a = a, .gpa = gpa, .env = init.environ_map };
+    const args = try init.minimal.args.toSlice(a);
+    const Command = enum { serve, @"reset-password", copy, backup, restore, health, version };
+    const command = if (args.len > 1) std.meta.stringToEnum(Command, args[1]) orelse {
+        std.debug.print("{s}", .{usage});
+        std.process.exit(2);
+    } else .serve;
+    (switch (command) {
+        .serve => p.serve(),
+        .@"reset-password" => p.resetPassword(),
+        .copy => p.copyFrom(args[2..]),
+        .backup => p.backup(),
+        .restore => p.restore(),
+        .health => p.health(),
+        .version => p.say("{s}{s}\n", .{ build.version, if (build.commit.len > 0) " (" ++ build.commit[0..@min(7, build.commit.len)] ++ ")" else "" }),
+    }) catch |e| {
+        switch (e) {
+            // It said why.
+            error.Said, error.WrongSetting, error.Closed, error.NoLibrary, error.Known => {},
+            else => std.log.err("{t}", .{e}),
+        }
+        std.process.exit(1);
+    };
+    std.process.exit(0);
+}
+
+test {
+    _ = main_app;
+}

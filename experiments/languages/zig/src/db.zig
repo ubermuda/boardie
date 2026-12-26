@@ -67,12 +67,32 @@ pub const Connection = union(enum) {
         }
     }
 
+    /// Runs several statements that take nothing and return nothing.
+    pub fn script(self: *Connection, r: *Request, sql: [:0]const u8) Error!void {
+        return switch (self.*) {
+            inline else => |*c| c.script(r, sql),
+        };
+    }
+
     /// Runs a statement and returns how many rows it changed.
     pub fn run(self: *Connection, r: *Request, comptime sql: anytype, args: anytype) Error!usize {
         return switch (self.*) {
             .sqlite => |*c| c.run(r, comptime lite(sql), args),
             .postgres => |*c| c.run(r, comptime post(sql), args),
         };
+    }
+
+    /// Runs SQL that isn't part of the program. All values are text, or nothing.
+    pub fn texts(self: *Connection, r: *Request, sql: [:0]const u8, args: []const ?[:0]const u8) Error![]const []const ?[:0]const u8 {
+        return switch (self.*) {
+            inline else => |*c| c.texts(r, sql, args),
+        };
+    }
+
+    pub fn close(self: *Connection) void {
+        switch (self.*) {
+            inline else => |*c| c.close(),
+        }
     }
 
     /// Adds a row about something that may be there already.

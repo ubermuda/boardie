@@ -458,7 +458,8 @@ fn trade(t: *Tx, app: *App, q: Query) E!Outcome {
 
     try store.useGrant(t.c, r, from, sign);
     try store.deleteGrants(t.c, r, "access", g.request);
-    const out: Tokens = .{ .access_token = try access.secretText(r), .refresh_token = try access.secretText(r) };
+    // The dot tells it apart from a key.
+    const out: Tokens = .{ .access_token = try r.print("a.{s}", .{try access.secretText(r)}), .refresh_token = try access.secretText(r) };
     var next = g;
     next.data = try rules.json(r.a, Kept{ .resources = kept.resources });
     try put(t, "access", out.access_token, next, access_time);

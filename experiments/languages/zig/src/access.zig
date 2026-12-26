@@ -52,6 +52,17 @@ pub fn encoded(r: R, b: []const u8) E![]const u8 {
     return base64.Encoder.encode(try r.a.alloc(u8, base64.Encoder.calcSize(b.len)), b);
 }
 
+/// Tells keys apart from what approved agents send. That starts with random letters, so it can start
+/// like a key too, but only it has a dot.
+pub fn isKey(s: []const u8) bool {
+    return std.mem.startsWith(u8, s, "kb_") and std.mem.findScalar(u8, s, '.') == null;
+}
+
+test isKey {
+    try std.testing.expect(isKey("kb_Zm9v"));
+    for ([_][]const u8{ "Zm9v.YmFy", "kb_Zm9v.YmFy", "" }) |s| try std.testing.expect(!isKey(s));
+}
+
 pub const Access = struct {
     b: *boards.Boards,
     /// Signs the cookie that tells browsers apart that signed in before.

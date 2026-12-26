@@ -45,7 +45,7 @@ func (q *Queries) AddResetLink(ctx context.Context, arg AddResetLinkParams) erro
 }
 
 const agent = `-- name: Agent :one
-SELECT agents.id, agents.person_id, agents.name, agents.kind, agents.key_hash, agents.key_ending, agents.created_at, agents.last_active_at, agents.color, agents.icon, agents.read_only, agents.paused, people.id, people.owner_id, people.name, people.named, people.color, people.picture, people.email, people.password_hash, people.oidc_issuer, people.oidc_subject, people.round, people.invite_hash, people.invite_until, people.created_at, people.last_active_at, people.removed_at, people.quiet FROM agents JOIN people ON people.id = agents.person_id WHERE agents.id = ?1
+SELECT agents.id, agents.person_id, agents.name, agents.kind, agents.key_hash, agents.key_ending, agents.created_at, agents.last_active_at, agents.color, agents.icon, agents.read_only, agents.paused, agents.picked, people.id, people.owner_id, people.name, people.named, people.color, people.picture, people.email, people.password_hash, people.oidc_issuer, people.oidc_subject, people.round, people.invite_hash, people.invite_until, people.created_at, people.last_active_at, people.removed_at, people.quiet FROM agents JOIN people ON people.id = agents.person_id WHERE agents.id = ?1
 `
 
 type AgentRow struct {
@@ -69,6 +69,7 @@ func (q *Queries) Agent(ctx context.Context, id core.ID) (AgentRow, error) {
 		&i.Agent.Icon,
 		&i.Agent.ReadOnly,
 		&i.Agent.Paused,
+		&i.Agent.Picked,
 		&i.Person.ID,
 		&i.Person.OwnerID,
 		&i.Person.Name,
@@ -91,7 +92,7 @@ func (q *Queries) Agent(ctx context.Context, id core.ID) (AgentRow, error) {
 }
 
 const agentByKey = `-- name: AgentByKey :one
-SELECT agents.id, agents.person_id, agents.name, agents.kind, agents.key_hash, agents.key_ending, agents.created_at, agents.last_active_at, agents.color, agents.icon, agents.read_only, agents.paused, people.id, people.owner_id, people.name, people.named, people.color, people.picture, people.email, people.password_hash, people.oidc_issuer, people.oidc_subject, people.round, people.invite_hash, people.invite_until, people.created_at, people.last_active_at, people.removed_at, people.quiet FROM agents JOIN people ON people.id = agents.person_id WHERE agents.key_hash = ?1
+SELECT agents.id, agents.person_id, agents.name, agents.kind, agents.key_hash, agents.key_ending, agents.created_at, agents.last_active_at, agents.color, agents.icon, agents.read_only, agents.paused, agents.picked, people.id, people.owner_id, people.name, people.named, people.color, people.picture, people.email, people.password_hash, people.oidc_issuer, people.oidc_subject, people.round, people.invite_hash, people.invite_until, people.created_at, people.last_active_at, people.removed_at, people.quiet FROM agents JOIN people ON people.id = agents.person_id WHERE agents.key_hash = ?1
 `
 
 type AgentByKeyRow struct {
@@ -115,6 +116,7 @@ func (q *Queries) AgentByKey(ctx context.Context, keyHash []byte) (AgentByKeyRow
 		&i.Agent.Icon,
 		&i.Agent.ReadOnly,
 		&i.Agent.Paused,
+		&i.Agent.Picked,
 		&i.Person.ID,
 		&i.Person.OwnerID,
 		&i.Person.Name,
@@ -137,7 +139,7 @@ func (q *Queries) AgentByKey(ctx context.Context, keyHash []byte) (AgentByKeyRow
 }
 
 const agents = `-- name: Agents :many
-SELECT id, person_id, name, kind, key_hash, key_ending, created_at, last_active_at, color, icon, read_only, paused FROM agents WHERE person_id = ?1 ORDER BY created_at, id
+SELECT id, person_id, name, kind, key_hash, key_ending, created_at, last_active_at, color, icon, read_only, paused, picked FROM agents WHERE person_id = ?1 ORDER BY created_at, id
 `
 
 func (q *Queries) Agents(ctx context.Context, personID core.ID) ([]Agent, error) {
@@ -162,6 +164,7 @@ func (q *Queries) Agents(ctx context.Context, personID core.ID) ([]Agent, error)
 			&i.Icon,
 			&i.ReadOnly,
 			&i.Paused,
+			&i.Picked,
 		); err != nil {
 			return nil, err
 		}
@@ -322,7 +325,7 @@ func (q *Queries) InsertAccount(ctx context.Context, arg InsertAccountParams) er
 }
 
 const insertAgent = `-- name: InsertAgent :exec
-INSERT INTO agents (id, person_id, name, kind, key_hash, key_ending, created_at, color, icon, read_only) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+INSERT INTO agents (id, person_id, name, kind, key_hash, key_ending, created_at, color, icon, read_only, picked) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
 `
 
 type InsertAgentParams struct {
@@ -336,6 +339,7 @@ type InsertAgentParams struct {
 	Color     string
 	Icon      string
 	ReadOnly  bool
+	Picked    bool
 }
 
 func (q *Queries) InsertAgent(ctx context.Context, arg InsertAgentParams) error {
@@ -350,6 +354,7 @@ func (q *Queries) InsertAgent(ctx context.Context, arg InsertAgentParams) error 
 		arg.Color,
 		arg.Icon,
 		arg.ReadOnly,
+		arg.Picked,
 	)
 	return err
 }

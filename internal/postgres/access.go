@@ -167,7 +167,7 @@ func (d *DB) Secret(ctx context.Context, name string, fresh []byte) ([]byte, err
 }
 
 func agent(r db.Agent) access.Agent {
-	return access.Agent{ID: r.ID, Name: r.Name, Color: r.Color, Icon: r.Icon, Kind: r.Kind, KeyEnding: r.KeyEnding, CreatedAt: r.CreatedAt, LastActiveAt: r.LastActiveAt, ReadOnly: r.ReadOnly, Paused: r.Paused}
+	return access.Agent{ID: r.ID, Name: r.Name, Color: r.Color, Icon: r.Icon, Kind: r.Kind, KeyEnding: r.KeyEnding, CreatedAt: r.CreatedAt, LastActiveAt: r.LastActiveAt, ReadOnly: r.ReadOnly, Paused: r.Paused, Picked: r.Picked}
 }
 
 func (d *DB) Agents(ctx context.Context, person core.ID) ([]access.Agent, error) {
@@ -187,7 +187,7 @@ func (d *DB) AgentByKey(ctx context.Context, keyHash []byte) (access.Person, acc
 
 func (d *DB) InsertAgent(ctx context.Context, person core.ID, a access.Agent, keyHash []byte) error {
 	return translate(d.q(ctx).InsertAgent(ctx, db.InsertAgentParams{
-		ID: a.ID, PersonID: person, Name: a.Name, Color: a.Color, Icon: a.Icon, Kind: a.Kind, KeyHash: keyHash, KeyEnding: a.KeyEnding, CreatedAt: a.CreatedAt, ReadOnly: a.ReadOnly,
+		ID: a.ID, PersonID: person, Name: a.Name, Color: a.Color, Icon: a.Icon, Kind: a.Kind, KeyHash: keyHash, KeyEnding: a.KeyEnding, CreatedAt: a.CreatedAt, ReadOnly: a.ReadOnly, Picked: a.Picked,
 	}), "agent or script")
 }
 

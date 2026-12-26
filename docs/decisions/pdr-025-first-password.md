@@ -37,6 +37,8 @@ can pick any name, and whoever adds the first password keeps that person for goo
 
 - After an update from a version without people, no browser is trusted. The first one that says
   what the owner's name is becomes trusted, as during setup.
+- Agents and scripts that were connected in a browser that only picked the name are paused
+  when the first password is there, until that person resumes them. The others go on.
 - What the browser says it is can be made up, so the owner should ask the person.
 - Without sign-in, picking a name still gives everything else that person can do. That is the
   trust that PDR-021 describes, and a password ends it.

@@ -103,7 +103,7 @@ SELECT sqlc.embed(agents), sqlc.embed(people) FROM agents JOIN people ON people.
 SELECT sqlc.embed(agents), sqlc.embed(people) FROM agents JOIN people ON people.id = agents.person_id WHERE agents.key_hash = ?1;
 
 -- name: InsertAgent :exec
-INSERT INTO agents (id, person_id, name, kind, key_hash, key_ending, created_at, color, icon, read_only) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10);
+INSERT INTO agents (id, person_id, name, kind, key_hash, key_ending, created_at, color, icon, read_only, picked) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11);
 
 -- name: DeleteAgent :execrows
 DELETE FROM agents WHERE person_id = ?1 AND id = ?2;

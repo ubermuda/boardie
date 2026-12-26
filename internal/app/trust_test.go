@@ -207,3 +207,42 @@ func TestTheOwnerAfterAnUpdate(t *testing.T) {
 	owner.ok("PUT", "/api/v1/password", add("sam"), nil)
 	eve.want("who")
 }
+
+// What somebody connects while they only picked a name doesn't outlast the first password.
+func TestAgentsOfAPickedNameArePaused(t *testing.T) {
+	p := startProvider(t)
+	in, owner := trusting(t, p.set)
+	for _, how := range []string{"password", "provider", "link"} {
+		laura := in.from("192.168.1.30")
+		laura.ok("POST", "/api/v1/people", obj{"name": how}, nil)
+		id := laura.session().Person.ID
+		eve := in.from("192.168.1.66").pick(how)
+		hers, _ := in.agent(laura, "Hers")
+		bad, bot := in.agent(eve, "Eve's")
+		eve.approve(ask(in, in.from(outside).register("http://localhost/callback"), nil), "Approved")
+		bad.ok("GET", "/api/v1/boards", nil, nil)
+		stream := bad.follow("")
+		switch how {
+		case "password":
+			laura.ok("PUT", "/api/v1/password", add(how), nil)
+		case "provider":
+			p.subject = how
+			if to := p.visit(laura, true); to != connected {
+				t.Fatal(to)
+			}
+		case "link":
+			var link struct{ URL string }
+			owner.ok("POST", "/api/v1/people/"+id+"/invite", nil, &link)
+			laura = in.from(outside)
+			laura.ok("POST", "/api/v1/invites/"+link.URL[strings.LastIndex(link.URL, "/")+1:]+"/join", add(how), nil)
+		}
+		ends(t, stream)
+		bad.fails(403, "GET", "/api/v1/boards", nil)
+		hers.ok("GET", "/api/v1/boards", nil, nil)
+		if all := laura.agents(); !all["Eve's"].Paused || !all["Approved"].Paused || all["Hers"].Paused {
+			t.Fatalf("%s: %+v", how, all)
+		}
+		laura.pause(bot, false)
+		bad.ok("GET", "/api/v1/boards", nil, nil)
+	}
+}

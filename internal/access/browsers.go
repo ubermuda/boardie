@@ -66,6 +66,16 @@ func (s *Service) Standing(ctx context.Context, p Person) (BrowserState, error) 
 	return found[0].State, nil
 }
 
+// onlyPicked says whether the actor is in a browser that only picked them.
+func (s *Service) onlyPicked(ctx context.Context, a core.Actor) (bool, error) {
+	p, err := s.store.Person(ctx, a.PersonID)
+	if err != nil {
+		return false, err
+	}
+	is, err := s.Standing(ctx, p)
+	return is != Trusted, err
+}
+
 // mustKnow refuses a browser that only picked the person.
 func (s *Service) mustKnow(ctx context.Context, p Person) error {
 	is, err := s.Standing(ctx, p)

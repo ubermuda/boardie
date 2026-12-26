@@ -76,6 +76,8 @@ type Agent struct {
 	LastActiveAt *time.Time `json:"lastActiveAt,omitempty"`
 	ReadOnly     bool       `json:"readOnly" doc:"It can see everything on the boards, and change nothing"`
 	Paused       bool       `json:"paused" doc:"It is refused everywhere until it is resumed. It keeps its key, and everything else"`
+	// Picked is for one that was added in a browser that only picked the person's name.
+	Picked bool `json:"-"`
 }
 
 // Colors are what agents can have. The web app has a light and a dark version of each.

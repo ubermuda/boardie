@@ -31,6 +31,7 @@ type Agent struct {
 	Icon         string
 	ReadOnly     bool
 	Paused       bool
+	Picked       bool
 }
 
 type Attachment struct {

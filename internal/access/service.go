@@ -185,8 +185,17 @@ func (s *Service) update(ctx context.Context, id core.ID, fn func(ctx context.Co
 		if p, err = s.store.Person(ctx, id); err != nil {
 			return err
 		}
+		could := p.CanSignIn()
 		if err := fn(ctx, &p); err != nil {
 			return err
+		}
+		// Until now anybody could pick them, and connect something that keeps its access.
+		if !could && p.CanSignIn() {
+			if err := s.pause(ctx, p, func(all []Agent) ([]Agent, error) {
+				return slices.DeleteFunc(all, func(g Agent) bool { return !g.Picked }), nil
+			}); err != nil {
+				return err
+			}
 		}
 		if err := canGetIn(a, p); err != nil {
 			return err
@@ -517,6 +526,9 @@ func (s *Service) AddAgent(ctx context.Context, name string, readOnly bool) (Age
 			return core.Change{}, nameTaken()
 		}
 		g.Color = nextColor(others)
+		if g.Picked, err = s.onlyPicked(ctx, a); err != nil {
+			return core.Change{}, err
+		}
 		return core.Set("agent", g.ID, g), s.store.InsertAgent(ctx, a.PersonID, g, hash(key))
 	})
 	return g, key, err
@@ -560,6 +572,9 @@ func (s *Service) ApproveAgent(ctx context.Context, name, app string, readOnly b
 			return core.Change{}, nameTaken()
 		}
 		g := Agent{ID: core.NewID(), Name: name, Color: nextColor(others), Icon: iconOf(app), Kind: ByApproval, CreatedAt: core.Now(), ReadOnly: readOnly}
+		if g.Picked, err = s.onlyPicked(ctx, a); err != nil {
+			return core.Change{}, err
+		}
 		if err := s.store.InsertAgent(ctx, a.PersonID, g, nil); err != nil {
 			return core.Change{}, err
 		}

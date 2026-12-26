@@ -39,7 +39,7 @@ const cardsOf = (boardId: string, listId: string, except?: string) => (board(boa
 
 /* Boards */
 
-export const boardColors = ['blue', 'plum', 'forest', 'coral', 'graphite'] as const
+export const boardColors = ['blue', 'plum', 'forest', 'coral', 'yellow', 'teal', 'lime', 'rose'] as const
 export const listColors = ['none', 'sky', 'lime', 'amber', 'rose', 'lilac'] as const
 
 export function createBoard(name: string): string {

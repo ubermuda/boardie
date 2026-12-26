@@ -780,13 +780,10 @@ func (s *Service) ExistingCards(ctx context.Context, ids []core.ID) ([]core.ID, 
 // by names somebody else, or an agent or script. What people do with their own things
 // doesn't need it.
 func (w *write) by(a core.ActorRef) string {
-	switch mine := a.PersonID == w.person; {
-	case mine && !a.Automated:
+	if a.PersonID == w.person && !a.Automated {
 		return ""
-	case mine || !a.Automated || a.For == "":
-		return " by " + a.Name
 	}
-	return " by " + a.Name + " for " + a.For
+	return " by " + a.To(w.person)
 }
 
 // short keeps names readable inside a history line.

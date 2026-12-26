@@ -90,6 +90,7 @@ type watch struct {
 	ref     string // the board as it was given
 	board   core.ID
 	found   bool
+	me      core.ID            // whose sign-in this is
 	names   map[core.ID]string // of all boards, when none was given
 	types   []string
 	into    followed
@@ -373,6 +374,12 @@ func (w *watch) find(ctx context.Context) error {
 			w.names[b.ID] = b.Name
 		}
 	}
+	if w.me == "" {
+		var err error
+		if w.me, err = w.a.me(ctx); err != nil {
+			return err
+		}
+	}
 	if w.found || len(w.into.refs)+len(w.outOf.refs) == 0 {
 		return nil
 	}
@@ -458,6 +465,8 @@ func (w *watch) handle(event string, data []byte) error {
 		gone := ""
 		if w.board != "" && e.Type == "board.deleted" {
 			gone = "The board was deleted."
+		} else if w.board != "" && e.Type == "board.removed" {
+			gone = "The board isn’t shared with you any more."
 		} else if e.Type == "list.deleted" && (w.into.has(e.ListID) || w.outOf.has(e.ListID)) {
 			gone = "A list that you follow was deleted."
 		}
@@ -651,5 +660,5 @@ func (w *watch) tell(e core.Event) string {
 	if about != "" {
 		s += about + "  "
 	}
-	return s + cmp.Or(e.Actor.Name, "Someone") + " " + did
+	return s + cmp.Or(e.Actor.To(w.me), "Someone") + " " + did
 }

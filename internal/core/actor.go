@@ -78,6 +78,15 @@ func (r ActorRef) Resolve(person *ID, name, color, picture *string) ActorRef {
 	return r
 }
 
+// To is the name that somebody reads: agents and scripts of other people come with the name
+// of whoever they belong to.
+func (r ActorRef) To(person ID) string {
+	if r.For == "" || r.PersonID == person {
+		return r.Name
+	}
+	return r.Name + " for " + r.For
+}
+
 type actorKey struct{}
 
 func WithActor(ctx context.Context, a Actor) context.Context {

@@ -89,7 +89,7 @@ func (a *app) boards() *cobra.Command {
 			for _, c := range b.CardsPerList {
 				n += c
 			}
-			rows = append(rows, []string{b.Code, b.Name, count(n, "card")})
+			rows = append(rows, []string{b.Code, b.Name, count(n, "card"), sharing(b.Role, b.People)})
 		}
 		a.table(rows)
 		return nil
@@ -108,7 +108,11 @@ func (a *app) boards() *cobra.Command {
 		if err != nil || a.json {
 			return a.sayIf(err, v)
 		}
-		a.showBoard(v.v)
+		me, err := a.me(ctx)
+		if err != nil {
+			return err
+		}
+		a.showBoard(v.v, me)
 		return nil
 	})
 	show.Flags().StringArrayVarP(&only, "list", "l", nil, "only this list, by name or ID; repeat for more")
@@ -158,9 +162,29 @@ func (a *app) boards() *cobra.Command {
 	return group("board", "List, show, add and change boards", append([]*cobra.Command{list, show, add, edit}, a.archiving("board", "/boards/", a.findBoard)...)...)
 }
 
-func (a *app) showBoard(v boards.BoardView) {
+// sharing says who else is on a board, and what you can do there. It is empty for one of
+// your own.
+func sharing(role core.Role, people []boards.Member) string {
+	var parts []string
+	if len(people) > 1 {
+		names := make([]string, len(people))
+		for i, p := range people {
+			names[i] = p.Name
+		}
+		parts = append(parts, "shared: "+strings.Join(names, ", "))
+	}
+	if role == core.Read {
+		parts = append(parts, "read-only")
+	}
+	return strings.Join(parts, ", ")
+}
+
+func (a *app) showBoard(v boards.BoardView, me core.ID) {
 	code := v.Board.Code
 	a.line("%s%s\n%s  %s/b/%s", v.Board.Name, archivedMark(v.Board.ArchivedAt != nil), code, a.api.url, code)
+	if s := sharing(v.Role, v.People); s != "" {
+		a.line("%s%s", strings.ToUpper(s[:1]), s[1:])
+	}
 	for _, l := range v.Lists {
 		var cards []boards.Card
 		for _, c := range v.Cards {
@@ -182,15 +206,15 @@ func (a *app) showBoard(v boards.BoardView) {
 			}
 			for _, m := range v.Comments {
 				if m.CardID == c.ID {
-					a.comment(m, "    ")
+					a.comment(m, me, "    ")
 				}
 			}
 		}
 	}
 }
 
-func (a *app) comment(m boards.Comment, indent string) {
-	a.line("%s%s  %s, %s\n%s  %s", indent, m.ID, m.Author.Name, when(m.CreatedAt), indent, strings.ReplaceAll(m.Text, "\n", "\n  "+indent))
+func (a *app) comment(m boards.Comment, me core.ID, indent string) {
+	a.line("%s%s  %s, %s\n%s  %s", indent, m.ID, m.Author.To(me), when(m.CreatedAt), indent, strings.ReplaceAll(m.Text, "\n", "\n  "+indent))
 }
 
 func extras(c boards.Card) string {

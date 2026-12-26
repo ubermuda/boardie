@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Boardie: a small, fast, self-hosted kanban board for one person and their agents.
+Boardie: a small, fast, self-hosted kanban board for a few people and their agents.
 Go server, TypeScript web app, PostgreSQL or SQLite, AGPL.
 
 - `docs/decisions` has a short record for each choice that the code can't explain. Look

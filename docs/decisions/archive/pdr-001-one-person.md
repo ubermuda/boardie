@@ -1,6 +1,6 @@
 # PDR-001: One person and their agents
 
-- Status: Accepted
+- Status: Replaced by [PDR-021](../pdr-021-several-people.md)
 - Date: 2026-12-23
 - Decided by: the owner
 

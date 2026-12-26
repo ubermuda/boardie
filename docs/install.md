@@ -108,20 +108,43 @@ Appearance.
 Chrome and Edge only do this from an HTTPS address, or from `localhost`. Boardie may ask
 you to sign in once more, because it can keep its own sign-in.
 
+## Several people
+
+Whoever sets up Boardie is its owner, and decides who else uses it, under Settings, People:
+
+- **Invite somebody** to get a link for them. It works once, for 7 days. Boardie doesn't send
+  it for you.
+- **On your local network** people can also add themselves, when
+  [nobody signs in there](#no-sign-in-on-your-local-network).
+- **Remove somebody** to end their access at once, and that of their agents. What they wrote
+  stays. Boards that only they managed become yours.
+
+A board is private until the one who made it shares it, with *Share* in the menu on its
+name. Even the owner of the install doesn't see the others' boards. On each board, a person
+can be:
+
+| | |
+| --- | --- |
+| Read-only | See everything, change nothing |
+| Read and write | Add, change, and delete cards and lists, and comment |
+| Admin | Also share, rename, archive, and delete the board |
+
+After an update from a version for one person, all boards, agents, and scripts are the
+owner's, and nothing is shared. Boardie asks for your name on the first visit.
+
 ## No sign-in on your local network
 
-You can turn sign-in off for your local network, during setup or later under Settings.
-Anyone on that network can then open the app and change everything on the boards. Boardie
-doesn't know who else is on it, so whether that suits you is your call. Visits from a
-public network always need sign-in, unless you count [visits that Docker
-hides](#on-a-mac-or-only-for-one-computer) as local.
+You can turn sign-in off for your local network, during setup or later under Settings,
+People. Anyone on that network can then open the app and pick who they are, or add
+themselves. The device remembers it. Boardie doesn't know who else is on the network, so
+whether that suits you is your call. Visits from a public network always need sign-in,
+unless you count [visits that Docker hides](#on-a-mac-or-only-for-one-computer) as local.
 
-- **With an account**, you can sign in from any network. Changing who has access always
-  needs sign-in.
-- **Without an account**, nobody gets in from a public network, and anyone on the local
-  network can change the settings too. You can add an email and password later under
-  Settings. If the app stops recognising your network, the command under "Forgotten
-  password" below lets you add them too.
+- **Somebody with a password** has to enter it on each new device, also on your local
+  network. Without one, anyone there can say that they are them.
+- **Somebody without a password** doesn't get in from a public network. They can add an
+  email and password under Settings, You. If the app stops recognising your network, the
+  command under "Forgotten password" below lets the owner add them too.
 
 Agents and scripts always need a key or your approval, on every network.
 
@@ -169,17 +192,18 @@ provider. `BOARDIE_OIDC_ISSUER` has to be exactly the address that the provider 
 for itself, down to a slash at the end. It is the `issuer` on the page at that address
 followed by `/.well-known/openid-configuration`.
 
-Then connect the provider under Settings, Sign-in. Only the person who connected it
-gets in. After a change to another provider, connect the new one there.
+Then each person connects the provider under Settings, You. Somebody who is invited can
+also come in with it right away. Nobody else gets in. After a change to another provider,
+connect the new one there.
 
-You can also connect it without having a password. From then on you need the provider
-to change who has access, also on your local network. If you disconnect it again, the
-app only opens on your local network.
+You can also connect it without having a password. From then on you need the provider on
+each new device, also on your local network. If you disconnect it again, you only get in on
+your local network.
 
 ### Forgotten password
 
 Without email, run `docker compose exec app boardie reset-password` for a link that
-works once.
+works once. It is for the owner. For somebody else, add their email address.
 
 Agents and scripts keep their access when the password changes, unless you
 [pause them](agents.md#pausing-one) with it.

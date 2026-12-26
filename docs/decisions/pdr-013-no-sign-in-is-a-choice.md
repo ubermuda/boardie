@@ -16,7 +16,8 @@ it shouldn't assume anything about it.
 
 Sign-in can be turned off on the local network, as in Sonarr and Radarr. Visits from a
 public network always need it, and without an account nobody gets in from there. Who gets
-in is the same as before.
+in is the same as before. With several people, a visitor picks who they are:
+[PDR-021](pdr-021-several-people.md).
 
 Setup shows two equal options to everyone: create an account, or go without one. Each says
 what it does and what follows from it, and neither is called safe or recommended. When a

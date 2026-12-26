@@ -18,7 +18,7 @@ for them. A new card asks only for its title, and the rest is added in the card.
 These were left out on purpose:
 
 - Due dates, labels, and assignees.
-- Workspaces: boards don't need a level above them, not even for teams.
+- Workspaces: boards don't need a level above them, not even for several people.
 - Automation and webhooks. Agents and scripts can do that through the API and MCP.
 - Mentions, notifications, and public links.
 

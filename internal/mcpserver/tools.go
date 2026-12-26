@@ -13,26 +13,30 @@ import (
 // agents read it all.
 type (
 	board struct {
-		ID       core.ID `json:"id"`
-		Code     string  `json:"code" jsonschema:"works wherever the ID does"`
-		Name     string  `json:"name"`
-		Color    string  `json:"color"`
-		URL      string  `json:"url"`
-		Lists    int     `json:"lists"`
-		Cards    int     `json:"cards"`
-		Archived bool    `json:"archived,omitempty"`
+		ID       core.ID  `json:"id"`
+		Code     string   `json:"code" jsonschema:"works wherever the ID does"`
+		Name     string   `json:"name"`
+		Color    string   `json:"color"`
+		URL      string   `json:"url"`
+		Lists    int      `json:"lists"`
+		Cards    int      `json:"cards"`
+		Archived bool     `json:"archived,omitempty"`
+		ReadOnly bool     `json:"readOnly,omitempty" jsonschema:"you can only look at this one"`
+		People   []string `json:"people,omitempty" jsonschema:"everyone on it, when it is shared"`
 	}
 	allBoards struct {
 		Boards []board `json:"boards"`
 	}
 	wholeBoard struct {
-		ID       core.ID `json:"id"`
-		Code     string  `json:"code" jsonschema:"works wherever the ID does"`
-		Name     string  `json:"name"`
-		Color    string  `json:"color"`
-		URL      string  `json:"url"`
-		Archived bool    `json:"archived,omitempty"`
-		Lists    []list  `json:"lists" jsonschema:"in the order shown, from left to right"`
+		ID       core.ID  `json:"id"`
+		Code     string   `json:"code" jsonschema:"works wherever the ID does"`
+		Name     string   `json:"name"`
+		Color    string   `json:"color"`
+		URL      string   `json:"url"`
+		Archived bool     `json:"archived,omitempty"`
+		ReadOnly bool     `json:"readOnly,omitempty" jsonschema:"you can only look at this one"`
+		People   []string `json:"people,omitempty" jsonschema:"everyone on it, when it is shared"`
+		Lists    []list   `json:"lists" jsonschema:"in the order shown, from left to right"`
 	}
 	list struct {
 		ID        core.ID `json:"id"`
@@ -155,6 +159,16 @@ func (s *Server) board(b boards.Board) wholeBoard {
 	return wholeBoard{ID: b.ID, Code: b.Code, Name: b.Name, Color: b.Color, URL: s.url + "/b/" + b.Code, Archived: b.ArchivedAt != nil, Lists: []list{}}
 }
 
+// people names everyone on a board that more than one person can see.
+func people(all []boards.Member) (names []string) {
+	if len(all) > 1 {
+		for _, p := range all {
+			names = append(names, p.Name)
+		}
+	}
+	return names
+}
+
 func toList(l boards.List) list {
 	return list{ID: l.ID, Name: l.Name, Color: l.Color, CardLimit: l.CardLimit, Collapsed: l.Collapsed}
 }
@@ -163,18 +177,24 @@ func (s *Server) placed(c boards.Card) placedCard {
 	return placedCard{ID: c.ID, Code: c.Code, BoardID: c.BoardID, ListID: c.ListID, Title: c.Title, URL: s.url + "/b/" + c.Code}
 }
 
-func toComment(m boards.Comment) comment {
-	return comment{ID: m.ID, Author: m.Author.Name, Text: m.Text, At: m.CreatedAt}
+// name says who did something, to the agent that asks.
+func name(ctx context.Context, r core.ActorRef) string {
+	a, _ := core.ActorFrom(ctx)
+	return r.To(a.PersonID)
 }
 
-func toWritten(m boards.Comment) written {
-	return written{ID: m.ID, Author: m.Author.Name, At: m.CreatedAt}
+func toComment(ctx context.Context, m boards.Comment) comment {
+	return comment{ID: m.ID, Author: name(ctx, m.Author), Text: m.Text, At: m.CreatedAt}
 }
 
-func pasts(all []boards.HistoryEntry) []past {
+func toWritten(ctx context.Context, m boards.Comment) written {
+	return written{ID: m.ID, Author: name(ctx, m.Author), At: m.CreatedAt}
+}
+
+func pasts(ctx context.Context, all []boards.HistoryEntry) []past {
 	out := []past{}
 	for _, h := range all {
-		out = append(out, past{ID: h.ID, Who: h.Actor.Name, What: h.Text, At: h.At, Earlier: h.HasPrevious})
+		out = append(out, past{ID: h.ID, Who: name(ctx, h.Actor), What: h.Text, At: h.At, Earlier: h.HasPrevious})
 	}
 	return out
 }
@@ -206,7 +226,7 @@ func (s *Server) tools(srv *toolbox) {
 				for _, c := range b.CardsPerList {
 					n += c
 				}
-				out.Boards = append(out.Boards, board{ID: b.ID, Code: b.Code, Name: b.Name, Color: b.Color, URL: s.url + "/b/" + b.Code, Lists: len(b.CardsPerList), Cards: n})
+				out.Boards = append(out.Boards, board{ID: b.ID, Code: b.Code, Name: b.Name, Color: b.Color, URL: s.url + "/b/" + b.Code, Lists: len(b.CardsPerList), Cards: n, ReadOnly: b.Role == core.Read, People: people(b.People)})
 			}
 			return out, err
 		})
@@ -231,7 +251,7 @@ func (s *Server) tools(srv *toolbox) {
 				texts[d.CardID] = d.Text
 			}
 			for _, m := range v.Comments {
-				said[m.CardID] = append(said[m.CardID], toComment(m))
+				said[m.CardID] = append(said[m.CardID], toComment(ctx, m))
 			}
 			for _, c := range v.Cards {
 				f := front{Code: c.Code, Title: c.Title, Description: texts[c.ID], CommentTexts: said[c.ID], Attachments: c.Attachments}
@@ -279,7 +299,7 @@ func (s *Server) tools(srv *toolbox) {
 				out.Checklists = append(out.Checklists, ck)
 			}
 			for _, m := range v.Comments {
-				out.Comments = append(out.Comments, toComment(m))
+				out.Comments = append(out.Comments, toComment(ctx, m))
 			}
 			files, err := s.files.OnCard(ctx, c.ID)
 			for _, f := range files {
@@ -293,7 +313,7 @@ func (s *Server) tools(srv *toolbox) {
 			Before core.ID `json:"before,omitempty" jsonschema:"only entries older than the one with this ID"`
 		}) (history, error) {
 			all, err := s.boards.History(ctx, in.CardID, in.Before)
-			return history{pasts(all)}, err
+			return history{pasts(ctx, all)}, err
 		})
 	type entryID struct {
 		HistoryID core.ID `json:"historyId" jsonschema:"ID of a history entry that has an earlier description"`
@@ -502,7 +522,7 @@ func (s *Server) tools(srv *toolbox) {
 			Text   string  `json:"text" jsonschema:"Markdown"`
 		}) (written, error) {
 			m, err := s.boards.CreateComment(ctx, in.CardID, nil, in.Text)
-			return toWritten(m), err
+			return toWritten(ctx, m), err
 		})
 	type commentID struct {
 		CommentID core.ID `json:"commentId"`
@@ -513,7 +533,7 @@ func (s *Server) tools(srv *toolbox) {
 			Text      string  `json:"text" jsonschema:"Markdown"`
 		}) (written, error) {
 			m, err := s.boards.UpdateComment(ctx, in.CommentID, in.Text)
-			return toWritten(m), err
+			return toWritten(ctx, m), err
 		})
 	add(srv, destroys, "delete_comment", "Delete a comment", "Deletes a comment, for good.",
 		func(ctx context.Context, in commentID) (done, error) {

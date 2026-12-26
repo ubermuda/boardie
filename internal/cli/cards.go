@@ -48,7 +48,11 @@ func (a *app) cards() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		a.showCard(v.v, b.v)
+		me, err := a.me(ctx)
+		if err != nil {
+			return err
+		}
+		a.showCard(v.v, b.v, me)
 		return nil
 	}))
 
@@ -221,7 +225,7 @@ func (a *app) moveAll(ctx context.Context, first found, others []string, body ob
 	return a.say(m, "%s", strings.Join(names, "\n"))
 }
 
-func (a *app) showCard(v cardView, b boards.BoardView) {
+func (a *app) showCard(v cardView, b boards.BoardView, me core.ID) {
 	list := ""
 	for _, l := range b.Lists {
 		if l.ID == v.Card.ListID {
@@ -250,7 +254,7 @@ func (a *app) showCard(v cardView, b boards.BoardView) {
 		a.line("\nComments:")
 	}
 	for _, c := range v.Comments {
-		a.comment(c, "  ")
+		a.comment(c, me, "  ")
 	}
 	if len(v.Attachments) > 0 {
 		a.line("\nFiles:")
@@ -395,12 +399,16 @@ func (a *app) history() *cobra.Command {
 		if err != nil || a.json {
 			return a.sayIf(err, all)
 		}
+		me, err := a.me(ctx)
+		if err != nil {
+			return err
+		}
 		for _, h := range all.v {
 			more := ""
 			if h.HasPrevious {
 				more = " (has the earlier description)"
 			}
-			a.line("%s  %s  %s %s%s", h.ID, when(h.At), h.Actor.Name, h.Text, more)
+			a.line("%s  %s  %s %s%s", h.ID, when(h.At), h.Actor.To(me), h.Text, more)
 		}
 		return nil
 	}))

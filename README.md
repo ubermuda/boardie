@@ -5,8 +5,8 @@
 <h1 align="center">Boardie</h1>
 
 <p align="center">
-  A small, fast kanban board that you host yourself, for one person and the AI agents
-  and scripts that work with them.
+  A small, fast kanban board that you host yourself, for you, the people you share
+  boards with, and your AI agents and scripts.
 </p>
 
 <p align="center">
@@ -101,7 +101,7 @@ services:
   db:
     image: postgres:18-alpine
     restart: unless-stopped
-    # Less memory than by default, which is plenty for one person's boards.
+    # Less memory than by default, which is plenty for the boards of a few people.
     command: ["postgres", "-c", "shared_buffers=16MB", "-c", "max_connections=20", "-c", "io_method=sync"]
     environment:
       POSTGRES_USER: boardie
@@ -120,7 +120,7 @@ volumes:
 </details>
 
 Open http://localhost:8080 and choose how you get in: with an account, or without sign-in
-on your local network. There is only one account. On a Mac, Docker hides where visits come
+on your local network. You can invite others later. On a Mac, Docker hides where visits come
 from, and setup says what that means for going without one. See also
 [On a Mac, or only for one computer](docs/install.md#on-a-mac-or-only-for-one-computer).
 

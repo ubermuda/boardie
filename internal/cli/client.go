@@ -11,6 +11,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/ubermuda/boardie/internal/core"
 )
 
 type client struct {
@@ -62,6 +64,16 @@ func (a *app) connect(ctx context.Context) (*client, error) {
 	}
 	a.api = c
 	return c, nil
+}
+
+// me returns the person that the sign-in belongs to.
+func (a *app) me(ctx context.Context) (core.ID, error) {
+	s, err := call[struct {
+		Person struct {
+			ID core.ID `json:"id"`
+		} `json:"person"`
+	}](ctx, a, "GET", "/session", nil)
+	return s.v.Person.ID, err
 }
 
 // send makes one call and turns refusals into errors.

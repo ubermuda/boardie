@@ -154,7 +154,7 @@ function DescriptionPart({ id, text, fixed }: { id: string; text: string; fixed:
       <div class="head slim"><h3 class="sect"><Text size={16} />Description<State id={'description:' + id} /></h3>{draft === null && <button class="btn sm sec unseen" onClick={edit}>Edit description</button>}</div>
       {draft === null ? (
         // The button above is the same thing for the keyboard and screen readers.
-        <div class={'desc' + (text ? '' : ' none')} onPointerDown={(e) => { down.current = [e.clientX, e.clientY] }}
+        <div class={'desc read' + (text ? '' : ' none')} onPointerDown={(e) => { down.current = [e.clientX, e.clientY] }}
           onClick={(e) => {
             // A drag selects text, and a link opens.
             const [x, y] = down.current

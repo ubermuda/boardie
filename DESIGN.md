@@ -303,7 +303,7 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
 
 ## Long text
 
-- A description is for reading: 16 px, with lines of at most about 85 characters and a line height
+- Descriptions and release notes are for reading: 16 px, with lines of at most about 85 characters and a line height
   of 1.6. There is more space above a heading than below it, and a little between the
   items of a list. Comments are more compact.
 - The box to edit it grows with the text up to half the window. Save and Cancel are right

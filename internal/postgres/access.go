@@ -19,7 +19,7 @@ func (d *DB) Account(ctx context.Context) (access.Account, error) {
 	r, err := d.q(ctx).Account(ctx)
 	return access.Account{
 		OwnerID: r.OwnerID, Email: r.Email, PasswordHash: r.PasswordHash, LocalSignIn: access.LocalSignIn(r.LocalSignIn), HiddenIsLocal: r.HiddenIsLocal,
-		OIDCIssuer: r.OidcIssuer, OIDCSubject: r.OidcSubject, ResetHash: r.ResetHash, ResetUntil: r.ResetUntil, CreatedAt: r.CreatedAt,
+		OIDCIssuer: r.OidcIssuer, OIDCSubject: r.OidcSubject, CreatedAt: r.CreatedAt,
 	}, translate(err, "account")
 }
 
@@ -34,7 +34,7 @@ func (d *DB) UpdateAccount(ctx context.Context, a access.Account) error {
 	return d.ending(ctx, func(q *db.Queries) (int64, error) {
 		return 1, q.UpdateAccount(ctx, db.UpdateAccountParams{
 			Email: a.Email, PasswordHash: a.PasswordHash, LocalSignIn: string(a.LocalSignIn), HiddenIsLocal: a.HiddenIsLocal,
-			OidcIssuer: a.OIDCIssuer, OidcSubject: a.OIDCSubject, ResetHash: a.ResetHash, ResetUntil: a.ResetUntil,
+			OidcIssuer: a.OIDCIssuer, OidcSubject: a.OIDCSubject,
 		})
 	})
 }
@@ -42,6 +42,21 @@ func (d *DB) UpdateAccount(ctx context.Context, a access.Account) error {
 func (d *DB) EndSessions(ctx context.Context) error {
 	return d.ending(ctx, func(q *db.Queries) (int64, error) { return q.EndSessions(ctx) })
 }
+
+func (d *DB) AddResetLink(ctx context.Context, hash []byte, until, now time.Time) error {
+	return d.InTx(ctx, func(ctx context.Context) error {
+		if err := d.q(ctx).PruneResetLinks(ctx, now); err != nil {
+			return err
+		}
+		return d.q(ctx).AddResetLink(ctx, db.AddResetLinkParams{Hash: hash, Until: until})
+	})
+}
+
+func (d *DB) HasResetLink(ctx context.Context, hash []byte, now time.Time) (bool, error) {
+	return d.q(ctx).HasResetLink(ctx, db.HasResetLinkParams{Hash: hash, Now: now})
+}
+
+func (d *DB) DeleteResetLinks(ctx context.Context) error { return d.q(ctx).DeleteResetLinks(ctx) }
 
 func (d *DB) Secret(ctx context.Context, name string, fresh []byte) ([]byte, error) {
 	return d.q(ctx).Secret(ctx, db.SecretParams{Name: name, Value: fresh})

@@ -20,6 +20,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/ubermuda/boardie/internal/config"
+	"github.com/ubermuda/boardie/internal/database"
 )
 
 type attachment struct {
@@ -167,24 +168,30 @@ func TestAttachments(t *testing.T) {
 	m.call("delete_attachment", obj{"attachmentId": note.ID}, nil)
 	owner.ok("DELETE", "/api/v1/attachments/"+id, nil, nil)
 	owner.fails(404, "GET", "/api/v1/attachments/"+id+"/file", nil)
-	if n := len(stored(dir)); n != 4 { // page, broken picture, dot and its preview
-		t.Fatalf("%d files: %v", n, stored(dir))
+	kept, trash := filepath.Join(dir, "attachments"), filepath.Join(dir, "trash")
+	count := func(files, gone int) {
+		t.Helper()
+		if len(stored(kept)) != files || len(stored(trash)) != gone {
+			t.Fatalf("want %d files and %d in the trash: %v", files, gone, stored(dir))
+		}
 	}
+	// The page, the broken picture, the dot and its preview are left. The picture, its
+	// preview and the note are gone.
+	count(4, 3)
 
 	// Files of deleted cards go, and lost ones after a day. Others stay.
-	lost, fresh, other := filepath.Join(dir, "attachments", "lost"), filepath.Join(dir, "attachments", "fresh"), filepath.Join(dir, "mine.txt")
-	for _, f := range []string{lost, fresh, other} {
+	own := filepath.Dir(stored(kept)[0])
+	lost, fresh, unknown, other := filepath.Join(own, "lost"), filepath.Join(own, "fresh"), filepath.Join(kept, "unknown"), filepath.Join(dir, "mine.txt")
+	for _, f := range []string{lost, fresh, unknown, other} {
 		os.WriteFile(f, []byte("x"), 0o600)
 		if f != fresh {
-			os.Chtimes(f, time.Now(), time.Now().Add(-48*time.Hour))
+			age(t, f, 48*time.Hour)
 		}
 	}
 	if err := in.app.Files.Sweep(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if n := len(stored(dir)); n != 6 {
-		t.Fatalf("%d files: %v", n, stored(dir))
-	}
+	count(6, 4)
 	owner.ok("POST", "/api/v1/cards/"+card+"/archive", nil, nil)
 	if status, _ := owner.upload(card, "", "x", []byte("x")); status != http.StatusConflict {
 		t.Fatalf("on an archived card: %d", status)
@@ -193,7 +200,131 @@ func TestAttachments(t *testing.T) {
 	if err := in.app.Files.Sweep(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if n := len(stored(dir)); n != 2 {
-		t.Fatalf("%d files: %v", n, stored(dir))
+	count(2, 8) // fresh and unknown are left
+
+	// The trash is emptied after 30 days.
+	for i, f := range stored(trash) {
+		age(t, f, time.Duration(29+2*(i%2))*24*time.Hour)
+	}
+	if err := in.app.Files.Sweep(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	count(2, 4)
+	if _, err := os.Stat(other); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func age(t *testing.T, file string, by time.Duration) {
+	t.Helper()
+	if err := os.Chtimes(file, time.Now(), time.Now().Add(-by)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Two databases with the same files: an empty one that was started by mistake, or the
+// old one after a move.
+func TestFilesOfAnotherDatabase(t *testing.T) {
+	var dir, address string
+	first := start(t, func(c *config.Config) { dir, address = c.Files, c.Database })
+	owner := first.setUp()
+	card := func(c *client) string {
+		var b struct {
+			ID    string
+			Lists []thing
+		}
+		c.ok("POST", "/api/v1/boards", obj{"name": "Files"}, &b)
+		c.ok("GET", "/api/v1/boards/"+b.ID, nil, &b)
+		var made thing
+		c.ok("POST", "/api/v1/lists/"+b.Lists[0].ID+"/cards", obj{"title": "With files"}, &made)
+		return made.ID
+	}
+	id := card(owner)
+	_, old := owner.upload(id, "", "old.png", picture(500, 500))
+	_, removed := owner.upload(id, "", "removed.txt", []byte("removed"))
+	// As it was kept before 0.13, without the ID of the install.
+	db, err := database.Open(t.Context(), address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	tx, err := db.Load(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var key string
+	if err := tx.QueryRowContext(t.Context(), "SELECT file_key FROM attachments WHERE id = $1", removed.ID).Scan(&key); err != nil {
+		t.Fatal(err)
+	}
+	flat := "attachments/" + filepath.Base(key)
+	if _, err := tx.ExecContext(t.Context(), "UPDATE attachments SET file_key = $1 WHERE id = $2", flat, removed.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(dir, key), filepath.Join(dir, flat)); err != nil {
+		t.Fatal(err)
+	}
+
+	same := func(c *config.Config) { c.Files = dir }
+	sweep := func(in *install) {
+		t.Helper()
+		for _, f := range stored(dir) {
+			age(t, f, 48*time.Hour)
+		}
+		if err := in.app.Files.Sweep(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	there := func(c *client, a attachment) {
+		t.Helper()
+		for _, what := range []string{"file", "preview"} {
+			if what == "file" || a.HasPreview {
+				if status, _, _ := c.send("GET", "/api/v1/attachments/"+a.ID+"/"+what, nil); status != 200 {
+					t.Fatalf("the %s of %s is gone: %d", what, a.Name, status)
+				}
+			}
+		}
+	}
+
+	empty := start(t, same)
+	sweep(empty)
+	there(owner, old)
+	there(owner, removed)
+	// Also when that one is used, neither touches what the other added.
+	stranger := empty.setUp()
+	_, theirs := stranger.upload(card(stranger), "", "theirs.txt", []byte("theirs"))
+	sweep(first)
+	sweep(empty)
+	there(owner, old)
+	there(stranger, theirs)
+
+	// Moved to another database, with one more file since.
+	var target string
+	made := start(t, same, func(c *config.Config) { target = c.Database })
+	to, err := database.Open(t.Context(), target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer to.Close()
+	if _, err := database.Copy(t.Context(), db, to); err != nil {
+		t.Fatal(err)
+	}
+	moved := made.from(outside)
+	moved.ok("POST", "/api/v1/session", obj{"email": email, "password": password}, nil)
+	_, added := moved.upload(id, "", "added.png", picture(500, 500))
+	sweep(first)
+	sweep(made)
+	there(moved, old)
+	there(moved, added)
+	// What is removed in the old one comes back for the new one, which still has it.
+	owner.ok("DELETE", "/api/v1/attachments/"+old.ID, nil, nil)
+	owner.ok("DELETE", "/api/v1/attachments/"+removed.ID, nil, nil)
+	if err := made.app.Files.Sweep(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range []attachment{old, removed, added} {
+		there(moved, a)
 	}
 }

@@ -42,7 +42,7 @@ SQLite with `BOARDIE_TEST_DATABASE=sqlite just test ./internal/app`.
 - `internal/postgres` and `internal/sqlite`: the only places with SQL. Every migration
   and query exists in both. Edit `migrations/` and `queries/`, then run `just generate`.
 - `internal/database`: picks one of them, and copies everything from one to the other. A
-  new table goes in the list in `copy.go`. Its test fails when the two differ in tables
+  new table goes in the list in `copy.go`, except `install` (ADR-012). Its test fails when the two differ in tables
   or columns.
 - `internal/storetest`: what any database must pass.
 - `internal/api`, `internal/mcpserver`: thin layers over the modules. A new
@@ -96,7 +96,8 @@ a place out is a choice: say which and why in the pull request.
   working through an update.
 - Never poll. The server pushes, the web app listens.
 - Optimistic UI: a change shows at once, and is undone with a message if saving fails.
-- The first download of the web app stays under 100 KB compressed.
+- The first download of the web app stays under 100 KB compressed, and all of it under
+  125 KB. Only the owner raises these limits.
 - Nothing loads from other servers, and no usage data is sent. The one request to the
   outside is the check for updates (`internal/updates`): only when asked for or turned
   on, and it says nothing about the install.

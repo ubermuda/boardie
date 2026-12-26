@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"crypto/sha256"
 	"net/http"
 	"net/netip"
 	"regexp"
@@ -506,4 +507,14 @@ func TestAgentIDsInCapitals(t *testing.T) {
 	if owner.ok("GET", "/api/v1/agents", nil, &left); len(left) != 0 {
 		t.Fatal(left)
 	}
+}
+
+func TestResetLinkExpires(t *testing.T) {
+	in := start(t)
+	in.setUp()
+	hash, now := sha256.Sum256([]byte("old")), time.Now()
+	if err := in.app.DB.AddResetLink(t.Context(), hash[:], now.Add(-time.Second), now.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	in.from(outside).fails(422, "POST", "/api/v1/password/reset", obj{"token": "old", "password": "another good one"})
 }

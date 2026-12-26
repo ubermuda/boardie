@@ -22,8 +22,6 @@ type Account struct {
 	// OIDCIssuer and OIDCSubject identify the linked OpenID Connect sign-in.
 	OIDCIssuer  string
 	OIDCSubject string
-	ResetHash   []byte
-	ResetUntil  *time.Time
 	CreatedAt   time.Time
 }
 
@@ -70,6 +68,12 @@ type Store interface {
 	UpdateAccount(ctx context.Context, a Account) error
 	// EndSessions signs out every browser.
 	EndSessions(ctx context.Context) error
+
+	// AddResetLink also removes the ones that are too old. HasResetLink says whether one
+	// still works.
+	AddResetLink(ctx context.Context, hash []byte, until, now time.Time) error
+	HasResetLink(ctx context.Context, hash []byte, now time.Time) (bool, error)
+	DeleteResetLinks(ctx context.Context) error
 
 	Agents(ctx context.Context, owner core.ID) ([]Agent, error)
 	Agent(ctx context.Context, id core.ID) (owner core.ID, a Agent, err error)

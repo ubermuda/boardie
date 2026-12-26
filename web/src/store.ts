@@ -346,6 +346,8 @@ if (typeof document !== 'undefined') {
     if (document.hidden) hidden = window.setTimeout(() => { source?.close(); source = null; connecting = false; clearTimeout(quiet); clearTimeout(retry); clearTimeout(dropped); dropped = 0 }, 60_000)
     else if (!source && session.value.state === 'open') { tries = 0; connect() }
   })
+  // The browser asks in its own words, and only when the page was used.
+  addEventListener('beforeunload', (e) => { if (unsaved()) e.preventDefault() })
   window.addEventListener('online', () => { if (!source && session.value.state === 'open') { tries = 0; connect() } })
 }
 
@@ -428,9 +430,11 @@ export async function send<T>(method: string, path: string, body?: unknown): Pro
   try { return (await call<T>(method, path, body)).data ?? ({} as T) } catch (e) { problem.value = e instanceof ApiError ? e.message : 'The server can’t be reached. Try again.' }
 }
 
-/** Waits until everything is saved and the server is there, so that the page can be loaded again. */
+/** Whether something still has to reach the server. */
+const unsaved = () => busy.size > 0 || ops.value.some((o) => !o.seq)
+/** Waits until everything is saved and the server is there, so that the page can be loaded again without the browser asking. */
 export const settled = () => new Promise<void>((go) => {
-  const stop = effect(() => { if (online.value && ops.value.every((o) => o.seq)) { go(); queueMicrotask(() => stop()) } })
+  const stop = effect(() => { if (online.value && ops.value.every((o) => o.seq)) { setTimeout(go); queueMicrotask(() => stop()) } })
 })
 
 /* What screens show */

@@ -14,6 +14,7 @@ const following = @import("stream.zig");
 const Stream = following.Stream;
 const boards = @import("boards.zig");
 const web = @import("web.zig");
+const cdn = @import("cdn.zig");
 const network = @import("network.zig");
 const postgres = @import("postgres.zig");
 const sqlite = @import("sqlite.zig");
@@ -479,7 +480,7 @@ pub const App = struct {
             .arrivals = .{ .start = started, .gpa = gpa, .most = 10 },
             .trips = .{ .start = started, .gpa = gpa, .most = 30 },
             .fetch = .init(gpa, io),
-            .web = try .init(a, config.url),
+            .web = try .init(a, config.url, config.assets),
         };
         var r: Request = .{ .io = io, .a = a };
         app.boards.db = try openDatabase(&r, gpa, config.database);
@@ -521,6 +522,10 @@ pub const App = struct {
         try all.concurrent(app.io, accept, .{ app, server, all });
         try all.concurrent(app.io, tidy, .{app});
         try all.concurrent(app.io, updates.Updates.run, .{ &app.updates, app.io });
+        if (app.config.assets.len > 0) {
+            const watch: cdn.Watch = .{ .web = &app.web, .fetch = &app.fetch, .gpa = app.gpa, .at = app.config.assets, .url = app.config.url };
+            try all.concurrent(app.io, cdn.Watch.run, .{ watch, app.io });
+        }
         if (app.boards.db.writer == .postgres) try all.concurrent(app.io, listenToOthers, .{app});
     }
 
@@ -767,7 +772,7 @@ pub const App = struct {
                 request.http.head.keep_alive = false;
                 return failure(&r, &request, if (e == error.OutOfMemory) error.OutOfMemory else error.Known);
             };
-            return app.send(&r, &request, reply, h);
+            return send(&r, &request, reply, h);
         };
         if (method == .PUT and eql(u8, path, "/api/v1/me/picture")) {
             const reply = app.receiveFace(&r, &request, query, h, peer) catch |e| {
@@ -775,7 +780,7 @@ pub const App = struct {
                 request.http.head.keep_alive = false;
                 return failure(&r, &request, if (e == error.OutOfMemory) error.OutOfMemory else error.Known);
             };
-            return app.send(&r, &request, reply, h);
+            return send(&r, &request, reply, h);
         }
         // Agents say who they are before anything they send is read, because it can be large: a file
         // is sent as text.
@@ -793,7 +798,7 @@ pub const App = struct {
         if (reply.file) |f| return sendFile(&r, &request, f, h);
         // Somebody can take long to receive it.
         if (reply.body.len > max_unknown_body) app.hold(&r, arena.queryCapacity(), &held) catch |e| return failure(&r, &request, e);
-        return app.send(&r, &request, reply, h);
+        return send(&r, &request, reply, h);
     }
 
     /// Whether a request says only once, and clearly, how long it is. Something in front of this server
@@ -984,19 +989,12 @@ pub const App = struct {
         return if (from >= size or to <= from) .none else .{ .part = .{ from, @min(to, size) } };
     }
 
-    fn send(app: *App, r: *Request, request: *const Incoming, reply: Reply, h: Headers) !void {
+    fn send(r: *Request, request: *const Incoming, reply: Reply, h: Headers) !void {
         const a = r.a;
         var headers: std.ArrayList(std.http.Header) = try .initCapacity(a, 8 + r.headers.items.len);
         headers.appendSliceAssumeCapacity(r.headers.items);
         if (reply.kind.len > 0) headers.appendAssumeCapacity(.{ .name = "content-type", .value = reply.kind });
         if (reply.seq > 0) headers.appendAssumeCapacity(.{ .name = "boardie-seq", .value = try r.print("{d}", .{reply.seq}) });
-        const page_policy = for (r.headers.items) |x| {
-            if (eql(u8, x.name, "content-security-policy")) break false;
-        } else true;
-        if (page_policy and std.mem.startsWith(u8, reply.kind, "text/html")) {
-            headers.appendAssumeCapacity(.{ .name = "cache-control", .value = "no-store" });
-            headers.appendAssumeCapacity(.{ .name = "content-security-policy", .value = app.web.policy });
-        }
         var content = reply.body;
         if (content.len >= 1024 and !std.mem.startsWith(u8, reply.kind, "image/") and std.mem.find(u8, h.@"accept-encoding", "gzip") != null) {
             content = try gzip(a, content);
@@ -1465,7 +1463,10 @@ pub const App = struct {
             defer app.boards.db.done(r, c);
             boot.seq = try store.lastSeq(c, r, v.actor.?.owner);
         };
-        return .{ .status = status, .kind = "text/html; charset=utf-8", .body = try app.web.page(r.a, name, scripts, try rules.json(r.a, boot)) };
+        const other = app.web.elsewhere.load(.acquire) and std.mem.find(u8, call.q.text, "files=own") == null;
+        try r.header("cache-control", "no-store");
+        try r.header("content-security-policy", app.web.policy(other));
+        return .{ .status = status, .kind = "text/html; charset=utf-8", .body = try app.web.page(r.a, other, name, scripts, try rules.json(r.a, boot)) };
     }
 
     // The live stream
@@ -1533,6 +1534,8 @@ test {
     _ = upload;
     _ = Body;
     _ = @import("old.zig");
+    _ = cdn;
+    _ = Config;
     _ = @import("attachments.zig");
     _ = @import("mail.zig");
     _ = updates;

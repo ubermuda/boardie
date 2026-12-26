@@ -2,42 +2,55 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const dist = @import("dist");
+const cdn = @import("cdn.zig");
+
+/// The page, with its files at one address.
+const Look = struct {
+    /// In four parts: up to what is added to the head, the title, the data, and the rest.
+    parts: [4][]const u8,
+    policy: []const u8,
+    /// By the name without its hash.
+    assets: std.StringHashMapUnmanaged(Asset) = .empty,
+
+    /// The browser checks the sum, for a file at another address.
+    const Asset = struct { at: []const u8, sum: ?[]const u8 = null };
+};
 
 pub const Web = struct {
     files: std.StringHashMapUnmanaged([]const u8) = .empty,
-    /// Names without their hash, and the address.
-    assets: std.StringHashMapUnmanaged([]const u8) = .empty,
-    /// The page in four parts: up to what is added to the head, the title, the data, and the rest.
-    parts: [4][]const u8,
-    policy: []const u8,
+    own: Look,
+    /// With the files at another address, if there is one.
+    other: ?Look = null,
+    /// Whether pages load their files from there, see cdn.zig.
+    elsewhere: std.atomic.Value(bool) = .init(false),
 
-    /// What is made here stays as long as the server runs.
-    pub fn init(a: Allocator, url: []const u8) !Web {
-        var w: Web = .{ .parts = undefined, .policy = undefined };
+    /// What is made here stays as long as the server runs. The other address can be empty.
+    pub fn init(a: Allocator, url: []const u8, other: []const u8) !Web {
+        var w: Web = .{ .own = undefined };
+        for (dist.files) |f| try w.files.put(a, f.name, f.bytes);
+        const index = w.files.get("index.html") orelse return error.WebAppNotBuilt;
+        w.own = try look(a, index, url, "", .empty);
+        if (other.len > 0) {
+            const changed, const sums = try cdn.elsewhere(a, index, other);
+            w.other = try look(a, changed, url, other, sums);
+        }
+        return w;
+    }
+
+    /// The files are at the other address, or at the server's own when that is empty.
+    fn look(a: Allocator, index: []const u8, url: []const u8, at: []const u8, sums: std.StringHashMapUnmanaged([]const u8)) !Look {
+        var l: Look = .{ .parts = undefined, .policy = try policyOf(a, index, at) };
         for (dist.files) |f| {
-            try w.files.put(a, f.name, f.bytes);
             const name = std.mem.cutPrefix(u8, f.name, "assets/") orelse continue;
             const dot = std.mem.findScalarLast(u8, name, '.') orelse continue;
             if (dot < 10 or name[dot - 9] != '-') continue;
             for (name[dot - 8 .. dot]) |c| {
                 if (!std.ascii.isAlphanumeric(c) and c != '-' and c != '_') break;
-            } else try w.assets.put(a, try std.mem.concat(a, u8, &.{ name[0 .. dot - 9], name[dot..] }), try std.mem.concat(a, u8, &.{ "/", f.name }));
+            } else try l.assets.put(a, try std.mem.concat(a, u8, &.{ name[0 .. dot - 9], name[dot..] }), .{
+                .at = try std.mem.concat(a, u8, &.{ at, "/", f.name }),
+                .sum = sums.get(f.name),
+            });
         }
-
-        const index = w.files.get("index.html") orelse return error.WebAppNotBuilt;
-        var policy: std.ArrayList(u8) = .empty;
-        try policy.appendSlice(a, "default-src 'none'; script-src 'self'");
-        var it = std.mem.splitSequence(u8, index, "<script>");
-        _ = it.next();
-        while (it.next()) |rest| {
-            var hash: [32]u8 = undefined;
-            std.crypto.hash.sha2.Sha256.hash(rest[0..std.mem.find(u8, rest, "</script>").?], &hash, .{});
-            var b: [44]u8 = undefined;
-            try policy.print(a, " 'sha256-{s}'", .{std.base64.standard.Encoder.encode(&b, &hash)});
-        }
-        try policy.appendSlice(a, "; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
-        w.policy = policy.items;
-
         var image: std.ArrayList(u8) = .empty;
         try image.appendSlice(a, "<meta property=\"og:image\" content=\"");
         try escape(a, &image, url);
@@ -47,13 +60,39 @@ pub const Web = struct {
         const head, const rest = try cut(after, "<!--head-->");
         const middle, const data = try cut(rest, "id=\"boot\">");
         _, const end = try cut(data, "</script>");
-        w.parts = .{
+        l.parts = .{
             try std.mem.concat(a, u8, &.{ before, "<title>" }),
             try std.mem.concat(a, u8, &.{ "Boardie</title>", head, image.items }),
             try std.mem.concat(a, u8, &.{ middle, "id=\"boot\">" }),
             try std.mem.concat(a, u8, &.{ "</script>", end }),
         };
-        return w;
+        return l;
+    }
+
+    /// What a page may load.
+    fn policyOf(a: Allocator, index: []const u8, at: []const u8) ![]const u8 {
+        const files = if (at.len > 0) try std.mem.concat(a, u8, &.{ " 'self' ", at, "/assets/" }) else " 'self'";
+        var p: std.ArrayList(u8) = .empty;
+        try p.print(a, "default-src 'none'; script-src{s}", .{files});
+        var it = std.mem.splitSequence(u8, index, "<script");
+        _ = it.next();
+        while (it.next()) |tag| {
+            const code = std.mem.cutPrefix(u8, tag, ">") orelse std.mem.cutPrefix(u8, tag, " type=\"importmap\">") orelse continue;
+            var hash: [32]u8 = undefined;
+            std.crypto.hash.sha2.Sha256.hash((try cut(code, "</script>"))[0], &hash, .{});
+            var b: [44]u8 = undefined;
+            try p.print(a, " 'sha256-{s}'", .{std.base64.standard.Encoder.encode(&b, &hash)});
+        }
+        try p.print(a, "; style-src{s}; font-src{s}; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'", .{ files, files });
+        return p.items;
+    }
+
+    fn shown(w: *const Web, other: bool) *const Look {
+        return if (other) if (w.other) |*l| l else &w.own else &w.own;
+    }
+
+    pub fn policy(w: *const Web, other: bool) []const u8 {
+        return w.shown(other).policy;
     }
 
     fn cut(s: []const u8, at: []const u8) error{UnknownPage}!struct { []const u8, []const u8 } {
@@ -61,17 +100,23 @@ pub const Web = struct {
         return .{ s[0..i], s[i + at.len ..] };
     }
 
-    pub fn page(w: *const Web, a: Allocator, name: []const u8, scripts: []const []const u8, boot: []const u8) Allocator.Error![]const u8 {
-        var p: std.ArrayList(u8) = try .initCapacity(a, w.parts[0].len + w.parts[1].len + w.parts[2].len + w.parts[3].len + boot.len + 1024);
-        try p.appendSlice(a, w.parts[0]);
+    /// `other` is whether it loads its files from the other address.
+    pub fn page(w: *const Web, a: Allocator, other: bool, name: []const u8, scripts: []const []const u8, boot: []const u8) Allocator.Error![]const u8 {
+        const l = w.shown(other);
+        var p: std.ArrayList(u8) = try .initCapacity(a, l.parts[0].len + l.parts[1].len + l.parts[2].len + l.parts[3].len + boot.len + 1024);
+        try p.appendSlice(a, l.parts[0]);
         if (name.len > 0) {
             try escape(a, &p, name);
             try p.appendSlice(a, " · ");
         }
-        try p.appendSlice(a, w.parts[1]);
-        try p.print(a, "<link rel=\"preload\" as=\"font\" type=\"font/woff2\" crossorigin href=\"{s}\">", .{w.assets.get("figtree-latin-wght-normal.woff2") orelse ""});
-        for (scripts) |s| if (w.assets.get(s)) |at| try p.print(a, "<link rel=\"modulepreload\" crossorigin href=\"{s}\">", .{at});
-        try p.appendSlice(a, w.parts[2]);
+        try p.appendSlice(a, l.parts[1]);
+        try p.print(a, "<link rel=\"preload\" as=\"font\" type=\"font/woff2\" crossorigin href=\"{s}\">", .{if (l.assets.get("figtree-latin-wght-normal.woff2")) |f| f.at else ""});
+        for (scripts) |s| if (l.assets.get(s)) |f| {
+            try p.print(a, "<link rel=\"modulepreload\" crossorigin href=\"{s}\"", .{f.at});
+            if (f.sum) |sum| try p.print(a, " integrity=\"{s}\"", .{sum});
+            try p.append(a, '>');
+        };
+        try p.appendSlice(a, l.parts[2]);
         // No < may end the script early.
         var rest = boot;
         while (std.mem.findAny(u8, rest, "<>&")) |i| {
@@ -79,7 +124,7 @@ pub const Web = struct {
             rest = rest[i + 1 ..];
         }
         try p.appendSlice(a, rest);
-        try p.appendSlice(a, w.parts[3]);
+        try p.appendSlice(a, l.parts[3]);
         return p.items;
     }
 

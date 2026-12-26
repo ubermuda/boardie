@@ -20,6 +20,8 @@ pub const Config = struct {
     requests: u32,
     /// What answers with the latest release.
     releases: []const u8,
+    /// Another address with the files of the web app, such as a CDN, or empty.
+    assets: []const u8,
     smtp: ?Smtp,
     oidc: ?Oidc,
 
@@ -47,6 +49,9 @@ pub const Config = struct {
             try ranges.append(a, network.Range.parse(s) orelse return wrong("BOARDIE_TRUSTED_PROXIES: \"{s}\" is not an IP address or range", .{s}));
         }
 
+        const assets = std.mem.trimEnd(u8, env.get("BOARDIE_ASSETS_URL") orelse "", "/");
+        if (assets.len > 0 and !usable(assets)) return wrong("BOARDIE_ASSETS_URL must be a full address such as https://files.example.com", .{});
+
         const issuer = env.get("BOARDIE_OIDC_ISSUER") orelse "";
         const id = env.get("BOARDIE_OIDC_CLIENT_ID") orelse "";
         if (issuer.len > 0 and id.len == 0) return wrong("BOARDIE_OIDC_CLIENT_ID is needed for OpenID Connect", .{});
@@ -64,6 +69,7 @@ pub const Config = struct {
             .only_local = std.mem.eql(u8, env.get("BOARDIE_ONLY_LOCAL") orelse "", "true"),
             .files = given(env, "BOARDIE_FILES", "/data/files"),
             .releases = given(env, "BOARDIE_RELEASES_URL", "https://api.github.com/repos/ubermuda/boardie/releases/latest"),
+            .assets = assets,
             .smtp = if (mail.len == 0) null else .{
                 .host = mail,
                 .port = std.math.cast(u16, try number(env, "BOARDIE_SMTP_PORT", 587)) orelse return wrong("BOARDIE_SMTP_PORT must be a port", .{}),
@@ -80,6 +86,22 @@ pub const Config = struct {
                 .name = env.get("BOARDIE_OIDC_NAME") orelse "OpenID Connect",
             },
         };
+    }
+
+    /// Whether pages can load files from an address. It goes into their code and headers.
+    fn usable(address: []const u8) bool {
+        for (address) |c| if (c <= ' ' or c >= 0x7f or std.mem.findScalar(u8, "\"'<>;,?#\\", c) != null) return false;
+        const uri = std.Uri.parse(address) catch return false;
+        var b: [std.Io.net.HostName.max_len]u8 = undefined;
+        const host = (std.Io.net.HostName.fromUri(uri, &b) catch return false).bytes;
+        if (std.mem.eql(u8, uri.scheme, "https")) return true;
+        return std.mem.eql(u8, uri.scheme, "http") and (std.mem.eql(u8, host, "localhost") or std.mem.eql(u8, host, "127.0.0.1"));
+    }
+
+    test usable {
+        const t = std.testing;
+        for ([_][]const u8{ "https://files.example.com", "https://example.com:8443/boardie", "http://localhost:9000", "http://127.0.0.1" }) |s| try t.expect(usable(s));
+        for ([_][]const u8{ "files.example.com", "http://files.example.com", "https://", "https://x.example/?a", "https://x.example/#a", "https://x.example;script-src *", "https://x.example/\"", "https://x.example/a b", "https://x.example/\r\nx" }) |s| try t.expect(!usable(s));
     }
 
     fn given(env: *const std.process.Environ.Map, comptime name: []const u8, default: []const u8) []const u8 {

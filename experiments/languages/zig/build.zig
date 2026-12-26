@@ -140,7 +140,11 @@ fn folder(b: *std.Build, from: []const u8) !std.Build.LazyPath {
     var walker = try dir.walk(b.allocator);
     defer walker.deinit();
     var names: std.ArrayList([]const u8) = .empty;
-    while (try walker.next(io)) |f| if (f.kind == .file) try names.append(b.allocator, b.dupe(f.path));
+    while (try walker.next(io)) |f| switch (f.kind) {
+        .file => try names.append(b.allocator, b.dupe(f.path)),
+        .directory => b.dependOnDirectoryContents(.{ .cwd_relative = b.pathJoin(&.{ from, f.path }) }),
+        else => {},
+    };
     std.mem.sort([]const u8, names.items, {}, struct {
         fn before(_: void, x: []const u8, y: []const u8) bool {
             return std.mem.lessThan(u8, x, y);

@@ -150,7 +150,10 @@ pub const Updates = struct {
         const version = std.mem.cutPrefix(u8, v.tag_name, "v") orelse return error.NotARelease;
         _ = try std.SemanticVersion.parse(version);
         if (!std.mem.startsWith(u8, v.html_url, "https://")) return error.NotARelease;
-        return .{ .version = version, .url = v.html_url, .notes = v.body orelse "", .publishedAt = m.Time.parse(v.published_at) orelse return error.NotARelease };
+        // Below this mark GitHub lists every pull request, which is only for its own page.
+        const text = v.body orelse "";
+        const notes = rules.trim(text[0 .. std.mem.find(u8, text, "<!-- Release notes generated") orelse text.len]);
+        return .{ .version = version, .url = v.html_url, .notes = notes, .publishedAt = m.Time.parse(v.published_at) orelse return error.NotARelease };
     }
 
     /// Looks once a day while that is turned on. After a failure it tries again an hour later.

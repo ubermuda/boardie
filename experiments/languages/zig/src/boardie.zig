@@ -27,6 +27,7 @@ const usage =
     \\  copy <address>   fill an empty database with everything from another one
     \\  backup           write a copy of a SQLite database to standard output
     \\  restore          replace a SQLite database with a copy from standard input
+    \\  assets           write the files for BOARDIE_ASSETS_URL to standard output, as a tar
     \\  health           check that a running server answers
     \\  version          print the version
     \\
@@ -171,6 +172,13 @@ const Program = struct {
         try writer.interface.flush();
     }
 
+    fn assets(p: Program) !void {
+        var out: [64 << 10]u8 = undefined;
+        var writer = Io.File.stdout().writerStreaming(p.io, &out);
+        try @import("cdn.zig").write(p.a, &writer.interface);
+        try writer.interface.flush();
+    }
+
     fn health(p: Program) !void {
         const listen = p.env.get("BOARDIE_LISTEN") orelse "";
         const at = if (listen.len > 0) listen else ":8080";
@@ -192,7 +200,7 @@ pub fn main(init: std.process.Init) !void {
     var calls: Io.VTable = undefined;
     const p: Program = .{ .io = @import("old.zig").fit(threaded.io(), &calls), .a = a, .gpa = gpa, .env = init.environ_map };
     const args = try init.minimal.args.toSlice(a);
-    const Command = enum { serve, @"reset-password", copy, backup, restore, health, version };
+    const Command = enum { serve, @"reset-password", copy, backup, restore, assets, health, version };
     const command = if (args.len > 1) std.meta.stringToEnum(Command, args[1]) orelse {
         std.debug.print("{s}", .{usage});
         std.process.exit(2);
@@ -203,6 +211,7 @@ pub fn main(init: std.process.Init) !void {
         .copy => p.copyFrom(args[2..]),
         .backup => p.backup(),
         .restore => p.restore(),
+        .assets => p.assets(),
         .health => p.health(),
         .version => p.say("{s}{s}\n", .{ build.version, if (build.commit.len > 0) " (" ++ build.commit[0..@min(7, build.commit.len)] ++ ")" else "" }),
     }) catch |e| {

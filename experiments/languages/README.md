@@ -17,6 +17,7 @@ does all that the Go server does, for a comparison of two complete servers: see 
 - `broken.mjs`: sends the server what no program would send, over a raw socket: 102 requests with
   the answer each should get, the same ones cut off early, thousands with random damage, and crowds of
   connections that stop halfway. The server has to go on, without using too much memory.
+- `assets.mjs`: pages that load their files from another address (`BOARDIE_ASSETS_URL`).
 - `bench.mjs` and `report.mjs`: the measurements.
 - `hosted.mjs`: what it takes to run Boardie for many others: 1,000 people on one server with
   PostgreSQL, or a small server for each.
@@ -31,6 +32,7 @@ Build the web app first (`npm run build` in `web/`). Programs go in `out/bin/<na
     node seed.mjs zig
     node check.mjs zig
     node broken.mjs zig 20000
+    node assets.mjs zig
     node bench.mjs 5 go zig && node report.mjs
     POSTGRES=postgres://postgres@127.0.0.1:5432 node hosted.mjs many 2 go@200 zig
     node hosted.mjs small go zig
@@ -56,6 +58,7 @@ one, so what a library does in Go had to be written here:
 
 - `stream.zig`: live updates for everybody with one thread, through epoll, so it only runs on Linux.
 - `body.zig`: reads what a request sends along. The standard library's reader can be made to crash.
+- `cdn.zig`: lets pages load their files from another address.
 - `old.zig` and `stat.c`: what Linux before 4.11 needs, which the standard library doesn't run on.
 - `postgres.zig`: talks to PostgreSQL through libpq, which it loads when it starts.
 - `oidc.zig`: OpenID Connect, with the check of signatures. The cryptography is the standard library's.

@@ -37,7 +37,7 @@ const (
 var allowed = func() (out []*regexp.Regexp) {
 	for _, s := range []string{
 		`GET /b/[A-Za-z0-9-]+`,
-		`GET /assets/[^/]+`, `GET /(icon\.svg|favicon\.png|icon-192\.png|icon-512\.png|icon-maskable-512\.png|apple-touch-icon\.png|manifest\.json)`,
+		`GET /assets/[^/]+`, `GET /(icon\.svg|favicon\.png|icon-192\.png|icon-512\.png|icon-maskable-512\.png|apple-touch-icon\.png|manifest\.json|licenses\.txt)`,
 		`GET /api/v1/(session|boards|events)`, `GET /api/v1/boards/[^/]+(/activity)?`,
 		`GET /api/v1/cards/[^/]+(/history)?`, `GET /api/v1/history/[^/]+/description`,
 		`POST /api/v1/lists/[^/]+/cards`, `POST /api/v1/cards/[^/]+/(move|archive|restore|checklists|comments)`,

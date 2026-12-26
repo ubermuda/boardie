@@ -201,6 +201,13 @@ ORDER BY id DESC LIMIT sqlc.arg(max);
 -- name: InsertHistory :exec
 INSERT INTO card_history (id, card_id, actor_name, actor_automated, text, at, previous_description) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7);
 
+-- name: ForgetDescriptions :exec
+UPDATE card_history SET previous_description = NULL
+WHERE card_history.card_id = sqlc.arg(card_id) AND previous_description IS NOT NULL AND id <= (
+    SELECT h.id FROM card_history h WHERE h.card_id = sqlc.arg(card_id) AND h.previous_description IS NOT NULL
+    ORDER BY h.id DESC LIMIT 1 OFFSET sqlc.arg(keep)
+);
+
 -- name: PreviousDescription :one
 SELECT h.card_id, h.previous_description
 FROM card_history h JOIN cards c ON c.id = h.card_id JOIN boards b ON b.id = c.board_id
@@ -213,7 +220,7 @@ FROM cards c JOIN boards b ON b.id = c.board_id JOIN lists l ON l.id = c.list_id
 WHERE b.owner_id = sqlc.arg(owner_id) AND c.archived_at < sqlc.arg(before) AND (CAST(sqlc.arg(only_kind) AS text) = '' OR CAST(sqlc.arg(only_kind) AS text) = 'card')
 UNION ALL
 SELECT 'list', l.id, '', l.name, b.id, b.name, '',
-       (SELECT count(*) FROM cards c WHERE c.list_id = l.id),
+       (SELECT count(*) FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NULL),
        (SELECT count(*) FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NOT NULL),
        (SELECT json_group_array(n.title) FROM (
                 SELECT c.title FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NOT NULL ORDER BY c.archived_at DESC, c.id LIMIT 3) n), l.archived_at

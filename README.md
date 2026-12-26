@@ -246,3 +246,6 @@ every pull request, with PostgreSQL 15 to 19 and SQLite.
 [AGPL 3.0](LICENSE), or any later version. The app links to its own source under
 Settings. If you change the app and let others use it, that link has to lead to your
 version, which it does when you build it with the Dockerfile.
+
+The licenses of everything that Boardie is made of are at `/licenses.txt` in every install,
+and in `NOTICE.txt` in the download of the command line.

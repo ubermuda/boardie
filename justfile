@@ -28,6 +28,7 @@ test *args="./...":
 web:
     cd web && ([ -d node_modules ] || npm ci --no-audit --no-fund) && npm run -s build
     git archive --prefix=boardie/ -o internal/web/dist/source.tar.gz HEAD
+    scripts/go run ./scripts/notices -web -o internal/web/dist/licenses.txt ./cmd/boardie
 
 # Run the app with a database at http://localhost:8090
 dev: web

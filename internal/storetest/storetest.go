@@ -33,6 +33,7 @@ func Run(t *testing.T, open func(testing.TB) DB) {
 		"archive":       testArchive,
 		"delete":        testDelete,
 		"description":   testDescription,
+		"descriptions":  testKeptDescriptions,
 		"checklists":    testChecklists,
 		"full list":     testFullChecklist,
 		"comments":      testComments,
@@ -300,7 +301,7 @@ func testArchive(t *testing.T, f *fixture) {
 
 	items := must(f.s.Archived(f.ctx, "", time.Time{}, 0))(t)
 	equal(t, len(items), 2)
-	if items[0].Type != "list" || items[0].Count != 2 || items[0].Earlier != 1 || !slices.Equal(items[0].EarlierNames, []string{"a"}) || items[1].Earlier != 0 || items[1].ListName != "To do" || items[1].BoardName != "Work" {
+	if items[0].Type != "list" || items[0].Count != 1 || items[0].Earlier != 1 || !slices.Equal(items[0].EarlierNames, []string{"a"}) || items[1].Earlier != 0 || items[1].ListName != "To do" || items[1].BoardName != "Work" {
 		t.Fatalf("archive: %+v", items)
 	}
 	equal(t, len(must(f.s.Archived(f.ctx, "card", time.Time{}, 0))(t)), 1)
@@ -378,6 +379,49 @@ func testDescription(t *testing.T, f *fixture) {
 	equal(t, must(f.s.PreviousDescription(f.ctx, v.History[0].ID))(t).Text, "two")
 	none := ""
 	equal(t, must(f.s.UpdateCard(f.ctx, c.ID, boards.CardPatch{Description: &none}))(t).HasDescription, false)
+}
+
+func testKeptDescriptions(t *testing.T, f *fixture) {
+	b := f.board(t)
+	c, other := f.add(t, b.Lists[0].ID, "a"), f.add(t, b.Lists[0].ID, "other")
+	write := func(c boards.Card, text string) {
+		must(f.s.UpdateCard(f.agent, c.ID, boards.CardPatch{Description: &text}))(t)
+	}
+	for _, s := range []string{"one", "two"} {
+		write(other, s)
+	}
+	const more = 3
+	for i := range boards.KeptDescriptions + 1 + more {
+		write(c, fmt.Sprint("version ", i))
+	}
+	must(f.s.CreateComment(f.ctx, c.ID, nil, "x"))(t)
+	var all []boards.HistoryEntry
+	for before := core.ID(""); ; before = all[len(all)-1].ID {
+		page := must(f.s.History(f.ctx, c.ID, before))(t)
+		if all = append(all, page...); len(page) < boards.HistoryPage {
+			break
+		}
+	}
+	// Added, described, changed as often as above, and commented.
+	equal(t, len(all), boards.KeptDescriptions+more+3)
+	kept := 0
+	for i, h := range all {
+		if h.Text != "changed the description" {
+			equal(t, h.HasPrevious, false)
+			continue
+		}
+		if h.HasPrevious {
+			equal(t, must(f.s.PreviousDescription(f.ctx, h.ID))(t).Text, fmt.Sprint("version ", boards.KeptDescriptions+more-i))
+			kept++
+			continue
+		}
+		equal(t, kept, boards.KeptDescriptions) // only the oldest are gone
+		fails(t, second(f.s.PreviousDescription(f.ctx, h.ID)), core.KindNotFound)
+	}
+	equal(t, kept, boards.KeptDescriptions)
+	equal(t, must(f.s.Card(f.ctx, c.ID))(t).Description, fmt.Sprint("version ", boards.KeptDescriptions+more))
+	h := must(f.s.Card(f.ctx, other.ID))(t).History
+	equal(t, must(f.s.PreviousDescription(f.ctx, h[0].ID))(t).Text, "one")
 }
 
 func second[T any](_ T, err error) error { return err }

@@ -20,7 +20,7 @@ FROM cards c JOIN boards b ON b.id = c.board_id JOIN lists l ON l.id = c.list_id
 WHERE b.owner_id = ?1 AND c.archived_at < ?2 AND (CAST(?3 AS text) = '' OR CAST(?3 AS text) = 'card')
 UNION ALL
 SELECT 'list', l.id, '', l.name, b.id, b.name, '',
-       (SELECT count(*) FROM cards c WHERE c.list_id = l.id),
+       (SELECT count(*) FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NULL),
        (SELECT count(*) FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NOT NULL),
        (SELECT json_group_array(n.title) FROM (
                 SELECT c.title FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NOT NULL ORDER BY c.archived_at DESC, c.id LIMIT 3) n), l.archived_at
@@ -831,6 +831,24 @@ func (q *Queries) FindCards(ctx context.Context, arg FindCardsParams) ([]FindCar
 		return nil, err
 	}
 	return items, nil
+}
+
+const forgetDescriptions = `-- name: ForgetDescriptions :exec
+UPDATE card_history SET previous_description = NULL
+WHERE card_history.card_id = ?1 AND previous_description IS NOT NULL AND id <= (
+    SELECT h.id FROM card_history h WHERE h.card_id = ?1 AND h.previous_description IS NOT NULL
+    ORDER BY h.id DESC LIMIT 1 OFFSET ?2
+)
+`
+
+type ForgetDescriptionsParams struct {
+	CardID core.ID
+	Keep   int64
+}
+
+func (q *Queries) ForgetDescriptions(ctx context.Context, arg ForgetDescriptionsParams) error {
+	_, err := q.db.ExecContext(ctx, forgetDescriptions, arg.CardID, arg.Keep)
+	return err
 }
 
 const history = `-- name: History :many

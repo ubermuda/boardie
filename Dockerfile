@@ -15,12 +15,15 @@ COPY . .
 # The license asks to offer the source of the running version, changes included.
 RUN tar czf /tmp/source.tar.gz --transform 's,^\.,boardie,' . && mv /tmp/source.tar.gz internal/web/dist/
 COPY --from=web /src/internal/web/dist internal/web/dist
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build --mount=type=bind,from=web,source=/src/web/node_modules,target=web/node_modules \
+	go run ./scripts/notices -web -o internal/web/dist/licenses.txt ./cmd/boardie
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
 	CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -buildvcs=false -ldflags "-s -w -X github.com/ubermuda/boardie/internal/build.Version=$VERSION -X github.com/ubermuda/boardie/internal/build.Commit=$COMMIT" -o /out/boardie ./cmd/boardie
 RUN mkdir -p /out/data/files /out/data/db
 
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 COPY --from=server /out/boardie /usr/local/bin/boardie
+COPY --from=server /src/internal/web/dist/licenses.txt /usr/share/doc/boardie/licenses.txt
 COPY --from=server --chown=65532:65532 /out/data /data
 # Gives memory back sooner, to stay small on small servers.
 ENV GOMEMLIMIT=32MiB

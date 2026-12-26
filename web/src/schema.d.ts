@@ -334,7 +334,7 @@ export interface paths {
         head?: never;
         /**
          * Change a card
-         * @description Its title or description. The description from before is kept in the history.
+         * @description Its title or description. The description from before is kept in the history, which has the last 100 of them.
          */
         patch: operations["update-card"];
         trace?: never;
@@ -555,7 +555,7 @@ export interface paths {
         };
         /**
          * Get an earlier description
-         * @description For history entries that have hasPrevious.
+         * @description For history entries that have hasPrevious. Each card keeps its last 100.
          */
         get: operations["get-earlier-description"];
         put?: never;
@@ -1012,12 +1012,12 @@ export interface components {
             code?: string;
             /**
              * Format: int64
-             * @description All cards in an archived list, or lists in an archived board
+             * @description Cards in an archived list that come back with it, or lists in an archived board
              */
             count: number;
             /**
              * Format: int64
-             * @description For lists, how many of its cards were archived before it. Restoring the list leaves them in the archive, and deleting it deletes them too
+             * @description For lists, how many more cards it has that were archived before it. Restoring the list leaves them in the archive, and deleting it deletes them too
              */
             earlier: number;
             /** @description The titles of those cards, latest first, at most 3 */

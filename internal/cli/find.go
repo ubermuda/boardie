@@ -22,15 +22,37 @@ type found struct {
 }
 
 // asID reads an ID, or a link to a board or card. A link has a code, which works
-// like an ID.
-func asID(kind, ref string) (core.ID, bool) {
-	if u, err := url.Parse(ref); err == nil && u.Host != "" {
-		_, code, _ := strings.Cut(u.Path, "/b/")
-		code = strings.TrimSuffix(code, "/")
-		return core.ID(code), kind == "board" && boards.IsBoardCode(code) || kind == "card" && boards.IsCardCode(code)
+// like an ID, but only on the Boardie that it leads to.
+func (a *app) asID(ctx context.Context, kind, ref string) (id core.ID, ok bool, err error) {
+	u, err := url.Parse(ref)
+	if err != nil || u.Host == "" {
+		id, err := core.ParseID(ref)
+		return id, err == nil, nil
 	}
-	id, err := core.ParseID(ref)
-	return id, err == nil
+	_, code, _ := strings.Cut(u.Path, "/b/")
+	code = strings.TrimSuffix(code, "/")
+	if !(kind == "board" && boards.IsBoardCode(code) || kind == "card" && boards.IsCardCode(code)) {
+		return "", false, nil
+	}
+	c, err := a.connect(ctx)
+	if err != nil {
+		return "", false, err
+	}
+	if here, err := url.Parse(c.url); err != nil || !sameHost(u, here) {
+		return "", false, fail(exitUsage, "That link leads to %s, and this command works on %s. If both are the same Boardie, use the code %s instead of the link.", u.Host, c.url, strings.ToUpper(code))
+	}
+	return core.ID(code), true, nil
+}
+
+// sameHost compares two addresses. The same host with http and https is one Boardie.
+func sameHost(a, b *url.URL) bool {
+	port := func(u *url.URL) string {
+		if p := u.Port(); p != map[string]string{"http": "80", "https": "443"}[u.Scheme] {
+			return p
+		}
+		return ""
+	}
+	return strings.EqualFold(a.Hostname(), b.Hostname()) && port(a) == port(b)
 }
 
 func called(ref string, all []found) (same []found) {
@@ -76,8 +98,8 @@ func (f found) String() string {
 }
 
 func (a *app) findBoard(ctx context.Context, ref string) (found, error) {
-	if id, ok := asID("board", ref); ok {
-		return found{id: id, name: ref}, nil
+	if id, ok, err := a.asID(ctx, "board", ref); err != nil || ok {
+		return found{id: id, name: ref}, err
 	}
 	if ref == "" {
 		return found{}, fail(exitUsage, "Say which board, with --board or BOARDIE_BOARD.")
@@ -129,8 +151,8 @@ func (a *app) views(ctx context.Context) ([]boards.BoardView, error) {
 }
 
 func (a *app) findList(ctx context.Context, ref string) (found, error) {
-	if id, ok := asID("list", ref); ok {
-		return found{id: id, name: ref}, nil
+	if id, ok, err := a.asID(ctx, "list", ref); err != nil || ok {
+		return found{id: id, name: ref}, err
 	}
 	all, err := a.allLists(ctx)
 	if err != nil {
@@ -155,8 +177,8 @@ func (a *app) allLists(ctx context.Context) ([]found, error) {
 }
 
 func (a *app) findCard(ctx context.Context, ref string) (found, error) {
-	if id, ok := asID("card", ref); ok {
-		return found{id: id, name: ref}, nil
+	if id, ok, err := a.asID(ctx, "card", ref); err != nil || ok {
+		return found{id: id, name: ref}, err
 	}
 	if boards.IsCardCode(ref) {
 		// Otherwise it is a title that only looks like a code.
@@ -183,8 +205,8 @@ func (a *app) findCard(ctx context.Context, ref string) (found, error) {
 
 // findArchived looks in the archive, for what can be restored or deleted.
 func (a *app) findArchived(ctx context.Context, kind, ref string) (found, error) {
-	if id, ok := asID(kind, ref); ok {
-		return found{id: id, name: ref}, nil
+	if id, ok, err := a.asID(ctx, kind, ref); err != nil || ok {
+		return found{id: id, name: ref}, err
 	}
 	var all []found
 	for before := (time.Time{}); ; {

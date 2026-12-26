@@ -14,7 +14,6 @@ const (
 	KindNotFound
 	KindConflict
 	KindTooLarge
-	KindTooMany
 	KindUnavailable // something this server depends on
 )
 
@@ -36,7 +35,6 @@ func Forbidden(format string, a ...any) error    { return newError(KindForbidden
 func NotFound(format string, a ...any) error     { return newError(KindNotFound, format, a) }
 func Conflict(format string, a ...any) error     { return newError(KindConflict, format, a) }
 func TooLarge(format string, a ...any) error     { return newError(KindTooLarge, format, a) }
-func TooMany(format string, a ...any) error      { return newError(KindTooMany, format, a) }
 func Unavailable(format string, a ...any) error  { return newError(KindUnavailable, format, a) }
 
 // KindOf returns the kind of a core error, or 0 for any other error.

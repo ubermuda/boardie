@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -526,4 +527,14 @@ func TestReference(t *testing.T) {
 		t.Fatalf("the reference: %d", status)
 	}
 	in.from(outside).fails(404, "GET", "/api/v1/nothing", nil)
+}
+
+func TestResetLinkExpires(t *testing.T) {
+	in := start(t)
+	in.setUp()
+	hash, now := sha256.Sum256([]byte("old")), time.Now()
+	if err := in.app.DB.AddResetLink(t.Context(), hash[:], now.Add(-time.Second), now.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	in.from(outside).fails(422, "POST", "/api/v1/password/reset", obj{"token": "old", "password": "another good one"})
 }

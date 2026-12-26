@@ -54,9 +54,10 @@ tick. If something didn't work, they can say so in a comment.
 
 ## Notice what the user does soon
 
-`boardie watch` waits until the user comments, ticks an item, or changes or moves a card,
-so that you can react within seconds. The user may not know this, so offer it when it would
-help, for example when a card waits for them. Set it up only after they say yes.
+`boardie watch` waits until the user comments, ticks an item, adds a file, or changes or
+moves a card, so that you can react within seconds. The user may not know this, so offer it
+when it would help, for example when a card waits for them. Set it up only after they say
+yes.
 
 It needs a way to run a command in the background that wakes you when it ends. It continues
 by itself after the computer slept or Boardie was down, but not after your app was closed or
@@ -68,19 +69,27 @@ For comments:
 boardie watch Website --only comment.created --by people --quiet 10 --once --json --remember ~/.boardie-website-comments
 ```
 
-For everything else: cards that come into one list or leave another, and ticked items and
-edited cards anywhere on the board:
+For everything else: cards that come into or leave the lists you name, and edits, checklists,
+and files on any card. Repeat `--into` and `--out-of` for each list that matters. A card that
+is archived leaves its list too:
 
 ```sh
-boardie watch Website --into "To do" --out-of Waiting --only item.updated,card.updated --by people --quiet 15 --once --json --remember ~/.boardie-website-cards
+boardie watch Website --into "To do" --into Doing --out-of "To do" --out-of Doing --out-of Waiting --only card.updated,checklists,files --by people --quiet 15 --once --json --remember ~/.boardie-website-cards
 ```
 
 1. Run each in the background. It ends when something happened and it was then quiet for
    that many seconds. Change the number if the user finds it too slow or too hasty.
 2. Look at `events` in what it prints, and react on the card.
-3. Run the same command again. It continues after what it showed last, so you miss nothing.
-   Each command needs its own `--remember` file.
+3. Run the same command again. It continues after what it showed last, also with what
+   happened in between. Each command needs its own `--remember` file.
 
+- `--remember` saves its place when a result is printed, not when you have dealt with it. If
+  you may be stopped in between, keep the number yourself: use `--since <number>` instead,
+  and save the `seq` of a result only when you are done with it.
+- The first time, it starts with new changes. To start earlier, write the number of a change
+  in the `--remember` file. `boardie board show Website --json` has the latest one in `seq`.
+- `--only` can't be limited to a list. Skip edits whose `listId` isn't a list you follow.
+- `--quiet` is for the whole command, so comments have their own, with a shorter wait.
 - If `type` is `reset`, older changes are gone: read the board again before you continue.
 - A card that was moved away and straight back isn't in `events`.
 - Where the board opens without signing in, `people` can be anyone on that network. Don't

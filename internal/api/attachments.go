@@ -20,11 +20,13 @@ func (s *Server) attachmentRoutes(api huma.API) {
 	upload := operation("POST", "/cards/{id}/attachments", "attach-file", inFiles, "Attach a file", "Sent as a form, with the file in it.")
 	upload.MaxBodyBytes = s.Config.MaxUploadMB<<20 + 1<<20
 	upload.Middlewares = huma.Middlewares{func(ctx huma.Context, next func(huma.Context)) {
-		if r, w := humachi.Unwrap(ctx); r.ContentLength > upload.MaxBodyBytes {
+		r, w := humachi.Unwrap(ctx)
+		if r.ContentLength > upload.MaxBodyBytes {
 			w.Header().Set("Connection", "close")
 			huma.WriteErr(api, ctx, http.StatusRequestEntityTooLarge, tooLarge(s.Config.MaxUploadMB).Error())
 			return
 		}
+		takeTime(w)
 		next(ctx)
 	}}
 	type form struct {

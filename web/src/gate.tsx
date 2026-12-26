@@ -166,7 +166,7 @@ function SignIn() {
     <form onSubmit={async (e) => { e.preventDefault(); if (await send(() => call('POST', '/password/forgot', { email }))) setSent(true) }}>
       <Bird /><h1>Choose a new password</h1>
       {!s.canEmail ? <><p>This install can’t send email. Run this on the server to get a link:</p><p class="addr">boardie reset-password</p><p class="hint">With Docker Compose: docker compose exec app boardie reset-password</p></>
-        : sent ? <p>If that’s the address of the account, a link is on its way. It works once, for one hour.</p>
+        : sent ? <p>If that’s the address of the account, a link is on its way, unless one was sent in the last 5 minutes. It works once, for one hour.</p>
         : <>{address}{alert}<button class="btn" type="submit" {...saving(busy)}>Email me a link</button></>}
       <button class="btn sec" type="button" onClick={() => { setForgot(false); setSent(false) }}>Back to sign-in</button>
     </form>

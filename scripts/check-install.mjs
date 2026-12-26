@@ -35,7 +35,11 @@ if (step === 'fill') {
   await attach(c.id, 'notes.txt', 'Some notes')
   await attach(c.id, 'large.bin', randomBytes(20 << 20))
   const source = await call('GET', '/source.tar.gz')
-  assert.ok(source.length > 100_000, 'the source is offered')
+  const files = (text) => text.split('\n').filter((f) => f && !f.endsWith('/')).sort()
+  const packed = files(execFileSync('tar', ['tz'], { input: source }).toString()).map((f) => f.replace(/^boardie\//, ''))
+  // The demo is a program of its own. A new file or folder at the top needs a line in .dockerignore.
+  const known = files(execFileSync('git', ['ls-files', '-co', '--exclude-standard']).toString()).filter((f) => !f.startsWith('demo/') && fs.existsSync(f))
+  assert.deepEqual(packed.sort(), known, 'the source is every file that belongs to the repository, and no other')
   const s = { board: b.id, card: c.id }
   fs.writeFileSync(state, JSON.stringify({ ...s, all: await everything(s) }))
 } else if (step === 'empty') {

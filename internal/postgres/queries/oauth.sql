@@ -63,7 +63,9 @@ ON CONFLICT (client_id, challenge) DO UPDATE SET expires_at = excluded.expires_a
 DELETE FROM oauth_grants WHERE expires_at < now();
 
 -- name: PruneOAuthRequests :exec
-DELETE FROM oauth_requests WHERE expires_at < now();
+-- Only the newest are kept.
+DELETE FROM oauth_requests WHERE oauth_requests.expires_at < now()
+    OR id NOT IN (SELECT r.id FROM oauth_requests r ORDER BY r.expires_at DESC LIMIT 1000);
 
 -- name: PruneOAuthChallenges :exec
 DELETE FROM oauth_challenges WHERE expires_at < now();

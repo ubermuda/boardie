@@ -18,8 +18,6 @@ type Account struct {
 	LocalSignIn   string
 	OidcIssuer    string
 	OidcSubject   string
-	ResetHash     []byte
-	ResetUntil    *time.Time
 	CreatedAt     time.Time
 	HiddenIsLocal bool
 }
@@ -129,6 +127,11 @@ type Event struct {
 	Seen      bool
 }
 
+type Install struct {
+	OnlyOne bool
+	ID      core.ID
+}
+
 type List struct {
 	ID         core.ID
 	BoardID    core.ID
@@ -175,6 +178,11 @@ type OauthRequest struct {
 	ID        string
 	Query     string
 	ExpiresAt time.Time
+}
+
+type ResetLink struct {
+	Hash  []byte
+	Until time.Time
 }
 
 type Secret struct {

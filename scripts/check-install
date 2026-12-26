@@ -45,6 +45,15 @@ export COMPOSE_FILE=compose.yaml
 postgres="postgres://boardie:$POSTGRES_PASSWORD@db/boardie?sslmode=disable"
 docker compose up -d --wait 2>/dev/null
 scripts/restore "$tmp/compose.yaml" --yes
+# Forgetting to copy first starts an empty database with the same files. They are old
+# enough to be cleaned up, and have to be there afterwards.
+docker run --rm -v boardie-check_files:/files "$(docker compose config --images db)" find /files -type f -exec touch -d 2020-01-01 {} +
+docker compose stop app
+COMPOSE_FILE=compose.sqlite.yaml docker compose up -d --wait
+COMPOSE_FILE=compose.sqlite.yaml node scripts/check-install.mjs empty "$tmp/compose.yaml.json"
+sleep 2 # it cleans up right after the start
+docker compose up -d --wait
+node scripts/check-install.mjs kept "$tmp/compose.yaml.json"
 docker compose stop app
 export COMPOSE_FILE=compose.sqlite.yaml
 docker compose run --rm app copy "$postgres"

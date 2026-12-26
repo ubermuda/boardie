@@ -130,6 +130,11 @@ type Event struct {
 	Seen      bool
 }
 
+type Install struct {
+	OnlyOne bool
+	ID      core.ID
+}
+
 type List struct {
 	ID         core.ID
 	BoardID    core.ID

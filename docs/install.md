@@ -204,12 +204,14 @@ scripts/backup                    # saves in backups/<date and time>
 scripts/restore backups/<folder>
 ```
 
-A backup is two files, the database and the attachments. The app keeps running while
+A backup is two files, the database and the attachments, including
+[what was removed](#removed-attachments) in the last 30 days. The app keeps running while
 it is made. The script fails if the end of one of them is missing. Keep copies on another
 machine, together with your `.env`. Copying the database's volume or the SQLite file while
 the app runs doesn't make a usable backup.
 
-Restoring replaces everything in the install. It reads the whole backup first, and replaces
+Restoring replaces everything in the install. Files that were attached after the backup was
+made go in the trash. It reads the whole backup first, and replaces
 nothing if a part is missing. `scripts/check-backup backups/<folder>` only does that check.
 To move to a new server, copy this folder with your `.env` and the backup there, then run
 `scripts/restore`. Backups contain everything on your boards, so keep them private. A backup
@@ -217,6 +219,8 @@ goes back into the kind of database it came from.
 
 These scripts cover the setups in `compose.yaml` and `compose.sqlite.yaml`. With your own
 PostgreSQL, use its `pg_dump` and `pg_restore`; with S3, use your provider's copies.
+When you restore only the database, attachments that were removed in the last 30 days come
+back with it.
 Without Docker, `boardie backup >boardie.db` writes a copy of the SQLite database, also
 while the server runs. `boardie restore <boardie.db` puts it back, once the server is
 stopped.
@@ -233,10 +237,26 @@ then incomplete.
 
 `scripts/check-install` tries all this on a copy that it removes afterwards.
 
+### Removed attachments
+
+Removing an attachment, or deleting its card, puts the file in the folder `trash` next to
+`attachments`. Boardie deletes it after 30 days. The app doesn't show the trash. To delete
+something for good right away, also delete it there.
+
+Every database has its own ID, and Boardie only cleans up files that were attached with the
+database it runs on. So starting it with an empty or an old database by mistake doesn't
+remove any attachments. **This is new in 0.13.** Version 0.12.1 and older remove all files
+that their database doesn't know, so never start them with another database and the files
+of this one.
+
+A restored backup has the same ID as the original. If you run both, for example to try
+something, give the second one its own folder or S3 bucket.
+
 ## Move to the other database
 
 This copies everything: boards, history, the account, agents, and their keys. The
-attachments stay where they are. The old database keeps everything, so you can go back.
+attachments stay where they are. The old database keeps everything, so you can go back,
+but it doesn't know what you added since.
 If it is from an older version, its tables are brought up to date first, as when you
 update the app.
 

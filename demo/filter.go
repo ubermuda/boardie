@@ -51,6 +51,7 @@ var allowed = func() (out []*regexp.Regexp) {
 
 var (
 	seenCall = regexp.MustCompile(`^POST /api/v1/boards/[^/]+/activity/seen$`)
+	oneBoard = regexp.MustCompile(`^/api/v1/boards/[^/]+$`)
 	newCard  = regexp.MustCompile(`^/api/v1/lists/[^/]+/cards$`)
 	newOther = regexp.MustCompile(`/(checklists|items|comments)$`)
 	// Everything that the app would make a link of.
@@ -251,6 +252,8 @@ func (f *filter) ServeHTTP(to http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case oneBoard.MatchString(r.URL.Path):
+		r.URL.RawQuery = "" // it can ask for every text on the board, which is a lot of traffic
 	case r.URL.Path == "/api/v1/events":
 		if !f.enter(p) {
 			refuse(w, http.StatusTooManyRequests, "The demo is full right now.")
@@ -363,7 +366,11 @@ func look(v any) string {
 			}
 		}
 	case map[string]any:
-		for _, x := range v {
+		for k, x := range v {
+			// Pieces of a text can make a link together, or a text that is too long.
+			if strings.EqualFold(k, "replace") {
+				return "Changing pieces of a description is turned off in the demo."
+			}
 			if why := look(x); why != "" {
 				return why
 			}

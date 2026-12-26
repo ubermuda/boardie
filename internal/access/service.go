@@ -53,7 +53,8 @@ func (s *Service) CanEmail() bool { return s.mailer != nil }
 // Account returns a core not-found error until the install is set up.
 func (s *Service) Account(ctx context.Context) (Account, error) { return s.store.Account(ctx) }
 
-func cleanEmail(e string) (string, error) {
+// CleanEmail returns an address without the spaces around it, or an error when it isn’t one.
+func CleanEmail(e string) (string, error) {
 	e = strings.TrimSpace(e)
 	a, err := mail.ParseAddress(e)
 	if err != nil || a.Address != e || len(e) > 254 {
@@ -67,7 +68,7 @@ func (s *Service) CreateAccount(ctx context.Context, email, password string) (Pe
 	if err := s.isNew(ctx); err != nil {
 		return Person{}, err
 	}
-	email, err := cleanEmail(email)
+	email, err := CleanEmail(email)
 	if err != nil {
 		return Person{}, err
 	}
@@ -117,7 +118,7 @@ func (s *Service) setUp(ctx context.Context, a Account, p Person) (Person, error
 
 // AddPassword gives the actor an email and password. The caller signs their browser back in.
 func (s *Service) AddPassword(ctx context.Context, email, password string) (Person, error) {
-	email, err := cleanEmail(email)
+	email, err := CleanEmail(email)
 	if err != nil {
 		return Person{}, err
 	}
@@ -410,7 +411,7 @@ func (s *Service) ResetPassword(ctx context.Context, token, email, password stri
 			return err
 		}
 		if p.Email == "" {
-			if p.Email, err = cleanEmail(email); err != nil {
+			if p.Email, err = CleanEmail(email); err != nil {
 				return err
 			}
 		}

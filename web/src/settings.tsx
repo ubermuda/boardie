@@ -1,8 +1,9 @@
-import { Contrast, Eye, Pause, Pencil, Play, RefreshCw, SquareTerminal, UserRound, Users } from 'lucide'
+import { CircleUserRound, Contrast, Eye, ImageUp, Palette, Pause, Pencil, Play, RefreshCw, SquareTerminal, UserRound, Users } from 'lucide'
 import { Fragment, type ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ApiError, call, get } from './api'
 import { Page } from './bar'
+import { Menu } from './cardmenu'
 import { Choose } from './choose'
 import { harnesses, skill, skillRef, type Step } from './harnesses'
 import { letters, setLetters } from './keyboard'
@@ -350,10 +351,11 @@ export const Hues = ({ value, pick }: { value: string; pick: (c: Hue) => void })
   <div><p class="l">Color</p><div class="hues" role="group" aria-label="Color">{hues.map((c) => <button key={c} type="button" class="face who" data-f={c} aria-label={c} aria-pressed={c === value} onClick={() => pick(c)} />)}</div></div>
 )
 
-const Pen = icon(Pencil)
+const Pen = icon(Pencil), Upload = icon(ImageUp), Globe = icon(CircleUserRound), Off = icon(Palette)
 function You() {
   const { s, load } = useSignIn(), me = session.value.person!, { oidcName: name, picks } = session.value
   const [changing, setChanging] = useState(false), opener = useRef<HTMLButtonElement>(null)
+  const face = useRef<HTMLButtonElement>(null), file = useRef<HTMLInputElement>(null), [menu, setMenu] = useState<{ keys: boolean } | null>(null), [asking, setAsking] = useState(false)
   const shut = () => setChanging(false), close = () => { shut(); opener.current?.focus() }
   useEffect(() => {
     loadAgents().catch(() => { problem.value = 'Your agents and scripts couldn’t be loaded. Try again.' })
@@ -380,11 +382,19 @@ function You() {
     if (!s.email && s.localSignIn !== 'skip') { problem.value = `You couldn’t get in without ${name}. Add an email and password first.`; return }
     question.value = { title: `Disconnect ${name}?`, text: s.email ? `You won’t be able to sign in with ${name} until you connect it again. You are signed out in every other browser.` : `You have no password, so you will only get in on your local network. ${s.local ? 'You are signed out in browsers on a public network.' : 'This browser isn’t on it, so you are signed out here too.'}`, label: 'Disconnect', wait: true, yes: async () => { if (await run('DELETE', '/oidc')) { if (!s.email) return location.reload(); await load(); toast(`${name} is disconnected`, 'done') } } }
   }
-  const pick = me.picture ? 'Change your picture' : 'Use a picture'
+  const fold = () => { setMenu(null); face.current?.focus() }, r = menu && face.current!.getBoundingClientRect()
+  const item = (Icon: typeof Pen, text: string, act: () => void, off = false) => <button class="item" role="menuitem" disabled={off} onClick={() => { fold(); act() }}><Icon />{text}</button>
   return <>
-    <div class="that"><label class="mug" data-tip={pick}><Mug p={me} class="s64" /><span><Pen /></span><input type="file" accept="image/*" aria-label={pick} onChange={(e) => { picture(e.currentTarget.files?.[0]); e.currentTarget.value = '' }} /></label><div><label class="l" for="me">Name<State id="me" /></label><Edit id="me" maxLength={80} autocomplete="off" value={me.name} save={(v) => change({ name: v })} /><p class="hint under">Others see it next to what you change.</p></div></div>
+    <div class="that"><button class="mug" ref={face} data-tip="Change your picture" aria-label="Change your picture" aria-haspopup="menu" aria-expanded={!!menu} onClick={(e) => setMenu({ keys: !e.detail })}><Mug p={me} class="s64" /><span><Pen /></span></button><input type="file" accept="image/*" hidden ref={file} onChange={(e) => { picture(e.currentTarget.files?.[0]); e.currentTarget.value = '' }} /><div><label class="l" for="me">Name<State id="me" /></label><Edit id="me" maxLength={80} autocomplete="off" value={me.name} save={(v) => change({ name: v })} /><p class="hint under">Others see it next to what you change.</p></div></div>
     {!me.picture && <Hues value={me.color} pick={(color) => change({ color })} />}
-    {me.picture && <div class="acts"><Act class="btn sm sec" quiet act={plain}>Use a color instead</Act></div>}
+    {asking && <Gravatar email={s.email} close={() => { setAsking(false); face.current?.focus() }} />}
+    {r && <div class="veil" onClick={(e) => { if (e.target === e.currentTarget) fold() }}>
+      <Menu x={r.left} y={r.bottom + 6} above={r.top - 6} width={210} label="Your picture" take={menu.keys || 'menu'} close={fold}>
+        {item(Upload, 'Upload a picture', () => file.current!.click())}
+        {item(Globe, 'Use your Gravatar', () => setAsking(true))}
+        {item(Off, 'Use a color instead', plain, !me.picture)}
+      </Menu>
+    </div>}
     <div class="rows">
       <div class="row split"><div class="mid"><h3>Email and password</h3><p class="hint">{s.email || (s.oidcLinked || !picks ? 'Not set up' : `Not set up, so anyone on this network can pick “${me.name}”. With a password only you can, and you can sign in from any other network.`)}</p></div><Opener open={changing} class="sm sec" icon={s.email ? null : undefined} button={opener} onClick={() => setChanging(!changing)}>{s.email ? 'Change password' : 'Add'}</Opener></div>
       {changing && (s.email ? <ChangePassword close={close} leave={shut} /> : <AddPassword close={close} leave={shut} done={load} />)}
@@ -394,6 +404,18 @@ function You() {
       <div class="row"><div class="mid"><h3>This device</h3><p class="hint">{picks ? `It remembers that you are ${me.name}.` : 'You’re signed in.'}</p></div><Act class="btn sm sec" quiet act={leave}>{picks ? <><Switch />Switch person</> : <><Out />Sign out</>}</Act></div>
     </div>
   </>
+}
+
+function Gravatar({ email: own, close }: { email: string | undefined; close: () => void }) {
+  const [email, setEmail] = useState(own ?? ''), { send, busy, alert } = useForm()
+  return (
+    <Box close={close}>
+      <form class="stack" onSubmit={async (e) => { e.preventDefault(); const p = await send(() => call<PersonRef>('POST', '/me/picture/gravatar', { email })); if (p) { setMe(p.data); close() } }}>
+        <div><label class="l" for="ge">Email address at Gravatar</label><input class="field" id="ge" type="email" required autocomplete="email" ref={focus} value={email} onInput={(e) => setEmail(e.currentTarget.value)} /><p class="hint under">Boardie sends Gravatar a scrambled form of it, and keeps the picture but not the address. If your Gravatar changes, do this again.</p>{alert}</div>
+        <div class="acts"><button class="btn" type="submit" {...saving(busy)}>Use this Gravatar</button><button class="btn sec" type="button" onClick={close}>Cancel</button></div>
+      </form>
+    </Box>
+  )
 }
 
 function AddPassword({ close, leave, done }: { close: () => void; leave: () => void; done: () => void }) {

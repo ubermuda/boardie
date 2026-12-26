@@ -178,6 +178,7 @@ why:
 | `BOARDIE_SMTP_HOST`, `_PORT`, `_USERNAME`, `_PASSWORD`, `_FROM` | port `587` | To email a link when you forget your password |
 | `BOARDIE_ASSETS_URL` | | Another address with the files of the web app, see below |
 | `BOARDIE_RELEASES_URL` | this project on GitHub | Where to ask for the latest release, such as for a fork |
+| `BOARDIE_GRAVATAR_URL` | `https://gravatar.com/avatar/` | Where to get somebody's picture by the hash of their email address, when they ask for it |
 | `BOARDIE_OIDC_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_NAME` | | To also sign in with OpenID Connect |
 
 ### Files on S3

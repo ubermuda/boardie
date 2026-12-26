@@ -274,7 +274,7 @@ func (s *Service) Join(ctx context.Context, code string, j Joining) (Person, err
 	}
 	var email, secret string
 	if j.Subject == "" && (j.Email != "" || j.Password != "" || NeedsPassword(who, j.Trusted)) {
-		if email, err = cleanEmail(j.Email); err != nil {
+		if email, err = CleanEmail(j.Email); err != nil {
 			return Person{}, err
 		}
 		if secret, err = hashPassword(ctx, j.Password); err != nil {

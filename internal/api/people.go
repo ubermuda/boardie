@@ -158,6 +158,38 @@ func (s *Server) peopleRoutes(api huma.API) {
 		p, err := s.Access.SetPicture(ctx, small)
 		return p.PersonRef, err
 	})
+	add(api, operation("POST", "/me/picture/gravatar", "use-my-gravatar", inPeople, "Use your Gravatar", "The server gets the picture from Gravatar once, with a hash of the email address, and keeps a small square version. Do it again to get a newer one."),
+		func(ctx context.Context, in *struct {
+			Body struct {
+				Email string `json:"email,omitempty" maxLength:"254" doc:"The address you use at Gravatar. It isn't kept. Without it, the one you sign in with is used."`
+			}
+		}) (core.PersonRef, error) {
+			if err := person(ctx); err != nil {
+				return core.PersonRef{}, err
+			}
+			email := in.Body.Email
+			if email == "" {
+				p, err := s.Access.Person(ctx, visitor(ctx).Actor.PersonID)
+				if err != nil {
+					return core.PersonRef{}, err
+				}
+				email = p.Email
+			}
+			email, err := access.CleanEmail(email)
+			if err != nil {
+				return core.PersonRef{}, err
+			}
+			f, err := s.Gravatar.Picture(ctx, email)
+			if err != nil {
+				return core.PersonRef{}, err
+			}
+			small, err := s.Attachments.Square(ctx, f)
+			if err != nil {
+				return core.PersonRef{}, err
+			}
+			p, err := s.Access.SetPicture(ctx, small)
+			return p.PersonRef, err
+		})
 	add(api, operation("DELETE", "/me/picture", "remove-my-picture", inPeople, "Go back to the color", ""),
 		func(ctx context.Context, _ *none) (core.PersonRef, error) {
 			p, err := s.Access.SetPicture(ctx, nil)

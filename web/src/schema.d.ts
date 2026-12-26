@@ -821,6 +821,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/picture/gravatar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Use your Gravatar
+         * @description The server gets the picture from Gravatar once, with a hash of the email address, and keeps a small square version. Do it again to get a newer one.
+         */
+        post: operations["use-my-gravatar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/oidc": {
         parameters: {
             query?: never;
@@ -2056,6 +2076,10 @@ export interface components {
             /** @description The latest release is newer than this version. Always false when it isn’t known which release this version is based on. */
             newer: boolean;
         };
+        "Use-my-gravatarRequest": {
+            /** @description The address you use at Gravatar. It isn't kept. Without it, the one you sign in with is used. */
+            email?: string;
+        };
         Who: {
             /**
              * @description What they picked for their avatar
@@ -2155,6 +2179,7 @@ export type UpdateMeRequest = components['schemas']['Update-meRequest'];
 export type UpdateSignInSettingsRequest = components['schemas']['Update-sign-in-settingsRequest'];
 export type UpdateUpdatesRequest = components['schemas']['Update-updatesRequest'];
 export type Updates = components['schemas']['Updates'];
+export type UseMyGravatarRequest = components['schemas']['Use-my-gravatarRequest'];
 export type Who = components['schemas']['Who'];
 export type $defs = Record<string, never>;
 export interface operations {
@@ -3977,6 +4002,39 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonRef"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "use-my-gravatar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Use-my-gravatarRequest"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {

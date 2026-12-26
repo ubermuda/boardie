@@ -2,12 +2,16 @@ package app_test
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/png"
 	"mime/multipart"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/ubermuda/boardie/internal/config"
@@ -434,4 +438,66 @@ func TestQuiet(t *testing.T) {
 	if !recap(laura) {
 		t.Fatal("it is on again")
 	}
+}
+
+func TestGravatar(t *testing.T) {
+	var asked atomic.Int32
+	var wide bytes.Buffer
+	png.Encode(&wide, image.NewRGBA(image.Rect(0, 0, 900, 300)))
+	// The hash of sam@example.com.
+	hash := fmt.Sprintf("%x", sha256.Sum256([]byte("sam@example.com")))
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("it followed to another place")
+	}))
+	defer elsewhere.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Add(1)
+		if r.UserAgent() != "boardie" || r.URL.Query().Get("d") != "404" || strings.Contains(r.URL.String(), "@") {
+			t.Errorf("%v %v", r.URL, r.Header)
+		}
+		of := func(email string) string { return fmt.Sprintf("/avatar/%x", sha256.Sum256([]byte(email))) }
+		switch r.URL.Path {
+		case "/avatar/" + hash:
+			w.Write(wide.Bytes())
+		case of("moved@example.com"):
+			http.Redirect(w, r, elsewhere.URL, http.StatusFound)
+		case of("page@example.com"):
+			w.Write([]byte("<html>"))
+		case of("huge@example.com"):
+			w.Write(make([]byte, 6<<20))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	in, owner := trusting(t, func(c *config.Config) { c.Gravatar = srv.URL + "/avatar/" })
+	at := "/api/v1/me/picture/gravatar"
+	owner.fails(422, "POST", at, obj{}) // no address to use
+	owner.fails(422, "POST", at, obj{"email": "sam"})
+	if asked.Load() != 0 {
+		t.Fatal("it asked without an address")
+	}
+	var me who
+	owner.ok("POST", at, obj{"email": " Sam@Example.com "}, &me)
+	if me.Picture == "" {
+		t.Fatal(me)
+	}
+	status, _, small := owner.send("GET", "/api/v1/people/"+me.ID+"/picture/"+me.Picture, nil)
+	if c, _, err := image.DecodeConfig(bytes.NewReader(small)); status != 200 || err != nil || c.Width != c.Height {
+		t.Fatal(status, err, c)
+	}
+	if said := owner.fails(422, "POST", at, obj{"email": "nobody@example.com"}); !strings.Contains(said, "no picture for nobody@example.com") {
+		t.Fatal(said)
+	}
+	owner.fails(422, "POST", at, obj{"email": "page@example.com"})
+	owner.fails(422, "POST", at, obj{"email": "huge@example.com"})
+	owner.fails(424, "POST", at, obj{"email": "moved@example.com"})
+	if now := owner.session().Person.Picture; now != me.Picture {
+		t.Fatal("a failure changed the picture", now)
+	}
+	// With an account, its own address is used.
+	owner.ok("PUT", "/api/v1/password", obj{"email": "sam@example.com", "password": "long enough 1"}, nil)
+	owner.ok("POST", at, obj{}, nil)
+	in.from(outside).fails(401, "POST", at, obj{"email": "sam@example.com"})
+	srv.Close()
+	owner.fails(424, "POST", at, obj{})
 }

@@ -188,7 +188,7 @@ func (s *Service) change(ctx context.Context, fn func(*State)) (u Updates, err e
 
 var errSilent = core.Unavailable("GitHub can’t be reached. Check the server’s internet connection, or try again later.")
 
-// ask makes the only request this app makes on its own account. It says
+// ask makes the only request this app makes without somebody asking each time. It says
 // nothing about the install, not even its version.
 func (s *Service) ask(ctx context.Context) (*Release, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.url, nil)

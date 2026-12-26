@@ -160,24 +160,26 @@ func (s *Server) accessRoutes(api huma.API) {
 	do(api, slow(open(operation("POST", "/password/reset", "reset-password", inSession, "Choose a new password with a reset link", ""))),
 		func(ctx context.Context, in *struct {
 			Body struct {
-				Token    string `json:"token" maxLength:"200"`
-				Email    string `json:"email,omitempty" maxLength:"254" doc:"Needed when the install has none"`
-				Password string `json:"password" maxLength:"1000"`
+				Token       string `json:"token" maxLength:"200"`
+				Email       string `json:"email,omitempty" maxLength:"254" doc:"Needed when the install has none"`
+				Password    string `json:"password" maxLength:"1000"`
+				PauseAgents bool   `json:"pauseAgents,omitempty" doc:"Also pause all agents and scripts"`
 			}
 		}) error {
-			return s.Access.ResetPassword(ctx, in.Body.Token, in.Body.Email, in.Body.Password)
+			return s.Access.ResetPassword(ctx, in.Body.Token, in.Body.Email, in.Body.Password, in.Body.PauseAgents)
 		})
-	do(api, slow(operation("POST", "/password", "change-password", inSession, "Change the password", "Signs out every other browser.")),
+	do(api, slow(operation("POST", "/password", "change-password", inSession, "Change the password", "Signs out every other browser. Agents and scripts keep their access, except those you pause with it.")),
 		func(ctx context.Context, in *struct {
 			Body struct {
-				Current  string `json:"current" maxLength:"1000"`
-				Password string `json:"password" maxLength:"1000"`
+				Current     string    `json:"current" maxLength:"1000"`
+				Password    string    `json:"password" maxLength:"1000"`
+				PauseAgents []core.ID `json:"pauseAgents,omitempty" doc:"IDs of the agents and scripts to pause"`
 			}
 		}) error {
 			if err := signedIn(ctx); err != nil {
 				return err
 			}
-			if err := s.Access.ChangePassword(ctx, in.Body.Current, in.Body.Password); err != nil {
+			if err := s.Access.ChangePassword(ctx, in.Body.Current, in.Body.Password, in.Body.PauseAgents); err != nil {
 				return err
 			}
 			return s.startSession(ctx, visitor(ctx).Actor.OwnerID)
@@ -242,19 +244,20 @@ func (s *Server) agentRoutes(api huma.API) {
 			v.Agent, v.Key, err = s.Access.AddAgent(ctx, in.Body.Name, in.Body.ReadOnly)
 			return v, err
 		})
-	add(api, operation("PATCH", "/agents/{id}", "rename-agent", inAgents, "Change an agent or script", "Changes its name, its icon, or its access. What is left out stays as it is. Its past changes keep the old name."),
+	add(api, operation("PATCH", "/agents/{id}", "rename-agent", inAgents, "Change an agent or script", "Changes its name, its icon, or its access, or pauses it. What is left out stays as it is. Its past changes keep the old name."),
 		func(ctx context.Context, in *struct {
 			ByID
 			Body struct {
 				Name     *string `json:"name,omitempty"`
 				Icon     *string `json:"icon,omitempty" enum:"letter,claude,codex,gemini,grok,cursor,opencode,pi,copilot,robot,terminal,code,clock,server,database,home,mail,wrench,bug,rocket,sparkles" doc:"The icon isn't picked automatically any more once one is chosen"`
 				ReadOnly *bool   `json:"readOnly,omitempty" doc:"Whether it can only see the boards, or change them too. It holds from its next request"`
+				Paused   *bool   `json:"paused,omitempty" doc:"A paused one is refused everywhere at once, and keeps its key. Resuming it gives back the access it had"`
 			}
 		}) (access.Agent, error) {
 			if err := signedIn(ctx); err != nil {
 				return access.Agent{}, err
 			}
-			return s.Access.ChangeAgent(ctx, in.ID, in.Body.Name, in.Body.Icon, in.Body.ReadOnly)
+			return s.Access.ChangeAgent(ctx, in.ID, in.Body.Name, in.Body.Icon, in.Body.ReadOnly, in.Body.Paused)
 		})
 	do(api, operation("DELETE", "/agents/{id}", "disconnect-agent", inAgents, "Disconnect an agent or script", "It loses access right away. Its past changes and comments stay."),
 		func(ctx context.Context, in *ByID) error {

@@ -7,7 +7,7 @@ import { ApiError, call } from './api'
 import { Drift } from './drift'
 import { fromCli } from './router'
 import { session } from './store'
-import { about, Access, Networks, shownWhere } from './settings'
+import { about, Access, Networks, shownWhere, Tick } from './settings'
 import type { Agent, Asking, SignInSettings } from './types'
 import { Act, bird, focus, icon, Logo, saving, Wait } from './ui'
 
@@ -183,14 +183,16 @@ function SignIn() {
 }
 
 function Reset() {
-  const [token] = useState(() => location.hash.slice(1)), [email, setEmail] = useState(''), [password, setPassword] = useState(''), [done, setDone] = useState(false)
+  // What was done is also kept for a reload, which follows when this browser was signed in.
+  const [token] = useState(() => location.hash.slice(1)), [email, setEmail] = useState(''), [password, setPassword] = useState(''), [pause, setPause] = useState(false), [done, setDone] = useState<string>(history.state?.reset)
   const { send, busy, alert } = useSend()
-  if (done || !token) return <section><Bird /><h1>{done ? 'Password changed' : 'This link is incomplete'}</h1><p>{done ? 'Sign in with your new password.' : 'Open the whole link, or ask for a new one.'}</p><a class="btn" data-plain href="/sign-in">Sign in</a></section>
+  if (done || !token) return <section><Bird /><h1>{done ? 'Password changed' : 'This link is incomplete'}</h1><p>{!done ? 'Open the whole link, or ask for a new one.' : done === 'paused' ? 'Your agents and scripts are paused. Sign in with your new password to check them, and to resume those you trust.' : 'Sign in with your new password. Agents and scripts still have access. You can check them in settings.'}</p><a class="btn" data-plain href={done === 'paused' ? '/sign-in?next=/settings' : '/sign-in'}>Sign in</a></section>
   return (
-    <form onSubmit={async (e) => { e.preventDefault(); if (await send(() => call('POST', '/password/reset', { token, password, ...(session.value.noPassword && { email }) }))) { history.replaceState(null, '', '/reset'); setDone(true) } }}>
+    <form onSubmit={async (e) => { e.preventDefault(); if (await send(() => call('POST', '/password/reset', { token, password, pauseAgents: pause, ...(session.value.noPassword && { email }) }))) { const did = pause ? 'paused' : 'kept'; history.replaceState({ reset: did }, '', '/reset'); setDone(did) } }}>
       <Bird /><h1>Choose a new password</h1>
       {session.value.noPassword && <div><label class="l" for="re">Email</label><input class="field" id="re" type="email" autocomplete="username" value={email} onInput={(e) => setEmail(e.currentTarget.value)} /></div>}
       <div><label class="l" for="rp">New password</label><input class="field" id="rp" type="password" autocomplete="new-password" ref={focus} value={password} onInput={(e) => setPassword(e.currentTarget.value)} /><p class="hint" style="margin-top:6px">At least 10 characters. You’ll be signed out everywhere.</p></div>
+      <Tick on={pause} set={setPause} label="Pause all agents and scripts" hint="Do this if someone else may have gotten in. You can resume them in settings." />
       {alert}
       <button class="btn" type="submit" {...saving(busy)}>Save password</button>
     </form>

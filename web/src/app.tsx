@@ -131,5 +131,5 @@ function Toast() {
   const el = useRef<HTMLDivElement>(null)
   // As a popover it is also above an open card.
   useLayoutEffect(() => { el.current?.hidePopover?.(); el.current?.showPopover?.() }, [t])
-  return <div role="status" aria-live="polite">{t && <div class="toast" popover="manual" ref={el}>{t.at && <State id={t.at} />}<span>{t.text}</span>{t.undo && <button onClick={() => { shownToast.value = null; t.undo!() }}>Undo</button>}</div>}</div>
+  return <div role="status" aria-live="polite">{t && <div class="toast" popover="manual" ref={el}>{t.at && <State id={t.at} />}<span>{t.text}</span>{t.undo && <button onClick={() => { shownToast.value = null; t.undo!() }}>{t.label}</button>}</div>}</div>
 }

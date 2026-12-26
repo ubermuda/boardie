@@ -139,8 +139,11 @@ func (s *Server) guard(ctx huma.Context, next func(huma.Context)) {
 		err = core.Unauthorized("Sign in, or use a valid key.")
 	}
 	if err != nil {
-		ctx.SetHeader("WWW-Authenticate", "Bearer")
-		huma.WriteErr(s.huma, ctx, http.StatusUnauthorized, err.Error())
+		status := statuses[core.KindOf(err)]
+		if status == http.StatusUnauthorized {
+			ctx.SetHeader("WWW-Authenticate", "Bearer")
+		}
+		huma.WriteErr(s.huma, ctx, status, err.Error())
 		return
 	}
 	// Only a GET is sure to change nothing.

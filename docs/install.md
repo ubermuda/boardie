@@ -167,6 +167,9 @@ app only opens on your local network.
 Without email, run `docker compose exec app boardie reset-password` for a link that
 works once.
 
+Agents and scripts keep their access when the password changes, unless you
+[pause them](agents.md#pausing-one) with it.
+
 ## Update
 
 ```sh

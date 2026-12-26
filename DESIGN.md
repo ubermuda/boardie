@@ -19,6 +19,10 @@ feature does isn't design. If the reason for it isn't obvious, it gets a record 
 - ★ Instant: a change shows at once. Saving happens behind the scenes.
 - Never lose what someone typed. If saving fails, the text comes back. A form with
   text in it doesn't close by itself.
+- ★ A description or comment that isn't saved is there again when the card opens again, also
+  after a reload. The browser keeps it until it is saved or Cancel throws it away. It doesn't
+  take the focus then, and a line above the buttons says that a description isn't saved yet.
+  Signing out throws it away, after a question.
 - What somebody else changes never interrupts what a person is doing. A list stays open
   while a card is being written in it, and an open card keeps its unsaved text when its
   list is archived.
@@ -63,6 +67,9 @@ feature does isn't design. If the reason for it isn't obvious, it gets a record 
 | `--bad`, `--good` | Destructive actions and problems, and something saved |
 | `--line` | Borders |
 | `--g`, `--lc` | The board's color, the list's color |
+
+A link in formatted text is a little stronger than the accent, so that it has a contrast of 4.5
+to 1 in a dialog and in a comment, in light and dark.
 
 Corners are variables at the top of `web/src/style.css`. Always use those:
 
@@ -167,6 +174,8 @@ radio buttons, and the loading ring are always circles.
 - Something that was archived or removed can't show a cue any more, so the
   message at the bottom does.
 - A failure puts things back as they were and shows a message.
+- ★ Closing or reloading the page while something is still being saved makes the browser ask
+  first. The question is the browser's own, and an iPhone doesn't show it.
 - Neither state moves anything around it.
 
 | When | Use |

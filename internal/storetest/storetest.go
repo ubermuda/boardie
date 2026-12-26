@@ -35,6 +35,7 @@ func Run(t *testing.T, open func(testing.TB) DB) {
 		"description":   testDescription,
 		"descriptions":  testKeptDescriptions,
 		"checklists":    testChecklists,
+		"full list":     testFullChecklist,
 		"comments":      testComments,
 		"read only":     testReadOnly,
 		"history pages": testHistoryPages,
@@ -48,6 +49,7 @@ func Run(t *testing.T, open func(testing.TB) DB) {
 		"busy":          testBusy,
 		"validation":    testValidation,
 		"part":          testPart,
+		"capitals":      testCapitals,
 		"find":          testFind,
 		"batch":         testBatch,
 	} {
@@ -299,7 +301,7 @@ func testArchive(t *testing.T, f *fixture) {
 
 	items := must(f.s.Archived(f.ctx, "", time.Time{}, 0))(t)
 	equal(t, len(items), 2)
-	if items[0].Type != "list" || items[0].Count != 1 || items[1].ListName != "To do" || items[1].BoardName != "Work" {
+	if items[0].Type != "list" || items[0].Count != 2 || items[0].Earlier != 1 || !slices.Equal(items[0].EarlierNames, []string{"a"}) || items[1].Earlier != 0 || items[1].ListName != "To do" || items[1].BoardName != "Work" {
 		t.Fatalf("archive: %+v", items)
 	}
 	equal(t, len(must(f.s.Archived(f.ctx, "card", time.Time{}, 0))(t)), 1)
@@ -308,6 +310,7 @@ func testArchive(t *testing.T, f *fixture) {
 	// Its list is archived, so the card comes back in the first one.
 	ok(t, f.s.RestoreCard(f.ctx, a.ID))
 	equal(t, f.titles(t, b.Board.ID, doing.ID), "a")
+	equal(t, must(f.s.Archived(f.ctx, "list", time.Time{}, 0))(t)[0].Earlier, 0)
 	ok(t, f.s.RestoreList(f.ctx, todo.ID))
 	equal(t, f.lists(t, b.Board.ID), "Doing, Done, To do")
 	equal(t, f.titles(t, b.Board.ID, todo.ID), "c")
@@ -447,6 +450,36 @@ func testChecklists(t *testing.T, f *fixture) {
 	}
 }
 
+func testFullChecklist(t *testing.T, f *fixture) {
+	c := f.add(t, f.board(t).Lists[0].ID, "a")
+	seq := must(f.db.LastSeq(f.ctx, f.owner))(t)
+	// All or nothing.
+	for _, items := range [][]string{{"one", strings.Repeat("x", 1001)}, {"one", " ", "three"}} {
+		_, _, err := f.s.CreateFullChecklist(f.agent, c.ID, "Steps", items)
+		fails(t, err, core.KindInvalid)
+		if !strings.HasPrefix(err.Error(), "Item 2: ") {
+			t.Fatal(err)
+		}
+	}
+	equal(t, must(f.db.LastSeq(f.ctx, f.owner))(t), seq)
+	v := must(f.s.Card(f.ctx, c.ID))(t)
+	equal(t, len(v.Checklists)+len(v.Items)+v.Card.ItemsTotal, 0)
+
+	_, _, err := f.s.CreateFullChecklist(f.agent, c.ID, "Steps", make([]string, 101))
+	fails(t, err, core.KindInvalid)
+
+	k, items, err := f.s.CreateFullChecklist(f.agent, core.ID(c.Code), "Steps", []string{"one", "two"})
+	ok(t, err)
+	v = must(f.s.Card(f.ctx, c.ID))(t)
+	if len(v.Checklists) != 1 || v.Checklists[0] != k || !slices.Equal(v.Items, items) || v.Card.ItemsTotal != 2 || items[1].Text != "two" {
+		t.Fatalf("card: %+v", v)
+	}
+	equal(t, must(f.db.LastSeq(f.ctx, f.owner))(t), seq+3) // still one event for each
+	_, items, err = f.s.CreateFullChecklist(f.agent, c.ID, "Empty", nil)
+	ok(t, err)
+	equal(t, len(items), 0)
+}
+
 func testReadOnly(t *testing.T, f *fixture) {
 	v := f.board(t)
 	c := f.add(t, v.Lists[0].ID, "Kept")
@@ -490,6 +523,56 @@ func testHistoryPages(t *testing.T, f *fixture) {
 	rest := must(f.s.History(f.ctx, c.ID, first[len(first)-1].ID))(t)
 	equal(t, len(rest), 5)
 	equal(t, rest[4].Text, "added this card")
+}
+
+// The same ID in capitals has to do the same with every database.
+func testCapitals(t *testing.T, f *fixture) {
+	b := f.board(t)
+	todo, doing := b.Lists[0], b.Lists[1]
+	up := func(id core.ID) core.ID { return core.ID(strings.ToUpper(string(id))) }
+	ref := func(id core.ID) *core.ID { id = up(id); return &id }
+
+	c := must(f.s.CreateCard(f.ctx, up(todo.ID), boards.NewCard{Title: "a", Board: up(b.Board.ID)}))(t)
+	k := must(f.s.CreateChecklist(f.ctx, up(c.ID), nil, "Steps"))(t)
+	for _, s := range []string{"one", "two", "three"} {
+		equal(t, must(f.s.CreateItem(f.ctx, up(k.ID), nil, s))(t).ChecklistID, k.ID)
+	}
+	items := must(f.s.Card(f.ctx, up(c.ID)))(t).Items
+	if len(items) != 3 || items[0].Position >= items[1].Position || items[1].Position >= items[2].Position {
+		t.Fatalf("items: %+v", items)
+	}
+	gone := func(id core.ID) {
+		t.Helper()
+		seq := must(f.db.LastSeq(f.ctx, f.owner))(t)
+		events, _, err := f.db.Since(f.ctx, f.owner, seq-1, 1)
+		ok(t, err)
+		equal(t, events[0].Changes[0].ID, id)
+	}
+	ok(t, f.s.DeleteItem(f.ctx, up(items[0].ID)))
+	gone(items[0].ID)
+	m := must(f.s.CreateComment(f.ctx, c.ID, nil, "x"))(t)
+	ok(t, f.s.DeleteComment(f.ctx, up(m.ID)))
+	gone(m.ID)
+	ok(t, f.s.DeleteChecklist(f.ctx, up(k.ID)))
+	gone(k.ID)
+
+	// Also where something goes.
+	f.add(t, todo.ID, "b")
+	must(f.s.CreateCard(f.ctx, todo.ID, boards.NewCard{Title: "c", Placement: boards.Placement{After: ref(c.ID)}}))(t)
+	equal(t, f.titles(t, b.Board.ID, todo.ID), "a c b")
+	must(f.s.MoveCard(f.ctx, up(c.ID), up(doing.ID), boards.Placement{}))(t)
+	equal(t, f.titles(t, b.Board.ID, doing.ID), "a")
+	must(f.s.MoveList(f.ctx, up(todo.ID), boards.Placement{After: ref(doing.ID)}))(t)
+	must(f.s.MoveList(f.ctx, up(todo.ID), boards.Placement{After: ref(todo.ID)}))(t)
+	equal(t, f.lists(t, b.Board.ID), "Doing, To do, Done")
+	must(f.s.UpdateCard(f.ctx, up(c.ID), boards.CardPatch{Description: new("one")}))(t)
+	must(f.s.UpdateCard(f.ctx, up(c.ID), boards.CardPatch{Description: new("two")}))(t)
+	h := must(f.s.Card(f.ctx, c.ID))(t).History
+	equal(t, must(f.s.PreviousDescription(f.ctx, up(h[0].ID)))(t).Text, "one")
+	equal(t, len(must(f.s.History(f.ctx, up(c.ID), up(h[1].ID)))(t)), len(h)-2)
+	ok(t, f.s.ArchiveList(f.ctx, up(todo.ID)))
+	ok(t, f.s.DeleteList(f.ctx, up(todo.ID)))
+	equal(t, f.lists(t, b.Board.ID), "Doing, Done")
 }
 
 func testOwners(t *testing.T, f *fixture) {

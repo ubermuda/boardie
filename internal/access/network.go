@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -13,8 +14,9 @@ import (
 type Network struct {
 	Base    *url.URL       // the address people open
 	Proxies []netip.Prefix // reverse proxies that are believed
-	// Gateway is the container's gateway. Docker can hide visitors behind it.
-	Gateway netip.Addr
+	// Gateways are the container's, for IPv4 and IPv6. Docker can hide visitors
+	// behind them.
+	Gateways []netip.Addr
 }
 
 func peer(r *http.Request) netip.Addr {
@@ -56,6 +58,17 @@ func (n Network) Client(r *http.Request) (addr netip.Addr, known bool) {
 	return p, false
 }
 
+// UnknownProxy returns the address of a proxy that isn't listed, or that doesn't say who
+// its visitors are. They all look the same then.
+func (n Network) UnknownProxy(r *http.Request) (addr netip.Addr, unknown bool) {
+	p := peer(r)
+	if n.trusted(p) {
+		_, known := n.Client(r)
+		return p, !known
+	}
+	return p, forwarded(r) || n.Base.Scheme == "https" && r.TLS == nil
+}
+
 func forwarded(r *http.Request) bool {
 	for _, h := range []string{"X-Forwarded-For", "X-Real-Ip", "Forwarded", "X-Forwarded-Host", "X-Forwarded-Proto", "Cf-Connecting-Ip", "Via"} {
 		if r.Header.Get(h) != "" {
@@ -75,15 +88,10 @@ const (
 
 // Local says whether a request comes from the local network, and if not, why.
 func (n Network) Local(r *http.Request) (local bool, reason string) {
-	p := peer(r)
-	viaProxy := n.trusted(p)
-	if !viaProxy && (forwarded(r) || n.Base.Scheme == "https" && r.TLS == nil) {
+	if _, unknown := n.UnknownProxy(r); unknown {
 		return false, UnlistedProxy
 	}
-	a, known := n.Client(r)
-	if !known {
-		return false, UnlistedProxy
-	}
+	a, _ := n.Client(r)
 	if !a.IsPrivate() && !a.IsLoopback() && !a.IsLinkLocalUnicast() {
 		return false, Outside
 	}
@@ -94,7 +102,7 @@ func (n Network) Local(r *http.Request) (local bool, reason string) {
 	}
 	// Last, because the owner can choose to count these as local. Nothing else
 	// may be wrong with them then.
-	if n.Gateway.IsValid() && a == n.Gateway {
+	if slices.Contains(n.Gateways, a) {
 		return false, HiddenAddress
 	}
 	return true, ""

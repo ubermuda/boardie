@@ -235,6 +235,22 @@ func (s *Service) broken(w http.ResponseWriter, msg string, err error) {
 
 // Approving
 
+// mostQuery is far more than agents send, in bytes.
+const mostQuery = 8 << 10
+
+// used are the parts of a request that mean something here. Only they are kept.
+var used = []string{"client_id", "redirect_uri", "response_type", "response_mode", "scope", "state", "code_challenge", "code_challenge_method", "resource"}
+
+func onlyUsed(query url.Values) string {
+	kept := url.Values{}
+	for _, k := range used {
+		if v, ok := query[k]; ok {
+			kept[k] = v
+		}
+	}
+	return kept.Encode()
+}
+
 // request reads an authorization request and checks it.
 func (s *Service) request(ctx context.Context, query string) (oauth2.AuthorizeRequester, error) {
 	r, err := http.NewRequestWithContext(ctx, http.MethodGet, s.base+"/oauth/authorize?"+query, nil)
@@ -254,7 +270,13 @@ func (s *Service) request(ctx context.Context, query string) (oauth2.AuthorizeRe
 // authorize keeps the request and asks the person.
 func (s *Service) authorize(w http.ResponseWriter, r *http.Request) {
 	ctx, id := r.Context(), rand.Text()
-	a, err := s.request(ctx, r.URL.RawQuery)
+	var a oauth2.AuthorizeRequester
+	var err error
+	if len(r.URL.RawQuery) > mostQuery {
+		err = oauth2.ErrInvalidRequest.WithHint("The request is too long.")
+	} else {
+		a, err = s.request(ctx, r.URL.RawQuery)
+	}
 	if err != nil {
 		if a != nil && a.IsRedirectURIValid() && safe(a.GetRedirectURI()) {
 			s.provider.WriteAuthorizeError(ctx, w, a, err)
@@ -264,7 +286,7 @@ func (s *Service) authorize(w http.ResponseWriter, r *http.Request) {
 		// says that the request can't be used.
 		e := oauth2.ErrorToRFC6749Error(err)
 		slog.Warn("an agent’s request to connect was refused", "error", e.ErrorField, "reason", e.GetDescription())
-	} else if err = s.store.SaveRequest(ctx, id, r.URL.RawQuery, time.Now().Add(answerTime)); err != nil {
+	} else if err = s.store.SaveRequest(ctx, id, onlyUsed(r.URL.Query()), time.Now().Add(answerTime)); err != nil {
 		s.broken(w, "saving a request to connect failed", err)
 		return
 	}

@@ -260,6 +260,6 @@ func (d *DB) PreviousDescription(ctx context.Context, owner, entry core.ID) (cor
 func (d *DB) Archived(ctx context.Context, owner core.ID, kind string, before time.Time, limit int) ([]boards.ArchivedItem, error) {
 	rows, err := d.q(ctx).Archived(ctx, db.ArchivedParams{OwnerID: owner, OnlyKind: kind, Before: before, Max: int32(limit)})
 	return each(rows, err, func(r db.ArchivedRow) boards.ArchivedItem {
-		return boards.ArchivedItem{Type: r.Kind, ID: r.ID, Code: r.Code, Name: r.Name, BoardID: r.BoardID, BoardName: r.BoardName, ListName: r.ListName, Count: int(r.Count), ArchivedAt: r.ArchivedAt}
+		return boards.ArchivedItem{Type: r.Kind, ID: r.ID, Code: r.Code, Name: r.Name, BoardID: r.BoardID, BoardName: r.BoardName, ListName: r.ListName, Count: int(r.Count), Earlier: int(r.Earlier), EarlierNames: r.EarlierNames, ArchivedAt: r.ArchivedAt}
 	})
 }

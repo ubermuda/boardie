@@ -4,7 +4,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ApiError, call, get } from './api'
 import { Page } from './bar'
 import { Choose } from './choose'
+import { anyKept, forget } from './drafts'
 import { harnesses, skill, skillRef, type Step } from './harnesses'
+import { letters, setLetters } from './keyboard'
 import { About, apple, install, offer, title } from './install'
 import { path } from './router'
 import { canEdit, loadAgents, online, problem, run, session, shownAgents, track } from './store'
@@ -16,7 +18,7 @@ import { logos, pictures } from './faces'
 import { Act, Down, Face, focus, icon, later, plural, Plus, Pop, question, saving, State, useLeave, Wait, when, Seg } from './ui'
 
 // The sign-in page uses parts of this file, and doesn't need this one.
-const Markdown = later(() => import('./markdown').then((m) => m.Markdown))
+const Markdown = later(() => import('./rest').then((m) => m.Markdown))
 const parts = [['', 'Agents and scripts', icon(SquareTerminal, 18)], ['sign-in', 'Sign-in', icon(Lock, 18)], ['appearance', 'Appearance', icon(Contrast, 18)], ['updates', 'Updates', icon(RefreshCw, 18)]] as const
 
 const inView = (tab: HTMLElement | null) => tab?.scrollIntoView({ block: 'nearest', inline: 'center' })
@@ -255,7 +257,6 @@ const HiddenVisits = ({ on, off, set }: { on: boolean; off?: boolean; set: (on: 
 
 const why: Record<string, string> = {
   outside: 'This connection comes from a public network, so it always has to sign in.',
-  proxy: 'This connection comes through a reverse proxy the app doesn’t know, so it always has to sign in. List the proxy in BOARDIE_TRUSTED_PROXIES to change that.',
   hidden: 'Docker hides where this connection comes from, so it doesn’t count as local and has to sign in.',
   address: 'This isn’t the app’s own address, so it always has to sign in here.',
 }
@@ -282,18 +283,26 @@ function SignIn() {
     load() // whether this connection counts as local
   }
   const link = async () => { const r = await run<{ url: string }>('POST', '/oidc/start', { link: true }); if (r) location.assign(r.url); return r }
+  // Where nobody has to sign in, everything can still be read, so nothing is thrown away.
+  const open = s.local && s.localSignIn === 'skip'
+  const leaveNow = async () => { const ok = await run('DELETE', '/session'); if (ok) { if (!open) forget(); location.assign('/') } return ok }
+  const signOut = async () => {
+    if (open || !anyKept()) return leaveNow()
+    question.value = { title: 'Sign out?', text: 'This browser has descriptions or comments that aren’t saved. They will be lost.', label: 'Sign out', wait: true, yes: leaveNow }
+  }
   const name = session.value.oidcName, closed = !s.email && !s.oidcLinked
   const unlink = () => { if (!s.email && s.localSignIn !== 'skip') { problem.value = `Nobody could get in without ${name}. Add an email and password first, or choose “No sign-in”.`; return } question.value = { title: `Disconnect ${name}?`, text: s.email ? `You won’t be able to sign in with ${name} until you connect it again. Every other browser is signed out.` : `There is no password, so Boardie will only open on your local network. ${s.local ? 'Browsers on a public network are signed out.' : 'This browser isn’t on it, so it is signed out too.'}`, label: 'Disconnect', wait: true, yes: async () => { if (await run('DELETE', '/oidc')) { if (!s.email) return location.reload(); await load(); toast(`${name} is disconnected`) } } } }
   return (
     <div class="rows">
+      {s.notLocal === 'proxy' && <div class="row"><p class="alert">Boardie doesn’t know the reverse proxy in front of it, so everyone behind it counts as one visitor and has to sign in. List its address in BOARDIE_TRUSTED_PROXIES, and have it send X-Forwarded-For.</p></div>}
       <div class="row split"><div class="mid"><h3>Email and password</h3><p class="hint">{s.email || 'Not set up'}</p></div><button class="btn sm sec" ref={opener} aria-expanded={changing} onClick={() => setChanging(!changing)}>{s.email ? 'Change password' : <><Plus />Add</>}</button></div>
       {changing && (s.email ? <ChangePassword close={close} leave={leave} /> : <AddPassword close={close} leave={leave} done={load} />)}
       {name && <div class="row"><div class="mid"><h3>{name}</h3><p class="hint">{s.oidcLinked ? 'Connected' : 'Not connected yet'}</p></div>
         {s.oidcLinked ? <button class="btn sm sec" onClick={unlink}>Disconnect</button> : <Act class="btn sm sec" act={link}>Connect</Act>}</div>}
-      <div class="row"><div class="mid"><h3>On your local network</h3><p class="hint">{!closed ? fromPublic(s.localSignIn === 'skip' && s.hiddenIsLocal) : `There is no account, so anyone ${s.hiddenIsLocal ? 'who gets in' : 'on it'} can change these settings too${s.hiddenIsLocal ? '' : ', and nobody gets in from a public network'}. To change that, add an email and password.`}{!s.local && s.notLocal && <><br />{why[s.notLocal]}</>}</p>
+      <div class="row"><div class="mid"><h3>On your local network</h3><p class="hint">{!closed ? fromPublic(s.localSignIn === 'skip' && s.hiddenIsLocal) : `There is no account, so anyone ${s.hiddenIsLocal ? 'who gets in' : 'on it'} can change these settings too${s.hiddenIsLocal ? '' : ', and nobody gets in from a public network'}. To change that, add an email and password.`}{why[s.notLocal!] && <><br />{why[s.notLocal!]}</>}</p>
         <div class="opts"><Networks value={s.localSignIn === 'unset' ? 'ask' : s.localSignIn} pick={pick} only={closed} /></div>
         {s.localSignIn === 'skip' && (s.hiddenIsLocal || s.notLocal === 'hidden') && <HiddenVisits on={s.hiddenIsLocal} off={closed && s.hiddenIsLocal} set={hide} />}</div></div>
-      {!closed && <div class="row"><div class="mid"><h3>This browser</h3><p class="hint">You’re signed in.</p></div><Act class="btn sm sec" act={async () => { const ok = await run('DELETE', '/session'); if (ok) location.assign('/'); return ok }}>Sign out</Act></div>}
+      {!closed && <div class="row"><div class="mid"><h3>This browser</h3><p class="hint">You’re signed in.</p></div><Act class="btn sm sec" act={signOut}>Sign out</Act></div>}
     </div>
   )
 }
@@ -337,6 +346,7 @@ const Appearance = () => (
   <div class="rows">
     <Seg class="themes" label="Theme" options={themes} value={theme.value} pick={setTheme} />
     <div class="row"><div class="mid"><h3 id="seasonal">Seasonal surprises</h3><p class="hint">Small extras for the time of year, such as snow in winter.</p></div><button class="switch" role="switch" aria-checked={seasonal.value} aria-labelledby="seasonal" onClick={() => setSeasonal(!seasonal.value)}><span /></button></div>
+    <div class="row"><div class="mid"><h3 id="letters">Single-letter shortcuts</h3><p class="hint">Keys such as N for a new card. Turn them off if you control the browser by voice.</p></div><button class="switch" role="switch" aria-checked={letters.value} aria-labelledby="letters" onClick={() => setLetters(!letters.value)}><span /></button></div>
     {(offer.value || apple) && <div class="row"><div class="mid"><h3>{title}</h3><p class="hint"><About /></p></div>{offer.value && <button class="btn sm sec" onClick={install}>Set it up</button>}</div>}
   </div>
 )

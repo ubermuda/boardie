@@ -5,6 +5,7 @@ import { Archive, LayoutGrid } from 'lucide'
 import { newBoard } from './boards'
 import { Menu } from './cardmenu'
 import { drag } from './drag'
+import { letters } from './keyboard'
 import { go, path } from './router'
 import { boardPath, canEdit, loadBoard, loadBoards, shownBoards, watchBoards } from './store'
 import { icon, Logo, Plus } from './ui'
@@ -20,7 +21,7 @@ export function Switcher({ board }: { board: string | undefined }) {
   useLayoutEffect(() => setOpen(null), [path.value])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() !== 'b' || e.metaKey || e.ctrlKey || e.altKey || drag.peek() || /^(INPUT|TEXTAREA)$/.test((e.target as Element).tagName) || document.querySelector('dialog[open], [role=menu]:not([inert], [inert] *)')) return
+      if (!letters.value || e.key.toLowerCase() !== 'b' || e.metaKey || e.ctrlKey || e.altKey || drag.peek() || /^(INPUT|TEXTAREA)$/.test((e.target as Element).tagName) || document.querySelector('dialog[open], [role=menu]:not([inert], [inert] *)')) return
       e.preventDefault(); show(true)
     }
     addEventListener('keydown', key)

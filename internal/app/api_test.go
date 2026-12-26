@@ -180,3 +180,37 @@ func TestBoardsOverTheAPI(t *testing.T) {
 	c.ok("DELETE", "/api/v1/cards/"+id, nil, nil)
 	c.fails(404, "GET", "/api/v1/cards/"+id, nil)
 }
+
+// A quiet board must not look like a lost connection because others are busy.
+func TestQuietBoardWhileOthersAreBusy(t *testing.T) {
+	in := start(t)
+	in.app.API.Heartbeat = 200 * time.Millisecond
+	owner := in.setUp()
+	var quiet, busy struct{ ID string }
+	owner.ok("POST", "/api/v1/boards", obj{"name": "Quiet"}, &quiet)
+	owner.ok("POST", "/api/v1/boards", obj{"name": "Busy"}, &busy)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	res, err := owner.http.Do(owner.request("GET", "/api/v1/events?board="+quiet.ID, nil).WithContext(ctx))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	pings := make(chan bool, 100)
+	go func() {
+		defer close(pings)
+		for lines := bufio.NewScanner(res.Body); lines.Scan(); {
+			if lines.Text() == "event: ping" {
+				pings <- true
+			}
+		}
+	}()
+	for began, i := time.Now(), 0; time.Since(began) < 1500*time.Millisecond; i++ {
+		owner.ok("PATCH", "/api/v1/boards/"+busy.ID, obj{"name": "Busy " + strconv.Itoa(i)}, nil)
+		time.Sleep(20 * time.Millisecond)
+	}
+	// One came when it connected.
+	if n := len(pings); n < 4 || n > 20 {
+		t.Fatalf("got %d signs of life", n)
+	}
+}

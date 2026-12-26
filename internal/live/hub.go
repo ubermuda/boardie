@@ -12,8 +12,11 @@ import (
 )
 
 const (
-	kept  = 1024 // recent events held in memory for each owner
-	batch = 500
+	// Recent events held in memory for each owner. Older ones come from the database.
+	kept     = 1024
+	keptSize = 8 << 20
+	// batch is small because an event can have a whole description in it.
+	batch = 50
 )
 
 type Hub struct {
@@ -25,6 +28,8 @@ type Hub struct {
 	handlers []func(ctx context.Context, owner core.ID, e core.Event)
 	access   context.Context // see Access
 	doubt    context.CancelFunc
+
+	pulling sync.Mutex // so that events are handled one at a time
 }
 
 type topic struct {
@@ -32,6 +37,7 @@ type topic struct {
 	events []core.Event  // the most recent ones, without holes
 	last   int64         // sequence number of the newest event seen
 	wake   chan struct{} // closed when events arrive
+	again  *time.Timer   // when to try again after an error, see pull
 }
 
 func NewHub(j core.Journal, f core.Feed) *Hub {
@@ -94,26 +100,42 @@ func (h *Hub) notify(ctx context.Context, owner core.ID, seq int64) {
 	h.pull(ctx, owner, t)
 }
 
-// pull loads what is new. Only the feed's goroutine calls it.
+// retry is how long to wait after new events couldn't be read.
+const retry = time.Second
+
+// pull loads what is new. After an error it tries again by itself, because the
+// next event, which would bring the others along, can be a long time away.
 func (h *Hub) pull(ctx context.Context, owner core.ID, t *topic) {
+	h.pulling.Lock()
+	defer h.pulling.Unlock()
+	if t.again != nil {
+		t.again.Stop()
+		t.again = nil
+	}
+	if err := h.load(ctx, owner, t); err != nil && ctx.Err() == nil {
+		slog.Warn("reading new events failed, trying again", "error", err)
+		t.again = time.AfterFunc(retry, func() { h.pull(ctx, owner, t) })
+	}
+}
+
+func (h *Hub) load(ctx context.Context, owner core.ID, t *topic) error {
 	for {
 		t.mu.Lock()
 		last := t.last
 		t.mu.Unlock()
 		events, ok, err := h.journal.Since(ctx, owner, last, batch)
 		if err != nil {
-			slog.Warn("reading new events failed", "error", err)
-			return
+			return err
 		}
 		if len(events) == 0 {
-			return
+			return nil
 		}
 		t.mu.Lock()
 		if !ok {
 			t.events = nil
 		}
 		t.events = append(t.events, events...)
-		if n := len(t.events) - kept; n > 0 {
+		if n := tooMany(t.events); n > 0 {
 			t.events = append([]core.Event(nil), t.events[n:]...)
 		}
 		t.last = events[len(events)-1].Seq
@@ -126,9 +148,24 @@ func (h *Hub) pull(ctx context.Context, owner core.ID, t *topic) {
 			}
 		}
 		if len(events) < batch {
-			return
+			return nil
 		}
 	}
+}
+
+// tooMany returns how many of the oldest events have to go.
+func tooMany(events []core.Event) int {
+	size := 0
+	for i := len(events) - 1; i >= 0; i-- {
+		size += 512 // roughly, for everything but the new values
+		for _, c := range events[i].Changes {
+			size += 64 + len(c.Value)
+		}
+		if size > keptSize || len(events)-i > kept {
+			return i + 1
+		}
+	}
+	return 0
 }
 
 func (h *Hub) topic(ctx context.Context, owner core.ID) (*topic, error) {

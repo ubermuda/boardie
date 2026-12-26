@@ -4,12 +4,12 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/base64"
 	"log/slog"
 	"net/mail"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ubermuda/boardie/internal/core"
@@ -19,7 +19,10 @@ import (
 // "You".
 const OwnerName = "Owner"
 
-const resetTime = time.Hour
+const (
+	resetTime  = time.Hour
+	resetPause = 5 * time.Minute // between two emails
+)
 
 type Service struct {
 	store   Store
@@ -27,6 +30,9 @@ type Service struct {
 	journal core.Journal
 	mailer  Mailer
 	baseURL string
+
+	mu       sync.Mutex
+	mailedAt time.Time // the last reset link
 }
 
 func NewService(store Store, tx core.Transactor, journal core.Journal, mailer Mailer, baseURL string) *Service {
@@ -196,37 +202,56 @@ func (s *Service) ChangePassword(ctx context.Context, current, next string) erro
 	} else if !ok {
 		return core.Invalid("The current password isn’t right.")
 	}
-	return s.setPassword(ctx, next, func(*Account) error { return nil })
+	return s.setPassword(ctx, next, func(context.Context, *Account) error { return nil })
 }
 
-func (s *Service) setPassword(ctx context.Context, password string, allowed func(*Account) error) error {
+func (s *Service) setPassword(ctx context.Context, password string, allowed func(context.Context, *Account) error) error {
 	hash, err := hashPassword(ctx, password)
 	if err != nil {
 		return err
 	}
 	return s.update(ctx, func(ctx context.Context, a *Account) error {
-		if err := allowed(a); err != nil {
+		if err := allowed(ctx, a); err != nil {
 			return err
 		}
-		a.PasswordHash, a.ResetHash, a.ResetUntil = hash, nil, nil
+		a.PasswordHash = hash
+		if err := s.store.DeleteResetLinks(ctx); err != nil {
+			return err
+		}
 		return s.store.EndSessions(ctx)
 	})
 }
 
-// NewResetLink returns a link that sets a new password. It works once, for an hour.
+// NewResetLink returns a link that sets a new password, for an hour. Others that were made
+// before keep working, until one of them is used.
 func (s *Service) NewResetLink(ctx context.Context) (string, error) {
-	token := rand.Text()
-	err := s.update(ctx, func(_ context.Context, a *Account) error {
-		until := core.Now().Add(resetTime)
-		a.ResetHash, a.ResetUntil = hash(token), &until
-		return nil
-	})
+	if _, err := s.store.Account(ctx); err != nil {
+		return "", err
+	}
+	token, now := rand.Text(), core.Now()
 	// After the #, so it stays out of server and proxy logs.
-	return s.baseURL + "/reset#" + token, err
+	return s.baseURL + "/reset#" + token, s.store.AddResetLink(ctx, hash(token), now.Add(resetTime), now)
 }
 
-// SendReset emails a reset link when the address is the account's. It never
-// tells the caller whether it was.
+// mayMail says whether enough time has passed since the last reset email, and counts this
+// one. When it can't be sent, undo lets the person try again.
+func (s *Service) mayMail() (undo func(), ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	last := s.mailedAt
+	if time.Since(last) < resetPause {
+		return nil, false
+	}
+	s.mailedAt = time.Now()
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.mailedAt = last
+	}, true
+}
+
+// SendReset emails a reset link when the address is the account's, unless one was sent a
+// moment ago. It never tells the caller whether it did.
 func (s *Service) SendReset(ctx context.Context, email string) error {
 	if s.mailer == nil {
 		return core.Invalid("This install can’t send email. Run “boardie reset-password” on the server instead.")
@@ -241,8 +266,13 @@ func (s *Service) SendReset(ctx context.Context, email string) error {
 	if a.Email == "" || !strings.EqualFold(strings.TrimSpace(email), a.Email) {
 		return nil
 	}
+	undo, ok := s.mayMail()
+	if !ok {
+		return nil
+	}
 	link, err := s.NewResetLink(ctx)
 	if err != nil {
+		undo()
 		return err
 	}
 	// In the background: waiting would show that the address matched.
@@ -256,6 +286,7 @@ func (s *Service) SendReset(ctx context.Context, email string) error {
 			Link:    link,
 			Note:    "The link works once, for one hour. If you didn’t ask for it, you can ignore this email.",
 		}); err != nil {
+			undo()
 			slog.Error("sending the password reset email failed", "error", err)
 		}
 	}()
@@ -265,8 +296,12 @@ func (s *Service) SendReset(ctx context.Context, email string) error {
 // ResetPassword sets a new password with the secret from a reset link. An
 // install without an email needs one too.
 func (s *Service) ResetPassword(ctx context.Context, token, email, password string) error {
-	return s.setPassword(ctx, password, func(a *Account) (err error) {
-		if a.ResetUntil == nil || core.Now().After(*a.ResetUntil) || subtle.ConstantTimeCompare(a.ResetHash, hash(token)) != 1 {
+	return s.setPassword(ctx, password, func(ctx context.Context, a *Account) error {
+		ok, err := s.store.HasResetLink(ctx, hash(token), core.Now())
+		if err != nil {
+			return err
+		}
+		if !ok {
 			return core.Invalid("This link has expired or was already used. Ask for a new one.")
 		}
 		if a.Email == "" {
@@ -435,7 +470,7 @@ func (s *Service) ChangeAgent(ctx context.Context, id core.ID, name, icon *strin
 		if err != nil {
 			return core.Change{}, err
 		}
-		i := slices.IndexFunc(others, func(o Agent) bool { return o.ID == id })
+		i := slices.IndexFunc(others, func(o Agent) bool { return o.ID == id.Clean() })
 		if i < 0 {
 			return core.Change{}, core.NotFound("That agent or script isn’t connected.")
 		}
@@ -469,7 +504,7 @@ func (s *Service) ChangeAgent(ctx context.Context, id core.ID, name, icon *strin
 // Disconnect removes an agent's access at once. What it did stays.
 func (s *Service) Disconnect(ctx context.Context, id core.ID) error {
 	return s.writeAgent(ctx, "agent.disconnected", func(ctx context.Context, a core.Actor) (core.Change, error) {
-		return core.Gone("agent", id), s.store.DeleteAgent(ctx, a.OwnerID, id)
+		return core.Gone("agent", id.Clean()), s.store.DeleteAgent(ctx, a.OwnerID, id)
 	})
 }
 

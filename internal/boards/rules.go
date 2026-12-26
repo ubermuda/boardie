@@ -74,7 +74,7 @@ func place(siblings []List, p Placement) (string, error) {
 	}
 	i := len(siblings)
 	if p.After != nil {
-		i = slices.IndexFunc(siblings, func(l List) bool { return l.ID == *p.After }) + 1
+		i = slices.IndexFunc(siblings, func(l List) bool { return l.ID == p.After.Clean() }) + 1
 		if i == 0 {
 			return "", core.Invalid("The list to place it after isn’t on this board.")
 		}

@@ -3,7 +3,11 @@ node_modules/
 /internal/web/dist/*
 !/internal/web/dist/.gitkeep
 /data/
-.env
+.env*
+!.env.example
+*.db
+*.db-*
+compose.override.yaml
 .DS_Store
 *.log
 /backups/

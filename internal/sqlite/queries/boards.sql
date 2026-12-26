@@ -215,17 +215,20 @@ WHERE b.owner_id = ?1 AND h.id = ?2 AND h.previous_description IS NOT NULL;
 
 -- name: Archived :many
 SELECT CAST('card' AS text) AS kind, c.id, CAST(b.code || '-' || c.number AS text) AS code, c.title AS name, b.id AS board_id, b.name AS board_name, l.name AS list_name,
-       CAST(0 AS integer) AS count, c.archived_at
+       CAST(0 AS integer) AS count, CAST(0 AS integer) AS earlier, CAST('[]' AS text) AS earlier_names, c.archived_at
 FROM cards c JOIN boards b ON b.id = c.board_id JOIN lists l ON l.id = c.list_id
 WHERE b.owner_id = sqlc.arg(owner_id) AND c.archived_at < sqlc.arg(before) AND (CAST(sqlc.arg(only_kind) AS text) = '' OR CAST(sqlc.arg(only_kind) AS text) = 'card')
 UNION ALL
 SELECT 'list', l.id, '', l.name, b.id, b.name, '',
-       (SELECT count(*) FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NULL), l.archived_at
+       (SELECT count(*) FROM cards c WHERE c.list_id = l.id),
+       (SELECT count(*) FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NOT NULL),
+       (SELECT json_group_array(n.title) FROM (
+                SELECT c.title FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NOT NULL ORDER BY c.archived_at DESC, c.id LIMIT 3) n), l.archived_at
 FROM lists l JOIN boards b ON b.id = l.board_id
 WHERE b.owner_id = sqlc.arg(owner_id) AND l.archived_at < sqlc.arg(before) AND (CAST(sqlc.arg(only_kind) AS text) = '' OR CAST(sqlc.arg(only_kind) AS text) = 'list')
 UNION ALL
 SELECT 'board', b.id, b.code, b.name, b.id, b.name, '',
-       (SELECT count(*) FROM lists l WHERE l.board_id = b.id AND l.archived_at IS NULL), b.archived_at
+       (SELECT count(*) FROM lists l WHERE l.board_id = b.id AND l.archived_at IS NULL), 0, '[]', b.archived_at
 FROM boards b
 WHERE b.owner_id = sqlc.arg(owner_id) AND b.archived_at < sqlc.arg(before) AND (CAST(sqlc.arg(only_kind) AS text) = '' OR CAST(sqlc.arg(only_kind) AS text) = 'board')
 ORDER BY archived_at DESC LIMIT sqlc.arg(max);

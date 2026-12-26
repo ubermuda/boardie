@@ -1,6 +1,7 @@
 // Used by scripts/check-install.
 import fs from 'node:fs'
 import { createHash, randomBytes } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
 import assert from 'node:assert/strict'
 const [, , step, state] = process.argv
 const base = process.env.BOARDIE_URL
@@ -9,7 +10,7 @@ let cookie = ''
 async function call(method, path, body) {
   const form = body instanceof FormData
   const r = await fetch(base + path, { method, headers: { cookie, ...(form ? {} : { 'Content-Type': 'application/json' }) }, body: form ? body : body && JSON.stringify(body) })
-  cookie = r.headers.getSetCookie()[0]?.split(';')[0] ?? cookie
+  cookie = r.headers.getSetCookie().find((c) => !c.includes('-known='))?.split(';')[0] ?? cookie
   const b = Buffer.from(await r.arrayBuffer())
   assert.ok(r.ok, `${method} ${path}: ${r.status} ${b.subarray(0, 300)}`)
   return r.headers.get('content-type')?.includes('json') ? JSON.parse(b) : b
@@ -31,7 +32,11 @@ if (step === 'fill') {
   await attach(c.id, 'notes.txt', 'Some notes')
   await attach(c.id, 'large.bin', randomBytes(20 << 20))
   const source = await call('GET', '/source.tar.gz')
-  assert.ok(source.length > 100_000, 'the source is offered')
+  const files = (text) => text.split('\n').filter((f) => f && !f.endsWith('/')).sort()
+  const packed = files(execFileSync('tar', ['tz'], { input: source }).toString()).map((f) => f.replace(/^boardie\//, ''))
+  // The demo is a program of its own. A new file or folder at the top needs a line in .dockerignore.
+  const known = files(execFileSync('git', ['ls-files', '-co', '--exclude-standard']).toString()).filter((f) => !f.startsWith('demo/') && fs.existsSync(f))
+  assert.deepEqual(packed.sort(), known, 'the source is every file that belongs to the repository, and no other')
   const s = { board: b.id, card: c.id }
   fs.writeFileSync(state, JSON.stringify({ ...s, all: await everything(s) }))
 } else if (step === 'empty') {

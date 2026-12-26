@@ -40,9 +40,6 @@ func visitor(ctx context.Context) Visitor {
 	return v
 }
 
-// VisitorOf returns who a request that passed Identify comes from.
-func VisitorOf(r *http.Request) Visitor { return visitor(r.Context()) }
-
 var sameOrigin = http.NewCrossOriginProtection()
 
 // Identify finds out who a request comes from. A key is judged on its own: one
@@ -60,6 +57,9 @@ func (s *Server) Identify(next http.Handler) http.Handler {
 		if err != nil {
 			s.sessions.ErrorFunc(w, r, err)
 			return
+		}
+		if s.sessions.GetString(r.Context(), sessionOwner) != "" {
+			s.remember(w, r)
 		}
 		proceed(w, r, v)
 	}))
@@ -81,6 +81,9 @@ func (s *Server) Identify(next http.Handler) http.Handler {
 				return err == nil
 			}})
 			return
+		}
+		if a, unknown := s.Network.UnknownProxy(r); unknown {
+			s.proxies.warn(a)
 		}
 		// Other websites can't use the browser's session or place on the network.
 		if sameOrigin.Check(r) != nil {

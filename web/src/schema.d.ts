@@ -533,7 +533,7 @@ export interface paths {
          *
          *     - `change`: something changed. The data is an Event and the ID is its sequence number.
          *     - `reset`: events after the one you gave are no longer kept. Load what you need again and continue from the `seq` in the data.
-         *     - `ping`: sent every 15 seconds when it is quiet. The first one comes at once, and its `seq` is the last event from before you connected. Its `version` is the version of Boardie that is running.
+         *     - `ping`: sent when there was nothing else to send for 15 seconds, also while other boards change. The first one comes at once, and its `seq` is the last event from before you connected. Its `version` is the version of Boardie that is running.
          *
          *     To miss nothing, load a board or card first, then pass its `seq` as `after`. When reconnecting, pass the last ID you saw, as `after` or in the Last-Event-ID header. Events are kept for 7 days. The stream ends as soon as you lose access.
          */
@@ -613,7 +613,7 @@ export interface paths {
         post?: never;
         /**
          * Delete an archived list
-         * @description Deletes its cards too, for good.
+         * @description Deletes its cards too, for good, also those that were archived before it.
          */
         delete: operations["delete-list"];
         options?: never;
@@ -768,7 +768,7 @@ export interface paths {
         put?: never;
         /**
          * Email a link to choose a new password
-         * @description The answer is the same whether or not the address is right.
+         * @description At most one every 5 minutes. The answer is the same whether or not the address is right.
          */
         post: operations["forgot-password"];
         delete?: never;
@@ -1010,9 +1010,16 @@ export interface components {
             code?: string;
             /**
              * Format: int64
-             * @description Cards in an archived list, or lists in an archived board
+             * @description All cards in an archived list, or lists in an archived board
              */
             count: number;
+            /**
+             * Format: int64
+             * @description For lists, how many of its cards were archived before it. Restoring the list leaves them in the archive, and deleting it deletes them too
+             */
+            earlier: number;
+            /** @description The titles of those cards, latest first, at most 3 */
+            earlierNames?: string[];
             id: string;
             /** @description For cards, the list it was in */
             listName?: string;

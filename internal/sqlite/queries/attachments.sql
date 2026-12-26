@@ -18,3 +18,6 @@ DELETE FROM attachments WHERE card_id = ?1;
 
 -- name: UsedFileKeys :many
 SELECT file_key FROM attachments WHERE file_key IN (sqlc.slice(keys));
+
+-- name: InstallID :one
+SELECT id FROM install;

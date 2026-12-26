@@ -9,6 +9,11 @@ it('shows task lists as checkboxes that cannot be clicked', () => {
   expect(boxes.map((b) => [b.type, b.checked, b.disabled])).toEqual([['checkbox', false, true], ['checkbox', true, true]])
 })
 
+it('names a checkbox after its own line', () => {
+  const boxes = [...page('- [ ] Buy **white** paint\n  - [x] And a "brush"\n- [ ] Clean up\n\n  <script>alert(1)</script>').querySelectorAll('input')]
+  expect(boxes.map((b) => b.getAttribute('aria-label'))).toEqual(['Buy white paint', 'And a "brush"', 'Clean up'])
+})
+
 it('makes any other input a checkbox too', () => {
   const box = page('<input type="password" name="p" value="v" onfocus="alert(1)" autofocus>').querySelector('input')!
   expect(box.getAttributeNames().sort()).toEqual(['disabled', 'type'])

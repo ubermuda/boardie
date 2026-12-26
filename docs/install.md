@@ -54,6 +54,12 @@ Remove the `db` service from `compose.yaml` and point `BOARDIE_DATABASE_URL` at
 your server. Versions 15 to 19 work. The user must own its database, because
 the app creates and updates its own tables when it starts.
 
+### What the containers may do
+
+In both compose files of the repository, the containers can only write to their volumes, and run without the
+special rights that Docker gives by default. If you change `BOARDIE_FILES` to another folder,
+mount a volume there.
+
 ### Without Docker
 
 `just build` makes one program for this computer's system in `./bin/boardie`, with the
@@ -74,8 +80,16 @@ Then list the proxy's address in `BOARDIE_TRUSTED_PROXIES`, as IPs or ranges:
 BOARDIE_TRUSTED_PROXIES=172.26.0.0/16
 ```
 
+Without it, everyone behind the proxy counts as one visitor. The log and Settings, Sign-in say
+so when that happens. The limit on wrong passwords is then shared too, except by browsers that
+have signed in before: each of those has its own.
+
 Only list proxies that you run. The app believes what they say about where a
 visitor is, and that decides which visits count as local.
+
+When `BOARDIE_URL` starts with `https://` and has no port, Boardie tells browsers to only use
+HTTPS for that host name, until 30 days after the last visit. That goes for every port, so
+give Boardie a host name of its own if something else there uses plain HTTP.
 
 ## Give it its own icon and window
 
@@ -136,7 +150,7 @@ why:
 | `BOARDIE_ONLY_LOCAL` | `false` | Count visits that Docker hides as local, see above |
 | `BOARDIE_FILES` | `/data/files` | Folder for attachments, or an S3 bucket |
 | `BOARDIE_MAX_UPLOAD_MB` | `25` | Largest attachment |
-| `BOARDIE_REQUESTS_PER_MINUTE` | `600` | Limit for each agent, script, or browser |
+| `BOARDIE_REQUESTS_PER_MINUTE` | `600` | Limit for each agent, script, or browser. Browsers that never signed in are counted by address |
 | `BOARDIE_SMTP_HOST`, `_PORT`, `_USERNAME`, `_PASSWORD`, `_FROM` | port `587` | To email a link when you forget your password |
 | `BOARDIE_RELEASES_URL` | this project on GitHub | Where to ask for the latest release, such as for a fork |
 | `BOARDIE_OIDC_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_NAME` | | To also sign in with OpenID Connect |
@@ -176,6 +190,8 @@ docker compose pull && docker compose up -d
 ```
 
 To run the code you have instead of a published version, use `docker compose up -d --build`.
+The image then offers that code for download at `/source.tar.gz`, as the license asks, with
+your changes but without your settings: `.dockerignore` lists what goes in.
 
 `BOARDIE_VERSION` in `.env` keeps you on one version, such as `0.1.0`. Without it
 you get the latest release each time you pull.
@@ -201,12 +217,14 @@ scripts/backup                    # saves in backups/<date and time>
 scripts/restore backups/<folder>
 ```
 
-A backup is two files, the database and the attachments. The app keeps running while
+A backup is two files, the database and the attachments, including
+[what was removed](#removed-attachments) in the last 30 days. The app keeps running while
 it is made. The script fails if the end of one of them is missing. Keep copies on another
 machine, together with your `.env`. Copying the database's volume or the SQLite file while
 the app runs doesn't make a usable backup.
 
-Restoring replaces everything in the install. It reads the whole backup first, and replaces
+Restoring replaces everything in the install. Files that were attached after the backup was
+made go in the trash. It reads the whole backup first, and replaces
 nothing if a part is missing. `scripts/check-backup backups/<folder>` only does that check.
 To move to a new server, copy this folder with your `.env` and the backup there, then run
 `scripts/restore`. Backups contain everything on your boards, so keep them private. A backup
@@ -214,6 +232,8 @@ goes back into the kind of database it came from.
 
 These scripts cover the setups in `compose.yaml` and `compose.sqlite.yaml`. With your own
 PostgreSQL, use its `pg_dump` and `pg_restore`; with S3, use your provider's copies.
+When you restore only the database, attachments that were removed in the last 30 days come
+back with it.
 Without Docker, `boardie backup >boardie.db` writes a copy of the SQLite database, also
 while the server runs. `boardie restore <boardie.db` puts it back, once the server is
 stopped.
@@ -230,10 +250,26 @@ then incomplete.
 
 `scripts/check-install` tries all this on a copy that it removes afterwards.
 
+### Removed attachments
+
+Removing an attachment, or deleting its card, puts the file in the folder `trash` next to
+`attachments`. Boardie deletes it after 30 days. The app doesn't show the trash. To delete
+something for good right away, also delete it there.
+
+Every database has its own ID, and Boardie only cleans up files that were attached with the
+database it runs on. So starting it with an empty or an old database by mistake doesn't
+remove any attachments. **This is new in 0.13.** Version 0.12.1 and older remove all files
+that their database doesn't know, so never start them with another database and the files
+of this one.
+
+A restored backup has the same ID as the original. If you run both, for example to try
+something, give the second one its own folder or S3 bucket.
+
 ## Move to the other database
 
 This copies everything: boards, history, the account, agents, and their keys. The
-attachments stay where they are. The old database keeps everything, so you can go back.
+attachments stay where they are. The old database keeps everything, so you can go back,
+but it doesn't know what you added since.
 If it is from an older version, its tables are brought up to date first, as when you
 update the app.
 

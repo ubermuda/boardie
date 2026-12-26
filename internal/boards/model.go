@@ -123,15 +123,17 @@ type Found struct {
 }
 
 type ArchivedItem struct {
-	Type       string    `json:"type" enum:"card,list,board"`
-	ID         core.ID   `json:"id"`
-	Code       string    `json:"code,omitempty" doc:"For cards and boards"`
-	Name       string    `json:"name"`
-	BoardID    core.ID   `json:"boardId"`
-	BoardName  string    `json:"boardName"`
-	ListName   string    `json:"listName,omitempty" doc:"For cards, the list it was in"`
-	Count      int       `json:"count" doc:"Cards in an archived list, or lists in an archived board"`
-	ArchivedAt time.Time `json:"archivedAt"`
+	Type         string    `json:"type" enum:"card,list,board"`
+	ID           core.ID   `json:"id"`
+	Code         string    `json:"code,omitempty" doc:"For cards and boards"`
+	Name         string    `json:"name"`
+	BoardID      core.ID   `json:"boardId"`
+	BoardName    string    `json:"boardName"`
+	ListName     string    `json:"listName,omitempty" doc:"For cards, the list it was in"`
+	Count        int       `json:"count" doc:"All cards in an archived list, or lists in an archived board"`
+	Earlier      int       `json:"earlier" doc:"For lists, how many of its cards were archived before it. Restoring the list leaves them in the archive, and deleting it deletes them too"`
+	EarlierNames []string  `json:"earlierNames,omitempty" doc:"The titles of those cards, latest first, at most 3"`
+	ArchivedAt   time.Time `json:"archivedAt"`
 }
 
 var (

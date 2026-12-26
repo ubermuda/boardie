@@ -139,6 +139,17 @@ func (q *Queries) InsertAttachment(ctx context.Context, arg InsertAttachmentPara
 	return err
 }
 
+const installID = `-- name: InstallID :one
+SELECT id FROM install
+`
+
+func (q *Queries) InstallID(ctx context.Context) (core.ID, error) {
+	row := q.db.QueryRow(ctx, installID)
+	var id core.ID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const usedFileKeys = `-- name: UsedFileKeys :many
 SELECT file_key FROM attachments WHERE file_key = ANY($1::text[])
 `

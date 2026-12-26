@@ -69,8 +69,10 @@ Every change has a number, which comes first on its line, and is "seq" with
 "boardie board show --json" is a place to start from, too.
 
 --remember keeps that number in a file instead, so the same command continues
-where it stopped. The first time, it starts with new changes. Use another file for
-each thing you watch.
+where it stopped. The first time, it starts with new changes. To start somewhere
+else, write a number in the file. Use another file for each thing you watch. The
+number is saved when a change is shown. To get a change again when you were stopped
+before you dealt with it, use --since, and keep the number yourself.
 
 Changes are kept for 7 days. When some that you haven't seen are gone, a line of
 the type "reset" says so. Look at the board again, and continue from its number.
@@ -388,7 +390,7 @@ func (w *watch) find(ctx context.Context) error {
 		for _, ref := range f.refs {
 			// Also an ID is looked up: a list that isn't there would be waited for
 			// without end.
-			id := core.ID(ref)
+			id := core.ID(ref).Clean()
 			if !slices.ContainsFunc(all, func(l found) bool { return l.id == id }) {
 				l, err := pick("list", ref, all)
 				if err != nil {

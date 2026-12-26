@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"context"
 	"crypto/rand"
 	"fmt"
 	"maps"
@@ -9,7 +10,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ubermuda/boardie/internal/access"
 	"github.com/ubermuda/boardie/internal/config"
+	"github.com/ubermuda/boardie/internal/core"
 	"github.com/ubermuda/boardie/internal/database"
 )
 
@@ -423,4 +426,51 @@ func TestAskingEveryoneWithTheFirstPassword(t *testing.T) {
 		t.Fatalf("%+v", v)
 	}
 	laura.want("signed-out")
+}
+
+// A request that is under way when somebody gets their first password doesn't count as theirs
+// any more, though its browser could be them when it came in.
+func TestAFirstPasswordEndsWhatIsUnderWay(t *testing.T) {
+	p := startProvider(t)
+	in, _ := trusting(t, p.set)
+	laura := in.laura()
+	service, id := in.app.Access, core.ID(laura.session().Person.ID)
+	was, err := service.Person(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	late := access.WithRound(core.WithActor(t.Context(), was.Actor()), was)
+
+	// Eve comes back from the provider as Laura, who adds a password at that moment.
+	eve := in.from("192.168.1.66")
+	eve.ok("POST", "/api/v1/people", obj{"name": "Eve"}, nil)
+	state := p.start(eve, true, "")
+	eve.become(string(id))
+	p.subject = "eve"
+	p.during = func() { laura.ok("PUT", "/api/v1/password", add("laura"), nil) }
+	if to := p.back(eve, state); to == connected {
+		t.Fatal("it is connected")
+	}
+	p.during = nil
+	eve.want("who")
+	if p.visit(in.from(outside), false) != "/sign-in?oidc=not-linked" {
+		t.Fatal("Eve gets in as Laura")
+	}
+
+	_, _, one := service.AddAgent(late, "Late", false)
+	two := service.ApproveAgent(late, "Later", "", false, func(context.Context, access.Agent) error { return nil })
+	name := "Eve's"
+	_, three := service.ChangeMe(late, &name, nil, nil)
+	_, four := service.UnlinkOIDC(late)
+	for i, err := range []error{one, two, three, four} {
+		if core.KindOf(err) != core.KindUnauthorized {
+			t.Errorf("%d: %v", i, err)
+		}
+	}
+	if err := service.MayLink(late); core.KindOf(err) != core.KindForbidden {
+		t.Error(err)
+	}
+	if len(laura.agents()) != 0 || laura.session().Person.Name != "Laura" {
+		t.Fatal("something was saved")
+	}
 }

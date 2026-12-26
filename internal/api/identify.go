@@ -59,6 +59,12 @@ func (s *Server) Identify(next http.Handler) http.Handler {
 		if v.Actor.OwnerID != "" {
 			ctx = core.WithActor(ctx, v.Actor)
 		}
+		// Agents have no session, so no round either.
+		if p := v.Person; p.ID != "" {
+			ctx = access.WithRound(ctx, p)
+		} else if v.Known.ID != "" {
+			ctx = access.WithRound(ctx, v.Known)
+		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	}
 	browser := s.sessions.LoadAndSave(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

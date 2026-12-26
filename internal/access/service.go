@@ -233,7 +233,12 @@ func (s *Service) updateMe(ctx context.Context, fn func(ctx context.Context, p *
 	if a.Automated() {
 		return Person{}, core.Forbidden("Only a person can do this.")
 	}
-	return s.update(ctx, a.PersonID, fn)
+	return s.update(ctx, a.PersonID, func(ctx context.Context, p *Person) error {
+		if ended(ctx, *p) {
+			return core.Unauthorized("Sign in first.")
+		}
+		return fn(ctx, p)
+	})
 }
 
 func canGetIn(a Account, p Person) error {
@@ -705,6 +710,11 @@ func (s *Service) writeAgent(ctx context.Context, event string, fn func(context.
 	return s.tx.InTx(ctx, func(ctx context.Context) error {
 		if err := s.journal.Lock(ctx, a.OwnerID); err != nil {
 			return err
+		}
+		if p, err := s.store.Person(ctx, a.PersonID); err != nil {
+			return err
+		} else if ended(ctx, p) {
+			return core.Unauthorized("Sign in first.")
 		}
 		c, err := fn(ctx, a)
 		if err != nil {

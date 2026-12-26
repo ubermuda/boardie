@@ -47,8 +47,8 @@ to do those well:
 
 | Light | Dark |
 | --- | --- |
-| ![A board named Community garden with four lists of cards, in light colors](docs/images/board-light.png) | ![The same board in dark colors](docs/images/board-dark.png) |
-| ![An open card with a description, a checklist, and a comment from an agent, in light colors](docs/images/card-light.png) | ![The same card in dark colors](docs/images/card-dark.png) |
+| ![A board named Community garden with four lists of cards, some with the face of who has them, in light colors](docs/images/board-light.png) | ![The same board in dark colors](docs/images/board-dark.png) |
+| ![An open card assigned to Sam, with a description, a checklist, and a comment from an agent, in light colors](docs/images/card-light.png) | ![The same card in dark colors](docs/images/card-dark.png) |
 
 ## Host it
 

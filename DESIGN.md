@@ -68,6 +68,9 @@ feature does isn't design. If the reason for it isn't obvious, it gets a record 
 | `--line` | Borders |
 | `--g`, `--lc` | The board's color, the list's color |
 
+A link in formatted text is a little stronger than the accent, so that it has a contrast of 4.5
+to 1 in a dialog and in a comment, in light and dark.
+
 Corners are variables at the top of `web/src/style.css`. Always use those:
 
 | Variable | For | Size |

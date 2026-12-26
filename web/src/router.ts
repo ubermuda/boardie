@@ -5,10 +5,18 @@ export const path = signal(typeof location === 'undefined' ? '/' : location.path
 /** How signing in went in the command line tool, which ends at /sign-in. */
 export const fromCli = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('cli')
 
+/** The attachment that is shown over its card. It is only in the history, so that going back leads to the card. */
+export const viewing = signal<string | undefined>(typeof history === 'undefined' ? undefined : history.state?.file)
+export function view(file: string) {
+  history.pushState({ inApp: true, file }, '')
+  viewing.value = file
+}
+
 export function go(to: string, replace = false) {
   if (to === path.value) return
   history[replace ? 'replaceState' : 'pushState']({ inApp: true }, '', to)
   path.value = to
+  viewing.value = undefined
 }
 
 /** Shows a better address for the same page. */
@@ -24,7 +32,7 @@ export function back(to: string) {
 }
 
 if (typeof window !== 'undefined') {
-  window.addEventListener('popstate', () => { path.value = location.pathname })
+  window.addEventListener('popstate', () => { path.value = location.pathname; viewing.value = history.state?.file })
   // Plain clicks on links inside the app don't load a new page.
   document.addEventListener('click', (e) => {
     const a = (e.target as Element).closest?.('a')

@@ -28,6 +28,8 @@ export const Person = icon(User, 18)
 export const Speech = icon(MessageSquare)
 export const Clip = icon(Paperclip)
 
+export const size = (n: number) => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'
+
 /** Focuses something when it appears. */
 export const focus = (el: HTMLElement | null) => { if (el && !el.dataset.met) { el.dataset.met = 'y'; el.focus({ preventScroll: true }); el.scrollIntoView?.({ block: 'nearest' }) } }
 

@@ -29,3 +29,16 @@ func TestTimeBetweenResetEmails(t *testing.T) {
 		}
 	})
 }
+
+func TestIsKey(t *testing.T) {
+	for s, want := range map[string]bool{
+		"kb_Zm9v":      true,
+		"Zm9v.YmFy":    false,
+		"kb_Zm9v.YmFy": false, // an access token that starts like a key
+		"":             false,
+	} {
+		if got := IsKey(s); got != want {
+			t.Errorf("%q: %v", s, got)
+		}
+	}
+}

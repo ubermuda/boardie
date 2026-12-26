@@ -1,0 +1,112 @@
+// Makes the same calls to the Go server and to another one, and compares every answer, the live
+// stream, and what is in the database afterwards.
+//   node check.mjs rust
+import { DatabaseSync } from 'node:sqlite'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { follow, known, start } from './lib.mjs'
+
+const other = process.argv[2], k = known(), began = new Date().toISOString()
+const B = k.boards[50], big = k.boards[1000]
+const id = (n) => `0190a000-0000-7000-8000-${String(n).padStart(12, '0')}`
+const long = 'Naïve “quotes” <b>&amp;</b> 日本語 🐦 \\ / \u2028 tab\tend'
+
+const calls = [
+  ['GET', '/api/v1/session'], ['GET', '/api/v1/boards'],
+  ['GET', '/api/v1/boards/' + B.id], ['GET', '/api/v1/boards/' + B.id.toUpperCase()], ['GET', '/api/v1/boards/' + B.code.toLowerCase()],
+  ['GET', `/api/v1/boards/${B.id}?include=descriptions,comments`], ['GET', `/api/v1/boards/${big.code}?list=doing&list=Done&include=comments,descriptions`],
+  ['GET', `/api/v1/boards/${big.code}?list=nothing`], ['GET', `/api/v1/boards/${big.code}?list=${id(1)}`],
+  ['GET', '/api/v1/boards/NOPE'], ['GET', '/api/v1/boards/' + id(9)], ['GET', '/api/v1/boards/no-pe!'],
+  ['GET', '/api/v1/cards/' + k.full], ['GET', '/api/v1/cards/' + big.codes[7].toLowerCase()], ['GET', '/api/v1/cards/' + id(9)], ['GET', '/api/v1/cards/BO5-9999'], ['GET', '/api/v1/cards/x'],
+  // Lists
+  ['POST', `/api/v1/boards/${B.id}/lists`, { id: id(100), name: '  New   list ', color: 'sky', cardLimit: 3, after: B.lists[1] }],
+  ['POST', `/api/v1/boards/${B.id}/lists`, { id: id(100), name: 'Again' }], ['POST', `/api/v1/boards/${B.id}/lists`, { id: id(101), name: ' ' }],
+  ['POST', `/api/v1/boards/${B.id}/lists`, { id: id(102), name: 'First', first: true }], ['POST', `/api/v1/boards/${B.id}/lists`, { name: 'Both', first: true, after: B.lists[0] }],
+  ['POST', `/api/v1/boards/${B.id}/lists`, { name: 'Pink', color: 'pink' }], ['POST', `/api/v1/boards/${B.id}/lists`, { name: 7 }], ['POST', `/api/v1/boards/${B.id}/lists`, { name: 'a', other: 1 }], ['POST', `/api/v1/boards/${B.id}/lists`, '{"name":'],
+  ['PATCH', '/api/v1/lists/' + id(100), { name: 'Renamed', color: 'rose', cardLimit: 0, collapsed: true }], ['PATCH', '/api/v1/lists/' + id(100), { name: 'Renamed' }], ['PATCH', '/api/v1/lists/' + id(9), { name: 'x' }], ['PATCH', '/api/v1/lists/' + id(100), { cardLimit: 10000 }],
+  ['POST', `/api/v1/lists/${id(100)}/move`, {}], ['POST', `/api/v1/lists/${id(100)}/move`, { first: true }], ['POST', `/api/v1/lists/${id(100)}/move`, { after: B.lists[2].toUpperCase() }], ['POST', `/api/v1/lists/${id(100)}/move`, { after: id(100) }], ['POST', `/api/v1/lists/${id(100)}/move`, { after: id(9) }],
+  // Cards
+  ['POST', `/api/v1/lists/${id(100)}/cards`, { id: id(200), title: long, description: long + '\n\n' + long }], ['POST', `/api/v1/lists/${id(100)}/cards`, { id: id(200), title: 'Same' }],
+  ['POST', `/api/v1/lists/${id(100)}/cards`, { id: id(201), title: 'First', first: true }], ['POST', `/api/v1/lists/${id(100)}/cards`, { id: id(202), title: 'After', after: id(201) }],
+  ['POST', `/api/v1/lists/${id(100)}/cards`, { id: id(203), title: 'Not there', after: B.cards[0] }], ['POST', `/api/v1/lists/${id(100)}/cards`, { title: '' }], ['POST', `/api/v1/lists/${id(100)}/cards`, { title: 'x'.repeat(501) }], ['POST', `/api/v1/lists/${id(100)}/cards`, { title: 'é'.repeat(500), id: id(204) }], ['POST', `/api/v1/lists/${id(100)}/cards`, {}], ['POST', `/api/v1/lists/${id(9)}/cards`, { title: 'x' }],
+  ...Array.from({ length: 12 }, (_, i) => ['POST', `/api/v1/lists/${id(100)}/cards`, { id: id(300 + i), title: `Between ${i}`, after: id(201) }]),
+  ['PATCH', '/api/v1/cards/' + id(200), { title: 'New title', description: '# Head\n\n- [ ] one **bold** _it_\n- two [link](https://x.y "t")' }], ['PATCH', '/api/v1/cards/' + id(200), { title: 'New title' }], ['PATCH', '/api/v1/cards/' + id(200), {}],
+  ['PATCH', '/api/v1/cards/' + id(200), { replace: [{ old: 'two', new: 'three' }, { old: 'one', new: '1' }] }], ['PATCH', '/api/v1/cards/' + id(200), { replace: [{ old: 'gone', new: '' }] }], ['PATCH', '/api/v1/cards/' + id(200), { replace: [{ old: 'b', new: '' }] }], ['PATCH', '/api/v1/cards/' + id(200), { description: 'x', replace: [{ old: 'b', new: '' }] }],
+  ['PATCH', '/api/v1/cards/' + id(200), { description: '' }], ['PATCH', '/api/v1/cards/' + id(200), { description: 'A line\nand a second one that is quite a lot longer than forty characters, to change near its end' }], ['PATCH', '/api/v1/cards/' + id(200), { description: 'A line\nand a second one that is quite a lot longer than forty characters, to change close to its end' }],
+  ['POST', `/api/v1/cards/${id(200)}/move`, { listId: B.lists[0] }], ['POST', `/api/v1/cards/${id(200)}/move`, { listId: 'renamed', first: true }], ['POST', `/api/v1/cards/${id(200)}/move`, { listId: id(100), after: id(201) }], ['POST', `/api/v1/cards/${id(200)}/move`, { listId: id(100), after: id(200) }], ['POST', `/api/v1/cards/${id(200)}/move`, { listId: 'none' }], ['POST', `/api/v1/cards/${id(200)}/move`, { listId: big.lists[0] }], ['POST', `/api/v1/cards/${id(200)}/move`, {}], ['POST', `/api/v1/cards/${id(200)}/move`, { listId: B.lists[0], after: B.codes[5].toLowerCase() }],
+  ['GET', '/api/v1/cards/' + id(200)], ['GET', `/api/v1/cards/${id(200)}/history`],
+  // Batches
+  ['PATCH', '/api/v1/cards', { cards: [{ cardId: B.codes[1], title: 'Batch', comment: 'Said **this**' }, { cardId: B.cards[2], listId: 'Done', first: true }, { cardId: B.codes[1], comment: 'And that' }, { cardId: B.cards[3], first: true }] }],
+  ['PATCH', '/api/v1/cards', { cards: [{ cardId: B.codes[4], title: 'Undone' }, { cardId: 'BO5-9999', title: 'x' }] }], ['PATCH', '/api/v1/cards', { cards: [{ cardId: B.codes[4] }] }], ['PATCH', '/api/v1/cards', { cards: [] }], ['GET', '/api/v1/cards/' + B.codes[4]],
+  // Checklists
+  ['POST', `/api/v1/cards/${id(200)}/checklists`, { id: id(400), name: 'Steps' }], ['POST', `/api/v1/cards/${id(200)}/checklists`, { id: id(401), name: 'More' }], ['PATCH', '/api/v1/checklists/' + id(400), { name: 'Stages' }], ['PATCH', '/api/v1/checklists/' + id(400), { name: 'Stages' }],
+  ['POST', `/api/v1/checklists/${id(400)}/items`, { id: id(410), text: 'One' }], ['POST', `/api/v1/checklists/${id(400)}/items`, { id: id(411), text: 'Two' }], ['PATCH', '/api/v1/items/' + id(410), { done: true }], ['PATCH', '/api/v1/items/' + id(410), { done: false, text: 'Uno' }], ['PATCH', '/api/v1/items/' + id(411), { done: true, text: 'Dos' }], ['PATCH', '/api/v1/items/' + id(411), {}],
+  ['DELETE', '/api/v1/items/' + id(410)], ['DELETE', '/api/v1/items/' + id(410)], ['DELETE', '/api/v1/checklists/' + id(401)],
+  // Comments
+  ['POST', `/api/v1/cards/${id(200)}/comments`, { id: id(500), text: ' Some `code`\n\n> quoted\n\n```\nfence\n```\n' + 'long text here '.repeat(20) }], ['PATCH', '/api/v1/comments/' + id(500), { text: 'Shorter' }], ['PATCH', '/api/v1/comments/' + id(500), { text: 'Shorter' }], ['POST', `/api/v1/cards/${id(200)}/comments`, { id: id(501), text: 'Second' }], ['DELETE', '/api/v1/comments/' + id(501)], ['POST', `/api/v1/cards/${id(200)}/comments`, { text: '  ' }],
+  ['GET', '/api/v1/cards/' + id(200)],
+  // Finding, archive, activity
+  ['GET', '/api/v1/cards?text=uno'], ['GET', '/api/v1/cards?text=dos+NEW'], ['GET', '/api/v1/cards?text=normal+card&board=' + big.code], ['GET', '/api/v1/cards?text=%C3%89'], ['GET', '/api/v1/cards?text='], ['GET', '/api/v1/cards'],
+  ['POST', `/api/v1/cards/${id(202)}/archive`], ['POST', `/api/v1/cards/${id(202)}/archive`], ['PATCH', '/api/v1/cards/' + id(202), { title: 'x' }], ['POST', `/api/v1/cards/${id(202)}/restore`], ['POST', `/api/v1/cards/${id(202)}/restore`],
+  ['POST', `/api/v1/cards/${id(201)}/archive`], ['POST', `/api/v1/lists/${id(100)}/archive`], ['PATCH', '/api/v1/lists/' + id(100), { name: 'x' }], ['POST', `/api/v1/cards/${id(201)}/restore`], ['GET', '/api/v1/boards/' + B.id], ['POST', `/api/v1/lists/${id(100)}/restore`], ['POST', `/api/v1/lists/${id(100)}/restore`],
+  ['PATCH', '/api/v1/boards/' + B.id, { name: 'Another name', color: 'plum' }], ['PATCH', '/api/v1/boards/' + B.id, { code: 'fifty' }], ['PATCH', '/api/v1/boards/' + B.id, { code: big.code }], ['PATCH', '/api/v1/boards/' + B.id, { code: '1' }], ['GET', '/api/v1/boards/' + B.code], ['GET', '/api/v1/cards/' + B.codes[1]],
+  ['GET', `/api/v1/boards/${B.id}/activity`], ['GET', `/api/v1/boards/${B.id}/activity?unseen=true`], ['GET', `/api/v1/boards/${B.id}/activity?after=6200&before=6260`], ['GET', `/api/v1/boards/${B.id}/activity?unseen=true&after=3`],
+  ['POST', `/api/v1/boards/${B.id}/activity/seen`, { after: 0, through: 999999 }],
+  ['POST', `/api/v1/boards/${B.id}/activity/seen`, { after: 0, through: 999999 }, { Cookie: k.cookie, Authorization: '' }], ['POST', `/api/v1/boards/${B.id}/activity/seen`, { after: 0, through: 999999 }, { Cookie: k.cookie, Authorization: '' }], ['GET', `/api/v1/boards/${B.id}/activity?unseen=true`],
+  ['PATCH', '/api/v1/cards/' + id(200), { title: 'By the person' }, { Cookie: k.cookie, Authorization: '', 'Boardie-Client': 'me' }],
+  // Who may do what
+  ['GET', '/api/v1/boards', undefined, { Authorization: 'Bearer nonsense' }], ['GET', '/api/v1/boards', undefined, { Authorization: '' }], ['GET', '/api/v1/boards', undefined, { Authorization: '', Cookie: 'boardie=wrong' }], ['GET', '/api/v1/session', undefined, { Authorization: '', Cookie: k.cookie }], ['GET', '/api/v1/nothing'],
+  // Pages
+  ['GET', '/', undefined, { Authorization: '', Cookie: k.cookie }], ['GET', '/b/' + big.code, undefined, { Authorization: '', Cookie: k.cookie }], ['GET', '/b/' + big.codes[7], undefined, { Authorization: '', Cookie: k.cookie }], ['GET', '/b/NOPE', undefined, { Authorization: '', Cookie: k.cookie }], ['GET', '/b/' + big.code, undefined, { Authorization: '' }], ['GET', '/icon.svg'], ['GET', '/manifest.json'], ['GET', '/assets/none.js'],
+]
+
+const uuid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g
+const time = /\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?Z/g
+const sorted = (v) => Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((x) => [x, sorted(v[x])])) : v
+/** The same for both, apart from new IDs and the time. */
+function plain(seen, text) {
+  return text.replace(time, (t) => t > began ? 'NOW' : t).replace(uuid, (u) => u.startsWith('0190a000') || u < k.edge ? u : (seen.get(u) ?? (seen.set(u, `new-${seen.size}`), seen.get(u))))
+}
+k.edge = new Date().getTime().toString(16).padStart(12, '0').replace(/^(.{8})(.{4})$/, '$1-$2')
+
+async function run(name, port) {
+  const s = await start(name, port), seen = new Map(), log = [], told = [], some = [], reset = []
+  s.key = k.key
+  const seq = (await s.send('GET', '/api/v1/boards/' + B.id)).json.seq
+  const ends = [follow(s, '?after=' + seq, (e) => told.push(e)), follow(s, `?after=${seq - 60}&board=${big.code}`, (e) => some.push(e)), follow(s, '?after=99999999', (e) => reset.push(e))]
+  await sleep(200)
+  for (const [method, path, body, headers] of calls) {
+    const r = await s.send(method, path, body, { headers })
+    const boot = /id="boot">(.*?)<\/script>/s.exec(r.text)
+    const h = Object.fromEntries(['content-type', 'boardie-seq', 'cache-control', 'x-content-type-options', 'referrer-policy', 'x-frame-options', 'cross-origin-opener-policy', 'www-authenticate', 'content-security-policy', 'content-encoding'].map((x) => [x, r.headers[x]]))
+    // What is wrong with a body that doesn't fit is worded by a library.
+    const worded = r.status >= 400 && r.json?.errors
+    log.push(plain(seen, JSON.stringify({ call: `${method} ${path} ${JSON.stringify(body)?.slice(0, 200) ?? ''}`, status: r.status, h, json: worded ? 'errors' : sorted(r.json), boot: boot ? sorted(JSON.parse(boot[1])) : undefined, page: r.json ? undefined : r.text.replace(boot?.[0], '').replaceAll(String(port), 'PORT') })))
+  }
+  await sleep(300)
+  ends.forEach((e) => e())
+  const events = [...told, ...some, ...reset].map((e) => plain(seen, JSON.stringify({ ...e, data: e.data && sorted(JSON.parse(e.data))})))
+  await s.stop()
+  const db = new DatabaseSync(s.data + '/boardie.db'), rows = []
+  for (const t of ['boards', 'board_codes', 'lists', 'cards', 'checklists', 'checklist_items', 'comments', 'card_history', 'streams', 'events']) for (const r of db.prepare(`SELECT * FROM ${t} ORDER BY ${t === 'events' ? 'seq' : 'rowid'}`.replace('streams ORDER BY rowid', 'streams')).all()) {
+    if (r.payload) r.payload = sorted(JSON.parse(r.payload))
+    for (const c of ['created_at', 'at', 'archived_at', 'edited_at']) if (typeof r[c] === 'number' && r[c] / 1000 > Date.parse(began)) r[c] = 'NOW'
+    rows.push(plain(seen, t + ' ' + JSON.stringify(r)))
+  }
+  if (db.prepare('PRAGMA integrity_check').get().integrity_check !== 'ok') throw new Error('the database is damaged')
+  return { answers: log, events, rows }
+}
+
+const [a, b] = await Promise.all([run('go', 8210), run(other, 8211)])
+let wrong = 0
+for (const part of Object.keys(a)) {
+  if (a[part].length !== b[part].length) { wrong++; console.log(`${part}: ${a[part].length} from go, ${b[part].length} from ${other}`) }
+  a[part].forEach((x, i) => {
+    if (x === b[part][i]) return
+    if (++wrong > Number(process.env.SHOW ?? 8)) return
+    const y = b[part][i] ?? '', at = Math.max(0, [...x].findIndex((c, j) => c !== [...y][j]) - 60)
+    console.log(`\n${part} ${i} ${x.slice(0, 160)}\n  go    …${x.slice(at, at + 260)}\n  ${other}  …${y.slice(at, at + 260)}`)
+  })
+}
+console.log(wrong ? `${wrong} differences` : `${other} does the same as go: ${a.answers.length} answers, ${a.events.length} events, ${a.rows.length} rows`)
+if (process.env.DUMP) { const { writeFileSync } = await import("node:fs"); writeFileSync(process.env.DUMP, a.answers.join("\n")) }
+process.exit(wrong ? 1 : 0)

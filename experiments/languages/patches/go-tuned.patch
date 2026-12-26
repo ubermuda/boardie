@@ -1,0 +1,156 @@
+diff -ruN -x dist go-prof-src/internal/api/events.go go-tuned-src/internal/api/events.go
+--- go-prof-src/internal/api/events.go	2026-12-26 13:58:19.507707493 +0000
++++ go-tuned-src/internal/api/events.go	2026-12-26 14:00:28.761442094 +0000
+@@ -2,7 +2,6 @@
+ 
+ import (
+ 	"context"
+-	"encoding/json"
+ 	"errors"
+ 	"fmt"
+ 	"net/http"
+@@ -142,7 +141,7 @@
+ 			if board != "" && e.BoardID != board {
+ 				continue
+ 			}
+-			b, err := json.Marshal(e)
++			b, err := s.Hub.JSON(a.OwnerID, e)
+ 			if err != nil || !send("event: change\nid: %d\ndata: %s\n\n", e.Seq, b) {
+ 				return
+ 			}
+diff -ruN -x dist go-prof-src/internal/live/hub.go go-tuned-src/internal/live/hub.go
+--- go-prof-src/internal/live/hub.go	2026-12-26 13:58:19.508741391 +0000
++++ go-tuned-src/internal/live/hub.go	2026-12-26 14:00:01.688687602 +0000
+@@ -4,6 +4,7 @@
+ 
+ import (
+ 	"context"
++	"encoding/json"
+ 	"log/slog"
+ 	"sync"
+ 	"time"
+@@ -29,9 +30,32 @@
+ 	access   context.Context // see Access
+ 	doubt    context.CancelFunc
+ 
++	texts [64]text
++
+ 	pulling sync.Mutex // so that events are handled one at a time
+ }
+ 
++type text struct {
++	owner core.ID
++	seq   int64
++	json  []byte
++}
++
++// JSON returns an event as it is sent. Everybody who follows gets the same one, so it is made once.
++func (h *Hub) JSON(owner core.ID, e core.Event) ([]byte, error) {
++	h.mu.Lock()
++	defer h.mu.Unlock()
++	t := &h.texts[e.Seq%int64(len(h.texts))]
++	if t.owner == owner && t.seq == e.Seq {
++		return t.json, nil
++	}
++	b, err := json.Marshal(e)
++	if err == nil {
++		*t = text{owner, e.Seq, b}
++	}
++	return b, err
++}
++
+ type topic struct {
+ 	mu     sync.Mutex
+ 	events []core.Event  // the most recent ones, without holes
+diff -ruN -x dist go-prof-src/internal/sqlite/keep.go go-tuned-src/internal/sqlite/keep.go
+--- go-prof-src/internal/sqlite/keep.go	1970-01-01 00:00:00.000000000 +0000
++++ go-tuned-src/internal/sqlite/keep.go	2026-12-26 14:01:35.638447887 +0000
+@@ -0,0 +1,76 @@
++package sqlite
++
++import (
++	"context"
++	"database/sql"
++	"database/sql/driver"
++)
++
++// Keeps prepared statements with each connection. There are only as many as there are queries.
++func init() {
++	db, _ := sql.Open("sqlite", "") // the driver that has our function
++	sql.Register("sqlite-kept", keeping{db.Driver()})
++}
++
++type keeping struct{ driver.Driver }
++
++type inner interface {
++	driver.Conn
++	driver.ConnBeginTx
++	driver.ConnPrepareContext
++	driver.ExecerContext
++	driver.QueryerContext
++	driver.Pinger
++	driver.SessionResetter
++	driver.Validator
++}
++
++type conn struct {
++	inner
++	kept map[string]driver.Stmt
++}
++
++func (d keeping) Open(name string) (driver.Conn, error) {
++	c, err := d.Driver.Open(name)
++	if err != nil {
++		return nil, err
++	}
++	return &conn{c.(inner), map[string]driver.Stmt{}}, nil
++}
++
++func (c *conn) stmt(ctx context.Context, q string) (driver.Stmt, error) {
++	if s, ok := c.kept[q]; ok {
++		return s, nil
++	}
++	s, err := c.inner.PrepareContext(ctx, q)
++	if err == nil {
++		c.kept[q] = s
++	}
++	return s, err
++}
++
++func (c *conn) QueryContext(ctx context.Context, q string, args []driver.NamedValue) (driver.Rows, error) {
++	s, err := c.stmt(ctx, q)
++	if err != nil {
++		return nil, err
++	}
++	return s.(driver.StmtQueryContext).QueryContext(ctx, args)
++}
++
++func (c *conn) ExecContext(ctx context.Context, q string, args []driver.NamedValue) (driver.Result, error) {
++	if len(args) == 0 { // migrations, which are more than one statement and run once
++		return c.inner.ExecContext(ctx, q, args)
++	}
++	s, err := c.stmt(ctx, q)
++	if err != nil {
++		return nil, err
++	}
++	return s.(driver.StmtExecContext).ExecContext(ctx, args)
++}
++
++func (c *conn) Close() error {
++	for _, s := range c.kept {
++		s.Close()
++	}
++	return c.inner.Close()
++}
+diff -ruN -x dist go-prof-src/internal/sqlite/sqlite.go go-tuned-src/internal/sqlite/sqlite.go
+--- go-prof-src/internal/sqlite/sqlite.go	2026-12-26 13:58:19.511224522 +0000
++++ go-tuned-src/internal/sqlite/sqlite.go	2026-12-26 14:00:01.688452577 +0000
+@@ -102,7 +102,7 @@
+ 	} else {
+ 		q.Add("_pragma", "query_only(ON)")
+ 	}
+-	return sql.Open("sqlite", fileURL(path)+"?"+q.Encode())
++	return sql.Open("sqlite-kept", fileURL(path)+"?"+q.Encode())
+ }
+ 
+ func fileURL(path string) string { return "file:" + (&url.URL{Path: path}).EscapedPath() }

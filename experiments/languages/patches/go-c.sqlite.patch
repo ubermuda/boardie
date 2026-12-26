@@ -1,0 +1,79 @@
+--- /home/user/boardie/internal/sqlite/sqlite.go	2026-12-26 13:25:53.116796094 +0000
++++ /tmp/go-c-src/internal/sqlite/sqlite.go	2026-12-26 13:53:16.750042837 +0000
+@@ -10,7 +10,6 @@
+ import (
+ 	"context"
+ 	"database/sql"
+-	"database/sql/driver"
+ 	"embed"
+ 	"encoding/json"
+ 	"errors"
+@@ -23,8 +22,7 @@
+ 	"time"
+ 
+ 	"github.com/pressly/goose/v3"
+-	"modernc.org/sqlite"
+-	sqlite3 "modernc.org/sqlite/lib"
++	sqlite3 "github.com/mattn/go-sqlite3"
+ 
+ 	"github.com/ubermuda/boardie/internal/core"
+ 	"github.com/ubermuda/boardie/internal/sqlite/db"
+@@ -38,10 +36,15 @@
+ 
+ // SQLite's own lower only knows the letters of English.
+ func init() {
+-	sqlite.MustRegisterDeterministicScalarFunction("fold", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+-		s, _ := args[0].(string)
+-		return strings.ToLower(s), nil
+-	})
++	for name, more := range map[string]string{"write": "", "read": "PRAGMA query_only=ON;"} {
++		sql.Register("sqlite-"+name, &sqlite3.SQLiteDriver{ConnectHook: func(c *sqlite3.SQLiteConn) error {
++			if err := c.RegisterFunc("fold", strings.ToLower, true); err != nil {
++				return err
++			}
++			_, err := c.Exec("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA cache_size=-1000; PRAGMA journal_size_limit=4194304;"+more, nil)
++			return err
++		}})
++	}
+ }
+ 
+ type DB struct {
+@@ -84,25 +87,11 @@
+ }
+ 
+ func connect(path string, write bool) (*sql.DB, error) {
+-	q := url.Values{
+-		"_pragma": {
+-			"busy_timeout(5000)", // for another program, such as boardie reset-password
+-			"journal_mode(WAL)",
+-			"synchronous(FULL)", // a saved change survives a power cut
+-			"foreign_keys(ON)",
+-			"cache_size(-1000)",
+-			"journal_size_limit(4194304)",
+-		},
+-		"_time_integer_format": {"unix_micro"},
+-		"_inttotime":           {"1"},
+-	}
+ 	if write {
+ 		// Waiting for the lock at the start can't fail halfway.
+-		q.Set("_txlock", "immediate")
+-	} else {
+-		q.Add("_pragma", "query_only(ON)")
++		return sql.Open("sqlite-write", fileURL(path)+"?_txlock=immediate")
+ 	}
+-	return sql.Open("sqlite", fileURL(path)+"?"+q.Encode())
++	return sql.Open("sqlite-read", fileURL(path))
+ }
+ 
+ func fileURL(path string) string { return "file:" + (&url.URL{Path: path}).EscapedPath() }
+@@ -216,8 +205,8 @@
+ 	if errors.Is(err, sql.ErrNoRows) {
+ 		return core.NotFound("That %s doesn’t exist.", what)
+ 	}
+-	var e *sqlite.Error
+-	if errors.As(err, &e) && (e.Code() == sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY || e.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE) {
++	var e sqlite3.Error
++	if errors.As(err, &e) && (e.ExtendedCode == sqlite3.ErrConstraintPrimaryKey || e.ExtendedCode == sqlite3.ErrConstraintUnique) {
+ 		return core.Conflict("That %s already exists.", what)
+ 	}
+ 	return err

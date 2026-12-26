@@ -1,0 +1,45 @@
+--- /root/go/pkg/mod/github.com/mattn/go-sqlite3@v1.14.55/sqlite3.go	2026-12-26 13:52:01.558777904 +0000
++++ /tmp/go-c-src/mattn/sqlite3.go	2026-12-26 13:52:15.436168534 +0000
+@@ -2575,12 +2575,7 @@
+ 		}
+ 		return C._sqlite3_bind_blob(s, n, unsafe.Pointer(&v[0]), C.sqlite3_uint64(ln))
+ 	case time.Time:
+-		var buf [64]byte
+-		b := v.AppendFormat(buf[:0], SQLiteTimestampFormats[0])
+-		if len(b) == 0 {
+-			return C._sqlite3_bind_text(s, n, (*C.char)(unsafe.Pointer(&placeHolder[0])), C.sqlite3_uint64(0))
+-		}
+-		return C._sqlite3_bind_text(s, n, (*C.char)(unsafe.Pointer(&b[0])), C.sqlite3_uint64(len(b)))
++		return C.sqlite3_bind_int64(s, n, C.sqlite3_int64(v.UnixMicro()))
+ 	default:
+ 		return C.SQLITE_MISUSE
+ 	}
+@@ -2806,9 +2801,8 @@
+ 			a.typ = C.SQLITE_BLOB
+ 			putBytes(a, v)
+ 		case time.Time:
+-			var tmp [64]byte
+-			a.typ = C.SQLITE_TEXT
+-			putBytes(a, v.AppendFormat(tmp[:0], SQLiteTimestampFormats[0]))
++			a.typ = C.SQLITE_INTEGER
++			a.i64 = C.sqlite3_int64(v.UnixMicro())
+ 		default:
+ 			return false
+ 		}
+@@ -3263,15 +3257,7 @@
+ 			val := int64(col.i64)
+ 			switch {
+ 			case isTimeDeclType(decltype[i]):
+-				var t time.Time
+-				// Assume a millisecond unix timestamp if it's 13 digits -- too
+-				// large to be a reasonable timestamp in seconds.
+-				if val > 1e12 || val < -1e12 {
+-					val *= int64(time.Millisecond) // convert ms to nsec
+-					t = time.Unix(0, val)
+-				} else {
+-					t = time.Unix(val, 0)
+-				}
++				t := time.UnixMicro(val)
+ 				t = t.UTC()
+ 				if rc.s.c.loc != nil {
+ 					t = t.In(rc.s.c.loc)

@@ -1,0 +1,552 @@
+//! Checks on text, short codes, excerpts, and places in a list.
+const std = @import("std");
+const Io = std.Io;
+const Allocator = std.mem.Allocator;
+const eql = std.mem.eql;
+const model = @import("model.zig");
+
+pub const max_name = 200;
+pub const max_title = 500;
+pub const max_item = 1000;
+pub const max_comment = 50_000;
+pub const max_description = 200_000;
+pub const max_card_limit = 9999;
+
+/// One request: where its memory comes from, and what went wrong with it.
+pub const Request = struct {
+    io: Io,
+    a: Allocator,
+    status: u16 = 500,
+    message: []const u8 = "",
+    /// Set when a body or query doesn't fit.
+    wrong: ?[]const u8 = null,
+
+    pub const Error = error{ Known, OutOfMemory };
+
+    /// Ends the request with a message that is safe to show.
+    pub fn fail(r: *Request, status: u16, comptime format: []const u8, args: anytype) Error {
+        r.status = status;
+        r.message = try std.fmt.allocPrint(r.a, format, args);
+        return error.Known;
+    }
+
+    /// Ends the request because of the server, and logs why.
+    pub fn internal(r: *Request, comptime format: []const u8, args: anytype) Error {
+        r.status = 500;
+        std.log.err("a request failed: " ++ format, args);
+        r.message = "Something went wrong on the server. Try again.";
+        return error.Known;
+    }
+
+    /// A body or query that doesn't fit, with what is wrong.
+    pub fn unfit(r: *Request, status: u16, what: []const u8) Error {
+        r.status = status;
+        r.message = "validation failed";
+        r.wrong = what;
+        return error.Known;
+    }
+
+    pub fn print(r: *Request, comptime format: []const u8, args: anytype) Allocator.Error![]const u8 {
+        return std.fmt.allocPrint(r.a, format, args);
+    }
+
+    /// Cleans up text that must be a single, non-empty line.
+    pub fn line(r: *Request, comptime what: []const u8, s: []const u8, max: usize) Error![]const u8 {
+        const out = try joined(r.a, s);
+        if (out.len == 0) return r.fail(422, what ++ " can’t be empty.", .{});
+        try r.length(what, out, max);
+        return out;
+    }
+
+    pub fn length(r: *Request, comptime what: []const u8, s: []const u8, max: usize) Error!void {
+        const n = std.unicode.utf8CountCodepoints(s) catch return r.fail(422, what ++ " contains characters that can’t be saved.", .{});
+        if (n > max) return r.fail(422, what ++ " can’t be longer than {d} characters.", .{max});
+        if (std.mem.findScalar(u8, s, 0) != null) return r.fail(422, what ++ " contains characters that can’t be saved.", .{});
+    }
+
+    pub fn comment(r: *Request, s: []const u8) Error![]const u8 {
+        const out = trim(s);
+        if (out.len == 0) return r.fail(422, "The comment can’t be empty.", .{});
+        try r.length("The comment", out, max_comment);
+        return out;
+    }
+
+    /// The ID a client chose, or a new one.
+    pub fn orNew(r: *Request, chosen: ?[]const u8) Error![]const u8 {
+        const s = chosen orelse "";
+        if (s.len == 0) return r.newId();
+        return try parseId(r.a, s) orelse r.fail(422, "\"{s}\" is not a valid ID.", .{s});
+    }
+
+    pub fn now(r: *Request) model.Time {
+        return .{ .us = Io.Clock.real.now(r.io).toMicroseconds() };
+    }
+
+    /// Time ordered, also within one millisecond.
+    pub fn newId(r: *Request) Allocator.Error![]const u8 {
+        const us: u64 = @intCast(r.now().us);
+        // 48 bits of milliseconds and 12 for the part of one that has passed.
+        var at = (us / 1000) << 12 | (us % 1000) * 4096 / 1000;
+        var last = last_id.load(.monotonic);
+        while (true) {
+            at = @max(at, last + 1);
+            last = last_id.cmpxchgWeak(last, at, .monotonic, .monotonic) orelse break;
+        }
+        var b: [16]u8 = undefined;
+        r.io.random(b[8..]);
+        std.mem.writeInt(u48, b[0..6], @intCast(at >> 12), .big);
+        std.mem.writeInt(u16, b[6..8], 0x7000 | @as(u16, @intCast(at & 0xfff)), .big);
+        b[8] = b[8] & 0x3f | 0x80;
+        return hyphens(r.a, b);
+    }
+};
+
+var last_id: std.atomic.Value(u64) = .init(0);
+
+fn hyphens(a: Allocator, b: [16]u8) Allocator.Error![]const u8 {
+    const h = std.fmt.bytesToHex(b, .lower);
+    return std.mem.concat(a, u8, &.{ h[0..8], "-", h[8..12], "-", h[12..16], "-", h[16..20], "-", h[20..] });
+}
+
+/// An ID in the way it is saved. Anything else stays as it is.
+pub fn clean(a: Allocator, s: []const u8) Allocator.Error![]const u8 {
+    return try parseId(a, s) orelse s;
+}
+
+/// An ID in the way it is saved, or null for anything else.
+pub fn parseId(a: Allocator, s: []const u8) Allocator.Error!?[]const u8 {
+    if (s.len != 36) return null;
+    const out = try a.alloc(u8, 36);
+    for (s, out, 0..) |c, *o, i| {
+        const fits = switch (i) {
+            8, 13, 18, 23 => c == '-',
+            else => std.ascii.isHex(c),
+        };
+        if (!fits) return null;
+        o.* = std.ascii.toLower(c);
+    }
+    return out;
+}
+
+// Text
+
+/// The length of the space that a text starts with, in any script.
+fn space(s: []const u8) usize {
+    if (s.len == 0) return 0;
+    if (s[0] < 0x80) return @intFromBool(std.ascii.isWhitespace(s[0]));
+    const n = std.unicode.utf8ByteSequenceLength(s[0]) catch return 0;
+    if (n > s.len) return 0;
+    return switch (std.unicode.utf8Decode(s[0..n]) catch return 0) {
+        0x85, 0xa0, 0x1680, 0x2000...0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000 => n,
+        else => 0,
+    };
+}
+
+const Words = struct {
+    rest: []const u8,
+
+    fn next(w: *Words) ?[]const u8 {
+        while (space(w.rest) > 0) w.rest = w.rest[space(w.rest)..];
+        if (w.rest.len == 0) return null;
+        var i: usize = 0;
+        while (i < w.rest.len and space(w.rest[i..]) == 0) i += 1;
+        defer w.rest = w.rest[i..];
+        return w.rest[0..i];
+    }
+};
+
+pub fn trim(s: []const u8) []const u8 {
+    var w: Words = .{ .rest = s };
+    const first = w.next() orelse return "";
+    var last = first;
+    while (w.next()) |x| last = x;
+    return s[@intFromPtr(first.ptr) - @intFromPtr(s.ptr) .. @intFromPtr(last.ptr) + last.len - @intFromPtr(s.ptr)];
+}
+
+/// All words with one space in between.
+pub fn joined(a: Allocator, s: []const u8) Allocator.Error![]const u8 {
+    var out: std.ArrayList(u8) = try .initCapacity(a, s.len);
+    var w: Words = .{ .rest = s };
+    while (w.next()) |x| {
+        if (out.items.len > 0) out.appendAssumeCapacity(' ');
+        out.appendSliceAssumeCapacity(x);
+    }
+    return out.items;
+}
+
+extern "c" fn towlower(c: c_uint) c_uint;
+extern "c" fn towupper(c: c_uint) c_uint;
+
+fn cased(a: Allocator, s: []const u8, comptime change: fn (c_uint) callconv(.c) c_uint) Allocator.Error![]const u8 {
+    var out: std.ArrayList(u8) = try .initCapacity(a, s.len + 4);
+    var i: usize = 0;
+    while (i < s.len) {
+        const n = std.unicode.utf8ByteSequenceLength(s[i]) catch 1;
+        const end = @min(i + n, s.len);
+        if (n == 1) {
+            try out.append(a, if (change == towlower) std.ascii.toLower(s[i]) else std.ascii.toUpper(s[i]));
+        } else if (std.unicode.utf8Decode(s[i..end])) |c| {
+            var b: [4]u8 = undefined;
+            try out.appendSlice(a, b[0 .. std.unicode.utf8Encode(@intCast(change(c)), &b) catch unreachable]);
+        } else |_| try out.appendSlice(a, s[i..end]);
+        i = end;
+    }
+    return out.items;
+}
+
+pub fn lower(a: Allocator, s: []const u8) Allocator.Error![]const u8 {
+    return cased(a, s, towlower);
+}
+pub fn upper(a: Allocator, s: []const u8) Allocator.Error![]const u8 {
+    return cased(a, s, towupper);
+}
+
+/// Keeps names readable inside a history line.
+pub fn short(a: Allocator, s: []const u8) Allocator.Error![]const u8 {
+    if (nth(s, 80) == null) return s;
+    return std.mem.concat(a, u8, &.{ s[0..nth(s, 79).?], "…" });
+}
+
+/// Where a character starts, or null when the text has no more than that many.
+fn nth(s: []const u8, n: usize) ?usize {
+    var seen: usize = 0;
+    for (s, 0..) |c, i| {
+        if (c & 0xc0 == 0x80) continue;
+        if (seen == n) return i;
+        seen += 1;
+    }
+    return null;
+}
+
+/// The JSON of a value. What isn't there is left out.
+pub fn json(a: Allocator, v: anytype) Allocator.Error![]const u8 {
+    return std.json.Stringify.valueAlloc(a, v, .{ .emit_null_optional_fields = false });
+}
+
+// Codes
+
+pub fn isBoardCode(s: []const u8) bool {
+    if (s.len < 2 or s.len > 10 or !std.ascii.isUpper(s[0])) return false;
+    for (s) |c| if (!std.ascii.isUpper(c) and !std.ascii.isDigit(c)) return false;
+    return true;
+}
+
+/// The code of the board and the number, for a card code in capitals.
+pub fn cardCode(s: []const u8) ?struct { []const u8, i64 } {
+    const at = std.mem.findScalar(u8, s, '-') orelse return null;
+    const n = s[at + 1 ..];
+    if (!isBoardCode(s[0..at]) or n.len < 1 or n.len > 9 or n[0] == '0') return null;
+    for (n) |c| if (!std.ascii.isDigit(c)) return null;
+    return .{ s[0..at], std.fmt.parseInt(i64, n, 10) catch return null };
+}
+
+// Excerpts. Each step does what a regular expression does in the Go server.
+
+const max_excerpt = 140;
+const max_read = 2000;
+
+fn blank(c: u8) bool {
+    return c == ' ' or c == '\t' or c == '\n' or c == '\r' or c == 0x0c;
+}
+fn gap(c: u8) bool {
+    return c == ' ' or c == '\t';
+}
+
+/// How much of a line only marks it as a quote, a title, or an item of a list.
+fn lineMark(s: []const u8) usize {
+    var i: usize = 0;
+    while (i < s.len and gap(s[i])) i += 1;
+    while (i < s.len and s[i] == '>') {
+        i += 1;
+        if (i < s.len and gap(s[i])) i += 1;
+    }
+    const start = i;
+    if (i == s.len) return i;
+    if (s[i] == '#') {
+        while (i < s.len and s[i] == '#') i += 1;
+        if (i - start > 6) return start;
+    } else if (s[i] == '-' or s[i] == '*' or s[i] == '+') {
+        i += 1;
+    } else {
+        while (i < s.len and std.ascii.isDigit(s[i])) i += 1;
+        if (i == start or i - start > 9 or i == s.len or (s[i] != '.' and s[i] != ')')) return start;
+        i += 1;
+    }
+    const mark = i;
+    while (i < s.len and gap(s[i])) i += 1;
+    if (i == mark) return start;
+    if (s[start] == '-' or s[start] == '*' or s[start] == '+') {
+        const r = s[i..];
+        if (r.len > 3 and r[0] == '[' and (r[1] == ' ' or r[1] == 'x' or r[1] == 'X') and r[2] == ']' and gap(r[3])) {
+            i += 3;
+            while (i < s.len and gap(s[i])) i += 1;
+        }
+    }
+    return i;
+}
+
+/// A line of only marks: how many, or null.
+fn ruleMarks(s: []const u8) ?usize {
+    var n: usize = 0;
+    for (s) |c| {
+        if (c == '-' or c == '*' or c == '_') n += 1 else if (!blank(c)) return null;
+    }
+    return n;
+}
+
+fn linkAt(s: []const u8) ?struct { text: []const u8, len: usize } {
+    var i: usize = if (s[0] == '!') 1 else 0;
+    if (i >= s.len or s[i] != '[') return null;
+    const start = i + 1;
+    i = std.mem.findAnyPos(u8, s, start, "]\n") orelse return null;
+    const text = s[start..i];
+    if (s[i] != ']' or i + 1 >= s.len or s[i + 1] != '(') return null;
+    i += 2;
+    while (i < s.len and s[i] != ')' and !blank(s[i])) i += 1;
+    if (i < s.len and blank(s[i])) {
+        while (i < s.len and blank(s[i])) i += 1;
+        if (i >= s.len or s[i] != '"') return null;
+        i = std.mem.findAnyPos(u8, s, i + 1, "\"\n") orelse return null;
+        if (s[i] != '"') return null;
+        i += 1;
+    }
+    if (i >= s.len or s[i] != ')') return null;
+    return .{ .text = text, .len = i + 1 };
+}
+
+/// The length of a character that can stand before or after text in italics.
+fn beside(s: []const u8, comptime chars: []const u8, comptime quote: []const u8) usize {
+    if (std.mem.startsWith(u8, s, quote)) return quote.len;
+    return @intFromBool(s.len > 0 and (blank(s[0]) or std.mem.findScalar(u8, chars, s[0]) != null));
+}
+
+/// Text in italics: what it is, and where the closing mark is.
+fn italics(s: []const u8) ?[]const u8 {
+    if (s.len < 3 or (s[0] != '*' and s[0] != '_')) return null;
+    const end = std.mem.findAnyPos(u8, s, 1, "*_\n") orelse return null;
+    if (s[end] == '\n' or end == 1 or blank(s[1]) or blank(s[end - 1])) return null;
+    if (end + 1 < s.len and beside(s[end + 1 ..], ").,:;!?\"'", "”") == 0) return null;
+    return s[1..end];
+}
+
+/// The start of a text on one line, without its Markdown.
+pub fn excerpt(a: Allocator, whole: []const u8) Allocator.Error![]const u8 {
+    var cut = whole.len > max_read;
+    var end = @min(whole.len, max_read);
+    while (end < whole.len and whole[end] & 0xc0 == 0x80) end -= 1;
+
+    var lines: std.ArrayList([]const u8) = .empty;
+    var it = std.mem.splitScalar(u8, whole[0..end], '\n');
+    while (it.next()) |l| {
+        const t = std.mem.trimStart(u8, l, " \t\r\x0c");
+        const fence = std.mem.startsWith(u8, t, "```") or std.mem.startsWith(u8, t, "~~~");
+        try lines.append(a, if (fence) "" else l);
+    }
+    // A rule can be spread over lines.
+    var i: usize = 0;
+    while (i < lines.items.len) {
+        var marks: usize = 0;
+        const from = i;
+        while (i < lines.items.len) : (i += 1) marks += ruleMarks(lines.items[i]) orelse break;
+        if (marks >= 3) @memset(lines.items[from..i], "");
+        i += 1;
+    }
+    var text: std.ArrayList(u8) = try .initCapacity(a, end + 1);
+    for (lines.items) |l| {
+        text.appendSliceAssumeCapacity(l[lineMark(l)..]);
+        text.appendAssumeCapacity('\n');
+    }
+    _ = text.pop();
+
+    var links: std.ArrayList(u8) = try .initCapacity(a, text.items.len);
+    i = 0;
+    while (i < text.items.len) {
+        if (text.items[i] == '[' or text.items[i] == '!') if (linkAt(text.items[i..])) |l| {
+            links.appendSliceAssumeCapacity(l.text);
+            i += l.len;
+            continue;
+        };
+        links.appendAssumeCapacity(text.items[i]);
+        i += 1;
+    }
+    var bold: std.ArrayList(u8) = try .initCapacity(a, links.items.len);
+    i = 0;
+    while (i < links.items.len) {
+        const c = links.items[i];
+        const twice = i + 1 < links.items.len and links.items[i + 1] == c;
+        if (c == '`') {
+            i += 1;
+        } else if (twice and (c == '*' or c == '_' or c == '~')) {
+            i += 2;
+        } else {
+            bold.appendAssumeCapacity(c);
+            i += 1;
+        }
+    }
+    var soft: std.ArrayList(u8) = try .initCapacity(a, bold.items.len);
+    const b = bold.items;
+    i = 0;
+    while (i < b.len) {
+        if (i == 0) if (italics(b)) |t| {
+            soft.appendSliceAssumeCapacity(t);
+            i = t.len + 2;
+            const n = beside(b[i..], ").,:;!?\"'", "”");
+            soft.appendSliceAssumeCapacity(b[i..][0..n]);
+            i += n;
+            continue;
+        };
+        const before = beside(b[i..], "(\"'", "“");
+        if (before > 0) if (italics(b[i + before ..])) |t| {
+            soft.appendSliceAssumeCapacity(b[i..][0..before]);
+            soft.appendSliceAssumeCapacity(t);
+            i += before + t.len + 2;
+            const n = beside(b[i..], ").,:;!?\"'", "”");
+            soft.appendSliceAssumeCapacity(b[i..][0..n]);
+            i += n;
+            continue;
+        };
+        soft.appendAssumeCapacity(b[i]);
+        i += 1;
+    }
+    var out = try joined(a, soft.items);
+    if (nth(out, max_excerpt)) |at| {
+        out = out[0..at];
+        cut = true;
+    }
+    if (cut and out.len > 0) return std.mem.concat(a, u8, &.{ std.mem.trimEnd(u8, out, " ,.;:"), "…" });
+    return out;
+}
+
+/// An excerpt that starts at the first thing that is new in a text.
+pub fn changedPart(a: Allocator, was: []const u8, now: []const u8) Allocator.Error![]const u8 {
+    var start = std.mem.findDiff(u8, was, now) orelse return "";
+    var end: usize = 0;
+    while (end < was.len - start and end < now.len - start and was[was.len - 1 - end] == now[now.len - 1 - end]) end += 1;
+    for (now[start .. now.len - end]) |c| {
+        if (!blank(c)) break;
+    } else return "";
+    while (start < now.len and (now[start] == '\n' or now[start] == '\r')) start += 1;
+    const begin = if (std.mem.findScalarLast(u8, now[0..start], '\n')) |i| i + 1 else 0;
+    if (start - begin <= 40) return excerpt(a, now[begin..]);
+    while (start > begin and start < now.len and now[start] & 0xc0 == 0x80) start -= 1;
+    if (std.mem.findLastAny(u8, now[begin..start], " \t")) |i| start = begin + i + 1;
+    return std.mem.concat(a, u8, &.{ "…", try excerpt(a, now[start..]) });
+}
+
+// Places in a list: the same as roci.dev/fracdex, for the positions that the app makes.
+
+const digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+const smallest = "A00000000000000000000000000";
+
+pub const PlaceError = error{ BadPlace, OutOfMemory };
+
+fn digit(c: u8) usize {
+    return std.mem.findScalar(u8, digits, c).?;
+}
+
+/// The part of a key that counts, before its fraction.
+fn wholePart(key: []const u8) PlaceError![]const u8 {
+    for (key) |c| if (!std.ascii.isAlphanumeric(c)) return error.BadPlace;
+    const len: usize = switch (key[0]) {
+        'a'...'z' => |c| c - 'a' + 2,
+        'A'...'Z' => |c| 'Z' - c + 2,
+        else => return error.BadPlace,
+    };
+    if (len > key.len or eql(u8, key, smallest) or (key.len > len and key[key.len - 1] == '0')) return error.BadPlace;
+    return key[0..len];
+}
+
+/// A position that sorts after a and before b. Either may be empty.
+pub fn between(m: Allocator, a: []const u8, b: []const u8) PlaceError![]const u8 {
+    const ia = if (a.len > 0) try wholePart(a) else "";
+    const ib = if (b.len > 0) try wholePart(b) else "";
+    const fa = a[ia.len..];
+    const fb = b[ib.len..];
+    if (a.len > 0 and b.len > 0 and std.mem.order(u8, a, b) != .lt) return error.BadPlace;
+    if (a.len == 0) {
+        if (b.len == 0) return "a0";
+        if (eql(u8, ib, smallest)) return concat(m, ib, try midpoint(m, "", fb));
+        if (ib.len < b.len) return ib;
+        return try step(m, ib, false) orelse error.BadPlace;
+    }
+    if (b.len == 0) return try step(m, ia, true) orelse concat(m, ia, try midpoint(m, fa, ""));
+    if (eql(u8, ia, ib)) return concat(m, ia, try midpoint(m, fa, fb));
+    const i = try step(m, ia, true) orelse return error.BadPlace;
+    if (std.mem.order(u8, i, b) == .lt) return i;
+    return concat(m, ia, try midpoint(m, fa, ""));
+}
+
+fn concat(m: Allocator, a: []const u8, b: []const u8) Allocator.Error![]const u8 {
+    return std.mem.concat(m, u8, &.{ a, b });
+}
+
+fn midpoint(m: Allocator, a: []const u8, b: []const u8) Allocator.Error![]const u8 {
+    if (b.len > 0) {
+        var i: usize = 0;
+        while (i < b.len and b[i] == (if (i < a.len) a[i] else '0')) i += 1;
+        if (i > 0) return concat(m, b[0..i], try midpoint(m, if (i < a.len) a[i..] else "", b[i..]));
+    }
+    const da = if (a.len > 0) digit(a[0]) else 0;
+    const db = if (b.len > 0) digit(b[0]) else digits.len;
+    if (db - da > 1) {
+        const d = (da + db + 1) / 2;
+        return digits[d .. d + 1];
+    }
+    if (b.len > 1) return b[0..1];
+    return concat(m, digits[da .. da + 1], try midpoint(m, if (a.len > 1) a[1..] else "", ""));
+}
+
+/// The next whole part up or down, or null at the end of the range.
+fn step(m: Allocator, x: []const u8, up: bool) Allocator.Error!?[]const u8 {
+    const out = try m.alloc(u8, x.len + 1);
+    @memcpy(out[0..x.len], x);
+    const last: u8 = if (up) 'z' else '0';
+    const first: u8 = if (up) '0' else 'z';
+    var i = x.len;
+    while (i > 1) {
+        i -= 1;
+        if (x[i] != last) {
+            const d = digit(x[i]);
+            out[i] = digits[if (up) d + 1 else d - 1];
+            return out[0..x.len];
+        }
+        out[i] = first;
+    }
+    if (up and x[0] == 'Z') return "a0";
+    if (!up and x[0] == 'a') return "Zz";
+    if (x[0] == (if (up) @as(u8, 'z') else 'A')) return null;
+    out[0] = if (up) x[0] + 1 else x[0] - 1;
+    if (if (up) out[0] > 'a' else out[0] < 'Z') {
+        out[x.len] = first;
+        return out;
+    }
+    return out[0 .. x.len - 1];
+}
+
+test between {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const cases = [_][3][]const u8{ .{ "", "", "a0" }, .{ "a0", "", "a1" }, .{ "", "a0", "Zz" }, .{ "a0", "a1", "a0V" }, .{ "a0V", "a1", "a0l" }, .{ "a0", "a0V", "a0G" }, .{ "az", "", "b00" }, .{ "", "b00", "az" }, .{ "Zz", "a0", "ZzV" }, .{ "a1", "a2", "a1V" }, .{ "a0", "a0G", "a08" }, .{ "a0", "a01", "a00V" } };
+    for (cases) |c| try std.testing.expectEqualStrings(c[2], try between(a, c[0], c[1]));
+    var low: []const u8 = "a0";
+    var high: []const u8 = "a1";
+    for (0..500) |i| {
+        const m = try between(a, low, high);
+        try std.testing.expect(std.mem.order(u8, low, m) == .lt and std.mem.order(u8, m, high) == .lt);
+        if (i % 3 == 0) low = m else high = m;
+    }
+}
+
+test excerpt {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const cases = [_][2][]const u8{
+        .{ "# Head\n\n- [ ] one **bold** _it_\n- two [link](https://x.y \"t\")", "Head one bold it two link" },
+        .{ "> 1. quoted\n\n---\n\n```js\ncode\n```", "quoted code" },
+        .{ "Snake_case and 2 * 3 keep “_theirs_”.", "Snake_case and 2 * 3 keep “theirs”." },
+        .{ "#no title, ![img](a) [not](a link)", "#no title, img [not](a link)" },
+    };
+    for (cases) |c| try std.testing.expectEqualStrings(c[1], try excerpt(a, c[0]));
+}

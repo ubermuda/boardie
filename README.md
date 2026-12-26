@@ -237,9 +237,9 @@ The server is written in Go and the web app in TypeScript with Preact.
 things look and behave, and [docs/decisions](docs/decisions/README.md) what was decided
 and why.
 
-Bug reports and pull requests are welcome. For anything big, open an
-[issue](https://github.com/ubermuda/boardie/issues) first. GitHub runs the checks on
-every pull request, with PostgreSQL 15 to 19 and SQLite.
+Bug reports are welcome: open an [issue](https://github.com/ubermuda/boardie/issues).
+Boardie doesn't accept pull requests from others for now. GitHub runs the checks on every
+change, with PostgreSQL 15 to 19 and SQLite.
 
 ## License
 

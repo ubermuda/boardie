@@ -52,6 +52,9 @@ func New(a *api.Server) *Site {
 		return s
 	}
 	s.present, s.index = true, string(b)
+	// An iPhone shows an icon small in its share sheet, and fills the tile only with
+	// a picture. The address has to be a whole one.
+	s.index = strings.Replace(s.index, "<!--head-->", `<meta property="og:image" content="`+html.EscapeString(a.Config.URL)+`/icon-maskable-512.png"><!--head-->`, 1)
 	s.policy = "default-src 'none'; script-src 'self'"
 	for _, m := range inline.FindAllStringSubmatch(s.index, -1) {
 		sum := sha256.Sum256([]byte(m[1]))

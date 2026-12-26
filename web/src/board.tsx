@@ -49,14 +49,13 @@ export function BoardScreen({ id, card }: { id: string; card: boolean }) {
  */
 function useRoom(most: number): number {
   const [room, setRoom] = useState(() => Math.ceil(innerHeight / 50) + 4)
-  const pace = useRef({ step: 40, at: 0 })
+  const step = useRef(20)
   const full = room >= most
   useEffect(() => {
     if (full) return setRoom(Infinity)
-    const p = pace.current, took = p.at ? performance.now() - p.at : 0
-    if (took) p.step = took < 10 ? p.step * 2 : took > 24 ? Math.max(10, p.step / 2) : p.step
     let timer = 0
-    const frame = requestAnimationFrame(() => { timer = window.setTimeout(() => { p.at = performance.now(); setRoom((n) => n + Math.round(p.step)) }) })
+    // Right after a frame was drawn, so that the page keeps reacting.
+    const frame = requestAnimationFrame(() => { timer = window.setTimeout(() => { setRoom((n) => n + step.current); step.current = Math.min(100, step.current * 2) }) })
     return () => { cancelAnimationFrame(frame); clearTimeout(timer) }
   }, [room, full])
   return full ? Infinity : room

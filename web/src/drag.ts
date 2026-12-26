@@ -151,21 +151,27 @@ function landed(list: string) {
 }
 
 // On a phone the board always rests with a list at its edge. That is off while
-// something is held, because then the board scrolls bit by bit.
+// something is held, because then the board scrolls bit by bit, and while a list
+// folds, or it would jump along with what changes size.
 let row: HTMLElement | null = null, from = 0, resting = 0
-function loosen() {
+export function loosen() {
   clearTimeout(resting)
   row = document.querySelector('.lists')
-  if (row) { from = row.scrollLeft; row.style.scrollSnapType = 'none' }
+  if (row) { row.style.scrollSnapType = 'none'; from = row.scrollLeft }
 }
 
-/** If the board has scrolled, it glides to the list where it was let go. Otherwise it stays. */
-function settle(list: string) {
+/** Glides to a list, or to the next one where the board can rest. After a while, unless it was scrolled by then, or at once. */
+export function settle(list: string, after = 0) {
   const el = row, snap = () => { if (el) el.style.scrollSnapType = '' }
-  if (!el || el.scrollLeft === from || !matchMedia('(max-width: 680px)').matches) return snap()
-  // A list that was moved is only in its new place after the next render.
-  requestAnimationFrame(() => el.querySelector(`[data-list="${list}"]`)?.scrollIntoView({ block: 'nearest', inline: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }))
-  resting = window.setTimeout(snap, 600)
+  if (!el || !after && el.scrollLeft === from || !matchMedia('(max-width: 680px)').matches) return snap()
+  // Also at once is after the next render, when a list that was moved is in its new place.
+  resting = window.setTimeout(() => {
+    if (after && el.scrollLeft !== from) return snap()
+    let to = el.querySelector(`[data-list="${list}"]`)
+    while (to && getComputedStyle(to).scrollSnapAlign === 'none') to = to.nextElementSibling
+    to?.scrollIntoView({ block: 'nearest', inline: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+    resting = window.setTimeout(snap, 600)
+  }, after)
 }
 
 export function cancel() { end() }

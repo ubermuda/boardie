@@ -234,8 +234,10 @@ body:not(.dragging) .card:active { background: color-mix(in oklab, var(--act) 9%
   /* The face is in line with the name, and the text is under both. */
   .cm { gap: 6px 10px } .cm > div { display: contents } .cm > div > :not(.cmh) { grid-column: 1 / -1 } .cma { margin-top: -6px }
   .lists { padding: 12px 12px max(12px, var(--low)); gap: 12px }
-  /* A swipe ends with a list at the edge. drag.ts turns that off while something is held. */
-  .lists { scroll-snap-type: x mandatory; scroll-padding: 0 12px } .list { scroll-snap-align: start } .addl { scroll-snap-align: end }
+  /* A swipe ends with an open list at the edge. drag.ts turns that off while something is held.
+     A collapsed one before it stays in view, as far as there is room. Only those that would never be in view are stops too. */
+  .lists { scroll-snap-type: x mandatory; scroll-padding: 0 12px } .list:not(.shut), .shut:first-child, .shut + .shut:has(+ .shut) { scroll-snap-align: start } .addl { scroll-snap-align: end }
+  .shut + .list:not(.shut) { scroll-margin-left: min(64px, 100vw - 24px - min(292px, 82vw)) }
   h1 { font-size: 28px } .over { padding: 10px 8px } .wrap { padding-top: 22px }
   .set { grid-template-columns: minmax(0, 1fr); gap: 16px; padding-inline: 14px } .set .foot { grid-column: 1; padding: 0 4px; gap: 6px 14px } .foot .room { display: none } .set .tabs { display: flex; overflow-x: auto; scrollbar-width: none } .set .tab { flex: none; padding: 0 8px; font-size: 14px } .set .tab svg { display: none }
   .sheet { padding: 20px 16px } .sheet .acts.wraps > .btn { padding-inline: 12px } .row.split { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px } .split > .mid { display: contents } .split .hint { grid-area: 2 / 1 / auto / span 2 } .in { padding-left: 0 } .box { padding: 15px } .code { flex-direction: column; gap: 4px; padding: 8px 13px 11px } .code pre { width: 100%; font-size: 13.5px }

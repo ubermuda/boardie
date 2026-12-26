@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <jpeglib.h>
+#include <jerror.h>
 #include <webp/decode.h>
 
 struct trouble {
@@ -16,6 +17,11 @@ static void leave(j_common_ptr c) { longjmp(((struct trouble *)c->err)->back, 1)
 
 /* Without this, it prints what is odd about a file. */
 static void say_nothing(j_common_ptr c, int level) { (void)c, (void)level; }
+
+/* A file that ends too early has no preview. */
+static void only_whole(j_common_ptr c, int level) {
+    if (level < 0 && (c->err->msg_code == JWRN_JPEG_EOF || c->err->msg_code == JWRN_HIT_MARKER)) leave(c);
+}
 
 struct reader {
     void *context;
@@ -33,7 +39,7 @@ int boardie_read_jpeg(const unsigned char *bytes, size_t length, int needed, lon
     struct trouble t;
     c.err = jpeg_std_error(&t.about);
     t.about.error_exit = leave;
-    t.about.emit_message = say_nothing;
+    t.about.emit_message = only_whole;
     if (setjmp(t.back)) {
         jpeg_destroy_decompress(&c);
         return 0;

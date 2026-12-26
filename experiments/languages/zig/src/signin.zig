@@ -22,7 +22,7 @@ const done: Reply = .{ .status = 204 };
 
 /// Guessing passwords is slowed down.
 pub fn slow(c: *Call) E!void {
-    if (!try c.app.guesses.allows(c.r.io, try c.counted())) return main.tooMany(c.r, "Too many attempts. Wait a minute and try again.");
+    try c.app.guesses.check(c.r, try c.counted(), "Too many attempts. Wait a minute and try again.");
 }
 
 /// Refuses agents, scripts, and people let in by the local network setting. What gives or takes

@@ -31,8 +31,9 @@ pub fn read(r: R, in: *Io.Reader, content_type: []const u8, files: *Files, most:
             if (std.ascii.eqlIgnoreCase(line[0..colon], "content-disposition")) disposition = try r.a.dupe(u8, line[colon + 1 ..]);
         }
         const name = parameter(disposition, "name") orelse "";
-        if (eql(u8, name, "file") and !found) {
-            form.name = try unescaped(r, parameter(disposition, "filename") orelse "");
+        const called = parameter(disposition, "filename") orelse "";
+        if (eql(u8, name, "file") and called.len > 0 and !found) {
+            form.name = try unescaped(r, called);
             form.file = try files.draft(r);
             found = true;
             var room: [32 << 10]u8 = undefined;
@@ -52,7 +53,7 @@ pub fn read(r: R, in: *Io.Reader, content_type: []const u8, files: *Files, most:
         if (std.mem.startsWith(u8, end, "--")) break;
     }
     _ = in.discardRemaining() catch return error.Gone;
-    if (!found) return r.unfit(422, "expected file to be present");
+    if (!found) return r.unfit(422, "File required");
     return form;
 }
 

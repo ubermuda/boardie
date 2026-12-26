@@ -48,6 +48,15 @@ pub const Request = struct {
         return error.Known;
     }
 
+    /// Sets a header of the answer, instead of an earlier one with that name.
+    pub fn header(r: *Request, name: []const u8, value: []const u8) Allocator.Error!void {
+        for (r.headers.items) |*h| if (std.mem.eql(u8, h.name, name)) {
+            h.value = value;
+            return;
+        };
+        try r.headers.append(r.a, .{ .name = name, .value = value });
+    }
+
     pub fn print(r: *Request, comptime format: []const u8, args: anytype) Allocator.Error![]const u8 {
         return std.fmt.allocPrint(r.a, format, args);
     }

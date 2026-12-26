@@ -1,25 +1,39 @@
 //! Counts what visitors do, and says when it is too much.
 const std = @import("std");
 const Io = std.Io;
+const rules = @import("rules.zig");
 
 /// How often each visitor did something in the last minute. Like the Go server's library, it
 /// counts in whole minutes, and takes the share of the minute before that still matters.
 pub const Limit = struct {
     gpa: std.mem.Allocator,
     most: u32,
+    /// When it started, so that not every server's minutes start at the same moment.
+    start: i64 = 0,
     minute: i64 = 0,
     now: std.StringHashMapUnmanaged(u32) = .empty,
     before: std.StringHashMapUnmanaged(u32) = .empty,
     lock: Io.Mutex = .init,
 
-    /// Counts one more, and says whether it fits.
-    pub fn allows(l: *Limit, io: Io, who: []const u8) error{OutOfMemory}!bool {
-        l.lock.lockUncancelable(io);
-        defer l.lock.unlock(io);
-        return l.count(Io.Clock.awake.now(io).toSeconds(), who);
+    /// Counts one more, unless it is too much, and says in the answer how many are left.
+    pub fn check(l: *Limit, r: *rules.Request, who: []const u8, comptime problem: []const u8) rules.Request.Error!void {
+        const now = Io.Clock.real.now(r.io).toSeconds();
+        const left = left: {
+            l.lock.lockUncancelable(r.io);
+            defer l.lock.unlock(r.io);
+            break :left try l.count(now, who);
+        };
+        try r.header("x-ratelimit-limit", try r.print("{d}", .{l.most}));
+        try r.header("x-ratelimit-reset", try r.print("{d}", .{now + 60 - @mod(now - l.start, 60)}));
+        try r.header("x-ratelimit-remaining", try r.print("{d}", .{left orelse 0}));
+        if (left != null) return;
+        try r.header("retry-after", "60");
+        return r.fail(429, problem, .{});
     }
 
-    fn count(l: *Limit, seconds: i64, who: []const u8) error{OutOfMemory}!bool {
+    /// How many are left after this one, or null when it is too much.
+    fn count(l: *Limit, clock: i64, who: []const u8) error{OutOfMemory}!?u64 {
+        const seconds = clock - l.start;
         const minute = @divFloor(seconds, 60);
         if (minute != l.minute) {
             std.mem.swap(std.StringHashMapUnmanaged(u32), &l.now, &l.before);
@@ -27,9 +41,9 @@ pub const Limit = struct {
             if (minute != l.minute + 1) l.forget(&l.before);
             l.minute = minute;
         }
-        const left: u64 = @intCast(60 - @mod(seconds, 60));
-        const had = (l.before.get(who) orelse 0) * left / 60 + (l.now.get(who) orelse 0);
-        if (had >= l.most) return false;
+        const share: u64 = @intCast(60 - @mod(seconds, 60));
+        const had = ((l.before.get(who) orelse 0) * share + 30) / 60 + (l.now.get(who) orelse 0);
+        if (had >= l.most) return null;
         if (l.now.getPtr(who)) |n| {
             n.* += 1;
         } else {
@@ -37,7 +51,7 @@ pub const Limit = struct {
             errdefer l.gpa.free(key);
             try l.now.put(l.gpa, key, 1);
         }
-        return true;
+        return l.most - had - 1;
     }
 
     fn forget(l: *Limit, m: *std.StringHashMapUnmanaged(u32)) void {
@@ -53,11 +67,11 @@ test "a limit" {
         l.forget(&l.now);
         l.forget(&l.before);
     }
-    for (0..10) |_| try std.testing.expect(try l.count(600, "a"));
-    try std.testing.expect(!try l.count(601, "a"));
-    try std.testing.expect(try l.count(601, "b"));
+    for (0..10) |_| try std.testing.expect(try l.count(600, "a") != null);
+    try std.testing.expect(try l.count(601, "a") == null);
+    try std.testing.expect(try l.count(601, "b") != null);
     // Half of the minute before still counts.
-    for (0..5) |_| try std.testing.expect(try l.count(690, "a"));
-    try std.testing.expect(!try l.count(690, "a"));
-    try std.testing.expect(try l.count(900, "a"));
+    for (0..5) |_| try std.testing.expect(try l.count(690, "a") != null);
+    try std.testing.expect(try l.count(690, "a") == null);
+    try std.testing.expect(try l.count(900, "a") != null);
 }

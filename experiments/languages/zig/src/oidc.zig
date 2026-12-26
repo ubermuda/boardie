@@ -53,7 +53,7 @@ const Start = struct { link: bool = false, next: []const u8 = "" };
 
 pub fn start(c: *Call) E!Reply {
     const r = c.r;
-    if (!try c.app.trips.allows(r.io, try c.counted())) return main.tooMany(r, "Too many attempts. Wait a minute and try again.");
+    try c.app.trips.check(r, try c.counted(), "Too many attempts. Wait a minute and try again.");
     const in = try c.take(Start);
     const p = c.app.config.oidc orelse return r.fail(404, "OpenID Connect isn’t set up.", .{});
     if (in.next.len > 1000) return r.unfit(422, "expected length <= 1000");

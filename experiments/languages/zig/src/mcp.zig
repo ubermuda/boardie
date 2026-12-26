@@ -46,7 +46,7 @@ pub fn who(app: *App, r: R, h: main.Headers, peer: network.Address) E!boards.Act
         break :refused null;
     };
     const by = if (actor) |a| a.agent.? else try app.counted(r, h, h.visit(peer));
-    if (!try app.requests.allows(r.io, by)) return main.tooMany(r, "Too many requests. Wait a moment and try again.");
+    try app.requests.check(r, by, "Too many requests. Wait a moment and try again.");
     if (actor) |a| return a;
     // Asking for access again wouldn't help one that is paused.
     if (key.len > 0 and r.status == 403) return error.Known;

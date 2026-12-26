@@ -224,6 +224,15 @@ const Route = enum {
         };
     }
 
+    /// Boards and cards can also be named by their code.
+    fn needsId(route: Route) bool {
+        const name = @tagName(route);
+        const from = std.mem.findScalar(u8, name, '/').?;
+        if (std.mem.findScalar(u8, name, '*') == null) return false;
+        for ([_][]const u8{ "/boards/", "/cards/", "/approvals/" }) |x| if (std.mem.startsWith(u8, name[from..], x)) return false;
+        return true;
+    }
+
     fn find(method: []const u8, path: []const u8) struct { ?Route, []const u8 } {
         var b: [64]u8 = undefined;
         if (std.fmt.bufPrint(&b, "{s} {s}", .{ method, path })) |name| {
@@ -318,11 +327,6 @@ pub fn json(r: *Request, v: anytype) E!Reply {
     return .{ .kind = "application/json", .body = try rules.json(r.a, v) };
 }
 
-pub fn tooMany(r: *Request, comptime message: []const u8) E {
-    try r.headers.append(r.a, .{ .name = "retry-after", .value = "60" });
-    return r.fail(429, message, .{});
-}
-
 pub const App = struct {
     io: Io,
     gpa: Allocator,
@@ -352,6 +356,7 @@ pub const App = struct {
     /// Opens the database, brings it up to date, and gets everything ready.
     pub fn init(a: Allocator, gpa: Allocator, io: Io, config: Config, env: *const std.process.Environ.Map) !*App {
         const app = try a.create(App);
+        const started = Io.Clock.real.now(io).toSeconds();
         app.* = .{
             .io = io,
             .gpa = gpa,
@@ -368,9 +373,9 @@ pub const App = struct {
             .boards = .{ .db = undefined, .hub = .{ .gpa = gpa } },
             .access = undefined,
             .attachments = undefined,
-            .requests = .{ .gpa = gpa, .most = config.requests },
-            .guesses = .{ .gpa = gpa, .most = 10 },
-            .trips = .{ .gpa = gpa, .most = 30 },
+            .requests = .{ .start = started, .gpa = gpa, .most = config.requests },
+            .guesses = .{ .start = started, .gpa = gpa, .most = 10 },
+            .trips = .{ .start = started, .gpa = gpa, .most = 30 },
             .fetch = .init(gpa, io),
             .web = try .init(a, config.url),
         };
@@ -621,32 +626,33 @@ pub const App = struct {
         const size = try f.from.length(io);
         const picture = image.Kind.of(f.about.type) != null;
         const tag = try r.print("\"{s}\"", .{f.about.id});
-        var all: std.ArrayList(std.http.Header) = .empty;
-        try all.appendSlice(r.a, &safe_headers);
-        try all.appendSlice(r.a, &.{
-            .{ .name = "content-type", .value = if (f.small) "image/jpeg" else if (picture) f.about.type else "application/octet-stream" },
-            .{ .name = "content-disposition", .value = try disposition(r.a, if (picture) "inline" else "attachment", f.about.name) },
-            .{ .name = "content-security-policy", .value = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; sandbox" },
-            .{ .name = "cross-origin-resource-policy", .value = "same-origin" },
-            .{ .name = "cache-control", .value = "private, max-age=31536000, immutable" }, // a file never changes
-            .{ .name = "etag", .value = tag },
-            .{ .name = "accept-ranges", .value = "bytes" },
-        });
+        try r.header("content-disposition", try disposition(r.a, if (picture) "inline" else "attachment", f.about.name));
+        try r.header("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; sandbox");
+        try r.header("cross-origin-resource-policy", "same-origin");
+
         var from: u64, var to: u64 = .{ 0, size };
         var status: std.http.Status = .ok;
-        if (std.mem.find(u8, h.@"if-none-match", tag) != null or eql(u8, h.@"if-none-match", "*")) return request.respond("", .{ .status = .not_modified, .extra_headers = all.items });
-        if (h.range.len > 0 and (h.@"if-range".len == 0 or eql(u8, h.@"if-range", tag))) switch (range(h.range, size)) {
+        const known = std.mem.find(u8, h.@"if-none-match", tag) != null or eql(u8, h.@"if-none-match", "*");
+        if (!known and h.range.len > 0 and (h.@"if-range".len == 0 or eql(u8, h.@"if-range", tag))) switch (range(h.range, size)) {
             .all => {},
             .none => {
-                try all.append(r.a, .{ .name = "content-range", .value = try r.print("bytes */{d}", .{size}) });
-                return request.respond("invalid range: failed to overlap\n", .{ .status = .range_not_satisfiable, .extra_headers = all.items });
+                try r.header("content-range", try r.print("bytes */{d}", .{size}));
+                try r.header("content-type", "text/plain; charset=utf-8");
+                return respond(request, 416, "invalid range: failed to overlap\n", r.headers.items);
             },
             .part => |p| {
                 from, to = p;
                 status = .partial_content;
-                try all.append(r.a, .{ .name = "content-range", .value = try r.print("bytes {d}-{d}/{d}", .{ from, to - 1, size }) });
+                try r.header("content-range", try r.print("bytes {d}-{d}/{d}", .{ from, to - 1, size }));
             },
         };
+        try r.header("cache-control", "private, max-age=31536000, immutable"); // a file never changes
+        try r.header("etag", tag);
+        if (known) return respond(request, 304, "", r.headers.items);
+        try r.header("content-type", if (f.small) "image/jpeg" else if (picture) f.about.type else "application/octet-stream");
+        try r.header("accept-ranges", "bytes");
+        var all: std.ArrayList(std.http.Header) = .empty;
+        try all.appendSlice(r.a, &safe_headers);
         try all.appendSlice(r.a, r.headers.items);
         var out: [16 << 10]u8 = undefined;
         var body = try request.respondStreaming(&out, .{ .content_length = to - from, .respond_options = .{ .status = status, .extra_headers = all.items } });
@@ -679,7 +685,6 @@ pub const App = struct {
         const a = r.a;
         var headers: std.ArrayList(std.http.Header) = try .initCapacity(a, 8 + r.headers.items.len);
         headers.appendSliceAssumeCapacity(r.headers.items);
-        headers.appendAssumeCapacity(.{ .name = "vary", .value = "Accept-Encoding" });
         if (reply.kind.len > 0) headers.appendAssumeCapacity(.{ .name = "content-type", .value = reply.kind });
         if (reply.seq > 0) headers.appendAssumeCapacity(.{ .name = "boardie-seq", .value = try r.print("{d}", .{reply.seq}) });
         if (std.mem.startsWith(u8, reply.kind, "text/html")) {
@@ -793,7 +798,8 @@ pub const App = struct {
         }
         const who = if (v.actor != null and v.actor.?.automated()) v.actor.?.agent.? else try app.counted(r, h, visit);
         // The reason a key was refused stays in the request.
-        if (!try app.requests.allows(r.io, who)) return tooMany(r, "Too many requests. Wait a moment and try again.");
+        try app.requests.check(r, who, "Too many requests. Wait a moment and try again.");
+        try r.header("vary", "Accept-Encoding");
         return .{ .app = app, .r = r, .h = h, .visit = visit, .v = v, .q = q, .body = body };
     }
 
@@ -817,7 +823,7 @@ pub const App = struct {
     fn answer(app: *App, r: *Request, method: []const u8, path: []const u8, query: Query, h: Headers, body: []const u8, peer: network.Address) E!Reply {
         const rest = std.mem.cutPrefix(u8, path, "/api/v1");
         if (forAgents(path)) {
-            if (!try app.requests.allows(r.io, try app.counted(r, h, h.visit(peer)))) return tooMany(r, "Too many requests. Wait a moment and try again.");
+            try app.requests.check(r, try app.counted(r, h, h.visit(peer)), "Too many requests. Wait a moment and try again.");
             return try oauth.answer(app, r, method, path, query, body) orelse nothing(r);
         }
         const back = eql(u8, path, oidc.callback) and eql(u8, method, "GET");
@@ -851,6 +857,7 @@ pub const App = struct {
         if (c.v.actor == null and !public) return r.fail(401, "Sign in, or use a valid key.", .{});
         const actor = c.v.actor orelse boards.Actor{ .owner = "" };
         if (!eql(u8, method, "GET")) try actor.mayChange(r);
+        if (found) |f| if (f.needsId() and try rules.parseId(r.a, id) == null) return r.unfit(422, "expected string to be RFC 4122 uuid");
         const b = &c.app.boards;
         const change = c;
         switch (found orelse return nothing(r)) {

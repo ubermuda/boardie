@@ -444,23 +444,18 @@ func (s *Server) tools(srv *toolbox) {
 		})
 
 	// Checklists
-	add(srv, changes, "create_checklist", "Add a checklist", "Adds a checklist to a card, with its items. Also the way to ask the person for several things: they tick each one.",
+	add(srv, changes, "create_checklist", "Add a checklist", "Adds a checklist to a card, with its items. If one item can't be saved, nothing is. Also the way to ask the person for several things: they tick each one.",
 		func(ctx context.Context, in struct {
 			CardID core.ID  `json:"cardId" jsonschema:"ID or code, such as HOME-42"`
 			Name   string   `json:"name,omitempty" jsonschema:"Checklist when left out"`
-			Items  []string `json:"items,omitempty"`
+			Items  []string `json:"items,omitempty" jsonschema:"at most 100"`
 		}) (checklist, error) {
 			if in.Name == "" {
 				in.Name = "Checklist"
 			}
-			k, err := s.boards.CreateChecklist(ctx, in.CardID, nil, in.Name)
+			k, items, err := s.boards.CreateFullChecklist(ctx, in.CardID, in.Name, in.Items)
 			out := checklist{ID: k.ID, Name: k.Name}
-			for _, t := range in.Items {
-				if err != nil {
-					break
-				}
-				var i boards.Item
-				i, err = s.boards.CreateItem(ctx, k.ID, nil, t)
+			for _, i := range items {
 				out.Items = append(out.Items, item{ID: i.ID, Text: i.Text})
 			}
 			return out, err

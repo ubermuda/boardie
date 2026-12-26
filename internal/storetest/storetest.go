@@ -34,6 +34,7 @@ func Run(t *testing.T, open func(testing.TB) DB) {
 		"delete":        testDelete,
 		"description":   testDescription,
 		"checklists":    testChecklists,
+		"full list":     testFullChecklist,
 		"comments":      testComments,
 		"read only":     testReadOnly,
 		"history pages": testHistoryPages,
@@ -401,6 +402,36 @@ func testChecklists(t *testing.T, f *fixture) {
 	if v.Card.ItemsDone != 0 || v.Card.ItemsTotal != 1 || len(v.Items) != 1 {
 		t.Fatalf("card: %+v", v)
 	}
+}
+
+func testFullChecklist(t *testing.T, f *fixture) {
+	c := f.add(t, f.board(t).Lists[0].ID, "a")
+	seq := must(f.db.LastSeq(f.ctx, f.owner))(t)
+	// All or nothing.
+	for _, items := range [][]string{{"one", strings.Repeat("x", 1001)}, {"one", " ", "three"}} {
+		_, _, err := f.s.CreateFullChecklist(f.agent, c.ID, "Steps", items)
+		fails(t, err, core.KindInvalid)
+		if !strings.HasPrefix(err.Error(), "Item 2: ") {
+			t.Fatal(err)
+		}
+	}
+	equal(t, must(f.db.LastSeq(f.ctx, f.owner))(t), seq)
+	v := must(f.s.Card(f.ctx, c.ID))(t)
+	equal(t, len(v.Checklists)+len(v.Items)+v.Card.ItemsTotal, 0)
+
+	_, _, err := f.s.CreateFullChecklist(f.agent, c.ID, "Steps", make([]string, 101))
+	fails(t, err, core.KindInvalid)
+
+	k, items, err := f.s.CreateFullChecklist(f.agent, core.ID(c.Code), "Steps", []string{"one", "two"})
+	ok(t, err)
+	v = must(f.s.Card(f.ctx, c.ID))(t)
+	if len(v.Checklists) != 1 || v.Checklists[0] != k || !slices.Equal(v.Items, items) || v.Card.ItemsTotal != 2 || items[1].Text != "two" {
+		t.Fatalf("card: %+v", v)
+	}
+	equal(t, must(f.db.LastSeq(f.ctx, f.owner))(t), seq+3) // still one event for each
+	_, items, err = f.s.CreateFullChecklist(f.agent, c.ID, "Empty", nil)
+	ok(t, err)
+	equal(t, len(items), 0)
 }
 
 func testReadOnly(t *testing.T, f *fixture) {

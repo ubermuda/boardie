@@ -626,8 +626,7 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
 - ★ Inviting somebody to a board happens in that window too: their name, what they can do on
   the board, and then the link. Nobody is sent to the settings for it.
 - ★ *Remove from board* is the last choice in the menu of a person's access, under a line. It
-  asks nothing, because adding them again undoes it. Leaving a board asks, because there is no
-  way back without somebody's help.
+  asks first, and so does leaving a board.
 - A choice in that menu has a line under it that says what it allows. Use `text` in `<Choose>`.
 - Up to four faces show, on top of each other. With more, the last circle has how many.
 - What can't be changed looks like text: no button, no hand cursor, and no empty places that

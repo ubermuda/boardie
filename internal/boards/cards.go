@@ -116,7 +116,8 @@ func (s *Service) CreateCard(ctx context.Context, list core.ID, n NewCard) (c Ca
 		if board != "" && l.BoardID != board {
 			return core.Invalid("That list isn’t on this board.")
 		}
-		c = Card{ID: id, BoardID: l.BoardID, ListID: l.ID, Title: title, HasDescription: n.Description != "", CreatedAt: core.Now()}
+		now := core.Now()
+		c = Card{ID: id, BoardID: l.BoardID, ListID: l.ID, Title: title, HasDescription: n.Description != "", CreatedAt: now, InListSince: now}
 		if c.Position, err = s.cardPosition(ctx, w.actor, l.ID, id, n.Placement); err != nil {
 			return err
 		}
@@ -342,6 +343,7 @@ func (s *Service) MoveCard(ctx context.Context, id, list core.ID, to Placement) 
 				return err
 			}
 			w.from = &core.ListRef{ID: was.ID, Name: was.Name}
+			c.InListSince = core.Now()
 		}
 		c.ListID = l.ID
 		if err := s.store.UpdateCard(ctx, c); err != nil {
@@ -405,7 +407,7 @@ func (s *Service) RestoreCard(ctx context.Context, id core.ID) error {
 		if c.Position, err = s.cardPosition(ctx, w.actor, c.ListID, c.ID, Placement{}); err != nil {
 			return err
 		}
-		c.ArchivedAt = nil
+		c.ArchivedAt, c.InListSince = nil, core.Now()
 		w.setCard(c)
 		if err := s.store.UpdateCard(ctx, c); err != nil {
 			return err

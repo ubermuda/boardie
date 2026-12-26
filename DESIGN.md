@@ -153,6 +153,8 @@ the faces in comments.
   the one that is open has the background of something selected.
 - ★ In the menu of a list, *Move left* and *Move right* are side by side, and so are *Collapse*
   and *Archive list*.
+- When a list hides its older cards, a quiet line above the cards says how many, with a clock.
+  It is a button that shows them in their places, and then hides them again.
 - When a menu doesn't fit, the boards in it scroll, and what is under the line stays.
 - After a click nothing stays focused where it can't be seen, or a stray Space would press
   it again. After a key, the focus stays with what was used.

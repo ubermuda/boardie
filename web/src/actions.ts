@@ -50,7 +50,7 @@ export function createBoard(name: string): string {
   const alone = { role: 'admin' as const, people: [{ ...session.peek().person!, role: 'admin' as const }] }
   const undo = imagine({
     seq: 0, board: b, cards: [], ...alone,
-    lists: listIds.map((lid, i) => ({ id: lid, boardId: id, name: names[i]!, color: 'none', cardLimit: 0, collapsed: false, position: last = generateKeyBetween(last, null) })),
+    lists: listIds.map((lid, i) => ({ id: lid, boardId: id, name: names[i]!, color: 'none', cardLimit: 0, showLast: 0, showDays: false, collapsed: false, position: last = generateKeyBetween(last, null) })),
   })
   change('The board', [{ kind: 'board', id, make: { ...b, ...alone, cardsPerList: [0, 0, 0] } }], () => call('POST', '/boards', { id, name, color, lists: names, listIds })).then((ok) => { if (!ok) undo() })
   return id
@@ -76,11 +76,11 @@ export function archiveBoard(id: string) {
 
 export function createList(boardId: string, name: string) {
   const id = newId(), at = spot(board(boardId)?.lists ?? [], -1)
-  const l: List = { id, boardId, name, color: 'none', cardLimit: 0, collapsed: false, position: at.position }
+  const l: List = { id, boardId, name, color: 'none', cardLimit: 0, showLast: 0, showDays: false, collapsed: false, position: at.position }
   return change('The list', [{ kind: 'list', id, make: l }], () => call('POST', `/boards/${boardId}/lists`, { id, name }))
 }
 
-export const updateList = (id: string, set: Partial<Pick<List, 'name' | 'color' | 'cardLimit'>>) =>
+export const updateList = (id: string, set: Partial<Pick<List, 'name' | 'color' | 'cardLimit' | 'showLast' | 'showDays'>>) =>
   change('The list', [{ kind: 'list', id, set }], () => call('PATCH', '/lists/' + id, set))
 
 export function moveList(boardId: string, id: string, index: number) {
@@ -108,17 +108,21 @@ export function archiveList(boardId: string, id: string) {
 
 export function createCard(boardId: string, listId: string, title: string) {
   const id = newId(), at = spot(cardsOf(boardId, listId), -1)
-  const c: Card = { id, code: '', boardId, listId, title, position: at.position, hasDescription: false, itemsDone: 0, itemsTotal: 0, comments: 0, attachments: 0, createdAt: now() }
+  const c: Card = { id, code: '', boardId, listId, title, position: at.position, hasDescription: false, itemsDone: 0, itemsTotal: 0, comments: 0, attachments: 0, createdAt: now(), inListSince: now() }
   return change('The card', [{ kind: 'card', id, make: c }], () => call('POST', `/lists/${listId}/cards`, { id, title }))
 }
 
-/** Moves a card to an index in a list, counted without the card itself. -1 is the end. */
-/** `unseen` is for a drop on a collapsed list, which then shows how it goes. */
+/**
+ * Moves a card to an index among the cards that a list shows, counted without the card
+ * itself. -1 is the end. `unseen` is for a drop on a collapsed list, which then shows how it goes.
+ */
 export function moveCard(boardId: string, id: string, listId: string, index: number, unseen = false) {
-  const from = board(boardId)?.cards
-  if (from?.get(listId)?.findIndex((c) => c.id === id) === index && index >= 0) return
-  const at = spot(cardsOf(boardId, listId, id), index)
-  change('Moving the card', [{ kind: 'card', id, set: { listId, position: at.position } }], () => call('POST', `/cards/${id}/move`, { listId, ...at.body }), { at: unseen ? listId : 'list:' + id })
+  const seen = board(boardId)?.seen.get(listId) ?? [], here = seen.findIndex((c) => c.id === id)
+  if (here === index && index >= 0) return
+  const all = cardsOf(boardId, listId, id), next = seen.filter((c) => c.id !== id)[index]
+  const at = spot(all, next ? all.indexOf(next) : -1)
+  const stays = board(boardId)?.cards.get(listId)?.some((c) => c.id === id)
+  change('Moving the card', [{ kind: 'card', id, set: { listId, position: at.position, ...(!stays && { inListSince: now() }) } }], () => call('POST', `/cards/${id}/move`, { listId, ...at.body }), { at: unseen ? listId : 'list:' + id })
 }
 
 export function archiveCard(boardId: string, id: string) {
@@ -130,7 +134,7 @@ export function archiveCard(boardId: string, id: string) {
   toast('Card archived', () => {
     if (!home || !board(boardId)?.cards.has(home.listId)) { change('Restoring the card', [], () => call('POST', `/cards/${id}/restore`)).then((ok) => { if (ok) toast('The card is back') }); return }
     const { listId, index } = home, at = spot(cardsOf(boardId, listId), index)
-    change('Restoring the card', [{ kind: 'card', id, set: { archivedAt: undefined, listId, position: at.position } }], async () => {
+    change('Restoring the card', [{ kind: 'card', id, set: { archivedAt: undefined, listId, position: at.position, inListSince: now() } }], async () => {
       await call('POST', `/cards/${id}/restore`)
       return call('POST', `/cards/${id}/move`, { listId, ...at.body })
     })

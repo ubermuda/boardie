@@ -99,6 +99,7 @@ boardie card move "Fix login" --list Done
 boardie card move WEB-42 WEB-43 --list Done --comment "Released."
 boardie card edit WEB-42 --replace "on Safari" --with "on Safari 26"
 boardie card edit WEB-42 --assign Laura
+boardie list edit Done --show-last 7d
 boardie checklist add "Fix login" Steps --item Reproduce --item Fix
 boardie comment add "Fix login" "It only happens on Safari."
 boardie file add "Fix login" screenshot.png
@@ -119,6 +120,9 @@ boardie card delete "Fix login" --yes
   exactly once. So it never undoes what someone else changed in the meantime.
 - `--assign` takes a person on the board, one of your own agents or scripts, or `me`. An empty
   one, `--assign ""`, takes the card away from whoever has it. It works for `card add` too.
+- `--show-last` makes a list show only its last cards: `20` for that many, `7d` for those that
+  came in during the last 7 days, and `0` for all. `board show` leaves out the older ones and
+  says how many, unless you ask for the list with `--list`. `--json` always has all of them.
 - `card find` looks for all the words in titles, descriptions, comments, and checklists,
   and shows at most 25 cards. It leaves out the archive.
 - Deleting is for good and asks first. Without a terminal to ask on, it needs `--yes`.

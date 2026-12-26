@@ -121,18 +121,22 @@ func (s *Server) boardRoutes(api huma.API) {
 				Name      string `json:"name"`
 				Color     string `json:"color,omitempty" enum:"none,sky,lime,amber,rose,lilac"`
 				CardLimit int    `json:"cardLimit,omitempty" minimum:"0"`
+				ShowLast  int    `json:"showLast,omitempty" minimum:"0" doc:"Show only the last cards, and hide the older ones"`
+				ShowDays  bool   `json:"showDays,omitempty" doc:"Count days instead of cards"`
 			}
 		}) (boards.List, error) {
 			i := in.Body
-			return b().CreateList(ctx, in.ID, boards.NewList{ID: i.ID, Name: i.Name, Color: i.Color, CardLimit: i.CardLimit, Placement: i.to()})
+			return b().CreateList(ctx, in.ID, boards.NewList{ID: i.ID, Name: i.Name, Color: i.Color, CardLimit: i.CardLimit, ShowLast: i.ShowLast, ShowDays: i.ShowDays, Placement: i.to()})
 		})
-	add(api, operation("PATCH", "/lists/{id}", "update-list", inLists, "Change a list", "Its name, color, card limit, or whether it starts collapsed."),
+	add(api, operation("PATCH", "/lists/{id}", "update-list", inLists, "Change a list", "Its name, color, card limit, how many cards show, or whether it starts collapsed."),
 		func(ctx context.Context, in *struct {
 			ByID
 			Body struct {
 				Name      *string `json:"name,omitempty"`
 				Color     *string `json:"color,omitempty" enum:"none,sky,lime,amber,rose,lilac"`
 				CardLimit *int    `json:"cardLimit,omitempty" minimum:"0" doc:"0 removes the limit"`
+				ShowLast  *int    `json:"showLast,omitempty" minimum:"0" doc:"Show only the last cards, and hide the older ones. 0 shows all"`
+				ShowDays  *bool   `json:"showDays,omitempty" doc:"Count days instead of cards"`
 				Collapsed *bool   `json:"collapsed,omitempty" doc:"For browsers that haven't shown the list yet. The others remember their own."`
 			}
 		}) (boards.List, error) {

@@ -36,6 +36,9 @@ descriptions and comments of its cards, `find_cards` finds cards by their text, 
 `update_cards` changes, moves, and comments on one or more cards at once. It can also
 change one piece of a description. If one change fails, none is made.
 
+A list such as Done can show only its last cards. `get_board` then leaves out the older
+ones and says how many in `olderCards`. Ask for that list in `lists` to get them too.
+
 A file can be 3 MB at most over MCP, in both directions. `get_attachment` says how to
 download a larger one, and `boardie file add HOME-42 report.pdf` attaches it.
 

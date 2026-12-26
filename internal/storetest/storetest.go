@@ -32,6 +32,7 @@ func Run(t *testing.T, open func(testing.TB) DB) {
 		"codes":         testCodes,
 		"card order":    testCardOrder,
 		"list order":    testListOrder,
+		"last cards":    testLastCards,
 		"archive":       testArchive,
 		"delete":        testDelete,
 		"description":   testDescription,
@@ -294,12 +295,55 @@ func testListOrder(t *testing.T, f *fixture) {
 	must(f.s.CreateList(f.ctx, b.Board.ID, boards.NewList{Name: "Later"}))(t)
 	equal(t, f.lists(t, b.Board.ID), "To do, Done, Doing, Later")
 
-	color, limit, shut := "amber", 3, true
-	l := must(f.s.UpdateList(f.ctx, todo.ID, boards.ListPatch{Color: &color, CardLimit: &limit, Collapsed: &shut}))(t)
-	if l.Color != color || l.CardLimit != limit || !l.Collapsed || l.Name != "To do" {
+	color, limit, last, shut := "amber", 3, 7, true
+	l := must(f.s.UpdateList(f.ctx, todo.ID, boards.ListPatch{Color: &color, CardLimit: &limit, ShowLast: &last, ShowDays: &shut, Collapsed: &shut}))(t)
+	if l.Color != color || l.CardLimit != limit || l.ShowLast != last || !l.ShowDays || !l.Collapsed || l.Name != "To do" {
 		t.Fatalf("list after update: %+v", l)
 	}
 	equal(t, must(f.s.Board(f.ctx, b.Board.ID))(t).Lists[0], l)
+}
+
+func testLastCards(t *testing.T, f *fixture) {
+	b := f.board(t)
+	todo, done := b.Lists[0].ID, must(f.s.CreateList(f.ctx, b.Board.ID, boards.NewList{Name: "Finished", ShowLast: 2}))(t)
+	equal(t, done.ShowLast, 2)
+	shown := func(want string) {
+		t.Helper()
+		var cards []boards.Card
+		for _, c := range must(f.s.Board(f.ctx, b.Board.ID))(t).Cards {
+			if c.ListID == done.ID {
+				cards = append(cards, c)
+			}
+		}
+		var got []string
+		for _, c := range done.Recent(cards, time.Now()) {
+			got = append(got, c.Title)
+		}
+		equal(t, strings.Join(got, " "), want)
+	}
+	pause := func() { time.Sleep(2 * time.Millisecond) } // so that no two come in at once
+	var all []boards.Card
+	for _, title := range []string{"a", "b", "c", "d"} {
+		all = append(all, f.add(t, todo, title))
+		pause()
+	}
+	a, d := all[0], all[3]
+	equal(t, a.InListSince, a.CreatedAt)
+	for _, i := range []int{3, 2, 1, 0} { // the last card made is the first one done
+		must(f.s.MoveCard(f.ctx, all[i].ID, done.ID, boards.Placement{}))(t)
+		pause()
+	}
+	shown("b a")
+
+	// Neither a new place in the list nor another change brings an older card back.
+	title := "D"
+	must(f.s.MoveCard(f.ctx, d.ID, done.ID, boards.Placement{First: true}))(t)
+	must(f.s.UpdateCard(f.ctx, d.ID, boards.CardPatch{Title: &title}))(t)
+	shown("b a")
+	ok(t, f.s.ArchiveCard(f.ctx, d.ID))
+	pause()
+	ok(t, f.s.RestoreCard(f.ctx, d.ID))
+	shown("a D")
 }
 
 func testArchive(t *testing.T, f *fixture) {
@@ -922,6 +966,7 @@ func testValidation(t *testing.T, f *fixture) {
 		"board color": second(f.s.UpdateBoard(f.ctx, b.Board.ID, boards.BoardPatch{Color: &pink})),
 		"list color":  second(f.s.UpdateList(f.ctx, list, boards.ListPatch{Color: &pink})),
 		"limit":       second(f.s.UpdateList(f.ctx, list, boards.ListPatch{CardLimit: &minus})),
+		"last cards":  second(f.s.UpdateList(f.ctx, list, boards.ListPatch{ShowLast: &minus})),
 		"kind":        second(f.s.Archived(f.ctx, "file", time.Time{}, 0)),
 	} {
 		if core.KindOf(err) != core.KindInvalid {

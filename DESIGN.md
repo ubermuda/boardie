@@ -59,6 +59,7 @@ feature does isn't design. If the reason for it isn't obvious, it gets a record 
 | `--focus` | The focus outline |
 | `--quiet` | Other buttons |
 | `--tint` | Selected, or made by an agent |
+| `--lit`, `--edge` | The highlight on what an agent just changed |
 | `--bad`, `--good` | Destructive actions and problems, and something saved |
 | `--line` | Borders |
 | `--g`, `--lc` | The board's color, the list's color |
@@ -389,8 +390,11 @@ radio buttons, and the loading ring are always circles.
   on top of the others, and those make room at the same time. A list folds and
   unfolds in 260 ms, and its content isn't squeezed meanwhile. A new color blends
   in over 300 ms, and a new name fades in while its label grows or shrinks.
-- The highlight on a card that an agent changed fades in over 300 ms, stays for
-  2.6 seconds after the last change, and fades out over 400 ms.
+- ★ The highlight on a card that an agent changed is calm, not a bright outline.
+- It is a pale warm background with a thin line around it. In a list of changes a line only
+  gets the background.
+- It fades in over 300 ms, stays for 2.6 seconds after the last change, and fades out
+  over 400 ms.
 - Motion never makes anyone wait: what appears can be used from the first frame,
   and what goes away can't be clicked any more.
 - No motion for a whole page except the theme, for more than four things at the same
@@ -398,6 +402,7 @@ radio buttons, and the loading ring are always circles.
   stays where it is.
 - What an extra for the season draws lies over the page and takes no clicks. It can move for
   as long as it is on, because somebody turned it on. Nothing turns itself on.
+- ★ The bar of a checklist glides to its new length in 300 ms, whoever changed the items.
 - None of it for people who ask their device for less motion. A button that only starts
   motion isn't there for them.
 

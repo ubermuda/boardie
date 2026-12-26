@@ -5,7 +5,7 @@ import { BoardMenu, BoardScreen } from './board'
 import { BoardsScreen } from './boards'
 import { About, answered, apple, install, offer, suggest, title } from './install'
 import { letters } from './keyboard'
-import { dismiss, fresh, lines, opened, recent, toggle, watch } from './recap'
+import { dismiss, fresh, lines, opened, recent, show, watch } from './recap'
 import { fromCli, path, rename } from './router'
 import { boardID, boardOf, boardPath, cardID, cardPath, installed, isCard, isID, loadBoard, loadCard, online, run, session, settled, shownBoard } from './store'
 import { season, seasonal, snowing, toggleSnow } from './seasons'
@@ -100,10 +100,12 @@ const Shortcuts = ({ close }: { close: () => void }) => (
 /** What happened on the board while nobody was looking. */
 function Recap({ board }: { board: string | undefined }) {
   const n = lines.value.length, open = opened.value
+  const says = <b role="status">{recent.value ? 'Recent changes' : plural(n, 'change') + ' while you were away'}</b>
   return <div>{(n > 0 || open) && (
     <section class={'news recap ' + (!open && fresh.value?.touch || '')} aria-label={recent.value ? 'Recent changes' : 'While you were away'}>
-      <button class="sum" ref={recent.value && focus} aria-expanded={open} onClick={toggle}><b role="status">{recent.value ? 'Recent changes' : plural(n, 'change') + ' while you were away'}</b><Down /></button>
-      <button class="ico" onClick={dismiss}><Close size={14} label="Dismiss" /></button>
+      {open ? <div class="sum">{says}</div> : <button class="sum" aria-expanded={false} onClick={show}>{says}<Down /></button>}
+      {/* The arrow is gone once it is open, so the focus goes to what closes it. */}
+      <button key={open} class="ico" ref={open ? focus : null} data-tip={open ? 'Close' : 'Dismiss'} aria-label={open ? 'Close' : 'Dismiss'} onClick={dismiss}><Close size={14} /></button>
       {open && board && <RecapList board={board} />}
     </section>
   )}</div>

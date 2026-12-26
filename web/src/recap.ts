@@ -26,7 +26,7 @@ const waiting = new Map<number, Event>()
 const told = signal<Told>(new Map())
 const last = (of: Told) => Math.max(...of.keys())
 
-/** Whether the message is open. What was read in it is forgotten when it folds up or the board is left. */
+/** Whether the message is open. What was read in it is forgotten when it closes or the board is left. */
 export const opened = signal(false)
 /** Everything since `from`, seen or not, while the open message shows the recent changes. There is nothing in it until it has loaded. */
 export const recent = signal<{ events: Told; from?: number; more?: boolean } | null>(null)
@@ -149,16 +149,13 @@ export function watch(id: string | undefined) {
   arrive()
 }
 
-/** Opens the message, or folds it up for good. */
-export function toggle() {
-  if (opened.value) dismiss()
-  else { opened.value = true; reading() }
-}
+/** Opens the message. Only closing it folds it up again. */
+export function show() { opened.value = true; reading() }
 
 /** Opens the message with everything of the last days in it. Again it goes further back. */
 export async function recall() {
   const id = board, from = recent.value?.from
-  if (!from) { recent.value = { events: new Map() }; opened.value = true; reading() }
+  if (!from) { recent.value = { events: new Map() }; show() }
   const v = await send<{ events: Event[] }>('GET', `/boards/${id}/activity?before=${from ?? 0}`)
   if (id !== board || !recent.value) return
   if (!v) { if (!from) fold(); return }

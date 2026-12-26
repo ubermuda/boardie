@@ -611,6 +611,8 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
 - ★ What somebody else's agent does says whose it is, such as "Codex for Laura". The person's
   own agents only have their name.
 - The person is "You" everywhere, also when it is about them: "Sam shared this board with you".
+- ★ In the menu on the board name, a line separates its settings from what opens or archives
+  something.
 - ★ *Share* is in the menu on the board name, with the icon that phones use for it.
 - ★ The window to share a board lists only who is on it, each with what they may do. *Add
   someone* opens a menu with everybody else, and the way to invite somebody new.

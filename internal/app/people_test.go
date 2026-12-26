@@ -394,6 +394,25 @@ func TestSharingAfterMissedEvents(t *testing.T) {
 	if e := next(t, hers); !strings.Contains(e.data, own.Board.ID) {
 		t.Fatal(e.data)
 	}
+
+	// What came with the gap doesn't follow the reset, which already says to start over.
+	if tx, err = db.Load(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(t.Context(), "UPDATE streams SET seq = seq + 5"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	laura.ok("PATCH", "/api/v1/boards/"+own.Board.ID, obj{"name": "Before"}, nil)
+	if e := next(t, hers); e.event != "reset" {
+		t.Fatalf("%+v", e)
+	}
+	laura.ok("PATCH", "/api/v1/boards/"+own.Board.ID, obj{"name": "After"}, nil)
+	if e := next(t, hers); !strings.Contains(e.data, `"After"`) {
+		t.Fatalf("%+v", e)
+	}
 }
 
 func TestAgentsHearWhatTheyMayDoOnABoard(t *testing.T) {

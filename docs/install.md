@@ -371,3 +371,7 @@ The old data is then in the volume `boardie_data`.
 
 `copy` works between any two databases. It reads the one you name, writes to the one in
 `BOARDIE_DATABASE_URL`, and refuses if that one already has boards or an account.
+
+To run both afterwards, for example to try something out, give the new one its own copy of the
+attachments too. Two servers with different databases must never share a folder or bucket
+for them: each one removes the files that its own database doesn't know.

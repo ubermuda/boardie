@@ -43,12 +43,32 @@ export function BoardScreen({ id, card }: { id: string; card: boolean }) {
   return <Lists b={b} />
 }
 
+/**
+ * A large board first gets the cards that fit on the screen, so that they show
+ * at once. The others follow right after, a few in each frame.
+ */
+function useRoom(most: number): number {
+  const [room, setRoom] = useState(() => Math.ceil(innerHeight / 50) + 4)
+  const pace = useRef({ step: 40, at: 0 })
+  const full = room >= most
+  useEffect(() => {
+    if (full) return setRoom(Infinity)
+    const p = pace.current, took = p.at ? performance.now() - p.at : 0
+    if (took) p.step = took < 10 ? p.step * 2 : took > 24 ? Math.max(10, p.step / 2) : p.step
+    let timer = 0
+    const frame = requestAnimationFrame(() => { timer = window.setTimeout(() => { p.at = performance.now(); setRoom((n) => n + Math.round(p.step)) }) })
+    return () => { cancelAnimationFrame(frame); clearTimeout(timer) }
+  }, [room, full])
+  return full ? Infinity : room
+}
+
 function Lists({ b }: { b: ShownBoard }) {
   const d = drag.value
   const small = useComputed(() => drag.value?.kind === 'card' && (over.value?.index ?? 0) < 0).value
   const hole = useComputed(() => drag.value?.kind === 'list' ? over.value?.index ?? -1 : -1).value
   const out: JSX.Element[] = []
   let at = 0
+  const room = useRoom(Math.max(0, ...[...b.cards.values()].map((c) => c.length)))
   // The list a card is being written in stays until the card is done, also
   // when somebody archives the list meanwhile.
   const on = adding.value, before = useRef<List[]>([])
@@ -61,12 +81,12 @@ function Lists({ b }: { b: ShownBoard }) {
   useEffect(() => { if (lost) { toast(`${d!.title} was archived meanwhile`); cancel() } }, [lost])
   const space = () => <div key="hole" class="hole" style={`width:${d!.w}px;height:${Math.min(d!.h, 260)}px`} />
   for (const l of lists) {
-    if (l === gone) { out.push(<Column key={l.id} list={l} cards={[]} index={0} last moving={false} gone />); continue }
+    if (l === gone) { out.push(<Column key={l.id} list={l} cards={[]} room={room} index={0} last moving={false} gone />); continue }
     const i = b.lists.indexOf(l)
     const moving = d?.kind === 'list' && d.id === l.id
     if (!moving && hole === at) out.push(space())
     if (!moving) at++
-    out.push(<Column key={l.id} list={l} cards={b.cards.get(l.id)!} index={i} last={i === b.lists.length - 1} moving={moving} />)
+    out.push(<Column key={l.id} list={l} cards={b.cards.get(l.id)!} room={room} index={i} last={i === b.lists.length - 1} moving={moving} />)
   }
   if (d?.kind === 'list' && hole >= at) out.push(space())
   return (
@@ -78,7 +98,7 @@ function Lists({ b }: { b: ShownBoard }) {
   )
 }
 
-function Column({ list: l, cards, index, last, moving, gone }: { list: List; cards: Card[]; index: number; last: boolean; moving: boolean; gone?: boolean }) {
+function Column({ list: l, cards, room, index, last, moving, gone }: { list: List; cards: Card[]; room: number; index: number; last: boolean; moving: boolean; gone?: boolean }) {
   const hole = useComputed(() => over.value?.list === l.id ? over.value.index : -1).value
   const aim = useComputed(() => drag.value?.kind === 'card' && over.value?.list === l.id).value
   const lifted = useComputed(() => drag.value?.kind === 'card' && cards.some((c) => c.id === drag.value!.id) ? drag.value.id : '').value
@@ -101,7 +121,7 @@ function Column({ list: l, cards, index, last, moving, gone }: { list: List; car
   const items: JSX.Element[] = []
   let n = 0
   const space = () => items.push(<div key="hole" class="hole" style={`height:${drag.peek()?.h ?? 0}px`} />)
-  for (const c of cards) {
+  for (const c of cards.length > room ? cards.slice(0, room) : cards) {
     const gone = c.id === lifted
     if (!gone && hole === n++) space()
     items.push(<Front key={c.id} card={c} lift={gone} edit={c.id === writing} touch={hot.get(c.id)} state={saves.get(c.id)} />)

@@ -12,8 +12,11 @@ if curl -s -o /dev/null "http://localhost:$port"; then
 fi
 export BOARDIE_VERSION=check COMPOSE_PROJECT_NAME=boardie-check BOARDIE_PORT=$port BOARDIE_URL=http://localhost:$port POSTGRES_PASSWORD=only-for-this-check
 tmp=$(mktemp -d)
-clean() { docker compose -f compose.yaml down -v --remove-orphans; docker compose -f compose.sqlite.yaml down -v; }
+private=".env.check-install web/.env.check-install scripts/check-install.db"
+clean() { rm -f $private; docker compose -f compose.yaml down -v --remove-orphans; docker compose -f compose.sqlite.yaml down -v; }
 trap 'clean >/dev/null 2>&1; rm -rf "$tmp"' EXIT
+# Files that hold settings or data must not end up in the source that the image offers.
+touch $private
 docker compose build -q app
 
 for file in compose.yaml compose.sqlite.yaml; do

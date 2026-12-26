@@ -176,6 +176,8 @@ docker compose pull && docker compose up -d
 ```
 
 To run the code you have instead of a published version, use `docker compose up -d --build`.
+The image then offers that code for download at `/source.tar.gz`, as the license asks, with
+your changes but without your settings: `.dockerignore` lists what goes in.
 
 `BOARDIE_VERSION` in `.env` keeps you on one version, such as `0.1.0`. Without it
 you get the latest release each time you pull.

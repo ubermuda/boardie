@@ -15,7 +15,7 @@ func start(t *testing.T, visitors int, maxTraffic int64) (*filter, *string) {
 	var got string
 	behind := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
-		got = r.Method + " " + r.URL.Path + " " + r.Header.Get("Authorization") + " " + string(b)
+		got = r.Method + " " + r.URL.RequestURI() + " " + r.Header.Get("Authorization") + " " + string(b)
 		w.Header().Set("Content-Type", "text/html")
 		io.WriteString(w, "<head></head><body></body>")
 	}))
@@ -72,6 +72,9 @@ func TestOnlyCardsCanChange(t *testing.T) {
 		{"PATCH", "/api/v1/lists/1", 403},
 		{"POST", "/api/v1/cards/1/attachments", 403},
 		{"DELETE", "/api/v1/cards/1", 403},
+		{"GET", "/api/v1/cards", 403},
+		{"PATCH", "/api/v1/cards", 403},
+		{"PATCH", "/api/v1/cards/", 403},
 		{"GET", "/api/v1/boards/../agents", 403},
 		{"POST", "/mcp", 403},
 		{"POST", "/oauth/register", 403},
@@ -112,6 +115,24 @@ func TestTexts(t *testing.T) {
 	f, _ := start(t, 10, 1e9)
 	if w := ask(f, "PATCH", "/api/v1/cards/1", `{"title":"h\u0074tp:\/\/example.com"}`); w.Code != 422 {
 		t.Errorf("a link written another way: got %d", w.Code)
+	}
+}
+
+func TestPieces(t *testing.T) {
+	for _, name := range []string{"replace", "Replace"} {
+		f, got := start(t, 10, 1e9)
+		if w := ask(f, "PATCH", "/api/v1/cards/1", `{"`+name+`":[{"old":"a","new":"b"}]}`); w.Code != 422 || *got != "" {
+			t.Errorf("a piece of a description, as %s: got %d", name, w.Code)
+		}
+	}
+	f, got := start(t, 10, 1e9)
+	ask(f, "GET", "/api/v1/boards/DEMO?include=descriptions,comments", "")
+	if !strings.HasPrefix(*got, "GET /api/v1/boards/DEMO ") {
+		t.Errorf("a board with all its texts: %s", *got)
+	}
+	ask(f, "GET", "/api/v1/events?after=3", "")
+	if !strings.HasPrefix(*got, "GET /api/v1/events?after=3 ") {
+		t.Errorf("events from a place: %s", *got)
 	}
 }
 

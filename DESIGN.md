@@ -97,8 +97,8 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
 - ★ The bird opens a menu to switch boards, which can also start a new one. It ends with
   "All boards", so "Boards" can disappear on a phone, and "Archive". The bird is still a
   link to all boards, for a new tab.
-- ★ All the links are on the right: Boards, Shortcuts, Settings. The archive is only in the
-  menu on the bird, also on a phone.
+- ★ All the links are on the right: Boards and Shortcuts. The archive is only in the menu
+  on the bird, also on a phone.
 - ★ An extra for the season is an icon before the links, which turns it on and off. While it
   is on, the icon has the same background as the page that is open.
 - ★ The board name is close to the bird: 16 px, or 10 px on a phone.
@@ -112,9 +112,9 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
 - The faces of the others on a board are next to its name, and open the window to share it. A
   board that can only be read has an eye and "Read-only" beside them. On a phone that is only
   the eye. There is no cog then, because there is nothing to set.
-- The person's own face is at the right end. Its menu says who is here, and leads to the
-  settings and to somebody else. On a phone *Settings* is only there, because the bar has no
-  room for both.
+- The person's own face is at the right end. Its menu says who is here, and leads to
+  somebody else. ★ *Settings* is only there, not in the bar. While the settings are open, the
+  face has the background of the page that is open.
 - In a window of its own, the title bar or status bar above it has the same color, in the
   theme picked in the app.
 

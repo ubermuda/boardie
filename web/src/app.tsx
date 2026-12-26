@@ -82,8 +82,7 @@ function Bar({ board, at }: { board: string | undefined; at: string }) {
       {seasonal.value && !season() && <button class="flake" aria-label="Let it snow" aria-pressed={snowing.value} data-tip="Let it snow" onClick={toggleSnow}><Flake /></button>}
       <a class="wide" href="/" aria-current={on('')}>Boards</a>
       <button class="wide" onClick={() => setKeys(true)}>Shortcuts</button>
-      <a class="wide" href="/settings" aria-current={on('settings')} onPointerEnter={Settings.preload}>Settings</a>
-      <Me />
+      <Me here={on('settings')} soon={Settings.preload} />
       {keys && <Shortcuts close={() => setKeys(false)} />}
     </header>
   )

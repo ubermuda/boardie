@@ -1012,12 +1012,12 @@ export interface components {
             code?: string;
             /**
              * Format: int64
-             * @description All cards in an archived list, or lists in an archived board
+             * @description Cards in an archived list that come back with it, or lists in an archived board
              */
             count: number;
             /**
              * Format: int64
-             * @description For lists, how many of its cards were archived before it. Restoring the list leaves them in the archive, and deleting it deletes them too
+             * @description For lists, how many more cards it has that were archived before it. Restoring the list leaves them in the archive, and deleting it deletes them too
              */
             earlier: number;
             /** @description The titles of those cards, latest first, at most 3 */

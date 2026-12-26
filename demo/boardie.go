@@ -126,6 +126,7 @@ func (b *boardie) start(ctx context.Context) error {
 		"BOARDIE_DATABASE_URL=sqlite:" + b.file("board.db"), "BOARDIE_FILES=" + b.file("files"),
 		"BOARDIE_REQUESTS_PER_MINUTE=1000000", // the filter limits them
 		"GOMEMLIMIT=110MiB", "TMPDIR=" + b.dir,
+		"BOARDIE_ASSETS_URL=" + os.Getenv("DEMO_ASSETS_URL"),
 	}
 	if err := cmd.Start(); err != nil {
 		return err

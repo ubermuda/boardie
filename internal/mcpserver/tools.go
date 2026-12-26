@@ -353,7 +353,7 @@ func (s *Server) tools(srv *toolbox) {
 		func(ctx context.Context, in struct {
 			Name  string   `json:"name"`
 			Code  string   `json:"code,omitempty" jsonschema:"2 to 10 letters and digits, starting with a letter. Its cards are then HOME-1, HOME-2 and so on. Made from the name when left out"`
-			Color string   `json:"color,omitempty" jsonschema:"blue, plum, forest, coral or graphite"`
+			Color string   `json:"color,omitempty" jsonschema:"blue, plum, forest, coral, yellow, teal, lime, or rose"`
 			Lists []string `json:"lists,omitempty" jsonschema:"names of its lists"`
 		}) (wholeBoard, error) {
 			b, err := s.boards.CreateBoard(ctx, boards.NewBoard{Name: in.Name, Code: in.Code, Color: in.Color, Lists: in.Lists})
@@ -372,7 +372,7 @@ func (s *Server) tools(srv *toolbox) {
 			BoardID core.ID `json:"boardId" jsonschema:"ID or code, such as HOME"`
 			Name    *string `json:"name,omitempty"`
 			Code    *string `json:"code,omitempty" jsonschema:"2 to 10 letters and digits, starting with a letter"`
-			Color   *string `json:"color,omitempty" jsonschema:"blue, plum, forest, coral or graphite"`
+			Color   *string `json:"color,omitempty" jsonschema:"blue, plum, forest, coral, yellow, teal, lime, or rose"`
 		}) (done, error) {
 			_, err := s.boards.UpdateBoard(ctx, in.BoardID, boards.BoardPatch{Name: in.Name, Code: in.Code, Color: in.Color})
 			return ok(err)

@@ -322,9 +322,13 @@ radio buttons, and the loading ring are always circles.
 - One finger scrolls, and holding for a moment picks something up. Letting go of a card
   without having moved it opens its menu, where the finger was. There is no room for a second menu next to that
   one, so the lists to move to take its place.
-- ★ Below 680 px, scrolling sideways ends with a list at the left edge, or at the end
-  of the board. A fast swipe passes several. It is off while something is dragged. If the
+- ★ Below 680 px, scrolling sideways ends with an open list at the left edge, or at the end
+  of the board. Collapsed lists don't count. The one before that list stays in view beside it, as
+  far as there is room. Only with three or more in a row does it also stop at those in the
+  middle, which would be out of reach otherwise. A fast swipe passes several. It is off while something is dragged. If the
   board scrolled meanwhile, it then glides to the list where that was dropped.
+  A list that is opened glides to the edge too, and one that is collapsed there gives its
+  place to the next open one.
 - Where a list, an open card, or an open message has more out of sight, that edge fades over 32 px. A
   card that gets the focus stops outside the fade.
 - ★ A scrollbar only shows while the pointer is over what scrolls. It takes no room: it

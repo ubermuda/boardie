@@ -2,7 +2,7 @@
 // These parts look at the page right before and right after Preact changes it.
 import { Component, type ComponentChildren, type HTMLAttributes } from 'preact'
 import { Bar } from './bar'
-import { drag, dropped } from './drag'
+import { drag, dropped, loosen, settle } from './drag'
 
 const time = 380, fold = 260 // the same as for a card that moves
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
@@ -116,14 +116,18 @@ export class Panel extends Component<{ shut: boolean } & HTMLAttributes<HTMLElem
 
   override getSnapshotBeforeUpdate(old: { shut: boolean }): Size | null {
     const el = this.el
-    if (old.shut === this.props.shut || !el || still()) return null
+    if (old.shut === this.props.shut || !el) return null
+    // Before anything changes, or the board already jumps.
+    if (!drag.peek()) loosen()
+    if (still()) return null
     const r = el.getBoundingClientRect()
     if (r.right < 0 || r.left > innerWidth) return null
     return { w: el.offsetWidth, h: el.offsetHeight, old: this.props.shut ? [...el.querySelectorAll<HTMLElement>(':scope > .lh, :scope > .cards')] : [], top: el.querySelector('.cards')?.scrollTop ?? 0 }
   }
 
-  override componentDidUpdate(_: unknown, __: unknown, was: Size | null) {
-    const el = this.el
+  override componentDidUpdate(old: { shut: boolean }, __: unknown, was: Size | null) {
+    const el = this.el, id = this.props['data-list']
+    if (id && old.shut !== this.props.shut && !drag.peek()) settle(id, fold + 20)
     if (!was || !el) return
     this.folding?.cancel()
     el.querySelector(':scope > .leaving')?.remove()

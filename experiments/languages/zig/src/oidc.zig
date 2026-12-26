@@ -57,7 +57,7 @@ pub fn start(c: *Call) E!Reply {
     const in = try c.take(Start);
     const p = c.app.config.oidc orelse return r.fail(404, "OpenID Connect isn’t set up.", .{});
     if (in.next.len > 1000 or in.invite.len > 100 or in.name.len > 1000 or in.color.len > 20) return r.unfit(422, "expected length <= 1000");
-    if (in.link) try signin.person(c);
+    if (in.link) try c.app.access.mayLink(r, (try signin.known(c)).person);
     const found = find(&c.app.fetch, r, p) catch |e| switch (e) {
         error.OtherIssuer => return r.fail(422, "The address set for {s} isn’t exactly the one it gives for itself, so signing in with it can’t work. The server’s log shows both.", .{p.name}),
         else => {
@@ -84,8 +84,7 @@ pub fn start(c: *Call) E!Reply {
 
 pub fn unlink(c: *Call) E!Reply {
     try signin.person(c);
-    const p = (try c.app.boards.change(c.r, c.v.actor.?, "", access.Access.unlink, .{})).value;
-    if (!p.canSignIn() and !try c.app.trusts(c.r, c.v)) return signin.signOut(c);
+    const p = try c.app.boards.change(c.r, c.v.actor.?, "", access.Access.unlink, .{});
     return signin.enter(c, p);
 }
 
@@ -163,9 +162,9 @@ fn check(c: *Call, maybe: ?access.Session.Trip) !void {
         const color = if (trip.color.len == 0) null else std.meta.stringToEnum(Access.PersonColor, trip.color) orelse return error.NoSuchColor;
         break :joined try c.app.boards.write(r, Access.join, .{ trip.invite, Access.Joining{ .name = trip.name, .color = color, .issuer = p.issuer, .subject = claims.sub } });
     } else if (trip.link) linked: {
-        try signin.person(c);
+        const me = try signin.known(c);
         // Without a password, this is what makes signing in needed from now on.
-        break :linked (try c.app.boards.change(r, c.v.actor.?, "", Access.link, .{ p.issuer, claims.sub })).value;
+        break :linked try c.app.boards.change(r, me, "", Access.link, .{ p.issuer, claims.sub });
     } else try c.app.access.linked(r, p.issuer, claims.sub);
     _ = try signin.enter(c, who);
 }

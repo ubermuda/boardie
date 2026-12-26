@@ -17,6 +17,7 @@ they can't share a board.
 - **Without signing in**, a visitor on the local network picks who they are, or adds
   themselves, and the device remembers it. That is trust, not protection. Somebody who sets
   a password has to enter it on each new device, also there, so nobody else can pick them.
+  Who may set that first password: [PDR-025](pdr-025-first-password.md).
 - **A new board is private.** Its maker shares it with one person at a time, as read-only,
   read and write, or admin. Only an admin shares, renames, archives, or deletes a board.
   A board always has an admin.

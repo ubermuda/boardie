@@ -31,6 +31,7 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [ADR-015](adr-015-files-on-a-cdn.md) | The files of the web app can come from a CDN, off by default |
 | [ADR-016](adr-016-small-files-over-mcp.md) | A file can be 3 MB at most over MCP |
 | [ADR-017](adr-017-room-for-large-answers.md) | Large answers share a fixed part of the memory |
+| [ADR-018](adr-018-text-as-new-elements.md) | The page builds what a text says from its own elements |
 
 ## Product
 
@@ -55,6 +56,7 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [PDR-022](pdr-022-one-assignee.md) | A card is assigned to one person or agent |
 | [PDR-023](pdr-023-older-cards.md) | A list can show only its last cards, and hides the older ones |
 | [PDR-024](pdr-024-gravatar.md) | The server gets a Gravatar once, when its owner asks |
+| [PDR-025](pdr-025-first-password.md) | Picking a name isn't proof, so a first password can need the owner's yes |
 
 ## When to write one
 

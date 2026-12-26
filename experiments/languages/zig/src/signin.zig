@@ -8,6 +8,7 @@ const store = @import("store.zig");
 const network = @import("network.zig");
 const access = @import("access.zig");
 const boards = @import("boards.zig");
+const browsers = @import("browsers.zig");
 const Access = access.Access;
 const Call = main.Call;
 const Reply = main.Reply;
@@ -31,24 +32,52 @@ pub fn person(c: *Call) E!void {
     if (a.automated()) return c.r.fail(403, "Only a person can do this.", .{});
 }
 
+/// Who adds a way to sign in, which somebody without one can also do where they don't get in. Whether
+/// the browser may is decided later.
+pub fn known(c: *Call) E!boards.Actor {
+    if (c.v.known) |p| return .of(p);
+    try person(c);
+    return c.v.actor.?;
+}
+
 /// Refuses everyone but the owner. What is about the whole install needs it.
 pub fn owner(c: *Call) E!void {
     try person(c);
     if (!c.v.person.?.owns()) return c.r.fail(403, "Only the owner of this Boardie can do this.", .{});
 }
 
-/// Lets somebody in.
+/// Lets somebody in. The browser is trusted as this person from then on, so the caller has seen that
+/// they are them: they signed in, came with their invite, or are new.
 pub fn enter(c: *Call, p: store.Person) E!Reply {
+    return enterAs(c, p, browsers.trust);
+}
+
+/// Lets somebody in who only said who they are.
+pub fn enterPicked(c: *Call, p: store.Person) E!Reply {
+    return enterAs(c, p, browsers.picked);
+}
+
+fn enterAs(c: *Call, p: store.Person, comptime how: fn (*boards.Tx, store.Person) E!void) E!Reply {
+    if (c.r.browser.key.len == 0) c.r.browser.key = try access.secretText(c.r);
     try begin(c, .{ .person = p.ref.id, .round = p.round });
+    if (!p.canSignIn()) try c.app.boards.write(c.r, how, .{p});
     try c.app.access.here(c.r, p);
     return done;
 }
 
+/// Gives the browser something to go by, if it has nothing yet.
+fn nameBrowser(c: *Call) E!void {
+    if (c.r.browser.key.len > 0 or c.session().len == 0 or c.h.authorization.len > 0) return;
+    c.r.browser.key = try c.app.boards.write(c.r, Access.nameBrowser, .{ c.session(), try access.secretText(c.r) });
+}
+
 /// Starts a session, and lets the browser keep it.
-pub fn begin(c: *Call, s: access.Session) E!void {
+pub fn begin(c: *Call, new: access.Session) E!void {
     try c.r.header("cache-control", "no-cache=\"Set-Cookie\"");
+    var s = new;
+    s.browser = c.r.browser.key;
     const token = try c.app.access.startSession(c.r, c.session(), s);
-    try c.keep(c.app.cookie, token, if (s.person.len > 0) access.session_time else 3600);
+    try c.keep(c.app.cookie, token, s.lasts());
 }
 
 pub fn setup(c: *Call) E!Reply {
@@ -72,18 +101,38 @@ pub fn signIn(c: *Call) E!Reply {
 
 pub fn signOut(c: *Call) E!Reply {
     if (c.session().len > 0) {
+        // Somebody without a password depends on what the browser goes by.
+        if (try c.app.access.remembered(c.r) != null) {
+            try begin(c, .{});
+            return done;
+        }
         try c.app.boards.write(c.r, Access.endSession, .{c.session()});
-        try c.r.header("cache-control", "no-cache=\"Set-Cookie\"");
         try c.keep(c.app.cookie, "", 0);
     }
+    try c.r.header("cache-control", "no-cache=\"Set-Cookie\"");
     return done;
 }
 
 pub fn addPassword(c: *Call) E!Reply {
     try slow(c);
-    try person(c);
+    const me = try known(c);
     const in = try c.take(Credentials);
-    return enter(c, try c.app.access.addPassword(c.r, c.v.actor.?, in.email, in.password));
+    return enter(c, try c.app.access.addPassword(c.r, me, in.email, in.password));
+}
+
+/// Asks the owner to trust this browser.
+pub fn ask(c: *Call) E!Reply {
+    try slow(c);
+    const me = try known(c);
+    try nameBrowser(c);
+    try c.app.boards.change(c.r, me, "", browsers.ask, .{});
+    return done;
+}
+
+pub fn changeMe(c: *Call) E!Reply {
+    const patch = try c.take(Access.FacePatch);
+    try nameBrowser(c);
+    return c.save(Access.changeMe, .{patch});
 }
 
 pub fn changePassword(c: *Call) E!Reply {

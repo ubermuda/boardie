@@ -34,10 +34,10 @@ export async function start(name, port, { data, cores, env = {} } = {}) {
 }
 
 /** One request. `raw` leaves the answer as it came, so that reading it costs little. */
-export function send(s, method, path, body, { headers = {}, raw = false, gzip = true } = {}) {
+export function send(s, method, path, body, { headers = {}, raw = false, gzip = true, from } = {}) {
   return new Promise((ok, fail) => {
     const b = body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body)
-    const r = http.request({ host: '127.0.0.1', port: s.port, method, path, agent: s.agent, headers: { Host: `localhost:${s.port}`, ...(gzip && { 'Accept-Encoding': 'gzip' }), ...(s.key && { Authorization: 'Bearer ' + s.key }), ...(b !== undefined && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(b) }), ...headers } }, (res) => {
+    const r = http.request({ host: '127.0.0.1', port: s.port, method, path, ...(from ? { localAddress: from, agent: false } : { agent: s.agent }), headers: { Host: `localhost:${s.port}`, ...(gzip && { 'Accept-Encoding': 'gzip' }), ...(s.key && { Authorization: 'Bearer ' + s.key }), ...(b !== undefined && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(b) }), ...headers } }, (res) => {
       const parts = []
       res.on('data', (d) => parts.push(d))
       res.on('error', fail)

@@ -213,11 +213,11 @@ func (s *Site) load(ctx context.Context, at, code string) (b boot, name string, 
 func parts(b boot, at string) []string {
 	switch {
 	case b.Session.State != "open" || b.Session.AskLocal || b.Session.Person != nil && !b.Session.Person.Named || at == "/reset" || at == "/approve" || strings.HasPrefix(at, "/join/"):
-		return []string{"gate", "settings"}
+		return []string{"pages"}
 	case b.Card != nil || at == "/archive":
 		return []string{"rest"}
 	case strings.HasPrefix(at, "/settings"):
-		return []string{"settings"}
+		return []string{"pages"}
 	}
 	return nil
 }

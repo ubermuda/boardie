@@ -55,6 +55,9 @@ feature does isn't design. If the reason for it isn't obvious, it gets a record 
   too much. Its line with the icons is 8 px under the title, and is only there when there is
   something to show.
 - The open card has its whole code, such as `HOME-42`, small and gray above the title.
+- ★ Next to that code is a button that copies the card's link. It shows when the pointer is
+  on the code or the keyboard is on the button, and always on a touch screen. Its space is
+  always there, so nothing moves.
 - Shadows are soft and tinted by the board. Only what floats has a strong one:
   a dialog, a menu, a message, a card being dragged.
 - Colors are variables at the top of `web/src/style.css`, each with a light and
@@ -89,8 +92,8 @@ Corners are variables at the top of `web/src/style.css`. Always use those:
 | `--r-bubble` | Comments, except their top left corner | 20 px |
 
 What sits inside something never has larger corners than what is around it, except the
-bubble of a comment. Radio buttons, the loading ring, and faces are always circles, except
-the faces in comments.
+bubble of a comment. ★ Faces, radio buttons, and the loading ring are always circles. A
+sharp corner on the faces in comments was tried and dropped.
 
 ## The bar
 
@@ -263,8 +266,8 @@ the faces in comments.
   and a click closes the form. Use `Opener`: it keeps its width, so it stays under the
   pointer. The form has no Cancel button next to it, and a title when its first field doesn't
   say what it is for. "Add a card" is replaced by its form, so nothing changes there.
-- ★ The plus turns into the X in 180 ms, on its way to its new place. One label fades out
-  before the other fades in.
+- ★ The plus turns into the X on its way to its new place, with a whole turn and 45 degrees
+  more, in 380 ms. One label fades out before the other fades in.
 - ★ The form to add a card closes when it is left empty. So do other small
   forms, and any form with text in it stays. Use `useLeave`: it waits for the mouse
   button to come up, so that nothing moves under a click.
@@ -351,7 +354,6 @@ the faces in comments.
 - ★ The oldest comment is first. The box to write one is under the newest, and stays in
   view while it is used. When it is out of sight, a button next to the title goes to it.
 - ★ The person's own face is next to the box to write one.
-- ★ The bottom left corner of a face in the comments is sharp, to match the bubble under it.
 - An agent's face is the logo of its app, a picture, or its initial. What people look like is
   under "People".
 - ★ A logo has no ring around it. It is as its company draws it, in its own colors or in
@@ -572,12 +574,20 @@ the faces in comments.
   into each other and only the height moves.
 - The button of an open box is highlighted and says "Close", see [Forms](#forms).
   One box is open at a time.
+- The buttons of such a box are at its right edge, with the main one outermost.
 - Forms open in place, in a gray box where they were asked for, not in a
   dialog. A box that opens scrolls into view and has the focus. Escape closes it
   and the focus goes back to its button. A new key is the exception: it can't be
   shown again, so only its Done button closes it, and the buttons above it are
   off until then.
 - Click a name to rename it, so a row only has the buttons to pause and to disconnect.
+- ★ Somebody who already uses Boardie adds their own password, so the owner has no button for
+  that. Only while everyone has to sign in, a person without a password gets *Make a sign-in
+  link*, since they couldn't get in otherwise.
+- ★ A choice that needs something else first isn't turned off. It can be clicked, and asks for
+  that right there: *Ask everyone to sign in* opens the form for the owner's own email and
+  password, and is done once they are saved. Before that it says who has no password yet.
+- ★ When a person or agent was last active is on a line of its own.
 - The access of an agent is the first thing on the line under its name, with a small arrow.
   It opens a menu, so it needs no button. An eye stands for read-only, and a
   pencil for full access.
@@ -681,6 +691,9 @@ the faces in comments.
   while the pointer is on it. On a touch screen a small one always shows at its edge. A menu
   opens: upload a picture, use a Gravatar, or go back to a color. Gravatar asks for the
   address in a box, which starts with the one they sign in with.
+- ★ Nothing cuts an uploaded picture on its own. In a box under the face, the person drags it
+  under a circle and zooms with a slider, the wheel, or two fingers. What is outside the
+  circle is darker, and the arrow keys move it too.
 - An invite is a plain address to send to somebody, and is only shown once.
 
 ## Emails

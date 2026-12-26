@@ -669,8 +669,9 @@ pub fn touchPerson(c: C, r: R, id: Id, now: m.Time) E!void {
     _ = try c.run(r, "UPDATE people SET last_active_at = ?2 WHERE id = ?1", .{ id, now });
 }
 
-/// Signs out every browser of a person.
+/// Signs out every browser of a person, and forgets how each became them.
 pub fn endSessions(c: C, r: R, id: Id) E!void {
+    _ = try c.run(r, "DELETE FROM browsers WHERE person_id = ?1", .{id});
     _ = try c.run(r, "UPDATE people SET round = round + 1 WHERE id = ?1", .{id});
 }
 
@@ -678,6 +679,7 @@ pub fn endSessions(c: C, r: R, id: Id) E!void {
 pub fn removePerson(c: C, r: R, id: Id, now: m.Time) E!void {
     _ = try c.run(r, "DELETE FROM agents WHERE person_id = ?1", .{id});
     try deleteResetLinks(c, r, id);
+    _ = try c.run(r, "DELETE FROM browsers WHERE person_id = ?1", .{id});
     try setPicture(c, r, id, null);
     _ = try c.run(r, "UPDATE people SET removed_at = ?2, round = round + 1, email = '', password_hash = '', oidc_issuer = '', oidc_subject = '', invite_hash = NULL, invite_until = NULL WHERE id = ?1", .{ id, now });
 }
@@ -706,6 +708,32 @@ pub fn resetLink(c: C, r: R, hash: []const u8, now: m.Time) E!?Id {
 
 pub fn deleteResetLinks(c: C, r: R, of: Id) E!void {
     _ = try c.run(r, "DELETE FROM reset_links WHERE person_id = ?1", .{of});
+}
+
+/// What one browser is to one person who can't sign in.
+pub const Browser = struct {
+    /// For the owner, who answers what it asks.
+    id: Id,
+    key: []const u8,
+    /// Such as Firefox on Windows.
+    name: []const u8,
+    person: Id,
+    state: State,
+    at: m.Time,
+
+    /// Something else in the database counts as the first.
+    pub const State = enum { refused, asking, trusted };
+};
+
+/// Those that changed since then, the oldest first.
+pub fn browsers(c: C, r: R, since: m.Time) E![]Browser {
+    return c.all(r, Browser, "SELECT id, browser, name, person_id, state, at FROM browsers WHERE at > ?1 ORDER BY at, id", .{since});
+}
+
+/// Replaces what is known about the same browser and person, and removes everything that is as old as old.
+pub fn saveBrowser(c: C, r: R, b: Browser, old: m.Time) E!void {
+    _ = try c.run(r, "DELETE FROM browsers WHERE at <= ?1", .{old});
+    _ = try c.run(r, "INSERT INTO browsers (id, browser, name, person_id, state, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (browser, person_id) DO UPDATE SET name = excluded.name, state = excluded.state, at = excluded.at", .{ b.id, b.key, b.name, b.person, @as([]const u8, @tagName(b.state)), b.at });
 }
 
 /// Saves a fresh value the first time.
@@ -739,6 +767,11 @@ pub fn agents(c: C, r: R, of: Id) E![]m.Agent {
     return c.all(r, m.Agent, "SELECT " ++ agent_columns ++ " FROM agents a WHERE a.person_id = ?1 ORDER BY a.created_at, a.id", .{of});
 }
 
+/// Those that were added in a browser that only picked the person's name.
+pub fn pickedAgents(c: C, r: R, of: Id) E![]m.Agent {
+    return c.all(r, m.Agent, "SELECT " ++ agent_columns ++ " FROM agents a WHERE a.person_id = ?1 AND a.picked ORDER BY a.created_at, a.id", .{of});
+}
+
 pub fn agent(c: C, r: R, id: Id) E!?Known {
     return c.maybe(r, Known, known ++ "a.id = ?1", .{id});
 }
@@ -747,8 +780,8 @@ pub fn agentByKey(c: C, r: R, hash: []const u8) E!?Known {
     return c.maybe(r, Known, known ++ "a.key_hash = ?1", .{Blob{ .bytes = hash }});
 }
 
-pub fn insertAgent(c: C, r: R, of: Id, g: m.Agent, key_hash: ?[]const u8) E!void {
-    return c.insert(r, "agent or script", "INSERT INTO agents (id, person_id, name, color, icon, kind, key_hash, key_ending, created_at, read_only) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)", .{ g.id, of, g.name, g.color, @as([]const u8, g.icon orelse ""), g.kind, if (key_hash) |h| Blob{ .bytes = h } else @as(?Blob, null), @as([]const u8, g.keyEnding orelse ""), g.createdAt, g.readOnly });
+pub fn insertAgent(c: C, r: R, of: Id, g: m.Agent, key_hash: ?[]const u8, picked: bool) E!void {
+    return c.insert(r, "agent or script", "INSERT INTO agents (id, person_id, name, color, icon, kind, key_hash, key_ending, created_at, read_only, picked) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)", .{ g.id, of, g.name, g.color, @as([]const u8, g.icon orelse ""), g.kind, if (key_hash) |h| Blob{ .bytes = h } else @as(?Blob, null), @as([]const u8, g.keyEnding orelse ""), g.createdAt, g.readOnly, picked });
 }
 
 pub fn updateAgent(c: C, r: R, g: m.Agent) E!void {

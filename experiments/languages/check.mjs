@@ -95,6 +95,17 @@ const calls = [
   // The message about what changed, and pictures from Gravatar
   ['PATCH', '/api/v1/me', { recap: false }, person], ['GET', '/api/v1/session', undefined, person], ['PATCH', '/api/v1/me', { recap: true }, person], ['PATCH', '/api/v1/me', { recap: 'no' }, person], ['PATCH', '/api/v1/me', { recap: false }, person],
   ...[{}, { email: ' SAM@example.com ' }, ...['moved', 'away', 'round', 'ill', 'text', 'large', 'nobody'].map((x) => ({ email: x + '@example.com' })), { email: 'nothing' }, { email: 'x'.repeat(300) }, { other: 1 }].map((body) => ['POST', '/api/v1/me/picture/gravatar', body, person]), ['POST', '/api/v1/me/picture/gravatar', {}],
+  // Who may add a first password. Zoe is new, and Eve picks her name.
+  ...[
+    ['zoe', 'POST', '/people', { name: 'Zoe' }], ['zoe', 'GET', '/session'], ['zoe', 'POST', '/me/ask'], ['eve', 'POST', '/people/{zoe}/pick', {}], ['eve', 'GET', '/session'], ['eve', 'PUT', '/password', { email: 'eve@example.com', password: 'long enough for this' }],
+    ['zoe', 'POST', '/agents', { name: 'Codex' }], ['eve', 'POST', '/agents', { name: 'Script' }], ['eve', 'POST', '/me/ask'], ['eve', 'POST', '/me/ask'], ['eve', 'GET', '/session'], ['eve', 'GET', '/people/asks'], ['eve', 'POST', `/people/asks/${id(9)}`, { allow: true }], ['', 'POST', '/me/ask'], ['', 'GET', '/people/asks'],
+    ['sam', 'GET', '/session'], ['sam', 'GET', '/people/asks'], ['sam', 'POST', `/people/asks/${id(9)}`, { allow: true }], ['sam', 'POST', '/people/asks/x', { allow: true }], ['sam', 'POST', '/people/asks/{ask}', { allow: 'yes' }], ['sam', 'POST', '/people/asks/{ask}', { allow: false }], ['sam', 'POST', '/people/asks/{ask}', { allow: false }],
+    ['eve', 'GET', '/session'], ['eve', 'PATCH', '/me', { name: 'Zoe' }], ['eve', 'PUT', '/password', { email: 'eve@example.com', password: 'long enough for this' }], ['eve', 'POST', '/me/ask'], ['sam', 'GET', '/people/asks'], ['sam', 'POST', '/people/asks/{ask}', { allow: true }], ['sam', 'GET', '/people/asks'],
+    ['eve', 'GET', '/session'], ['eve', 'GET', '/people'], ['sam', 'GET', '/people'], ['eve', 'DELETE', '/session'], ['eve', 'GET', '/session'], ['ada', 'POST', '/people/{zoe}/pick', {}], ['sam', 'PATCH', '/settings/sign-in', { localSignIn: 'ask' }],
+    ...['zoe', 'ada', 'eve'].flatMap((x) => [[x, 'GET', '/session'], [x, 'GET', '/boards'], [x, 'PATCH', '/me', { name: 'Eve' }], [x, 'GET', '!/']]), ['ada', 'POST', '/me/ask'], ['ada', 'PUT', '/password', { email: 'eve@example.com', password: 'long enough for this' }], ['nobody', 'POST', '/me/ask'],
+    ['zoe', 'DELETE', '/session'], ['zoe', 'GET', '/session'], ['zoe', 'PUT', '/password', { email: 'zoe@example.com', password: 'long enough for this' }], ['zoe', 'GET', '/session'], ['zoe', 'GET', '/agents'], ['zoe', 'DELETE', '/session'],
+    ...['zoe', 'ada', 'eve'].map((x) => [x, 'GET', '/session']), ['sam', 'PATCH', '/settings/sign-in', { localSignIn: 'skip' }], ['eve', 'POST', '/people/{zoe}/pick', {}], ['eve', 'GET', '/session'],
+  ].map(([who, method, path, body]) => [method, path[0] === '!' ? path.slice(1) : '/api/v1' + path, body, who === 'sam' ? person : who ? { Authorization: '', who } : {}]),
   // Pages
   ['GET', '/join/x', undefined, { Authorization: '' }], ['GET', '/', undefined, { Authorization: '' }], ['GET', '/settings/you', undefined, { Authorization: '', Cookie: k.cookie }],
   ['GET', '/', undefined, { Authorization: '', Cookie: k.cookie }], ['GET', '/b/' + big.code, undefined, { Authorization: '', Cookie: k.cookie }], ['GET', '/b/' + big.codes[7], undefined, { Authorization: '', Cookie: k.cookie }], ['GET', '/b/NOPE', undefined, { Authorization: '', Cookie: k.cookie }], ['GET', '/b/' + big.code, undefined, { Authorization: '' }], ['GET', '/icon.svg'], ['GET', '/manifest.json'], ['GET', '/assets/none.js'],
@@ -105,7 +116,7 @@ const time = /\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?Z/g
 const sorted = (v) => Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((x) => [x, sorted(v[x])])) : v
 /** The same for both, apart from new IDs and the time. */
 function plain(seen, text) {
-  return text.replace(time, (t) => t > began ? 'NOW' : t).replace(/"picture":"[\w-]{12}"/g, '"picture":"KEY"').replace(uuid, (u) => u.startsWith('0190a000') || u < k.edge ? u : (seen.get(u) ?? (seen.set(u, `new-${seen.size}`), seen.get(u))))
+  return text.replace(time, (t) => t > began ? 'NOW' : t).replace(/"picture":"[\w-]{12}"/g, '"picture":"KEY"').replace(/kb_[\w-]{40}/g, 'KEY').replace(/"keyEnding":"[\w-]{4}"/g, '"keyEnding":"KEY"').replace(uuid, (u) => u.startsWith('0190a000') || u < k.edge ? u : (seen.get(u) ?? (seen.set(u, `new-${seen.size}`), seen.get(u))))
 }
 k.edge = new Date().getTime().toString(16).padStart(12, '0').replace(/^(.{8})(.{4})$/, '$1-$2')
 
@@ -118,17 +129,21 @@ async function run(name, port) {
   // Each server keeps sessions in its own way.
   const signed = await s.send('POST', '/api/v1/session', { email: 'sam@example.com', password: 'correct horse battery' }, { headers: { Authorization: '' } })
   const cookie = signed.headers['set-cookie'].map((c) => c.split(';')[0]).join('; ')
-  const last = { person: '', code: '', from: '' }
+  const last = { person: '', code: '', from: '' }, jars = {}
   for (const [method, asked, body, given] of calls) {
     const path = asked.replace(/\{(\w+)\}/g, (_, x) => last[x])
-    const headers = given?.Cookie === k.cookie ? { ...given, Cookie: cookie } : given
-    const r = await s.send(method, path, body?.assignee === '{person}' ? { assignee: last.person } : body, { headers })
+    const who = given?.who, jar = who && (jars[who] ??= {})
+    const headers = given?.Cookie === k.cookie ? { ...given, Cookie: cookie } : jar ? { Authorization: '', Cookie: Object.entries(jar).map((x) => x.join('=')).join('; '), 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/150.0 Safari/537.36' } : given
+    // Each of these is at an address of its own, so that they aren't counted as one.
+    const from = jar && `127.0.0.${2 + Object.keys(jars).indexOf(who)}`
+    const r = await s.send(method, path, body?.assignee === '{person}' ? { assignee: last.person } : body, { headers, from })
     if (r.json?.url && r.json.person) Object.assign(last, { person: r.json.person.id, code: r.json.url.split('/').pop() })
     if (r.json?.older?.from) last.from = r.json.older.from
+    if (jar) for (const c of r.headers['set-cookie'] ?? []) { const [name, value] = c.split(';')[0].split('='); if (/Max-Age=0|1970/.test(c)) delete jar[name]; else jar[name] = value }
+    if (who === 'zoe' && r.json?.person) last.zoe = r.json.person.id
+    if (path.endsWith('/people/asks') && r.json?.[0]) last.ask = r.json[0].id
     const boot = /id="boot">(.*?)<\/script>/s.exec(r.text)
     const h = Object.fromEntries(['content-type', 'boardie-seq', 'cache-control', 'x-content-type-options', 'referrer-policy', 'x-frame-options', 'cross-origin-opener-policy', 'www-authenticate', 'content-security-policy', 'content-encoding'].map((x) => [x, r.headers[x]]))
-    // Go doesn't fill this in for cards that were searched for.
-    if (path.startsWith('/api/v1/cards?')) for (const c of r.json?.cards ?? []) delete c.inListSince
     // What is wrong with a body that doesn't fit is worded by a library.
     const worded = r.status >= 400 && r.json?.errors
     log.push(plain(seen, JSON.stringify({ call: `${method} ${asked} ${JSON.stringify(body)?.slice(0, 200) ?? ''}`, status: r.status, h, json: worded ? 'errors' : sorted(r.json), boot: boot ? sorted(JSON.parse(boot[1])) : undefined, page: r.json ? undefined : r.text.replace(boot?.[0], '').replaceAll(String(port), 'PORT') }).replaceAll(last.code || 'no code yet', 'CODE').replaceAll(`localhost:${port}`, 'HOST')))
@@ -138,10 +153,10 @@ async function run(name, port) {
   const events = [...told, ...some, ...reset].map((e) => plain(seen, JSON.stringify({ ...e, data: e.data && sorted(JSON.parse(e.data))})))
   await s.stop()
   const db = new DatabaseSync(s.data + '/boardie.db'), rows = []
-  for (const t of ['boards', 'board_codes', 'lists', 'cards', 'checklists', 'checklist_items', 'comments', 'card_history', 'streams', 'events', 'people', 'board_people', 'unseen']) for (const r of db.prepare(`SELECT * FROM ${t} ORDER BY ${t === 'events' ? 'seq' : 'rowid'}`.replace(/(streams|board_people|unseen) ORDER BY rowid/, '$1')).all()) {
+  for (const t of ['boards', 'board_codes', 'lists', 'cards', 'checklists', 'checklist_items', 'comments', 'card_history', 'streams', 'events', 'people', 'board_people', 'unseen', 'agents', 'browsers']) for (const r of db.prepare(`SELECT * FROM ${t} ORDER BY ${t === 'events' ? 'seq' : 'rowid'}`.replace(/(streams|board_people|unseen) ORDER BY rowid/, '$1')).all()) {
     if (r.payload) r.payload = sorted(JSON.parse(r.payload))
     for (const c of ['created_at', 'at', 'archived_at', 'in_list_since', 'edited_at', 'last_active_at', 'invite_until', 'removed_at']) if (typeof r[c] === 'number' && r[c] / 1000 > Date.parse(began)) r[c] = 'NOW'
-    for (const c of ['password_hash', 'invite_hash']) if (r[c]) r[c] = 'SECRET'
+    for (const c of ['password_hash', 'invite_hash', 'key_hash', 'key_ending', 'browser']) if (r[c]) r[c] = 'SECRET'
     if (r.picture) r.picture = 'KEY'
     rows.push(plain(seen, t + ' ' + JSON.stringify(r)))
   }

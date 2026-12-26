@@ -36,18 +36,13 @@ const lighter: Plugin = {
       if (code.length - less.length < 400) throw new Error('fractional-indexing is no longer built as it was. Look at what vite.config.ts leaves out.')
       return { code: less, map: null }
     }
-    // Left there by DOMPurify's own build. Without these lines nothing refers to it.
-    if (/dompurify.*purify\.es/.test(id)) {
-      if (!code.includes('new AsyncGenerator')) code = code.replace(/^AsyncGenerator\.prototype\[[^]*?^};$/m, '')
-      // What it allows when nobody says what to allow. markdown.tsx always does. The lists
-      // of SVG and MathML elements stay, because it also recognizes elements by those.
-      for (const name of ['html$1', 'html', 'svg', 'mathMl', 'xml']) {
-        const [start, end] = [`const ${name} = freeze([`, ']);'], at = code.indexOf(start)
-        if (at < 0) throw new Error(`DOMPurify has no list "${name}" anymore. Look at what vite.config.ts leaves out.`)
-        code = code.slice(0, at + start.length) + code.slice(code.indexOf(end, at))
-      }
-      return { code, map: null }
-    }
+  },
+  // The list of files that Vite's helper would load, which the one above doesn't look at.
+  generateBundle: {
+    order: 'post',
+    handler(_, bundle) {
+      for (const part of Object.values(bundle)) if (part.type === 'chunk') part.code = part.code.replace(/^const __vite__mapDeps=.*?i=>d\[i\]\);\s*/, '').replace(/,__vite__mapDeps\(\[[\d,]*\]\)/g, '')
+    },
   },
 }
 
@@ -82,7 +77,7 @@ const bird: Plugin = {
 export default defineConfig({
   plugins: [lighter, font, bird],
   // The tests use these as they are shipped.
-  test: { server: { deps: { inline: ['dompurify', 'fractional-indexing', 'marked'] } } },
+  test: { server: { deps: { inline: ['fractional-indexing', 'marked'] } } },
   build: { outDir: '../internal/web/dist', emptyOutDir: true, target: 'es2023', assetsInlineLimit: 0, modulePreload: false },
   // The font is next to the styles, also when both come from another address (BOARDIE_ASSETS_URL).
   experimental: { renderBuiltUrl: (_, { hostType }) => hostType === 'css' ? { relative: true } : undefined },

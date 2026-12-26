@@ -105,7 +105,7 @@ pub const Updates = struct {
     };
 
     fn save(x: *Updates, r: R, owner: m.Id, to: Change) E!View {
-        return (try x.b.change(r, .{ .owner = owner, .name = "Boardie" }, "", apply, .{ x, to })).value;
+        return x.b.change(r, .{ .owner = owner, .name = "Boardie" }, "", apply, .{ x, to });
     }
 
     /// Changes what is known, and tells open pages when their message comes or goes.

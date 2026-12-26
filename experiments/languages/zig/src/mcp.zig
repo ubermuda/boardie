@@ -404,7 +404,7 @@ const Agent = struct {
     held: *App.Held,
 
     fn save(x: Agent, comptime f: anytype, args: anytype) E!@typeInfo(@typeInfo(@TypeOf(f)).@"fn".return_type.?).error_union.payload {
-        return (try x.app.boards.change(x.r, x.actor, "", f, args)).value;
+        return x.app.boards.change(x.r, x.actor, "", f, args);
     }
 
     fn url(x: Agent, code: []const u8) E![]const u8 {
@@ -986,11 +986,11 @@ fn attachFile(x: Agent, in: struct {
     var d = try x.app.attachments.files.draft(r);
     defer d.drop(r.io);
     d.file.writePositionalAll(r.io, data, 0) catch |e| return r.internal("saving a file: {t}", .{e});
-    return .of((try x.app.attachments.add(r, x.actor, "", in.cardId, null, in.name, &d)).value);
+    return .of(try x.app.attachments.add(r, x.actor, "", in.cardId, null, in.name, &d));
 }
 
 fn deleteAttachment(x: Agent, in: FileId) E!Done {
-    _ = try x.app.attachments.delete(x.r, x.actor, "", in.attachmentId);
+    try x.app.attachments.delete(x.r, x.actor, "", in.attachmentId);
     return .{};
 }
 

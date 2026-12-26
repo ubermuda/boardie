@@ -11,6 +11,7 @@ const m = @import("model.zig");
 const rules = @import("rules.zig");
 const store = @import("store.zig");
 const boards = @import("boards.zig");
+const browsers = @import("browsers.zig");
 const R = *rules.Request;
 const E = rules.Request.Error;
 const Tx = boards.Tx;
@@ -27,11 +28,19 @@ pub const NewAgent = struct { name: []const u8, readOnly: bool = false };
 pub const AgentPatch = struct { name: ?[]const u8 = null, icon: ?[]const u8 = null, readOnly: ?bool = null, paused: ?bool = null };
 pub const Added = struct { agent: m.Agent, key: []const u8 };
 
-/// What is kept with a session. One without a person is only for signing in with a provider.
+/// What is kept with a session. One without a person is for signing in with a provider, or only
+/// remembers the browser.
 pub const Session = struct {
     person: []const u8 = "",
     round: i64 = 0,
     trip: ?Trip = null,
+    /// What the browser goes by, also after somebody else was picked in it.
+    browser: []const u8 = "",
+
+    /// Signing in with a provider takes minutes, not months.
+    pub fn lasts(s: Session) u32 {
+        return if (s.person.len > 0 or s.browser.len > 0) session_time else 3600;
+    }
 
     pub const Trip = struct { state: []const u8, nonce: []const u8, verifier: []const u8, link: bool, next: []const u8, invite: []const u8 = "", name: []const u8 = "", color: []const u8 = "" };
 };
@@ -67,7 +76,7 @@ test isKey {
 pub const Access = struct {
     b: *boards.Boards,
     /// Signs the cookie that tells browsers apart that signed in before.
-    browsers: [32]u8,
+    cookies: [32]u8,
     /// Two at a time, so a burst of attempts can't take all the memory.
     hashing: Io.Semaphore = .{ .permits = 2 },
     /// The hash of a password that nobody knows.
@@ -146,7 +155,7 @@ pub const Access = struct {
     }
 
     /// The account, to change who is there in this transaction.
-    fn open(t: *Tx) E!store.Account {
+    pub fn open(t: *Tx) E!store.Account {
         const a = try store.account(t.c, t.r) orelse return t.r.fail(404, "That account doesn’t exist.", .{});
         t.actor.owner = a.owner;
         return a;
@@ -191,6 +200,8 @@ pub const Access = struct {
 
     /// Saves a change to somebody, and returns what they are then.
     fn save(t: *Tx, a: store.Account, p: store.Person) E!store.Person {
+        // Until now anybody could pick them, and connect something that keeps its access.
+        if (p.canSignIn() and !(try store.thePerson(t.c, t.r, p.ref.id)).canSignIn()) try pause(t, try store.pickedAgents(t.c, t.r, p.ref.id));
         try canGetIn(t.r, a, p);
         store.updatePerson(t.c, t.r, p) catch |e| {
             return if (e == error.Known and t.r.status == 409) t.r.fail(409, "Somebody else here already uses that to sign in.", .{}) else e;
@@ -258,7 +269,12 @@ pub const Access = struct {
         const color = f.color orelse std.meta.stringToEnum(PersonColor, was.color);
         p.ref = try cleanFace(t, .{ .name = f.name orelse was.name, .color = color }, was.id);
         p.ref.picture = was.picture;
-        p.named = p.named or f.name != null;
+        if (!p.named and f.name != null) {
+            p.named = true;
+            // The first to say it is the owner, as during setup, unless somebody already was. After an
+            // update from a version without people, there is no other way to tell.
+            try browsers.claim(t, p);
+        }
         if (f.recap) |recap| p.quiet = !recap;
         return tellIfNew(t, a, p, was);
     }
@@ -321,7 +337,8 @@ pub const Access = struct {
     /// network. The one before stops working.
     pub fn inviteAgain(t: *Tx, id: m.Id) E!Invited {
         const r = t.r;
-        _ = try open(t);
+        const a = try open(t);
+        try browsers.mustKnowOwner(t.c, r, a.owner);
         var p = try store.thePerson(t.c, r, try rules.clean(r.a, id));
         if (p.owns() or p.canSignIn()) return r.fail(409, "{s} can already sign in.", .{p.ref.name});
         const code = try newInvite(r);
@@ -401,13 +418,14 @@ pub const Access = struct {
     /// Gives the actor an email and password.
     pub fn addPassword(x: *Access, r: R, a: boards.Actor, email: []const u8, password: []const u8) E!store.Person {
         const clean = try cleanEmail(r, email);
-        return (try x.b.change(r, a, "", putPassword, .{ clean, try x.hashPassword(r, password) })).value;
+        return x.b.change(r, a, "", putPassword, .{ clean, try x.hashPassword(r, password) });
     }
 
     fn putPassword(t: *Tx, email: []const u8, hashed: []const u8) E!store.Person {
         const a = try open(t);
         var p = try myself(t);
         if (p.password_hash.len > 0) return t.r.fail(409, "There is already an email and password. Sign in with them.", .{});
+        try browsers.mustKnow(t.c, t.r, p);
         p.email = email;
         p.password_hash = hashed;
         // Elsewhere it may be somebody who only picked this name.
@@ -442,7 +460,7 @@ pub const Access = struct {
         const p = try x.person(r, a.person);
         if (p.password_hash.len == 0) return r.fail(422, "There is no password yet.", .{});
         if (!try x.checkPassword(r, current, p.password_hash)) return r.fail(422, "The current password isn’t right.", .{});
-        return (try x.b.change(r, a, "", putChanged, .{ try x.hashPassword(r, next), pause_these })).value;
+        return x.b.change(r, a, "", putChanged, .{ try x.hashPassword(r, next), pause_these });
     }
 
     fn putChanged(t: *Tx, hashed: []const u8, these: []const m.Id) E!store.Person {
@@ -512,9 +530,18 @@ pub const Access = struct {
 
     // Signing in with a provider
 
+    /// Whether somebody can connect another way to sign in from this browser, so that they hear it
+    /// before they go there.
+    pub fn mayLink(x: *Access, r: R, id: m.Id) E!void {
+        const c = try x.b.db.read(r);
+        defer x.b.db.done(r, c);
+        try browsers.mustKnow(c, r, try store.thePerson(c, r, id));
+    }
+
     pub fn link(t: *Tx, issuer: []const u8, subject: []const u8) E!store.Person {
         const a = try open(t);
         var p = try myself(t);
+        try browsers.mustKnow(t.c, t.r, p);
         if (!p.canSignIn()) try store.endSessions(t.c, t.r, p.ref.id);
         p.oidc_issuer = issuer;
         p.oidc_subject = subject;
@@ -525,6 +552,8 @@ pub const Access = struct {
     pub fn unlink(t: *Tx) E!store.Person {
         const a = try open(t);
         var p = try myself(t);
+        // The browser is trusted afterwards, so it has to be before.
+        try browsers.mustKnow(t.c, t.r, p);
         p.oidc_issuer = "";
         p.oidc_subject = "";
         try store.endSessions(t.c, t.r, p.ref.id);
@@ -560,14 +589,22 @@ pub const Access = struct {
         return keptSession(c, r, token);
     }
 
-    /// Who a session is from, unless their sessions were ended.
+    /// Who a session is from, unless their sessions were ended. The request gets what the browser goes by.
     pub fn whoseSession(x: *Access, r: R, token: []const u8) E!?store.Person {
         const c = try x.b.db.read(r);
         defer x.b.db.done(r, c);
         const s = try keptSession(c, r, token) orelse return null;
+        r.browser.key = s.browser;
         if (s.person.len == 0) return null;
         const p = try store.findPerson(c, r, s.person) orelse return null;
         return if (p.round == s.round) p else null;
+    }
+
+    /// Who a browser belongs to when nobody is signed in there.
+    pub fn remembered(x: *Access, r: R) E!?store.Person {
+        const c = try x.b.db.read(r);
+        defer x.b.db.done(r, c);
+        return browsers.remembered(c, r);
     }
 
     fn keptSession(c: *store.Connection, r: R, token: []const u8) E!?Session {
@@ -589,19 +626,28 @@ pub const Access = struct {
         if (before.len > 0) try endSession(t, before);
         var b: [43]u8 = undefined;
         const data = try rules.json(r.a, s);
-        // Signing in with a provider takes minutes, not months.
-        const lasts: i64 = if (s.person.len > 0) session_time else 3600;
-        try store.saveSession(t.c, r, sessionKey(&b, token), data, .{ .us = r.now().us + lasts * 1_000_000 });
+        try store.saveSession(t.c, r, sessionKey(&b, token), data, .{ .us = r.now().us + @as(i64, s.lasts()) * 1_000_000 });
     }
 
     /// Keeps what a visit to a provider needs with a session, or removes it.
     pub fn keepTrip(t: *Tx, token: []const u8, trip: ?Session.Trip) E!void {
-        var b: [43]u8 = undefined;
-        const key = sessionKey(&b, token);
-        const data = try store.session(t.c, t.r, key) orelse return;
-        var s = std.json.parseFromSliceLeaky(Session, t.r.a, data.bytes, .{ .ignore_unknown_fields = true }) catch return;
+        var s = try keptSession(t.c, t.r, token) orelse return;
         s.trip = trip;
-        try store.updateSession(t.c, t.r, key, try rules.json(t.r.a, s));
+        try updateSession(t, token, s);
+    }
+
+    /// Gives the browser of a session something to go by, and returns what it has if it already does.
+    pub fn nameBrowser(t: *Tx, token: []const u8, fresh: []const u8) E![]const u8 {
+        var s = try keptSession(t.c, t.r, token) orelse return "";
+        if (s.browser.len > 0) return s.browser;
+        s.browser = fresh;
+        try updateSession(t, token, s);
+        return fresh;
+    }
+
+    fn updateSession(t: *Tx, token: []const u8, s: Session) E!void {
+        var b: [43]u8 = undefined;
+        try store.updateSession(t.c, t.r, sessionKey(&b, token), try rules.json(t.r.a, s));
     }
 
     pub fn endSession(t: *Tx, token: []const u8) E!void {
@@ -614,7 +660,7 @@ pub const Access = struct {
 
     fn signed(x: *Access, id: []const u8) [43]u8 {
         var mac: [32]u8 = undefined;
-        Hmac.create(&mac, id, &x.browsers);
+        Hmac.create(&mac, id, &x.cookies);
         var b: [43]u8 = undefined;
         _ = base64.Encoder.encode(&b, &mac);
         return b;
@@ -698,7 +744,8 @@ pub const Access = struct {
         const all = try store.agents(t.c, t.r, t.actor.person);
         try free(t.r, all, n.name, null);
         const g: m.Agent = .{ .id = try t.r.newId(), .name = n.name, .color = try nextColor(t.r, all), .icon = n.icon, .kind = n.kind, .keyEnding = n.keyEnding, .createdAt = t.r.now(), .readOnly = n.readOnly, .paused = false };
-        try store.insertAgent(t.c, t.r, t.actor.person, g, key_hash);
+        const trusted = try browsers.trusts(t.c, t.r, try store.thePerson(t.c, t.r, t.actor.person));
+        try store.insertAgent(t.c, t.r, t.actor.person, g, key_hash, !trusted);
         var w = t.begin("agent.connected");
         w.to = &.{t.actor.person};
         try w.set("agent", g.id, g);

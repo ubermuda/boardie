@@ -31,6 +31,7 @@ type Agent struct {
 	Icon         string
 	ReadOnly     bool
 	Paused       bool
+	Picked       bool
 }
 
 type Attachment struct {
@@ -65,6 +66,15 @@ type BoardPerson struct {
 	BoardID  core.ID
 	PersonID core.ID
 	Role     string
+}
+
+type Browser struct {
+	ID       core.ID
+	Browser  string
+	PersonID core.ID
+	Name     string
+	State    string
+	At       time.Time
 }
 
 type Card struct {

@@ -67,7 +67,7 @@ pub const Attachments = struct {
     }
 
     /// Puts a file on a card.
-    pub fn add(x: *Attachments, r: R, actor: boards.Actor, client: []const u8, card: []const u8, id: ?[]const u8, name: []const u8, d: *Draft) E!boards.Done(m.Attachment) {
+    pub fn add(x: *Attachments, r: R, actor: boards.Actor, client: []const u8, card: []const u8, id: ?[]const u8, name: []const u8, d: *Draft) E!m.Attachment {
         const size = d.file.length(r.io) catch |e| return r.internal("reading a file: {t}", .{e});
         if (size > x.most()) return x.tooLarge(r);
         const on = try x.b.checkCard(r, actor, card);
@@ -83,8 +83,8 @@ pub const Attachments = struct {
         try x.files.put(r, key, d, kind);
         if (small) |s| try x.files.write(r, try r.print("{s}" ++ small_end, .{key}), s, "image/jpeg");
         const a: m.Attachment = .{ .id = chosen, .cardId = on, .name = try cleanName(r.a, name), .size = @intCast(size), .type = kind, .hasPreview = small != null, .createdAt = r.now() };
-        const done = try x.b.change(r, actor, client, attach, .{ a, @as([]const u8, key) });
-        return .{ .value = a, .seq = done.seq };
+        try x.b.change(r, actor, client, attach, .{ a, @as([]const u8, key) });
+        return a;
     }
 
     fn smaller(x: *Attachments, io: Io, kind: image.Kind, file: Io.File, size: u64, square_it: bool) ?[]u8 {
@@ -132,10 +132,9 @@ pub const Attachments = struct {
         r.status, r.message = .{ status, message };
     }
 
-    pub fn delete(x: *Attachments, r: R, actor: boards.Actor, client: []const u8, id: Id) E!i64 {
-        const done = try x.b.change(r, actor, client, detach, .{id});
-        x.remove(r, done.value) catch {};
-        return done.seq;
+    pub fn delete(x: *Attachments, r: R, actor: boards.Actor, client: []const u8, id: Id) E!void {
+        const gone = try x.b.change(r, actor, client, detach, .{id});
+        x.remove(r, gone) catch {};
     }
 
     /// Opens a file or its small version. The caller closes it.

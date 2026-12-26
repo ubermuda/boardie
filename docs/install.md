@@ -146,6 +146,13 @@ unless you count [visits that Docker hides](#on-a-mac-or-only-for-one-computer) 
 - **Somebody without a password** doesn't get in from a public network. They can add an
   email and password under Settings, You. If the app stops recognising your network, the
   command under "Forgotten password" below lets the owner add them too.
+- **A first password** can only be added in a browser where that person added themselves or
+  came in with their invite. Where somebody only picked the name, Boardie asks the owner
+  first, under Settings, People. For the owner's own password that is a browser where they set
+  up Boardie, or the command under "Forgotten password". Agents and scripts that were
+  connected where somebody only picked the name are paused then.
+- **When you turn sign-in on again**, those browsers still remember who they are, and ask for
+  an email and password at the next visit. Settings shows who that is, and who needs a link.
 
 Agents and scripts always need a key or your approval, on every network.
 

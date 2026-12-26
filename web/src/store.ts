@@ -297,6 +297,7 @@ function apply(e: Event) {
     if (people) loadPeople().catch(() => {})
   }
   for (const c of e.changes) if (c.kind === 'update') session.value = { ...session.value, update: c.value as Session['update'] }
+  if (e.changes.some((c) => c.kind === 'asking')) get<Session>('/session').then(({ asks }) => { session.value = { ...session.value, asks } }, () => {})
   if (/\.(archived|restored|deleted)$/.test(e.type)) archiveChanged.value++
   if (ops.value.some((o) => o.seq && o.seq <= seen)) ops.value = ops.value.filter((o) => !o.seq || o.seq > seen)
   changed()

@@ -1283,11 +1283,6 @@ pub const Start = struct {
     card: ?m.CardView = null,
 };
 
-/// The result of a change, and the last event that came of it.
-pub fn Done(comptime T: type) type {
-    return struct { value: T, seq: i64 };
-}
-
 fn Result(comptime f: anytype) type {
     return @typeInfo(@typeInfo(@TypeOf(f)).@"fn".return_type.?).error_union.payload;
 }
@@ -1297,7 +1292,7 @@ pub const Boards = struct {
     hub: live.Hub,
 
     /// Runs one of the changes above in a transaction, and tells who follows.
-    pub fn change(b: *Boards, r: R, actor: Actor, client: []const u8, comptime f: anytype, args: anytype) E!Done(Result(f)) {
+    pub fn change(b: *Boards, r: R, actor: Actor, client: []const u8, comptime f: anytype, args: anytype) E!Result(f) {
         b.db.writing.lockUncancelable(r.io);
         defer b.db.writing.unlock(r.io);
         const c = &b.db.writer;
@@ -1315,12 +1310,13 @@ pub const Boards = struct {
         // Before the news, which somebody whose access has just ended may not hear.
         if (t.recheck) b.hub.recheck(r.io);
         for (t.said.items) |s| b.hub.tell(r.io, try live.Said.make(b.hub.gpa, s.about, s.payload));
-        return .{ .value = value, .seq = t.seq };
+        if (t.seq > 0) r.seq = t.seq;
+        return value;
     }
 
     /// A change that isn't made by somebody who is known already.
     pub fn write(b: *Boards, r: R, comptime f: anytype, args: anytype) E!Result(f) {
-        return (try b.change(r, .{ .owner = "" }, "", f, args)).value;
+        return b.change(r, .{ .owner = "" }, "", f, args);
     }
 
     fn undo(b: *Boards, r: R) void {

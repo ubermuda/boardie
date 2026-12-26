@@ -6,6 +6,7 @@ const rules = @import("rules.zig");
 const store = @import("store.zig");
 const access = @import("access.zig");
 const signin = @import("signin.zig");
+const browsers = @import("browsers.zig");
 const gravatar = @import("gravatar.zig");
 const Access = access.Access;
 const Call = main.Call;
@@ -23,6 +24,8 @@ const Somebody = struct {
     inviteUntil: ?m.Time = null,
     email: ?[]const u8 = null,
     canSignIn: ?bool = null,
+    /// They can't sign in yet, and one of their browsers may add an email and password.
+    trusted: ?bool = null,
     lastActiveAt: ?m.Time = null,
     onlyAdminOf: ?usize = null,
 
@@ -48,7 +51,28 @@ pub fn all(c: *Call) E!Reply {
     const everyone = try store.people(db, c.r);
     const out = try c.r.a.alloc(Somebody, everyone.len);
     for (everyone, out) |p, *o| o.* = try .of(c, db, p);
+    for (try browsers.trustedPeople(db, c.r)) |id| for (out) |*o| {
+        if (o.canSignIn == false and std.mem.eql(u8, o.id, id)) o.trusted = true;
+    };
     return main.json(c.r, out);
+}
+
+/// A browser that wants to add an email and password as the person it picked.
+const Ask = struct { id: m.Id, person: m.PersonRef, browser: []const u8, at: m.Time };
+
+pub fn asks(c: *Call) E!Reply {
+    try signin.owner(c);
+    const db = try c.app.boards.db.read(c.r);
+    defer c.app.boards.db.done(c.r, db);
+    const waiting = try browsers.asks(db, c.r, c.v.person.?.ref.id);
+    const out = try c.r.a.alloc(Ask, waiting.len);
+    for (waiting, out) |b, *o| o.* = .{ .id = b.id, .person = (try store.thePerson(db, c.r, b.person)).ref, .browser = b.name, .at = b.at };
+    return main.json(c.r, out);
+}
+
+pub fn answer(c: *Call, id: []const u8) E!Reply {
+    try signin.owner(c);
+    return c.save(browsers.answer, .{ id, (try c.take(struct { allow: bool })).allow });
 }
 
 /// Trying names and codes is slowed down.
@@ -66,17 +90,14 @@ pub fn pick(c: *Call, id: []const u8) E!Reply {
     const Password = struct { password: []const u8 = "" };
     const in: Password = if (c.body.len > 0) try c.take(Password) else .{};
     try mayPick(c);
-    return signin.enter(c, try c.app.access.pick(c.r, id, in.password));
+    return signin.enterPicked(c, try c.app.access.pick(c.r, id, in.password));
 }
 
 pub fn addMyself(c: *Call) E!Reply {
     try slow(c);
     const in = try c.take(Access.Face);
     try mayPick(c);
-    const d = try c.app.boards.change(c.r, .{ .owner = "" }, "", Access.addMyself, .{in});
-    var reply = try signin.enter(c, d.value);
-    reply.seq = d.seq;
-    return reply;
+    return signin.enter(c, try c.app.boards.write(c.r, Access.addMyself, .{in}));
 }
 
 pub fn picture(c: *Call, id: []const u8) E!Reply {
@@ -106,12 +127,10 @@ pub fn remove(c: *Call, id: []const u8) E!Reply {
 /// The link of an invite. It is only shown once, and Boardie doesn't send it.
 fn link(c: *Call, comptime f: anytype, what: []const u8) E!Reply {
     if (c.v.actor.?.automated() or !c.v.person.?.owns()) return c.r.fail(403, "Only the owner of this Boardie can do that.", .{});
-    const d = try c.app.boards.change(c.r, c.v.actor.?, "", f, .{what});
+    const made = try c.app.boards.change(c.r, c.v.actor.?, "", f, .{what});
     const db = try c.app.boards.db.read(c.r);
     defer c.app.boards.db.done(c.r, db);
-    var reply = try main.json(c.r, .{ .person = try Somebody.of(c, db, d.value.person), .url = try c.r.print("{s}/join/{s}", .{ c.app.config.url, d.value.code }) });
-    reply.seq = d.seq;
-    return reply;
+    return main.json(c.r, .{ .person = try Somebody.of(c, db, made.person), .url = try c.r.print("{s}/join/{s}", .{ c.app.config.url, made.code }) });
 }
 
 pub fn invite(c: *Call) E!Reply {

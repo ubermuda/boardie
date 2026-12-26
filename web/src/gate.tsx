@@ -3,11 +3,11 @@
 import { Check, DoorOpen, Link, Lock, Plus as Cross, SquareTerminal, UserRound, X } from 'lucide'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
-import { ApiError, call, get } from './api'
+import { call, get } from './api'
 import { Drift } from './drift'
 import { fromCli } from './router'
 import { session } from './store'
-import { about, Access, type Hue, Hues, hues, Networks, shownWhere, Tick } from './settings'
+import { about, active, Access, Email, type Hue, Hues, hues, Networks, Password, shownWhere, Tick, useForm, Vouch } from './settings'
 import type { Agent, Asking, Invited, Session, SignInSettings } from './types'
 import { Act, bird, focus, icon, Logo, Mug, saving, Wait } from './ui'
 
@@ -22,8 +22,8 @@ const Bird = () => (
 )
 
 export function Gate({ at }: { at: string }) {
-  const s = session.value
-  const page = at === 'sign-in' && fromCli ? <Connected /> : at === 'reset' ? <Reset /> : at === 'join' ? <Join /> : s.state === 'setup' ? <SetUp /> : s.state === 'who' ? <Who /> : s.state !== 'open' ? <SignIn /> : !s.person!.named ? <YourName /> : s.askLocal ? <AskLocal /> : <Approve />
+  const s = session.value, [other, setOther] = useState(false)
+  const page = at === 'sign-in' && fromCli ? <Connected /> : at === 'reset' ? <Reset /> : at === 'join' ? <Join /> : s.state === 'setup' ? <SetUp /> : s.state === 'who' ? <Who /> : s.state !== 'open' ? s.known && !other ? <Returning other={() => setOther(true)} /> : <SignIn /> : !s.person!.named ? <YourName /> : s.askLocal ? <AskLocal /> : <Approve />
   return <div class="kb sides"><main class="gate">{page}</main><Drift /></div>
 }
 
@@ -42,20 +42,10 @@ async function onward() {
   else session.value = s
 }
 
-function useSend() {
-  const [error, setError] = useState(''), [busy, setBusy] = useState(false)
-  const send = async (fn: () => Promise<unknown>) => {
-    if (busy) return false
-    setBusy(true); setError('')
-    try { await fn(); return true } catch (e) { setError(e instanceof ApiError ? e.message : 'The server can’t be reached. Try again.'); return false } finally { setBusy(false) }
-  }
-  return { send, busy, setError, alert: error && <p role="alert" class="alert">{error}</p> }
-}
-
 /** Two ways to use the app, side by side. Neither is the default. */
 function SetUp() {
   const [at, go] = useState<'choose' | 'account' | 'without'>('choose'), back = () => go('choose')
-  const { send, busy, alert } = useSend()
+  const { send, busy, alert } = useForm()
   if (at === 'account') return <NewAccount back={back} />
   if (at === 'without') return session.value.notLocal === 'hidden' ? <CountHidden back={back} /> : <NotYet back={back} />
   const without = async () => {
@@ -84,7 +74,7 @@ const needs: Record<string, ComponentChildren> = {
 
 /** Boardie can’t tell who is local here, so it says what that means and leaves it to the owner. */
 function CountHidden({ back }: { back: () => void }) {
-  const { send, alert } = useSend()
+  const { send, alert } = useForm()
   return (
     <section>
       <Bird /><h1>Go without an account</h1>
@@ -103,14 +93,9 @@ function NotYet({ back }: { back: () => void }) {
 
 function NewAccount({ back }: { back: () => void }) {
   const [email, setEmail] = useState(''), [password, setPassword] = useState('')
-  const { send, busy, setError, alert } = useSend()
+  const { send, busy, alert } = useForm()
   return (
-    <form onSubmit={async (e) => {
-      e.preventDefault()
-      if (!email.includes('@') || !password) return setError('Enter your email and password.')
-      if (password.length < 10) return setError('Use at least 10 characters for the password.')
-        send(() => call('POST', '/setup', { email, password }).then(onward))
-    }}>
+    <form onSubmit={(e) => { e.preventDefault(); send(() => call('POST', '/setup', { email, password }).then(onward)) }}>
       <Bird /><div><h1>Set up your boards</h1><p class="hint big">Create your own account first. You can invite others later, and nobody else can sign up.</p></div>
       <Email value={email} set={setEmail} first />
       <Password value={password} set={setPassword} fresh />
@@ -122,7 +107,7 @@ function NewAccount({ back }: { back: () => void }) {
 
 function AskLocal() {
   const [value, pick] = useState<'ask' | 'skip'>('ask'), [hidden, setHidden] = useState(false)
-  const { send, alert } = useSend()
+  const { send, alert } = useForm()
   useEffect(() => { call<SignInSettings>('GET', '/settings/sign-in').then((r) => setHidden(r.data.notLocal === 'hidden'), () => {}) }, [])
   return (
     <section>
@@ -134,15 +119,12 @@ function AskLocal() {
   )
 }
 
-type Send = ReturnType<typeof useSend>['send']
+type Send = ReturnType<typeof useForm>['send']
 const Provider = ({ kind, send, body }: { kind: string; send: Send; body?: object }) => <Act class={kind} act={() => send(async () => { location.assign((await call<{ url: string }>('POST', '/oidc/start', { next: new URLSearchParams(location.search).get('next') ?? undefined, ...body })).data.url) })}>Continue with {session.value.oidcName}</Act>
 const NoProvider = () => <><p class="hint">If {session.value.oidcName ?? 'what you signed in with before'} doesn’t work any more, run this on the server for a link to choose a password:</p><p class="addr">boardie reset-password</p></>
 
-const Email = ({ value, set, first }: { value: string; set: (v: string) => void; first?: boolean }) => <div><label class="l" for="ie">Email</label><input class="field" id="ie" type="email" autocomplete="username" ref={first ? focus : undefined} value={value} onInput={(e) => set(e.currentTarget.value)} /></div>
-const Password = ({ value, set, fresh, first }: { value: string; set: (v: string) => void; fresh?: boolean; first?: boolean }) => <div><label class="l" for="ip">Password</label><input class="field" id="ip" type="password" autocomplete={fresh ? 'new-password' : 'current-password'} ref={first ? focus : undefined} value={value} onInput={(e) => set(e.currentTarget.value)} />{fresh && <p class="hint under">At least 10 characters.</p>}</div>
-
 function Forgot({ back }: { back: () => void }) {
-  const [email, setEmail] = useState(''), [sent, setSent] = useState(false), { send, busy, alert } = useSend()
+  const [email, setEmail] = useState(''), [sent, setSent] = useState(false), { send, busy, alert } = useForm()
   return (
     <form onSubmit={async (e) => { e.preventDefault(); if (await send(() => call('POST', '/password/forgot', { email }))) setSent(true) }}>
       <Bird /><h1>Choose a new password</h1>
@@ -163,7 +145,7 @@ const End = ({ back, children }: { back?: (() => void) | undefined; children: Co
 const Meet = ({ name, color, picture, id }: { name: string; color: string; picture?: string | undefined; id?: string }) => <div class="meet">{name.trim() ? <Mug p={{ name: name.trim(), color: color as Hue, picture, ...(id && { id }) }} /> : <span class="face who" data-f={color}><Logo size={58} /></span>}</div>
 
 function Named({ title, text, name: was = '', color: first, label, back, save }: { title: string; text: string; name?: string; color: string; label: string; back?: () => void; save: (name: string, color: Hue) => Promise<unknown> }) {
-  const [name, setName] = useState(was), [color, setColor] = useState(first as Hue), { send, busy, setError, alert } = useSend()
+  const [name, setName] = useState(was), [color, setColor] = useState(first as Hue), { send, busy, setError, alert } = useForm()
   return (
     <form onSubmit={(e) => { e.preventDefault(); if (!name.trim()) return setError('Enter your name.'); send(() => save(name.trim(), color)) }}>
       <Meet name={name} color={color} /><div><h1>{title}</h1><p class="hint big">{text}</p></div>
@@ -183,7 +165,7 @@ function YourName({ id, color = session.value.person?.color ?? 'blue' }: { id?: 
 }
 
 function Who() {
-  const all = session.value.people ?? [], [at, go] = useState(''), { send, busy, alert } = useSend(), back = () => go('')
+  const all = session.value.people ?? [], [at, go] = useState(''), { send, busy, alert } = useForm(), back = () => go('')
   const one = all[0], person = all.find((p) => p.id === at)
   if (all.length === 1 && !one!.named && !one!.locked) return <YourName id={one!.id} color={one!.color} />
   if (at === 'new') return <Named title="Nice to meet you" text={seen} color={hues.find((c) => !all.some((p) => p.color === c)) ?? 'blue'} label="Continue" back={back} save={async (name, color) => { await call('POST', '/people', { name, color }); await onward() }} />
@@ -202,7 +184,7 @@ function Who() {
 
 /** Somebody who has to show that it is them. */
 function Enter({ p, back }: { p: NonNullable<Session['people']>[number]; back: () => void }) {
-  const [password, setPassword] = useState(''), [forgot, setForgot] = useState(false), { send, busy, alert } = useSend(), { send: start, alert: other } = useSend()
+  const [password, setPassword] = useState(''), [forgot, setForgot] = useState(false), { send, busy, alert } = useForm(), { send: start, alert: other } = useForm()
   if (forgot) return <Forgot back={() => setForgot(false)} />
   const face = <><Meet {...p} /><h1>Hi {p.name}</h1></>
   if (p.oidc) return <section>{face}{other}{!session.value.oidcName && <NoProvider />}<End back={back}>{session.value.oidcName && <Provider kind="btn" send={start} />}</End></section>
@@ -217,26 +199,41 @@ function Enter({ p, back }: { p: NonNullable<Session['people']>[number]; back: (
   )
 }
 
+/** Somebody this browser remembers, now that everyone has to sign in. */
+function Returning({ other }: { other: () => void }) {
+  const { known, oidcName } = session.value, p = known!, [email, setEmail] = useState(''), [password, setPassword] = useState('')
+  const { send, busy, setError, alert } = useForm()
+  useEffect(() => { if (new URLSearchParams(location.search).get('oidc')) setError(`Signing in with ${oidcName} didn’t work. Try again.`) }, [])
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); send(() => call('PUT', '/password', { email, password }).then(next)) }}>
+      <Meet {...p} /><div><h1>Hi {p.name}</h1><p class="hint big">Everyone signs in here now. Add an email and password to go on.</p></div>
+      {p.trusted ? <>
+        <Email value={email} set={setEmail} first />
+        <Password value={password} set={setPassword} fresh />
+        {alert}
+        <button class="btn" type="submit" {...saving(busy)}>Continue</button>
+        {oidcName && <Provider kind="btn sec" send={send} body={{ link: true }} />}
+      </> : <Vouch />}
+      <button class="link" type="button" onClick={other}>Sign in as somebody else</button>
+    </form>
+  )
+}
+
 /** Where the link of an invite leads. */
 function Join() {
   const code = location.pathname.split('/')[2] ?? '', { oidcName } = session.value
   const [ask, setAsk] = useState<Invited | null>(null), [name, setName] = useState(''), [email, setEmail] = useState(''), [password, setPassword] = useState('')
-  const { send, busy, setError, alert } = useSend(), { send: start, alert: other } = useSend()
+  const { send, busy, setError, alert } = useForm(), { send: start, alert: other } = useForm()
   useEffect(() => {
     const failed = new URLSearchParams(location.search).get('oidc')
-    send(async () => { const { data } = await call<Invited>('GET', '/invites/' + encodeURIComponent(code)); setAsk(data); setName(data.name) }).then((ok) => { if (ok && failed) setError(failed === 'taken' ? `This ${oidcName} account is already connected to somebody else here.` : `Signing in with ${oidcName} didn’t work. Try again.`) })
+    send(async () => { const { data } = await call<Invited>('GET', '/invites/' + encodeURIComponent(code)); setAsk(data); setName(data.name); return true }).then((ok) => { if (ok && failed) setError(failed === 'taken' ? `This ${oidcName} account is already connected to somebody else here.` : `Signing in with ${oidcName} didn’t work. Try again.`) })
   }, [])
   if (!ask) return alert ? <section><Bird /><h1>This link doesn’t work any more</h1><p>An invite works once, for 7 days. Ask for a new one.</p><a class="btn" data-plain href="/">Open Boardie</a></section> : <Wait />
   const title = `Join ${ask.by}’s Boardie`, text = 'You get your own boards, and see the ones that are shared with you.'
   const join = (body: object) => call('POST', `/invites/${encodeURIComponent(code)}/join`, body).then(next)
   if (!ask.needsPassword) return <Named title={title} text={text} name={ask.name} color={ask.color} label="Join" save={(name, color) => join({ name, color })} />
   return (
-    <form onSubmit={async (e) => {
-      e.preventDefault()
-      if (!name.trim() || !email.includes('@') || !password) return setError('Enter your name, email, and password.')
-      if (password.length < 10) return setError('Use at least 10 characters for the password.')
-      send(() => join({ name: name.trim(), email, password }))
-    }}>
+    <form onSubmit={(e) => { e.preventDefault(); send(() => join({ name: name.trim(), email, password })) }}>
       <Meet name={name} color={ask.color} /><div><h1>{title}</h1><p class="hint big">{text}</p></div>
       <div><label class="l" for="wn">Name</label><input class="field" id="wn" autocomplete="given-name" maxLength={80} value={name} onInput={(e) => setName(e.currentTarget.value)} /></div>
       <Email value={email} set={setEmail} first />
@@ -251,7 +248,7 @@ function Join() {
 function SignIn() {
   const s = session.value
   const [email, setEmail] = useState(''), [password, setPassword] = useState(''), [forgot, setForgot] = useState(false)
-  const { send, busy, setError, alert } = useSend(), { send: start, alert: other } = useSend()
+  const { send, busy, setError, alert } = useForm(), { send: start, alert: other } = useForm()
   useEffect(() => {
     const e = new URLSearchParams(location.search).get('oidc')
     if (e) setError(e === 'not-linked' ? `This ${s.oidcName} account isn’t connected to anyone here.${s.noPassword ? '' : ' To use it, sign in with your password and connect it in settings.'}` : `Signing in with ${s.oidcName} didn’t work. Try again.`)
@@ -295,13 +292,13 @@ function SignIn() {
 function Reset() {
   // What was done is also kept for a reload, which follows when this browser was signed in.
   const [token] = useState(() => location.hash.slice(1)), [first] = useState(() => location.search.startsWith('?new')), [email, setEmail] = useState(''), [password, setPassword] = useState(''), [pause, setPause] = useState(false), [done, setDone] = useState<string>(history.state?.reset)
-  const { send, busy, alert } = useSend()
+  const { send, busy, alert } = useForm()
   if (done || !token) return <section><Bird /><h1>{done ? 'Password changed' : 'This link is incomplete'}</h1><p>{!done ? 'Open the whole link, or ask for a new one.' : done === 'paused' ? 'Your agents and scripts are paused. Sign in with your new password to check them, and to resume those you trust.' : 'Sign in with your new password. Agents and scripts still have access. You can check them in settings.'}</p><a class="btn" data-plain href={done === 'paused' ? '/sign-in?next=/settings/agents' : '/sign-in'}>Sign in</a></section>
   return (
     <form onSubmit={async (e) => { e.preventDefault(); if (await send(() => call('POST', '/password/reset', { token, password, pauseAgents: pause, ...(first && { email }) }))) { const did = pause ? 'paused' : 'kept'; history.replaceState({ reset: did }, '', '/reset'); setDone(did) } }}>
       <Bird /><h1>Choose a new password</h1>
       {first && <Email value={email} set={setEmail} first />}
-      <div><label class="l" for="rp">New password</label><input class="field" id="rp" type="password" autocomplete="new-password" ref={first ? undefined : focus} value={password} onInput={(e) => setPassword(e.currentTarget.value)} /><p class="hint" style="margin-top:6px">At least 10 characters. You’ll be signed out everywhere.</p></div>
+      <Password label="New password" value={password} set={setPassword} fresh first={!first} hint=" You’ll be signed out everywhere." />
       <Tick on={pause} set={setPause} label="Pause all agents and scripts" hint="Do this if someone else may have gotten in. You can resume them in settings." />
       {alert}
       <button class="btn" type="submit" {...saving(busy)}>Save password</button>
@@ -313,7 +310,7 @@ function Reset() {
 function Approve() {
   const id = new URLSearchParams(location.search).get('request') ?? ''
   const [ask, setAsk] = useState<Asking | null>(null), [name, setName] = useState(''), [reads, setReads] = useState(false), [others, setOthers] = useState<Agent[]>([])
-  const { send, busy, alert } = useSend()
+  const { send, busy, alert } = useForm()
   const same = others.find((a) => a.name.toLowerCase() === name.trim().replace(/\s+/g, ' ').toLowerCase())
   useEffect(() => { call<Agent[]>('GET', '/agents').then((r) => setOthers(r.data), () => {}); send(async () => { const { data } = await call<Asking>('GET', '/approvals/' + encodeURIComponent(id)); setAsk(data); setName(data.name); setReads(data.readOnly) }) }, [])
   const answer = async (approve: boolean) => approve && same ? document.getElementById('an')!.focus() : send(async () => { location.assign((await call<{ url: string }>('POST', '/approvals/' + encodeURIComponent(id), { approve, name, readOnly: reads })).data.url) })
@@ -326,7 +323,7 @@ function Approve() {
       <p class="hint">After this you go back to <strong>{ask.site}</strong>. Only connect it if you just asked for this.</p>
       <Access reads={reads} set={setReads} />
       <div><label class="l" for="an">Name</label><input class="field" id="an" maxLength={80} value={name} onInput={(e) => setName(e.currentTarget.value)} /><p class="hint" style="margin-top:6px">{shownWhere(reads)}</p></div>
-      {same ? <div><p role="alert" class="alert">Another connection is already called “{same.name}”. Choose another name.</p><p class="hint">{about(same)}</p></div> : alert}
+      {same ? <div><p role="alert" class="alert">Another connection is already called “{same.name}”. Choose another name.</p><p class="hint">{about(same)}<br />{active(same)}</p></div> : alert}
       <div class="acts even"><Act class="btn" disabled={busy} act={() => answer(true)}>Connect</Act><Act class="btn sec" disabled={busy} act={() => answer(false)}>Cancel</Act></div>
     </section>
   )

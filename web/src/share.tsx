@@ -17,7 +17,7 @@ const off = { id: '', name: 'Remove from board', text: 'They don’t see it any 
 const out = { ...off, name: 'Leave this board', text: 'You don’t see it any more', icon: icon(LogOut) }
 
 // The part with the settings has it, for *People*.
-const Inviting = later(() => import('./settings').then((m) => m.Inviting))
+const Inviting = later(() => import('./pages').then((m) => m.Inviting))
 
 export function Share({ id, close }: { id: string; close: () => void }) {
   const b = shownBoard(id).value, all = shownPeople.value, me = session.value.person!

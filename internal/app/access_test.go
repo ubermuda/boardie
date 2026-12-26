@@ -22,12 +22,15 @@ type session struct {
 	OIDCLinked bool
 	NoPassword bool
 	HadBoards  bool
+	Known      *who
+	Asks       []string
 }
 
 type who struct {
 	ID, Name, Color, Picture            string
 	Owner, Named, Locked, OIDC, Invited bool
-	HasPassword                         bool
+	HasPassword, Trusted                bool
+	Asked                               string
 }
 
 func (in *install) owner() core.ID {

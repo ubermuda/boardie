@@ -76,6 +76,8 @@ type Agent struct {
 	LastActiveAt *time.Time `json:"lastActiveAt,omitempty"`
 	ReadOnly     bool       `json:"readOnly" doc:"It can see everything on the boards, and change nothing"`
 	Paused       bool       `json:"paused" doc:"It is refused everywhere until it is resumed. It keeps its key, and everything else"`
+	// Picked is for one that was added in a browser that only picked the person's name.
+	Picked bool `json:"-"`
 }
 
 // Colors are what agents can have. The web app has a light and a dark version of each.
@@ -114,8 +116,14 @@ type Store interface {
 	RemovePerson(ctx context.Context, id core.ID, at time.Time) error
 	Picture(ctx context.Context, person core.ID) ([]byte, error)
 	SetPicture(ctx context.Context, person core.ID, data []byte) error // nil removes it
-	// EndSessions signs out every browser of a person.
+	// EndSessions signs out every browser of a person, and forgets how each became them.
 	EndSessions(ctx context.Context, person core.ID) error
+
+	// Browsers are those that changed since then, the oldest first.
+	Browsers(ctx context.Context, since time.Time) ([]Browser, error)
+	// SaveBrowser replaces what is known about the same browser and person, and removes
+	// everything that is as old as old.
+	SaveBrowser(ctx context.Context, b Browser, old time.Time) error
 
 	// AddResetLink also removes the ones that are too old. ResetLink says whose it is, while
 	// it still works.

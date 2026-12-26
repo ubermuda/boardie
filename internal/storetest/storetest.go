@@ -1079,6 +1079,7 @@ func testFind(t *testing.T, f *fixture) {
 	equal(t, find(core.ID(b.Board.Code), "login"), "Élan login, Other")
 	got := must(f.s.FindCards(f.ctx, "", "élan"))(t).Cards[0]
 	equal(t, got.ListName+" "+got.BoardName+" "+got.Code, "To do Work "+a.Code)
+	equal(t, got.InListSince.Equal(a.InListSince), true)
 	other := must(f.s.CreateBoard(f.ctx, boards.NewBoard{Name: "Else"}))(t)
 	equal(t, find(other.ID, "login"), "")
 	stranger := f.person(t, f.owner, core.NewID(), "x")

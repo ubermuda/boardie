@@ -130,6 +130,9 @@ func (s *Service) AddPassword(ctx context.Context, email, password string) (Pers
 		if p.PasswordHash != "" {
 			return core.Conflict("There is already an email and password. Sign in with them.")
 		}
+		if err := s.mustKnow(ctx, *p); err != nil {
+			return err
+		}
 		p.Email, p.PasswordHash = email, hash
 		// Elsewhere it may be somebody who only picked this name.
 		return s.store.EndSessions(ctx, p.ID)
@@ -182,8 +185,17 @@ func (s *Service) update(ctx context.Context, id core.ID, fn func(ctx context.Co
 		if p, err = s.store.Person(ctx, id); err != nil {
 			return err
 		}
+		could := p.CanSignIn()
 		if err := fn(ctx, &p); err != nil {
 			return err
+		}
+		// Until now anybody could pick them, and connect something that keeps its access.
+		if !could && p.CanSignIn() {
+			if err := s.pause(ctx, p, func(all []Agent) ([]Agent, error) {
+				return slices.DeleteFunc(all, func(g Agent) bool { return !g.Picked }), nil
+			}); err != nil {
+				return err
+			}
 		}
 		if err := canGetIn(a, p); err != nil {
 			return err
@@ -427,6 +439,9 @@ func (s *Service) ResetPassword(ctx context.Context, token, email, password stri
 func (s *Service) LinkOIDC(ctx context.Context, issuer, subject string) (Person, error) {
 	return s.updateMe(ctx, func(ctx context.Context, p *Person) error {
 		first := !p.CanSignIn()
+		if err := s.mustKnow(ctx, *p); err != nil {
+			return err
+		}
 		p.OIDCIssuer, p.OIDCSubject = issuer, subject
 		if !first {
 			return nil
@@ -438,6 +453,9 @@ func (s *Service) LinkOIDC(ctx context.Context, issuer, subject string) (Person,
 // UnlinkOIDC also signs out every browser of that person. The caller signs its own back in.
 func (s *Service) UnlinkOIDC(ctx context.Context) (Person, error) {
 	return s.updateMe(ctx, func(ctx context.Context, p *Person) error {
+		if err := s.mustKnow(ctx, *p); err != nil {
+			return err
+		}
 		p.OIDCIssuer, p.OIDCSubject = "", ""
 		return s.store.EndSessions(ctx, p.ID)
 	})
@@ -511,6 +529,9 @@ func (s *Service) AddAgent(ctx context.Context, name string, readOnly bool) (Age
 			return core.Change{}, nameTaken()
 		}
 		g.Color = nextColor(others)
+		if g.Picked, err = s.onlyPicked(ctx, a); err != nil {
+			return core.Change{}, err
+		}
 		return core.Set("agent", g.ID, g), s.store.InsertAgent(ctx, a.PersonID, g, hash(key))
 	})
 	return g, key, err
@@ -554,6 +575,9 @@ func (s *Service) ApproveAgent(ctx context.Context, name, app string, readOnly b
 			return core.Change{}, nameTaken()
 		}
 		g := Agent{ID: core.NewID(), Name: name, Color: nextColor(others), Icon: iconOf(app), Kind: ByApproval, CreatedAt: core.Now(), ReadOnly: readOnly}
+		if g.Picked, err = s.onlyPicked(ctx, a); err != nil {
+			return core.Change{}, err
+		}
 		if err := s.store.InsertAgent(ctx, a.PersonID, g, nil); err != nil {
 			return core.Change{}, err
 		}

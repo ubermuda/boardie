@@ -242,7 +242,7 @@ func (d *DB) FindCards(ctx context.Context, person core.ID, board *core.ID, word
 	rows, err := d.q(ctx).FindCards(ctx, db.FindCardsParams{PersonID: person, Board: board, Words: words, Max: int32(limit)})
 	return each(rows, err, func(r db.FindCardsRow) boards.FoundCard {
 		c := boards.Card{ID: r.ID, Code: r.Code, BoardID: r.BoardID, ListID: r.ListID, Title: r.Title, Position: r.Position, HasDescription: r.HasDescription,
-			ItemsDone: int(r.ItemsDone), ItemsTotal: int(r.ItemsTotal), Comments: int(r.CommentCount), Attachments: int(r.AttachmentCount), CreatedAt: r.CreatedAt,
+			ItemsDone: int(r.ItemsDone), ItemsTotal: int(r.ItemsTotal), Comments: int(r.CommentCount), Attachments: int(r.AttachmentCount), CreatedAt: r.CreatedAt, InListSince: r.InListSince,
 			Assignee: assignee(r.AssigneeAgent, r.AgentName, r.AgentColor, r.AgentIcon, r.AssigneePerson, r.PersonName, r.PersonColor, r.PersonPicture)}
 		return boards.FoundCard{Card: c, ListName: r.ListName, BoardName: r.BoardName}
 	})

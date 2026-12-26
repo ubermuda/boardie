@@ -21,6 +21,7 @@ const postgres = @import("postgres.zig");
 const sqlite = @import("sqlite.zig");
 const migrate = @import("migrate.zig");
 const access = @import("access.zig");
+const browsers = @import("browsers.zig");
 const signin = @import("signin.zig");
 const people = @import("people.zig");
 const oidc = @import("oidc.zig");
@@ -77,6 +78,9 @@ pub const Visitor = struct {
     actor: ?boards.Actor = null,
     /// Who is at the browser. Agents and scripts don't have it.
     person: ?store.Person = null,
+    /// Who the browser remembers where everybody has to sign in, when they have no way to yet. All
+    /// they can do is add one.
+    known: ?store.Person = null,
     /// Whether it came without a key. Only then the next one says something.
     browser: bool = false,
     /// Why the visit doesn't count as local.
@@ -110,10 +114,14 @@ const Session = struct {
     canSkip: ?bool = null,
     notLocal: ?network.Reason = null,
     noPassword: ?bool = null,
+    /// Who this browser remembers, when they have to add an email and password to get in.
+    known: ?Me = null,
+    /// Names of those who ask the owner to be trusted.
+    asks: ?[]const []const u8 = null,
     update: ?updates.Notice = null,
 
     /// What somebody knows about themselves.
-    const Me = struct { id: m.Id, name: []const u8, color: []const u8, picture: ?[]const u8, owner: bool, named: bool, hasPassword: bool, recap: bool };
+    const Me = struct { id: m.Id, name: []const u8, color: []const u8, picture: ?[]const u8, owner: bool, named: bool, hasPassword: bool, trusted: bool, asked: ?store.Browser.State, recap: bool };
     /// Somebody to pick on the local network.
     const Who = struct { id: m.Id, name: []const u8, color: []const u8, picture: ?[]const u8, named: bool, locked: bool, oidc: ?bool };
 };
@@ -137,6 +145,7 @@ pub const Headers = struct {
     @"cf-connecting-ip": []const u8 = "",
     via: []const u8 = "",
     @"boardie-client": []const u8 = "",
+    @"user-agent": []const u8 = "",
     range: []const u8 = "",
     @"if-none-match": []const u8 = "",
     @"if-range": []const u8 = "",
@@ -403,6 +412,9 @@ const Route = enum {
     @"PATCH /me",
     @"POST /me/picture/gravatar",
     @"DELETE /me/picture",
+    @"POST /me/ask",
+    @"GET /people/asks",
+    @"POST /people/asks/*",
     @"POST /invites",
     @"GET /invites/*",
     @"POST /invites/*/join",
@@ -485,6 +497,11 @@ const Route = enum {
         };
     }
 
+    /// Also works for somebody the browser remembers, who has no way to sign in.
+    fn forKnown(route: Route) bool {
+        return route == .@"PUT /password" or route == .@"POST /me/ask";
+    }
+
     /// Whether the first thing in a path, or the second, has to be an ID. Boards and cards can also be
     /// named by their code.
     fn needsId(route: Route) [2]bool {
@@ -509,13 +526,13 @@ const Route = enum {
             parts[n] = x;
         }
         // What has a name of its own comes before what has an ID there.
-        for ([_][5]bool{ @splat(false), .{ false, true, false, false, false }, .{ false, true, false, true, false } }) |stars| {
+        for ([_][5]bool{ @splat(false), .{ false, false, true, false, false }, .{ false, true, false, false, false }, .{ false, true, false, true, false } }) |stars| {
             var b: [64]u8 = undefined;
             var w: Io.Writer = .fixed(&b);
             w.writeAll(method) catch return .{};
             w.writeByte(' ') catch return .{};
             for (parts[0..n], stars[0..n]) |x, star| w.print("/{s}", .{if (star) "*" else x}) catch break;
-            if (std.meta.stringToEnum(Route, w.buffered())) |route| return .{ .route = route, .id = if (stars[1] and n > 1) parts[1] else "", .second = if (stars[3] and n > 3) parts[3] else "" };
+            if (std.meta.stringToEnum(Route, w.buffered())) |route| return .{ .route = route, .id = if (stars[1] and n > 1) parts[1] else if (stars[2] and n > 2) parts[2] else "", .second = if (stars[3] and n > 3) parts[3] else "" };
         }
         return .{};
     }
@@ -594,11 +611,8 @@ pub const Call = struct {
     }
 
     pub fn save(c: *const Call, comptime f: anytype, args: anytype) E!Reply {
-        const d = try c.app.boards.change(c.r, c.v.actor.?, c.client(), f, args);
-        if (@TypeOf(d.value) == void) return .{ .status = 204, .seq = d.seq };
-        var reply = try json(c.r, d.value);
-        reply.seq = d.seq;
-        return reply;
+        const v = try c.app.boards.change(c.r, c.v.actor.?, c.client(), f, args);
+        return if (@TypeOf(v) == void) .{ .status = 204 } else json(c.r, v);
     }
 };
 
@@ -697,7 +711,7 @@ pub const App = struct {
         };
         var r: Request = .{ .io = io, .a = a };
         app.boards.db = try openDatabase(&r, gpa, config.database);
-        app.access = .{ .b = &app.boards, .browsers = try access.Access.secret(&app.boards, &r, "browsers") };
+        app.access = .{ .b = &app.boards, .cookies = try access.Access.secret(&app.boards, &r, "browsers") };
         app.updates = .{ .b = &app.boards, .fetch = &app.fetch, .url = config.releases, .version = version };
         const files: Files = try .init(a, gpa, io, config.files, env);
         app.attachments = try .init(a, gpa, &r, &app.boards, files, config.max_upload_mb);
@@ -1228,9 +1242,9 @@ pub const App = struct {
         var body = Body.init(request.http, room, x.most() + (1 << 20)) catch return error.Gone;
         var form = upload.read(r, &body.reader, h.@"content-type", &x.files, x.most()) catch |e| return if (e == error.TooLarge or body.too_large) x.tooLarge(r) else e;
         defer form.file.drop(r.io);
-        const d = try x.add(r, actor, c.client(), card, if (form.id.len > 0) form.id else null, form.name, &form.file);
-        var reply = try json(r, d.value);
-        reply.seq = d.seq;
+        const a = try x.add(r, actor, c.client(), card, if (form.id.len > 0) form.id else null, form.name, &form.file);
+        var reply = try json(r, a);
+        reply.seq = r.seq;
         return reply;
     }
 
@@ -1251,7 +1265,9 @@ pub const App = struct {
         var body = Body.init(request.http, room, most + (1 << 20)) catch return error.Gone;
         var form = upload.read(r, &body.reader, h.@"content-type", &app.attachments.files, most) catch |e| return if (e == error.TooLarge or body.too_large) r.fail(413, "The request is too large.", .{}) else e;
         defer form.file.drop(r.io);
-        return c.save(access.Access.setPicture, .{@as(?[]const u8, try app.attachments.square(r, &form.file))});
+        var reply = try c.save(access.Access.setPicture, .{@as(?[]const u8, try app.attachments.square(r, &form.file))});
+        reply.seq = r.seq;
+        return reply;
     }
 
     /// Sends a file that anyone may have made. Browsers show pictures and save everything else, and never
@@ -1475,9 +1491,16 @@ pub const App = struct {
         }
         var v: Visitor = .{ .browser = true, .not_local = app.network.notLocal(visit) };
         const token = h.cookieNamed(app.cookie);
-        const p = (if (token.len > 0) try app.access.whoseSession(r, token) else null) orelse return v;
+        r.browser = .{ .agent = h.@"user-agent" };
+        const p = (if (token.len > 0) try app.access.whoseSession(r, token) else null) orelse {
+            if (r.browser.key.len > 0 and !try app.trusts(r, v)) v.known = try app.access.remembered(r);
+            return v;
+        };
         // Whoever only picked a name is that person where people can pick.
-        if (!p.canSignIn() and !try app.trusts(r, v)) return v;
+        if (!p.canSignIn() and !try app.trusts(r, v)) {
+            v.known = p;
+            return v;
+        }
         v.person, v.actor, v.how = .{ p, .of(p), .session };
         return v;
     }
@@ -1573,7 +1596,11 @@ pub const App = struct {
         if (rest == null and !isPage(path) and !back) return nothing(r);
         if (rest) |x| if (Route.find(method, x).route == null) return nothing(r);
         var c = try app.enter(r, method, query, h, body, peer, !isPage(path));
-        if (rest) |x| return api(&c, method, x);
+        if (rest) |x| {
+            var reply = try api(&c, method, x);
+            reply.seq = r.seq;
+            return reply;
+        }
         if (back) return oidc.finish(&c);
         if (isPage(path)) return page(&c, path);
         return nothing(r);
@@ -1607,9 +1634,13 @@ pub const App = struct {
         if (c.v.failed) return stranger(r);
         if (found == .@"GET /session") return json(r, try session(c));
         const public = found != null and found.?.public();
-        if (c.v.actor == null and !public) return stranger(r);
+        if (c.v.actor == null and !public and !(found != null and found.?.forKnown() and c.v.known != null)) return stranger(r);
         const actor = c.v.actor orelse boards.Actor{ .owner = "" };
-        if (!eql(u8, method, "GET")) try actor.mayChange(r);
+        if (!eql(u8, method, "GET")) {
+            try actor.mayChange(r);
+            // What works without signing in is for browsers. A request with a key has no session.
+            if (public and actor.automated()) return r.fail(403, "Only a person can do this.", .{});
+        }
         if (found) |f| for (f.needsId(), [_][]const u8{ id, at.second }) |needs, x| if (needs and try rules.parseId(r.a, x) == null) return r.unfit(422, "expected string to be RFC 4122 uuid");
         const b = &c.app.boards;
         const change = c;
@@ -1629,7 +1660,10 @@ pub const App = struct {
             .@"POST /people/*/invite" => return people.inviteAgain(c, id),
             .@"GET /people/*/picture/*" => return people.picture(c, id),
             .@"DELETE /people/*" => return people.remove(c, id),
-            .@"PATCH /me" => return change.save(access.Access.changeMe, .{try c.take(access.Access.FacePatch)}),
+            .@"PATCH /me" => return signin.changeMe(c),
+            .@"POST /me/ask" => return signin.ask(c),
+            .@"GET /people/asks" => return people.asks(c),
+            .@"POST /people/asks/*" => return people.answer(c, id),
             .@"POST /me/picture/gravatar" => return people.useGravatar(c),
             .@"DELETE /me/picture" => return change.save(access.Access.setPicture, .{@as(?[]const u8, null)}),
             .@"POST /invites" => return people.invite(c),
@@ -1742,7 +1776,10 @@ pub const App = struct {
                 const a, const f = try c.app.attachments.open(r, actor, id, small);
                 return .{ .file = .{ .from = f, .about = a, .small = small } };
             },
-            .@"DELETE /attachments/*" => return .{ .status = 204, .seq = try c.app.attachments.delete(r, actor, c.client(), id) },
+            .@"DELETE /attachments/*" => {
+                try c.app.attachments.delete(r, actor, c.client(), id);
+                return .{ .status = 204 };
+            },
             .@"POST /cards/*/comments" => return change.save(Tx.createComment, .{ id, try take(m.NewText, r, body) }),
             .@"PATCH /comments/*" => return change.save(Tx.updateComment, .{ id, try take(m.Text, r, body) }),
             .@"DELETE /comments/*" => return change.save(Tx.deleteComment, .{id}),
@@ -1769,18 +1806,20 @@ pub const App = struct {
         if (v.actor) |a| {
             const p = v.person orelse try app.access.person(r, a.person);
             s.state = .open;
-            s.person = .{ .id = p.ref.id, .name = p.ref.name, .color = p.ref.color, .picture = p.ref.picture, .owner = p.owns(), .named = p.named, .hasPassword = p.password_hash.len > 0, .recap = !p.quiet };
+            s.person = try me(app, r, p);
             s.readOnly = truth(a.read_only);
             s.commit = if (build.commit.len > 0) build.commit else null;
             s.oidcLinked = truth(app.linked(p));
             if (!p.named) s.hadBoards = truth(try app.boards.any(r, p.ref.id));
             if (v.person != null and p.owns()) {
                 s.askLocal = truth(eql(u8, account.local_sign_in, "unset"));
+                if (s.person.?.trusted) s.asks = try asking(app, r, p);
                 s.update = try app.updates.notice(r);
             }
             return s;
         }
         if (s.picks != null) s.state = .who;
+        if (v.known) |p| s.known = try me(app, r, p);
         s.noPassword = true;
         var who: std.ArrayList(Session.Who) = .empty;
         for (try app.access.people(r)) |p| {
@@ -1792,6 +1831,24 @@ pub const App = struct {
         }
         if (who.items.len > 0) s.people = who.items;
         return s;
+    }
+
+    fn me(app: *App, r: *Request, p: store.Person) E!Session.Me {
+        const c = try app.boards.db.read(r);
+        defer app.boards.db.done(r, c);
+        const is = try browsers.standing(c, r, p);
+        return .{ .id = p.ref.id, .name = p.ref.name, .color = p.ref.color, .picture = p.ref.picture, .owner = p.owns(), .named = p.named, .hasPassword = p.password_hash.len > 0, .trusted = is == .trusted, .asked = if (is == .trusted) null else is, .recap = !p.quiet };
+    }
+
+    /// The names of those who ask the owner to be trusted, if there are any.
+    fn asking(app: *App, r: *Request, owner: store.Person) E!?[]const []const u8 {
+        const c = try app.boards.db.read(r);
+        defer app.boards.db.done(r, c);
+        const all = try browsers.asks(c, r, owner.ref.id);
+        if (all.len == 0) return null;
+        const names = try r.a.alloc([]const u8, all.len);
+        for (all, names) |b, *n| n.* = (try store.thePerson(c, r, b.person)).ref.name;
+        return names;
     }
 
     /// True, or left out.
@@ -1808,11 +1865,11 @@ pub const App = struct {
         var name: []const u8 = "";
         var scripts: []const []const u8 = &.{};
         if (!open or boot.session.askLocal != null or !boot.session.person.?.named or eql(u8, path, "/reset") or eql(u8, path, "/approve") or std.mem.startsWith(u8, path, "/join/")) {
-            scripts = &.{ "gate.js", "settings.js" };
+            scripts = &.{"pages.js"};
         } else if (eql(u8, path, "/archive")) {
             scripts = &.{"rest.js"};
         } else if (std.mem.startsWith(u8, path, "/settings")) {
-            scripts = &.{"settings.js"};
+            scripts = &.{"pages.js"};
         }
         if (open) if (app.boards.start(r, v.actor.?, path)) |s| {
             boot = .{ .session = boot.session, .seq = s.seq, .boards = s.boards, .board = s.board, .card = s.card };
@@ -1894,6 +1951,7 @@ test {
     _ = oidc;
     _ = oauth;
     _ = mcp;
+    _ = browsers;
     _ = @import("copy.zig");
     _ = image;
     _ = upload;

@@ -28,6 +28,11 @@ pub const Request = struct {
     saved: bool = false,
     /// Whether it did start again, so that it isn't counted twice.
     again: bool = false,
+    /// The last event that came of it.
+    seq: i64 = 0,
+    /// The browser it comes from: what its session goes by, which nobody else gets to see, and what
+    /// it says it is. Requests with a key have none.
+    browser: struct { key: []const u8 = "", agent: []const u8 = "" } = .{},
 
     pub const Error = error{ Known, OutOfMemory };
 

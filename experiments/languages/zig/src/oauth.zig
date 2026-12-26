@@ -378,10 +378,8 @@ pub fn decide(c: *Call, id: []const u8) E!Reply {
         return main.json(r, .{ .url = try x.refused(c.app, r, .{ .@"error" = "access_denied", .error_description = "The person who owns the boards said no." }) });
     }
     const code = try access.secretText(r);
-    const d = try c.app.boards.change(r, c.v.actor.?, "", approve, .{ x, id, in.name, in.readOnly orelse x.reads, code });
-    var out = try main.json(r, .{ .url = try x.back(c.app, r, try r.print("code={s}", .{code})) });
-    out.seq = d.seq;
-    return out;
+    try c.app.boards.change(r, c.v.actor.?, "", approve, .{ x, id, in.name, in.readOnly orelse x.reads, code });
+    return main.json(r, .{ .url = try x.back(c.app, r, try r.print("code={s}", .{code})) });
 }
 
 fn endRequest(t: *Tx, id: []const u8) E!void {

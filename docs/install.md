@@ -206,6 +206,20 @@ installs an update by itself. "0.1.1 + 3 changes" is a copy that `just` built fr
 code that is newer than that release. A Docker image you build yourself doesn't know
 which release it is based on, so there you only see what the latest one is.
 
+### Check the signature
+
+Images of versions after 0.13.0 are signed by GitHub. The signature shows that an image was
+built from this repository's code and not changed since. To check one, use the
+[GitHub command line](https://cli.github.com), signed in with any account:
+
+```sh
+gh attestation verify oci://ghcr.io/ubermuda/boardie:latest --repo ubermuda/boardie
+```
+
+It fails when there is no valid signature. This is optional, and Boardie runs without it.
+
+### Go back
+
 The database is brought up to date when the app starts. To go back to an older
 version, restore the backup you made before updating.
 

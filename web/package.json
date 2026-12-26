@@ -7,7 +7,7 @@
     "build": "vite build && node compress.mjs",
     "check": "tsc --noEmit",
     "test": "vitest run",
-    "types": "npx -y -p typescript@5 -p openapi-typescript@7.13.0 openapi-typescript openapi.json -o src/schema.d.ts --root-types --root-types-no-schema-prefix --alphabetize"
+    "types": "npm ci --prefix tools --no-audit --no-fund --loglevel=error && tools/node_modules/.bin/openapi-typescript openapi.json -o src/schema.d.ts --root-types --root-types-no-schema-prefix --alphabetize"
   },
   "dependencies": {
     "@fontsource-variable/figtree": "^5.3.1",

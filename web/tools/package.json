@@ -1,0 +1,9 @@
+{
+  "name": "boardie-web-tools",
+  "private": true,
+  "description": "Makes src/schema.d.ts. On its own because it needs an older TypeScript than the web app",
+  "dependencies": {
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3"
+  }
+}

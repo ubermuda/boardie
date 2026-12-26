@@ -43,7 +43,7 @@ func TestPages(t *testing.T) {
 	// The page names the later files it needs, so that they load at once.
 	owner.ok("PATCH", "/api/v1/me", map[string]any{"name": "Owner", "color": "blue"}, nil)
 	owner.ok("PATCH", "/api/v1/settings/sign-in", map[string]any{"localSignIn": "ask"}, nil)
-	for at, parts := range map[string][]string{card: {"rest"}, "/archive": {"rest"}, "/settings": {"settings"}, "/reset": {"gate", "settings"}} {
+	for at, parts := range map[string][]string{card: {"rest"}, "/archive": {"rest"}, "/settings": {"pages"}, "/reset": {"pages"}} {
 		_, _, body := owner.send("GET", at, nil)
 		for _, part := range parts {
 			if !strings.Contains(string(body), `<link rel="modulepreload" crossorigin href="/assets/`+part+"-") {

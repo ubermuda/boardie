@@ -572,6 +572,7 @@ the faces in comments.
   into each other and only the height moves.
 - The button of an open box is highlighted and says "Close", see [Forms](#forms).
   One box is open at a time.
+- The buttons of such a box are at its right edge, with the main one outermost.
 - Forms open in place, in a gray box where they were asked for, not in a
   dialog. A box that opens scrolls into view and has the focus. Escape closes it
   and the focus goes back to its button. A new key is the exception: it can't be
@@ -681,6 +682,9 @@ the faces in comments.
   while the pointer is on it. On a touch screen a small one always shows at its edge. A menu
   opens: upload a picture, use a Gravatar, or go back to a color. Gravatar asks for the
   address in a box, which starts with the one they sign in with.
+- ★ Nothing cuts an uploaded picture on its own. In a box under the face, the person drags it
+  under a circle and zooms with a slider, the wheel, or two fingers. What is outside the
+  circle is darker, and the arrow keys move it too.
 - An invite is a plain address to send to somebody, and is only shown once.
 
 ## Emails

@@ -16,9 +16,9 @@ import { Act, Ask, Close, Dialog, Down, icon, focus, later, Logo, plural, questi
 
 const CardDialog = later(() => import('./rest').then((m) => m.CardDialog))
 const Archive = later(() => import('./rest').then((m) => m.ArchiveScreen))
-const Settings = later(() => import('./settings').then((m) => m.SettingsScreen))
+const Settings = later(() => import('./pages').then((m) => m.SettingsScreen))
 const RecapList = later(() => import('./rest').then((m) => m.RecapList))
-const Gate = later(() => import('./gate').then((m) => m.Gate))
+const Gate = later(() => import('./pages').then((m) => m.Gate))
 
 /** Gets the rest of the app while nothing else is going on. */
 export function preload() {

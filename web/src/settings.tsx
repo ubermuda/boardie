@@ -355,7 +355,7 @@ const Pen = icon(Pencil), Upload = icon(ImageUp), Globe = icon(CircleUserRound),
 function You() {
   const { s, load } = useSignIn(), me = session.value.person!, { oidcName: name, picks } = session.value
   const [changing, setChanging] = useState(false), opener = useRef<HTMLButtonElement>(null)
-  const face = useRef<HTMLButtonElement>(null), file = useRef<HTMLInputElement>(null), [menu, setMenu] = useState<{ keys: boolean } | null>(null), [asking, setAsking] = useState(false)
+  const face = useRef<HTMLButtonElement>(null), file = useRef<HTMLInputElement>(null), [menu, setMenu] = useState<{ keys: boolean } | null>(null), [box, setBox] = useState<File | 'gravatar' | null>(null)
   const shut = () => setChanging(false), close = () => { shut(); opener.current?.focus() }
   useEffect(() => {
     loadAgents().catch(() => { problem.value = 'Your agents and scripts couldn’t be loaded. Try again.' })
@@ -369,29 +369,23 @@ function You() {
     setMe(v)
     if (!await run('PATCH', '/me', v, id)) setMe(was)
   }
-  const picture = async (file: File | undefined) => {
-    if (!file) return
-    const form = new FormData()
-    form.set('file', file, file.name)
-    const p = await run<PersonRef>('PUT', '/me/picture', form, 'me')
-    if (p) setMe(p)
-  }
   const plain = async () => { const p = await run<PersonRef>('DELETE', '/me/picture', undefined, 'me'); if (p) setMe({ ...p, picture: '' }); return p }
   const link = async () => { const r = await run<{ url: string }>('POST', '/oidc/start', { link: true }); if (r) location.assign(r.url); return r }
   const unlink = () => {
     if (!s.email && s.localSignIn !== 'skip') { problem.value = `You couldn’t get in without ${name}. Add an email and password first.`; return }
     question.value = { title: `Disconnect ${name}?`, text: s.email ? `You won’t be able to sign in with ${name} until you connect it again. You are signed out in every other browser.` : `You have no password, so you will only get in on your local network. ${s.local ? 'You are signed out in browsers on a public network.' : 'This browser isn’t on it, so you are signed out here too.'}`, label: 'Disconnect', wait: true, yes: async () => { if (await run('DELETE', '/oidc')) { if (!s.email) return location.reload(); await load(); toast(`${name} is disconnected`, 'done') } } }
   }
+  const unbox = () => { setBox(null); face.current?.focus() }
   const fold = () => { setMenu(null); face.current?.focus() }, r = menu && face.current!.getBoundingClientRect()
   const item = (Icon: typeof Pen, text: string, act: () => void, off = false) => <button class="item" role="menuitem" disabled={off} onClick={() => { fold(); act() }}><Icon />{text}</button>
   return <>
-    <div class="that"><button class="mug" ref={face} data-tip="Change your picture" aria-label="Change your picture" aria-haspopup="menu" aria-expanded={!!menu} onClick={(e) => setMenu({ keys: !e.detail })}><Mug p={me} class="s64" /><span><Pen /></span></button><input type="file" accept="image/*" hidden ref={file} onChange={(e) => { picture(e.currentTarget.files?.[0]); e.currentTarget.value = '' }} /><div><label class="l" for="me">Name<State id="me" /></label><Edit id="me" maxLength={80} autocomplete="off" value={me.name} save={(v) => change({ name: v })} /><p class="hint under">Others see it next to what you change.</p></div></div>
+    <div class="that"><button class="mug" ref={face} data-tip="Change your picture" aria-label="Change your picture" aria-haspopup="menu" aria-expanded={!!menu} onClick={(e) => setMenu({ keys: !e.detail })}><Mug p={me} class="s64" /><span><Pen /></span></button><input type="file" accept="image/*" hidden ref={file} onChange={(e) => { setBox(e.currentTarget.files?.[0] ?? null); e.currentTarget.value = '' }} /><div><label class="l" for="me">Name<State id="me" /></label><Edit id="me" maxLength={80} autocomplete="off" value={me.name} save={(v) => change({ name: v })} /><p class="hint under">Others see it next to what you change.</p></div></div>
     {!me.picture && <Hues value={me.color} pick={(color) => change({ color })} />}
-    {asking && <Gravatar email={s.email} close={() => { setAsking(false); face.current?.focus() }} />}
+    {box && (box === 'gravatar' ? <Gravatar email={s.email} close={unbox} /> : <Crop key={box} file={box} close={unbox} />)}
     {r && <div class="veil" onClick={(e) => { if (e.target === e.currentTarget) fold() }}>
       <Menu x={r.left} y={r.bottom + 6} above={r.top - 6} width={210} label="Your picture" take={menu.keys || 'menu'} close={fold}>
         {item(Upload, 'Upload a picture', () => file.current!.click())}
-        {item(Globe, 'Use your Gravatar', () => setAsking(true))}
+        {item(Globe, 'Use your Gravatar', () => setBox('gravatar'))}
         {item(Off, 'Use a color instead', plain, !me.picture)}
       </Menu>
     </div>}
@@ -404,6 +398,52 @@ function You() {
       <div class="row"><div class="mid"><h3>This device</h3><p class="hint">{picks ? `It remembers that you are ${me.name}.` : 'You’re signed in.'}</p></div><Act class="btn sm sec" quiet act={leave}>{picks ? <><Switch />Switch person</> : <><Out />Sign out</>}</Act></div>
     </div>
   </>
+}
+
+/** Somebody moves and zooms their picture under a circle. What it shows is what is sent. */
+function Crop({ file, close }: { file: File; close: () => void }) {
+  const [img, setImg] = useState<ImageBitmap | null>(null), [{ x, y, zoom }, set] = useState({ x: 0, y: 0, zoom: 1 })
+  const ref = useRef<HTMLCanvasElement>(null), fingers = useRef(new Map<number, PointerEvent>())
+  useEffect(() => { createImageBitmap(file, { resizeWidth: 1600, resizeQuality: 'high' }).then(setImg, () => { close(); problem.value = 'That picture can’t be opened. Choose a PNG, JPEG, GIF, or WebP file.' }) }, [])
+  // `x` and `y` are how far its middle is from the middle of the circle. Both count in widths of the circle.
+  const short = img ? Math.min(img.width, img.height) : 1, wide = img ? img.width / short : 1, high = img ? img.height / short : 1
+  const move = (dx: number, dy: number, by = 1) => set((s) => {
+    const zoom = Math.min(5, Math.max(1, s.zoom * by)), keep = (v: number, size: number) => { const most = (size * zoom - 1) / 2; return Math.min(most, Math.max(-most, v)) }
+    return { x: keep((s.x * zoom) / s.zoom + dx, wide), y: keep((s.y * zoom) / s.zoom + dy, high), zoom }
+  })
+  useLayoutEffect(() => {
+    const c = ref.current!.getContext('2d')!, n = c.canvas.width, w = wide * zoom * n, h = high * zoom * n
+    c.fillStyle = '#fff'
+    if (img) { c.fillRect(0, 0, n, n); c.drawImage(img, (n - w) / 2 + x * n, (n - h) / 2 + y * n, w, h) }
+  })
+  /** Where the fingers are together, and how far apart. */
+  const hand = () => { const [a, b = a] = [...fingers.current.values()]; return { x: (a!.clientX + b!.clientX) / 2, y: (a!.clientY + b!.clientY) / 2, apart: Math.hypot(a!.clientX - b!.clientX, a!.clientY - b!.clientY) } }
+  const drag = (e: PointerEvent) => {
+    if (!fingers.current.has(e.pointerId)) return
+    const was = hand(), n = ref.current!.clientWidth
+    fingers.current.set(e.pointerId, e)
+    const now = hand()
+    move((now.x - was.x) / n, (now.y - was.y) / n, was.apart ? now.apart / was.apart : 1)
+  }
+  const lift = (e: PointerEvent) => { fingers.current.delete(e.pointerId) }
+  const key = (e: KeyboardEvent) => { const d = { ArrowLeft: [-.02, 0], ArrowRight: [.02, 0], ArrowUp: [0, -.02], ArrowDown: [0, .02] }[e.key]; if (d) { e.preventDefault(); move(d[0]!, d[1]!) } }
+  const save = async () => {
+    const form = new FormData()
+    form.set('file', await new Promise<Blob>((done) => { ref.current!.toBlob((b) => done(b!)) }), 'me.png')
+    const p = await run<PersonRef>('PUT', '/me/picture', form, 'me')
+    if (p) { setMe(p); close() }
+    return p
+  }
+  return (
+    <Box close={close}>
+      <div class="crop" onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); fingers.current.set(e.pointerId, e) }} onPointerMove={drag} onPointerUp={lift} onPointerCancel={lift} onWheel={(e) => { e.preventDefault(); move(0, 0, Math.exp(-e.deltaY / 400)) }}>
+        <canvas width="416" height="416" tabIndex={0} role="application" aria-label="Your picture. Move it with the arrow keys." ref={(el) => { ref.current = el; focus(el) }} onKeyDown={key} />
+      </div>
+      <label class="l">Zoom<input type="range" min="1" max="5" step="any" value={zoom} onInput={(e) => move(0, 0, +e.currentTarget.value / zoom)} /></label>
+      <p class="hint">Drag the picture to move it.</p>
+      <div class="acts"><Act class="btn" quiet disabled={!img} act={save}>Use this picture</Act><button class="btn sec" onClick={close}>Cancel</button></div>
+    </Box>
+  )
 }
 
 function Gravatar({ email: own, close }: { email: string | undefined; close: () => void }) {

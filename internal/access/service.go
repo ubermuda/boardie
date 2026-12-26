@@ -380,8 +380,9 @@ func hash(secret string) []byte {
 
 const keyPrefix = "kb_"
 
-// IsKey tells keys apart from what approved agents send.
-func IsKey(s string) bool { return strings.HasPrefix(s, keyPrefix) }
+// IsKey tells keys apart from what approved agents send. That starts with random
+// letters, so it can start like a key too, but only it has a dot.
+func IsKey(s string) bool { return strings.HasPrefix(s, keyPrefix) && !strings.Contains(s, ".") }
 
 func (s *Service) Agents(ctx context.Context) ([]Agent, error) {
 	a, err := core.ActorFrom(ctx)

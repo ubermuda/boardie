@@ -136,9 +136,25 @@ func (s *Server) stream(ctx context.Context, w http.ResponseWriter, a core.Actor
 				}
 			}
 		}
-		more := false
+		var fresh []live.SignKey
 		for k, is := range all {
 			if shown(is.Sign) && told[k].On != is.On {
+				fresh = append(fresh, k)
+			}
+		}
+		more := false
+		if len(fresh) > 0 {
+			// Signs come at once, but the event that takes the reader off a board may still be
+			// on its way.
+			still, err := s.Boards.Sees(ctx, a.PersonID)
+			if err != nil {
+				return false
+			}
+			for _, k := range fresh {
+				is := all[k]
+				if !still[is.BoardID] {
+					continue
+				}
 				told[k], more = is.Sign, true
 				if !say(is.Sign) {
 					return false

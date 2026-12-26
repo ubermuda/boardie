@@ -60,8 +60,10 @@ SELECT m.board_id, m.role, sqlc.embed(p) FROM board_people mine JOIN board_peopl
 WHERE mine.person_id = ?1 ORDER BY p.created_at, p.id;
 
 -- name: BoardsOf :many
+-- Somebody who was invited and hasn't come in yet can't manage a board.
 SELECT m.board_id, CAST(m.role = 'admin' AND NOT EXISTS (
-    SELECT 1 FROM board_people o WHERE o.board_id = m.board_id AND o.person_id <> m.person_id AND o.role = 'admin') AS boolean) AS alone
+    SELECT 1 FROM board_people o JOIN people p ON p.id = o.person_id
+    WHERE o.board_id = m.board_id AND o.person_id <> m.person_id AND o.role = 'admin' AND (p.invite_hash IS NULL OR p.last_active_at IS NOT NULL)) AS boolean) AS alone
 FROM board_people m WHERE m.person_id = ?1 ORDER BY m.board_id;
 
 -- name: SetBoardPerson :exec

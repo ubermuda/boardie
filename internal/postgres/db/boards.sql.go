@@ -347,7 +347,8 @@ func (q *Queries) Boards(ctx context.Context, personID core.ID) ([]BoardsRow, er
 
 const boardsOf = `-- name: BoardsOf :many
 SELECT m.board_id, CAST(m.role = 'admin' AND NOT EXISTS (
-    SELECT 1 FROM board_people o WHERE o.board_id = m.board_id AND o.person_id <> m.person_id AND o.role = 'admin') AS boolean) AS alone
+    SELECT 1 FROM board_people o JOIN people p ON p.id = o.person_id
+    WHERE o.board_id = m.board_id AND o.person_id <> m.person_id AND o.role = 'admin' AND (p.invite_hash IS NULL OR p.last_active_at IS NOT NULL)) AS boolean) AS alone
 FROM board_people m WHERE m.person_id = $1 ORDER BY m.board_id
 `
 
@@ -356,6 +357,7 @@ type BoardsOfRow struct {
 	Alone   bool
 }
 
+// Somebody who was invited and hasn't come in yet can't manage a board.
 func (q *Queries) BoardsOf(ctx context.Context, personID core.ID) ([]BoardsOfRow, error) {
 	rows, err := q.db.Query(ctx, boardsOf, personID)
 	if err != nil {

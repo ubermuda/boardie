@@ -12,10 +12,12 @@ pub const Form = struct { id: []const u8 = "", name: []const u8 = "", file: Draf
 
 pub const Problem = E || error{ TooLarge, Gone };
 
+const no_file = "Send a form with the file in the field “file”.";
+
 /// Reads the whole form. The caller drops the file.
 pub fn read(r: R, in: *Io.Reader, content_type: []const u8, files: *Files, most: u64) Problem!Form {
-    const boundary = parameter(content_type, "boundary") orelse return r.fail(422, "Send the file as a form, multipart/form-data.", .{});
-    if (boundary.len == 0 or boundary.len > 70) return r.fail(422, "Send the file as a form, multipart/form-data.", .{});
+    const boundary = parameter(content_type, "boundary") orelse return r.fail(422, no_file, .{});
+    if (boundary.len == 0 or boundary.len > 70) return r.fail(422, no_file, .{});
     const mark = try r.print("\r\n--{s}", .{boundary});
     var form: Form = .{ .file = undefined };
     var found = false;
@@ -26,11 +28,11 @@ pub fn read(r: R, in: *Io.Reader, content_type: []const u8, files: *Files, most:
     while (true) : (parts += 1) {
         var disposition: []const u8 = "";
         var lines: usize = 0;
-        if (parts == 20) return r.fail(422, "There is too much in that form.", .{});
+        if (parts == 20) return r.fail(422, no_file, .{});
         while (true) : (lines += 1) {
             const line = std.mem.trimEnd(u8, in.takeDelimiterInclusive('\n') catch |e| return wrong(r, e), "\r\n");
             if (line.len == 0) break;
-            if (lines == 20) return r.fail(422, "There is too much in that form.", .{});
+            if (lines == 20) return r.fail(422, no_file, .{});
             const colon = std.mem.findScalar(u8, line, ':') orelse continue;
             if (std.ascii.eqlIgnoreCase(line[0..colon], "content-disposition")) disposition = try r.a.dupe(u8, line[colon + 1 ..]);
         }
@@ -45,9 +47,10 @@ pub fn read(r: R, in: *Io.Reader, content_type: []const u8, files: *Files, most:
             pour(in, mark, &w.interface, most) catch |e| return if (e == error.WriteFailed) r.internal("saving a file: {t}", .{w.err.?}) else wrong(r, e);
             w.interface.flush() catch return r.internal("saving a file: {t}", .{w.err.?});
         } else {
-            var w: Io.Writer.Allocating = .init(r.a);
-            pour(in, mark, &w.writer, 1000) catch |e| return if (e == error.WriteFailed) error.OutOfMemory else wrong(r, e);
-            if (eql(u8, name, "id")) form.id = w.written();
+            // Only the start is kept, because the rest of a form never counts as much as the file.
+            var room: [100]u8 = undefined;
+            const kept = pourSome(in, mark, &room) catch |e| return wrong(r, e);
+            if (eql(u8, name, "id")) form.id = try r.a.dupe(u8, kept);
         }
         // Two lines after the last one, and a new line after the others.
         const end = in.takeDelimiterInclusive('\n') catch |e| switch (e) {
@@ -57,7 +60,7 @@ pub fn read(r: R, in: *Io.Reader, content_type: []const u8, files: *Files, most:
         if (std.mem.startsWith(u8, end, "--")) break;
     }
     _ = in.discardRemaining() catch return error.Gone;
-    if (!found) return r.unfit(422, "File required");
+    if (!found) return r.fail(422, no_file, .{});
     return form;
 }
 
@@ -65,7 +68,7 @@ fn wrong(r: R, e: anyerror) Problem {
     return switch (e) {
         error.TooLarge => error.TooLarge,
         error.ReadFailed => error.Gone,
-        else => r.fail(422, "That form isn’t complete.", .{}),
+        else => r.fail(422, no_file, .{}),
     };
 }
 
@@ -75,6 +78,26 @@ fn skipLine(r: R, in: *Io.Reader, mark: []const u8) Problem!void {
         if (eql(u8, std.mem.trimEnd(u8, line, " \t\r\n"), mark)) return;
     }
 }
+
+/// Reads everything up to a mark, and keeps as much as fits.
+fn pourSome(in: *Io.Reader, mark: []const u8, room: []u8) ![]const u8 {
+    var pass: [256]u8 = undefined;
+    var rest: Io.Writer.Discarding = .init(&pass);
+    var kept: Io.Writer.Hashed(Keep) = .initHasher(&rest.writer, .{ .room = room }, &.{});
+    try pour(in, mark, &kept.writer, std.math.maxInt(u64));
+    return room[0..kept.hasher.n];
+}
+
+const Keep = struct {
+    room: []u8,
+    n: usize = 0,
+
+    pub fn update(k: *Keep, b: []const u8) void {
+        const some = @min(b.len, k.room.len - k.n);
+        @memcpy(k.room[k.n..][0..some], b[0..some]);
+        k.n += some;
+    }
+};
 
 /// Passes on everything up to a mark.
 fn pour(in: *Io.Reader, mark: []const u8, out: *Io.Writer, most: u64) !void {
@@ -137,6 +160,9 @@ test parameter {
 
 test pour {
     const t = std.testing;
+    var long: Io.Reader = .fixed("abcdefgh\r\n--xy");
+    var few: [3]u8 = undefined;
+    try t.expectEqualStrings("abc", try pourSome(&long, "\r\n--xy", &few));
     for ([_][2][]const u8{ .{ "abc\r\n--xy", "abc" }, .{ "\r\n--xy", "" }, .{ "a\r\n--xz\r\n-\r\n--xy", "a\r\n--xz\r\n-" } }) |x| {
         var in: Io.Reader = .fixed(x[0]);
         var out: Io.Writer.Allocating = .init(t.allocator);

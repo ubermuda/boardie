@@ -741,7 +741,7 @@ fn listArchive(x: Agent, in: struct {
     return .{ .items = out };
 }
 
-const board_colors = "blue, plum, forest, coral or graphite";
+const board_colors = "blue, plum, forest, coral, yellow, teal, lime, or rose";
 const list_colors = "none, sky, lime, amber, rose or lilac";
 
 fn createBoard(x: Agent, in: struct {

@@ -410,6 +410,20 @@ pub fn comments(c: C, r: R, on: Id) E![]m.Comment {
     return c.all(r, m.Comment, "SELECT " ++ comment_columns ++ " WHERE m.card_id = ?1 ORDER BY m.created_at, m.id", .{on});
 }
 
+/// How many bytes the descriptions or comments of a list have.
+pub fn textSize(c: C, r: R, in: Id, what: enum { descriptions, comments }) E!i64 {
+    return switch (what) {
+        .descriptions => c.one(r, "list", i64, .{
+            .sqlite = "SELECT coalesce(sum(length(CAST(description AS BLOB))), 0) FROM cards WHERE list_id = ?1 AND archived_at IS NULL",
+            .postgres = "SELECT coalesce(sum(octet_length(description)), 0)::bigint FROM cards WHERE list_id = $1 AND archived_at IS NULL",
+        }, .{in}),
+        .comments => c.one(r, "list", i64, .{
+            .sqlite = "SELECT coalesce(sum(length(CAST(m.text AS BLOB))), 0) FROM comments m JOIN cards c ON c.id = m.card_id WHERE c.list_id = ?1 AND c.archived_at IS NULL",
+            .postgres = "SELECT coalesce(sum(octet_length(m.text)), 0)::bigint FROM comments m JOIN cards c ON c.id = m.card_id WHERE c.list_id = $1 AND c.archived_at IS NULL",
+        }, .{in}),
+    };
+}
+
 pub fn listComments(c: C, r: R, in: Id) E![]m.Comment {
     return c.all(r, m.Comment, "SELECT " ++ comment_columns ++ " JOIN cards c ON c.id = m.card_id WHERE c.list_id = ?1 AND c.archived_at IS NULL ORDER BY m.created_at, m.id", .{in});
 }

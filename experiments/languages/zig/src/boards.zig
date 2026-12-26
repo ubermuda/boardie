@@ -1146,6 +1146,9 @@ fn replaced(r: R, text: []const u8, change: m.Replacement) E![]const u8 {
 /// What to read of a board besides the front of its cards.
 pub const Part = struct { lists: []const []const u8 = &.{}, descriptions: bool = false, comments: bool = false };
 
+/// How much text can be read from the cards of a board at once, in bytes.
+const max_text = 5 << 20;
+
 fn readBoard(c: C, r: R, a: Actor, id: []const u8, p: Part) E!m.BoardView {
     const seen = try findBoard(c, r, a, id);
     const b = seen.board;
@@ -1161,6 +1164,12 @@ fn readBoard(c: C, r: R, a: Actor, id: []const u8, p: Part) E!m.BoardView {
         v.lists = chosen.items;
         v.cards = cards.items;
     }
+    var size: i64 = 0;
+    for (v.lists) |l| {
+        if (p.descriptions) size += try store.textSize(c, r, l.id, .descriptions);
+        if (p.comments) size += try store.textSize(c, r, l.id, .comments);
+    }
+    if (size > max_text) return r.fail(413, "These cards have {d:.1} MB of text, and {d} MB is the most to read at once. Choose fewer lists, or read the cards one by one.", .{ @as(f64, @floatFromInt(size)) / (1 << 20), max_text >> 20 });
     var descriptions: std.ArrayList(m.Description) = .empty;
     var comments: std.ArrayList(m.Comment) = .empty;
     for (v.lists) |l| {

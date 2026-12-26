@@ -335,7 +335,7 @@ test eventInOrder {
 // What requests bring
 
 pub const Placement = struct { after: ?Id = null, first: bool = false };
-pub const BoardColor = enum { blue, plum, forest, coral, graphite };
+pub const BoardColor = enum { blue, plum, forest, coral, yellow, teal, lime, rose };
 pub const ListColor = enum { none, sky, lime, amber, rose, lilac };
 pub const NewBoard = struct { id: ?Id = null, name: []const u8, code: []const u8 = "", color: ?BoardColor = null, lists: ?[]const []const u8 = null, listIds: []const Id = &.{} };
 pub const BoardPatch = struct { name: ?[]const u8 = null, code: ?[]const u8 = null, color: ?BoardColor = null };

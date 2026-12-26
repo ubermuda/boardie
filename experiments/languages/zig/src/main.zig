@@ -1046,7 +1046,7 @@ pub const App = struct {
         defer app.large_lock.unlock(app.io);
         if (app.files_held + size > max_files) {
             r.later = held.out.canWait(r);
-            return r.fail(503, "Other large files are being sent right now. Wait a moment and try again.", .{});
+            return r.fail(503, "The server is busy with other large answers. Wait a moment and try again.", .{});
         }
         app.files_held += size;
         held.out.c.file_size = size;

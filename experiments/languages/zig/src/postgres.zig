@@ -247,7 +247,7 @@ const Row = struct {
                 const t = try self.next(a, []const u8);
                 return if (t.len > 0) t else null;
             },
-            ?model.Time, ?bool => {
+            ?model.Time, ?bool, ?model.Raw => {
                 if (pq.PQgetisnull(self.result, self.row, self.column) != 0) {
                     self.column += 1;
                     return null;

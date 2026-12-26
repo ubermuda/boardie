@@ -209,6 +209,11 @@ pub fn short(a: Allocator, s: []const u8) Allocator.Error![]const u8 {
     return std.mem.concat(a, u8, &.{ s[0..nth(s, 79).?], "…" });
 }
 
+/// At most so many characters.
+pub fn atMost(s: []const u8, n: usize) []const u8 {
+    return s[0 .. nth(s, n) orelse s.len];
+}
+
 /// Where a character starts, or null when the text has no more than that many.
 fn nth(s: []const u8, n: usize) ?usize {
     var seen: usize = 0;

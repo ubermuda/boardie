@@ -16,6 +16,8 @@ const postgres = @import("postgres.zig");
 const access = @import("access.zig");
 const signin = @import("signin.zig");
 const oidc = @import("oidc.zig");
+const oauth = @import("oauth.zig");
+const mcp = @import("mcp.zig");
 const Fetch = @import("fetch.zig").Fetch;
 const Config = @import("config.zig").Config;
 const Limit = @import("limits.zig").Limit;
@@ -26,7 +28,7 @@ const Tx = boards.Tx;
 /// Otherwise each thread, so each connection, holds 256 KB for showing where a crash was.
 pub const std_options: std.Options = .{ .signal_stack_size = null };
 
-const version = "dev";
+pub const version = "dev";
 const heartbeat: Io.Duration = .fromSeconds(15);
 const max_body = 1 << 20;
 
@@ -129,7 +131,7 @@ const Session = struct {
 };
 
 /// What a request says, copied from the connection.
-const Headers = struct {
+pub const Headers = struct {
     authorization: []const u8 = "",
     cookie: []const u8 = "",
     @"accept-encoding": []const u8 = "",
@@ -147,6 +149,9 @@ const Headers = struct {
     @"cf-connecting-ip": []const u8 = "",
     via: []const u8 = "",
     @"boardie-client": []const u8 = "",
+    @"mcp-protocol-version": []const u8 = "",
+    @"mcp-method": []const u8 = "",
+    @"mcp-name": []const u8 = "",
 
     fn read(a: Allocator, request: *const std.http.Server.Request) Allocator.Error!Headers {
         var h: Headers = .{};
@@ -176,7 +181,13 @@ const Headers = struct {
         return "";
     }
 
-    fn visit(h: Headers, peer: network.Address) network.Visit {
+    /// The key or token that came with it.
+    pub fn bearer(h: Headers) []const u8 {
+        const at = std.mem.findScalar(u8, h.authorization, ' ') orelse return "";
+        return if (std.ascii.eqlIgnoreCase(h.authorization[0..at], "bearer")) rules.trim(h.authorization[at..]) else "";
+    }
+
+    pub fn visit(h: Headers, peer: network.Address) network.Visit {
         const forwarded = h.@"x-forwarded-for".len + h.@"x-real-ip".len + h.forwarded.len + h.@"x-forwarded-host".len +
             h.@"x-forwarded-proto".len + h.@"cf-connecting-ip".len + h.via.len > 0;
         return .{ .peer = peer, .host = h.host, .forwarded_for = h.@"x-forwarded-for", .forwarded = forwarded };
@@ -208,6 +219,8 @@ const Route = enum {
     @"POST /password/reset",
     @"POST /oidc/start",
     @"DELETE /oidc",
+    @"GET /approvals/*",
+    @"POST /approvals/*",
     @"GET /settings/sign-in",
     @"PATCH /settings/sign-in",
     @"GET /agents",
@@ -237,6 +250,11 @@ const Route = enum {
     @"POST /cards/*/move",
     @"POST /cards/*/archive",
     @"POST /cards/*/restore",
+    @"DELETE /cards/*",
+    @"DELETE /lists/*",
+    @"GET /history/*/description",
+    @"POST /history/*/restore",
+    @"GET /archive",
     @"POST /cards/*/checklists",
     @"PATCH /checklists/*",
     @"DELETE /checklists/*",
@@ -270,10 +288,10 @@ const Route = enum {
     }
 };
 
-const Query = struct {
+pub const Query = struct {
     text: []const u8,
 
-    fn next(q: *Query, a: Allocator) Allocator.Error!?[2][]const u8 {
+    pub fn next(q: *Query, a: Allocator) Allocator.Error!?[2][]const u8 {
         while (q.text.len > 0) {
             const end = std.mem.findScalar(u8, q.text, '&') orelse q.text.len;
             const pair = q.text[0..end];
@@ -441,7 +459,7 @@ pub const App = struct {
         const method = request.head.method;
 
         if (eql(u8, path, "/healthz")) return respond(request, 200, "ok", &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }});
-        if (!std.mem.startsWith(u8, path, "/api/") and !isPage(path) and !eql(u8, path, oidc.callback)) return app.file(a, request, path, h);
+        if (!std.mem.startsWith(u8, path, "/api/") and !isPage(path) and !eql(u8, path, oidc.callback) and !forAgents(path) and !eql(u8, path, "/mcp")) return app.file(a, request, path, h);
         var r: Request = .{ .io = app.io, .a = a };
         if (method == .GET and eql(u8, path, "/api/v1/events")) {
             var s = app.follow(&r, h, query, peer) catch |e| return failure(&r, request, e);
@@ -451,12 +469,16 @@ pub const App = struct {
             defer s.leave();
             return s.run(request);
         }
+        // Agents say who they are before anything they send is read, because it can be large: a file
+        // is sent as text.
+        const agent: ?boards.Actor = if (eql(u8, path, "/mcp")) mcp.who(app, &r, h, peer) catch |e| return failure(&r, request, e) else null;
+        const most: usize = if (agent != null) (@as(usize, app.config.max_upload_mb) << 20) * 3 / 2 + (1 << 20) else max_body;
         const reader = try request.readerExpectContinue(&.{});
-        const body = reader.allocRemaining(a, .limited(max_body + 1)) catch |e| switch (e) {
+        const body = reader.allocRemaining(a, .limited(most + 1)) catch |e| switch (e) {
             error.StreamTooLong => return failure(&r, request, r.fail(413, "The request is too large.", .{})),
             else => return e,
         };
-        const reply = app.answer(&r, @tagName(method), path, query, h, body, peer) catch |e| return failure(&r, request, e);
+        const reply = (if (agent) |x| mcp.answer(app, &r, x, @tagName(method), h, body) else app.answer(&r, @tagName(method), path, query, h, body, peer)) catch |e| return failure(&r, request, e);
 
         var headers: std.ArrayList(std.http.Header) = try .initCapacity(a, 8 + r.headers.items.len);
         headers.appendSliceAssumeCapacity(r.headers.items);
@@ -498,7 +520,7 @@ pub const App = struct {
             .errors = if (r.wrong) |w| &.{.{ .message = w }} else null,
         });
         try r.headers.append(r.a, .{ .name = "content-type", .value = "application/problem+json" });
-        if (r.status == 401) try r.headers.append(r.a, .{ .name = "www-authenticate", .value = "Bearer" });
+        if (r.status == 401 and !eql(u8, request.head.target, "/mcp")) try r.headers.append(r.a, .{ .name = "www-authenticate", .value = "Bearer" });
         try respond(request, r.status, body, r.headers.items);
     }
 
@@ -522,9 +544,7 @@ pub const App = struct {
     /// network. When it is refused, the reason is in the request.
     fn identify(app: *App, r: *Request, h: Headers, visit: network.Visit) E!Visitor {
         if (h.authorization.len > 0) {
-            const at = std.mem.findScalar(u8, h.authorization, ' ') orelse 0;
-            const key = if (std.ascii.eqlIgnoreCase(h.authorization[0..at], "bearer")) rules.trim(h.authorization[at..]) else "";
-            const actor = app.checkKey(r, key) catch |e| {
+            const actor = app.checkKey(r, h.bearer(), true) catch |e| {
                 return if (e == error.Known and r.status != 500) .{ .failed = true } else e;
             };
             return .{ .actor = actor, .how = .key };
@@ -541,9 +561,10 @@ pub const App = struct {
         return .{ .actor = .{ .owner = account.owner }, .signed_in = !account.canSignIn(), .browser = true, .how = .local };
     }
 
-    fn checkKey(app: *App, r: *Request, key: []const u8) E!boards.Actor {
-        if (!std.mem.startsWith(u8, key, "kb_")) return r.fail(401, "This access has ended. Connect again.", .{});
-        return app.access.checkKey(r, key);
+    /// Some tokens are for MCP only, and don't work for the whole app.
+    pub fn checkKey(app: *App, r: *Request, key: []const u8, whole_app: bool) E!boards.Actor {
+        // Agents that were approved in the browser have a token instead.
+        return if (std.mem.startsWith(u8, key, "kb_")) app.access.checkKey(r, key) else oauth.check(app, r, key, whole_app);
     }
 
     pub fn giveCookie(app: *App, r: *Request, name: []const u8, value: []const u8, seconds: u32) E!void {
@@ -552,7 +573,7 @@ pub const App = struct {
     }
 
     /// Tells visitors apart: by browser when it signed in before, and by address otherwise.
-    fn counted(app: *App, r: *Request, h: Headers, visit: network.Visit) E![]const u8 {
+    pub fn counted(app: *App, r: *Request, h: Headers, visit: network.Visit) E![]const u8 {
         if (app.access.knownBrowser(h.cookieNamed(app.known_cookie))) |id| return r.print("browser {s}", .{id});
         return app.network.client(visit)[0].counted(try r.a.create([32]u8));
     }
@@ -598,6 +619,10 @@ pub const App = struct {
 
     fn answer(app: *App, r: *Request, method: []const u8, path: []const u8, query: Query, h: Headers, body: []const u8, peer: network.Address) E!Reply {
         const rest = std.mem.cutPrefix(u8, path, "/api/v1");
+        if (forAgents(path)) {
+            if (!try app.requests.allows(r.io, try app.counted(r, h, h.visit(peer)))) return tooMany(r, "Too many requests. Wait a moment and try again.");
+            return try oauth.answer(app, r, method, path, query, body) orelse nothing(r);
+        }
         const back = eql(u8, path, oidc.callback) and eql(u8, method, "GET");
         if (rest == null and !isPage(path) and !back) return nothing(r);
         var c = try app.enter(r, method, query, h, body, peer);
@@ -623,12 +648,12 @@ pub const App = struct {
     fn api(c: *Call, method: []const u8, path: []const u8) E!Reply {
         const r, const q, const body = .{ c.r, c.q, c.body };
         const found, const id = Route.find(method, path);
-        if (found == .@"GET /session") return json(r, try session(c));
         if (c.v.failed) return error.Known;
+        if (found == .@"GET /session") return json(r, try session(c));
         const public = found != null and found.?.public();
         if (c.v.actor == null and !public) return r.fail(401, "Sign in, or use a valid key.", .{});
         const actor = c.v.actor orelse boards.Actor{ .owner = "" };
-        if (actor.read_only and !eql(u8, method, "GET")) return r.fail(403, "You have read-only access, so you can’t change anything. The owner can change that in Settings, under “Agents and scripts”.", .{});
+        if (!eql(u8, method, "GET")) try actor.mayChange(r);
         const b = &c.app.boards;
         const change = c;
         switch (found orelse return nothing(r)) {
@@ -643,6 +668,8 @@ pub const App = struct {
             .@"POST /password/reset" => return signin.reset(c),
             .@"POST /oidc/start" => return oidc.start(c),
             .@"DELETE /oidc" => return oidc.unlink(c),
+            .@"GET /approvals/*" => return oauth.asking(c, id),
+            .@"POST /approvals/*" => return oauth.decide(c, id),
             .@"GET /settings/sign-in" => return signin.settings(c),
             .@"PATCH /settings/sign-in" => return signin.changeSettings(c),
             .@"GET /agents" => return signin.agents(c),
@@ -661,8 +688,7 @@ pub const App = struct {
                 var part: boards.Part = .{ .lists = lists.items };
                 var include = std.mem.splitScalar(u8, try q.get(r.a, "include"), ',');
                 while (include.next()) |x| {
-                    if (eql(u8, x, "descriptions")) part.descriptions = true;
-                    if (eql(u8, x, "comments")) part.comments = true;
+                    if (eql(u8, x, "descriptions")) part.descriptions = true else if (eql(u8, x, "comments")) part.comments = true else if (x.len > 0) return r.unfit(422, "expected value to be one of \"descriptions, comments\"");
                 }
                 return json(r, try b.board(r, actor, id, part));
             },
@@ -706,6 +732,15 @@ pub const App = struct {
             },
             .@"POST /cards/*/archive" => return change.save(Tx.archiveCard, .{id}),
             .@"POST /cards/*/restore" => return change.save(Tx.restoreCard, .{id}),
+            .@"DELETE /cards/*" => return change.save(Tx.deleteCard, .{id}),
+            .@"DELETE /lists/*" => return change.save(Tx.deleteList, .{id}),
+            .@"GET /history/*/description" => return json(r, try b.previousDescription(r, actor, id)),
+            .@"POST /history/*/restore" => return change.save(Tx.restoreDescription, .{id}),
+            .@"GET /archive" => {
+                const before = try q.get(r.a, "before");
+                const time = if (before.len > 0) m.Time.parse(before) orelse return r.unfit(422, "invalid date/time for format 2006-01-02T15:04:05.999999999Z07:00") else null;
+                return json(r, try b.archived(r, actor, try q.get(r.a, "type"), time));
+            },
             .@"POST /cards/*/checklists" => return change.save(Tx.createChecklist, .{ id, try take(m.NewChecklist, r, body) }),
             .@"PATCH /checklists/*" => return change.save(Tx.renameChecklist, .{ id, try take(m.Name, r, body) }),
             .@"DELETE /checklists/*" => return change.save(Tx.deleteChecklist, .{id}),
@@ -801,6 +836,10 @@ pub const App = struct {
         return .{ .app = app, .keep = keep, .headers = headers, .peer = peer, .visitor = .{ .how = v.how }, .owner = owner, .automated = actor.automated(), .board = kept_board, .after = from, .news = news };
     }
 };
+
+fn forAgents(p: []const u8) bool {
+    return std.mem.startsWith(u8, p, "/oauth/") or std.mem.startsWith(u8, p, "/.well-known/oauth-");
+}
 
 fn isPage(p: []const u8) bool {
     const names: std.StaticStringMap(void) = comptime .initComptime(.{ .{"/"}, .{"/archive"}, .{"/settings"}, .{"/setup"}, .{"/sign-in"}, .{"/reset"}, .{"/approve"} });
@@ -926,4 +965,6 @@ test {
     _ = access;
     _ = @import("limits.zig");
     _ = oidc;
+    _ = oauth;
+    _ = mcp;
 }

@@ -7,6 +7,41 @@ pub const Id = []const u8;
 pub const Time = struct {
     us: i64,
 
+    /// Reads a time such as 2026-01-02T03:04:05.678Z, or with +01:00 at the end.
+    pub fn parse(s: []const u8) ?Time {
+        if (s.len < 20 or s[4] != '-' or s[7] != '-' or (s[10] != 'T' and s[10] != 't') or s[13] != ':' or s[16] != ':') return null;
+        const y = number(s[0..4]) orelse return null;
+        const mo = number(s[5..7]) orelse return null;
+        const d = number(s[8..10]) orelse return null;
+        const h, const mi, const sec = .{ number(s[11..13]) orelse return null, number(s[14..16]) orelse return null, number(s[17..19]) orelse return null };
+        if (y == 0 or mo < 1 or mo > 12 or d < 1 or d > std.time.epoch.getDaysInMonth(@intCast(y), @fromBackingInt(@as(u4, @intCast(mo)))) or h > 23 or mi > 59 or sec > 59) return null;
+        var rest = s[19..];
+        var micros: i64 = 0;
+        if (rest[0] == '.') {
+            var i: usize = 1;
+            var unit: i64 = 100_000;
+            while (i < rest.len and std.ascii.isDigit(rest[i])) : (i += 1) {
+                micros += (rest[i] - '0') * unit;
+                unit = @divFloor(unit, 10);
+            }
+            if (i == 1) return null;
+            rest = rest[i..];
+        }
+        var offset: i64 = 0;
+        if (rest.len == 6 and (rest[0] == '+' or rest[0] == '-') and rest[3] == ':') {
+            offset = ((number(rest[1..3]) orelse return null) * 60 + (number(rest[4..6]) orelse return null)) * @as(i64, if (rest[0] == '-') -60 else 60);
+        } else if (rest.len != 1 or (rest[0] != 'Z' and rest[0] != 'z')) return null;
+        // Days since 1970, with years that start in March.
+        const year = if (mo <= 2) y - 1 else y;
+        const days = 365 * year + @divFloor(year, 4) - @divFloor(year, 100) + @divFloor(year, 400) + @divFloor(153 * @mod(mo + 9, 12) + 2, 5) + d - 719_469;
+        return .{ .us = (days * 86_400 + h * 3600 + mi * 60 + sec - offset) * 1_000_000 + micros };
+    }
+
+    fn number(s: []const u8) ?i64 {
+        for (s) |c| if (!std.ascii.isDigit(c)) return null;
+        return std.fmt.parseInt(i64, s, 10) catch null;
+    }
+
     pub fn jsonStringify(t: Time, w: anytype) !void {
         var b: [27]u8 = undefined;
         try w.write(t.text(&b));
@@ -86,6 +121,24 @@ pub const ActorRef = struct { name: []const u8, automated: bool, agentId: ?Id = 
 pub const Comment = struct { id: Id, cardId: Id, author: ActorRef, text: []const u8, createdAt: Time, editedAt: ?Time = null };
 /// hasPrevious is true or left out.
 pub const HistoryEntry = struct { id: Id, cardId: Id, actor: ActorRef, text: []const u8, at: Time, hasPrevious: ?bool = null };
+
+/// A card, list, or board in the archive.
+pub const Archived = struct {
+    type: []const u8,
+    id: Id,
+    code: ?[]const u8,
+    name: []const u8,
+    boardId: Id,
+    boardName: []const u8,
+    listName: ?[]const u8,
+    /// Cards in an archived list that come back with it, or lists in an archived board.
+    count: i64,
+    /// For lists, how many more cards it has that were archived before it.
+    earlier: i64,
+    earlierNames: ?Raw,
+    archivedAt: Time,
+};
+pub const FullChecklist = struct { checklist: Checklist, items: []const Item };
 pub const Attachment = struct { id: Id, cardId: Id, name: []const u8, size: i64, type: []const u8, hasPreview: bool, createdAt: Time };
 
 /// The Go server's description in internal/access/model.go says what each is.
@@ -181,3 +234,15 @@ pub const Name = struct { name: []const u8 };
 pub const NewText = struct { id: ?Id = null, text: []const u8 };
 pub const Text = struct { text: []const u8 };
 pub const ItemPatch = struct { text: ?[]const u8 = null, done: ?bool = null };
+
+test "times" {
+    const t = std.testing;
+    var b: [27]u8 = undefined;
+    for ([_][2][]const u8{
+        .{ "1970-01-01T00:00:00Z", "1970-01-01T00:00:00Z" },
+        .{ "2024-02-29T23:59:59.5+01:00", "2024-02-29T22:59:59.5Z" },
+        .{ "2026-12-31T23:30:00.1234567-01:00", "2027-01-01T00:30:00.123456Z" },
+        .{ "2000-03-01T00:00:00Z", "2000-03-01T00:00:00Z" },
+    }) |x| try t.expectEqualStrings(x[1], Time.parse(x[0]).?.text(&b));
+    for ([_][]const u8{ "", "2023-02-29T00:00:00Z", "2026-13-01T00:00:00Z", "2026-01-01", "2026-01-01T00:00:00", "2026-01-01T00:00:00.Z" }) |x| try t.expectEqual(null, Time.parse(x));
+}

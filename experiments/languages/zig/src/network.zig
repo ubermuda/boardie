@@ -48,7 +48,12 @@ pub const Address = struct {
             (std.mem.allEqual(u8, a.b[0..15], 0) and a.b[15] == 1);
     }
 
-    /// Whether nothing listens there: an address inside a network that others can't see, or this machine.
+    pub fn loopback(a: Address) bool {
+        if (a.four()) |x| return x[0] == 127;
+        return std.mem.allEqual(u8, a.b[0..15], 0) and a.b[15] == 1;
+    }
+
+    /// Whether it is inside a network that others can't see, this machine, or nothing at all.
     pub fn private(a: Address) bool {
         if (a.near() or std.mem.allEqual(u8, &a.b, 0)) return true;
         const x = a.four() orelse return a.b[0] == 0xff;

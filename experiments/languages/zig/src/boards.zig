@@ -19,6 +19,11 @@ pub const Actor = struct {
     icon: ?[]const u8 = null,
     read_only: bool = false,
 
+    /// Refuses agents that can only read.
+    pub fn mayChange(a: Actor, r: R) E!void {
+        if (a.read_only) return r.fail(403, "You have read-only access, so you can’t change anything. The owner can change that in Settings, under “Agents and scripts”.", .{});
+    }
+
     pub fn automated(a: Actor) bool {
         return a.agent != null;
     }
@@ -462,7 +467,31 @@ pub const Tx = struct {
         try w.save();
     }
 
+    pub fn deleteList(t: *Tx, id: Id) E!void {
+        var w = t.begin("list.deleted");
+        const l = try store.list(t.c, t.r, t.actor.owner, id);
+        if (l.archivedAt == null) return t.r.fail(409, archive_first, .{});
+        w.board = l.boardId;
+        w.list = l.id;
+        try w.gone("list", l.id);
+        try w.tell("deleted the list {s}", .{try rules.short(t.r.a, l.name)});
+        try store.deleteList(t.c, t.r, l.id);
+        try w.save();
+    }
+
     // Cards
+
+    /// Adds a card to a list that is given by its ID, or by its name when the board is known.
+    pub fn addCard(t: *Tx, board: []const u8, list: []const u8, n: m.NewCard) E!m.Card {
+        const r = t.r;
+        const given = try rules.parseId(r.a, list);
+        if (board.len == 0) return t.createCard(given orelse return r.fail(422, "\"{s}\" is not a valid ID. To give a list by its name, also say which board.", .{list}), n);
+        var w = t.begin("");
+        const b = try w.activeBoard(board);
+        const id = given orelse (try pickList(r, try store.lists(t.c, r, b.id), list)).id;
+        if (!eql(u8, (try w.activeList(id)).boardId, b.id)) return r.fail(422, "That list isn’t on this board.", .{});
+        return t.createCard(id, n);
+    }
 
     pub fn createCard(t: *Tx, list: Id, n: m.NewCard) E!m.Card {
         const r = t.r;
@@ -508,14 +537,14 @@ pub const Tx = struct {
             for (p.replace) |change| text = try replaced(r, text, change);
             description = text;
         }
-        if (description) |text| try t.describe(&w, &x, text);
+        if (description) |text| try t.describe(&w, &x, text, null);
         if (w.changes.items.len > 0) try w.setCard(x);
         try w.save();
         return x;
     }
 
     /// Changes a card's description and keeps the earlier one.
-    fn describe(t: *Tx, w: *Write, x: *m.Card, text: []const u8) E!void {
+    fn describe(t: *Tx, w: *Write, x: *m.Card, text: []const u8, did: ?[]const u8) E!void {
         const r = t.r;
         try r.length("The description", text, rules.max_description);
         const was = try store.description(t.c, r, x.id);
@@ -524,9 +553,20 @@ pub const Tx = struct {
         x.hasDescription = text.len > 0;
         try w.set("description", x.id, m.Description{ .cardId = x.id, .text = text });
         w.excerpt = try rules.changedPart(r.a, was, text);
-        if (was.len == 0) return w.history(x.id, null, "added a description", .{});
-        try w.history(x.id, was, "{s} the description", .{if (text.len == 0) "removed" else "changed"});
+        if (was.len == 0) return w.history(x.id, null, "{s}", .{did orelse "added a description"});
+        try w.history(x.id, was, "{s}", .{did orelse if (text.len == 0) "removed the description" else "changed the description"});
         try store.forgetDescriptions(t.c, r, x.id);
+    }
+
+    /// Brings back the description from before a change.
+    pub fn restoreDescription(t: *Tx, entry: Id) E!m.Card {
+        var w = t.begin("card.updated");
+        const d = try store.previousDescription(t.c, t.r, t.actor.owner, entry);
+        var x = try w.activeCard(d.cardId);
+        try t.describe(&w, &x, d.text, "restored an earlier description");
+        if (w.changes.items.len > 0) try w.setCard(x);
+        try w.save();
+        return x;
     }
 
     /// Moves a card to another list of the same board, or within its own when none is given.
@@ -590,6 +630,18 @@ pub const Tx = struct {
         try w.save();
     }
 
+    pub fn deleteCard(t: *Tx, id: []const u8) E!void {
+        var w = t.begin("card.deleted");
+        const x = try findCard(t.c, t.r, t.actor.owner, id);
+        if (x.archivedAt == null) return t.r.fail(409, archive_first, .{});
+        w.board = x.boardId;
+        w.about(x);
+        try w.gone("card", x.id);
+        try w.tell("deleted this card", .{});
+        try store.deleteCard(t.c, t.r, x.id);
+        try w.save();
+    }
+
     const Changed = struct { id: Id, comments: std.ArrayList(m.Comment) = .empty };
 
     fn changeOne(t: *Tx, change: m.CardChange, all: *std.ArrayList(Changed)) E!void {
@@ -633,6 +685,20 @@ pub const Tx = struct {
     }
 
     // Checklists
+
+    /// Adds a checklist with its items, or nothing when one can't be saved.
+    pub fn createFullChecklist(t: *Tx, card: []const u8, name: []const u8, texts: []const []const u8) E!m.FullChecklist {
+        const r = t.r;
+        // Everybody else's changes wait for it.
+        if (texts.len > 100) return r.fail(422, "Give at most 100 items. Add the others one by one afterwards.", .{});
+        const k = try t.createChecklist(card, .{ .name = name });
+        const items = try r.a.alloc(m.Item, texts.len);
+        for (texts, items, 1..) |text, *i, n| i.* = t.createItem(k.id, .{ .text = text }) catch |e| {
+            if (e != error.Known or r.status == 500) return e;
+            return r.fail(r.status, "Item {d}: {s} The checklist was not added.", .{ n, r.message });
+        };
+        return .{ .checklist = k, .items = items };
+    }
 
     pub fn createChecklist(t: *Tx, card: []const u8, n: m.NewChecklist) E!m.Checklist {
         const r = t.r;
@@ -916,6 +982,20 @@ pub const Boards = struct {
         const c = try b.db.read(r);
         defer b.db.done(r, c);
         return store.history(c, r, (try findCard(c, r, a.owner, id)).id, before);
+    }
+
+    pub fn previousDescription(b: *Boards, r: R, a: Actor, entry: Id) E!m.Description {
+        const c = try b.db.read(r);
+        defer b.db.done(r, c);
+        return store.previousDescription(c, r, a.owner, entry);
+    }
+
+    /// The latest 50 things in the archive, before a time if there is one.
+    pub fn archived(b: *Boards, r: R, a: Actor, kind: []const u8, before: ?m.Time) E![]m.Archived {
+        if (kind.len > 0 and std.meta.stringToEnum(enum { card, list, board }, kind) == null) return r.fail(422, "The type must be one of: card, list, board.", .{});
+        const c = try b.db.read(r);
+        defer b.db.done(r, c);
+        return store.archived(c, r, a.owner, kind, before orelse .{ .us = r.now().us + 3_600_000_000 }, 50);
     }
 
     /// The newest 500 events of a board, in order.

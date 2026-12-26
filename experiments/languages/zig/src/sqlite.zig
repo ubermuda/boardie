@@ -164,7 +164,7 @@ fn column(a: Allocator, comptime T: type, s: *c.Statement, i: *c_int) Allocator.
             const t = try column(a, []const u8, s, i);
             return if (t.len > 0) t else null;
         },
-        ?model.Time, ?bool => {
+        ?model.Time, ?bool, ?model.Raw => {
             if (c.sqlite3_column_type(s, i.*) == c.null_type) {
                 i.* += 1;
                 return null;

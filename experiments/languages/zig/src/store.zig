@@ -192,6 +192,14 @@ pub fn cardByCode(c: C, r: R, owner: Id, code: []const u8, number: i64) E!Id {
 }
 
 /// Gives the card the next number of its board, and returns its code.
+pub fn deleteCard(c: C, r: R, id: Id) E!void {
+    _ = try c.run(r, "DELETE FROM cards WHERE id = ?1", .{id});
+}
+
+pub fn deleteList(c: C, r: R, id: Id) E!void {
+    _ = try c.run(r, "DELETE FROM lists WHERE id = ?1", .{id});
+}
+
 pub fn insertCard(c: C, r: R, x: m.Card, text: []const u8) E![]const u8 {
     const Next = struct { code: []const u8, number: i64 };
     const n = try c.one(r, "board", Next, "UPDATE boards SET last_card = last_card + 1 WHERE id = ?1 RETURNING code, last_card", .{x.boardId});
@@ -325,6 +333,45 @@ pub fn insertHistory(c: C, r: R, h: m.HistoryEntry, previous: ?[]const u8) E!voi
     _ = try c.run(r, "INSERT INTO card_history (id, card_id, actor_name, actor_automated, text, at, previous_description) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)", .{ h.id, h.cardId, h.actor.name, h.actor.automated, h.text, h.at, previous });
 }
 
+pub fn previousDescription(c: C, r: R, owner: Id, entry: Id) E!m.Description {
+    return c.one(r, "earlier description", m.Description,
+        \\SELECT h.card_id, h.previous_description
+        \\FROM card_history h JOIN cards c ON c.id = h.card_id JOIN boards b ON b.id = c.board_id
+        \\WHERE b.owner_id = ?1 AND h.id = ?2 AND h.previous_description IS NOT NULL
+    , .{ owner, entry });
+}
+
+/// The latest things in the archive, of all kinds or one.
+pub fn archived(c: C, r: R, owner: Id, kind: []const u8, before: m.Time, limit: i64) E![]m.Archived {
+    const start =
+        \\SELECT kind, id, code, name, board_id, board_name, list_name, count, earlier, earlier_names, archived_at FROM (
+        \\    SELECT 'card' AS kind, c.id, b.code || '-' || c.number AS code, c.title AS name, b.id AS board_id, b.name AS board_name, l.name AS list_name,
+        \\        0 AS count, 0 AS earlier, NULL AS earlier_names, c.archived_at
+        \\    FROM cards c JOIN boards b ON b.id = c.board_id JOIN lists l ON l.id = c.list_id
+        \\    WHERE b.owner_id = ?1 AND c.archived_at IS NOT NULL
+        \\    UNION ALL
+        \\    SELECT 'list', l.id, '', l.name, b.id, b.name, '',
+        \\        (SELECT count(*) FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NULL),
+        \\        (SELECT count(*) FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NOT NULL),
+        \\        (SELECT
+    ;
+    const end =
+        \\ FROM (SELECT c.title, c.archived_at, c.id FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NOT NULL ORDER BY c.archived_at DESC, c.id LIMIT 3) n), l.archived_at
+        \\    FROM lists l JOIN boards b ON b.id = l.board_id
+        \\    WHERE b.owner_id = ?1 AND l.archived_at IS NOT NULL
+        \\    UNION ALL
+        \\    SELECT 'board', b.id, b.code, b.name, b.id, b.name, '',
+        \\        (SELECT count(*) FROM lists l WHERE l.board_id = b.id AND l.archived_at IS NULL), 0, NULL, b.archived_at
+        \\    FROM boards b
+        \\    WHERE b.owner_id = ?1 AND b.archived_at IS NOT NULL
+        \\) a WHERE (?2 = '' OR kind = ?2) AND archived_at < ?3 ORDER BY archived_at DESC LIMIT ?4
+    ;
+    return c.all(r, m.Archived, comptime .{
+        .sqlite = start ++ " CASE WHEN count(*) > 0 THEN json_group_array(n.title) END" ++ end,
+        .postgres = db.post(start ++ " json_agg(n.title ORDER BY n.archived_at DESC, n.id)" ++ end),
+    }, .{ owner, kind, before, limit });
+}
+
 /// Removes all but the newest 100 descriptions kept with the history of a card.
 pub fn forgetDescriptions(c: C, r: R, of: Id) E!void {
     _ = try c.run(r,
@@ -444,4 +491,90 @@ pub fn deleteAgent(c: C, r: R, owner: Id, id: Id) E!usize {
 
 pub fn touchAgent(c: C, r: R, id: Id, now: m.Time) E!void {
     _ = try c.run(r, "UPDATE agents SET last_active_at = ?2 WHERE id = ?1", .{ id, now });
+}
+
+// Agents that are approved in the browser
+
+pub fn client(c: C, r: R, id: []const u8) E!?[]const u8 {
+    return c.maybe(r, []const u8, "SELECT metadata FROM oauth_clients WHERE id = ?1", .{id});
+}
+
+pub fn insertClient(c: C, r: R, id: []const u8, metadata: []const u8, now: m.Time) E!void {
+    _ = try c.run(r, "INSERT INTO oauth_clients (id, metadata, created_at) VALUES (?1, ?2, ?3)", .{ id, metadata, now });
+}
+
+pub fn approveClient(c: C, r: R, id: []const u8) E!void {
+    _ = try c.run(r, "UPDATE oauth_clients SET approved = true WHERE id = ?1", .{id});
+}
+
+/// Anyone can register, so those never approved don't stay forever.
+pub fn pruneClients(c: C, r: R, old: m.Time) E!void {
+    _ = try c.run(r,
+        \\DELETE FROM oauth_clients WHERE NOT approved AND (created_at < ?1
+        \\    OR id NOT IN (SELECT c.id FROM oauth_clients c WHERE NOT c.approved ORDER BY c.created_at DESC LIMIT 1000))
+    , .{old});
+}
+
+pub fn document(c: C, r: R, id: []const u8, now: m.Time) E!?[]const u8 {
+    return c.maybe(r, []const u8, "SELECT record FROM oauth_documents WHERE id = ?1 AND expires_at > ?2", .{ id, now });
+}
+
+pub fn documentsOf(c: C, r: R, domain: []const u8) E!i64 {
+    return (try c.maybe(r, i64, "SELECT count(*) FROM oauth_documents WHERE domain = ?1", .{domain})).?;
+}
+
+pub fn saveDocument(c: C, r: R, id: []const u8, domain: []const u8, record: []const u8, expires: m.Time) E!void {
+    _ = try c.run(r,
+        \\INSERT INTO oauth_documents (id, domain, record, expires_at) VALUES (?1, ?2, ?3, ?4)
+        \\ON CONFLICT (id) DO UPDATE SET domain = excluded.domain, record = excluded.record, expires_at = excluded.expires_at
+    , .{ id, domain, record, expires });
+}
+
+pub fn pruneDocuments(c: C, r: R, now: m.Time) E!void {
+    _ = try c.run(r, "DELETE FROM oauth_documents WHERE expires_at < ?1", .{now});
+}
+
+pub fn request(c: C, r: R, id: []const u8, now: m.Time) E!?[]const u8 {
+    return c.maybe(r, []const u8, "SELECT query FROM oauth_requests WHERE id = ?1 AND expires_at > ?2", .{ id, now });
+}
+
+pub fn insertRequest(c: C, r: R, id: []const u8, query: []const u8, expires: m.Time) E!void {
+    _ = try c.run(r, "INSERT INTO oauth_requests (id, query, expires_at) VALUES (?1, ?2, ?3)", .{ id, query, expires });
+}
+
+pub fn deleteRequest(c: C, r: R, id: []const u8, now: m.Time) E!usize {
+    return c.run(r, "DELETE FROM oauth_requests WHERE id = ?1 AND expires_at > ?2", .{ id, now });
+}
+
+/// Only the newest are kept.
+pub fn pruneRequests(c: C, r: R, now: m.Time) E!void {
+    _ = try c.run(r, "DELETE FROM oauth_requests WHERE expires_at < ?1 OR id NOT IN (SELECT r.id FROM oauth_requests r ORDER BY r.expires_at DESC LIMIT 1000)", .{now});
+}
+
+/// A code or a token: which approval it came from, and for whom.
+pub const Grant = struct { request: []const u8, client: []const u8, agent: Id, data: []const u8, active: bool, expires: m.Time };
+
+pub fn grant(c: C, r: R, kind: []const u8, signature: []const u8) E!?Grant {
+    return c.maybe(r, Grant, "SELECT request_id, client_id, agent_id, data, active, expires_at FROM oauth_grants WHERE kind = ?1 AND signature = ?2", .{ kind, signature });
+}
+
+pub fn insertGrant(c: C, r: R, kind: []const u8, signature: []const u8, g: Grant) E!void {
+    _ = try c.run(r, "INSERT INTO oauth_grants (kind, signature, request_id, client_id, agent_id, data, active, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)", .{ kind, signature, g.request, g.client, g.agent, g.data, g.active, g.expires });
+}
+
+/// Only one change is made at a time, so nobody else can use it in the meantime.
+pub fn useGrant(c: C, r: R, kind: []const u8, signature: []const u8) E!void {
+    _ = try c.run(r, "UPDATE oauth_grants SET active = false WHERE kind = ?1 AND signature = ?2", .{ kind, signature });
+}
+
+pub fn endGrants(c: C, r: R, kind: []const u8, from: []const u8) E!void {
+    _ = try c.run(r, "UPDATE oauth_grants SET active = false WHERE kind = ?1 AND request_id = ?2", .{ kind, from });
+}
+
+pub fn deleteGrants(c: C, r: R, kind: []const u8, from: []const u8) E!void {
+    _ = try c.run(r, "DELETE FROM oauth_grants WHERE kind = ?1 AND request_id = ?2", .{ kind, from });
+}
+
+pub fn pruneGrants(c: C, r: R, now: m.Time) E!void {
+    _ = try c.run(r, "DELETE FROM oauth_grants WHERE expires_at < ?1", .{now});
 }

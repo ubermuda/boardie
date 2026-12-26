@@ -57,6 +57,7 @@ func TestOnlyCardsCanChange(t *testing.T) {
 		{"POST", "/api/v1/cards/1/move", 200},
 		{"PATCH", "/api/v1/cards/1", 200},
 		{"GET", "/icon-maskable-512.png", 200},
+		{"GET", "/favicon.png", 200},
 		{"GET", "/", 302},
 		{"GET", "/DEMO", 302},
 		{"GET", "/settings", 302},

@@ -12,21 +12,22 @@ import (
 // together with the change itself. Live updates are built on events, and
 // plugins will be.
 type Event struct {
-	Seq     int64     `json:"seq" doc:"Increases by one with every event. Pass the last one you saw as after to continue from there."`
-	Type    string    `json:"type" doc:"What happened, for example card.moved"`
-	At      time.Time `json:"at"`
-	Actor   ActorRef  `json:"actor"`
-	BoardID ID        `json:"boardId,omitempty"`
-	CardID  ID        `json:"cardId,omitempty"`
-	Title   string    `json:"title,omitempty" doc:"Title of the card, when it is about one"`
-	Code    string    `json:"code,omitempty" doc:"Code of that card at the time, such as HOME-42"`
-	ListID  ID        `json:"listId,omitempty" doc:"The list it is about, or the one that the card is in from then on"`
-	From    *ListRef  `json:"from,omitempty" doc:"With card.moved to another list: the one it was in. Absent when only its place in the list changed."`
-	Did     []string  `json:"did,omitempty" doc:"What was done, in words that read after the name of the actor. Absent for what isn't worth telling, such as another place in the same list."`
-	Comment ID        `json:"commentId,omitempty" doc:"The comment it is about"`
-	Excerpt string    `json:"excerpt,omitempty" doc:"The start of a new or edited comment, or of what is new in the description, as plain text"`
-	Client  string    `json:"client,omitempty" doc:"What the caller sent as Boardie-Client, so a program can recognize its own changes"`
-	Seen    *Seen     `json:"seen,omitempty" doc:"With activity.seen: which events of the board count as seen from now on"`
+	Seq      int64     `json:"seq" doc:"Increases by one with every event. Pass the last one you saw as after to continue from there."`
+	Type     string    `json:"type" doc:"What happened, for example card.moved"`
+	At       time.Time `json:"at"`
+	Actor    ActorRef  `json:"actor"`
+	BoardID  ID        `json:"boardId,omitempty"`
+	CardID   ID        `json:"cardId,omitempty"`
+	Title    string    `json:"title,omitempty" doc:"Title of the card, when it is about one"`
+	Code     string    `json:"code,omitempty" doc:"Code of that card at the time, such as HOME-42"`
+	ListID   ID        `json:"listId,omitempty" doc:"The list it is about, or the one that the card is in from then on"`
+	From     *ListRef  `json:"from,omitempty" doc:"With card.moved to another list: the one it was in. Absent when only its place in the list changed."`
+	Did      []string  `json:"did,omitempty" doc:"What was done, in words that read after the name of the actor. Absent for what isn't worth telling, such as another place in the same list."`
+	Assignee *ActorRef `json:"assignee,omitempty" doc:"With card.assigned: who has the card from then on. Absent when nobody does"`
+	Comment  ID        `json:"commentId,omitempty" doc:"The comment it is about"`
+	Excerpt  string    `json:"excerpt,omitempty" doc:"The start of a new or edited comment, or of what is new in the description, as plain text"`
+	Client   string    `json:"client,omitempty" doc:"What the caller sent as Boardie-Client, so a program can recognize its own changes"`
+	Seen     *Seen     `json:"seen,omitempty" doc:"With activity.seen: which events of the board count as seen from now on"`
 	// To is who gets to see it. When empty, that is everyone on its board, or everyone
 	// when it has none.
 	To      []ID     `json:"to,omitempty" hidden:"true"`

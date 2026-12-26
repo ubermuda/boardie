@@ -198,7 +198,7 @@ func (a *app) showBoard(v boards.BoardView, me core.ID) {
 		}
 		a.line("\n%s (%s)  %s", l.Name, n, l.ID)
 		for _, c := range cards {
-			a.line("  %s  %s%s", c.Code, c.Title, extras(c))
+			a.line("  %s  %s%s", c.Code, c.Title, extras(c, me))
 			for _, d := range v.Descriptions {
 				if d.CardID == c.ID {
 					a.line("    %s", strings.ReplaceAll(d.Text, "\n", "\n    "))
@@ -217,8 +217,11 @@ func (a *app) comment(m boards.Comment, me core.ID, indent string) {
 	a.line("%s%s  %s, %s\n%s  %s", indent, m.ID, m.Author.To(me), when(m.CreatedAt), indent, strings.ReplaceAll(m.Text, "\n", "\n  "+indent))
 }
 
-func extras(c boards.Card) string {
+func extras(c boards.Card, me core.ID) string {
 	var s []string
+	if c.Assignee != nil {
+		s = append(s, c.Assignee.To(me))
+	}
 	if c.ItemsTotal > 0 {
 		s = append(s, fmt.Sprintf("%d/%d done", c.ItemsDone, c.ItemsTotal))
 	}

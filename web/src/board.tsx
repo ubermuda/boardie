@@ -5,16 +5,15 @@ import { signal, useComputed } from '@preact/signals'
 import { Archive, Clock, Eye, Share as Out, Users } from 'lucide'
 import { archiveBoard, archiveCard, archiveList, boardColors, createCard, createList, listColors, moveCard, moveList, renameCard, updateBoard, updateList } from './actions'
 import { cardContext, CardMenu, cardMenu, held, menuAt } from './cardmenu'
-import { numberOf } from './codes'
 import { cancel, drag, dropped, ghost, missed, over, press } from './drag'
 import { fold, settle } from './folds'
 import { letters } from './keyboard'
 import { Cards, Name, Panel, Row } from './lists'
 import { recall, recent } from './recap'
-import { byPosition, canEdit, expectCard, loadBoard, role, run, shownBoard, states, touched, type ShownBoard, type Touch } from './store'
+import { byPosition, canEdit, expectCard, loadAgents, loadBoard, shownAgents, role, run, shownBoard, states, touched, type ShownBoard, type Touch } from './store'
 import { toast } from './toast'
 import type { Card, List } from './types'
-import { Act, Check, Clip, Cog, Dots, Edit, focus, Fold, Heads, icon, later, list as names, Mark, others, plural, Plus, Pop, question, saving, Speech, State, Text, useLeave, Wait } from './ui'
+import { Act, By, Check, Clip, Cog, Dots, Edit, focus, Fold, Heads, icon, later, list as names, Mark, nameOf, others, plural, Plus, Pop, question, saving, Speech, State, Text, useLeave, Wait } from './ui'
 
 const Past = icon(Clock), Box = icon(Archive), Give = icon(Out), Group = icon(Users), Look = icon(Eye, 14)
 const Share = later(() => import('./rest').then((m) => m.Share))
@@ -33,6 +32,8 @@ export function BoardScreen({ id, card }: { id: string; card: boolean }) {
   const [missing, setMissing] = useState(false)
   // Also when it goes away while it is open.
   useEffect(() => { setMissing(false); if (!b) loadBoard(id).catch(() => setMissing(true)) }, [id, !b])
+  // Who a card can be assigned to, before one is opened.
+  useEffect(() => { if (!shownAgents.peek()) loadAgents().catch(() => {}) }, [])
   useEffect(() => () => { adding.value = menu.value = renaming.value = cardMenu.value = null; cancel() }, [id])
   useEffect(() => {
     if (card) return
@@ -189,16 +190,15 @@ class Front extends Component<FrontProps> {
   }
   render() {
     const { card: c, lift, edit, touch, state } = this.props
-    // The number of a new card comes a moment later. Its line is there already.
-    const meta = (
+    const meta = <>{(c.hasDescription || c.itemsTotal || c.comments || c.attachments || c.assignee) && (
       <span class="meta">
         {c.hasDescription && <span><Text label="Has a description" /></span>}
         {c.itemsTotal > 0 && <span><Check label="Checklist" />{c.itemsDone}/{c.itemsTotal}</span>}
         {c.comments > 0 && <span><Speech label="Comments" />{c.comments}</span>}
         {c.attachments > 0 && <span><Clip label="Attachments" />{c.attachments}</span>}
-        <span class="cid" data-s={state}><span>{c.code && '#' + numberOf(c.code)}</span><Mark state={state} /></span>
+        {c.assignee && <span class="to" role="img" aria-label={'Assigned to ' + nameOf(c.assignee)}><By a={c.assignee} /></span>}
       </span>
-    )
+    )}<Mark state={state} /></>
     // Enter and Escape give the focus back to the card.
     if (edit) return (
       <a class="card" data-card={c.id} data-board={c.boardId} data-title={c.title} onKeyDownCapture={(e) => { if (/^(Enter|Escape)$/.test(e.key) && !e.isComposing) wantFocus = c.id }}>

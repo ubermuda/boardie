@@ -135,10 +135,35 @@ func (d *DB) UpdateList(ctx context.Context, l boards.List) error {
 
 func (d *DB) DeleteList(ctx context.Context, id core.ID) error { return d.q(ctx).DeleteList(ctx, id) }
 
+// assignee is who has a card, or nil.
+func assignee(agent *core.ID, agentName, agentColor, agentIcon *string, person *core.ID, name, color, picture *string) *core.ActorRef {
+	var a core.ActorRef
+	switch {
+	case agent != nil:
+		a = core.ActorRef{Name: *agentName, Automated: true, AgentID: agent, Color: *agentColor, Icon: *agentIcon}
+	case person == nil:
+		return nil
+	}
+	a = a.Resolve(person, name, color, picture)
+	return &a
+}
+
+// assigned is what a card keeps of it: the person, or the agent or script.
+func assigned(a *core.ActorRef) (person, agent *core.ID) {
+	switch {
+	case a == nil:
+		return nil, nil
+	case a.Automated:
+		return nil, a.AgentID
+	}
+	return &a.PersonID, nil
+}
+
 func card(r db.CardRow) boards.Card {
 	return boards.Card{ID: r.ID, Code: r.Code, BoardID: r.BoardID, ListID: r.ListID, Title: r.Title, Position: r.Position, HasDescription: r.HasDescription,
 		ItemsDone: int(r.ItemsDone), ItemsTotal: int(r.ItemsTotal), Comments: int(r.CommentCount), Attachments: int(r.AttachmentCount),
-		CreatedAt: r.CreatedAt, ArchivedAt: r.ArchivedAt}
+		CreatedAt: r.CreatedAt, ArchivedAt: r.ArchivedAt,
+		Assignee: assignee(r.AssigneeAgent, r.AgentName, r.AgentColor, r.AgentIcon, r.AssigneePerson, r.PersonName, r.PersonColor, r.PersonPicture)}
 }
 
 func (d *DB) Cards(ctx context.Context, board core.ID) ([]boards.Card, error) {
@@ -152,7 +177,8 @@ func (d *DB) Card(ctx context.Context, person, id core.ID) (boards.Card, error) 
 }
 
 func (d *DB) InsertCard(ctx context.Context, c boards.Card, description string) (string, error) {
-	code, err := d.q(ctx).InsertCard(ctx, db.InsertCardParams{ID: c.ID, BoardID: c.BoardID, ListID: c.ListID, Title: c.Title, Description: description, Position: c.Position, CreatedAt: c.CreatedAt})
+	person, agent := assigned(c.Assignee)
+	code, err := d.q(ctx).InsertCard(ctx, db.InsertCardParams{ID: c.ID, BoardID: c.BoardID, ListID: c.ListID, Title: c.Title, Description: description, Position: c.Position, CreatedAt: c.CreatedAt, AssigneePerson: person, AssigneeAgent: agent})
 	return code, translate(err, "card")
 }
 
@@ -162,8 +188,25 @@ func (d *DB) CardByCode(ctx context.Context, owner core.ID, board string, number
 }
 
 func (d *DB) UpdateCard(ctx context.Context, c boards.Card) error {
+	person, agent := assigned(c.Assignee)
 	return d.q(ctx).UpdateCard(ctx, db.UpdateCardParams{ID: c.ID, ListID: c.ListID, Title: c.Title, Position: c.Position,
-		ItemsDone: int32(c.ItemsDone), ItemsTotal: int32(c.ItemsTotal), CommentCount: int32(c.Comments), AttachmentCount: int32(c.Attachments), ArchivedAt: c.ArchivedAt})
+		ItemsDone: int32(c.ItemsDone), ItemsTotal: int32(c.ItemsTotal), CommentCount: int32(c.Comments), AttachmentCount: int32(c.Attachments), ArchivedAt: c.ArchivedAt, AssigneePerson: person, AssigneeAgent: agent})
+}
+
+func (d *DB) AssignedCards(ctx context.Context, board core.ID, a core.ActorRef) ([]core.ID, error) {
+	person, agent := assigned(&a)
+	return d.q(ctx).AssignedCards(ctx, db.AssignedCardsParams{Board: board, Person: person, Agent: agent})
+}
+
+func (d *DB) AgentRefs(ctx context.Context, person core.ID) ([]core.ActorRef, error) {
+	p, err := d.PersonRef(ctx, person)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := d.q(ctx).Agents(ctx, person)
+	return each(rows, err, func(r db.Agent) core.ActorRef {
+		return core.Actor{PersonID: p.ID, Person: p.Name, AgentID: r.ID, Name: r.Name, Color: r.Color, Icon: r.Icon}.Ref()
+	})
 }
 
 func (d *DB) DeleteCard(ctx context.Context, id core.ID) error { return d.q(ctx).DeleteCard(ctx, id) }
@@ -189,7 +232,8 @@ func (d *DB) FindCards(ctx context.Context, person core.ID, board *core.ID, word
 	rows, err := d.q(ctx).FindCards(ctx, db.FindCardsParams{PersonID: person, Board: board, Words: words, Max: int32(limit)})
 	return each(rows, err, func(r db.FindCardsRow) boards.FoundCard {
 		c := boards.Card{ID: r.ID, Code: r.Code, BoardID: r.BoardID, ListID: r.ListID, Title: r.Title, Position: r.Position, HasDescription: r.HasDescription,
-			ItemsDone: int(r.ItemsDone), ItemsTotal: int(r.ItemsTotal), Comments: int(r.CommentCount), Attachments: int(r.AttachmentCount), CreatedAt: r.CreatedAt}
+			ItemsDone: int(r.ItemsDone), ItemsTotal: int(r.ItemsTotal), Comments: int(r.CommentCount), Attachments: int(r.AttachmentCount), CreatedAt: r.CreatedAt,
+			Assignee: assignee(r.AssigneeAgent, r.AgentName, r.AgentColor, r.AgentIcon, r.AssigneePerson, r.PersonName, r.PersonColor, r.PersonPicture)}
 		return boards.FoundCard{Card: c, ListName: r.ListName, BoardName: r.BoardName}
 	})
 }

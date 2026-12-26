@@ -39,6 +39,8 @@ type Service struct {
 type Boards interface {
 	// Leave takes a person off all boards. The ones that nobody else manages go to the owner.
 	Leave(ctx context.Context, person core.ID) error
+	// TakeBack leaves the cards that an agent or script has with nobody.
+	TakeBack(ctx context.Context, agent core.ID) error
 }
 
 func NewService(store Store, tx core.Transactor, journal core.Journal, boards Boards, mailer Mailer, baseURL string) *Service {
@@ -647,6 +649,9 @@ func (s *Service) pause(ctx context.Context, p Person, pick func(all []Agent) ([
 // Disconnect removes an agent's access at once. What it did stays.
 func (s *Service) Disconnect(ctx context.Context, id core.ID) error {
 	return s.writeAgent(ctx, "agent.disconnected", func(ctx context.Context, a core.Actor) (core.Change, error) {
+		if err := s.boards.TakeBack(ctx, id.Clean()); err != nil {
+			return core.Change{}, err
+		}
 		return core.Gone("agent", id.Clean()), s.store.DeleteAgent(ctx, a.PersonID, id)
 	})
 }

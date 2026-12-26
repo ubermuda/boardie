@@ -13,6 +13,12 @@ const lighter: Plugin = {
   transform(code, id) {
     // It loads what a later file needs along with it. The server's page already names those files.
     if (id.includes('vite/preload-helper')) return 'export const __vitePreload = (load) => load()'
+    // How Markdown worked long ago, for those who ask for it. markdown.tsx doesn't.
+    if (id.includes('marked.esm')) {
+      const less = code.replaceAll('this.options.pedantic', 'false').replace(/,pedantic:\w+(?=\})/g, '')
+      if (code.length - less.length < 400) throw new Error('marked no longer has "pedantic" where it was. Look at what vite.config.ts leaves out.')
+      return { code: less, map: null }
+    }
     // Left there by DOMPurify's own build. Without these lines nothing refers to it.
     if (/dompurify.*purify\.es/.test(id)) {
       if (!code.includes('new AsyncGenerator')) code = code.replace(/^AsyncGenerator\.prototype\[[^]*?^};$/m, '')
@@ -38,9 +44,20 @@ const font: Plugin = {
   },
 }
 
+/** The bird of the README that sings, without its square, and light and dark in one file. */
+const bird: Plugin = {
+  name: 'bird',
+  buildStart() {
+    const [light, dark] = ['bird', 'bird-dark'].map((n) => readFileSync(here(`../docs/images/${n}.svg`), 'utf8').replace(/<rect.*\n/, ''))
+    const [from, to] = [light!, dark!].map((s) => [...s.matchAll(/ fill="(#\w+)"/g)].map((m) => m[1]))
+    const colors = new Set(from!.map((c, i) => `[fill="${c}"]{fill:${to![i]}}`))
+    writeFileSync(here('node_modules/bird.svg'), light!.replace('</style>', `@media(prefers-color-scheme:dark){${[...colors].join('')}}</style>`))
+  },
+}
+
 // The Go server embeds the result.
 export default defineConfig({
-  plugins: [lighter, font],
+  plugins: [lighter, font, bird],
   // The tests use DOMPurify as it is shipped.
   test: { server: { deps: { inline: ['dompurify'] } } },
   build: { outDir: '../internal/web/dist', emptyOutDir: true, target: 'es2023', assetsInlineLimit: 0, modulePreload: false },

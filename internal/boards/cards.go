@@ -71,6 +71,7 @@ type NewCard struct {
 	ID          *core.ID
 	Title       string
 	Description string
+	Assignee    string // as in Assign
 	Placement   Placement
 }
 
@@ -106,12 +107,18 @@ func (s *Service) CreateCard(ctx context.Context, list core.ID, n NewCard) (c Ca
 		if c.Position, err = s.cardPosition(ctx, w.actor, l.ID, id, n.Placement); err != nil {
 			return err
 		}
+		if c.Assignee, err = w.somebody(ctx, c.BoardID, n.Assignee); err != nil {
+			return err
+		}
 		w.card = c.ID
 		if c.Code, err = s.store.InsertCard(ctx, c, n.Description); err != nil {
 			return err
 		}
 		w.setCard(c)
-		return w.history(ctx, c.ID, "added this card", nil)
+		if err := w.history(ctx, c.ID, "added this card", nil); err != nil || c.Assignee == nil {
+			return err
+		}
+		return w.history(ctx, c.ID, w.assigned(nil, c.Assignee), nil)
 	})
 	return c, err
 }

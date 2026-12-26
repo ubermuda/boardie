@@ -17,6 +17,7 @@ boardie card show WEB-42
 boardie card add "Fix login" --list Doing --board Website --description "Fails on Safari"
 boardie card move WEB-42 WEB-43 --list Done --comment "Fixed in the last release."
 boardie card edit WEB-42 --replace "on Safari" --with "on Safari 26"
+boardie card edit WEB-42 --assign me
 boardie comment add "Fix login" "It also happens on Firefox."
 boardie item check <item-id>
 ```
@@ -26,8 +27,10 @@ boardie item check <item-id>
 - Read only the list you need, with `--list`. A whole board can be long.
 - Prefer `--replace` to a whole new description. It fails when that text isn't there
   exactly once, so you never undo what someone else changed in the meantime.
+- `--assign` takes a person on the board, one of your user's agents, or `me`, which is you. A card
+  has one assignee, so don't take it from somebody without being asked.
 - Several cards in one `boardie card move` all move, or none do.
-- Use the code when you mention a card to people: it is what they see on the board.
+- Use the code when you mention a card to people: it is what they see when they open it.
 - Use `-` as the text to read long Markdown from the input.
 - Add `--json` when you need to parse the answer.
 - If you only need to read, sign in with `boardie login <address> --read-only`. If a change

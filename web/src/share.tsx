@@ -1,12 +1,12 @@
 // Who is on a board, and what they can do there. An admin of the board can change it.
-import { Eye, LogOut, Pencil, ShieldCheck, UserMinus, UserPlus } from 'lucide'
+import { Eye, LogOut, Pencil, ShieldCheck, UserMinus } from 'lucide'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Menu } from './cardmenu'
 import { Choose } from './choose'
 import { go } from './router'
 import { loadPeople, problem, run, session, shownBoard, shownPeople } from './store'
 import type { Role } from './types'
-import { Act, Close, Dialog, icon, Mug, Plus, question, State } from './ui'
+import { Act, Close, Dialog, icon, Mug, Plus, question, State, Join } from './ui'
 
 const roles = [
   { id: 'read', name: 'Read-only', text: 'See everything, change nothing', icon: icon(Eye) },
@@ -15,7 +15,6 @@ const roles = [
 ]
 const off = { id: '', name: 'Remove from board', text: 'They don’t see it any more', icon: icon(UserMinus), apart: true }
 const out = { ...off, name: 'Leave this board', text: 'You don’t see it any more', icon: icon(LogOut) }
-const Invite = icon(UserPlus)
 
 export function Share({ id, close }: { id: string; close: () => void }) {
   const b = shownBoard(id).value, all = shownPeople.value, me = session.value.person!
@@ -57,7 +56,7 @@ export function Share({ id, close }: { id: string; close: () => void }) {
       {r && <div class="veil" onClick={(e) => { if (e.target === e.currentTarget) shut() }}>
         <Menu x={r.left} y={r.bottom + 6} above={r.top - 6} width={250} label="Add someone" take={adding.keys || 'menu'} close={shut}>
           {more.map((p) => <button key={p.id} class="item" role="menuitem" onClick={() => { shut(); set(p.id, 'write') }}><Mug p={p} class="s20" /><span class="cut">{p.name}</span></button>)}
-          {me.owner && <button class="item" role="menuitem" data-apart={more.length > 0} onClick={() => { close(); go('/settings/people') }}><Invite />Invite someone new</button>}
+          {me.owner && <button class="item" role="menuitem" data-apart={more.length > 0} onClick={() => { close(); go('/settings/people') }}><Join />Invite someone new</button>}
         </Menu>
       </div>}
     </Dialog>

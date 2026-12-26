@@ -108,22 +108,28 @@ DELETE FROM lists WHERE id = ?1;
 
 -- name: Cards :many
 SELECT c.id, CAST(b.code || '-' || c.number AS text) AS code, c.board_id, c.list_id, c.title, CAST(c.description <> '' AS boolean) AS has_description, c.position,
-       c.items_done, c.items_total, c.comment_count, c.attachment_count, c.created_at, c.archived_at
+       c.items_done, c.items_total, c.comment_count, c.attachment_count, c.created_at, c.archived_at,
+       c.assignee_agent, g.name AS agent_name, g.color AS agent_color, g.icon AS agent_icon, a.id AS assignee_person, a.name AS person_name, a.color AS person_color, a.picture AS person_picture
 FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id
+    LEFT JOIN agents g ON g.id = c.assignee_agent LEFT JOIN people a ON a.id = coalesce(g.person_id, c.assignee_person)
 WHERE c.board_id = ?1 AND c.archived_at IS NULL AND l.archived_at IS NULL
 ORDER BY c.position, c.id;
 
 -- name: Card :one
 SELECT c.id, CAST(b.code || '-' || c.number AS text) AS code, c.board_id, c.list_id, c.title, CAST(c.description <> '' AS boolean) AS has_description, c.position,
-       c.items_done, c.items_total, c.comment_count, c.attachment_count, c.created_at, c.archived_at
+       c.items_done, c.items_total, c.comment_count, c.attachment_count, c.created_at, c.archived_at,
+       c.assignee_agent, g.name AS agent_name, g.color AS agent_color, g.icon AS agent_icon, a.id AS assignee_person, a.name AS person_name, a.color AS person_color, a.picture AS person_picture
 FROM cards c JOIN boards b ON b.id = c.board_id JOIN board_people m ON m.board_id = c.board_id
+    LEFT JOIN agents g ON g.id = c.assignee_agent LEFT JOIN people a ON a.id = coalesce(g.person_id, c.assignee_person)
 WHERE m.person_id = ?1 AND c.id = ?2;
 
 -- name: FindCards :many
 -- Every word has to be somewhere on the card. Those with all of them in the title come first.
 SELECT c.id, CAST(b.code || '-' || c.number AS text) AS code, c.board_id, c.list_id, c.title, CAST(c.description <> '' AS boolean) AS has_description, c.position,
-       c.items_done, c.items_total, c.comment_count, c.attachment_count, c.created_at, c.archived_at, l.name AS list_name, b.name AS board_name
+       c.items_done, c.items_total, c.comment_count, c.attachment_count, c.created_at, c.archived_at,
+       c.assignee_agent, g.name AS agent_name, g.color AS agent_color, g.icon AS agent_icon, a.id AS assignee_person, a.name AS person_name, a.color AS person_color, a.picture AS person_picture, l.name AS list_name, b.name AS board_name
 FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id JOIN board_people p ON p.board_id = c.board_id
+    LEFT JOIN agents g ON g.id = c.assignee_agent LEFT JOIN people a ON a.id = coalesce(g.person_id, c.assignee_person)
 WHERE p.person_id = sqlc.arg(person_id) AND (sqlc.narg(board) IS NULL OR c.board_id = sqlc.narg(board))
   AND c.archived_at IS NULL AND l.archived_at IS NULL AND b.archived_at IS NULL
   AND NOT EXISTS (SELECT 1 FROM json_each(CAST(sqlc.arg(words) AS text)) w
@@ -149,12 +155,19 @@ WHERE k.owner_id = ?1 AND k.code = ?2 AND c.number = ?3;
 UPDATE boards SET last_card = last_card + 1 WHERE id = ?1 RETURNING code, last_card;
 
 -- name: InsertCard :exec
-INSERT INTO cards (id, board_id, list_id, title, description, position, created_at, number) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8);
+INSERT INTO cards (id, board_id, list_id, title, description, position, created_at, number, assignee_person, assignee_agent) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10);
 
 -- name: UpdateCard :exec
 UPDATE cards SET list_id = ?2, title = ?3, position = ?4, items_done = ?5, items_total = ?6,
-       comment_count = ?7, attachment_count = ?8, archived_at = ?9
+       comment_count = ?7, attachment_count = ?8, archived_at = ?9, assignee_person = ?10, assignee_agent = ?11
 WHERE id = ?1;
+
+-- name: AssignedCards :many
+-- What an agent has on a board, or a person and all their agents. Archived cards too.
+SELECT c.id FROM cards c LEFT JOIN agents g ON g.id = c.assignee_agent
+WHERE (c.assignee_agent = sqlc.narg(agent) OR c.assignee_person = sqlc.narg(person) OR g.person_id = sqlc.narg(person))
+  AND c.board_id = sqlc.arg(board)
+ORDER BY c.id;
 
 -- name: DeleteCard :exec
 DELETE FROM cards WHERE id = ?1;

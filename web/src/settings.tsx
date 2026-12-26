@@ -1,4 +1,4 @@
-import { Contrast, Eye, Image, Pause, Pencil, Play, RefreshCw, SquareTerminal, UserPlus, UserRound, Users } from 'lucide'
+import { Contrast, Eye, Image, Pause, Pencil, Play, RefreshCw, SquareTerminal, UserRound, Users } from 'lucide'
 import { Fragment, type ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ApiError, call, get } from './api'
@@ -15,7 +15,7 @@ import { setTheme, theme, type Theme } from './theme'
 import { toast } from './toast'
 import type { Agent, Invite, Me, PersonRef, SignInSettings, Somebody, Updates } from './types'
 import { logos, pictures } from './faces'
-import { Act, Down, Edit, Face, focus, icon, later, list, Mug, plural, Plus, Pop, question, saving, State, useLeave, Wait, when, Seg } from './ui'
+import { Act, Down, Edit, Face, focus, icon, later, list, Mug, plural, Plus, Pop, question, saving, State, useLeave, Wait, when, Seg, Join } from './ui'
 
 // The sign-in page uses parts of this file, and doesn't need this one.
 const Markdown = later(() => import('./rest').then((m) => m.Markdown))
@@ -287,7 +287,7 @@ function People() {
   const closed = !s.email && !s.oidcLinked, close = () => { setInviting(null); opener.current?.focus() }
   return <>
     <p class="soft">Everyone who uses this Boardie. They see the boards they make, and the ones that are shared with them.</p>
-    <div class="acts"><button class="btn" ref={opener} aria-expanded={!!inviting} disabled={!!inviting && inviting !== 'form'} onClick={() => setInviting(inviting ? null : 'form')}><Add />Invite someone</button></div>
+    <div class="acts"><button class="btn" ref={opener} aria-expanded={!!inviting} disabled={!!inviting && inviting !== 'form'} onClick={() => setInviting(inviting ? null : 'form')}><Join />Invite someone</button></div>
     {inviting === 'form' && <InviteForm close={close} leave={() => setInviting((i) => i === 'form' ? null : i)} made={setInviting} />}
     {inviting && inviting !== 'form' && <Box key={inviting.url}><div><h3>Send this link to {inviting.person.name}</h3><p class="hint">It works once, for 7 days, and can’t be shown again. Boardie doesn’t send it for you.</p></div><Code text={inviting.url} first /><div class="acts"><button class="btn" onClick={close}>Done</button></div></Box>}
     <div class="rows">
@@ -300,7 +300,6 @@ function People() {
   </>
 }
 
-const Add = icon(UserPlus, 16, 2)
 const Tag = ({ children }: { children: ComponentChildren }) => <span class="tag">{children}</span>
 
 function PersonLine({ p, made }: { p: Somebody; made: (i: Invite) => void }) {

@@ -8,6 +8,11 @@ type PersonRef struct {
 	Picture string `json:"picture,omitempty" doc:"Changes with their picture. Left out when they have none"`
 }
 
+// Ref is the person as somebody who does something.
+func (p PersonRef) Ref() ActorRef {
+	return ActorRef{Name: p.Name, PersonID: p.ID, Color: p.Color, Picture: p.Picture}
+}
+
 // Role is what a person may do on a board.
 type Role string
 

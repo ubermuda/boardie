@@ -20,9 +20,10 @@ const (
 type CardChange struct {
 	Card core.ID
 	CardPatch
-	List    core.ID   // where it moves, by ID or name
-	To      Placement // without List, a place in its own list
-	Comment *string
+	List     core.ID   // where it moves, by ID or name
+	To       Placement // without List, a place in its own list
+	Assignee *string   // as in Assign
+	Comment  *string
 }
 
 // ChangedCard is a card after a batch.
@@ -83,6 +84,15 @@ func (s *Service) UpdateCards(ctx context.Context, all []CardChange) (out []Chan
 		return nil, err
 	}
 	return out, nil
+}
+
+// ChangeCard is UpdateCards for one card.
+func (s *Service) ChangeCard(ctx context.Context, ch CardChange) (Card, error) {
+	all, err := s.UpdateCards(ctx, []CardChange{ch})
+	if err != nil {
+		return Card{}, err
+	}
+	return all[0].Card, nil
 }
 
 // CreateFullChecklist adds a checklist with its items: either all of it is saved, or
@@ -183,7 +193,7 @@ func (o *onceJournal) Lock(ctx context.Context, owner core.ID) error {
 func (s *Service) updateOne(ctx context.Context, ch CardChange) (id core.ID, said *Comment, err error) {
 	edit := ch.Title != nil || ch.Description != nil || len(ch.Replace) > 0
 	move := ch.List != "" || ch.To != Placement{}
-	if !edit && !move && ch.Comment == nil {
+	if !edit && !move && ch.Assignee == nil && ch.Comment == nil {
 		return "", nil, core.Invalid("Say what to change.")
 	}
 	if edit {
@@ -195,6 +205,13 @@ func (s *Service) updateOne(ctx context.Context, ch CardChange) (id core.ID, sai
 	}
 	if move {
 		c, err := s.MoveCard(ctx, ch.Card, ch.List, ch.To)
+		if err != nil {
+			return "", nil, err
+		}
+		id = c.ID
+	}
+	if ch.Assignee != nil {
+		c, err := s.Assign(ctx, ch.Card, *ch.Assignee)
 		if err != nil {
 			return "", nil, err
 		}

@@ -255,14 +255,18 @@ async fn crowd(port: &str, pace: usize, seconds: f64, follow: Arc<Vec<Vec<u8>>>,
     for _ in 0..64 {
         let (port, ask, work) = (port.to_string(), ask.clone(), work.clone());
         tasks.push(tokio::spawn(async move {
-            let (mut c, mut times) = (Client::new(&port).await, vec![]);
+            let (mut c, mut times) = (None, vec![]);
             loop {
                 let Some((n, due)) = work.lock().await.recv().await else { return times };
                 let mut r = ask[n % ask.len()].clone();
                 if let Some(i) = find(&r, b"########") {
                     r[i..i + 8].copy_from_slice(format!("{:08}", (due - start).as_millis()).as_bytes());
                 }
-                assert!(c.ask(&r).await.status < 300, "{}", String::from_utf8_lossy(&r));
+                // Not earlier: a server closes a connection that nothing comes from.
+                if c.is_none() {
+                    c = Some(Client::new(&port).await);
+                }
+                assert!(c.as_mut().unwrap().ask(&r).await.status < 300, "{}", String::from_utf8_lossy(&r));
                 // From when it was due: waiting for the ones before it counts too.
                 times.push(due.elapsed().as_secs_f64() * 1e3);
             }

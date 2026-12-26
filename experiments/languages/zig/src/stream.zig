@@ -252,6 +252,11 @@ pub const Streams = struct {
         while (true) {
             t.work.waitUncancelable(io);
             const s = t.broken.take(io) orelse continue;
+            // Many can be waiting, and those who left in the meantime need nothing any more.
+            if (gone(s)) {
+                close(s);
+                continue;
+            }
             s.mend() catch {
                 s.over = true;
             };
@@ -279,14 +284,15 @@ pub const Streams = struct {
                     t.app.boards.hub.silence();
                     continue;
                 } else e.data.ptr);
-                if (e.events & (linux.EPOLL.IN | linux.EPOLL.RDHUP | linux.EPOLL.HUP | linux.EPOLL.ERR) != 0 and t.gone(s)) {
+                if (e.events & (linux.EPOLL.IN | linux.EPOLL.RDHUP | linux.EPOLL.HUP | linux.EPOLL.ERR) != 0 and gone(s)) {
                     t.end(s);
                 } else if (e.events & linux.EPOLL.OUT != 0) t.push(s);
             }
             while (t.news.hear(io)) |heard| t.pass(heard);
             while (t.mended.take(io)) |s| {
-                t.welcomeBack(s);
                 due = @min(due, s.checked + heartbeat, s.said + heartbeat);
+                // It may be gone after this.
+                t.welcomeBack(s);
             }
             const time = now(io);
             if (time < due) continue;
@@ -304,8 +310,7 @@ pub const Streams = struct {
     }
 
     /// Whether whoever followed has left. What they say doesn't matter.
-    fn gone(t: *Streams, s: *Stream) bool {
-        _ = t;
+    fn gone(s: *Stream) bool {
         var room: [512]u8 = undefined;
         const n = linux.recvfrom(s.socket.socket.handle, &room, room.len, linux.MSG.DONTWAIT, null, null);
         return switch (linux.errno(n)) {
@@ -381,10 +386,10 @@ pub const Streams = struct {
 
     fn welcomeBack(t: *Streams, s: *Stream) void {
         s.place = t.all.items.len;
-        t.all.append(t.app.gpa, s) catch return t.close(s);
+        t.all.append(t.app.gpa, s) catch return close(s);
         t.control(linux.EPOLL.CTL_ADD, s.socket.socket.handle, linux.EPOLL.IN | linux.EPOLL.RDHUP, s) catch {
             _ = t.all.pop();
-            return t.close(s);
+            return close(s);
         };
         // Something may have happened in the meantime.
         if (s.after < t.last or s.gaps < t.news.gaps) s.behind = true;
@@ -434,12 +439,12 @@ pub const Streams = struct {
 
     fn end(t: *Streams, s: *Stream) void {
         t.forget(s);
-        t.close(s);
+        close(s);
     }
 
-    fn close(t: *Streams, s: *Stream) void {
-        s.socket.shutdown(t.app.io, .both) catch {};
-        s.socket.close(t.app.io);
+    fn close(s: *Stream) void {
+        s.socket.shutdown(s.app.io, .both) catch {};
+        s.socket.close(s.app.io);
         s.leave();
     }
 };

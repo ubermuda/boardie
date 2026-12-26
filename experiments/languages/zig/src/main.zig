@@ -596,7 +596,8 @@ pub const App = struct {
         stream.shutdown(io, .send) catch return;
         var room: [16 << 10]u8 = undefined;
         var polls = [_]std.posix.pollfd{.{ .fd = stream.socket.handle, .events = std.posix.POLL.IN, .revents = 0 }};
-        for (0..1024) |_| {
+        const until = Io.Clock.awake.now(io).toMilliseconds() + 5000;
+        while (Io.Clock.awake.now(io).toMilliseconds() < until) {
             if ((std.posix.poll(&polls, 500) catch return) == 0) return;
             if ((std.posix.read(stream.socket.handle, &room) catch return) == 0) return;
         }

@@ -92,13 +92,13 @@ func run() error {
 
 const nobody = 65532 // Boardie's own user in its image
 
-// leaveRoot gives the folder of a file to an ordinary user, and goes on as that user. A new
-// Fly.io disk belongs to root, so the container has to start as root.
+// leaveRoot gives a file, what is left of saving it, and their folder to an ordinary user, and
+// goes on as that user. A new Fly.io disk belongs to root, so the container has to start as root.
 func leaveRoot(file string) error {
 	if os.Geteuid() != 0 {
 		return nil
 	}
-	for _, path := range []string{filepath.Dir(file), file} {
+	for _, path := range []string{filepath.Dir(file), file, file + ".new"} {
 		if err := os.Chown(path, nobody, nobody); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}

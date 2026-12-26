@@ -89,7 +89,8 @@ Corners are variables at the top of `web/src/style.css`. Always use those:
 | `--r-bubble` | Comments, except their top left corner | 20 px |
 
 What sits inside something never has larger corners than what is around it, except the
-bubble of a comment. Faces, radio buttons, and the loading ring are always circles.
+bubble of a comment. Radio buttons, the loading ring, and faces are always circles, except
+the faces in comments.
 
 ## The bar
 
@@ -333,6 +334,7 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
 - ★ The oldest comment is first. The box to write one is under the newest, and stays in
   view while it is used. When it is out of sight, a button next to the title goes to it.
 - ★ The person's own face is next to the box to write one.
+- ★ The bottom left corner of a face in the comments is sharp, to match the bubble under it.
 - An agent's face is the logo of its app, a picture, or its initial. What people look like is
   under "People".
 - ★ A logo has no ring around it. It is as its company draws it, in its own colors or in

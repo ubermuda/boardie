@@ -91,6 +91,8 @@ radio buttons, and the loading ring are always circles.
 - ★ The cog is dimmed until the pointer is on the name or the cog. It is also at full
   strength with the keyboard on it and while its menu is open, and always on a touch screen.
 - Board name and its menu on the left, everything else on the right.
+- Installed as an app, the title bar or status bar above it has the same color, in the
+  theme picked in the app.
 
 ## Buttons
 
@@ -185,6 +187,8 @@ radio buttons, and the loading ring are always circles.
   the device, and has a bigger eye and gap so that it reads at 16 px.
 - Where the background isn't ours, such as a home screen, it sits on the
   last color. The home screen always has the light one.
+- Android cuts the icon to its own shape, so that one has a smaller bird that stays inside
+  every shape.
 - ★ It winks now and then on setup and sign-in, and flaps its wing once when "You're
   connected" opens. Everywhere else in the app it is still, also in the bar and the browser
   tab, where it is too small for it.
@@ -330,6 +334,7 @@ radio buttons, and the loading ring are always circles.
 - Nothing depends on hovering, and hover styles are inside `@media (hover: hover)`: on
   a touch screen they stay on after a tap.
 - Held sideways, nothing is under the notch. Colors and scrolling still reach the edges.
+- Installed as an app, nothing to tap is under the bar at the bottom of an iPhone.
 - A control that looks smaller than a finger takes taps around it too.
 - ★ The icon that collapses a list is `> <`. It shows when the pointer is over the list
   or the keyboard is on the icon, and always on touch screens. Focus elsewhere in the

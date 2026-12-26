@@ -24,6 +24,7 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [ADR-008](adr-008-no-legacy-behavior.md) | No code for how earlier versions worked |
 | [ADR-009](adr-009-demo-in-front.md) | The public demo is a separate program |
 | [ADR-010](adr-010-batches.md) | A batch saves everything or nothing, and still is one event for each change |
+| [ADR-011](adr-011-app-without-service-worker.md) | Installable as an app, without a service worker |
 
 ## Product
 

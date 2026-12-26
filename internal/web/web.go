@@ -78,7 +78,7 @@ func (s *Site) Mount(r chi.Router) {
 		}
 	})
 	r.Get("/assets/*", s.asset)
-	for _, f := range []string{"/icon.svg", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/manifest.json", "/source.tar.gz"} {
+	for _, f := range []string{"/icon.svg", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png", "/apple-touch-icon.png", "/manifest.json", "/source.tar.gz"} {
 		r.Get(f, s.file)
 	}
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {

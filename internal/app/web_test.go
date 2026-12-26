@@ -45,7 +45,7 @@ func TestPages(t *testing.T) {
 	}
 
 	stranger := in.from(outside)
-	for _, f := range []string{"/icon.svg", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/manifest.json"} {
+	for _, f := range []string{"/icon.svg", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png", "/apple-touch-icon.png", "/manifest.json"} {
 		if status, _, _ := stranger.send("GET", f, nil); status != 200 {
 			t.Errorf("%s: %d", f, status)
 		}

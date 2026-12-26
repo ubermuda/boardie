@@ -266,8 +266,8 @@ sharp corner on the faces in comments was tried and dropped.
   and a click closes the form. Use `Opener`: it keeps its width, so it stays under the
   pointer. The form has no Cancel button next to it, and a title when its first field doesn't
   say what it is for. "Add a card" is replaced by its form, so nothing changes there.
-- ★ The plus turns into the X on its way to its new place, with a whole turn and 45 degrees
-  more, in 380 ms. One label fades out before the other fades in.
+- ★ The plus turns into the X on its way to its new place, by 135 degrees in 220 ms. A whole
+  turn was too much. One label fades out before the other fades in.
 - A box that asks "Are you sure?" says what will happen, to each person if it differs. It has
   no other tasks in it. What someone may have to do later is on the page, where they look
   for it.

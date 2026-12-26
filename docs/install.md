@@ -54,6 +54,12 @@ Remove the `db` service from `compose.yaml` and point `BOARDIE_DATABASE_URL` at
 your server. Versions 15 to 19 work. The user must own its database, because
 the app creates and updates its own tables when it starts.
 
+### What the containers may do
+
+In both compose files of the repository, the containers can only write to their volumes, and run without the
+special rights that Docker gives by default. If you change `BOARDIE_FILES` to another folder,
+mount a volume there.
+
 ### Without Docker
 
 `just build` makes one program for this computer's system in `./bin/boardie`, with the
@@ -80,6 +86,10 @@ have signed in before: each of those has its own.
 
 Only list proxies that you run. The app believes what they say about where a
 visitor is, and that decides which visits count as local.
+
+When `BOARDIE_URL` starts with `https://` and has no port, Boardie tells browsers to only use
+HTTPS for that host name, until 30 days after the last visit. That goes for every port, so
+give Boardie a host name of its own if something else there uses plain HTTP.
 
 ## Give it its own icon and window
 
@@ -180,6 +190,8 @@ docker compose pull && docker compose up -d
 ```
 
 To run the code you have instead of a published version, use `docker compose up -d --build`.
+The image then offers that code for download at `/source.tar.gz`, as the license asks, with
+your changes but without your settings: `.dockerignore` lists what goes in.
 
 `BOARDIE_VERSION` in `.env` keeps you on one version, such as `0.1.0`. Without it
 you get the latest release each time you pull.

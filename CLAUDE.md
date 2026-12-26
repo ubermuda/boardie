@@ -42,7 +42,7 @@ SQLite with `BOARDIE_TEST_DATABASE=sqlite just test ./internal/app`.
 - `internal/postgres` and `internal/sqlite`: the only places with SQL. Every migration
   and query exists in both. Edit `migrations/` and `queries/`, then run `just generate`.
 - `internal/database`: picks one of them, and copies everything from one to the other. A
-  new table goes in the list in `copy.go`. Its test fails when the two differ in tables
+  new table goes in the list in `copy.go`, except `install` (ADR-012). Its test fails when the two differ in tables
   or columns.
 - `internal/storetest`: what any database must pass.
 - `internal/api`, `internal/mcpserver`: thin layers over the modules. A new

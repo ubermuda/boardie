@@ -189,10 +189,13 @@ next time:
 boardie watch Website --only comment.created --by people --once --json --remember ~/.website-comments
 ```
 
-A script or agent runs this again after each result, and misses nothing. The first time,
-it starts with new changes. Use another file for each thing you watch.
+A script or agent runs this again after each result, and also gets what happened in between.
+The first time, it starts with new changes. To start somewhere else, write a number in the
+file. Use another file for each thing you watch.
 
-To keep the number yourself, give the last one you saw to `--since`:
+The number is saved when a change is shown, not when it was dealt with. A script that is
+stopped in between doesn't get that change again. If that matters, keep the number yourself:
+save the `seq` of a result when you are done with it, and give it to `--since`:
 
 ```sh
 boardie watch Website --only comment.created --by people --once --json --since 812

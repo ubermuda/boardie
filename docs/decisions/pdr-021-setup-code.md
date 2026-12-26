@@ -1,4 +1,4 @@
-# PDR-020: Setting up from outside the local network needs a code from the server
+# PDR-021: Setting up from outside the local network needs a code from the server
 
 - Status: Accepted. Adds to [PDR-013](pdr-013-no-sign-in-is-a-choice.md) and
   [PDR-015](pdr-015-hidden-visits.md).

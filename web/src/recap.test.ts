@@ -241,10 +241,10 @@ it('starts over once the open message is folded up', async () => {
   happen(['a'])
   await moment()
   await focus()
-  recap.toggle()
+  recap.show()
   expect(posts).toEqual([])
   expect(told()).toEqual(['a'])
-  recap.toggle(); await settle()
+  await recap.dismiss()
   expect(posts).toEqual(['0-11'])
   expect(told()).toEqual([])
   expect(recap.opened.value).toBe(false)
@@ -257,7 +257,7 @@ it('starts over once the open message is folded up', async () => {
 it('starts over when the board is left with the message open', async () => {
   const { recap, told } = await open()
   const stay = async (min: number) => { for (let i = 0; i < min * 4; i++) { streams.at(-1)!.on.ping!({ data: '{}' }); await vi.advanceTimersByTimeAsync(15_000) } }
-  const read = async () => { blur(); happen(['a']); await moment(); await focus(); recap.toggle(); posts = [] }
+  const read = async () => { blur(); happen(['a']); await moment(); await focus(); recap.show(); posts = [] }
   await read()
   blur() // another window may be next to it
   expect(told()).toEqual(['a'])
@@ -278,7 +278,7 @@ it('keeps what came into the open message after the window was left', async () =
   happen(['a'])
   await moment()
   await focus()
-  recap.toggle()
+  recap.show()
   blur()
   happen(['b'])
   await moment()
@@ -318,12 +318,12 @@ it('shows the recent changes, and what of them is new', async () => {
   expect([told(), before()]).toEqual([['b'], ['c', 'a']])
   see(0, head) // closed on another device
   expect([told(), before(), recap.opened.value]).toEqual([[], ['c', 'b', 'a'], true])
-  recap.toggle(); await settle()
+  await recap.dismiss()
   expect([recap.recent.value, recap.opened.value]).toEqual([null, false])
   posts = []
   await recap.recall()
   expect(before()).toEqual(['c', 'b', 'a'])
-  recap.toggle(); await settle()
+  await recap.dismiss()
   expect(posts).toEqual([])
 })
 

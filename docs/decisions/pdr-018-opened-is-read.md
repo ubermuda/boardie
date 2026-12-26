@@ -16,7 +16,7 @@ The server keeps what was seen, for the account and not for each device. This co
 on all of them:
 
 - What happens while any device has the board in front, and in use in the last five minutes.
-- What was in the message, once it was opened and is then folded up, or the board is left:
+- What was in the message, once it was opened and is then closed, or the board is left:
   for another board or page, for another tab, or for five minutes.
 - Everything in the message when it is closed with the ×.
 

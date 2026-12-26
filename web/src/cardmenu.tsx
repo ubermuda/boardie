@@ -118,7 +118,7 @@ function Shown({ b, list, m, rename, follow }: { b: ShownBoard; list: string; m:
       }}>
       {/* A phone has no room for two menus next to each other, so there the lists are a second page. */}
       <Menu x={m.x} y={m.y} page={paged} label={paged ? 'Move to' : cards[i]!.title} take={m.finger ? 'menu' : true} close={paged ? back : close}>
-      {role.value === 'read' ? <>{item(Open, 'Open', pick(() => go(cardPath(id))))}{item(Copy, 'Copy link', pick(copy))}</> : paged ? <>{item(Back, 'Back', back)}{to}</> : <>
+      {role.value === 'read' ? <>{item(Open, 'Open', pick(() => go(cardPath(id))))}{item(Copy, 'Copy link', pick(() => copyLink(id)))}</> : paged ? <>{item(Back, 'Back', back)}{to}</> : <>
         {item(Open, 'Open', pick(() => go(cardPath(id))))}
         {item(Rename, 'Rename', pick(() => rename(id)))}
         <button class="item" role="menuitem" aria-haspopup="menu" aria-expanded={!!sub} ref={parent} onPointerEnter={(e) => { if (e.pointerType !== 'touch') lists(false) }} onClick={(e) => lists(!e.detail)}

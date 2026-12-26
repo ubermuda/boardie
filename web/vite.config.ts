@@ -1,4 +1,11 @@
-import { defineConfig, type Plugin } from 'vite'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+// @ts-expect-error It has no types.
+import subset from 'subset-font'
+import type { Plugin } from 'vite'
+import { defineConfig } from 'vitest/config'
+
+const here = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 
 /** Leaves out what a dependency or Vite itself adds and nothing here uses. */
 const lighter: Plugin = {
@@ -7,13 +14,35 @@ const lighter: Plugin = {
     // It loads what a later file needs along with it. The server's page already names those files.
     if (id.includes('vite/preload-helper')) return 'export const __vitePreload = (load) => load()'
     // Left there by DOMPurify's own build. Without these lines nothing refers to it.
-    if (/dompurify.*purify\.es/.test(id) && !code.includes('new AsyncGenerator')) return { code: code.replace(/^AsyncGenerator\.prototype\[[^]*?^};$/m, ''), map: null }
+    if (/dompurify.*purify\.es/.test(id)) {
+      if (!code.includes('new AsyncGenerator')) code = code.replace(/^AsyncGenerator\.prototype\[[^]*?^};$/m, '')
+      // What it allows when nobody says what to allow. markdown.tsx always does. The lists
+      // of SVG and MathML elements stay, because it also recognizes elements by those.
+      for (const name of ['html$1', 'html', 'svg', 'mathMl', 'xml']) {
+        const [start, end] = [`const ${name} = freeze([`, ']);'], at = code.indexOf(start)
+        if (at < 0) throw new Error(`DOMPurify has no list "${name}" anymore. Look at what vite.config.ts leaves out.`)
+        code = code.slice(0, at + start.length) + code.slice(code.indexOf(end, at))
+      }
+      return { code, map: null }
+    }
+  },
+}
+
+/** The font without the digits for fractions, which nothing here uses. */
+const font: Plugin = {
+  name: 'font',
+  async buildStart() {
+    const name = 'figtree-latin-wght-normal.woff2'
+    const every = String.fromCodePoint(...Array.from({ length: 0xd800 }, (_, i) => i), 0xfeff, 0xfffd) // as far as the font has it
+    writeFileSync(here('node_modules/' + name), await subset(readFileSync(here('node_modules/@fontsource-variable/figtree/files/' + name)), every, { targetFormat: 'woff2', keepFeatures: ['ccmp', 'locl', 'rvrn', 'kern', 'mark', 'mkmk', 'tnum'] }))
   },
 }
 
 // The Go server embeds the result.
 export default defineConfig({
-  plugins: [lighter],
+  plugins: [lighter, font],
+  // The tests use DOMPurify as it is shipped.
+  test: { server: { deps: { inline: ['dompurify'] } } },
   build: { outDir: '../internal/web/dist', emptyOutDir: true, target: 'es2023', assetsInlineLimit: 0, modulePreload: false },
   server: { proxy: { '^/(api|auth|oauth|mcp|files|\\.well-known)(/|$)': { target: process.env.BOARDIE_SERVER ?? 'http://127.0.0.1:8090', changeOrigin: false } } },
 })

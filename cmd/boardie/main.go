@@ -94,6 +94,11 @@ func serve(ctx context.Context) error {
 	failed := make(chan error, 1)
 	go func() { failed <- srv.ListenAndServe() }()
 	slog.Info("ready", "address", c.URL, "listening", c.Listen, "version", build.String())
+	if code, err := a.Access.SetupCode(ctx); err != nil {
+		return err
+	} else if code != "" {
+		slog.Info("this install isn't set up yet. If the page asks for the setup code, enter this one", "code", code)
+	}
 	select {
 	case err := <-failed:
 		return err

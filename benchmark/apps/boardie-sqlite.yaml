@@ -1,4 +1,4 @@
-# compose.sqlite.yaml in this repository, with its defaults.
+# compose.sqlite.yaml in this repository, with its defaults otherwise.
 services:
   app:
     image: ghcr.io/ubermuda/boardie:${BOARDIE_VERSION:-0.7.1}
@@ -6,6 +6,7 @@ services:
     mem_limit: 1g
     environment:
       BOARDIE_URL: http://localhost:8099
+      BOARDIE_ONLY_LOCAL: "true" # the port is only open to this computer, and setup needs no code
       BOARDIE_DATABASE_URL: sqlite:/data/db/boardie.db
     ports: ["127.0.0.1:8099:8080"]
     volumes: ["data:/data/db", "files:/data/files"]

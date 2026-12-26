@@ -1,6 +1,7 @@
 // Used by scripts/check-install.
 import fs from 'node:fs'
 import { createHash, randomBytes } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
 import assert from 'node:assert/strict'
 const [, , step, state] = process.argv
 const base = process.env.BOARDIE_URL
@@ -23,7 +24,10 @@ async function everything(s) {
   return { board, card: { ...card, seq: 0 }, files }
 }
 if (step === 'fill') {
-  await call('POST', '/api/v1/setup', account)
+  // Docker hides where this comes from, so it needs the code from the log.
+  const code = execFileSync('docker', ['compose', 'logs', 'app']).toString().match(/code=(\S+)/)?.[1]
+  await assert.rejects(call('POST', '/api/v1/setup', account), /setup code/)
+  await call('POST', '/api/v1/setup', { ...account, code })
   const b = await call('POST', '/api/v1/boards', { name: 'Kept' })
   const v = await call('GET', '/api/v1/boards/' + b.id)
   const c = await call('POST', `/api/v1/lists/${v.lists[0].id}/cards`, { title: 'Kept too', description: '**Yes**' })

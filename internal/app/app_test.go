@@ -83,10 +83,20 @@ func (in *install) withKey(key string) *client {
 	return c
 }
 
+// code is what the server's log shows until it is set up.
+func (in *install) code() string {
+	in.t.Helper()
+	code, err := in.app.Access.SetupCode(in.t.Context())
+	if err != nil {
+		in.t.Fatal(err)
+	}
+	return code
+}
+
 // setUp creates the account and returns a signed-in browser.
 func (in *install) setUp() *client {
 	c := in.from(outside)
-	c.ok("POST", "/api/v1/setup", map[string]any{"email": email, "password": password}, nil)
+	c.ok("POST", "/api/v1/setup", map[string]any{"email": email, "password": password, "code": in.code()}, nil)
 	return c
 }
 

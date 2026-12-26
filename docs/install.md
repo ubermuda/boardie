@@ -8,9 +8,10 @@
    - `POSTGRES_PASSWORD`: any letters and digits, such as the output of
      `openssl rand -hex 24`. It is set the first time the database starts.
 2. `docker compose up -d`. It takes the latest published image, for Intel or ARM.
-3. Open the address and set it up straight away. Until you do, anyone who can
-   reach the app can. You can create an account, or go
-   [without sign-in on your local network](#no-sign-in-on-your-local-network).
+3. Open the address and set it up. You can create an account, or go
+   [without sign-in on your local network](#no-sign-in-on-your-local-network). Until you do,
+   anyone on that network can. A visit that doesn't count as local needs the setup code,
+   which `docker compose logs app` shows. It changes when the app starts again.
 
 A new install uses 71 MB of memory with PostgreSQL, or 39 MB with SQLite, and
 runs fine on one core.
@@ -44,8 +45,9 @@ BOARDIE_URL=http://localhost:8080
 BOARDIE_PORT=127.0.0.1:8080
 ```
 
-With the first number in `BOARDIE_PORT`, nothing else on your network can open the app. To
-use it from your phone too, leave that line out and put this computer's address in
+With the first number in `BOARDIE_PORT`, nothing else on your network can open the app. You can
+then also add `BOARDIE_ONLY_LOCAL=true`, and setup doesn't ask for a code. To use the app from
+your phone too, leave both lines out and put this computer's address in
 `BOARDIE_URL`.
 
 ### Your own PostgreSQL
@@ -133,7 +135,7 @@ why:
 | `BOARDIE_DATABASE_URL` | required | `postgres://user:password@host/name`, or `sqlite:/path/to/boardie.db`. The compose files set it |
 | `BOARDIE_LISTEN` | `:8080` | Where the server listens |
 | `BOARDIE_TRUSTED_PROXIES` | | Your reverse proxies, separated by commas |
-| `BOARDIE_ONLY_LOCAL` | `false` | Count visits that Docker hides as local, see above |
+| `BOARDIE_ONLY_LOCAL` | `false` | Count visits that Docker hides as local, see above. Setup needs no code for them |
 | `BOARDIE_FILES` | `/data/files` | Folder for attachments, or an S3 bucket |
 | `BOARDIE_MAX_UPLOAD_MB` | `25` | Largest attachment |
 | `BOARDIE_REQUESTS_PER_MINUTE` | `600` | Limit for each agent, script, or browser |

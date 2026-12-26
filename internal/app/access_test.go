@@ -36,8 +36,8 @@ func TestFirstRunAndSignIn(t *testing.T) {
 	in := start(t)
 	c := in.from(outside)
 	c.want("setup", false)
-	c.fails(422, "POST", "/api/v1/setup", map[string]any{"email": "nope", "password": password})
-	c.fails(422, "POST", "/api/v1/setup", map[string]any{"email": email, "password": "short"})
+	c.fails(422, "POST", "/api/v1/setup", map[string]any{"email": "nope", "password": password, "code": in.code()})
+	c.fails(422, "POST", "/api/v1/setup", map[string]any{"email": email, "password": "short", "code": in.code()})
 	in.setUp().want("open", true)
 	c.want("signed-out", false)
 	// Only the first account is ever created.
@@ -49,6 +49,41 @@ func TestFirstRunAndSignIn(t *testing.T) {
 	c.want("open", true)
 	c.ok("DELETE", "/api/v1/session", nil, nil)
 	c.want("signed-out", false)
+}
+
+// Only a visit that is surely local can set up the app without the code.
+func TestSetupCode(t *testing.T) {
+	const docker = "172.30.0.1"
+	begin := func(t *testing.T) *install {
+		in := start(t)
+		in.app.API.Network.Gateway = netip.MustParseAddr(docker)
+		return in
+	}
+	account := func(code string) obj { return obj{"email": email, "password": password, "code": code} }
+	in := begin(t)
+	if other := begin(t).code(); other == in.code() || len(other) != 9 {
+		t.Fatalf("the codes: %s and %s", other, in.code())
+	}
+	rebound := in.from(home)
+	rebound.host = "evil.example"
+	for name, c := range map[string]*client{"outside": in.from(outside), "hidden": in.from(docker), "a proxy that doesn't say": in.from(""), "another address": rebound} {
+		for _, code := range []string{"", "WRONG", "-"} {
+			if msg := c.fails(403, "POST", "/api/v1/setup", account(code)); !strings.Contains(msg, "setup code") {
+				t.Fatalf("%s: %s", name, msg)
+			}
+		}
+	}
+	// It may be typed without care.
+	c := in.from("198.51.100.9")
+	c.ok("POST", "/api/v1/setup", account(" "+strings.ToLower(strings.ReplaceAll(in.code(), "-", " "))), nil)
+	c.want("open", true)
+	if in.code() != "" {
+		t.Fatal("there is no code any more")
+	}
+	c.fails(409, "POST", "/api/v1/setup", account(""))
+
+	in = begin(t)
+	in.from(home).ok("POST", "/api/v1/setup", obj{"email": email, "password": password}, nil)
 }
 
 func TestGuessingIsSlowedDown(t *testing.T) {
@@ -243,7 +278,7 @@ func TestSetupWithHiddenAddress(t *testing.T) {
 	if s := see(in.from("")); s.CanSkip || s.NotLocal != "proxy" {
 		t.Fatalf("the proxy didn't say: %+v", s)
 	}
-	hidden.ok("POST", "/api/v1/setup", obj{"email": email, "password": password}, nil)
+	hidden.ok("POST", "/api/v1/setup", obj{"email": email, "password": password, "code": in.code()}, nil)
 	if see(in.from("172.30.0.1")).NotLocal != "" {
 		t.Fatal("only setup says so")
 	}
@@ -280,7 +315,8 @@ func TestHiddenVisitsAsLocal(t *testing.T) {
 		for _, c := range append(strangers(in), elsewhere(in)) {
 			c.fails(403, "POST", "/api/v1/setup/skip", yes)
 		}
-		hidden.ok("POST", "/api/v1/setup/skip", yes, nil)
+		hidden.fails(403, "POST", "/api/v1/setup/skip", yes)
+		hidden.ok("POST", "/api/v1/setup/skip", obj{"hiddenIsLocal": true, "code": in.code()}, nil)
 		hidden.want("open", true)
 		in.from(home).want("open", true)
 		for _, c := range strangers(in) {

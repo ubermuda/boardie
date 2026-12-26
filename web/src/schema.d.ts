@@ -848,7 +848,7 @@ export interface paths {
         put?: never;
         /**
          * Create the first account
-         * @description Works once, on a new install.
+         * @description Works once, on a new install. A visit that doesn't count as local needs the setup code from the server's log.
          */
         post: operations["create-account"];
         delete?: never;
@@ -868,7 +868,7 @@ export interface paths {
         put?: never;
         /**
          * Go without an account
-         * @description Works once, on a new install, from the local network. Turns sign-in off there: anyone on that network can then do anything, settings included. Nobody gets in from a public network. When Docker hides where this visit comes from, it only works with hiddenIsLocal.
+         * @description Works once, on a new install, from the local network. Turns sign-in off there: anyone on that network can then do anything, settings included. Nobody gets in from a public network. When Docker hides where this visit comes from, it only works with hiddenIsLocal and the setup code from the server's log.
          */
         post: operations["skip-account"];
         delete?: never;
@@ -1177,6 +1177,12 @@ export interface components {
             editedAt?: string;
             id: string;
             text: string;
+        };
+        "Create-accountRequest": {
+            /** @description The setup code from the server's log, for a visit that doesn't count as local */
+            code?: string;
+            email: string;
+            password: string;
         };
         "Create-boardRequest": {
             /** @description 2 to 10 letters and digits, starting with a letter. Made from the name when left out */
@@ -1529,6 +1535,8 @@ export interface components {
             oidcLinked: boolean;
         };
         "Skip-accountRequest": {
+            /** @description The setup code from the server's log, for a visit that doesn't count as local */
+            code?: string;
             /** @description Count every visit as local when Docker hides where it comes from. If the app can be reached from a public network, those visitors can get in too */
             hiddenIsLocal?: boolean;
         };
@@ -1631,6 +1639,7 @@ export type ChangePasswordRequest = components['schemas']['Change-passwordReques
 export type ChangedCard = components['schemas']['ChangedCard'];
 export type Checklist = components['schemas']['Checklist'];
 export type Comment = components['schemas']['Comment'];
+export type CreateAccountRequest = components['schemas']['Create-accountRequest'];
 export type CreateBoardRequest = components['schemas']['Create-boardRequest'];
 export type CreateCardRequest = components['schemas']['Create-cardRequest'];
 export type CreateChecklistRequest = components['schemas']['Create-checklistRequest'];
@@ -3593,7 +3602,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CredentialsBody"];
+                "application/json": components["schemas"]["Create-accountRequest"];
             };
         };
         responses: {

@@ -83,6 +83,19 @@ type credentials struct {
 	}
 }
 
+// SetupCode is exported so that the API description has it.
+type SetupCode struct {
+	Code string `json:"code,omitempty" maxLength:"100" doc:"The setup code from the server's log, for a visit that doesn't count as local"`
+}
+
+// maySetUp keeps a stranger from setting up an install before its owner does.
+func (s *Server) maySetUp(ctx context.Context, code string) error {
+	if visitor(ctx).Local {
+		return nil
+	}
+	return s.Access.CheckSetupCode(ctx, code)
+}
+
 // slow slows an operation down for each address.
 func (s *Server) slow(op huma.Operation, l *httprate.RateLimiter) huma.Operation {
 	op.Middlewares = append(op.Middlewares, func(ctx huma.Context, next func(huma.Context)) {
@@ -108,23 +121,40 @@ func (s *Server) accessRoutes(api huma.API) {
 
 	add(api, open(operation("GET", "/session", "get-session", inSession, "See whether you are signed in", "")),
 		func(ctx context.Context, _ *none) (Session, error) { return s.Session(ctx) })
-	do(api, slow(open(operation("POST", "/setup", "create-account", inSession, "Create the first account", "Works once, on a new install."))),
-		func(ctx context.Context, in *credentials) error {
+	do(api, slow(open(operation("POST", "/setup", "create-account", inSession, "Create the first account", "Works once, on a new install. A visit that doesn't count as local needs the setup code from the server's log."))),
+		func(ctx context.Context, in *struct {
+			Body struct {
+				Email    string `json:"email" maxLength:"254"`
+				Password string `json:"password" maxLength:"1000"`
+				SetupCode
+			}
+		}) error {
+			if err := s.maySetUp(ctx, in.Body.Code); err != nil {
+				return err
+			}
 			a, err := s.Access.CreateAccount(ctx, in.Body.Email, in.Body.Password)
 			if err != nil {
 				return err
 			}
 			return s.startSession(ctx, a.OwnerID)
 		})
-	do(api, open(operation("POST", "/setup/skip", "skip-account", inSession, "Go without an account", "Works once, on a new install, from the local network. Turns sign-in off there: anyone on that network can then do anything, settings included. Nobody gets in from a public network. When Docker hides where this visit comes from, it only works with hiddenIsLocal.")),
+	do(api, slow(open(operation("POST", "/setup/skip", "skip-account", inSession, "Go without an account", "Works once, on a new install, from the local network. Turns sign-in off there: anyone on that network can then do anything, settings included. Nobody gets in from a public network. When Docker hides where this visit comes from, it only works with hiddenIsLocal and the setup code from the server's log."))),
 		func(ctx context.Context, in *struct {
 			Body *struct {
 				HiddenIsLocal bool `json:"hiddenIsLocal,omitempty" doc:"Count every visit as local when Docker hides where it comes from. If the app can be reached from a public network, those visitors can get in too"`
+				SetupCode
 			}
 		}) error {
 			v, hidden := visitor(ctx), in.Body != nil && in.Body.HiddenIsLocal
 			if !v.Local && !(hidden && v.NotLocal == access.HiddenAddress) {
 				return core.Forbidden("This only works from the local network. Create an account instead.")
+			}
+			code := ""
+			if in.Body != nil {
+				code = in.Body.Code
+			}
+			if err := s.maySetUp(ctx, code); err != nil {
+				return err
 			}
 			return s.Access.SkipAccount(ctx, hidden)
 		})

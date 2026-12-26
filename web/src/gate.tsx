@@ -67,6 +67,9 @@ function SetUp() {
   )
 }
 
+/** What a visit that doesn’t count as local needs too, so that no stranger sets up the app first. */
+const Code = ({ set }: { set: (code: string) => void }) => session.value.notLocal ? <div><label class="l" for="sc">Setup code</label><input class="field" id="sc" autocomplete="off" onInput={(e) => set(e.currentTarget.value)} /><p class="hint under">This visit doesn’t count as local. The code is in the server’s log: <code>docker compose logs app</code></p></div> : null
+
 const how = <>in <code>.env</code>, run <code>docker compose up -d</code>, and reload this page.</>
 /** What going without an account needs first, when this visit doesn’t count as local. */
 const needs: Record<string, ComponentChildren> = {
@@ -77,14 +80,16 @@ const needs: Record<string, ComponentChildren> = {
 
 /** Boardie can’t tell who is local here, so it says what that means and leaves it to the owner. */
 function CountHidden({ back }: { back: () => void }) {
+  const [code, setCode] = useState('')
   const { send, alert } = useSend()
   return (
     <section>
       <Bird /><h1>Go without an account</h1>
       <p>Docker hides where visits come from, so Boardie can’t tell your local network from a public one. Without an account, it counts every visit that Docker hides as local.</p>
       <p>Anyone who can reach the app then gets in and can change everything. That includes people on a public network, if it can be reached from there.</p>
+      <Code set={setCode} />
       {alert}
-      <Act class="btn" act={async () => { const ok = await send(() => call('POST', '/setup/skip', { hiddenIsLocal: true })); if (ok) next(); return ok }}>Open your boards</Act>
+      <Act class="btn" act={async () => { const ok = await send(() => call('POST', '/setup/skip', { hiddenIsLocal: true, code })); if (ok) next(); return ok }}>Open your boards</Act>
       <button class="btn sec" type="button" onClick={back}>Back</button>
     </section>
   )
@@ -95,18 +100,19 @@ function NotYet({ back }: { back: () => void }) {
 }
 
 function NewAccount({ back }: { back: () => void }) {
-  const [email, setEmail] = useState(''), [password, setPassword] = useState('')
+  const [email, setEmail] = useState(''), [password, setPassword] = useState(''), [code, setCode] = useState('')
   const { send, busy, setError, alert } = useSend()
   return (
     <form onSubmit={async (e) => {
       e.preventDefault()
       if (!email.includes('@') || !password) return setError('Enter your email and password.')
       if (password.length < 10) return setError('Use at least 10 characters for the password.')
-      if (await send(() => call('POST', '/setup', { email, password }))) session.value = { ...session.value, state: 'open', signedIn: true, askLocal: true }
+      if (await send(() => call('POST', '/setup', { email, password, code }))) session.value = { ...session.value, state: 'open', signedIn: true, askLocal: true }
     }}>
       <Bird /><div><h1>Set up your boards</h1><p class="hint big">Create the one account for this install. After this, nobody else can sign up.</p></div>
       <div><label class="l" for="se">Email</label><input class="field" id="se" type="email" autocomplete="username" ref={focus} value={email} onInput={(e) => setEmail(e.currentTarget.value)} /></div>
       <div><label class="l" for="sp">Password</label><input class="field" id="sp" type="password" autocomplete="new-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} /><p class="hint" style="margin-top:6px">At least 10 characters.</p></div>
+      <Code set={setCode} />
       {alert}
       <button class="btn" type="submit" {...saving(busy)}>Continue</button>
       <button class="btn sec" type="button" onClick={back}>Back</button>

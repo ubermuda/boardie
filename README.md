@@ -116,7 +116,8 @@ volumes:
 </details>
 
 Open http://localhost:8080 and choose how you get in: with an account, or without sign-in
-on your local network. There is only one account. On a Mac, Docker hides where visits come
+on your local network. There is only one account. When Boardie can't tell that a visit is
+local, setup asks for a code: `docker compose logs app` shows it. On a Mac, Docker hides where visits come
 from, and setup says what that means for going without one. See also
 [On a Mac, or only for one computer](docs/install.md#on-a-mac-or-only-for-one-computer).
 

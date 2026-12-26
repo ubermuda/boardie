@@ -27,10 +27,37 @@ type Service struct {
 	journal core.Journal
 	mailer  Mailer
 	baseURL string
+	code    string
 }
 
 func NewService(store Store, tx core.Transactor, journal core.Journal, mailer Mailer, baseURL string) *Service {
-	return &Service{store: store, tx: tx, journal: journal, mailer: mailer, baseURL: baseURL}
+	code := rand.Text()[:8] // letters and digits that can't be mixed up
+	return &Service{store: store, tx: tx, journal: journal, mailer: mailer, baseURL: baseURL, code: code[:4] + "-" + code[4:]}
+}
+
+// SetupCode is what a visit that doesn't count as local needs to set up a new install. It is
+// another one after each start, and returns nothing once the install is set up.
+func (s *Service) SetupCode(ctx context.Context) (string, error) {
+	err := s.isNew(ctx)
+	if core.KindOf(err) == core.KindConflict {
+		return "", nil
+	}
+	return s.code, err
+}
+
+// CheckSetupCode compares what somebody typed with the code, as long as there is one.
+func (s *Service) CheckSetupCode(ctx context.Context, typed string) error {
+	code, err := s.SetupCode(ctx)
+	if err != nil || code == "" {
+		return err
+	}
+	plain := func(c string) []byte {
+		return []byte(strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(c)))
+	}
+	if subtle.ConstantTimeCompare(plain(typed), plain(code)) != 1 {
+		return core.Forbidden("Enter the setup code from the server’s log. It changes when the server starts again.")
+	}
+	return nil
 }
 
 // Person is the actor for the person who owns the install.

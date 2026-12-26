@@ -3,6 +3,7 @@ package boards
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/ubermuda/boardie/internal/core"
@@ -82,6 +83,37 @@ func (s *Service) UpdateCards(ctx context.Context, all []CardChange) (out []Chan
 		return nil, err
 	}
 	return out, nil
+}
+
+// CreateFullChecklist adds a checklist with its items: either all of it is saved, or
+// nothing. Like in UpdateCards, each part is a change of its own.
+func (s *Service) CreateFullChecklist(ctx context.Context, card core.ID, name string, texts []string) (k Checklist, items []Item, err error) {
+	// Everybody else's changes wait for it.
+	if len(texts) > maxBatch {
+		return k, nil, core.Invalid("Give at most %d items. Add the others one by one afterwards.", maxBatch)
+	}
+	s = s.once()
+	err = s.tx.InTx(ctx, func(ctx context.Context) error {
+		if k, err = s.CreateChecklist(ctx, card, nil, name); err != nil {
+			return err
+		}
+		for n, text := range texts {
+			i, err := s.CreateItem(ctx, k.ID, nil, text)
+			var known *core.Error
+			if errors.As(err, &known) {
+				return &core.Error{Kind: known.Kind, Message: fmt.Sprintf("Item %d: %s The checklist was not added.", n+1, known.Message)}
+			}
+			if err != nil {
+				return err
+			}
+			items = append(items, i)
+		}
+		return nil
+	})
+	if err != nil {
+		return Checklist{}, nil, err
+	}
+	return k, items, nil
 }
 
 // once is a service for one batch, which takes the lock and reads each board and

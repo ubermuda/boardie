@@ -40,9 +40,6 @@ func visitor(ctx context.Context) Visitor {
 	return v
 }
 
-// VisitorOf returns who a request that passed Identify comes from.
-func VisitorOf(r *http.Request) Visitor { return visitor(r.Context()) }
-
 var sameOrigin = http.NewCrossOriginProtection()
 
 // Identify finds out who a request comes from. A key is judged on its own: one

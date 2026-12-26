@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"crypto/sha256"
 	"net/http"
 	"net/netip"
 	"regexp"
@@ -218,7 +219,7 @@ func TestWithoutAnAccount(t *testing.T) {
 // Setup says why a visit doesn't count as local, and that never lets anyone skip.
 func TestSetupWithHiddenAddress(t *testing.T) {
 	in := start(t)
-	in.app.API.Network.Gateway = netip.MustParseAddr("172.30.0.1")
+	in.app.API.Network.Gateways = []netip.Addr{netip.MustParseAddr("172.30.0.1"), netip.MustParseAddr("fd4d:7c1e::1")}
 	see := func(c *client) (s struct {
 		CanSkip  bool
 		NotLocal string
@@ -231,6 +232,12 @@ func TestSetupWithHiddenAddress(t *testing.T) {
 		t.Fatalf("hidden: %+v", s)
 	}
 	hidden.fails(403, "POST", "/api/v1/setup/skip", nil)
+	if s := see(in.from("fd4d:7c1e::1")); s.CanSkip || s.NotLocal != "hidden" {
+		t.Fatalf("hidden, with IPv6: %+v", s)
+	}
+	if s := see(in.from("fd4d:7c1e::20")); !s.CanSkip || s.NotLocal != "" {
+		t.Fatalf("at home, with IPv6: %+v", s)
+	}
 	if s := see(in.from(home)); !s.CanSkip || s.NotLocal != "" {
 		t.Fatalf("at home: %+v", s)
 	}
@@ -254,7 +261,7 @@ func TestHiddenVisitsAsLocal(t *testing.T) {
 	const docker = "172.30.0.1"
 	begin := func(t *testing.T) *install {
 		in := start(t)
-		in.app.API.Network.Gateway = netip.MustParseAddr(docker)
+		in.app.API.Network.Gateways = []netip.Addr{netip.MustParseAddr(docker)}
 		return in
 	}
 	yes, no := obj{"hiddenIsLocal": true}, obj{"hiddenIsLocal": false}
@@ -488,4 +495,14 @@ func TestReference(t *testing.T) {
 		t.Fatalf("the reference: %d", status)
 	}
 	in.from(outside).fails(404, "GET", "/api/v1/nothing", nil)
+}
+
+func TestResetLinkExpires(t *testing.T) {
+	in := start(t)
+	in.setUp()
+	hash, now := sha256.Sum256([]byte("old")), time.Now()
+	if err := in.app.DB.AddResetLink(t.Context(), hash[:], now.Add(-time.Second), now.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	in.from(outside).fails(422, "POST", "/api/v1/password/reset", obj{"token": "old", "password": "another good one"})
 }

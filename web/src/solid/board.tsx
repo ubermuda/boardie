@@ -87,17 +87,18 @@ function Column(p: { list: Accessor<List>; cards: Accessor<Card[]>; index: Acces
   const isAdding = createMemo(() => add() === id), menuOpen = createMemo(() => open() === id), isRenaming = createMemo(() => rename() === id)
   // One signal per card, so that a change only touches that card.
   const each = new Map<string, Signal<Shown>>()
-  createMemo(() => {
+  const filled = createMemo(() => {
     const cards = p.cards(), h = hot(), s = saves(), up = lifted(), edit = rename()
     batch(() => { for (const c of cards) {
       const now: Shown = { card: c, lift: c.id === up, edit: c.id === edit, touch: h.get(c.id), state: s.get(c.id) }, was = each.get(c.id)
       was ? was[1](now) : each.set(c.id, createSignal(now, { equals: same }))
     } })
+    return cards
   })
   const rows = createMemo(() => {
     const out: string[] = [], up = lifted(), hole_ = at()
     let n = 0
-    for (const c of p.cards()) { if (c.id !== up && hole_ === n++) out.push(hole); out.push(c.id) }
+    for (const c of filled()) { if (c.id !== up && hole_ === n++) out.push(hole); out.push(c.id) }
     if (hole_ >= n) out.push(hole)
     return out
   })

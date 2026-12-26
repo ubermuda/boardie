@@ -40,7 +40,7 @@ func github(t *testing.T) (address string, answer *atomic.Value, asked *atomic.I
 		case "junk":
 			fmt.Fprint(w, "<html>")
 		default:
-			fmt.Fprintf(w, `{"tag_name":%q,"html_url":"https://github.com/x/releases/%s","body":"Faster **boards**","published_at":"2026-12-24T10:00:00Z"}`, a, a)
+			fmt.Fprintf(w, `{"tag_name":%q,"html_url":"https://github.com/x/releases/%s","body":"Faster **boards**\r\n\r\n<!-- Release notes generated using x -->\r\n\r\n## What's Changed","published_at":"2026-12-24T10:00:00Z"}`, a, a)
 		}
 	}))
 	t.Cleanup(srv.Close)
@@ -138,6 +138,9 @@ func TestUpdateMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait(s, "0.10.0")
+	if st, err := in.app.DB.Updates(t.Context()); err != nil || st.Latest.Notes != "Faster **boards**" {
+		t.Fatalf("the notes have more than what was written: %+v, %v", st.Latest, err)
+	}
 	if e := next(t, stream); !strings.Contains(e.data, `"kind":"update"`) || !strings.Contains(e.data, "0.10.0") {
 		t.Fatalf("open pages hear %s", e.data)
 	}

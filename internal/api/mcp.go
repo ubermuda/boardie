@@ -46,9 +46,6 @@ func (s *Server) agentsOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		v := visitor(r.Context())
 		if v.Actor.Automated() {
-			// Room for the largest attachment, which is sent as text, and time for it.
-			takeTime(w)
-			r.Body = http.MaxBytesReader(w, r.Body, s.Config.MaxUploadMB<<20*3/2+1<<20)
 			next.ServeHTTP(w, r)
 			return
 		}

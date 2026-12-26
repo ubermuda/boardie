@@ -9,10 +9,12 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
+	"math/rand/v2"
 	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -213,6 +215,68 @@ func TestAttachments(t *testing.T) {
 	if _, err := os.Stat(other); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// MCP needs a whole file in memory, so there it can't be as large as elsewhere.
+func TestLargeFilesOverMCP(t *testing.T) {
+	const most = 3 << 20
+	in := start(t, func(c *config.Config) { c.MaxUploadMB = 25 })
+	owner := in.setUp()
+	var b struct {
+		ID    string
+		Lists []thing
+	}
+	owner.ok("POST", "/api/v1/boards", obj{"name": "Files"}, &b)
+	owner.ok("GET", "/api/v1/boards/"+b.ID, nil, &b)
+	var card thing
+	owner.ok("POST", "/api/v1/lists/"+b.Lists[0].ID+"/cards", obj{"title": "With files"}, &card)
+	var v struct{ Key string }
+	owner.ok("POST", "/api/v1/agents", obj{"name": "Reader", "readOnly": true}, &v)
+	reader := in.withKey(v.Key)
+	data := bytes.Repeat([]byte{0, 1, 2, 3}, most/4+1)
+	_, fits := owner.upload(card.ID, "", "fits.bin", data[:most])
+	_, large := owner.upload(card.ID, "", "large.bin", data)
+	noise := image.NewNRGBA(image.Rect(0, 0, 1100, 1100))
+	rand.NewChaCha8([32]byte{}).Read(noise.Pix)
+	var photo bytes.Buffer
+	png.Encode(&photo, noise)
+	_, pic := owner.upload(card.ID, "", "large.png", photo.Bytes())
+	if photo.Len() <= most || !pic.HasPreview {
+		t.Fatalf("%d bytes, %+v", photo.Len(), pic)
+	}
+
+	for _, version := range []string{"2026-07-28", "2025-11-25"} {
+		m := reader.mcp(version)
+		r, text := m.try("get_attachment", obj{"attachmentId": fits.ID})
+		if c, ok := r.Content[0].(*mcp.EmbeddedResource); !ok || !bytes.Equal(c.Resource.Blob, data[:most]) {
+			t.Fatalf("the largest that fits: %s", text)
+		}
+		m.fails("boardie file get "+large.ID, "get_attachment", obj{"attachmentId": large.ID})
+		m.fails("small set to true", "get_attachment", obj{"attachmentId": pic.ID})
+		if r, text := m.try("get_attachment", obj{"attachmentId": pic.ID, "small": true}); r.IsError {
+			t.Fatal(text)
+		}
+		// The address in the answer works with the same key.
+		_, text = m.try("get_attachment", obj{"attachmentId": large.ID})
+		address := regexp.MustCompile(regexp.QuoteMeta(in.url) + `(\S+)`).FindStringSubmatch(text)
+		if address == nil {
+			t.Fatalf("no address in %q", text)
+		}
+		if status, _, got := reader.send("GET", address[1], nil); status != 200 || !bytes.Equal(got, data) {
+			t.Fatalf("%s: %d", address[1], status)
+		}
+	}
+
+	agent, _ := in.agent(owner, "Claude Code")
+	m := agent.mcp("2026-07-28")
+	m.call("attach_file", obj{"cardId": card.ID, "name": "fits.bin", "base64": base64.StdEncoding.EncodeToString(data[:most])}, nil)
+	m.fails("boardie file add", "attach_file", obj{"cardId": card.ID, "name": "large.txt", "text": strings.Repeat("a", most+1)})
+
+	// Several calls in one message would get around it.
+	call := obj{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": obj{"name": "list_boards", "arguments": obj{}}}
+	agent.head = map[string]string{"Accept": "application/json, text/event-stream"}
+	agent.ok("POST", "/mcp", call, nil)
+	agent.fails(400, "POST", "/mcp", []any{call, call})
 }
 
 func age(t *testing.T, file string, by time.Duration) {

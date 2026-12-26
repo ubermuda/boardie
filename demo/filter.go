@@ -29,6 +29,8 @@ const (
 	longest   = 2000    // characters in one text
 	maxCards  = 200     // added between two resets
 	maxOthers = 1000    // comments, checklists, and items
+	short     = 300     // bytes of a change that isn't counted below
+	mostText  = 1 << 20 // bytes of all others, between two resets
 	perPlace  = 10      // open pages for each address
 	source    = "https://github.com/ubermuda/boardie"
 )
@@ -80,6 +82,7 @@ type filter struct {
 	places        map[string]*place
 	open          int // pages
 	cards, others int
+	text          int // bytes
 }
 
 func newFilter(b *boardie, used *traffic, visitors int) *filter {
@@ -146,7 +149,7 @@ func page(r *http.Response) error {
 func (f *filter) forget() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.cards, f.others = 0, 0
+	f.cards, f.others, f.text = 0, 0, 0
 	for k, p := range f.places {
 		if p.live == 0 {
 			delete(f.places, k)
@@ -197,7 +200,10 @@ func sorry(w http.ResponseWriter, title, text string) {
 	io.WriteString(w, `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Boardie</title><h1>`+title+`</h1><p>`+text+` <a href="`+source+`">Boardie on GitHub</a></p>`)
 }
 
-const off = "This is turned off in the demo."
+const (
+	off  = "This is turned off in the demo."
+	full = "The demo board is full. It starts again on the hour."
+)
 
 func (f *filter) ServeHTTP(to http.ResponseWriter, r *http.Request) {
 	w := &counted{ResponseWriter: to, used: f.used, price: priceFor(r), empty: r.Method == http.MethodHead}
@@ -275,9 +281,9 @@ func (f *filter) ServeHTTP(to http.ResponseWriter, r *http.Request) {
 		return
 	case strings.HasPrefix(r.URL.Path, "/b/"):
 		f.mu.Lock()
-		full := f.open >= f.visitors
+		none := f.open >= f.visitors
 		f.mu.Unlock()
-		if full {
+		if none {
 			sorry(w, "The demo is full right now", "Try again in a few minutes.")
 			return
 		}
@@ -356,6 +362,10 @@ func (f *filter) write(w http.ResponseWriter, r *http.Request, p *place) bool {
 			return false
 		}
 	}
+	if !f.fits(len(b)) {
+		refuse(w, http.StatusConflict, full)
+		return false
+	}
 	r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(b)), int64(len(b))
 	r.Header.Del("Content-Length")
 	if r.Method != http.MethodPost {
@@ -366,15 +376,30 @@ func (f *filter) write(w http.ResponseWriter, r *http.Request, p *place) bool {
 	switch {
 	case newCard.MatchString(r.URL.Path):
 		if f.cards++; f.cards > maxCards {
-			refuse(w, http.StatusConflict, "The demo board is full. It starts again on the hour.")
+			refuse(w, http.StatusConflict, full)
 			return false
 		}
 	case newOther.MatchString(r.URL.Path):
 		if f.others++; f.others > maxOthers {
-			refuse(w, http.StatusConflict, "The demo board is full. It starts again on the hour.")
+			refuse(w, http.StatusConflict, full)
 			return false
 		}
 	}
+	return true
+}
+
+// fits counts long texts, because a card with many of them takes a lot of memory each time that
+// somebody opens it. Short ones go on, so that nobody can stop the others from using the board.
+func (f *filter) fits(n int) bool {
+	if n <= short {
+		return true
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.text+n > mostText {
+		return false
+	}
+	f.text += n
 	return true
 }
 

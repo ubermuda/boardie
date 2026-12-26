@@ -8,12 +8,14 @@ isn't part of the app, and nobody needs it for their own Boardie.
 - **They can't** change lists or the board, upload files, post links, or reach settings, keys,
   sign-in, or MCP. Boardie sees them as an agent, so it refuses its settings by itself too.
 - **Limits:** 3,000 visitors at once, 2,000 characters in a text, 200 new cards between resets,
-  1 change per second for each address, and 4 per second for everybody.
+  1 change per second for each address, and 4 per second for everybody. Long texts can take
+  1 MB together between resets.
 - **Traffic:** it closes for the rest of the month once its traffic costs $2. The count is the
   program's own estimate, by what Fly.io asks for each region, and refused visits still send
   a little, so also look at the bill on Fly.io.
 - **Memory:** Boardie sends each change once, and the program passes it on to all visitors.
-  In a test with 256 MB it held 16,000 of them.
+  In a test with 256 MB it held 16,000 of them. Answers can take 24 MB together until they
+  are sent.
 
 | File | What it does |
 |---|---|

@@ -5,8 +5,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+
+	"golang.org/x/time/rate"
 )
 
 // start returns a filter in front of a server that only repeats what it got.
@@ -183,5 +186,28 @@ func TestPageSaysItIsADemo(t *testing.T) {
 	}
 	if !strings.Contains(w.Header().Get("X-Robots-Tag"), "noindex") {
 		t.Error("search engines may list it")
+	}
+}
+
+func TestLongTextsAreLimited(t *testing.T) {
+	f, _ := start(t, 10, 1e9)
+	f.writes = rate.NewLimiter(rate.Inf, 1)
+	long, codes := `{"text":"`+strings.Repeat("é", 2000)+`"}`, map[int]int{}
+	for i := range 300 {
+		r := httptest.NewRequest("PATCH", "/api/v1/comments/1", strings.NewReader(long))
+		r.Header.Set("Fly-Client-IP", "10.0."+strconv.Itoa(i)+".1")
+		w := httptest.NewRecorder()
+		f.ServeHTTP(w, r)
+		codes[w.Code]++
+	}
+	if n := mostText / len(long); codes[200] != n || codes[409] != 300-n {
+		t.Errorf("got %v", codes)
+	}
+	if w := ask(f, "PATCH", "/api/v1/cards/1", `{"title":"Short"}`); w.Code != 200 {
+		t.Errorf("a short text: got %d", w.Code)
+	}
+	f.forget()
+	if w := ask(f, "PATCH", "/api/v1/comments/1", long); w.Code != 200 {
+		t.Errorf("after the reset: got %d", w.Code)
 	}
 }

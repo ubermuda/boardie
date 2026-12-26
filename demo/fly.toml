@@ -31,6 +31,10 @@ primary_region = "iad"
     timeout = "5s"
     grace_period = "20s"
 
+# The usual policy gives up after 10 tries, and there is only one machine.
+[[restart]]
+  policy = "always"
+
 [[vm]]
   size = "shared-cpu-1x"
   memory = "256mb"

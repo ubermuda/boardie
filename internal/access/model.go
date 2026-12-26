@@ -48,6 +48,7 @@ type Agent struct {
 	CreatedAt    time.Time  `json:"createdAt"`
 	LastActiveAt *time.Time `json:"lastActiveAt,omitempty"`
 	ReadOnly     bool       `json:"readOnly" doc:"It can see everything on the boards, and change nothing"`
+	Paused       bool       `json:"paused" doc:"It is refused everywhere until the owner resumes it. It keeps its key, and everything else"`
 }
 
 // Colors are what agents can have. The web app has a light and a dark version of each.
@@ -83,6 +84,7 @@ type Store interface {
 	// SetAgentIcon also changes it on the comments of the agent.
 	SetAgentIcon(ctx context.Context, id core.ID, icon string) error
 	SetAgentReadOnly(ctx context.Context, id core.ID, readOnly bool) error
+	SetAgentPaused(ctx context.Context, id core.ID, paused bool) error
 	DeleteAgent(ctx context.Context, owner, id core.ID) error
 	TouchAgent(ctx context.Context, id core.ID, at time.Time) error
 

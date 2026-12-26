@@ -34,6 +34,7 @@ type Agent struct {
 	Color        string
 	Icon         string
 	ReadOnly     bool
+	Paused       bool
 }
 
 type Attachment struct {

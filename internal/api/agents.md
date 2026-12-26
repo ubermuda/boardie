@@ -15,6 +15,10 @@ OAuth scope `read` over MCP. The owner decides what you get. When you are told t
 have read-only access, don't look for a way around it. Tell the owner what you wanted to
 change: only they can give you more, in {{.URL}}/settings.
 
+When you are told that the owner has paused your access, stop. Don't connect again, and
+don't look for another way in. Tell the owner, if you can: only they can resume it, in
+{{.URL}}/settings, and then your key or sign-in works as before.
+
 ## Pick one way to connect
 
 ### MCP, if you support remote servers

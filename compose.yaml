@@ -26,7 +26,11 @@ services:
       BOARDIE_OIDC_NAME: ${BOARDIE_OIDC_NAME:-OpenID Connect}
       BOARDIE_RELEASES_URL: ${BOARDIE_RELEASES_URL:-https://api.github.com/repos/ubermuda/boardie/releases/latest}
     ports: ["${BOARDIE_PORT:-8080}:8080"]
-    volumes: ["files:/data/files"]
+    volumes: ["files:/data/files", "tmp:/tmp"]
+    # It can only write to its volumes, and needs no special rights.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
   db:
     image: postgres:18-alpine
     restart: unless-stopped
@@ -34,7 +38,14 @@ services:
     command: ["postgres", "-c", "shared_buffers=16MB", "-c", "max_connections=20", "-c", "io_method=sync"]
     environment: { POSTGRES_USER: boardie, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}", POSTGRES_DB: boardie }
     volumes: ["db:/var/lib/postgresql"]
+    read_only: true
+    tmpfs: [/run/postgresql]
+    # It starts as root, to give its folder to its own user, and then becomes that user.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
     healthcheck: { test: ["CMD-SHELL", "pg_isready -U boardie -d boardie"], interval: 5s, timeout: 3s, retries: 20 }
 volumes:
   db:
   files:
+  tmp: # uploads, until they are complete

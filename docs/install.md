@@ -54,6 +54,12 @@ Remove the `db` service from `compose.yaml` and point `BOARDIE_DATABASE_URL` at
 your server. Versions 15 to 19 work. The user must own its database, because
 the app creates and updates its own tables when it starts.
 
+### What the containers may do
+
+In both compose files, the containers can only write to their volumes, and run without the
+special rights that Docker gives by default. If you change `BOARDIE_FILES` to another folder,
+mount a volume there.
+
 ### Without Docker
 
 `just build` makes one program for this computer's system in `./bin/boardie`, with the
@@ -76,6 +82,10 @@ BOARDIE_TRUSTED_PROXIES=172.26.0.0/16
 
 Only list proxies that you run. The app believes what they say about where a
 visitor is, and that decides which visits count as local.
+
+When `BOARDIE_URL` starts with `https://` and has no port, Boardie tells browsers to only use
+HTTPS for that host name, until 30 days after the last visit. That goes for every port, so
+give Boardie a host name of its own if something else there uses plain HTTP.
 
 ## Give it its own icon and window
 

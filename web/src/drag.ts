@@ -112,7 +112,7 @@ function where(d: Hold): Over | null {
     if (d.y > r.top + r.height / 2) lo = mid + 1
     else hi = mid
   }
-  return { list: best.dataset.list!, index: lo }
+  return { list: best.dataset.list!, index: lo + Number(best.dataset.first ?? 0) }
 }
 
 function move(e: PointerEvent) {

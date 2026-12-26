@@ -110,7 +110,7 @@ export class Cards extends Component<{ children: ComponentChildren }> {
 interface Size { w: number; h: number; old: HTMLElement[]; top: number }
 
 /** One list. It folds and unfolds, with what is in it at its own width all the time. */
-export class Panel extends Component<{ shut: boolean } & HTMLAttributes<HTMLElement> & Record<`data-${string}`, string | undefined>> {
+export class Panel extends Component<{ shut: boolean; own?: { current: HTMLElement | null } } & HTMLAttributes<HTMLElement> & Record<`data-${string}`, string | undefined>> {
   el: HTMLElement | null = null
   folding: Animation | null = null
 
@@ -158,8 +158,8 @@ export class Panel extends Component<{ shut: boolean } & HTMLAttributes<HTMLElem
   }
 
   override render() {
-    const { shut, children, ...rest } = this.props
-    return <section {...rest} class={'list' + (shut ? ' shut' : '')} ref={(el: HTMLElement | null) => { this.el = el }}>{children}</section>
+    const { shut, own, children, ...rest } = this.props
+    return <section {...rest} class={'list' + (shut ? ' shut' : '')} ref={(el: HTMLElement | null) => { this.el = el; if (own) own.current = el }}>{children}</section>
   }
 }
 

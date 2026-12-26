@@ -8,6 +8,7 @@ import { numberOf } from './codes'
 import { cancel, drag, dropped, ghost, missed, over, press } from './drag'
 import { fold, settle } from './folds'
 import { Cards, Name, Panel, Row } from './lists'
+import { windowed } from './near'
 import { recall, recent } from './recap'
 import { byPosition, canEdit, expectCard, loadBoard, run, shownBoard, states, touched, type ShownBoard, type Touch } from './store'
 import { toast } from './toast'
@@ -78,6 +79,41 @@ function Lists({ b }: { b: ShownBoard }) {
   )
 }
 
+const tall = new Map<string, number>() // heights of cards that were on the page
+const gap = 10, guess = 74, extra = 400 // px above and below the screen
+const heightOf = (c: Card) => (tall.get(c.id) ?? guess) + gap
+
+/** Which cards of a list exist: those on the screen, and a few around them. */
+function useNear(cards: Card[], el: { current: HTMLElement | null }): [number, number] {
+  const [top, setTop] = useState(0)
+  const high = innerHeight
+  const find = (y: number) => {
+    let i = 0, sum = 0
+    for (; i < cards.length; i++) { const h = heightOf(cards[i]!); if (sum + h > y) break; sum += h }
+    return i
+  }
+  const first = find(top - extra), last = Math.min(cards.length, find(top + high + extra) + 1)
+  const drawn = useRef([0, 0]); drawn.current = [first, last]
+  const now = useRef(cards); now.current = cards
+  useLayoutEffect(() => {
+    const box = el.current?.querySelector('.cards')
+    if (!box) return
+    const see = () => {
+      windowed.at = performance.now()
+      // Only when it gets close to the end of what exists.
+      let y = 0
+      for (let i = 0; i < drawn.current[0]!; i++) y += heightOf(now.current[i]!)
+      let end = y
+      for (let i = drawn.current[0]!; i < drawn.current[1]!; i++) end += heightOf(now.current[i]!)
+      if (y > 0 && box.scrollTop < y + 150 || drawn.current[1]! < now.current.length && box.scrollTop + box.clientHeight > end - 150) setTop(box.scrollTop)
+    }
+    box.addEventListener('scroll', see, { passive: true })
+    return () => box.removeEventListener('scroll', see)
+  }, [])
+  useLayoutEffect(() => { for (const x of el.current?.querySelectorAll<HTMLElement>('[data-card]:not(.lift)') ?? []) tall.set(x.dataset.card!, x.offsetHeight) }, [first, last])
+  return [first, last]
+}
+
 function Column({ list: l, cards, index, last, moving, gone }: { list: List; cards: Card[]; index: number; last: boolean; moving: boolean; gone?: boolean }) {
   const hole = useComputed(() => over.value?.list === l.id ? over.value.index : -1).value
   const aim = useComputed(() => drag.value?.kind === 'card' && over.value?.list === l.id).value
@@ -86,6 +122,7 @@ function Column({ list: l, cards, index, last, moving, gone }: { list: List; car
   const isRenaming = useComputed(() => renaming.value === l.id).value
   const menuOpen = useComputed(() => menu.value === l.id).value
   const isAdding = useComputed(() => adding.value === l.id).value
+  const el = useRef<HTMLElement | null>(null), [first, end] = useNear(cards, el)
   const hot = touched.value, saves = states.value
   // It stays open while somebody is busy in it, and collapses after that.
   const shut = l.collapsed && !gone && !isAdding && !isRenaming && !menuOpen
@@ -101,14 +138,18 @@ function Column({ list: l, cards, index, last, moving, gone }: { list: List; car
   const items: JSX.Element[] = []
   let n = 0
   const space = () => items.push(<div key="hole" class="hole" style={`height:${drag.peek()?.h ?? 0}px`} />)
-  for (const c of cards) {
+  const room = (key: string, from: number, to: number) => { let h = -gap; for (let i = from; i < to; i++) h += heightOf(cards[i]!); if (to > from) items.push(<div key={key} style={`flex:none;height:${h}px`} />) }
+  room('above', 0, first)
+  for (let i = 0; i < first; i++) if (cards[i]!.id !== lifted) n++
+  for (const c of cards.slice(first, end)) {
     const gone = c.id === lifted
     if (!gone && hole === n++) space()
     items.push(<Front key={c.id} card={c} lift={gone} edit={c.id === writing} touch={hot.get(c.id)} state={saves.get(c.id)} />)
   }
-  if (hole >= n) space()
+  if (hole >= n && end === cards.length) space()
+  room('below', end, cards.length)
   return (
-    <Panel shut={false} data-lc={l.color} data-list={gone ? undefined : l.id} data-title={l.name} data-over={l.cardLimit > 0 && cards.length > l.cardLimit ? 'y' : 'n'} aria-label={l.name} style={moving ? 'display:none' : ''}>
+    <Panel shut={false} own={el} data-first={String(first - (cards.findIndex((c) => c.id === lifted) < first && lifted ? 1 : 0))} data-lc={l.color} data-list={gone ? undefined : l.id} data-title={l.name} data-over={l.cardLimit > 0 && cards.length > l.cardLimit ? 'y' : 'n'} aria-label={l.name} style={moving ? 'display:none' : ''}>
       <div class="lh" onPointerDown={down}>
         {isRenaming
           ? <Edit aria-label="List name" take={focus} value={l.name} save={(name) => updateList(l.id, { name })} done={() => { renaming.value = null }} />

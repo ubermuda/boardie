@@ -570,6 +570,10 @@ func TestRequestLimit(t *testing.T) {
 	if !limited {
 		t.Fatal("the limit did nothing")
 	}
+	// Everything it asks for counts together.
+	a.fails(429, "GET", "/api/v1/archive", nil)
+	a.fails(429, "POST", "/api/v1/boards", obj{"title": "One more"})
+	a.fails(429, "POST", "/mcp", obj{})
 	b.ok("GET", "/api/v1/boards", nil, nil)
 }
 

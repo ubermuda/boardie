@@ -60,8 +60,13 @@ func TestPages(t *testing.T) {
 
 	stranger := in.from(outside)
 	for _, f := range []string{"/icon.svg", "/favicon.png", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png", "/apple-touch-icon.png", "/manifest.json"} {
-		if status, _, _ := stranger.send("GET", f, nil); status != 200 {
+		status, h, _ := stranger.send("GET", f, nil)
+		if status != 200 {
 			t.Errorf("%s: %d", f, status)
+		}
+		// Only what an install depends on is asked for each time.
+		if kept := h.Get("Cache-Control") != ""; kept == (f == "/manifest.json") {
+			t.Errorf("%s: kept by the browser: %v", f, kept)
 		}
 	}
 	// Pictures are sent compressed, and a browser only draws what says it is one.

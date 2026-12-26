@@ -55,6 +55,7 @@ type Server struct {
 	sessions  *scs.SessionManager
 	oidc      oidcClient
 	proxies   proxies
+	requests  *httprate.RateLimiter
 	huma      huma.API
 }
 
@@ -76,6 +77,9 @@ func New(d Deps) *Server {
 		writeError(w, http.StatusInternalServerError, oops)
 	}
 	s.sessions = m
+	s.requests = httprate.NewRateLimiter(d.Config.RequestsLimit, time.Minute, httprate.WithLimitHandler(func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusTooManyRequests, "Too many requests. Wait a moment and try again.")
+	}))
 	return s
 }
 
@@ -201,14 +205,18 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	w.Write([]byte("ok"))
 }
 
-// limit counts requests for each agent, or as in clientKey.
+// limit counts requests for each agent, or as in clientKey. The router calls this once for
+// every route, so the counter they share is made in New.
 func (s *Server) limit(next http.Handler) http.Handler {
-	return httprate.LimitBy(s.Config.RequestsLimit, time.Minute, func(r *http.Request) (string, error) {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key := s.clientKey(r)
 		if v := visitor(r.Context()); v.Actor.Automated() {
-			return string(v.Actor.AgentID), nil
+			key = string(v.Actor.AgentID)
 		}
-		return s.clientKey(r), nil
-	}, tooMany)(next)
+		if !s.requests.RespondOnLimit(w, r, key) {
+			next.ServeHTTP(w, r)
+		}
+	})
 }
 
 // clientKey tells visitors apart: by browser when it signed in before, and by address
@@ -220,10 +228,6 @@ func (s *Server) clientKey(r *http.Request) string {
 	a, _ := s.Network.Client(r)
 	return httprate.CanonicalizeIP(a.String())
 }
-
-var tooMany = httprate.WithLimitHandler(func(w http.ResponseWriter, r *http.Request) {
-	writeError(w, http.StatusTooManyRequests, "Too many requests. Wait a moment and try again.")
-})
 
 const (
 	seqHeader = "Boardie-Seq"

@@ -188,7 +188,7 @@ func (s *Site) load(ctx context.Context, at, code string) (b boot, name string, 
 // parts names the pieces of the app a page needs, besides the main one.
 func parts(b boot, at string) []string {
 	switch {
-	case b.Session.State != "open" || b.Session.AskLocal || at == "/reset" || at == "/approve" || strings.HasPrefix(at, "/join/"):
+	case b.Session.State != "open" || b.Session.AskLocal || b.Session.Person != nil && !b.Session.Person.Named || at == "/reset" || at == "/approve" || strings.HasPrefix(at, "/join/"):
 		return []string{"gate", "settings"}
 	case b.Card != nil || at == "/archive":
 		return []string{"rest"}

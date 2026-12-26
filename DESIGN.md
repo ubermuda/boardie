@@ -104,6 +104,12 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
   and while its menu is open, and always on a touch screen. It keeps its place while hidden,
   so nothing moves when it appears.
 - Board name and its menu on the left, everything else on the right.
+- The faces of the others on a board are next to its name, and open the window to share it. A
+  board that can only be read has an eye and "Read-only" beside them. On a phone that is only
+  the eye. There is no cog then, because there is nothing to set.
+- The person's own face is at the right end. Its menu says who is here, and leads to the
+  settings and to somebody else. On a phone *Settings* is only there, because the bar has no
+  room for both.
 - In a window of its own, the title bar or status bar above it has the same color, in the
   theme picked in the app.
 
@@ -321,8 +327,8 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
 - ★ On a touch screen they are in a menu instead, behind three dots in the same place.
 - ★ The oldest comment is first. The box to write one is under the newest, and stays in
   view while it is used. When it is out of sight, a button next to the title goes to it.
-- A person's face is an icon in the main color. An agent's is the logo of its app, a
-  picture, or its initial.
+- An agent's face is the logo of its app, a picture, or its initial. What people look like is
+  under "People".
 - ★ A logo has no ring around it. It is as its company draws it, in its own colors or in
   black or white, on a plain gray circle. Boardie only gives it to that app. A picture is drawn in the agent's color. Both are files,
   listed in `web/src/faces.ts`, so only the ones on screen are downloaded.
@@ -475,6 +481,7 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
   new. It has that name in its line instead of a number. What is new comes first, then a
   thin line that says "You stopped reading here", and then the rest. Without anything new
   there is no such line. "Show older" at the end goes further back.
+- It tells what agents, scripts, and other people did, and never what the person did.
 - ★ When more comes in, it lights up like a card that an agent changed, with the same
   color and times. Open, only the lines with something new do, or the heading when they are
   folded away. More in a row keeps the light on instead of flashing again. In a tab in the
@@ -548,6 +555,8 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
 - ★ One switch in Appearance turns all the extras for the seasons off.
 - Two or three short choices are a row of buttons in one gray bar, like the
   theme. Choices that need explaining are boxes with a radio button.
+- What is about the person is under *You*, which comes first. *People* and *Updates* are only
+  there for the owner.
 - On a phone the menu is a row of tabs without icons, the content isn't
   indented, a row keeps its button on the same line, an agent's two are under its text, and Copy is under the
   command. Tabs that don't fit scroll sideways and fade at the edge. A line
@@ -574,6 +583,17 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
   too busy.
 - Approving an agent asks two things: its access and its name. The line under the access
   says what it can do, and changes with the choice. Creating a key asks the same.
+- ★ What is about a person is centered: a big face, the title under it, one line of text,
+  and then the form. The face takes the place of the bird, because both together looked
+  strange. Until there is a name, it shows the bird in the color that was picked.
+- ★ "Who are you?" has the faces loose, without boxes, in two columns, also on a computer.
+  They are 104 px, with 48 px between the columns and 36 px between the rows. The name is
+  under the face. "Someone new" is the last one, with a plus.
+- Who has a password has a small lock on the face.
+- ★ Above the last buttons is a short trail of the bird's steps instead of a line, with the
+  same space above and below. ★ They appear one after the other, from left to right. That
+  happens once for each page, and not for people who ask their device for less motion.
+- ★ *Back* and the main button share that last line, one third and two thirds of it.
 - The first page is a choice between equal boxes. Each has an icon in place of the radio
   button, because a click goes straight on, and none is marked or filled as the main one.
 - Boxes to choose from have a thin line of 1 px, here and in Settings. The owner wasn't sure
@@ -583,6 +603,29 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
   screen readers skip it.
 - When the page opens, the cards fade in and rise a little, once, in 900 ms. The form is there from the first frame.
 - Below 861 px only the form is left. With less motion the cards stand still.
+
+## People
+
+- A person's face is their initial in white on a full circle in their own color, or their
+  picture. An agent's circle is pale, so the two can't be mixed up.
+- The eight colors for people are the hues of the agents, all equally dark. In dark mode the
+  circle is light and the letter dark. Someone new starts with a color that nobody has yet.
+- ★ What somebody else's agent does says whose it is, such as "Codex for Laura". The person's
+  own agents only have their name.
+- The person is "You" everywhere, also when it is about them: "Sam shared this board with you".
+- ★ *Share* is in the menu on the board name, with the icon that phones use for it.
+- ★ The window to share a board lists only who is on it, each with what they may do. *Add
+  someone* opens a menu with everybody else, and the way to invite somebody new.
+- ★ *Remove from board* is the last choice in the menu of a person's access, under a line. It
+  asks nothing, because adding them again undoes it. Leaving a board asks, because there is no
+  way back without somebody's help.
+- A choice in that menu has a line under it that says what it allows. Use `text` in `<Choose>`.
+- Up to four faces show, on top of each other. With more, the last circle has how many.
+- What can't be changed looks like text: no button, no hand cursor, and no empty places that
+  ask to be filled.
+- ★ Without any board there is the bird building its nest, above the button for the first
+  one. It is a picture of its own (`web/src/nest.svg`), and follows the theme.
+- An invite is a plain address to send to somebody, and is only shown once.
 
 ## Emails
 

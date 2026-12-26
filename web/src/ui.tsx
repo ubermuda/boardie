@@ -3,8 +3,9 @@ import type { ComponentChildren, FunctionComponent } from 'preact'
 import { h } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { signal } from '@preact/signals'
-import { Bot, ChevronDown, ChevronsRightLeft, Ellipsis, Settings, type IconNode, MessageSquare, Paperclip, Plus as PlusShape, SquareCheck, TextAlignStart, User, X } from 'lucide'
-import { states } from './store'
+import { Bot, ChevronDown, ChevronsRightLeft, Ellipsis, Settings, type IconNode, MessageSquare, Paperclip, Plus as PlusShape, SquareCheck, TextAlignStart, X } from 'lucide'
+import { mine, session, states } from './store'
+import type { ActorRef, PersonRef } from './types'
 
 export type Svg = { size?: number; label?: string }
 /** An icon from Lucide, with lines of the same thickness at every size. */
@@ -24,7 +25,6 @@ export const bird = { box: '108 125 1010 1010', body: 'M487.9 483.6C490.3 336.1 
 export const Logo = ({ size = 26, flaps = false }: { size?: number; flaps?: boolean }) => <svg class={'logo' + (flaps ? ' flaps' : '')} width={size} height={size} viewBox={bird.box} aria-hidden="true"><path fill-rule="evenodd" d={bird.body + 'M783.9 374.6a50.2 50.2 0 1 0 100.4 0a50.2 50.2 0 1 0 -100.4 0Z'} /><path d={bird.wing} /></svg>
 export const Text = icon(TextAlignStart)
 export const Check = icon(SquareCheck)
-export const Person = icon(User, 18)
 export const Speech = icon(MessageSquare)
 export const Clip = icon(Paperclip)
 
@@ -124,13 +124,24 @@ export function when(at: string): string {
 export const Time = ({ at }: { at: string }) => <time class="hint" dateTime={at} data-tip={new Date(at).toLocaleString()}>{when(at)}</time>
 
 const Robot = icon(Bot, 16, 1.8)
-/** Marks what an agent or script did. */
-/** An agent's or script's round face, in its own color. */
 /** An agent's face: its logo or picture, or its first letter when it has none. */
 export const Face = ({ name, color, icon }: { name: string; color: string | undefined; icon: string | undefined }) => {
   const logo = logos[icon ?? ''], file = (logo ?? pictures[icon ?? ''])?.file
   return <span class={logo ? 'face auto logoed' : 'face auto'} data-f={color} aria-hidden="true">{logo?.colors ? <img src={logo.file} alt="" /> : file ? <i style={`--file:url("${file}")`} /> : name.slice(0, 1).toUpperCase()}</span>
 }
+/** A person's round face: their picture, or the first letter of their name on their own color. */
+export const Mug = ({ p, class: c = '' }: { p: { name: string; id?: string | undefined; color?: string | undefined; picture?: string | undefined }; class?: string }) => <span class={'face who ' + c} data-f={p.color} aria-hidden="true">{p.picture ? <img src={`/api/v1/people/${p.id}/picture/${p.picture}`} alt="" /> : [...p.name][0]?.toUpperCase()}</span>
+/** The face of whoever did something. */
+export const By = ({ a }: { a: ActorRef }) => a.automated ? <Face name={a.name} color={a.color} icon={a.icon} /> : <Mug p={{ ...a, id: a.personId! }} />
+/** The faces of a few people, on top of each other. */
+export const Heads = ({ people, most = 4 }: { people: PersonRef[]; most?: number }) => {
+  const shown = people.length > most ? people.slice(0, most - 1) : people
+  return <span class="heads" aria-hidden="true">{shown.map((p) => <span key={p.id}><Mug p={p} /></span>)}{people.length > shown.length && <span><span class="face others">+{people.length - shown.length}</span></span>}</span>
+}
+/** Everyone on a board, except whoever is looking at it. */
+export const others = (all: PersonRef[] | undefined) => (all ?? []).filter((p) => p.id !== session.value.person?.id)
+export const list = (names: string[]) => new Intl.ListFormat('en').format(names)
+/** Marks what an agent or script did. */
 export const Auto = () => <span class="bot" data-tip="Automated"><Robot label="Automated" /></span>
 /** Two or three short choices. The marker slides to the one that is picked. */
 export function Seg<T extends string>({ label, options, value, pick, class: c = '' }: { label: string; options: { id: T; label: string; icon?: FunctionComponent<Svg> }[]; value: T; pick: (id: T) => void; class?: string }) {
@@ -152,7 +163,10 @@ export function Seg<T extends string>({ label, options, value, pick, class: c = 
     </div>
   )
 }
-export const who = (a: { name: string; automated: boolean }) => a.automated ? a.name : 'You'
+export const who = (a: ActorRef) => mine(a) ? 'You' : a.name
+/** Whose agent or script it is, when it is somebody else's. */
+export const whose = (a: ActorRef) => a.automated && a.for && a.personId !== session.value.person?.id ? 'for ' + a.for : ''
+export const nameOf = (a: ActorRef) => [who(a), whose(a)].filter(Boolean).join(' ')
 export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 
 /**

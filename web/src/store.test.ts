@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { archiveCard, createCard, moveCard, newId, renameCard, spot } from './actions'
-import { aboutToMove, boardID, boardPath, cardID, cardPath, internals, online, problem, shownBoard, shownCard } from './store'
+import { aboutToMove, boardID, boardPath, cardID, cardPath, internals, online, problem, session, shownBoard, shownCard } from './store'
 import { shownToast } from './toast'
 import type { Card, Event } from './types'
 
@@ -179,5 +179,38 @@ describe('codes', () => {
     internals.apply(event(3, { ...made, code: 'HOME-4' }))
     expect(cardPath(made.id)).toBe('/b/HOME-4')
     await settle()
+  })
+})
+
+describe('somebody else', () => {
+  const me = { id: 'me', name: 'Laura', color: 'blue' }, them = { id: 'them', name: 'Sam', color: 'rose' }
+  const about = (seq: number, type: string, changes: object[], more = {}) => internals.apply({ seq, type, boardId: 'b', actor: { name: 'Sam', personId: 'them', automated: false }, at: '', changes, ...more } as unknown as Event)
+  beforeEach(() => {
+    session.value = { state: 'open', person: me } as typeof session.value
+    internals.keepBoard({ ...view(), role: 'write', people: [{ ...me, role: 'write' }, { ...them, role: 'admin' }] } as Parameters<typeof internals.keepBoard>[0])
+  })
+
+  it('changes what the person may do on a board', () => {
+    about(5, 'board.shared', [{ kind: 'member', id: 'me', value: { ...me, role: 'read' } }])
+    const b = shownBoard('b').value!
+    expect(b.role).toBe('read')
+    expect(b.people).toHaveLength(2)
+  })
+
+  it('joins and leaves a board', () => {
+    about(5, 'board.shared', [{ kind: 'member', id: 'k', value: { id: 'k', name: 'Kim', color: 'teal', role: 'read' } }])
+    expect(shownBoard('b').value!.people!.map((p) => p.name)).toContain('Kim')
+    about(6, 'board.shared', [{ kind: 'member', id: 'k' }])
+    expect(shownBoard('b').value!.people!.map((p) => p.name)).not.toContain('Kim')
+  })
+
+  it('takes a board away', () => {
+    about(5, 'board.removed', [])
+    expect(shownBoard('b').value).toBeFalsy()
+  })
+
+  it('has a new name everywhere', () => {
+    about(5, 'person.changed', [{ kind: 'person', id: 'them', value: { ...them, name: 'Samuel' } }], { boardId: undefined })
+    expect(shownBoard('b').value!.people!.map((p) => p.name)).toContain('Samuel')
   })
 })

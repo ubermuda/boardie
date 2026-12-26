@@ -1,17 +1,17 @@
 // The pages in front of the boards: first run, signing in, a new password, and
 // approving an agent or the command line tool.
-import { Check, DoorOpen, Link, SquareTerminal, UserRound, X } from 'lucide'
+import { Check, DoorOpen, Link, Lock, Plus as Cross, SquareTerminal, UserRound, X } from 'lucide'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
-import { ApiError, call } from './api'
+import { ApiError, call, get } from './api'
 import { Drift } from './drift'
 import { fromCli } from './router'
 import { session } from './store'
-import { about, Access, Networks, shownWhere, Tick } from './settings'
-import type { Agent, Asking, SignInSettings } from './types'
-import { Act, bird, focus, icon, Logo, saving, Wait } from './ui'
+import { about, Access, type Hue, Hues, hues, Networks, shownWhere, Tick } from './settings'
+import type { Agent, Asking, Invited, Session, SignInSettings } from './types'
+import { Act, bird, focus, icon, Logo, Mug, saving, Wait } from './ui'
 
-const Terminal = icon(SquareTerminal, 28, 1.9), Joined = icon(Link, 20), Done = icon(Check, 20, 2.6), Failed = icon(X, 20, 2.6), Account = icon(UserRound, 20), Open = icon(DoorOpen, 20)
+const Terminal = icon(SquareTerminal, 28, 1.9), Joined = icon(Link, 20), Done = icon(Check, 20, 2.6), Failed = icon(X, 20, 2.6), Account = icon(UserRound, 20), Open = icon(DoorOpen, 20), Locked = icon(Lock), New = icon(Cross, 34, 2)
 
 /** The bird above a title, which winks now and then. Its eye is a real hole, because what is behind it moves. */
 const Bird = () => (
@@ -23,7 +23,7 @@ const Bird = () => (
 
 export function Gate({ at }: { at: string }) {
   const s = session.value
-  const page = at === 'sign-in' && fromCli ? <Connected /> : at === 'reset' ? <Reset /> : at === 'approve' && s.signedIn ? <Approve /> : s.state === 'setup' ? <SetUp /> : s.askLocal ? <AskLocal /> : <SignIn />
+  const page = at === 'sign-in' && fromCli ? <Connected /> : at === 'reset' ? <Reset /> : at === 'join' ? <Join /> : s.state === 'setup' ? <SetUp /> : s.state === 'who' ? <Who /> : s.state !== 'open' ? <SignIn /> : !s.person!.named ? <YourName /> : s.askLocal ? <AskLocal /> : <Approve />
   return <div class="kb sides"><main class="gate">{page}</main><Drift /></div>
 }
 
@@ -31,8 +31,15 @@ export function Gate({ at }: { at: string }) {
 function next() {
   const to = new URLSearchParams(location.search).get('next')
   if (to?.startsWith('/') && !to.startsWith('//') && !to.includes('\\')) return location.assign(to)
-  if (location.pathname === '/sign-in' || location.pathname === '/reset') return location.assign('/')
+  if (/^\/(sign-in|reset|join)/.test(location.pathname)) return location.assign('/')
   location.reload()
+}
+
+/** Goes on to the next question, or to the boards when there is none left. */
+async function onward() {
+  const s = await get<Session>('/session')
+  if (s.state === 'open' && s.person!.named && !s.askLocal) next()
+  else session.value = s
 }
 
 function useSend() {
@@ -45,6 +52,8 @@ function useSend() {
   return { send, busy, setError, alert: error && <p role="alert" class="alert">{error}</p> }
 }
 
+let fresh = false // just set up, so there are no boards yet
+
 /** Two ways to use the app, side by side. Neither is the default. */
 function SetUp() {
   const [at, go] = useState<'choose' | 'account' | 'without'>('choose'), back = () => go('choose')
@@ -53,14 +62,15 @@ function SetUp() {
   if (at === 'without') return session.value.notLocal === 'hidden' ? <CountHidden back={back} /> : <NotYet back={back} />
   const without = async () => {
     if (!session.value.canSkip) return go('without')
-    if (await send(() => call('POST', '/setup/skip'))) next()
+    fresh = true
+    await send(() => call('POST', '/setup/skip').then(onward))
   }
   return (
     <section>
-      <Bird /><div><h1>Set up your boards</h1><p class="hint big">Choose how you get in. You can change this later in settings.</p></div>
+      <Bird /><div><h1>Set up your boards</h1><p class="hint big">Choose how people get in. You can change this later in settings.</p></div>
       <div class="opts ways">
-        <button type="button" class="opt" disabled={busy} onClick={() => go('account')}><Account /><span><span class="strong">Create an account</span><span class="hint">Sign in with an email and password, from any network. Sign-in can be turned off for your local network.</span></span></button>
-        <button type="button" class="opt" {...saving(busy)} onClick={without}><Open /><span><span class="strong">Go without an account</span><span class="hint">No sign-in on your local network: anyone on it can open the app and change everything.{session.value.notLocal !== 'hidden' && ' Nobody gets in from a public network.'}</span></span></button>
+        <button type="button" class="opt" disabled={busy} onClick={() => go('account')}><Account /><span><span class="strong">Create an account</span><span class="hint">Everyone signs in with their own email and password, from any network. You invite who you want.</span></span></button>
+        <button type="button" class="opt" {...saving(busy)} onClick={without}><Open /><span><span class="strong">Go without an account</span><span class="hint">On your local network, people just pick who they are: anyone on it can get in and add themselves.{session.value.notLocal !== 'hidden' && ' Nobody gets in from a public network.'}</span></span></button>
       </div>
       {alert}
     </section>
@@ -82,9 +92,9 @@ function CountHidden({ back }: { back: () => void }) {
     <section>
       <Bird /><h1>Go without an account</h1>
       <p>Docker hides where visits come from, so Boardie can’t tell your local network from a public one. Without an account, it counts every visit that Docker hides as local.</p>
-      <p>Anyone who can reach the app then gets in and can change everything. That includes people on a public network, if it can be reached from there.</p>
+      <p>Anyone who can reach the app then gets in, and can pick who they are or add themselves. That includes people on a public network, if it can be reached from there.</p>
       {alert}
-      <Act class="btn" act={async () => { const ok = await send(() => call('POST', '/setup/skip', { hiddenIsLocal: true })); if (ok) next(); return ok }}>Open your boards</Act>
+      <Act class="btn" act={() => { fresh = true; return send(() => call('POST', '/setup/skip', { hiddenIsLocal: true }).then(onward)) }}>Open your boards</Act>
       <button class="btn sec" type="button" onClick={back}>Back</button>
     </section>
   )
@@ -102,14 +112,14 @@ function NewAccount({ back }: { back: () => void }) {
       e.preventDefault()
       if (!email.includes('@') || !password) return setError('Enter your email and password.')
       if (password.length < 10) return setError('Use at least 10 characters for the password.')
-      if (await send(() => call('POST', '/setup', { email, password }))) session.value = { ...session.value, state: 'open', signedIn: true, askLocal: true }
+      fresh = true
+      send(() => call('POST', '/setup', { email, password }).then(onward))
     }}>
-      <Bird /><div><h1>Set up your boards</h1><p class="hint big">Create the one account for this install. After this, nobody else can sign up.</p></div>
-      <div><label class="l" for="se">Email</label><input class="field" id="se" type="email" autocomplete="username" ref={focus} value={email} onInput={(e) => setEmail(e.currentTarget.value)} /></div>
-      <div><label class="l" for="sp">Password</label><input class="field" id="sp" type="password" autocomplete="new-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} /><p class="hint" style="margin-top:6px">At least 10 characters.</p></div>
+      <Bird /><div><h1>Set up your boards</h1><p class="hint big">Create your own account first. You can invite others later, and nobody else can sign up.</p></div>
+      <Email value={email} set={setEmail} first />
+      <Password value={password} set={setPassword} fresh />
       {alert}
-      <button class="btn" type="submit" {...saving(busy)}>Continue</button>
-      <button class="btn sec" type="button" onClick={back}>Back</button>
+      <End back={back}><button class="btn" type="submit" {...saving(busy)}>Continue</button></End>
     </form>
   )
 }
@@ -128,43 +138,144 @@ function AskLocal() {
   )
 }
 
+type Send = ReturnType<typeof useSend>['send']
+const Provider = ({ kind, send, body }: { kind: string; send: Send; body?: object }) => <Act class={kind} act={() => send(async () => { location.assign((await call<{ url: string }>('POST', '/oidc/start', { next: new URLSearchParams(location.search).get('next') ?? undefined, ...body })).data.url) })}>Continue with {session.value.oidcName}</Act>
+const NoProvider = () => <><p class="hint">If {session.value.oidcName ?? 'what you signed in with before'} doesn’t work any more, run this on the server for a link to choose a password:</p><p class="addr">boardie reset-password</p></>
+
+const Email = ({ value, set, first }: { value: string; set: (v: string) => void; first?: boolean }) => <div><label class="l" for="ie">Email</label><input class="field" id="ie" type="email" autocomplete="username" ref={first ? focus : undefined} value={value} onInput={(e) => set(e.currentTarget.value)} /></div>
+const Password = ({ value, set, fresh, first }: { value: string; set: (v: string) => void; fresh?: boolean; first?: boolean }) => <div><label class="l" for="ip">Password</label><input class="field" id="ip" type="password" autocomplete={fresh ? 'new-password' : 'current-password'} ref={first ? focus : undefined} value={value} onInput={(e) => set(e.currentTarget.value)} />{fresh && <p class="hint under">At least 10 characters.</p>}</div>
+
+function Forgot({ back }: { back: () => void }) {
+  const [email, setEmail] = useState(''), [sent, setSent] = useState(false), { send, busy, alert } = useSend()
+  return (
+    <form onSubmit={async (e) => { e.preventDefault(); if (await send(() => call('POST', '/password/forgot', { email }))) setSent(true) }}>
+      <Bird /><h1>Choose a new password</h1>
+      {!session.value.canEmail ? <><p>This install can’t send email. Whoever runs it can get you a link with this, on the server:</p><p class="addr">boardie reset-password you@example.com</p><p class="hint">With Docker Compose: docker compose exec app boardie reset-password you@example.com</p></>
+        : sent ? <p>If somebody here has that address, a link is on its way, unless one was sent in the last 5 minutes. It works once, for one hour.</p>
+        : <><Email value={email} set={setEmail} first />{alert}<button class="btn" type="submit" {...saving(busy)}>Email me a link</button></>}
+      <button class="btn sec" type="button" onClick={back}>Back</button>
+    </form>
+  )
+}
+
+/* Who somebody is: picked, added, or invited. */
+
+const Steps = () => <svg class="steps" width="142" height="15" viewBox="0 0 142 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{[...Array(9).keys()].map((i) => <g key={i} style={`--i:${i}`} transform={`translate(${7 + 16 * i} ${i % 2 ? 4.5 : 10.5}) rotate(${i % 2 ? 82 : 98})`}><path d="M0 4.5V-4M0 1L-3.2-2.6M0 1L3.2-2.6" /></g>)}</svg>
+/** The buttons at the end, side by side, with a trail of the bird above them. */
+const End = ({ back, children }: { back?: (() => void) | undefined; children: ComponentChildren }) => <><Steps /><div class="duo">{back && <button class="btn sec" type="button" onClick={back}>Back</button>}{children}</div></>
+/** The bird is there until there is a name. */
+const Meet = ({ name, color, picture, id }: { name: string; color: string; picture?: string | undefined; id?: string }) => <div class="meet">{name.trim() ? <Mug p={{ name: name.trim(), color: color as Hue, picture, ...(id && { id }) }} /> : <span class="face who" data-f={color}><Logo size={58} /></span>}</div>
+
+function Named({ title, text, name: was = '', color: first, label, back, save }: { title: string; text: string; name?: string; color: string; label: string; back?: () => void; save: (name: string, color: Hue) => Promise<unknown> }) {
+  const [name, setName] = useState(was), [color, setColor] = useState(first as Hue), { send, busy, setError, alert } = useSend()
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); if (!name.trim()) return setError('Enter your name.'); send(() => save(name.trim(), color)) }}>
+      <Meet name={name} color={color} /><div><h1>{title}</h1><p class="hint big">{text}</p></div>
+      <div><label class="l" for="wn">Name</label><input class="field" id="wn" autocomplete="given-name" maxLength={80} ref={focus} value={name} onInput={(e) => setName(e.currentTarget.value)} /></div>
+      <Hues value={color} pick={setColor} />
+      {alert}
+      <End back={back}><button class="btn" type="submit" {...saving(busy)}>{label}</button></End>
+    </form>
+  )
+}
+
+const seen = 'Others see this next to what you change.'
+/** Asked once: Boardie didn’t need it before. */
+function YourName({ id, color = session.value.person?.color ?? 'blue' }: { id?: string; color?: string }) {
+  return <Named title="What’s your name?" text={fresh ? seen : 'Boardie can now be used by several people. All your boards are still yours, and nobody else sees them until you share them.'} color={color} label={session.value.askLocal ? 'Continue' : 'Open your boards'}
+    save={async (name, color) => { if (id) await call('POST', `/people/${id}/pick`); await call('PATCH', '/me', { name, color }); await onward() }} />
+}
+
+function Who() {
+  const all = session.value.people ?? [], [at, go] = useState(''), { send, busy, alert } = useSend(), back = () => go('')
+  const one = all[0], person = all.find((p) => p.id === at)
+  if (all.length === 1 && !one!.named && !one!.locked) return <YourName id={one!.id} color={one!.color} />
+  if (at === 'new') return <Named title="Nice to meet you" text={seen} color={hues.find((c) => !all.some((p) => p.color === c)) ?? 'blue'} label="Continue" back={back} save={async (name, color) => { await call('POST', '/people', { name, color }); await onward() }} />
+  if (person) return <Enter p={person} back={back} />
+  return (
+    <section class="asks">
+      <Bird /><div><h1>Who are you?</h1><p class="hint big">This device will remember it.</p></div>
+      <div class="people">
+        {all.map((p) => <button key={p.id} type="button" disabled={busy} onClick={() => p.locked ? go(p.id) : send(async () => { await call('POST', `/people/${p.id}/pick`); await onward() })}><i><Mug p={p} />{p.locked && <span class="lock"><Locked label="Needs a password" /></span>}</i>{p.name}</button>)}
+        <button type="button" disabled={busy} onClick={() => go('new')}><i><span class="face plus"><New /></span></i>Someone new</button>
+      </div>
+      {alert}
+    </section>
+  )
+}
+
+/** Somebody who has to show that it is them. */
+function Enter({ p, back }: { p: NonNullable<Session['people']>[number]; back: () => void }) {
+  const [password, setPassword] = useState(''), [forgot, setForgot] = useState(false), { send, busy, alert } = useSend(), { send: start, alert: other } = useSend()
+  if (forgot) return <Forgot back={() => setForgot(false)} />
+  const face = <><Meet {...p} /><h1>Hi {p.name}</h1></>
+  if (p.oidc) return <section>{face}{other}{!session.value.oidcName && <NoProvider />}<End back={back}>{session.value.oidcName && <Provider kind="btn" send={start} />}</End></section>
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); send(async () => { await call('POST', `/people/${p.id}/pick`, { password }); await onward() }) }}>
+      {face}
+      <Password value={password} set={setPassword} first />
+      {alert}
+      <End back={back}><button class="btn" type="submit" {...saving(busy)}>Continue</button></End>
+      <button class="link" type="button" onClick={() => setForgot(true)}>Forgot your password?</button>
+    </form>
+  )
+}
+
+/** Where the link of an invite leads. */
+function Join() {
+  const code = location.pathname.split('/')[2] ?? '', { oidcName } = session.value
+  const [ask, setAsk] = useState<Invited | null>(null), [name, setName] = useState(''), [email, setEmail] = useState(''), [password, setPassword] = useState('')
+  const { send, busy, setError, alert } = useSend(), { send: start, alert: other } = useSend()
+  useEffect(() => {
+    const failed = new URLSearchParams(location.search).get('oidc')
+    send(async () => { const { data } = await call<Invited>('GET', '/invites/' + encodeURIComponent(code)); setAsk(data); setName(data.name) }).then((ok) => { if (ok && failed) setError(failed === 'taken' ? `This ${oidcName} account is already connected to somebody else here.` : `Signing in with ${oidcName} didn’t work. Try again.`) })
+  }, [])
+  if (!ask) return alert ? <section><Bird /><h1>This link doesn’t work any more</h1><p>An invite works once, for 7 days. Ask for a new one.</p><a class="btn" data-plain href="/">Open Boardie</a></section> : <Wait />
+  return (
+    <form onSubmit={async (e) => {
+      e.preventDefault()
+      if (!name.trim() || !email.includes('@') || !password) return setError('Enter your name, email, and password.')
+      if (password.length < 10) return setError('Use at least 10 characters for the password.')
+      if (await send(() => call('POST', `/invites/${encodeURIComponent(code)}/join`, { name: name.trim(), email, password }))) next()
+    }}>
+      <Meet name={name} color={ask.color} /><div><h1>Join {ask.by}’s Boardie</h1><p class="hint big">You get your own boards, and see the ones that are shared with you.</p></div>
+      <div><label class="l" for="wn">Name</label><input class="field" id="wn" autocomplete="given-name" maxLength={80} value={name} onInput={(e) => setName(e.currentTarget.value)} /></div>
+      <Email value={email} set={setEmail} first />
+      <Password value={password} set={setPassword} fresh />
+      {alert || other}
+      <End><button class="btn" type="submit" {...saving(busy)}>Join</button></End>
+      {oidcName && <Provider kind="btn sec" send={start} body={{ invite: code, name: name.trim() }} />}
+    </form>
+  )
+}
+
 function SignIn() {
   const s = session.value
-  const [email, setEmail] = useState(''), [password, setPassword] = useState(''), [forgot, setForgot] = useState(false), [sent, setSent] = useState(false)
+  const [email, setEmail] = useState(''), [password, setPassword] = useState(''), [forgot, setForgot] = useState(false)
   const { send, busy, setError, alert } = useSend(), { send: start, alert: other } = useSend()
   useEffect(() => {
     const e = new URLSearchParams(location.search).get('oidc')
-    if (e) setError(e === 'not-linked' ? `This ${s.oidcName} account isn’t the one connected here.${s.noPassword ? '' : ' To use it, sign in with your password and connect it in settings.'}` : `Signing in with ${s.oidcName} didn’t work. Try again.`)
+    if (e) setError(e === 'not-linked' ? `This ${s.oidcName} account isn’t connected to anyone here.${s.noPassword ? '' : ' To use it, sign in with your password and connect it in settings.'}` : `Signing in with ${s.oidcName} didn’t work. Try again.`)
   }, [])
-  const provider = (kind: string) => s.oidcLinked && <Act class={kind} act={() => start(async () => { location.assign((await call<{ url: string }>('POST', '/oidc/start', { next: new URLSearchParams(location.search).get('next') ?? undefined })).data.url) })}>Continue with {s.oidcName}</Act>
-  if (s.noPassword && (s.oidcLinked || s.state === 'open')) return (
+  const provider = (kind: string) => s.oidcLinked && <Provider kind={kind} send={start} />
+  if (s.noPassword && s.oidcLinked) return (
     <section>
-      <Bird /><h1>{s.oidcLinked ? 'Sign in' : 'Choose a password first'}</h1>
+      <Bird /><h1>Sign in</h1>
       {alert || other}
       {provider('btn')}
-      <p class={s.oidcLinked ? 'hint' : ''}>{s.oidcLinked ? `If ${s.oidcName} doesn’t work any more` : 'What you signed in with before isn’t set up any more. To sign in again'}, run this on the server for a link to choose a password:</p>
-      <p class="addr">boardie reset-password</p>
+      <NoProvider />
     </section>
   )
   if (s.noPassword) return (
     <section>
       <Bird /><h1>Open this from your local network</h1>
-      <p>This install has no account, so nobody can sign in from a public network. On your local network it opens without sign-in, and there you can add an email and password in settings.</p>
+      <p>Nobody here has a password, so nobody can sign in from a public network. On your local network you can get in without one, and add an email and password in settings.</p>
       {alert}
       <p class="hint">If you are on that network and still see this, run this on the server for a link to choose a password:</p>
       <p class="addr">boardie reset-password</p>
     </section>
   )
-  const address = <div><label class="l" for="ie">Email</label><input class="field" id="ie" type="email" autocomplete="username" ref={focus} value={email} onInput={(e) => setEmail(e.currentTarget.value)} /></div>
-  if (forgot) return (
-    <form onSubmit={async (e) => { e.preventDefault(); if (await send(() => call('POST', '/password/forgot', { email }))) setSent(true) }}>
-      <Bird /><h1>Choose a new password</h1>
-      {!s.canEmail ? <><p>This install can’t send email. Run this on the server to get a link:</p><p class="addr">boardie reset-password</p><p class="hint">With Docker Compose: docker compose exec app boardie reset-password</p></>
-        : sent ? <p>If that’s the address of the account, a link is on its way, unless one was sent in the last 5 minutes. It works once, for one hour.</p>
-        : <>{address}{alert}<button class="btn" type="submit" {...saving(busy)}>Email me a link</button></>}
-      <button class="btn sec" type="button" onClick={() => { setForgot(false); setSent(false) }}>Back to sign-in</button>
-    </form>
-  )
+  if (forgot) return <Forgot back={() => setForgot(false)} />
   return (
     <form onSubmit={async (e) => {
       e.preventDefault()
@@ -172,8 +283,8 @@ function SignIn() {
       if (await send(() => call('POST', '/session', { email, password }))) next()
     }}>
       <Bird /><h1>Sign in</h1>
-      {address}
-      <div><label class="l" for="ip">Password</label><input class="field" id="ip" type="password" autocomplete="current-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} /></div>
+      <Email value={email} set={setEmail} first />
+      <Password value={password} set={setPassword} />
       {alert || other}
       <button class="btn" type="submit" {...saving(busy)}>Sign in</button>
       {provider('btn sec')}
@@ -184,14 +295,14 @@ function SignIn() {
 
 function Reset() {
   // What was done is also kept for a reload, which follows when this browser was signed in.
-  const [token] = useState(() => location.hash.slice(1)), [email, setEmail] = useState(''), [password, setPassword] = useState(''), [pause, setPause] = useState(false), [done, setDone] = useState<string>(history.state?.reset)
+  const [token] = useState(() => location.hash.slice(1)), [first] = useState(() => location.search.startsWith('?new')), [email, setEmail] = useState(''), [password, setPassword] = useState(''), [pause, setPause] = useState(false), [done, setDone] = useState<string>(history.state?.reset)
   const { send, busy, alert } = useSend()
-  if (done || !token) return <section><Bird /><h1>{done ? 'Password changed' : 'This link is incomplete'}</h1><p>{!done ? 'Open the whole link, or ask for a new one.' : done === 'paused' ? 'Your agents and scripts are paused. Sign in with your new password to check them, and to resume those you trust.' : 'Sign in with your new password. Agents and scripts still have access. You can check them in settings.'}</p><a class="btn" data-plain href={done === 'paused' ? '/sign-in?next=/settings' : '/sign-in'}>Sign in</a></section>
+  if (done || !token) return <section><Bird /><h1>{done ? 'Password changed' : 'This link is incomplete'}</h1><p>{!done ? 'Open the whole link, or ask for a new one.' : done === 'paused' ? 'Your agents and scripts are paused. Sign in with your new password to check them, and to resume those you trust.' : 'Sign in with your new password. Agents and scripts still have access. You can check them in settings.'}</p><a class="btn" data-plain href={done === 'paused' ? '/sign-in?next=/settings/agents' : '/sign-in'}>Sign in</a></section>
   return (
-    <form onSubmit={async (e) => { e.preventDefault(); if (await send(() => call('POST', '/password/reset', { token, password, pauseAgents: pause, ...(session.value.noPassword && { email }) }))) { const did = pause ? 'paused' : 'kept'; history.replaceState({ reset: did }, '', '/reset'); setDone(did) } }}>
+    <form onSubmit={async (e) => { e.preventDefault(); if (await send(() => call('POST', '/password/reset', { token, password, pauseAgents: pause, ...(first && { email }) }))) { const did = pause ? 'paused' : 'kept'; history.replaceState({ reset: did }, '', '/reset'); setDone(did) } }}>
       <Bird /><h1>Choose a new password</h1>
-      {session.value.noPassword && <div><label class="l" for="re">Email</label><input class="field" id="re" type="email" autocomplete="username" value={email} onInput={(e) => setEmail(e.currentTarget.value)} /></div>}
-      <div><label class="l" for="rp">New password</label><input class="field" id="rp" type="password" autocomplete="new-password" ref={focus} value={password} onInput={(e) => setPassword(e.currentTarget.value)} /><p class="hint" style="margin-top:6px">At least 10 characters. You’ll be signed out everywhere.</p></div>
+      {first && <Email value={email} set={setEmail} first />}
+      <div><label class="l" for="rp">New password</label><input class="field" id="rp" type="password" autocomplete="new-password" ref={first ? undefined : focus} value={password} onInput={(e) => setPassword(e.currentTarget.value)} /><p class="hint" style="margin-top:6px">At least 10 characters. You’ll be signed out everywhere.</p></div>
       <Tick on={pause} set={setPause} label="Pause all agents and scripts" hint="Do this if someone else may have gotten in. You can resume them in settings." />
       {alert}
       <button class="btn" type="submit" {...saving(busy)}>Save password</button>

@@ -21,6 +21,7 @@ type Session struct {
 	State       string `json:"state" enum:"setup,signed-out,who,open" doc:"setup: nobody uses this install yet. who: people here can pick who they are, without signing in. open: the boards can be used."`
 	Person      *Me    `json:"person,omitempty" doc:"Who you are, or whose agent or script"`
 	People      []Who  `json:"people,omitempty" doc:"With who: those to pick from"`
+	Picks       bool   `json:"picks,omitempty" doc:"People can pick who they are here, without signing in"`
 	ReadOnly    bool   `json:"readOnly,omitempty" doc:"This agent or script can see everything on the boards, and change nothing"`
 	Version     string `json:"version" doc:"Such as 1.2.3, or 1.2.3+4 with 4 changes after that release. dev when that isn’t known."`
 	Released    bool   `json:"released" doc:"False when somebody built this version themselves"`
@@ -80,6 +81,9 @@ func (s *Server) Session(ctx context.Context) (Session, error) {
 		}
 		out.Person = &Me{PersonRef: p.PersonRef, Owner: p.Owner(), Named: p.Named, HasPassword: p.PasswordHash != ""}
 		out.OIDCLinked = s.oidcLinked(p)
+		if out.Picks, err = s.trusts(ctx, v); err != nil {
+			return out, err
+		}
 		if v.Person.Owner() && v.Person.ID != "" {
 			out.AskLocal = a.LocalSignIn == access.NotChosen
 			out.Update, err = s.Updates.Notice(ctx)
@@ -95,7 +99,7 @@ func (s *Server) Session(ctx context.Context) (Session, error) {
 		return out, err
 	}
 	if pick {
-		out.State = "who"
+		out.State, out.Picks = "who", true
 	}
 	out.NoPassword = true
 	for _, p := range people {

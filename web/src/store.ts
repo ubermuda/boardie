@@ -7,12 +7,12 @@ import { ApiError, call, get, Unreachable, type Answer } from './api'
 import { numberOf } from './codes'
 import { folded } from './folds'
 import { path } from './router'
-import type { Agent, Attachment, Board, BoardSummary, BoardView, Card, CardView, Checklist, Comment, Event, HistoryEntry, Item, List, Session } from './types'
+import type { ActorRef, Agent, Attachment, Board, BoardSummary, BoardView, Card, CardView, Checklist, Comment, Event, HistoryEntry, Item, List, Me, Member, PersonRef, Role, Session, Somebody } from './types'
 
 type Row = { id: string }
 type Table<T extends Row> = Map<string, T>
 
-export interface BoardBase { seq: number; board: Board; lists: Table<List>; cards: Table<Card> }
+export interface BoardBase { seq: number; board: Board; role: Role; people: Member[]; lists: Table<List>; cards: Table<Card> }
 export interface CardBase {
   seq: number; card: Card; description: string; moreHistory: boolean
   checklists: Table<Checklist>; items: Table<Item>; comments: Table<Comment>; history: Table<HistoryEntry>; attachments: Table<Attachment>
@@ -30,6 +30,7 @@ const boards = new Map<string, BoardBase>()
 const cards = new Map<string, CardBase>()
 let summaries: BoardSummary[] | null = null
 let agents: Agent[] | null = null
+let people: Somebody[] | null = null
 let recent: Event[] = [] // replayed over snapshots that are older than the stream
 let seen = 0 // last event received
 const tick = signal(0)
@@ -37,19 +38,23 @@ const ops = signal<Op[]>([])
 const changed = () => { tick.value++ }
 
 export const session = signal<Session>({} as Session)
+/** Whether the person did something, and not one of their agents or somebody else. */
+export const mine = (a: ActorRef) => !a.automated && a.personId === session.value.person?.id
+/** Another name, color, or picture shows at once. */
+export const setMe = (p: Partial<Me>) => { session.value = { ...session.value, person: { ...session.value.person!, ...p } } }
 export const online = signal(true)
 export const archiveChanged = signal(0)
 /** Another version than the one this page came from, once the server runs that. It has no name when that isn't known. */
 export const installed = signal<{ version?: string | undefined } | null>(null)
-let running: string | undefined, mine: string | undefined
-/** Cards an agent or script just changed. The highlight is hot, then it cools down. */
+let running: string | undefined, ours: string | undefined
+/** Cards that an agent, a script, or somebody else just changed. The highlight is hot, then it cools down. */
 export type Touch = 'hot' | 'cool'
 export const touched = signal<ReadonlyMap<string, Touch>>(new Map())
 let summariesStale = false
 
 /* Snapshots */
 
-const boardBase = (v: BoardView): BoardBase => ({ seq: v.seq, board: v.board, lists: table(v.lists), cards: table(v.cards) })
+const boardBase = (v: BoardView): BoardBase => ({ seq: v.seq, board: v.board, role: v.role, people: v.people, lists: table(v.lists), cards: table(v.cards) })
 const cardBase = (v: CardView): CardBase => ({
   seq: v.seq, card: v.card, description: v.description, moreHistory: v.history.length >= 50,
   checklists: table(v.checklists), items: table(v.items), comments: table(v.comments), history: table(v.history), attachments: table(v.attachments),
@@ -106,7 +111,7 @@ function keepCard(v: CardView) {
 
 export function start(boot: Boot) {
   session.value = boot.session
-  running = mine = boot.session.version
+  running = ours = boot.session.version
   seen = boot.seq
   summaries = boot.boards ?? null
   if (boot.board) keepBoard(boot.board)
@@ -137,6 +142,7 @@ export const loadBoards = () => summaries && !summariesStale ? Promise.resolve()
   changed()
 })
 export const loadAgents = () => once('agents', async () => { agents = await get<Agent[]>('/agents'); changed() })
+export const loadPeople = () => once('people', async () => { people = await get<Somebody[]>('/people'); changed() })
 export async function loadHistory(id: string) {
   const c = cards.get(id)
   if (!c) return
@@ -171,8 +177,13 @@ function toBoard(b: BoardBase, e: Event) {
       know(b.board.code, c.id)
       b.board = c.value as Board
       for (const [id, x] of b.cards) b.cards.set(id, recoded(x, b.board))
-    }
+   }
     if (c.kind === 'list') put(b.lists, c.id, c.value)
+    if (c.kind === 'member') {
+      const m = c.value as Member | undefined
+      b.people = m && b.people.some((p) => p.id === c.id) ? b.people.map((p) => p.id === c.id ? m : p) : [...b.people.filter((p) => p.id !== c.id), ...(m ? [m] : [])]
+      if (m && c.id === session.value.person?.id) b.role = m.role
+    }
     if (c.kind === 'card') put(b.cards, c.id, c.value)
   }
 }
@@ -212,13 +223,19 @@ function apply(e: Event) {
     if (b) toBoard(b, e)
     if (e.type === 'board.updated') for (const c of cards.values()) if (c.card.boardId === e.boardId) toCard(c, e)
     if (!b || e.type.startsWith('board.')) staleSummaries()
-    if (e.type === 'board.deleted') { boards.delete(e.boardId); staleSummaries() }
+    // Deleted, or not shared with the person any more.
+    if (/^board\.(deleted|removed)$/.test(e.type)) {
+      boards.delete(e.boardId)
+      for (const [id, c] of cards) if (c.card.boardId === e.boardId) cards.delete(id)
+      summaries = summaries?.filter((b) => b.id !== e.boardId) ?? null
+      staleSummaries()
+    }
   }
   if (e.cardId) {
     const c = cards.get(e.cardId)
     if (c) toCard(c, e)
     if (e.type === 'card.deleted') cards.delete(e.cardId)
-    if (e.actor.automated) touch(e.cardId)
+    if (!mine(e.actor)) touch(e.cardId)
   }
   // Comments show the icon the agent has now.
   for (const c of e.changes) if (c.kind === 'agent' && c.value) for (const d of cards.values()) for (const [id, m] of d.comments) if (m.author.agentId === c.id) d.comments.set(id, { ...m, author: { ...m.author, icon: (c.value as Agent).icon } })
@@ -226,11 +243,24 @@ function apply(e: Event) {
     agents = agents.filter((a) => a.id !== c.id)
     if (c.value) agents = [...agents, c.value as Agent].sort((a, b) => a.createdAt < b.createdAt ? -1 : 1)
   }
+  for (const c of e.changes) if (c.kind === 'person') {
+    if (c.value) renamed(c.value as PersonRef)
+    if (people) loadPeople().catch(() => {})
+  }
   for (const c of e.changes) if (c.kind === 'update') session.value = { ...session.value, update: c.value as Session['update'] }
   if (/\.(archived|restored|deleted)$/.test(e.type)) archiveChanged.value++
   if (ops.value.some((o) => o.seq && o.seq <= seen)) ops.value = ops.value.filter((o) => !o.seq || o.seq > seen)
   changed()
   listener.event(e)
+}
+
+/** What somebody wrote, and where they are shown, has the name, color, and picture they have now. */
+function renamed(p: PersonRef) {
+  const now = <T extends PersonRef>(m: T): T => m.id === p.id ? { ...m, picture: undefined, ...p } : m
+  for (const b of boards.values()) b.people = b.people.map(now)
+  summaries = summaries?.map((s) => ({ ...s, people: s.people.map(now) })) ?? null
+  for (const d of cards.values()) for (const [id, m] of d.comments) if (m.author.personId === p.id) d.comments.set(id, { ...m, author: m.author.automated ? { ...m.author, for: p.name } : { ...m.author, name: p.name, color: p.color, picture: p.picture } })
+  if (session.value.person?.id === p.id) setMe({ picture: undefined, ...p })
 }
 
 let staleTimer = 0
@@ -265,7 +295,7 @@ async function reset(seq: number) {
   const [b, c] = [[...boards.keys()], [...cards.keys()]]
   summariesStale = true
   const again = (load: Promise<void>, drop: () => void) => load.catch((e) => { if (e instanceof ApiError && e.status === 404) { drop(); changed() } })
-  await Promise.allSettled([...b.map((id) => again(loadBoard(id, true), () => boards.delete(id))), ...c.map((id) => again(loadCard(id, true), () => cards.delete(id))), loadBoards(), ...(agents ? [loadAgents()] : [])])
+  await Promise.allSettled([...b.map((id) => again(loadBoard(id, true), () => boards.delete(id))), ...c.map((id) => again(loadCard(id, true), () => cards.delete(id))), loadBoards(), ...(agents ? [loadAgents()] : []), ...(people ? [loadPeople()] : [])])
   ops.value = ops.value.filter((o) => !o.seq || o.seq > seq)
   listener.missed()
 }
@@ -317,7 +347,7 @@ function connect() {
 function runs(version: string | undefined) {
   if (version === running) return // it may have been told and closed
   running = version
-  installed.value = version === mine ? null : { version }
+  installed.value = version === ours ? null : { version }
   // The version that was out may be the one that runs now.
   session.value = { ...session.value, update: undefined }
 }
@@ -330,7 +360,8 @@ function lost() {
   retry = window.setTimeout(async () => {
     try {
       const s = await get<Session>('/session')
-      if (s.state !== 'open') return location.reload()
+      // Somebody else can be picked in another tab.
+      if (s.state !== 'open' || s.person?.id !== session.value.person?.id) return location.reload()
       connect()
     } catch { lost() }
   }, Math.min(10_000, 250 * 2 ** tries++))
@@ -454,7 +485,7 @@ function layer<T extends Row>(t: Table<T>, kind: string, pending: Op[], fits: (v
 export const byPosition = (a: { position: string; id: string }, b: { position: string; id: string }) =>
   a.position < b.position ? -1 : a.position > b.position ? 1 : a.id < b.id ? -1 : 1
 
-export interface ShownBoard { board: Board; lists: List[]; cards: Map<string, Card[]> }
+export interface ShownBoard { board: Board; role: Role; people: Member[]; lists: List[]; cards: Map<string, Card[]> }
 export interface ShownCard {
   card: Card; description: string; checklists: { checklist: Checklist; items: Item[] }[]
   comments: Comment[]; history: HistoryEntry[]; attachments: Attachment[]; moreHistory: boolean
@@ -480,7 +511,7 @@ export const shownBoard = cached((id): ShownBoard | null => {
   const by = new Map<string, Card[]>(lists.map((l) => [l.id, []]))
   for (const c of layer(b.cards, 'card', pending, (c) => c.boardId === id).values()) if (!c.archivedAt) by.get(c.listId)?.push(c)
   for (const l of by.values()) l.sort(byPosition)
-  return { board: one(b.board, 'board', pending), lists, cards: by }
+  return { board: one(b.board, 'board', pending), role: b.role, people: b.people, lists, cards: by }
 })
 
 export const shownCard = cached((id): ShownCard | null => {
@@ -507,11 +538,22 @@ export const shownBoards = computed((): BoardSummary[] | null => {
     .map((s) => {
       // An open board is more recent than its line in the overview.
       const open = shownBoard(s.id).value
-      return open ? { ...open.board, cardsPerList: open.lists.map((l) => open.cards.get(l.id)!.length) } : s
+      return open ? { ...open.board, role: open.role, people: open.people, cardsPerList: open.lists.map((l) => open.cards.get(l.id)!.length) } : s
     })
 })
 
 export const shownAgents = computed(() => { tick.value; return agents })
+export const shownPeople = computed(() => { tick.value; return people })
+
+/** The board in the address, when that is known yet, and the card on it. */
+export const here = computed(() => {
+  const [, kind, ref] = path.value.split('/')
+  if (kind !== 'b' || !ref) return {}
+  const card = cardID(ref)
+  return { ref, card, board: card ? boardOf(card) : boardID(ref) }
+})
+/** What the person can do on that board. */
+export const role = computed(() => shownBoard(here.value.board ?? '').value?.role ?? 'admin')
 
 /** Puts a new board on screen before the server knows about it. */
 export function imagine(v: BoardView) {
@@ -521,4 +563,4 @@ export function imagine(v: BoardView) {
 }
 
 /** For tests. */
-export const internals = { apply, keepBoard, keepCard, reset: () => { boards.clear(); cards.clear(); refs.clear(); summaries = null; agents = null; recent = []; seen = 0; ops.value = []; queue = Promise.resolve(); online.value = true; problem.value = null } }
+export const internals = { apply, keepBoard, keepCard, reset: () => { boards.clear(); cards.clear(); refs.clear(); summaries = null; agents = null; people = null; recent = []; seen = 0; ops.value = []; queue = Promise.resolve(); online.value = true; problem.value = null } }

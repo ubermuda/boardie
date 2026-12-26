@@ -2,7 +2,7 @@
 // shows at once, and what the server is asked to save.
 import { generateKeyBetween } from 'fractional-indexing'
 import { call } from './api'
-import { canEdit, change, imagine, loadBoard, problem, shownBoard, shownBoards, shownCard, type Edit } from './store'
+import { canEdit, change, imagine, loadBoard, problem, session, shownBoard, shownBoards, shownCard, type Edit } from './store'
 import { toast } from './toast'
 import type { Attachment, Board, Card, Item, List } from './types'
 
@@ -47,11 +47,12 @@ export function createBoard(name: string): string {
   const color = boardColors[(shownBoards.peek()?.length ?? 0) % boardColors.length]!
   const b: Board = { id, code: '', name, color, createdAt: now() }
   let last: string | null = null
+  const alone = { role: 'admin' as const, people: [{ ...session.peek().person!, role: 'admin' as const }] }
   const undo = imagine({
-    seq: 0, board: b, cards: [],
+    seq: 0, board: b, cards: [], ...alone,
     lists: listIds.map((lid, i) => ({ id: lid, boardId: id, name: names[i]!, color: 'none', cardLimit: 0, collapsed: false, position: last = generateKeyBetween(last, null) })),
   })
-  change('The board', [{ kind: 'board', id, make: { ...b, cardsPerList: [0, 0, 0] } }], () => call('POST', '/boards', { id, name, color, lists: names, listIds })).then((ok) => { if (!ok) undo() })
+  change('The board', [{ kind: 'board', id, make: { ...b, ...alone, cardsPerList: [0, 0, 0] } }], () => call('POST', '/boards', { id, name, color, lists: names, listIds })).then((ok) => { if (!ok) undo() })
   return id
 }
 
@@ -177,8 +178,8 @@ export const deleteItem = (cardId: string, id: string) =>
 
 const comments = (cardId: string, by: number): Edit => ({ kind: 'card', id: cardId, set: { comments: (shownCard(cardId).peek()?.comments.length ?? 0) + by } })
 export function createComment(cardId: string, text: string) {
-  const id = newId()
-  return change('The comment', [{ kind: 'comment', id, make: { id, cardId, text, author: { name: '', automated: false }, createdAt: now() } }, comments(cardId, 1)], () => call('POST', `/cards/${cardId}/comments`, { id, text }))
+  const id = newId(), { id: personId, name, color, picture } = session.peek().person!
+  return change('The comment', [{ kind: 'comment', id, make: { id, cardId, text, author: { personId, name, color, picture, automated: false }, createdAt: now() } }, comments(cardId, 1)], () => call('POST', `/cards/${cardId}/comments`, { id, text }))
 }
 export const updateComment = (id: string, text: string) => change('The comment', [{ kind: 'comment', id, set: { text } }], () => call('PATCH', '/comments/' + id, { text }))
 export const deleteComment = (cardId: string, id: string) =>

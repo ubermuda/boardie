@@ -11,24 +11,24 @@ what they can do on them, except sharing. They can also give you read-only acces
 Your changes show under your own name, so use your own connection, not another agent's.
 
 You need your person's approval once. They can end it at any time in
-{{.URL}}/settings.
+{{.URL}}/settings/agents.
 
 If you only need to read, ask for read-only access: `boardie login --read-only`, or the
 OAuth scope `read` over MCP. They decide what you get. When you are told that you
 have read-only access, don't look for a way around it. Tell your person what you wanted
-to change: only they can give you more, in {{.URL}}/settings. When they can only
+to change: only they can give you more, in {{.URL}}/settings/agents. When they can only
 look at a board themselves, an admin of that board has to change it.
 
 When you are told that your access is paused, stop. Don't connect again, and
 don't look for another way in. Tell your person, if you can: only they can resume it, in
-{{.URL}}/settings, and then your key or sign-in works as before.
+{{.URL}}/settings/agents, and then your key or sign-in works as before.
 
 ## Pick one way to connect
 
 ### MCP, if you support remote servers
 
 Add `{{.URL}}/mcp` as a remote MCP server (streamable HTTP). It asks your person to
-approve you in the browser. {{.URL}}/settings shows the exact command for
+approve you in the browser. {{.URL}}/settings/agents shows the exact command for
 common agents.
 
 A few tools save you calls and text: `get_board` can read a single list, with the
@@ -67,7 +67,7 @@ cd boardie && go build -o ~/.local/bin/boardie ./cmd/cli
 ### The API, for anything else
 
 The reference is at {{.URL}}/api, and as OpenAPI at {{.URL}}/api/openapi.json.
-Ask your person for a key from {{.URL}}/settings, and send it with every request:
+Ask your person for a key from {{.URL}}/settings/agents, and send it with every request:
 
 ```sh
 curl {{.URL}}/api/v1/boards -H "Authorization: Bearer $BOARDIE_KEY"

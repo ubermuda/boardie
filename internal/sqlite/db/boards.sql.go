@@ -239,6 +239,22 @@ func (q *Queries) BoardByCode(ctx context.Context, arg BoardByCodeParams) (core.
 	return board_id, err
 }
 
+const boardLeftovers = `-- name: BoardLeftovers :one
+SELECT CAST(EXISTS (SELECT 1 FROM events WHERE owner_id = ?1 AND payload ->> 'boardId' = CAST(?2 AS text)) AS boolean) AS used
+`
+
+type BoardLeftoversParams struct {
+	OwnerID core.ID
+	Board   string
+}
+
+func (q *Queries) BoardLeftovers(ctx context.Context, arg BoardLeftoversParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, boardLeftovers, arg.OwnerID, arg.Board)
+	var used bool
+	err := row.Scan(&used)
+	return used, err
+}
+
 const boardPeople = `-- name: BoardPeople :many
 SELECT m.board_id, m.role, p.id, p.owner_id, p.name, p.named, p.color, p.picture, p.email, p.password_hash, p.oidc_issuer, p.oidc_subject, p.round, p.invite_hash, p.invite_until, p.created_at, p.last_active_at, p.removed_at, p.quiet FROM board_people m JOIN people p ON p.id = m.person_id
 WHERE m.board_id = ?1 ORDER BY p.created_at, p.id
@@ -463,6 +479,17 @@ func (q *Queries) CardByCode(ctx context.Context, arg CardByCodeParams) (core.ID
 	var id core.ID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const cardLeftovers = `-- name: CardLeftovers :one
+SELECT CAST(EXISTS (SELECT 1 FROM attachments WHERE card_id = ?1) AS boolean) AS used
+`
+
+func (q *Queries) CardLeftovers(ctx context.Context, cardID core.ID) (bool, error) {
+	row := q.db.QueryRowContext(ctx, cardLeftovers, cardID)
+	var used bool
+	err := row.Scan(&used)
+	return used, err
 }
 
 const cardPositionAfter = `-- name: CardPositionAfter :one

@@ -178,11 +178,11 @@ type credentials struct {
 	}
 }
 
-// slow slows an operation down for each visitor, as in clientKey.
+// slow slows an operation down for each visitor, as in attemptKey.
 func (s *Server) slow(op huma.Operation, l *httprate.RateLimiter) huma.Operation {
 	op.Middlewares = append(op.Middlewares, func(ctx huma.Context, next func(huma.Context)) {
 		r, w := humachi.Unwrap(ctx)
-		if !l.RespondOnLimit(w, r, s.clientKey(r)) {
+		if !l.RespondOnLimit(w, r, s.attemptKey(r)) {
 			next(ctx)
 		}
 	})

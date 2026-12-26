@@ -128,6 +128,11 @@ func (s *Service) CreateCard(ctx context.Context, list core.ID, n NewCard) (c Ca
 		if c.Code, err = s.store.InsertCard(ctx, c, n.Description); err != nil {
 			return err
 		}
+		if n.ID != nil {
+			if err := unused(s.store.CardLeftovers(ctx, id)); err != nil {
+				return err
+			}
+		}
 		w.setCard(c)
 		if err := w.history(ctx, c.ID, "added this card", nil); err != nil || c.Assignee == nil {
 			return err

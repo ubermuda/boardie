@@ -101,6 +101,14 @@ func (d *DB) Codes(ctx context.Context, owner core.ID) ([]string, error) {
 	return d.q(ctx).Codes(ctx, owner)
 }
 
+func (d *DB) BoardLeftovers(ctx context.Context, owner, id core.ID) (bool, error) {
+	return d.q(ctx).BoardLeftovers(ctx, db.BoardLeftoversParams{OwnerID: owner, Board: string(id)})
+}
+
+func (d *DB) CardLeftovers(ctx context.Context, id core.ID) (bool, error) {
+	return d.q(ctx).CardLeftovers(ctx, id)
+}
+
 func (d *DB) InsertBoard(ctx context.Context, owner core.ID, b boards.Board) error {
 	return translate(d.q(ctx).InsertBoard(ctx, db.InsertBoardParams{ID: b.ID, OwnerID: owner, Code: b.Code, Name: b.Name, Color: b.Color, CreatedAt: b.CreatedAt}), "board")
 }

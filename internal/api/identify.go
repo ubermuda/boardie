@@ -75,7 +75,7 @@ func (s *Server) Identify(next http.Handler) http.Handler {
 			return
 		}
 		if v.Person.ID != "" {
-			s.remember(w, r)
+			s.remember(w, r, v.Person)
 		}
 		proceed(w, r, v)
 	}))

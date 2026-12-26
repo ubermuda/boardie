@@ -156,6 +156,9 @@ the faces in comments.
 - When a list hides its older cards, a quiet line above the cards says how many, with a clock.
   It is a button that shows them in their places, and then hides them again. It shows 100 at a
   time, and then *Show more* is next to it.
+- ★ Older cards that are shown look quieter than recent ones: an outline and the background of the
+  list, no shadow, and softer text. They keep their places among the others, so there is no line
+  where they start.
 - ★ The number next to the name of a list is "20 of 134" while older cards are hidden, and "3/5"
   with a card limit, which goes first when a list has both. From 1,000 up it is short, such as
   "20 of 1.2k". The tooltip and screen readers have all of it in words.

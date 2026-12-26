@@ -34,7 +34,9 @@ pub fn build(b: *std.Build) void {
         m.addAnonymousImport(b.fmt("{s}_migrations", .{name}), .{ .root_source_file = folder(b, b.pathJoin(&.{ go, name, "migrations" })) catch @panic("reading the migrations") });
     }
 
-    const exe = b.addExecutable(.{ .name = "boardie", .root_module = m });
+    // With musl, a program is on its own unless it's told not to be. Then it can't load the library for
+    // PostgreSQL.
+    const exe = b.addExecutable(.{ .name = "boardie", .root_module = m, .linkage = if (target.result.isMuslLibC()) .dynamic else null });
     b.installArtifact(exe);
     const tests = b.addTest(.{ .root_module = m });
     b.step("test", "Run the tests").dependOn(&b.addRunArtifact(tests).step);

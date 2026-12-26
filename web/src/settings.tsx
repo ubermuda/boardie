@@ -14,7 +14,7 @@ import { canEdit, loadAgents, loadPeople, online, problem, repo, run, session, s
 import { seasonal, setSeasonal } from './seasons'
 import { setTheme, theme, type Theme } from './theme'
 import { toast } from './toast'
-import type { Agent, Invite, Me, PersonRef, SignInSettings, Somebody, Updates } from './types'
+import type { Agent, Ask, Invite, Me, PersonRef, Session, SignInSettings, Somebody, Updates } from './types'
 import { logos, pictures } from './faces'
 import { Act, Down, Edit, Face, focus, icon, later, list, Mug, Opener, plural, Pop, question, saving, State, useLeave, Wait, when, Seg, Join } from './ui'
 
@@ -200,7 +200,10 @@ function AgentLine({ a }: { a: Agent }) {
   )
 }
 
-function useForm() {
+export const Email = ({ value, set, first }: { value: string; set: (v: string) => void; first?: boolean }) => <div><label class="l" for="ie">Email</label><input class="field" id="ie" type="email" autocomplete="username" ref={first ? focus : undefined} value={value} onInput={(e) => set(e.currentTarget.value)} /></div>
+export const Password = ({ value, set, fresh, first, id = 'ip', label = 'Password', hint = '' }: { value: string; set: (v: string) => void; /** One to choose. */ fresh?: boolean; first?: boolean; id?: string; label?: string; hint?: string }) => <div><label class="l" for={id}>{label}</label><input class="field" id={id} type="password" autocomplete={fresh ? 'new-password' : 'current-password'} ref={first ? focus : undefined} value={value} onInput={(e) => set(e.currentTarget.value)} />{fresh && <p class="hint under">At least 10 characters.{hint}</p>}</div>
+
+export function useForm() {
   const [error, setError] = useState(''), [busy, setBusy] = useState(false)
   const send = async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
     if (busy) return
@@ -209,7 +212,7 @@ function useForm() {
     try { return await fn() } catch (e) { setError(e instanceof ApiError ? e.message : 'The server can’t be reached. Try again.') } finally { setBusy(false) }
     return
   }
-  return { send, busy, alert: error && <p role="alert" class="alert">{error}</p> }
+  return { send, busy, setError, alert: error && <p role="alert" class="alert">{error}</p> }
 }
 
 function AddKey({ close, leave, made }: { close: () => void; leave: () => void; made: () => void }) {
@@ -277,7 +280,7 @@ function useSignIn() {
 
 function People() {
   const all = shownPeople.value, { s, set, load } = useSignIn()
-  const [inviting, setInviting] = useState<Invite | 'form' | null>(null), opener = useRef<HTMLButtonElement>(null), [next, setNext] = useState<(() => void) | null>(null)
+  const [inviting, setInviting] = useState<Invite | 'form' | null>(null), opener = useRef<HTMLButtonElement>(null), [next, setNext] = useState<(() => void) | null>(null), [asking, setAsking] = useState(false)
   useEffect(() => { loadPeople().catch(() => { problem.value = 'The people couldn’t be loaded. Try again.' }) }, [])
   if (!s || !all) return <Wait />
   const closed = !s.email && !s.oidcLinked, close = () => { setInviting(null); opener.current?.focus() }
@@ -290,27 +293,70 @@ function People() {
   // The owner needs a way in first, and gets the form for it right there.
   const strict = (v: Partial<SignInSettings>, id: string) => { if (closed) setNext(() => () => save(v, id)); else save(v, id) }
   const pick = (v: 'ask' | 'skip') => {
-    setNext(null)
+    setNext(null); setAsking(false)
     if (v === s.localSignIn) return
-    if (v === 'skip') return save({ localSignIn: v }, 'networks')
-    const out = all.filter((p) => !p.canSignIn && !p.invited && p.id !== session.value.person!.id), ask = () => strict({ localSignIn: v }, 'networks')
-    if (!out.length) return ask()
-    question.value = { title: 'Ask everyone to sign in?', text: `${list(out.map((p) => p.name))} ${out.length > 1 ? 'have' : 'has'} no password, so they can’t get in until you make a sign-in link for them.`, label: 'Ask everyone', safe: true, yes: ask }
+    if (v === 'skip') save({ localSignIn: v }, 'networks')
+    else if (all.some((p) => without(p) && !p.owner)) setAsking(true)
+    else ask()
   }
+  const ask = () => { setAsking(false); strict({ localSignIn: 'ask' }, 'networks') }
   const hide = (on: boolean) => { setNext(null); (on ? save : strict)({ hiddenIsLocal: on }, 'hidden-visits') }
   return <>
     <p class="soft">Everyone who uses this Boardie. They see the boards they make, and the ones that are shared with them.</p>
     <div class="acts"><Opener open={inviting === 'form'} icon={Join} button={opener} disabled={!!inviting && inviting !== 'form'} onClick={() => setInviting(inviting ? null : 'form')}>Invite someone</Opener></div>
     {inviting === 'form' && <InviteForm close={close} leave={() => setInviting((i) => i === 'form' ? null : i)} made={setInviting} />}
     {inviting && inviting !== 'form' && <Sent key={inviting.url} invite={inviting} close={close} />}
+    <Asks />
     <div class="rows">
       {all.map((p) => <PersonLine key={p.id} p={p} asks={s.localSignIn !== 'skip'} made={setInviting} />)}
       {s.notLocal === 'proxy' && <div class="row"><p class="alert">Boardie doesn’t know the reverse proxy in front of it, so everyone behind it counts as one visitor and has to sign in. List its address in BOARDIE_TRUSTED_PROXIES, and have it send X-Forwarded-For.</p></div>}
       <div class="row"><div class="mid"><h3>On your local network</h3><p class="hint">{fromPublic(s.localSignIn === 'skip' && s.hiddenIsLocal)}{why[s.notLocal!] && <><br />{why[s.notLocal!]}</>}</p>
         <div class="opts"><Networks value={s.localSignIn === 'unset' ? 'ask' : s.localSignIn} pick={pick} /></div>
+        {asking && <Before all={all} yes={ask} close={() => setAsking(false)} />}
         {next && <AddPassword first close={() => setNext(null)} leave={() => {}} done={next} />}
         {s.localSignIn === 'skip' && (s.hiddenIsLocal || s.notLocal === 'hidden') && <HiddenVisits on={s.hiddenIsLocal} set={hide} />}</div></div>
     </div>
+  </>
+}
+
+const without = (p: Somebody) => !p.canSignIn && !p.invited
+/** What asking everyone to sign in means for each person, before it happens. */
+function Before({ all, yes, close }: { all: Somebody[]; yes: () => void; close: () => void }) {
+  const n = all.filter((p) => p.canSignIn).length, out = all.filter((p) => without(p) && !p.owner), soon = out.filter((p) => p.trusted), stuck = out.filter((p) => !p.trusted)
+  return (
+    <Box close={close}>
+      <h3>Ask everyone to sign in?</h3>
+      {n > 0 && <p>{n} {n > 1 ? 'people have' : 'person has'} a password already.</p>}
+      {soon.length > 0 && <div><h3>Will add a password at their next visit</h3><p class="hint">{list(soon.map((p) => p.name))}</p></div>}
+      {stuck.length > 0 && <div><h3>Need a link or your OK</h3>{stuck.map((p) => <Stuck key={p.id} p={p} />)}</div>}
+      <div class="acts"><button class="btn" onClick={yes}>Ask everyone</button><button class="btn sec" onClick={close}>Cancel</button></div>
+    </Box>
+  )
+}
+const LinkFor = ({ p, made }: { p: Somebody; made: (i: Invite) => void }) => <Act class="btn sm sec" act={async () => { const r = await run<Invite>('POST', `/people/${p.id}/invite`); if (r) made(r); return r }}>{p.invited ? 'New link' : 'Make a sign-in link'}</Act>
+function Stuck({ p }: { p: Somebody }) {
+  const [sent, set] = useState<Invite | null>(null)
+  return sent ? <Sent invite={sent} close={() => set(null)} /> : <div class="row"><div class="mid strong">{p.name}</div><LinkFor p={p} made={set} /></div>
+}
+
+/** Browsers that only picked a name, and want to add a password for it. */
+function Asks() {
+  const [all, setAll] = useState<Ask[]>([]), { asks } = session.value
+  useEffect(() => { if (asks) get<Ask[]>('/people/asks').then(setAll, () => {}); else setAll([]) }, [asks])
+  const answer = async (a: Ask, allow: boolean) => { const ok = await run('POST', '/people/asks/' + a.id, { allow }); if (ok) toast(allow ? `${a.person.name} can add a password now` : 'Refused', 'done'); return ok }
+  return <>{all.map((a) => <Box key={a.id} asked={false}><div class="has"><Mug p={a.person} class="s40" /><div class="mid"><h3>Is this {a.person.name}?</h3><p class="hint">{a.browser} · {when(a.at)}</p></div></div><p>Somebody picked this name there, and wants to add an email and password. If you allow it, only they get in as {a.person.name}.</p><div class="acts"><Act class="btn" act={() => answer(a, true)}>Allow</Act><Act class="btn sec" act={() => answer(a, false)}>Refuse</Act></div></Box>)}</>
+}
+
+/** For a browser that only picked a name. It goes on by itself once the owner says yes. */
+export function Vouch() {
+  const { person, known } = session.value, me = (person ?? known)!, waits = me.asked === 'asking'
+  const look = () => get<Session>('/session').then((s) => { session.value = s }, () => {})
+  useEffect(() => { const t = waits && setInterval(look, 3000); return () => clearInterval(t || 0) }, [waits])
+  return <>
+    <p>{waits ? `Waiting for ${me.owner ? 'you to allow it there' : 'the owner to allow it'}, in Settings > People.`
+      : me.asked ? 'The owner refused this.'
+      : `This browser only picked your name, so ${me.owner ? 'allow this in the one where you set up Boardie. If that one is gone, run “boardie reset-password” on the server.' : 'the owner has to allow this first. That way nobody else can take your place.'}`}</p>
+    {waits ? <Wait /> : <Act class="btn" act={async () => { const ok = await run('POST', '/me/ask'); await look(); return ok }}>{me.asked ? 'Ask again' : me.owner ? 'Ask there' : 'Ask the owner'}</Act>}
   </>
 }
 
@@ -319,15 +365,14 @@ const Tag = ({ children }: { children: ComponentChildren }) => <span class="tag"
 /** With `asks`, everyone has to sign in, so somebody without a password needs a link to get in again. */
 function PersonLine({ p, asks, made }: { p: Somebody; asks: boolean; made: (i: Invite) => void }) {
   const me = p.id === session.value.person!.id
-  const again = async () => { const r = await run<Invite>('POST', `/people/${p.id}/invite`); if (r) made(r); return r }
   const boards = p.onlyAdminOf ? ` ${plural(p.onlyAdminOf, 'board')} that only ${p.name} manages ${p.onlyAdminOf === 1 ? 'becomes' : 'become'} yours.` : ''
   const remove = () => { question.value = { title: `Remove ${p.name}?`, text: p.invited ? 'Their link stops working.' : `${p.name} and their agents lose access right away. Their comments and changes stay, under the same name.${boards}`, label: 'Remove', wait: true, yes: async () => { if (await run('DELETE', '/people/' + p.id)) { toast(`${p.name} is removed`, 'deleted'); loadPeople().catch(() => {}) } } } }
   const until = p.inviteUntil && new Date(p.inviteUntil)
   const about = p.invited ? until && +until > Date.now() ? `The link works until ${until.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}` : 'The link doesn’t work any more'
-    : <>{p.email || !p.canSignIn && `No password, so ${asks ? 'they can’t sign in' : 'only on your local network'}`}{(p.email || !p.canSignIn) && <br />}{me ? 'This is you' : active(p)}</>
+    : <>{p.email || !p.canSignIn && (asks ? p.trusted ? 'Adds a password at their next visit' : 'No password, so they can’t sign in' : 'No password, so only on your local network')}{(p.email || !p.canSignIn) && <br />}{me ? 'This is you' : active(p)}</>
   return (
     <div class="row agent"><Mug p={p} class="s40" /><div class="mid"><div class="strong">{p.name}{p.owner && <Tag>Owner</Tag>}{p.invited && <Tag>Invited</Tag>}</div><p class="hint">{about}</p></div>
-      {!me && <div class="acts">{(p.invited || asks && !p.canSignIn) && <Act class="btn sm sec" act={again}>{p.invited ? 'New link' : 'Make a sign-in link'}</Act>}<button class="btn sm sec" aria-label={`Remove ${p.name}`} onClick={remove}>Remove</button></div>}</div>
+      {!me && <div class="acts">{(p.invited || asks && !p.canSignIn) && <LinkFor p={p} made={made} />}<button class="btn sm sec" aria-label={`Remove ${p.name}`} onClick={remove}>Remove</button></div>}</div>
   )
 }
 
@@ -472,12 +517,13 @@ function Gravatar({ email: own, close }: { email: string | undefined; close: () 
 function AddPassword({ first, close, leave, done }: { first?: boolean; close: () => void; leave: () => void; done: () => void }) {
   const [email, setEmail] = useState(''), [password, setPassword] = useState('')
   const { send, busy, alert } = useForm()
+  if (!session.value.person!.trusted) return <Box close={close}><Vouch /></Box>
   return (
     <Box close={close} leave={leave}>
       <p>{first ? 'First add an email and password for yourself, so that you can still get in. The change is made once they are saved.' : 'With these you can sign in from any network. From then on, each new device asks for them, also on your local network.'}</p>
-      <form class="stack" onSubmit={async (e) => { e.preventDefault(); if (await send(() => call('PUT', '/password', { email, password }))) { setMe({ hasPassword: true } as Partial<Me>); done(); close(); toast('Email and password added', 'done') } }}>
-        <div><label class="l" for="ae">Email</label><input class="field" id="ae" type="email" autocomplete="username" ref={focus} value={email} onInput={(e) => setEmail(e.currentTarget.value)} /></div>
-        <div><label class="l" for="ap">Password</label><input class="field" id="ap" type="password" autocomplete="new-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} /><p class="hint under">At least 10 characters.</p></div>
+      <form class="stack" onSubmit={async (e) => { e.preventDefault(); if (await send(() => call('PUT', '/password', { email, password }))) { setMe({ hasPassword: true }); done(); close(); toast('Email and password added', 'done') } }}>
+        <Email value={email} set={setEmail} first />
+        <Password value={password} set={setPassword} fresh />
         {alert}
         <div class="acts"><button class="btn" type="submit" {...saving(busy)}>Add</button>{first && <button class="btn sec" type="button" onClick={close}>Cancel</button>}</div>
       </form>
@@ -507,8 +553,8 @@ function ChangePassword({ close, leave }: { close: () => void; leave: () => void
     <Box close={close} leave={leave}>
       <form class="stack" onSubmit={save}>
         <input type="text" autocomplete="username" hidden />
-        <div><label class="l" for="pc">Current password</label><input class="field" id="pc" type="password" autocomplete="current-password" ref={focus} value={current} onInput={(e) => setCurrent(e.currentTarget.value)} /></div>
-        <div><label class="l" for="pn">New password</label><input class="field" id="pn" type="password" autocomplete="new-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} /><p class="hint under">At least 10 characters. You are signed out in every other browser.</p></div>
+        <Password id="pc" label="Current password" value={current} set={setCurrent} first />
+        <Password label="New password" value={password} set={setPassword} fresh hint=" You are signed out in every other browser." />
         {agents.length > 0 && <div role="group" aria-labelledby="pp"><p class="l" id="pp">Pause agents and scripts</p><p class="hint">They keep their access, unless you pause them here. Do that if someone else may have gotten in. You can resume them at any time.</p>
           {agents.length > 1 && <Tick on={pause.length === agents.length} some={pause.length > 0 && pause.length < agents.length} set={(on) => setIds(on ? agents.map((a) => a.id) : [])} label={`All ${agents.length}`} />}
           <div class="picks">{agents.map((a) => <Tick key={a.id} on={ids.includes(a.id)} set={(on) => setIds(on ? [...ids, a.id] : ids.filter((id) => id !== a.id))} face={<Face name={a.name} color={a.color} icon={a.icon} />} label={a.name} hint={active(a)} />)}</div></div>}

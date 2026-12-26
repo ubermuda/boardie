@@ -173,6 +173,37 @@ func (q *Queries) Agents(ctx context.Context, personID core.ID) ([]Agent, error)
 	return items, nil
 }
 
+const browsers = `-- name: Browsers :many
+SELECT id, browser, person_id, name, state, at FROM browsers WHERE at > $1 ORDER BY at, id
+`
+
+func (q *Queries) Browsers(ctx context.Context, since time.Time) ([]Browser, error) {
+	rows, err := q.db.Query(ctx, browsers, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Browser
+	for rows.Next() {
+		var i Browser
+		if err := rows.Scan(
+			&i.ID,
+			&i.Browser,
+			&i.PersonID,
+			&i.Name,
+			&i.State,
+			&i.At,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deleteAgent = `-- name: DeleteAgent :execrows
 DELETE FROM agents WHERE person_id = $1 AND id = $2
 `
@@ -196,6 +227,15 @@ DELETE FROM agents WHERE person_id = $1
 
 func (q *Queries) DeleteAgents(ctx context.Context, personID core.ID) error {
 	_, err := q.db.Exec(ctx, deleteAgents, personID)
+	return err
+}
+
+const deleteBrowsers = `-- name: DeleteBrowsers :exec
+DELETE FROM browsers WHERE person_id = $1
+`
+
+func (q *Queries) DeleteBrowsers(ctx context.Context, personID core.ID) error {
+	_, err := q.db.Exec(ctx, deleteBrowsers, personID)
 	return err
 }
 
@@ -515,6 +555,15 @@ func (q *Queries) Picture(ctx context.Context, personID core.ID) ([]byte, error)
 	return data, err
 }
 
+const pruneBrowsers = `-- name: PruneBrowsers :exec
+DELETE FROM browsers WHERE at <= $1
+`
+
+func (q *Queries) PruneBrowsers(ctx context.Context, until time.Time) error {
+	_, err := q.db.Exec(ctx, pruneBrowsers, until)
+	return err
+}
+
 const pruneResetLinks = `-- name: PruneResetLinks :exec
 DELETE FROM reset_links WHERE until <= $1
 `
@@ -575,6 +624,32 @@ func (q *Queries) ResetLink(ctx context.Context, arg ResetLinkParams) (core.ID, 
 	var person_id core.ID
 	err := row.Scan(&person_id)
 	return person_id, err
+}
+
+const saveBrowser = `-- name: SaveBrowser :exec
+INSERT INTO browsers (id, browser, person_id, name, state, at) VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (browser, person_id) DO UPDATE SET name = excluded.name, state = excluded.state, at = excluded.at
+`
+
+type SaveBrowserParams struct {
+	ID       core.ID
+	Browser  string
+	PersonID core.ID
+	Name     string
+	State    string
+	At       time.Time
+}
+
+func (q *Queries) SaveBrowser(ctx context.Context, arg SaveBrowserParams) error {
+	_, err := q.db.Exec(ctx, saveBrowser,
+		arg.ID,
+		arg.Browser,
+		arg.PersonID,
+		arg.Name,
+		arg.State,
+		arg.At,
+	)
+	return err
 }
 
 const saveSession = `-- name: SaveSession :exec

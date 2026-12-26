@@ -100,6 +100,9 @@ func (d *DB) RemovePerson(ctx context.Context, id core.ID, at time.Time) error {
 		if err := q.DeletePicture(ctx, id); err != nil {
 			return 0, err
 		}
+		if err := q.DeleteBrowsers(ctx, id); err != nil {
+			return 0, err
+		}
 		return 1, q.RemovePerson(ctx, db.RemovePersonParams{ID: id, RemovedAt: &at})
 	})
 }
@@ -117,7 +120,28 @@ func (d *DB) SetPicture(ctx context.Context, person core.ID, data []byte) error 
 }
 
 func (d *DB) EndSessions(ctx context.Context, person core.ID) error {
-	return d.ending(ctx, func(q *db.Queries) (int64, error) { return 1, q.EndSessions(ctx, person) })
+	return d.ending(ctx, func(q *db.Queries) (int64, error) {
+		if err := q.DeleteBrowsers(ctx, person); err != nil {
+			return 0, err
+		}
+		return 1, q.EndSessions(ctx, person)
+	})
+}
+
+func (d *DB) Browsers(ctx context.Context, since time.Time) ([]access.Browser, error) {
+	rows, err := d.q(ctx).Browsers(ctx, since)
+	return each(rows, err, func(r db.Browser) access.Browser {
+		return access.Browser{ID: r.ID, Key: r.Browser, Name: r.Name, Person: r.PersonID, State: access.BrowserState(r.State), At: r.At}
+	})
+}
+
+func (d *DB) SaveBrowser(ctx context.Context, b access.Browser, old time.Time) error {
+	return d.InTx(ctx, func(ctx context.Context) error {
+		if err := d.q(ctx).PruneBrowsers(ctx, old); err != nil {
+			return err
+		}
+		return d.q(ctx).SaveBrowser(ctx, db.SaveBrowserParams{ID: b.ID, Browser: b.Key, PersonID: b.Person, Name: b.Name, State: string(b.State), At: b.At})
+	})
 }
 
 func (d *DB) AddResetLink(ctx context.Context, person core.ID, hash []byte, until, now time.Time) error {

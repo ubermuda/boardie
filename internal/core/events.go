@@ -74,7 +74,7 @@ func (e Event) For(person ID, sees func(board ID) bool) bool {
 
 // Change is the new value of one thing, or its removal.
 type Change struct {
-	Kind  string          `json:"kind" enum:"board,list,card,description,checklist,item,comment,history,attachment,agent,update,person,member"`
+	Kind  string          `json:"kind" enum:"board,list,card,description,checklist,item,comment,history,attachment,agent,update,person,member,asking"`
 	ID    ID              `json:"id"`
 	Value json.RawMessage `json:"value,omitempty" doc:"The new value. Absent when it is gone."`
 }

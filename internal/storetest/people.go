@@ -235,6 +235,23 @@ func testPeople(t *testing.T, f *fixture) {
 	sam.Email, sam.OIDCIssuer, sam.OIDCSubject = "", "https://id", "7"
 	fails(t, db.UpdatePerson(ctx, sam), core.KindConflict)
 
+	// What a browser is to somebody is kept once, until their sessions end or it is too old.
+	b1 := access.Browser{ID: core.NewID(), Key: "one", Name: "Firefox", Person: noor.ID, State: access.Asking, At: now}
+	ok(t, db.SaveBrowser(ctx, b1, now.Add(-time.Hour)))
+	other := b1
+	other.ID, other.Person = core.NewID(), f.owner
+	ok(t, db.SaveBrowser(ctx, other, now.Add(-time.Hour)))
+	b1.ID, b1.State, b1.At = core.NewID(), access.Trusted, now.Add(time.Minute)
+	ok(t, db.SaveBrowser(ctx, b1, now.Add(-time.Hour)))
+	kept := must(db.Browsers(ctx, now.Add(-time.Hour)))(t)
+	if len(kept) != 2 || kept[0].Person != f.owner || kept[1].State != access.Trusted || !kept[1].At.Equal(b1.At) || kept[1].Key != "one" || kept[1].Name != "Firefox" {
+		t.Fatalf("%+v", kept)
+	}
+	equal(t, len(must(db.Browsers(ctx, now))(t)), 1)
+	b1.Key, b1.ID = "two", core.NewID()
+	ok(t, db.SaveBrowser(ctx, b1, now))
+	equal(t, len(must(db.Browsers(ctx, now.Add(-time.Hour)))(t)), 2)
+
 	fails(t, second(db.Picture(ctx, noor.ID)), core.KindNotFound)
 	ok(t, db.SetPicture(ctx, noor.ID, []byte("one")))
 	ok(t, db.SetPicture(ctx, noor.ID, []byte("two")))
@@ -266,6 +283,7 @@ func testPeople(t *testing.T, f *fixture) {
 
 	ok(t, db.EndSessions(ctx, noor.ID))
 	equal(t, must(db.Person(ctx, noor.ID))(t).Round, 1)
+	equal(t, len(must(db.Browsers(ctx, now.Add(-time.Hour)))(t)), 0)
 	equal(t, must(db.Person(ctx, f.owner))(t).Round, 0)
 	ok(t, db.RemovePerson(ctx, noor.ID, now))
 	fails(t, second(db.Person(ctx, noor.ID)), core.KindNotFound)

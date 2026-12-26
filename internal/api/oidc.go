@@ -79,7 +79,11 @@ func (s *Server) oidcRoutes(api huma.API, open func(huma.Operation) huma.Operati
 				return v, core.NotFound("OpenID Connect isn’t set up.")
 			}
 			if in.Body.Link {
-				if err := person(ctx); err != nil {
+				known, err := asKnown(ctx)
+				if err != nil {
+					return v, err
+				}
+				if err := s.Access.MayLink(known); err != nil {
 					return v, err
 				}
 			}
@@ -112,9 +116,6 @@ func (s *Server) oidcRoutes(api huma.API, open func(huma.Operation) huma.Operati
 			p, err := s.Access.UnlinkOIDC(ctx)
 			if err != nil {
 				return err
-			}
-			if ok, err := s.trusts(ctx, visitor(ctx)); err != nil || !p.CanSignIn() && !ok {
-				return errors.Join(err, s.sessions.Destroy(ctx))
 			}
 			return s.startSession(ctx, p)
 		})
@@ -195,7 +196,8 @@ func (s *Server) finishOIDC(r *http.Request, link bool, invite string) error {
 		return s.startSession(ctx, p)
 	}
 	if link {
-		if err := person(ctx); err != nil {
+		ctx, err := asKnown(ctx)
+		if err != nil {
 			return err
 		}
 		p, err := s.Access.LinkOIDC(ctx, s.Config.OIDC.Issuer, id.Subject)

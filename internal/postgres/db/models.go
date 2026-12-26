@@ -67,6 +67,15 @@ type BoardPerson struct {
 	Role     string
 }
 
+type Browser struct {
+	ID       core.ID
+	Browser  string
+	PersonID core.ID
+	Name     string
+	State    string
+	At       time.Time
+}
+
 type Card struct {
 	ID              core.ID
 	BoardID         core.ID

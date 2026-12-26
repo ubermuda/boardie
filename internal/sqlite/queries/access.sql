@@ -62,6 +62,19 @@ DELETE FROM reset_links WHERE person_id = ?1;
 -- name: PruneResetLinks :exec
 DELETE FROM reset_links WHERE until <= sqlc.arg(now);
 
+-- name: Browsers :many
+SELECT * FROM browsers WHERE at > sqlc.arg(since) ORDER BY at, id;
+
+-- name: SaveBrowser :exec
+INSERT INTO browsers (id, browser, person_id, name, state, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+ON CONFLICT (browser, person_id) DO UPDATE SET name = excluded.name, state = excluded.state, at = excluded.at;
+
+-- name: DeleteBrowsers :exec
+DELETE FROM browsers WHERE person_id = ?1;
+
+-- name: PruneBrowsers :exec
+DELETE FROM browsers WHERE at <= sqlc.arg(until);
+
 -- name: Secret :one
 INSERT INTO secrets (name, value) VALUES (?1, ?2)
 ON CONFLICT (name) DO UPDATE SET name = excluded.name

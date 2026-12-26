@@ -804,6 +804,26 @@ export interface paths {
         patch: operations["update-me"];
         trace?: never;
     };
+    "/api/v1/me/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask the owner to trust this browser
+         * @description For a browser that only picked a name, before it can add that person's email and password. The answer shows in the session.
+         */
+        post: operations["ask-owner"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/picture": {
         parameters: {
             query?: never;
@@ -892,7 +912,7 @@ export interface paths {
         get?: never;
         /**
          * Add an email and password
-         * @description For somebody who only picked who they are until now. Signs out every other browser.
+         * @description For somebody who had no password until now, also where they don't get in without one. Signs out every other browser. A browser that only picked the name has to be allowed by the owner first.
          */
         put: operations["add-password"];
         /**
@@ -1041,6 +1061,46 @@ export interface paths {
         get: operations["get-picture"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/people/asks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List who asks to be trusted
+         * @description Browsers that only picked a name, and want to add an email and password as that person. Only for the owner, in a browser that is trusted itself.
+         */
+        get: operations["list-asks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/people/asks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Trust a browser, or not
+         * @description Whoever uses it can then add an email and password as the person they picked. Only for the owner, in a browser that is trusted itself.
+         */
+        post: operations["answer-ask"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1262,6 +1322,9 @@ export interface components {
             /** @description Whether it can only see the boards, or change them too. Without it, the agent gets what it asked for */
             readOnly?: boolean;
         };
+        "Answer-askRequest": {
+            allow: boolean;
+        };
         ArchivedItem: {
             /** Format: date-time */
             archivedAt: string;
@@ -1287,6 +1350,14 @@ export interface components {
             name: string;
             /** @enum {string} */
             type: "card" | "list" | "board";
+        };
+        Ask: {
+            /** Format: date-time */
+            at: string;
+            /** @description What it says it is, such as Firefox on Windows */
+            browser: string;
+            id: string;
+            person: components["schemas"]["PersonRef"];
         };
         Asking: {
             /** @description What the agent calls itself */
@@ -1441,7 +1512,7 @@ export interface components {
         Change: {
             id: string;
             /** @enum {string} */
-            kind: "board" | "list" | "card" | "description" | "checklist" | "item" | "comment" | "history" | "attachment" | "agent" | "update" | "person" | "member";
+            kind: "board" | "list" | "card" | "description" | "checklist" | "item" | "comment" | "history" | "attachment" | "agent" | "update" | "person" | "member" | "asking";
             /** @description The new value. Absent when it is gone. */
             value?: unknown;
         };
@@ -1781,6 +1852,11 @@ export interface components {
         };
         Me: {
             /**
+             * @description What came of asking the owner
+             * @enum {string}
+             */
+            asked?: "asking" | "refused";
+            /**
              * @description What they picked for their avatar
              * @enum {string}
              */
@@ -1796,6 +1872,8 @@ export interface components {
             picture?: string;
             /** @description The web app shows a message about what changed while they were away */
             recap: boolean;
+            /** @description This browser may add an email and password, or connect OpenID Connect. One that only picked the name has to ask the owner first */
+            trusted: boolean;
         };
         Member: {
             /**
@@ -1906,6 +1984,8 @@ export interface components {
         Session: {
             /** @description The local network setting has not been chosen yet */
             askLocal?: boolean;
+            /** @description Names of those who ask the owner to be trusted. Only in a trusted browser of the owner */
+            asks?: string[];
             /** @description Password resets can be sent by email */
             canEmail: boolean;
             /** @description Setup can go without an account from here, because this visit counts as local */
@@ -1914,6 +1994,8 @@ export interface components {
             commit?: string;
             /** @description The owner hasn’t said their name yet, and has boards from before that was asked */
             hadBoards?: boolean;
+            /** @description Who this browser remembers, when they have to add an email and password to get in */
+            known?: components["schemas"]["Me"];
             /** Format: int64 */
             maxUploadMb: number;
             /** @description Nobody here has an email and password */
@@ -2008,6 +2090,8 @@ export interface components {
             owner: boolean;
             /** @description Changes with their picture. Left out when they have none */
             picture?: string;
+            /** @description They can't sign in yet, and one of their browsers may add an email and password. The others have to ask. Only for the owner */
+            trusted?: boolean;
         };
         Start: {
             /** @description Send the browser here */
@@ -2137,7 +2221,9 @@ export type AddAgentRequest = components['schemas']['Add-agentRequest'];
 export type Added = components['schemas']['Added'];
 export type Agent = components['schemas']['Agent'];
 export type AnswerApprovalRequest = components['schemas']['Answer-approvalRequest'];
+export type AnswerAskRequest = components['schemas']['Answer-askRequest'];
 export type ArchivedItem = components['schemas']['ArchivedItem'];
+export type Ask = components['schemas']['Ask'];
 export type Asking = components['schemas']['Asking'];
 export type Attachment = components['schemas']['Attachment'];
 export type Board = components['schemas']['Board'];
@@ -4023,6 +4109,33 @@ export interface operations {
             };
         };
     };
+    "ask-owner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "set-my-picture": {
         parameters: {
             query?: never;
@@ -4478,6 +4591,68 @@ export interface operations {
                 content: {
                     "image/jpeg": unknown;
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-asks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ask"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "answer-ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Answer-askRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

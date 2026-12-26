@@ -130,6 +130,9 @@ func (s *Service) AddPassword(ctx context.Context, email, password string) (Pers
 		if p.PasswordHash != "" {
 			return core.Conflict("There is already an email and password. Sign in with them.")
 		}
+		if err := s.mustKnow(ctx, *p); err != nil {
+			return err
+		}
 		p.Email, p.PasswordHash = email, hash
 		// Elsewhere it may be somebody who only picked this name.
 		return s.store.EndSessions(ctx, p.ID)
@@ -427,6 +430,9 @@ func (s *Service) ResetPassword(ctx context.Context, token, email, password stri
 func (s *Service) LinkOIDC(ctx context.Context, issuer, subject string) (Person, error) {
 	return s.updateMe(ctx, func(ctx context.Context, p *Person) error {
 		first := !p.CanSignIn()
+		if err := s.mustKnow(ctx, *p); err != nil {
+			return err
+		}
 		p.OIDCIssuer, p.OIDCSubject = issuer, subject
 		if !first {
 			return nil

@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"crypto/rand"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -18,17 +20,24 @@ const (
 	// owner, and their round.
 	sessionPerson = "owner"
 	sessionRound  = "round"
+	// What the browser goes by, also after somebody else was picked in it.
+	sessionBrowser = "browser"
 )
 
 // Visitor is who a request comes from.
 type Visitor struct {
 	Actor  core.Actor    // empty when nobody
 	Person access.Person // who is at the browser, empty for agents, scripts, and nobody
+	// Known is who the browser remembers where everybody has to sign in, when they have no
+	// way to yet. All they can do is add one.
+	Known access.Person
 	// Local says whether a browser is on the local network, and NotLocal why not.
 	Local    bool
 	NotLocal string
 	// Failed is why a key was refused.
 	Failed error
+	// Browser is what a browser calls itself, such as Firefox on Windows.
+	Browser string
 	// Still checks that the visitor has not lost access since.
 	Still func(context.Context) bool
 }
@@ -53,6 +62,7 @@ func (s *Server) Identify(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r.WithContext(ctx))
 	}
 	browser := s.sessions.LoadAndSave(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r = r.WithContext(access.WithBrowser(r.Context(), access.Browser{Key: s.sessions.GetString(r.Context(), sessionBrowser), Name: browserName(r.UserAgent())}))
 		v, err := s.browser(r)
 		if err != nil {
 			s.sessions.ErrorFunc(w, r, err)
@@ -103,9 +113,10 @@ func Bearer(header string) (string, bool) {
 func (s *Server) browser(r *http.Request) (v Visitor, err error) {
 	ctx := r.Context()
 	v.Local, v.NotLocal = s.Network.Local(r)
+	v.Browser = browserName(r.UserAgent())
 	id, round := core.ID(s.sessions.GetString(ctx, sessionPerson)), s.sessions.GetInt(ctx, sessionRound)
 	if id == "" {
-		return v, nil
+		return v, s.known(ctx, &v)
 	}
 	in := func(ctx context.Context) (access.Person, bool, error) {
 		p, err := s.Access.Person(ctx, id)
@@ -119,8 +130,15 @@ func (s *Server) browser(r *http.Request) (v Visitor, err error) {
 		return p, ok, err
 	}
 	p, ok, err := in(ctx)
-	if err != nil || !ok {
+	if err != nil {
 		return v, err
+	}
+	if !ok {
+		if p.ID != "" && p.Round == round {
+			v.Known = p
+			return v, nil
+		}
+		return v, s.known(ctx, &v)
 	}
 	if err := s.Access.Active(ctx, p); err != nil {
 		return v, err
@@ -141,6 +159,30 @@ func (s *Server) browser(r *http.Request) (v Visitor, err error) {
 	return v, nil
 }
 
+// known finds out who a browser belongs to when nobody is signed in there.
+func (s *Server) known(ctx context.Context, v *Visitor) error {
+	if s.sessions.GetString(ctx, sessionBrowser) == "" {
+		return nil
+	}
+	if ok, err := s.trusts(ctx, *v); ok || err != nil {
+		return err
+	}
+	p, ok, err := s.Access.Remembered(ctx)
+	if ok {
+		v.Known = p
+	}
+	return err
+}
+
+// asKnown is for adding a way to sign in, which somebody without one can also do where
+// they don't get in. The access module decides whether the browser may.
+func asKnown(ctx context.Context) (context.Context, error) {
+	if p := visitor(ctx).Known; p.ID != "" {
+		return core.WithActor(ctx, p.Actor()), nil
+	}
+	return ctx, person(ctx)
+}
+
 // trusts says whether people can pick who they are where a visit comes from.
 func (s *Server) trusts(ctx context.Context, v Visitor) (bool, error) {
 	if !v.Local && v.NotLocal != access.HiddenAddress {
@@ -156,12 +198,16 @@ func (s *Server) trusts(ctx context.Context, v Visitor) (bool, error) {
 // Operations marked public work without signing in.
 var public = map[string]any{"public": true}
 
+// Those marked known also work for somebody the browser remembers, who has no way to sign in.
+var known = map[string]any{"known": true}
+
 // guard refuses everything that isn't public to those not signed in, and every
 // change to agents with read-only access. The modules check again.
 func (s *Server) guard(ctx huma.Context, next func(huma.Context)) {
 	v := visitor(ctx.Context())
 	err := v.Failed
-	if err == nil && v.Actor.OwnerID == "" && ctx.Operation().Metadata["public"] == nil {
+	m := ctx.Operation().Metadata
+	if err == nil && v.Actor.OwnerID == "" && m["public"] == nil && (m["known"] == nil || v.Known.ID == "") {
 		err = core.Unauthorized("Sign in, or use a valid key.")
 	}
 	if err != nil {
@@ -203,11 +249,43 @@ func owner(ctx context.Context) error {
 	return nil
 }
 
+// The browser is trusted as this person from then on, so the caller has seen that they are
+// them: they signed in, came with their invite, or are new.
 func (s *Server) startSession(ctx context.Context, p access.Person) error {
+	return s.begin(ctx, p, s.Access.Trust)
+}
+
+func (s *Server) begin(ctx context.Context, p access.Person, how func(context.Context, access.Person) error) error {
 	if err := s.sessions.RenewToken(ctx); err != nil {
 		return err
 	}
 	s.sessions.Put(ctx, sessionPerson, string(p.ID))
 	s.sessions.Put(ctx, sessionRound, p.Round)
+	if err := how(s.withBrowser(ctx), p); err != nil {
+		return err
+	}
 	return s.Access.Active(ctx, p)
+}
+
+// withBrowser gives the browser something to go by, if it has nothing yet.
+func (s *Server) withBrowser(ctx context.Context) context.Context {
+	key := s.sessions.GetString(ctx, sessionBrowser)
+	if key == "" {
+		key = rand.Text()
+		s.sessions.Put(ctx, sessionBrowser, key)
+	}
+	return access.WithBrowser(ctx, access.Browser{Key: key, Name: visitor(ctx).Browser})
+}
+
+// signOut leaves only what the browser goes by, when somebody without a password depends on it.
+func (s *Server) signOut(ctx context.Context) error {
+	if _, ok, err := s.Access.Remembered(ctx); err != nil || !ok {
+		return errors.Join(err, s.sessions.Destroy(ctx))
+	}
+	for _, k := range s.sessions.Keys(ctx) {
+		if k != sessionBrowser {
+			s.sessions.Remove(ctx, k)
+		}
+	}
+	return s.sessions.RenewToken(ctx)
 }

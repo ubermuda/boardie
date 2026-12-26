@@ -136,7 +136,14 @@ func (s *Service) ChangeMe(ctx context.Context, name, color *string, recap *bool
 			return err
 		}
 		p.Name, p.Color = r.Name, r.Color
-		p.Named = p.Named || name != nil
+		if name != nil && !p.Named {
+			p.Named = true
+			// The first to say it is the owner, as during setup, unless somebody already was.
+			// After an update from a version without people, there is no other way to tell.
+			if err := s.claim(ctx, *p); err != nil {
+				return err
+			}
+		}
 		if recap != nil {
 			p.Quiet = !*recap
 		}
@@ -220,7 +227,7 @@ func (s *Service) Invite(ctx context.Context, name string) (p Person, link strin
 // InviteAgain makes a new link for somebody who can't sign in: they haven't come in yet, or
 // only on the local network. The one before stops working.
 func (s *Service) InviteAgain(ctx context.Context, id core.ID) (p Person, link string, err error) {
-	if _, err := s.asOwner(ctx); err != nil {
+	if err := s.asKnownOwner(ctx); err != nil {
 		return p, "", err
 	}
 	code, until := newInvite(), core.Now().Add(inviteTime)

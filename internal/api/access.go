@@ -39,6 +39,9 @@ type Session struct {
 	// NotLocal never gives access. It only explains why CanSkip is false.
 	NotLocal   string `json:"notLocal,omitempty" enum:"outside,proxy,hidden,address" doc:"During setup: why this visit doesn't count as local"`
 	NoPassword bool   `json:"noPassword,omitempty" doc:"Nobody here has an email and password"`
+	// Known is somebody without a way to sign in, where everybody has to.
+	Known *Me      `json:"known,omitempty" doc:"Who this browser remembers, when they have to add an email and password to get in"`
+	Asks  []string `json:"asks,omitempty" doc:"Names of those who ask the owner to be trusted. Only in a trusted browser of the owner"`
 	// Update is a new version nobody has been told about yet.
 	Update *updates.Notice `json:"update,omitempty" doc:"A new version to tell the owner about"`
 }
@@ -49,7 +52,10 @@ type Me struct {
 	Owner       bool `json:"owner" doc:"This Boardie is yours, so you decide who else uses it"`
 	Named       bool `json:"named" doc:"False until the owner has said what their name is"`
 	HasPassword bool `json:"hasPassword"`
-	Recap       bool `json:"recap" doc:"The web app shows a message about what changed while they were away"`
+	// Trusted is about the browser that asks.
+	Trusted bool   `json:"trusted" doc:"This browser may add an email and password, or connect OpenID Connect. One that only picked the name has to ask the owner first"`
+	Asked   string `json:"asked,omitempty" enum:"asking,refused" doc:"What came of asking the owner"`
+	Recap   bool   `json:"recap" doc:"The web app shows a message about what changed while they were away"`
 }
 
 // Who is somebody to pick on the local network.
@@ -58,6 +64,15 @@ type Who struct {
 	Named  bool `json:"named" doc:"False until the owner has said what their name is"`
 	Locked bool `json:"locked" doc:"They have to sign in"`
 	OIDC   bool `json:"oidc,omitempty" doc:"They only sign in with the OpenID Connect provider, and have no password"`
+}
+
+func (s *Server) me(ctx context.Context, p access.Person) (*Me, error) {
+	m := &Me{PersonRef: p.PersonRef, Owner: p.Owner(), Named: p.Named, HasPassword: p.PasswordHash != "", Recap: !p.Quiet}
+	is, err := s.Access.Standing(ctx, p)
+	if m.Trusted = is == access.Trusted; !m.Trusted {
+		m.Asked = string(is)
+	}
+	return m, err
 }
 
 func (s *Server) Session(ctx context.Context) (Session, error) {
@@ -82,7 +97,9 @@ func (s *Server) Session(ctx context.Context) (Session, error) {
 				return out, err
 			}
 		}
-		out.Person = &Me{PersonRef: p.PersonRef, Owner: p.Owner(), Named: p.Named, HasPassword: p.PasswordHash != "", Recap: !p.Quiet}
+		if out.Person, err = s.me(ctx, p); err != nil {
+			return out, err
+		}
 		out.OIDCLinked = s.oidcLinked(p)
 		if !p.Named {
 			if out.HadBoards, err = s.Boards.HasAny(ctx, p.ID); err != nil {
@@ -94,6 +111,15 @@ func (s *Server) Session(ctx context.Context) (Session, error) {
 		}
 		if v.Person.Owner() && v.Person.ID != "" {
 			out.AskLocal = a.LocalSignIn == access.NotChosen
+			if out.Person.Trusted {
+				asks, err := s.asks(ctx)
+				if err != nil {
+					return out, err
+				}
+				for _, a := range asks {
+					out.Asks = append(out.Asks, a.Person.Name)
+				}
+			}
 			out.Update, err = s.Updates.Notice(ctx)
 		}
 		return out, err
@@ -108,6 +134,11 @@ func (s *Server) Session(ctx context.Context) (Session, error) {
 	}
 	if pick {
 		out.State, out.Picks = "who", true
+	}
+	if v.Known.ID != "" {
+		if out.Known, err = s.me(ctx, v.Known); err != nil {
+			return out, err
+		}
 	}
 	out.NoPassword = true
 	for _, p := range people {
@@ -164,6 +195,10 @@ func (s *Server) accessRoutes(api huma.API) {
 		op.Security = []map[string][]string{}
 		return op
 	}
+	remembered := func(op huma.Operation) huma.Operation {
+		op.Metadata = known
+		return op
+	}
 	// Guessing passwords is slowed down.
 	guesses := httprate.NewRateLimiter(10, time.Minute, httprate.WithLimitHandler(func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusTooManyRequests, "Too many attempts. Wait a minute and try again.")
@@ -196,9 +231,10 @@ func (s *Server) accessRoutes(api huma.API) {
 			}
 			return s.startSession(ctx, p)
 		})
-	do(api, slow(operation("PUT", "/password", "add-password", inSession, "Add an email and password", "For somebody who only picked who they are until now. Signs out every other browser.")),
+	do(api, slow(remembered(operation("PUT", "/password", "add-password", inSession, "Add an email and password", "For somebody who had no password until now, also where they don't get in without one. Signs out every other browser. A browser that only picked the name has to be allowed by the owner first."))),
 		func(ctx context.Context, in *credentials) error {
-			if err := person(ctx); err != nil {
+			ctx, err := asKnown(ctx)
+			if err != nil {
 				return err
 			}
 			p, err := s.Access.AddPassword(ctx, in.Body.Email, in.Body.Password)
@@ -206,6 +242,14 @@ func (s *Server) accessRoutes(api huma.API) {
 				return err
 			}
 			return s.startSession(ctx, p)
+		})
+	do(api, slow(remembered(operation("POST", "/me/ask", "ask-owner", inSession, "Ask the owner to trust this browser", "For a browser that only picked a name, before it can add that person's email and password. The answer shows in the session."))),
+		func(ctx context.Context, _ *none) error {
+			ctx, err := asKnown(ctx)
+			if err != nil {
+				return err
+			}
+			return s.Access.AskOwner(s.withBrowser(ctx))
 		})
 	do(api, slow(open(operation("POST", "/session", "sign-in", inSession, "Sign in", "Starts a browser session. Agents and scripts use a key instead."))),
 		func(ctx context.Context, in *credentials) error {
@@ -216,7 +260,7 @@ func (s *Server) accessRoutes(api huma.API) {
 			return s.startSession(ctx, p)
 		})
 	do(api, open(operation("DELETE", "/session", "sign-out", inSession, "Sign out", "")),
-		func(ctx context.Context, _ *none) error { return s.sessions.Destroy(ctx) })
+		func(ctx context.Context, _ *none) error { return s.signOut(ctx) })
 	do(api, slow(open(operation("POST", "/password/forgot", "forgot-password", inSession, "Email a link to choose a new password", "At most one every 5 minutes. The answer is the same whether or not the address is right."))),
 		func(ctx context.Context, in *struct {
 			Body struct {

@@ -42,6 +42,7 @@ func fill(t *testing.T, d database.DB) {
 		{"people (id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet)", []any{owner, owner, text, true, "rose", "p", text, "h", "i", "s", 3, bin, at, at, at, nil, true}},
 		{"pictures (person_id, data)", []any{owner, bin}},
 		{"reset_links (hash, person_id, until)", []any{bin, owner, at}},
+		{"browsers (id, browser, person_id, name, state, at)", []any{card, text, owner, text, "asking", at}},
 		{"secrets (name, value)", []any{"key", bin}},
 		{"sessions (token, data, expires)", []any{"token", bin, at}},
 		{"agents (id, person_id, name, kind, key_hash, key_ending, created_at, last_active_at, color, icon, read_only, paused)", []any{agent, owner, text, "key", bin, "abcd", at, nil, "rose", "claude", true, true}},

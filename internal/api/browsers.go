@@ -37,6 +37,28 @@ func (s *Server) knownBrowser(r *http.Request) (id string, ok bool) {
 	return id, hmac.Equal([]byte(signature), []byte(s.sign(id)))
 }
 
+// browserName says which browser it is in words. Others may claim to be any, so it is only a hint.
+func browserName(agent string) string {
+	first := func(names ...string) string {
+		for i := 0; i < len(names); i += 2 {
+			if strings.Contains(agent, names[i]) {
+				return names[i+1]
+			}
+		}
+		return ""
+	}
+	// Most name the others too, so the order matters.
+	name := first("Edg", "Edge", "OPR/", "Opera", "SamsungBrowser", "Samsung Internet", "Firefox", "Firefox", "FxiOS", "Firefox", "CriOS", "Chrome", "Chrome", "Chrome", "Safari", "Safari")
+	on := first("iPhone", "iPhone", "iPad", "iPad", "Android", "Android", "CrOS", "ChromeOS", "Windows", "Windows", "Macintosh", "Mac", "Linux", "Linux")
+	if name == "" {
+		name = "A browser"
+	}
+	if on == "" {
+		return name
+	}
+	return name + " on " + on
+}
+
 // remember gives a browser that is signed in its cookie, once.
 func (s *Server) remember(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.knownBrowser(r); ok {

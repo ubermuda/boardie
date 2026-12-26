@@ -49,6 +49,13 @@ const lighter: Plugin = {
       return { code, map: null }
     }
   },
+  // The list of files that Vite's helper would load, which the one above doesn't look at.
+  generateBundle: {
+    order: 'post',
+    handler(_, bundle) {
+      for (const part of Object.values(bundle)) if (part.type === 'chunk') part.code = part.code.replace(/^const __vite__mapDeps=.*?i=>d\[i\]\);\s*/, '').replace(/,__vite__mapDeps\(\[[\d,]*\]\)/g, '')
+    },
+  },
 }
 
 /** The font without what nothing here uses: the digits for fractions, the heaviest weights,
@@ -83,7 +90,8 @@ export default defineConfig({
   plugins: [lighter, font, bird],
   // The tests use these as they are shipped.
   test: { server: { deps: { inline: ['dompurify', 'fractional-indexing', 'marked'] } } },
-  build: { outDir: '../internal/web/dist', emptyOutDir: true, target: 'es2023', assetsInlineLimit: 0, modulePreload: false },
+  // These browsers know light-dark(), from May 2024 at the latest. Replacing it makes the styles larger.
+  build: { outDir: '../internal/web/dist', emptyOutDir: true, target: 'es2023', cssTarget: ['chrome123', 'firefox125', 'safari17.5', 'ios17.5'], assetsInlineLimit: 0, modulePreload: false },
   // The font is next to the styles, also when both come from another address (BOARDIE_ASSETS_URL).
   experimental: { renderBuiltUrl: (_, { hostType }) => hostType === 'css' ? { relative: true } : undefined },
   server: { proxy: { '^/(api|auth|oauth|mcp|files|\\.well-known)(/|$)': { target: process.env.BOARDIE_SERVER ?? 'http://127.0.0.1:8090', changeOrigin: false } } },

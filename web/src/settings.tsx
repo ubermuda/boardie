@@ -272,7 +272,7 @@ function useSignIn() {
 
 function People() {
   const all = shownPeople.value, { s, set, load } = useSignIn()
-  const [inviting, setInviting] = useState<Invite | 'form' | null>(null), opener = useRef<HTMLButtonElement>(null)
+  const [inviting, setInviting] = useState<Invite | 'form' | null>(location.hash === '#invite' ? 'form' : null), opener = useRef<HTMLButtonElement>(null)
   useEffect(() => { loadPeople().catch(() => { problem.value = 'The people couldn’t be loaded. Try again.' }) }, [])
   if (!s || !all) return <Wait />
   const pick = async (v: 'ask' | 'skip') => {

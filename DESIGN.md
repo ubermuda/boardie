@@ -151,6 +151,7 @@ the faces in comments.
   out, so that the others keep their place. The arrow keys go through it, and closing it
   gives the focus back. Typing goes to the item that starts with it. A board or a list has a dot in its color instead of an icon, and
   the one that is open has the background of something selected.
+- ★ *Move left* and *Move right* are side by side in the menu of a list.
 - When a menu doesn't fit, the boards in it scroll, and what is under the line stays.
 - After a click nothing stays focused where it can't be seen, or a stray Space would press
   it again. After a key, the focus stays with what was used.

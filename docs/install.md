@@ -175,6 +175,7 @@ why:
 | `BOARDIE_MAX_UPLOAD_MB` | `25` | Largest attachment |
 | `BOARDIE_REQUESTS_PER_MINUTE` | `3000` | Limit for each agent, script, or browser, counting everything it asks for. Browsers that never signed in are counted by address, so without an account all browsers behind one proxy share it |
 | `BOARDIE_SMTP_HOST`, `_PORT`, `_USERNAME`, `_PASSWORD`, `_FROM` | port `587` | To email a link when you forget your password |
+| `BOARDIE_ASSETS_URL` | | Another address with the files of the web app, see below |
 | `BOARDIE_RELEASES_URL` | this project on GitHub | Where to ask for the latest release, such as for a fork |
 | `BOARDIE_OIDC_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_NAME` | | To also sign in with OpenID Connect |
 
@@ -184,6 +185,27 @@ Set `BOARDIE_FILES` to `s3://bucket?region=us-east-1`, and set `AWS_ACCESS_KEY_I
 `AWS_SECRET_ACCESS_KEY`. Add all three to `environment` in `compose.yaml`. For S3
 services other than Amazon's, add
 `&endpoint=https://s3.example.com&use_path_style=true` to the address.
+
+### Files on a CDN
+
+Boardie serves everything itself, and that is enough for a few people and their agents. For
+an install that many people visit from far away, its scripts, styles, and fonts can come
+from a CDN. They are most of a first visit. Write them to a folder, and put that on a host
+for static files, such as Cloudflare Pages:
+
+```sh
+mkdir files && docker run --rm ghcr.io/ubermuda/boardie:latest assets | tar x -C files
+```
+
+Use the same version as your server. Then set `BOARDIE_ASSETS_URL` to the address of that
+folder. The host has to send `Access-Control-Allow-Origin: *`, which the `_headers` file in
+the folder asks for on Cloudflare Pages and Netlify.
+
+Before an update, put the files of the new version there. Boardie checks the address when it
+starts, and every minute. While the files are missing or different, it serves its own. The
+browser also refuses a changed script or style, and opens the page again with the files of
+the server when it can't get the others. The CDN sees the addresses of your visitors, but
+nothing of your boards.
 
 ### OpenID Connect
 

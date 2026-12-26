@@ -32,6 +32,7 @@ type boardie struct {
 	key          string      // what visitors come in with
 	owner        http.Client // signed in as the owner, while the board is made
 	died         chan error
+	back         func() // called when the board has been put back, before anybody can use it
 
 	mu    sync.RWMutex
 	ready chan struct{} // closed while it can be used
@@ -88,6 +89,7 @@ func (b *boardie) reset(ctx context.Context) error {
 	if err := b.start(ctx); err != nil {
 		return err
 	}
+	b.back()
 	close(b.ready)
 	return nil
 }

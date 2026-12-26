@@ -20,6 +20,7 @@ import (
 	"github.com/ubermuda/boardie/internal/config"
 	"github.com/ubermuda/boardie/internal/database"
 	"github.com/ubermuda/boardie/internal/sqlite"
+	"github.com/ubermuda/boardie/internal/web"
 )
 
 const usage = `Usage: boardie [command]
@@ -30,6 +31,7 @@ const usage = `Usage: boardie [command]
   copy <address>   fill an empty database with everything from another one
   backup           write a copy of a SQLite database to standard output
   restore          replace a SQLite database with a copy from standard input
+  assets           write the files for BOARDIE_ASSETS_URL to standard output, as a tar
   health           check that a running server answers
   openapi          print the API description
   version          print the version
@@ -56,6 +58,8 @@ func main() {
 		err = backup(ctx)
 	case "restore":
 		err = restore(ctx)
+	case "assets":
+		err = web.WriteAssets(os.Stdout)
 	case "health":
 		err = health(ctx)
 	case "openapi":

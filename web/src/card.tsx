@@ -150,13 +150,13 @@ function DescriptionPart({ id, text, fixed, reads }: { id: string; text: string;
     // What was written comes back when it can't be saved.
     describeCard(id, v).then((ok) => { if (!ok && !kept(id)) setDraft(v) })
   }
-  if (reads && draft === null) return text ? <section><div class="head slim"><h3 class="sect"><Text size={16} />Description</h3></div><div class="desc still"><Markdown text={text} /></div></section> : null
+  if (reads && draft === null) return text ? <section><div class="head slim"><h3 class="sect"><Text size={16} />Description</h3></div><div class="desc still read"><Markdown text={text} /></div></section> : null
   return (
     <section>
       <div class="head slim"><h3 class="sect"><Text size={16} />Description<State id={'description:' + id} /></h3>{draft === null && <button class="btn sm sec unseen" onClick={edit}>Edit description</button>}</div>
       {draft === null ? (
         // The button above is the same thing for the keyboard and screen readers.
-        <div class={'desc' + (text ? '' : ' none')} onPointerDown={(e) => { down.current = [e.clientX, e.clientY] }}
+        <div class={'desc read' + (text ? '' : ' none')} onPointerDown={(e) => { down.current = [e.clientX, e.clientY] }}
           onClick={(e) => {
             // A drag selects text, and a link opens.
             const [x, y] = down.current

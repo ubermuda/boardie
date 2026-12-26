@@ -56,6 +56,9 @@ feature does isn't design. If the reason for it isn't obvious, it gets a record 
   icons. That line is there from the start, so a new card doesn't change size when its
   number arrives.
 - The open card has its whole code, such as `HOME-42`, small and gray above the title.
+- ★ Next to that code is a button that copies the card's link. It shows when the pointer is
+  on the code or the keyboard is on the button, and always on a touch screen. Its space is
+  always there, so nothing moves.
 - Shadows are soft and tinted by the board. Only what floats has a strong one:
   a dialog, a menu, a message, a card being dragged.
 - Colors are variables at the top of `web/src/style.css`, each with a light and

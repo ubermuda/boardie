@@ -12,7 +12,7 @@ import { go, path } from './router'
 import { canEdit, loadAgents, online, problem, repo, run, session, shownAgents, track } from './store'
 import { seasonal, setSeasonal } from './seasons'
 import { setTheme, theme, type Theme } from './theme'
-import { toast } from './toast'
+import { copy, toast } from './toast'
 import type { Agent, SignInSettings, Updates } from './types'
 import { logos, pictures } from './faces'
 import { Act, Down, Face, focus, icon, later, plural, Plus, Pop, question, saving, State, useLeave, Wait, when, Seg } from './ui'
@@ -125,10 +125,10 @@ const CodeStep = ({ s }: { s: Step }) => <div><p>{s.say}</p><Code text={s.code} 
 function Code({ text, first }: { text: string; first?: boolean }) {
   const [copied, setCopied] = useState(false), code = useRef<HTMLPreElement>(null)
   const blocked = () => { getSelection()?.selectAllChildren(code.current!); toast('Copying was blocked. The text is selected, so you can copy it yourself.', 'problem') }
-  const copy = () => navigator.clipboard?.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000) }, blocked) ?? blocked()
+  const take = () => copy(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000) }, blocked)
   return (
     <div class="code"><pre ref={code} tabIndex={0}>{text.split('\n').map((line, i) => <div key={i}>{line.match(/^\s+|\S+\s*/g)?.map((word, j) => <span key={j}>{word.split(/(?<=[^/]\/)(?=[^/])/).map((bit, k) => <Fragment key={k}>{k > 0 && <wbr />}{bit}</Fragment>)}</span>)}</div>)}</pre>
-      <button class="btn sm sec" ref={first ? focus : undefined} onClick={copy}>{copied ? 'Copied' : 'Copy'}</button></div>
+      <button class="btn sm sec" ref={first ? focus : undefined} onClick={take}>{copied ? 'Copied' : 'Copy'}</button></div>
   )
 }
 

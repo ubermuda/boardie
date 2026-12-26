@@ -11,7 +11,9 @@ RETURNING seq;
 SELECT coalesce(max(seq), 0)::bigint FROM streams WHERE owner_id = $1;
 
 -- name: InsertEvent :exec
-INSERT INTO events (owner_id, seq, payload, created_at, seen) VALUES ($1, $2, $3, $4, $5);
+-- Also tells who listens. PostgreSQL delivers that when the transaction commits, and never if it doesn't.
+INSERT INTO events (owner_id, seq, payload, created_at, seen) VALUES ($1, $2, $3, $4, $5)
+RETURNING pg_notify('events', owner_id::text || ' ' || seq);
 
 -- name: NotifyEvent :exec
 SELECT pg_notify('events', sqlc.arg(payload)::text);

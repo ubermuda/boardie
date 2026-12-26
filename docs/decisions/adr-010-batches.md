@@ -28,4 +28,6 @@ A card that is edited, moved, and commented on in one call has three events.
 
 ## What follows
 
-Other changes wait until a batch is done, so it can have 100 cards at most.
+Other changes wait until a batch is done, so it can have 100 cards at most. Within a batch,
+the lock is taken and each board and list is read only once, which is safe because a batch
+changes nothing but cards. Changes to lists or boards in a batch would have to end that.

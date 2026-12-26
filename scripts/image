@@ -1,0 +1,7 @@
+#!/bin/sh
+# Prints the exact image behind a name in the Dockerfile or .github/tools/Dockerfile, such
+# as "server" for the Go that builds the server. So every version is written down once.
+cd "$(dirname "$0")/.." || exit 1
+image=$(cat Dockerfile .github/tools/Dockerfile | awk -v name="${1:?which image}" '$1 == "FROM" && $NF == name { print $(NF-2) }')
+[ -n "$image" ] || { echo "There is no image called $1" >&2; exit 1; }
+echo "$image"

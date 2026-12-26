@@ -201,6 +201,13 @@ ORDER BY id DESC LIMIT sqlc.arg(max);
 -- name: InsertHistory :exec
 INSERT INTO card_history (id, card_id, actor_name, actor_automated, text, at, previous_description) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7);
 
+-- name: ForgetDescriptions :exec
+UPDATE card_history SET previous_description = NULL
+WHERE card_history.card_id = sqlc.arg(card_id) AND previous_description IS NOT NULL AND id <= (
+    SELECT h.id FROM card_history h WHERE h.card_id = sqlc.arg(card_id) AND h.previous_description IS NOT NULL
+    ORDER BY h.id DESC LIMIT 1 OFFSET sqlc.arg(keep)
+);
+
 -- name: PreviousDescription :one
 SELECT h.card_id, h.previous_description
 FROM card_history h JOIN cards c ON c.id = h.card_id JOIN boards b ON b.id = c.board_id

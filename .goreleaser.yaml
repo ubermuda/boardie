@@ -22,6 +22,8 @@ checksum: { name_template: checksums.txt }
 changelog: { use: github-native }
 snapshot: { version_template: "0.0.0-{{ .ShortCommit }}" }
 release:
+  draft: true # the workflow publishes it once the downloads are signed
+  replace_existing_draft: true
   prerelease: auto
   footer: |
     **Server:** `docker pull ghcr.io/ubermuda/boardie:{{ .Version }}`. See [how to update](https://github.com/ubermuda/boardie/blob/v{{ .Version }}/docs/install.md#update).

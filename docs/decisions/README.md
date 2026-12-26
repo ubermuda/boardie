@@ -26,6 +26,7 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [ADR-010](adr-010-batches.md) | A batch saves everything or nothing, and still is one event for each change |
 | [ADR-011](adr-011-app-without-service-worker.md) | Installable as an app, without a service worker |
 | [ADR-012](adr-012-files-know-their-install.md) | Each install only cleans up its own files |
+| [ADR-013](adr-013-github-signs-releases.md) | GitHub signs the releases, without a key |
 
 ## Product
 
@@ -46,6 +47,7 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [PDR-017](pdr-017-seasonal-extras.md) | Extras for the seasons are visible, optional, and ask for nothing |
 | [PDR-018](pdr-018-opened-is-read.md) | Opening the message about changes while away counts as reading it, and recent changes can be looked up |
 | [PDR-019](pdr-019-password-and-agents.md) | A new password pauses only the agents that the owner picks |
+| [PDR-020](pdr-020-last-100-descriptions.md) | A card keeps its last 100 earlier descriptions |
 
 ## When to write one
 

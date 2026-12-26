@@ -268,8 +268,9 @@ sharp corner on the faces in comments was tried and dropped.
   say what it is for. "Add a card" is replaced by its form, so nothing changes there.
 - ★ The plus turns into the X on its way to its new place, with a whole turn and 45 degrees
   more, in 380 ms. One label fades out before the other fades in.
-- Groups in a box have a quiet line above them that says what they are, not a second title.
-  Lines go between rows, never under what names the group.
+- A box that asks "Are you sure?" says what will happen, to each person if it differs. It has
+  no other tasks in it. What someone may have to do later is on the page, where they look
+  for it.
 - ★ The form to add a card closes when it is left empty. So do other small
   forms, and any form with text in it stays. Use `useLeave`: it waits for the mouse
   button to come up, so that nothing moves under a click.

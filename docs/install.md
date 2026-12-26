@@ -74,6 +74,10 @@ Then list the proxy's address in `BOARDIE_TRUSTED_PROXIES`, as IPs or ranges:
 BOARDIE_TRUSTED_PROXIES=172.26.0.0/16
 ```
 
+Without it, everyone behind the proxy counts as one visitor. The log and Settings, Sign-in say
+so when that happens. The limit on wrong passwords is then shared too, except by browsers that
+have signed in before: each of those has its own.
+
 Only list proxies that you run. The app believes what they say about where a
 visitor is, and that decides which visits count as local.
 
@@ -136,7 +140,7 @@ why:
 | `BOARDIE_ONLY_LOCAL` | `false` | Count visits that Docker hides as local, see above |
 | `BOARDIE_FILES` | `/data/files` | Folder for attachments, or an S3 bucket |
 | `BOARDIE_MAX_UPLOAD_MB` | `25` | Largest attachment |
-| `BOARDIE_REQUESTS_PER_MINUTE` | `600` | Limit for each agent, script, or browser |
+| `BOARDIE_REQUESTS_PER_MINUTE` | `600` | Limit for each agent, script, or browser. Browsers that never signed in are counted by address |
 | `BOARDIE_SMTP_HOST`, `_PORT`, `_USERNAME`, `_PASSWORD`, `_FROM` | port `587` | To email a link when you forget your password |
 | `BOARDIE_RELEASES_URL` | this project on GitHub | Where to ask for the latest release, such as for a fork |
 | `BOARDIE_OIDC_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_NAME` | | To also sign in with OpenID Connect |

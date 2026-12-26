@@ -43,12 +43,15 @@ type Deps struct {
 	Sessions    scs.CtxStore
 	Ping        func(context.Context) error
 	Stopping    context.Context // ends when the server is about to stop
+	// BrowserSecret signs what tells browsers apart that signed in before.
+	BrowserSecret []byte
 }
 
 type Server struct {
 	Deps
 	sessions *scs.SessionManager
 	oidc     oidcClient
+	proxies  proxies
 	huma     huma.API
 }
 
@@ -194,7 +197,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	w.Write([]byte("ok"))
 }
 
-// limit counts requests for each agent, or for each address.
+// limit counts requests for each agent, or as in clientKey.
 func (s *Server) limit(next http.Handler) http.Handler {
 	return httprate.LimitBy(s.Config.RequestsLimit, time.Minute, func(r *http.Request) (string, error) {
 		if v := visitor(r.Context()); v.Actor.Automated() {
@@ -204,7 +207,12 @@ func (s *Server) limit(next http.Handler) http.Handler {
 	}, tooMany)(next)
 }
 
+// clientKey tells visitors apart: by browser when it signed in before, and by address
+// otherwise.
 func (s *Server) clientKey(r *http.Request) string {
+	if id, ok := s.knownBrowser(r); ok {
+		return "browser " + id
+	}
 	a, _ := s.Network.Client(r)
 	return httprate.CanonicalizeIP(a.String())
 }

@@ -83,7 +83,7 @@ type credentials struct {
 	}
 }
 
-// slow slows an operation down for each address.
+// slow slows an operation down for each visitor, as in clientKey.
 func (s *Server) slow(op huma.Operation, l *httprate.RateLimiter) huma.Operation {
 	op.Middlewares = append(op.Middlewares, func(ctx huma.Context, next func(huma.Context)) {
 		r, w := humachi.Unwrap(ctx)
@@ -100,7 +100,7 @@ func (s *Server) accessRoutes(api huma.API) {
 		op.Security = []map[string][]string{}
 		return op
 	}
-	// Guessing passwords is slowed down for each address.
+	// Guessing passwords is slowed down.
 	guesses := httprate.NewRateLimiter(10, time.Minute, httprate.WithLimitHandler(func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusTooManyRequests, "Too many attempts. Wait a minute and try again.")
 	}))

@@ -1,24 +1,20 @@
-import { Bar, Page } from './bar'
-import { Component, type JSX } from 'preact'
+import { Page } from './bar'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { signal, useComputed } from '@preact/signals'
-import { archiveBoard, archiveCard, archiveList, boardColors, createCard, createList, listColors, moveCard, moveList, renameCard, updateBoard, updateList } from './actions'
-import { cardContext, CardMenu, cardMenu, held, menuAt } from './cardmenu'
-import { numberOf } from './codes'
-import { cancel, drag, dropped, ghost, missed, over, press } from './drag'
-import { fold, settle } from './folds'
-import { Cards, Name, Panel, Row } from './lists'
+import { signal } from '@preact/signals'
+import { archiveBoard, archiveCard, archiveList, boardColors, createCard, createList, listColors, moveCard, moveList, updateBoard, updateList } from './actions'
+import { CardMenu, cardMenu, held, menuAt } from './cardmenu'
+import { cancel, drag, dropped, press } from './drag'
+import { settle } from './folds'
+import { mount } from './solid/board'
 import { recall, recent } from './recap'
-import { byPosition, canEdit, expectCard, loadBoard, run, shownBoard, states, touched, type ShownBoard, type Touch } from './store'
-import { toast } from './toast'
-import type { Card, List } from './types'
-import { Act, Check, Clip, Cog, Dots, Edit, focus, Fold, Mark, plural, Plus, Pop, question, saving, Speech, State, Text, useLeave, Wait } from './ui'
+import { canEdit, expectCard, loadBoard, run, shownBoard, type ShownBoard } from './store'
+import type { List } from './types'
+import { Act, Cog, Edit, focus, Plus, Pop, question, saving, State, useLeave, Wait } from './ui'
 
 const adding = signal<string | null>(null) // list a card is being added to
 const menu = signal<string | null>(null) // list whose menu is open
 const renaming = signal<string | null>(null) // a list or a card
 let wantFocus: string | null = null
-let typed = '' // the title of the card that is being added
 
 const cardEl = (id: string) => document.querySelector<HTMLElement>(`[data-card="${id}"]`)
 
@@ -33,7 +29,6 @@ export function BoardScreen({ id, card }: { id: string; card: boolean }) {
     addEventListener('keydown', key)
     return () => removeEventListener('keydown', key)
   }, [id, card])
-  useLayoutEffect(() => { if (wantFocus) { cardEl(wantFocus)?.focus(); wantFocus = null } })
 
   if (missing) return <Page><div class="wrap"><h1>This board doesn’t exist</h1><p class="hint big">It may have been deleted. <a href="/">See your boards</a></p></div></Page>
   if (!b) return <main class="lists"><Wait /></main>
@@ -44,86 +39,17 @@ export function BoardScreen({ id, card }: { id: string; card: boolean }) {
 }
 
 function Lists({ b }: { b: ShownBoard }) {
-  const d = drag.value
-  const small = useComputed(() => drag.value?.kind === 'card' && (over.value?.index ?? 0) < 0).value
-  const hole = useComputed(() => drag.value?.kind === 'list' ? over.value?.index ?? -1 : -1).value
-  const out: JSX.Element[] = []
-  let at = 0
-  // The list a card is being written in stays until the card is done, also
-  // when somebody archives the list meanwhile.
-  const on = adding.value, before = useRef<List[]>([])
-  const gone = on && typed.trim() && !b.lists.some((l) => l.id === on) ? before.current.find((l) => l.id === on) : undefined
-  const lists = gone ? [...b.lists, gone].sort(byPosition) : b.lists
-  before.current = lists
+  const at = useRef<HTMLDivElement>(null)
   useEffect(() => settle(b.board.id, b.lists), [b])
-  // What is in the hand can be archived by somebody else.
-  const lost = !!d && (d.kind === 'list' ? !b.lists.some((l) => l.id === d.id) : ![...b.cards.values()].some((cs) => cs.some((c) => c.id === d.id)))
-  useEffect(() => { if (lost) { toast(`${d!.title} was archived meanwhile`); cancel() } }, [lost])
-  const space = () => <div key="hole" class="hole" style={`width:${d!.w}px;height:${Math.min(d!.h, 260)}px`} />
-  for (const l of lists) {
-    if (l === gone) { out.push(<Column key={l.id} list={l} cards={[]} index={0} last moving={false} gone />); continue }
-    const i = b.lists.indexOf(l)
-    const moving = d?.kind === 'list' && d.id === l.id
-    if (!moving && hole === at) out.push(space())
-    if (!moving) at++
-    out.push(<Column key={l.id} list={l} cards={b.cards.get(l.id)!} index={i} last={i === b.lists.length - 1} moving={moving} />)
-  }
-  if (d?.kind === 'list' && hole >= at) out.push(space())
-  return (
-    <>
-      <Row lists={lists}>{out}<AddList board={b.board.id} /></Row>
-      <CardMenu b={b} rename={(id) => { if (canEdit()) renaming.value = id }} follow={(id) => { wantFocus = id }} />
-      {d && <div class={'ghost' + (small ? ' small' : '')} ref={(el) => { ghost.el = el }} style={`width:${d.w}px`}>{d.title}</div>}
-    </>
-  )
+  useLayoutEffect(() => mount(at.current!, b.board.id), [b.board.id])
+  return <>
+    <div class="held" ref={at} />
+    <CardMenu b={b} rename={(id) => { if (canEdit()) renaming.value = id }} follow={(id) => { wantFocus = id }} />
+  </>
 }
-
-function Column({ list: l, cards, index, last, moving, gone }: { list: List; cards: Card[]; index: number; last: boolean; moving: boolean; gone?: boolean }) {
-  const hole = useComputed(() => over.value?.list === l.id ? over.value.index : -1).value
-  const aim = useComputed(() => drag.value?.kind === 'card' && over.value?.list === l.id).value
-  const lifted = useComputed(() => drag.value?.kind === 'card' && cards.some((c) => c.id === drag.value!.id) ? drag.value.id : '').value
-  const writing = useComputed(() => cards.some((c) => c.id === renaming.value) ? renaming.value : '').value
-  const isRenaming = useComputed(() => renaming.value === l.id).value
-  const menuOpen = useComputed(() => menu.value === l.id).value
-  const isAdding = useComputed(() => adding.value === l.id).value
-  const hot = touched.value, saves = states.value
-  // It stays open while somebody is busy in it, and collapses after that.
-  const shut = l.collapsed && !gone && !isAdding && !isRenaming && !menuOpen
-  const down = (e: PointerEvent) => { if (!gone) press(e, 'list', l.boardId) }
-  // Only the keyboard keeps the focus here. After a click, a stray Space would undo it.
-  const collapse = (e: MouseEvent) => { menu.value = null; if (isAdding) adding.value = null; if (dropped() || l.collapsed !== shut || shut && missed(e)) return; fold(l, !shut); if (!e.detail) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-list="${l.id}"] :is(.fold, .open)`)?.focus({ preventScroll: true })) }
-
-  if (shut) return (
-    <Panel shut data-lc={l.color} data-list={l.id} data-title={l.name} data-shut="y" data-aim={aim ? 'y' : undefined} style={moving ? 'display:none' : ''}>
-      <button class="open" onPointerDown={down} onClick={collapse} aria-label={`Expand ${l.name}`}><span>{cards.length}</span><span class="side"><Name text={l.name} /></span></button><State id={l.id} />
-    </Panel>
-  )
-  const items: JSX.Element[] = []
-  let n = 0
-  const space = () => items.push(<div key="hole" class="hole" style={`height:${drag.peek()?.h ?? 0}px`} />)
-  for (const c of cards) {
-    const gone = c.id === lifted
-    if (!gone && hole === n++) space()
-    items.push(<Front key={c.id} card={c} lift={gone} edit={c.id === writing} touch={hot.get(c.id)} state={saves.get(c.id)} />)
-  }
-  if (hole >= n) space()
-  return (
-    <Panel shut={false} data-lc={l.color} data-list={gone ? undefined : l.id} data-title={l.name} data-over={l.cardLimit > 0 && cards.length > l.cardLimit ? 'y' : 'n'} aria-label={l.name} style={moving ? 'display:none' : ''}>
-      <div class="lh" onPointerDown={down}>
-        {isRenaming
-          ? <Edit aria-label="List name" take={focus} value={l.name} save={(name) => updateList(l.id, { name })} done={() => { renaming.value = null }} />
-          : <button class="name" data-tip="Rename" onClick={() => { if (!gone && !dropped() && canEdit()) renaming.value = l.id }}><Name text={l.name} /></button>}
-        <span class="num" aria-label={l.cardLimit ? `${plural(cards.length, 'card')}, limit ${l.cardLimit}` : plural(cards.length, 'card')}>{l.cardLimit ? `${cards.length} of ${l.cardLimit}` : cards.length}</span>
-        <State id={l.id} />
-        {!gone && <button class="ico fold" aria-label={`Collapse ${l.name}`} data-tip="Collapse" onClick={collapse}><Fold /></button>}
-        {!gone && <button class="ico" aria-label={`Options for ${l.name}`} aria-expanded={menuOpen} onClick={() => { menu.value = menuOpen ? null : l.id }}><Dots /></button>}
-      </div>
-      {menuOpen && <ListMenu list={l} index={index} last={last} collapse={collapse} />}
-      <Cards>{items}{isAdding && <AddCard list={l} gone={!!gone} />}</Cards><Bar />
-      {!isAdding && <button class="item add" onClick={() => { adding.value = l.id }}><Plus />Add a card</button>}
-    </Panel>
-  )
-}
+export const refocus = () => { if (wantFocus) { cardEl(wantFocus)?.focus({ preventScroll: false }); wantFocus = null } }
+export const follow = (id: string) => { wantFocus = id }
+export { adding, menu, renaming, ListMenu, AddCard, AddList, cardDown, cardClick, cardNear, cardFar }
 
 function ListMenu({ list: l, index, last, collapse }: { list: List; index: number; last: boolean; collapse: (e: MouseEvent) => void }) {
   const close = () => { menu.value = null }
@@ -154,47 +80,10 @@ const cardNear = (e: Event) => {
 }
 const cardFar = () => clearTimeout(soon)
 
-interface FrontProps { card: Card; lift: boolean; edit: boolean; touch: Touch | undefined; state: 'saving' | 'saved' | undefined }
-/** The front of a card. Only drawn again when something on it changed. */
-class Front extends Component<FrontProps> {
-  override shouldComponentUpdate(next: Readonly<FrontProps>) {
-    return next.card !== this.props.card || next.lift !== this.props.lift || next.edit !== this.props.edit || next.touch !== this.props.touch || next.state !== this.props.state
-  }
-  render() {
-    const { card: c, lift, edit, touch, state } = this.props
-    // The number of a new card comes a moment later. Its line is there already.
-    const meta = (
-      <span class="meta">
-        {c.hasDescription && <span><Text label="Has a description" /></span>}
-        {c.itemsTotal > 0 && <span><Check label="Checklist" />{c.itemsDone}/{c.itemsTotal}</span>}
-        {c.comments > 0 && <span><Speech label="Comments" />{c.comments}</span>}
-        {c.attachments > 0 && <span><Clip label="Attachments" />{c.attachments}</span>}
-        <span class="cid" data-s={state}><span>{c.code && '#' + numberOf(c.code)}</span><Mark state={state} /></span>
-      </span>
-    )
-    // Enter and Escape give the focus back to the card.
-    if (edit) return (
-      <a class="card" data-card={c.id} data-board={c.boardId} data-title={c.title} onKeyDownCapture={(e) => { if (/^(Enter|Escape)$/.test(e.key) && !e.isComposing) wantFocus = c.id }}>
-        <Edit multiline aria-label="Card title" maxLength={500} take={focus} value={c.title} save={(title) => renameCard(c.id, title)} done={() => { renaming.value = null }} />
-        {meta}
-      </a>
-    )
-    return (
-      <a href={'/b/' + (c.code || c.id)} draggable={false} class={'card' + (lift ? ' lift' : '') + (touch ? ' ' + touch : '')} data-card={c.id} data-board={c.boardId} data-title={c.title}
-        onPointerDown={cardDown} onClick={cardClick} onPointerEnter={cardNear} onPointerLeave={cardFar} onFocus={cardNear} onContextMenu={cardContext}>
-        <span class="title">{c.title}</span>
-        {meta}
-      </a>
-    )
-  }
-}
-
 function AddCard({ list, gone }: { list: List; gone: boolean }) {
   const [title, setTitle] = useState('')
   const [busy, setBusy] = useState(false)
   const box = useRef<HTMLInputElement>(null)
-  typed = title
-  useEffect(() => () => { typed = '' }, [])
   const restore = async () => { setBusy(true); await run('POST', `/lists/${list.id}/restore`); setBusy(false); box.current?.focus() }
   const add = () => {
     const t = title.trim()

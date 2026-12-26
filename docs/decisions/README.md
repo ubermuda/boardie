@@ -26,6 +26,7 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [ADR-010](adr-010-batches.md) | A batch saves everything or nothing, and still is one event for each change |
 | [ADR-011](adr-011-app-without-service-worker.md) | Installable as an app, without a service worker |
 | [ADR-012](adr-012-files-know-their-install.md) | Each install only cleans up its own files |
+| [ADR-014](adr-014-first-cards-first.md) | A large board shows the cards on the screen first, then adds the rest |
 
 ## Product
 

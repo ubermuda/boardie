@@ -44,6 +44,24 @@ export function BoardScreen({ id, card }: { id: string; card: boolean }) {
   return <Lists b={b} />
 }
 
+/**
+ * How many cards of each list are on the page. A large board starts with those
+ * that fit on the screen, so that they show at once. The others follow right after.
+ */
+function useRoom(most: number, all: boolean): number {
+  const [room, setRoom] = useState(() => { const fit = Math.ceil((innerHeight || screen.height) / 50) + 4; return fit < most ? fit : Infinity })
+  const step = useRef(20)
+  useEffect(() => {
+    if (room === Infinity) return
+    if (all) return setRoom(Infinity)
+    let timer = 0
+    // Once a frame has been drawn, so that the page keeps reacting.
+    const frame = requestAnimationFrame(() => { timer = window.setTimeout(() => { const next = room + step.current; step.current = Math.min(100, step.current * 2); setRoom(next < most ? next : Infinity) }) })
+    return () => { cancelAnimationFrame(frame); clearTimeout(timer) }
+  }, [room, all])
+  return all ? Infinity : room
+}
+
 function Lists({ b }: { b: ShownBoard }) {
   const d = drag.value
   const small = useComputed(() => drag.value?.kind === 'card' && (over.value?.index ?? 0) < 0).value
@@ -53,6 +71,8 @@ function Lists({ b }: { b: ShownBoard }) {
   // The list a card is being written in stays until the card is done, also
   // when somebody archives the list meanwhile.
   const on = adding.value, before = useRef<List[]>([])
+  // A new card goes below all the others, so then they have to be there.
+  const room = useRoom(Math.max(0, ...[...b.cards.values()].map((c) => c.length)), !!on)
   const gone = on && typed.trim() && !b.lists.some((l) => l.id === on) ? before.current.find((l) => l.id === on) : undefined
   const lists = gone ? [...b.lists, gone].sort(byPosition) : b.lists
   before.current = lists
@@ -62,12 +82,12 @@ function Lists({ b }: { b: ShownBoard }) {
   useEffect(() => { if (lost) { toast(`${d!.title} was archived meanwhile`); cancel() } }, [lost])
   const space = () => <div key="hole" class="hole" style={`width:${d!.w}px;height:${Math.min(d!.h, 260)}px`} />
   for (const l of lists) {
-    if (l === gone) { out.push(<Column key={l.id} list={l} cards={[]} index={0} last moving={false} gone />); continue }
+    if (l === gone) { out.push(<Column key={l.id} list={l} cards={[]} room={room} index={0} last moving={false} gone />); continue }
     const i = b.lists.indexOf(l)
     const moving = d?.kind === 'list' && d.id === l.id
     if (!moving && hole === at) out.push(space())
     if (!moving) at++
-    out.push(<Column key={l.id} list={l} cards={b.cards.get(l.id)!} index={i} last={i === b.lists.length - 1} moving={moving} />)
+    out.push(<Column key={l.id} list={l} cards={b.cards.get(l.id)!} room={room} index={i} last={i === b.lists.length - 1} moving={moving} />)
   }
   if (d?.kind === 'list' && hole >= at) out.push(space())
   return (
@@ -79,7 +99,7 @@ function Lists({ b }: { b: ShownBoard }) {
   )
 }
 
-function Column({ list: l, cards, index, last, moving, gone }: { list: List; cards: Card[]; index: number; last: boolean; moving: boolean; gone?: boolean }) {
+function Column({ list: l, cards, room, index, last, moving, gone }: { list: List; cards: Card[]; room: number; index: number; last: boolean; moving: boolean; gone?: boolean }) {
   const hole = useComputed(() => over.value?.list === l.id ? over.value.index : -1).value
   const aim = useComputed(() => drag.value?.kind === 'card' && over.value?.list === l.id).value
   const lifted = useComputed(() => drag.value?.kind === 'card' && cards.some((c) => c.id === drag.value!.id) ? drag.value.id : '').value
@@ -102,7 +122,7 @@ function Column({ list: l, cards, index, last, moving, gone }: { list: List; car
   const items: JSX.Element[] = []
   let n = 0
   const space = () => items.push(<div key="hole" class="hole" style={`height:${drag.peek()?.h ?? 0}px`} />)
-  for (const c of cards) {
+  for (const c of cards.length > room ? cards.slice(0, room) : cards) {
     const gone = c.id === lifted
     if (!gone && hole === n++) space()
     items.push(<Front key={c.id} card={c} lift={gone} edit={c.id === writing} touch={hot.get(c.id)} state={saves.get(c.id)} />)

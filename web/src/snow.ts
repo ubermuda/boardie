@@ -1,6 +1,6 @@
-// Snow. Six quick taps on the bird start it. It falls for a while, piles up on the lists,
-// and melts in the end. A finger or the mouse wipes a pile away, and shaking a
-// phone throws everything off.
+// Snow. Six quick taps on the bird start it, and six more end it. It falls for a while, piles
+// up on the lists, and melts in the end. A finger or the mouse wipes a pile away, and
+// shaking a phone throws all of them off, while more snow falls.
 const step = 3 // px of a list for each height in its pile
 const falls = 120, ends = 200 // seconds, and what lies there melts in between
 
@@ -37,12 +37,11 @@ export function shaken() {
 }
 
 const some = (from: number, to: number) => from + Math.random() * (to - from)
-let on = false
+let stop: (() => void) | null = null
 
 /** `motion` is done once the phone was asked if we may feel it move. After a no it never tells. */
 export function snow(motion: Promise<unknown>) {
-  if (on) return
-  on = true
+  if (stop) return stop()
   const canvas = document.createElement('canvas'), c = canvas.getContext('2d')!
   canvas.setAttribute('aria-hidden', 'true')
   // Over the bar and the lists, and under menus. The colors are read back for drawing.
@@ -76,20 +75,21 @@ export function snow(motion: Promise<unknown>) {
   // A pointer event stops when the finger scrolls. These don't.
   for (const kind of ['touchstart', 'touchmove'] as const) addEventListener(kind, (e) => wipe(e.changedTouches[0]!, 22), how)
 
+  const shake = () => { const to = Math.random() < .5 ? -160 : 160; for (const { id, r } of lists()) clear(id, r, 0, innerWidth, to) }
+  stop = () => {
+    over = true
+    shake()
+    for (const f of flakes) if (!f.life) Object.assign(f, { vx: some(-400, 400), vy: some(-250, 250), front: true, life: some(.4, 1.1) })
+  }
   const hard = shaken()
   const feel = (e: DeviceMotionEvent) => {
     const a = e.acceleration
-    if (over || !a || !hard(Math.hypot(a.x!, a.y!, a.z!), performance.now())) return
-    over = true
-    const way = Math.random() < .5 ? -160 : 160
-    for (const { id, r } of lists()) clear(id, r, 0, innerWidth, way)
-    piles.clear()
-    for (const f of flakes) if (!f.life) Object.assign(f, { vx: way * some(.5, 3), vy: some(-250, 250), front: true, life: some(.4, 1.1) })
+    if (a && hard(Math.hypot(a.x!, a.y!, a.z!), performance.now())) shake()
   }
   const listen = () => { if (!off.signal.aborted) addEventListener('devicemotion', feel, how) }
   motion.then(listen, listen)
 
-  const end = () => { off.abort(); canvas.remove(); on = false }
+  const end = () => { off.abort(); canvas.remove(); stop = null }
 
   const frame = (now: number) => {
     // Another page took its place.

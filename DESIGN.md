@@ -197,6 +197,7 @@ bubble of a comment. Faces, radio buttons, and the loading ring are always circl
   | Light | `#5370ac` | `#a9bce0` | `#ebf0f9` |
   | Dark | `#93a9d6` | `#536894` | `#161d2c` |
 
+- ★ A narrow gap of one width goes around the wing, and the background shows through it.
 - In the app it is `<Logo>`: 26 px in the bar, and 52 px above the title on the pages
   before the boards. It follows the theme picked in the app. The one in the tab follows
   the device, and has a bigger eye and gap so that it reads at 16 px.

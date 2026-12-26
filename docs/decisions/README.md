@@ -45,8 +45,8 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [PDR-016](pdr-016-read-only-agents.md) | An agent can do everything on boards, or only read them |
 | [PDR-017](pdr-017-seasonal-extras.md) | Extras for the seasons are visible, optional, and ask for nothing |
 | [PDR-018](pdr-018-opened-is-read.md) | Opening the message about changes while away counts as reading it, and recent changes can be looked up |
-| [PDR-020](pdr-020-last-100-descriptions.md) | A card keeps its last 100 earlier descriptions |
 | [PDR-019](pdr-019-password-and-agents.md) | A new password pauses only the agents that the owner picks |
+| [PDR-020](pdr-020-last-100-descriptions.md) | A card keeps its last 100 earlier descriptions |
 
 ## When to write one
 

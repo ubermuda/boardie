@@ -327,8 +327,8 @@ function Before({ all, yes, close }: { all: Somebody[]; yes: () => void; close: 
     <Box close={close}>
       <h3>Ask everyone to sign in?</h3>
       {n > 0 && <p>{n} {n > 1 ? 'people have' : 'person has'} a password already.</p>}
-      {soon.length > 0 && <div><h3>Will add a password at their next visit</h3><p class="hint">{list(soon.map((p) => p.name))}</p></div>}
-      {stuck.length > 0 && <div><h3>Need a link or your OK</h3>{stuck.map((p) => <Stuck key={p.id} p={p} />)}</div>}
+      {soon.length > 0 && <div><p class="hint">Will add a password at their next visit</p><p class="strong">{list(soon.map((p) => p.name))}</p></div>}
+      {stuck.length > 0 && <><p class="hint">Can’t get in until they use a link from you, or you allow them</p><div class="rows">{stuck.map((p) => <Stuck key={p.id} p={p} />)}</div></>}
       <div class="acts"><button class="btn" onClick={yes}>Ask everyone</button><button class="btn sec" onClick={close}>Cancel</button></div>
     </Box>
   )
@@ -336,7 +336,7 @@ function Before({ all, yes, close }: { all: Somebody[]; yes: () => void; close: 
 const LinkFor = ({ p, made }: { p: Somebody; made: (i: Invite) => void }) => <Act class="btn sm sec" act={async () => { const r = await run<Invite>('POST', `/people/${p.id}/invite`); if (r) made(r); return r }}>{p.invited ? 'New link' : 'Make a sign-in link'}</Act>
 function Stuck({ p }: { p: Somebody }) {
   const [sent, set] = useState<Invite | null>(null)
-  return sent ? <Sent invite={sent} close={() => set(null)} /> : <div class="row"><div class="mid strong">{p.name}</div><LinkFor p={p} made={set} /></div>
+  return sent ? <Sent invite={sent} close={() => set(null)} /> : <div class="row"><Mug p={p} class="s28" /><div class="mid strong">{p.name}</div><LinkFor p={p} made={set} /></div>
 }
 
 /** Browsers that only picked a name, and want to add a password for it. */

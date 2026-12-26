@@ -22,6 +22,9 @@ const oauth = @import("oauth.zig");
 const mcp = @import("mcp.zig");
 const upload = @import("upload.zig");
 const image = @import("image.zig");
+const Patient = @import("patient.zig").Patient;
+const updates = @import("updates.zig");
+const reference = @import("reference.zig");
 const Mailer = @import("mail.zig").Mailer;
 const Files = @import("files.zig").Files;
 const Attachments = @import("attachments.zig").Attachments;
@@ -62,7 +65,8 @@ const Session = struct {
     signedIn: bool,
     readOnly: ?bool = null,
     version: []const u8 = version,
-    released: bool = false,
+    released: bool,
+    update: ?updates.Notice = null,
     oidcName: ?[]const u8 = null,
     oidcLinked: ?bool = null,
     canEmail: bool = false,
@@ -211,6 +215,10 @@ const Route = enum {
     @"PATCH /items/*",
     @"DELETE /items/*",
     @"POST /cards/*/comments",
+    @"GET /updates",
+    @"PATCH /updates",
+    @"POST /updates/check",
+    @"POST /updates/dismiss",
     @"GET /attachments/*/file",
     @"GET /attachments/*/preview",
     @"DELETE /attachments/*",
@@ -342,6 +350,7 @@ pub const App = struct {
     trips: Limit,
     attachments: Attachments,
     fetch: Fetch,
+    updates: updates.Updates,
     mailer: ?Mailer,
     /// When the last email for a new password was sent.
     mailed: std.atomic.Value(i64) = .init(std.math.minInt(i64) / 2),
@@ -379,6 +388,7 @@ pub const App = struct {
             .boards = .{ .db = undefined, .hub = .{ .gpa = gpa } },
             .access = undefined,
             .attachments = undefined,
+            .updates = undefined,
             .mailer = if (config.smtp) |smtp| .{ .smtp = smtp, .home = config.url, .host = config.hostname } else null,
             .requests = .{ .start = started, .gpa = gpa, .most = config.requests },
             .guesses = .{ .start = started, .gpa = gpa, .most = 10 },
@@ -389,6 +399,7 @@ pub const App = struct {
         var r: Request = .{ .io = io, .a = a };
         app.boards.db = try openDatabase(&r, gpa, config.database);
         app.access = .{ .b = &app.boards, .browsers = try access.Access.secret(&app.boards, &r, "browsers") };
+        app.updates = .{ .b = &app.boards, .fetch = &app.fetch, .url = config.releases, .version = version };
         const files: Files = try .init(a, gpa, io, config.files, env);
         app.attachments = try .init(a, gpa, &r, &app.boards, files, config.max_upload_mb);
         return app;
@@ -423,6 +434,7 @@ pub const App = struct {
         };
         try all.concurrent(app.io, accept, .{ app, server, all });
         try all.concurrent(app.io, tidy, .{app});
+        try all.concurrent(app.io, updates.Updates.run, .{ &app.updates, app.io });
         if (app.boards.db.writer == .postgres) try all.concurrent(app.io, listenToOthers, .{app});
     }
 
@@ -502,16 +514,23 @@ pub const App = struct {
         defer stream.close(app.io);
         var in: [16 << 10]u8 = undefined;
         var out: [16 << 10]u8 = undefined;
-        var reader = stream.reader(app.io, &in);
+        var reader: Patient = undefined;
+        reader.init(stream, app.io, &in);
         var writer = stream.writer(app.io, &out);
-        var http: std.http.Server = .init(&reader.interface, &writer.interface);
+        var http: std.http.Server = .init(reader.reader(), &writer.interface);
         const peer: network.Address = .from(stream.socket.address);
+        var first = true;
         while (http.reader.state == .ready) {
+            reader.allow(if (first) 10 else 120);
+            first = false;
+            _ = reader.reader().peekByte() catch return;
+            reader.allow(10);
             var request = http.receiveHead() catch return;
+            reader.allow(30);
             if (app.stopping.load(.acquire)) return;
             _ = app.busy.fetchAdd(1, .acq_rel);
             defer _ = app.busy.fetchSub(1, .acq_rel);
-            app.handle(&request, peer) catch return;
+            app.handle(&request, &reader, peer) catch return;
         }
         lastWords(app.io, stream);
     }
@@ -527,76 +546,115 @@ pub const App = struct {
         }
     }
 
-    const safe_headers = [_]std.http.Header{
-        .{ .name = "x-content-type-options", .value = "nosniff" },
-        .{ .name = "referrer-policy", .value = "same-origin" },
-        .{ .name = "x-frame-options", .value = "DENY" },
-        .{ .name = "cross-origin-opener-policy", .value = "same-origin" },
-    };
-
-    fn respond(request: *std.http.Server.Request, status: u16, body: []const u8, headers: []const std.http.Header) !void {
-        var all: [24]std.http.Header = undefined;
-        @memcpy(all[0..4], &safe_headers);
-        @memcpy(all[4..][0..headers.len], headers);
-        try request.respond(body, .{ .status = @fromBackingInt(@intCast(status)), .extra_headers = all[0 .. 4 + headers.len] });
+    /// What every answer says to browsers.
+    fn safeHeaders(app: *const App, a: Allocator, path: []const u8, host: []const u8) Allocator.Error![]const std.http.Header {
+        var all: std.ArrayList(std.http.Header) = try .initCapacity(a, 5);
+        all.appendSliceAssumeCapacity(&.{
+            .{ .name = "x-content-type-options", .value = "nosniff" },
+            .{ .name = "referrer-policy", .value = "same-origin" },
+            .{ .name = "x-frame-options", .value = "DENY" },
+        });
+        // Agents on the web may ask for approval in a popup, and must still see it close.
+        if (!eql(u8, path, "/approve") and !eql(u8, path, "/oauth/authorize")) all.appendAssumeCapacity(.{ .name = "cross-origin-opener-policy", .value = "same-origin" });
+        // A browser remembers this for the host name on every port. With a port in the address, something
+        // else on that name may well use plain http.
+        if (app.config.https and eql(u8, app.config.host, app.config.hostname) and std.ascii.eqlIgnoreCase(host, app.config.host))
+            all.appendAssumeCapacity(.{ .name = "strict-transport-security", .value = "max-age=2592000" }); // 30 days from the last visit
+        return all.items;
     }
 
-    fn handle(app: *App, request: *std.http.Server.Request, peer: network.Address) !void {
+    /// A request that came in, and how to answer it.
+    const Incoming = struct {
+        http: *std.http.Server.Request,
+        safe: []const std.http.Header,
+        from: *Patient,
+
+        fn respond(x: *const Incoming, status: u16, body: []const u8, headers: []const std.http.Header) !void {
+            var all: [24]std.http.Header = undefined;
+            @memcpy(all[0..x.safe.len], x.safe);
+            @memcpy(all[x.safe.len..][0..headers.len], headers);
+            try x.http.respond(body, .{ .status = @fromBackingInt(@intCast(status)), .extra_headers = all[0 .. x.safe.len + headers.len] });
+        }
+    };
+
+    fn handle(app: *App, http: *std.http.Server.Request, from: *Patient, peer: network.Address) !void {
         var arena = app.takeArena();
         var given = false;
         defer if (!given) app.giveArena(arena);
         const a = arena.allocator();
-        const target = try a.dupe(u8, request.head.target);
+        const target = try a.dupe(u8, http.head.target);
         const mark = std.mem.findScalar(u8, target, '?') orelse target.len;
         const path = target[0..mark];
         const query: Query = .{ .text = target[@min(mark + 1, target.len)..] };
-        const h: Headers = try .read(a, request);
-        const method = request.head.method;
+        const h: Headers = try .read(a, http);
+        const method = http.head.method;
+        var request: Incoming = .{ .http = http, .safe = try app.safeHeaders(a, path, h.host), .from = from };
 
         if (eql(u8, path, "/healthz")) {
             var r: Request = .{ .io = app.io, .a = a };
             const plain: std.http.Header = .{ .name = "content-type", .value = "text/plain; charset=utf-8" };
-            app.boards.db.ping(&r) catch return respond(request, 503, "The database doesn’t answer.\n", &.{plain});
-            return respond(request, 200, "ok", &.{plain});
+            app.boards.db.ping(&r) catch return request.respond(503, "The database doesn’t answer.\n", &.{plain});
+            return request.respond(200, "ok", &.{plain});
         }
-        if (!std.mem.startsWith(u8, path, "/api/") and !isPage(path) and !eql(u8, path, oidc.callback) and !forAgents(path) and !eql(u8, path, "/mcp")) return app.file(a, request, path, h);
+        if (!std.mem.startsWith(u8, path, "/api/") and !isPage(path) and !eql(u8, path, "/api") and !eql(u8, path, "/agents.md") and !eql(u8, path, oidc.callback) and !forAgents(path) and !eql(u8, path, "/mcp") and !(build.testing and eql(u8, path, "/testing"))) return app.file(a, &request, path, h);
         var r: Request = .{ .io = app.io, .a = a };
+        if (build.testing and eql(u8, path, "/testing")) {
+            try app.testing(&r, query);
+            return request.respond(204, "", &.{});
+        }
         if (method == .GET and eql(u8, path, "/api/v1/events")) {
-            var s = app.follow(&r, h, query, peer) catch |e| return failure(&r, request, e);
-            // What came with the request isn't needed any more.
+            var s = app.follow(&r, h, query, peer) catch |e| return failure(&r, &request, e);
+            // Of what came with the request, nothing else is needed any more.
+            defer s.leave();
+            request.safe = try s.keep.allocator().dupe(std.http.Header, request.safe);
             given = true;
             app.giveArena(arena);
-            defer s.leave();
             // It isn't waited for.
             _ = app.busy.fetchSub(1, .acq_rel);
             defer _ = app.busy.fetchAdd(1, .acq_rel);
-            return s.run(request);
+            return s.run(&request);
         }
         if (method == .POST) if (uploadTo(path)) |card| {
-            const reply = app.receive(&r, request, card, query, h, peer) catch |e| {
+            const reply = app.receive(&r, &request, card, query, h, peer) catch |e| {
                 if (e == error.Gone) return error.ReadFailed;
                 // What is still on its way isn't waited for.
-                request.head.keep_alive = false;
-                return failure(&r, request, if (e == error.OutOfMemory) error.OutOfMemory else error.Known);
+                request.http.head.keep_alive = false;
+                return failure(&r, &request, if (e == error.OutOfMemory) error.OutOfMemory else error.Known);
             };
-            return app.send(&r, request, reply, h);
+            return app.send(&r, &request, reply, h);
         };
         // Agents say who they are before anything they send is read, because it can be large: a file
         // is sent as text.
-        const agent: ?boards.Actor = if (eql(u8, path, "/mcp")) mcp.who(app, &r, h, peer) catch |e| return failure(&r, request, e) else null;
+        const agent: ?boards.Actor = if (eql(u8, path, "/mcp")) mcp.who(app, &r, h, peer) catch |e| return failure(&r, &request, e) else null;
+        if (agent != null) from.allow(null);
         const most: usize = if (agent != null) (@as(usize, app.config.max_upload_mb) << 20) * 3 / 2 + (1 << 20) else max_body;
-        const reader = try request.readerExpectContinue(&.{});
+        const reader = try request.http.readerExpectContinue(&.{});
         const body = reader.allocRemaining(a, .limited(most + 1)) catch |e| switch (e) {
             error.StreamTooLong => {
-                request.head.keep_alive = false;
-                return failure(&r, request, r.fail(413, "The request is too large.", .{}));
+                request.http.head.keep_alive = false;
+                return failure(&r, &request, r.fail(413, "The request is too large.", .{}));
             },
             else => return e,
         };
-        const reply = (if (agent) |x| mcp.answer(app, &r, x, @tagName(method), h, body) else app.answer(&r, @tagName(method), path, query, h, body, peer)) catch |e| return failure(&r, request, e);
+        const reply = (if (agent) |x| mcp.answer(app, &r, x, @tagName(method), h, body) else app.answer(&r, @tagName(method), path, query, h, body, peer)) catch |e| return failure(&r, &request, e);
 
-        if (reply.file) |f| return sendFile(&r, request, f, h);
-        return app.send(&r, request, reply, h);
+        if (reply.file) |f| return sendFile(&r, &request, f, h);
+        return app.send(&r, &request, reply, h);
+    }
+
+    /// What Go's tests do inside its app. This isn't in a normal build.
+    fn testing(app: *App, r: *Request, asked: Query) !void {
+        var q = asked;
+        while (try q.next(r.a)) |p| {
+            if (eql(u8, p[0], "heartbeat")) app.heartbeat = .fromMilliseconds(try std.fmt.parseInt(i64, p[1], 10));
+            if (eql(u8, p[0], "sweep")) try app.attachments.sweep(r);
+            if (eql(u8, p[0], "gateways")) {
+                var all: std.ArrayList(network.Address) = .empty;
+                var it = std.mem.tokenizeScalar(u8, try app.gpa.dupe(u8, p[1]), ',');
+                while (it.next()) |x| try all.append(app.gpa, network.Address.parse(x) orelse return error.WrongAddress);
+                app.network.gateways = all.items;
+            }
+        }
     }
 
     /// The card in the address that files are sent to.
@@ -607,16 +665,17 @@ pub const App = struct {
     }
 
     /// Takes a file. Who sends it is known before anything of it is read.
-    fn receive(app: *App, r: *Request, request: *std.http.Server.Request, card: []const u8, q: Query, h: Headers, peer: network.Address) upload.Problem!Reply {
-        const c = try app.enter(r, "POST", q, h, "", peer);
+    fn receive(app: *App, r: *Request, request: *const Incoming, card: []const u8, q: Query, h: Headers, peer: network.Address) upload.Problem!Reply {
+        const c = try app.enter(r, "POST", q, h, "", peer, true);
         if (c.v.failed) return error.Known;
         const actor = c.v.actor orelse return r.fail(401, "Sign in, or use a valid key.", .{});
         try actor.mayChange(r);
         const x = &app.attachments;
+        request.from.allow(null); // a file gets all the time it needs
         // A form is a little longer than the file in it.
-        if (request.head.content_length) |n| if (n > x.most() + (1 << 20)) return x.tooLarge(r);
+        if (request.http.head.content_length) |n| if (n > x.most() + (1 << 20)) return x.tooLarge(r);
         const room = try r.a.alloc(u8, 32 << 10);
-        const body = request.readerExpectContinue(room) catch return error.Gone;
+        const body = request.http.readerExpectContinue(room) catch return error.Gone;
         var form = upload.read(r, body, h.@"content-type", &x.files, x.most()) catch |e| return if (e == error.TooLarge) x.tooLarge(r) else e;
         defer form.file.drop(r.io);
         const d = try x.add(r, actor, c.client(), card, if (form.id.len > 0) form.id else null, form.name, &form.file);
@@ -627,7 +686,7 @@ pub const App = struct {
 
     /// Sends a file that anyone may have made. Browsers show pictures and save everything else, and never
     /// run what is in it.
-    fn sendFile(r: *Request, request: *std.http.Server.Request, f: File, h: Headers) !void {
+    fn sendFile(r: *Request, request: *const Incoming, f: File, h: Headers) !void {
         const io = r.io;
         defer f.from.close(io);
         const size = try f.from.length(io);
@@ -645,7 +704,7 @@ pub const App = struct {
             .none => {
                 try r.header("content-range", try r.print("bytes */{d}", .{size}));
                 try r.header("content-type", "text/plain; charset=utf-8");
-                return respond(request, 416, "invalid range: failed to overlap\n", r.headers.items);
+                return request.respond(416, "invalid range: failed to overlap\n", r.headers.items);
             },
             .part => |p| {
                 from, to = p;
@@ -655,14 +714,14 @@ pub const App = struct {
         };
         try r.header("cache-control", "private, max-age=31536000, immutable"); // a file never changes
         try r.header("etag", tag);
-        if (known) return respond(request, 304, "", r.headers.items);
+        if (known) return request.respond(304, "", r.headers.items);
         try r.header("content-type", if (f.small) "image/jpeg" else if (picture) f.about.type else "application/octet-stream");
         try r.header("accept-ranges", "bytes");
         var all: std.ArrayList(std.http.Header) = .empty;
-        try all.appendSlice(r.a, &safe_headers);
+        try all.appendSlice(r.a, request.safe);
         try all.appendSlice(r.a, r.headers.items);
         var out: [16 << 10]u8 = undefined;
-        var body = try request.respondStreaming(&out, .{ .content_length = to - from, .respond_options = .{ .status = status, .extra_headers = all.items } });
+        var body = try request.http.respondStreaming(&out, .{ .content_length = to - from, .respond_options = .{ .status = status, .extra_headers = all.items } });
         var room: [32 << 10]u8 = undefined;
         while (from < to) {
             const n = try f.from.readPositional(io, &.{room[0..@intCast(@min(room.len, to - from))]}, from);
@@ -688,13 +747,16 @@ pub const App = struct {
         return if (from >= size or to <= from) .none else .{ .part = .{ from, @min(to, size) } };
     }
 
-    fn send(app: *App, r: *Request, request: *std.http.Server.Request, reply: Reply, h: Headers) !void {
+    fn send(app: *App, r: *Request, request: *const Incoming, reply: Reply, h: Headers) !void {
         const a = r.a;
         var headers: std.ArrayList(std.http.Header) = try .initCapacity(a, 8 + r.headers.items.len);
         headers.appendSliceAssumeCapacity(r.headers.items);
         if (reply.kind.len > 0) headers.appendAssumeCapacity(.{ .name = "content-type", .value = reply.kind });
         if (reply.seq > 0) headers.appendAssumeCapacity(.{ .name = "boardie-seq", .value = try r.print("{d}", .{reply.seq}) });
-        if (std.mem.startsWith(u8, reply.kind, "text/html")) {
+        const page_policy = for (r.headers.items) |x| {
+            if (eql(u8, x.name, "content-security-policy")) break false;
+        } else true;
+        if (page_policy and std.mem.startsWith(u8, reply.kind, "text/html")) {
             headers.appendAssumeCapacity(.{ .name = "cache-control", .value = "no-store" });
             headers.appendAssumeCapacity(.{ .name = "content-security-policy", .value = app.web.policy });
         }
@@ -703,7 +765,7 @@ pub const App = struct {
             content = try gzip(a, content);
             headers.appendAssumeCapacity(.{ .name = "content-encoding", .value = "gzip" });
         }
-        try respond(request, reply.status, content, headers.items);
+        try request.respond(reply.status, content, headers.items);
     }
 
     /// Not inlined, because starting takes 224 KB of stack, which would stay with every connection.
@@ -718,7 +780,7 @@ pub const App = struct {
         return out.written();
     }
 
-    fn failure(r: *Request, request: *std.http.Server.Request, e: E) !void {
+    fn failure(r: *Request, request: *const Incoming, e: E) !void {
         if (e == error.OutOfMemory) return e;
         const Problem = struct { title: []const u8, status: u16, detail: []const u8, errors: ?[]const struct { message: []const u8 } };
         const status: std.http.Status = @fromBackingInt(@intCast(r.status));
@@ -729,14 +791,14 @@ pub const App = struct {
             .errors = if (r.wrong) |w| &.{.{ .message = w }} else null,
         });
         try r.headers.append(r.a, .{ .name = "content-type", .value = "application/problem+json" });
-        if (r.status == 401 and !eql(u8, request.head.target, "/mcp")) try r.headers.append(r.a, .{ .name = "www-authenticate", .value = "Bearer" });
-        try respond(request, r.status, body, r.headers.items);
+        if (r.status == 401 and !eql(u8, request.http.head.target, "/mcp")) try r.headers.append(r.a, .{ .name = "www-authenticate", .value = "Bearer" });
+        try request.respond(r.status, body, r.headers.items);
     }
 
-    fn file(app: *App, a: Allocator, request: *std.http.Server.Request, path: []const u8, h: Headers) !void {
+    fn file(app: *App, a: Allocator, request: *const Incoming, path: []const u8, h: Headers) !void {
         const asset = std.mem.startsWith(u8, path, "/assets/");
         const f = try app.web.file(a, path[1..], if (asset) h.@"accept-encoding" else "") orelse
-            return respond(request, 404, if (asset) "404 page not found\n" else "There is nothing at this address.\n", &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }});
+            return request.respond(404, if (asset) "404 page not found\n" else "There is nothing at this address.\n", &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }});
         var headers: std.ArrayList(std.http.Header) = try .initCapacity(a, 4);
         headers.appendAssumeCapacity(.{ .name = "content-type", .value = f.kind });
         if (asset) {
@@ -744,7 +806,7 @@ pub const App = struct {
             headers.appendAssumeCapacity(.{ .name = "vary", .value = "Accept-Encoding" });
         }
         if (f.encoding) |e| headers.appendAssumeCapacity(.{ .name = "content-encoding", .value = e });
-        try respond(request, 200, f.bytes, headers.items);
+        try request.respond(200, f.bytes, headers.items);
     }
 
     // Email
@@ -830,7 +892,7 @@ pub const App = struct {
     }
 
     /// Everything that comes before the answer to a request: who it is, and whether they may.
-    fn enter(app: *App, r: *Request, method: []const u8, q: Query, h: Headers, body: []const u8, peer: network.Address) E!Call {
+    fn enter(app: *App, r: *Request, method: []const u8, q: Query, h: Headers, body: []const u8, peer: network.Address, counts: bool) E!Call {
         const visit = h.visit(peer);
         const v = try app.identify(r, h, visit);
         if (h.authorization.len == 0) {
@@ -841,8 +903,9 @@ pub const App = struct {
         }
         const who = if (v.actor != null and v.actor.?.automated()) v.actor.?.agent.? else try app.counted(r, h, visit);
         // The reason a key was refused stays in the request.
-        try app.requests.check(r, who, "Too many requests. Wait a moment and try again.");
-        try r.header("vary", "Accept-Encoding");
+        // Pages aren't counted, only what they ask for.
+        if (counts) try app.requests.check(r, who, "Too many requests. Wait a moment and try again.");
+        try r.header("vary", if (h.authorization.len > 0) "Accept-Encoding" else "Cookie, Accept-Encoding");
         return .{ .app = app, .r = r, .h = h, .visit = visit, .v = v, .q = q, .body = body };
     }
 
@@ -865,13 +928,29 @@ pub const App = struct {
 
     fn answer(app: *App, r: *Request, method: []const u8, path: []const u8, query: Query, h: Headers, body: []const u8, peer: network.Address) E!Reply {
         const rest = std.mem.cutPrefix(u8, path, "/api/v1");
+        if (eql(u8, method, "GET")) {
+            // Open to everyone, because an agent reads the guide before it has access.
+            if (eql(u8, path, "/agents.md")) {
+                try r.header("cache-control", "no-cache");
+                return .{ .kind = "text/markdown; charset=utf-8", .body = try reference.guide(r.a, app.config.url, version, build.commit) };
+            }
+            if (eql(u8, path, "/api") or eql(u8, path, "/api/")) {
+                try r.header("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'");
+                return .{ .kind = "text/html; charset=utf-8", .body = reference.html(r.a) catch |e| return if (e == error.OutOfMemory) error.OutOfMemory else r.internal("the API reference: {t}", .{e}) };
+            }
+            if (eql(u8, path, "/api/openapi.json")) {
+                _ = try app.enter(r, method, query, h, body, peer, true);
+                return .{ .kind = "application/openapi+json", .body = try reference.openapi(r.a, version) };
+            }
+        }
         if (forAgents(path)) {
             try app.requests.check(r, try app.counted(r, h, h.visit(peer)), "Too many requests. Wait a moment and try again.");
             return try oauth.answer(app, r, method, path, query, body) orelse nothing(r);
         }
         const back = eql(u8, path, oidc.callback) and eql(u8, method, "GET");
         if (rest == null and !isPage(path) and !back) return nothing(r);
-        var c = try app.enter(r, method, query, h, body, peer);
+        if (rest) |x| if (Route.find(method, x)[0] == null) return nothing(r);
+        var c = try app.enter(r, method, query, h, body, peer, !isPage(path));
         if (rest) |x| return api(&c, method, x);
         if (back) return oidc.finish(&c);
         if (isPage(path)) return page(&c, path);
@@ -994,6 +1073,21 @@ pub const App = struct {
             .@"POST /checklists/*/items" => return change.save(Tx.createItem, .{ id, try take(m.NewText, r, body) }),
             .@"PATCH /items/*" => return change.save(Tx.updateItem, .{ id, try take(m.ItemPatch, r, body) }),
             .@"DELETE /items/*" => return change.save(Tx.deleteItem, .{id}),
+            .@"GET /updates", .@"PATCH /updates", .@"POST /updates/check", .@"POST /updates/dismiss" => {
+                if (actor.automated()) return r.fail(403, "Only a person can do this.", .{});
+                const u = &c.app.updates;
+                return switch (found.?) {
+                    .@"GET /updates" => json(r, try u.get(r)),
+                    .@"PATCH /updates" => json(r, try u.setDaily(r, actor.owner, (try c.take(struct { daily: bool })).daily)),
+                    .@"POST /updates/check" => json(r, try u.check(r, actor.owner, true)),
+                    else => {
+                        const seen = (try c.take(struct { version: []const u8 })).version;
+                        if (seen.len > 100) return r.unfit(422, "expected length <= 100");
+                        try u.dismiss(r, actor.owner, seen);
+                        return .{ .status = 204 };
+                    },
+                };
+            },
             .@"GET /attachments/*/file", .@"GET /attachments/*/preview" => {
                 const small = found.? == .@"GET /attachments/*/preview";
                 const a, const f = try c.app.attachments.open(r, actor, id, small);
@@ -1018,6 +1112,8 @@ pub const App = struct {
             .signedIn = v.signed_in,
             .readOnly = truth(open and v.actor.?.read_only),
             .oidcName = if (app.config.oidc) |p| p.name else null,
+            .released = updates.isRelease(version),
+            .update = if (open and !v.actor.?.automated()) try app.updates.notice(c.r) else null,
             .canEmail = app.mailer != null,
             .oidcLinked = truth(!new and app.linked(account.?)),
             .maxUploadMb = app.config.max_upload_mb,
@@ -1071,7 +1167,7 @@ pub const App = struct {
         // Listening starts first, so nothing falls between that and what is read.
         var news = app.boards.hub.follow(app.io);
         errdefer news.leave(app.io);
-        const v = (try app.enter(r, "GET", q, h, "", peer)).v;
+        const v = (try app.enter(r, "GET", q, h, "", peer, true)).v;
         if (v.failed) return error.Known;
         const actor = v.actor orelse return r.fail(401, "Sign in, or use a valid key.", .{});
         const c = try app.boards.db.read(r);
@@ -1121,13 +1217,14 @@ const Stream = struct {
         return !(s.automated and hidden) and (s.board.len == 0 or eql(u8, s.board, board));
     }
 
-    fn run(s: *Stream, request: *std.http.Server.Request) !void {
+    fn run(s: *Stream, request: *const App.Incoming) !void {
         const io = s.app.io;
-        var body = try request.respondStreaming(&.{}, .{ .respond_options = .{ .extra_headers = &(App.safe_headers ++ [_]std.http.Header{
+        const headers = try std.mem.concat(s.keep.allocator(), std.http.Header, &.{ request.safe, &.{
             .{ .name = "content-type", .value = "text/event-stream" },
             .{ .name = "cache-control", .value = "no-store" },
             .{ .name = "x-accel-buffering", .value = "no" },
-        }) } });
+        } });
+        var body = try request.http.respondStreaming(&.{}, .{ .respond_options = .{ .extra_headers = headers } });
         const w = &body.writer;
         try s.greet(w);
         try body.flush();
@@ -1227,4 +1324,6 @@ test {
     _ = upload;
     _ = @import("attachments.zig");
     _ = @import("mail.zig");
+    _ = updates;
+    _ = reference;
 }

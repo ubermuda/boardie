@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"log/slog"
 	"net/http"
-	"net/netip"
 	"regexp"
 	"strings"
 	"testing"
@@ -257,7 +256,7 @@ func TestWithoutAnAccount(t *testing.T) {
 // Setup says why a visit doesn't count as local, and that never lets anyone skip.
 func TestSetupWithHiddenAddress(t *testing.T) {
 	in := start(t)
-	in.app.API.Network.Gateways = []netip.Addr{netip.MustParseAddr("172.30.0.1"), netip.MustParseAddr("fd4d:7c1e::1")}
+	in.gateways("172.30.0.1", "fd4d:7c1e::1")
 	see := func(c *client) (s struct {
 		CanSkip  bool
 		NotLocal string
@@ -299,7 +298,7 @@ func TestHiddenVisitsAsLocal(t *testing.T) {
 	const docker = "172.30.0.1"
 	begin := func(t *testing.T) *install {
 		in := start(t)
-		in.app.API.Network.Gateways = []netip.Addr{netip.MustParseAddr(docker)}
+		in.gateways(docker)
 		return in
 	}
 	yes, no := obj{"hiddenIsLocal": true}, obj{"hiddenIsLocal": false}

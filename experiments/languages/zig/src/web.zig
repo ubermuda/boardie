@@ -73,12 +73,12 @@ pub const Web = struct {
         for (scripts) |s| if (w.assets.get(s)) |at| try p.print(a, "<link rel=\"modulepreload\" crossorigin href=\"{s}\">", .{at});
         try p.appendSlice(a, w.parts[2]);
         // No < may end the script early.
-        var it = std.mem.splitScalar(u8, boot, '<');
-        try p.appendSlice(a, it.next().?);
-        while (it.next()) |rest| {
-            try p.appendSlice(a, "\\u003c");
-            try p.appendSlice(a, rest);
+        var rest = boot;
+        while (std.mem.findAny(u8, rest, "<>&")) |i| {
+            try p.print(a, "{s}\\u00{x:0>2}", .{ rest[0..i], rest[i] });
+            rest = rest[i + 1 ..];
         }
+        try p.appendSlice(a, rest);
         try p.appendSlice(a, w.parts[3]);
         return p.items;
     }

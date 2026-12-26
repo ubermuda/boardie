@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"os/exec"
 	"strings"
@@ -85,6 +86,9 @@ func startOther(t *testing.T, program, address string, c config.Config) *exec.Cm
 	if c.SMTP.Host != "" {
 		cmd.Env = append(cmd.Env, "BOARDIE_SMTP_HOST="+c.SMTP.Host, fmt.Sprintf("BOARDIE_SMTP_PORT=%d", c.SMTP.Port), "BOARDIE_SMTP_FROM="+c.SMTP.From)
 	}
+	if c.Releases != "" {
+		cmd.Env = append(cmd.Env, "BOARDIE_RELEASES_URL="+c.Releases)
+	}
 	cmd.Stderr = t.Output()
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -99,6 +103,40 @@ func startOther(t *testing.T, program, address string, c config.Config) *exec.Cm
 	}
 	t.Fatal("the server doesn't answer")
 	return nil
+}
+
+// The program may be built with -Dtesting, which adds an address for what tests do inside the app.
+func (in *install) inside(what string) bool {
+	in.t.Helper()
+	if in.other == nil {
+		return false
+	}
+	res, err := http.Post(in.url+"/testing?"+what, "text/plain", nil)
+	if err != nil || res.StatusCode != 204 {
+		in.t.Fatal(what, res, err)
+	}
+	res.Body.Close()
+	return true
+}
+
+func (in *install) gateways(all ...string) {
+	in.app.API.Network.Gateways = nil
+	for _, a := range all {
+		in.app.API.Network.Gateways = append(in.app.API.Network.Gateways, netip.MustParseAddr(a))
+	}
+	in.inside("gateways=" + strings.Join(all, ","))
+}
+
+func (in *install) heartbeat(d time.Duration) {
+	in.app.API.Heartbeat = d
+	in.inside(fmt.Sprintf("heartbeat=%d", d.Milliseconds()))
+}
+
+func (in *install) sweep() error {
+	if in.inside("sweep=1") {
+		return nil
+	}
+	return in.app.Files.Sweep(in.t.Context())
 }
 
 // client is a browser, script or agent.

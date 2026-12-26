@@ -65,7 +65,7 @@ const Program = struct {
 
         const config = try p.settings();
         // Longer than a server takes to stop.
-        if (std.mem.cutPrefix(u8, config.database, "sqlite:")) |path| try sqlite.claim(p.io, p.a, try sqlite.prepare(p.io, p.a, path), .fromSeconds(20));
+        if (!build.testing) if (std.mem.cutPrefix(u8, config.database, "sqlite:")) |path| try sqlite.claim(p.io, p.a, try sqlite.prepare(p.io, p.a, path), .fromSeconds(20));
         const app = try App.init(p.a, p.gpa, p.io, config, p.env);
         var all: Io.Group = .init;
         try app.serve(&all);

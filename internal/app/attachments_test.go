@@ -188,7 +188,7 @@ func TestAttachments(t *testing.T) {
 			age(t, f, 48*time.Hour)
 		}
 	}
-	if err := in.app.Files.Sweep(t.Context()); err != nil {
+	if err := in.sweep(); err != nil {
 		t.Fatal(err)
 	}
 	count(6, 4)
@@ -197,7 +197,7 @@ func TestAttachments(t *testing.T) {
 		t.Fatalf("on an archived card: %d", status)
 	}
 	owner.ok("DELETE", "/api/v1/cards/"+card, nil, nil)
-	if err := in.app.Files.Sweep(t.Context()); err != nil {
+	if err := in.sweep(); err != nil {
 		t.Fatal(err)
 	}
 	count(2, 8) // fresh and unknown are left
@@ -206,7 +206,7 @@ func TestAttachments(t *testing.T) {
 	for i, f := range stored(trash) {
 		age(t, f, time.Duration(29+2*(i%2))*24*time.Hour)
 	}
-	if err := in.app.Files.Sweep(t.Context()); err != nil {
+	if err := in.sweep(); err != nil {
 		t.Fatal(err)
 	}
 	count(2, 4)
@@ -273,7 +273,7 @@ func TestFilesOfAnotherDatabase(t *testing.T) {
 		for _, f := range stored(dir) {
 			age(t, f, 48*time.Hour)
 		}
-		if err := in.app.Files.Sweep(t.Context()); err != nil {
+		if err := in.sweep(); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -13,6 +13,7 @@ pub const Ask = struct {
     /// Whether the address comes from a stranger. Then it can't be one inside a network, and
     /// nothing is followed from there.
     stranger: bool = false,
+    accept: []const u8 = "application/json",
     limit: usize = 1 << 20,
     seconds: i64 = 10,
 };
@@ -47,11 +48,11 @@ pub const Fetch = struct {
                 .keep_alive = false,
                 .headers = .{
                     .accept_encoding = .omit,
-                    .user_agent = .{ .override = "Boardie" },
+                    .user_agent = .{ .override = "boardie" },
                     .authorization = if (j.ask.authorization) |x| .{ .override = x } else .omit,
                     .content_type = if (j.ask.form != null) .{ .override = "application/x-www-form-urlencoded" } else .omit,
                 },
-                .extra_headers = &.{.{ .name = "accept", .value = "application/json" }},
+                .extra_headers = &.{.{ .name = "accept", .value = j.ask.accept }},
             });
             defer request.deinit();
             if (j.ask.form) |form| try request.sendBodyComplete(try j.a.dupe(u8, form)) else try request.sendBodiless();

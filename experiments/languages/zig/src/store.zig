@@ -101,7 +101,19 @@ pub fn askToCheck(c: C, r: R) E!void {
 pub const Saved = struct { seq: i64, payload: []const u8 };
 
 pub fn eventsSince(c: C, r: R, owner: Id, seq: i64, limit: i64) E![]Saved {
-    return c.all(r, Saved, "SELECT seq, payload FROM events WHERE owner_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3", .{ owner, seq, limit });
+    const all = try c.all(r, Saved, "SELECT seq, payload FROM events WHERE owner_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3", .{ owner, seq, limit });
+    for (all) |*e| e.payload = try inOrder(c, r, e.payload);
+    return all;
+}
+
+fn inOrder(c: C, r: R, payload: []const u8) E![]const u8 {
+    if (c.* == .sqlite) return payload;
+    return m.eventInOrder(r.a, payload) catch |e| if (e == error.OutOfMemory) error.OutOfMemory else r.internal("an event isn't readable: {t}", .{e});
+}
+
+fn allInOrder(c: C, r: R, all: [][]const u8) E![][]const u8 {
+    for (all) |*e| e.* = try inOrder(c, r, e.*);
+    return all;
 }
 
 /// Selects events without what changed.
@@ -111,11 +123,11 @@ fn without_changes(comptime rest: [:0]const u8) struct { sqlite: [:0]const u8, p
 
 pub fn eventsTold(c: C, r: R, owner: Id, on: Id, after: i64, before: i64, limit: i64) E![][]const u8 {
     const rest = " FROM events WHERE owner_id = ?1 AND seq > ?2 AND seq < ?3 AND payload ->> 'boardId' = ?4 AND payload ->> 'did' IS NOT NULL ORDER BY seq DESC LIMIT ?5";
-    return c.all(r, []const u8, without_changes(rest), .{ owner, after, before, on, limit });
+    return allInOrder(c, r, try c.all(r, []const u8, without_changes(rest), .{ owner, after, before, on, limit }));
 }
 
 pub fn eventsUnseen(c: C, r: R, owner: Id, on: Id, limit: i64) E![][]const u8 {
-    return c.all(r, []const u8, without_changes(" FROM events WHERE owner_id = ?1 AND NOT seen AND payload ->> 'boardId' = ?2 ORDER BY seq DESC LIMIT ?3"), .{ owner, on, limit });
+    return allInOrder(c, r, try c.all(r, []const u8, without_changes(" FROM events WHERE owner_id = ?1 AND NOT seen AND payload ->> 'boardId' = ?2 ORDER BY seq DESC LIMIT ?3"), .{ owner, on, limit }));
 }
 
 pub fn seeEvents(c: C, r: R, owner: Id, on: Id, s: m.Seen) E!usize {
@@ -637,4 +649,25 @@ pub fn prune(c: C, r: R, now: m.Time) E!void {
         \\DELETE FROM oauth_clients WHERE NOT approved AND (created_at < ?1
         \\OR id NOT IN (SELECT c.id FROM oauth_clients c WHERE NOT c.approved ORDER BY c.created_at DESC LIMIT 1000))
     , .{m.Time{ .us = now.us - 30 * day }});
+}
+
+// New versions
+
+const updates = @import("updates.zig");
+
+pub fn knownUpdates(c: C, r: R) E!updates.State {
+    const Row = struct { daily: bool, checked_at: ?m.Time, latest: ?[]const u8, dismissed: []const u8 };
+    const row = try c.one(r, "install", Row, "SELECT daily, checked_at, CAST(latest AS text), dismissed FROM updates", .{});
+    const Release = struct { version: []const u8, url: []const u8, notes: []const u8, publishedAt: []const u8 };
+    const latest: ?updates.Release = if (row.latest) |text| latest: {
+        const v = std.json.parseFromSliceLeaky(Release, r.a, text, .{ .ignore_unknown_fields = true }) catch return r.internal("the latest release isn't readable", .{});
+        break :latest .{ .version = v.version, .url = v.url, .notes = v.notes, .publishedAt = m.Time.parse(v.publishedAt) orelse .{ .us = 0 } };
+    } else null;
+    return .{ .daily = row.daily, .checked_at = row.checked_at, .latest = latest, .dismissed = row.dismissed };
+}
+
+pub fn saveUpdates(c: C, r: R, s: updates.State) E!void {
+    const start = "UPDATE updates SET daily = ?1, checked_at = ?2, dismissed = ?4, latest = ";
+    const latest: ?[]const u8 = if (s.latest) |l| try rules.json(r.a, l) else null;
+    _ = try c.run(r, .{ .sqlite = start ++ "CAST(?3 AS blob)", .postgres = db.post(start ++ "?3::jsonb") }, .{ s.daily, s.checked_at, latest, s.dismissed });
 }

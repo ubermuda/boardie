@@ -205,6 +205,57 @@ pub const Event = struct {
     changes: []const Change,
 };
 
+/// Writes an event in the order it was made in. PostgreSQL keeps JSON in an order of its own.
+pub fn eventInOrder(a: std.mem.Allocator, payload: []const u8) ![]const u8 {
+    var out: std.Io.Writer.Allocating = .init(a);
+    const v = try std.json.parseFromSliceLeaky(std.json.Value, a, payload, .{});
+    try ordered(Event, &out.writer, v);
+    return out.written();
+}
+
+fn ordered(comptime T: type, w: *std.Io.Writer, v: std.json.Value) !void {
+    if (T != Raw and T != Time) switch (@typeInfo(T)) {
+        .optional => |o| return ordered(o.child, w, v),
+        .@"struct" => |info| if (v == .object) {
+            var before: u8 = '{';
+            inline for (info.field_names, info.field_types) |name, F| if (v.object.get(name)) |x| {
+                try w.print("{c}\"" ++ name ++ "\":", .{before});
+                if (T == Change and F == ?Raw) try orderedValue(w, v.object.get("kind").?.string, x) else try ordered(F, w, x);
+                before = ',';
+            };
+            return w.writeAll(if (before == '{') "{}" else "}");
+        },
+        .pointer => |p| if (p.child != u8 and v == .array) {
+            try w.writeByte('[');
+            for (v.array.items, 0..) |x, i| {
+                if (i > 0) try w.writeByte(',');
+                try ordered(p.child, w, x);
+            }
+            return w.writeByte(']');
+        },
+        else => {},
+    };
+    try std.json.Stringify.value(v, .{}, w);
+}
+
+/// What a change is about, by its kind.
+const Kinds = struct { board: Board, list: List, card: Card, description: Description, checklist: Checklist, item: Item, comment: Comment, attachment: Attachment, history: HistoryEntry, agent: Agent };
+
+fn orderedValue(w: *std.Io.Writer, kind: []const u8, v: std.json.Value) !void {
+    inline for (@typeInfo(Kinds).@"struct".field_names, @typeInfo(Kinds).@"struct".field_types) |name, T| {
+        if (std.mem.eql(u8, name, kind)) return ordered(T, w, v);
+    }
+    return std.json.Stringify.value(v, .{}, w);
+}
+
+test eventInOrder {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const given = "{\"at\": \"2026-01-01T00:00:00Z\", \"seq\": 3, \"did\": [\"a \\\" b\"], \"type\": \"x\", \"actor\": {\"name\": \"é\", \"automated\": true}, \"changes\": [{\"id\": \"1\", \"kind\": \"card\", \"value\": {\"title\": \"t\", \"id\": \"1\"}}, {\"id\": \"2\", \"kind\": \"y\"}]}";
+    const want = "{\"seq\":3,\"type\":\"x\",\"at\":\"2026-01-01T00:00:00Z\",\"actor\":{\"name\":\"é\",\"automated\":true},\"did\":[\"a \\\" b\"],\"changes\":[{\"kind\":\"card\",\"id\":\"1\",\"value\":{\"id\":\"1\",\"title\":\"t\"}},{\"kind\":\"y\",\"id\":\"2\"}]}";
+    try std.testing.expectEqualStrings(want, try eventInOrder(arena.allocator(), given));
+}
+
 // What requests bring
 
 pub const Placement = struct { after: ?Id = null, first: bool = false };

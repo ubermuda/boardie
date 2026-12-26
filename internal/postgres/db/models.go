@@ -13,18 +13,14 @@ import (
 type Account struct {
 	OnlyOne       bool
 	OwnerID       core.ID
-	Email         string
-	PasswordHash  string
 	LocalSignIn   string
-	OidcIssuer    string
-	OidcSubject   string
 	CreatedAt     time.Time
 	HiddenIsLocal bool
 }
 
 type Agent struct {
 	ID           core.ID
-	OwnerID      core.ID
+	PersonID     core.ID
 	Name         string
 	Kind         string
 	KeyHash      []byte
@@ -65,6 +61,12 @@ type BoardCode struct {
 	BoardID core.ID
 }
 
+type BoardPerson struct {
+	BoardID  core.ID
+	PersonID core.ID
+	Role     string
+}
+
 type Card struct {
 	ID              core.ID
 	BoardID         core.ID
@@ -89,6 +91,7 @@ type CardHistory struct {
 	Text                string
 	At                  time.Time
 	PreviousDescription *string
+	ActorPerson         *core.ID
 }
 
 type Checklist struct {
@@ -118,6 +121,7 @@ type Comment struct {
 	AuthorAgent     *core.ID
 	AuthorColor     string
 	AuthorIcon      string
+	AuthorPerson    *core.ID
 }
 
 type Event struct {
@@ -125,7 +129,6 @@ type Event struct {
 	Seq       int64
 	Payload   []byte
 	CreatedAt time.Time
-	Seen      bool
 }
 
 type Install struct {
@@ -181,9 +184,34 @@ type OauthRequest struct {
 	ExpiresAt time.Time
 }
 
+type Person struct {
+	ID           core.ID
+	OwnerID      core.ID
+	Name         string
+	Named        bool
+	Color        string
+	Picture      string
+	Email        string
+	PasswordHash string
+	OidcIssuer   string
+	OidcSubject  string
+	Round        int32
+	InviteHash   []byte
+	InviteUntil  *time.Time
+	CreatedAt    time.Time
+	LastActiveAt *time.Time
+	RemovedAt    *time.Time
+}
+
+type Picture struct {
+	PersonID core.ID
+	Data     []byte
+}
+
 type ResetLink struct {
-	Hash  []byte
-	Until time.Time
+	Hash     []byte
+	PersonID core.ID
+	Until    time.Time
 }
 
 type Secret struct {
@@ -200,6 +228,13 @@ type Session struct {
 type Stream struct {
 	OwnerID core.ID
 	Seq     int64
+}
+
+type Unseen struct {
+	PersonID core.ID
+	BoardID  core.ID
+	OwnerID  core.ID
+	Seq      int64
 }
 
 type Update struct {

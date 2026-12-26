@@ -7,7 +7,7 @@ RETURNING seq;
 SELECT CAST(coalesce(max(seq), 0) AS integer) FROM streams WHERE owner_id = ?1;
 
 -- name: InsertEvent :exec
-INSERT INTO events (owner_id, seq, payload, created_at, seen) VALUES (?1, ?2, ?3, ?4, ?5);
+INSERT INTO events (owner_id, seq, payload, created_at) VALUES (?1, ?2, ?3, ?4);
 
 -- name: EventsSince :many
 SELECT payload FROM events WHERE owner_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3;
@@ -17,29 +17,59 @@ SELECT CAST(json_remove(payload, '$.changes') AS text) AS payload FROM events
 WHERE owner_id = sqlc.arg(owner_id) AND seq > sqlc.arg(after) AND seq < sqlc.arg(before) AND payload ->> 'boardId' = CAST(sqlc.arg(board) AS text) AND payload ->> 'did' IS NOT NULL
 ORDER BY seq DESC LIMIT sqlc.arg(max);
 
+-- name: InsertUnseen :exec
+-- For everyone on the board but one.
+INSERT INTO unseen (person_id, board_id, owner_id, seq)
+SELECT m.person_id, m.board_id, sqlc.arg(owner_id), sqlc.arg(seq) FROM board_people m
+WHERE m.board_id = sqlc.arg(board_id) AND m.person_id <> sqlc.arg(except_person);
+
 -- name: EventsUnseen :many
-SELECT CAST(json_remove(payload, '$.changes') AS text) AS payload FROM events
-WHERE owner_id = sqlc.arg(owner_id) AND NOT seen AND payload ->> 'boardId' = CAST(sqlc.arg(board) AS text)
-ORDER BY seq DESC LIMIT sqlc.arg(max);
+SELECT CAST(json_remove(e.payload, '$.changes') AS text) AS payload FROM unseen u JOIN events e ON e.owner_id = u.owner_id AND e.seq = u.seq
+WHERE u.person_id = sqlc.arg(person_id) AND u.board_id = sqlc.arg(board_id)
+ORDER BY u.seq DESC LIMIT sqlc.arg(max);
 
 -- name: SeeEvents :execrows
-UPDATE events SET seen = 1
-WHERE owner_id = sqlc.arg(owner_id) AND NOT seen AND seq > sqlc.arg(after) AND seq <= sqlc.arg(through) AND payload ->> 'boardId' = CAST(sqlc.arg(board) AS text);
+DELETE FROM unseen WHERE person_id = sqlc.arg(person_id) AND board_id = sqlc.arg(board_id) AND seq > sqlc.arg(after) AND seq <= sqlc.arg(through);
+
+-- name: ForgetUnseen :exec
+DELETE FROM unseen WHERE person_id = sqlc.arg(person_id) AND board_id = sqlc.arg(board_id);
 
 -- name: PruneEvents :exec
 DELETE FROM events WHERE created_at < ?1;
 
 -- name: Boards :many
-SELECT b.id, b.code, b.name, b.color, b.created_at,
+SELECT b.id, b.code, b.name, b.color, b.created_at, m.role,
        CAST((SELECT json_group_array(n.cards) FROM (
                 SELECT (SELECT count(*) FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NULL) AS cards
                 FROM lists l WHERE l.board_id = b.id AND l.archived_at IS NULL ORDER BY l.position) n) AS text) AS cards_per_list
-FROM boards b
-WHERE b.owner_id = ?1 AND b.archived_at IS NULL
+FROM boards b JOIN board_people m ON m.board_id = b.id
+WHERE m.person_id = ?1 AND b.archived_at IS NULL
 ORDER BY b.created_at, b.id;
 
 -- name: Board :one
-SELECT id, code, name, color, created_at, archived_at FROM boards WHERE owner_id = ?1 AND id = ?2;
+SELECT b.id, b.code, b.name, b.color, b.created_at, b.archived_at, m.role FROM boards b JOIN board_people m ON m.board_id = b.id
+WHERE m.person_id = ?1 AND b.id = ?2;
+
+-- name: BoardPeople :many
+SELECT m.board_id, m.role, sqlc.embed(p) FROM board_people m JOIN people p ON p.id = m.person_id
+WHERE m.board_id = ?1 ORDER BY p.created_at, p.id;
+
+-- name: AllBoardPeople :many
+-- Everyone on the boards of one person.
+SELECT m.board_id, m.role, sqlc.embed(p) FROM board_people mine JOIN board_people m ON m.board_id = mine.board_id JOIN people p ON p.id = m.person_id
+WHERE mine.person_id = ?1 ORDER BY p.created_at, p.id;
+
+-- name: BoardsOf :many
+SELECT m.board_id, CAST(m.role = 'admin' AND NOT EXISTS (
+    SELECT 1 FROM board_people o WHERE o.board_id = m.board_id AND o.person_id <> m.person_id AND o.role = 'admin') AS boolean) AS alone
+FROM board_people m WHERE m.person_id = ?1 ORDER BY m.board_id;
+
+-- name: SetBoardPerson :exec
+INSERT INTO board_people (board_id, person_id, role) VALUES (?1, ?2, ?3)
+ON CONFLICT (board_id, person_id) DO UPDATE SET role = excluded.role;
+
+-- name: RemoveBoardPerson :exec
+DELETE FROM board_people WHERE board_id = ?1 AND person_id = ?2;
 
 -- name: BoardByCode :one
 SELECT board_id FROM board_codes WHERE owner_id = ?1 AND code = ?2;
@@ -65,7 +95,7 @@ DELETE FROM boards WHERE id = ?1;
 SELECT * FROM lists WHERE board_id = ?1 AND archived_at IS NULL ORDER BY position, id;
 
 -- name: List :one
-SELECT l.* FROM lists l JOIN boards b ON b.id = l.board_id WHERE b.owner_id = ?1 AND l.id = ?2;
+SELECT l.* FROM lists l JOIN board_people m ON m.board_id = l.board_id WHERE m.person_id = ?1 AND l.id = ?2;
 
 -- name: InsertList :exec
 INSERT INTO lists (id, board_id, name, color, card_limit, collapsed, position) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7);
@@ -86,15 +116,15 @@ ORDER BY c.position, c.id;
 -- name: Card :one
 SELECT c.id, CAST(b.code || '-' || c.number AS text) AS code, c.board_id, c.list_id, c.title, CAST(c.description <> '' AS boolean) AS has_description, c.position,
        c.items_done, c.items_total, c.comment_count, c.attachment_count, c.created_at, c.archived_at
-FROM cards c JOIN boards b ON b.id = c.board_id
-WHERE b.owner_id = ?1 AND c.id = ?2;
+FROM cards c JOIN boards b ON b.id = c.board_id JOIN board_people m ON m.board_id = c.board_id
+WHERE m.person_id = ?1 AND c.id = ?2;
 
 -- name: FindCards :many
 -- Every word has to be somewhere on the card. Those with all of them in the title come first.
 SELECT c.id, CAST(b.code || '-' || c.number AS text) AS code, c.board_id, c.list_id, c.title, CAST(c.description <> '' AS boolean) AS has_description, c.position,
        c.items_done, c.items_total, c.comment_count, c.attachment_count, c.created_at, c.archived_at, l.name AS list_name, b.name AS board_name
-FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id
-WHERE b.owner_id = sqlc.arg(owner_id) AND (sqlc.narg(board) IS NULL OR c.board_id = sqlc.narg(board))
+FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id JOIN board_people p ON p.board_id = c.board_id
+WHERE p.person_id = sqlc.arg(person_id) AND (sqlc.narg(board) IS NULL OR c.board_id = sqlc.narg(board))
   AND c.archived_at IS NULL AND l.archived_at IS NULL AND b.archived_at IS NULL
   AND NOT EXISTS (SELECT 1 FROM json_each(CAST(sqlc.arg(words) AS text)) w
     WHERE instr(fold(c.title), w.value) = 0 AND instr(fold(c.description), w.value) = 0
@@ -107,7 +137,8 @@ LIMIT sqlc.arg(max);
 SELECT id, description FROM cards WHERE list_id = ?1 AND archived_at IS NULL AND description <> '';
 
 -- name: ListComments :many
-SELECT m.* FROM comments m JOIN cards c ON c.id = m.card_id
+SELECT sqlc.embed(m), p.name AS person_name, p.color AS person_color, p.picture AS person_picture
+FROM comments m JOIN cards c ON c.id = m.card_id LEFT JOIN people p ON p.id = m.author_person
 WHERE c.list_id = ?1 AND c.archived_at IS NULL ORDER BY m.created_at, m.id;
 
 -- name: CardByCode :one
@@ -148,8 +179,8 @@ SELECT id FROM cards WHERE id IN (sqlc.slice(ids));
 SELECT * FROM checklists WHERE card_id = ?1 ORDER BY position, id;
 
 -- name: Checklist :one
-SELECT k.* FROM checklists k JOIN cards c ON c.id = k.card_id JOIN boards b ON b.id = c.board_id
-WHERE b.owner_id = ?1 AND k.id = ?2;
+SELECT k.* FROM checklists k JOIN cards c ON c.id = k.card_id JOIN board_people m ON m.board_id = c.board_id
+WHERE m.person_id = ?1 AND k.id = ?2;
 
 -- name: InsertChecklist :exec
 INSERT INTO checklists (id, card_id, name, position) VALUES (?1, ?2, ?3, ?4);
@@ -164,8 +195,8 @@ DELETE FROM checklists WHERE id = ?1;
 SELECT * FROM checklist_items WHERE card_id = ?1 ORDER BY position, id;
 
 -- name: Item :one
-SELECT i.* FROM checklist_items i JOIN cards c ON c.id = i.card_id JOIN boards b ON b.id = c.board_id
-WHERE b.owner_id = ?1 AND i.id = ?2;
+SELECT i.* FROM checklist_items i JOIN cards c ON c.id = i.card_id JOIN board_people m ON m.board_id = c.board_id
+WHERE m.person_id = ?1 AND i.id = ?2;
 
 -- name: InsertItem :exec
 INSERT INTO checklist_items (id, checklist_id, card_id, text, done, position) VALUES (?1, ?2, ?3, ?4, ?5, ?6);
@@ -177,14 +208,17 @@ UPDATE checklist_items SET text = ?2, done = ?3 WHERE id = ?1;
 DELETE FROM checklist_items WHERE id = ?1;
 
 -- name: Comments :many
-SELECT * FROM comments WHERE card_id = ?1 ORDER BY created_at, id;
+SELECT sqlc.embed(m), p.name AS person_name, p.color AS person_color, p.picture AS person_picture
+FROM comments m LEFT JOIN people p ON p.id = m.author_person WHERE m.card_id = ?1 ORDER BY m.created_at, m.id;
 
 -- name: Comment :one
-SELECT m.* FROM comments m JOIN cards c ON c.id = m.card_id JOIN boards b ON b.id = c.board_id
-WHERE b.owner_id = ?1 AND m.id = ?2;
+SELECT sqlc.embed(m), p.name AS person_name, p.color AS person_color, p.picture AS person_picture
+FROM comments m JOIN cards c ON c.id = m.card_id JOIN board_people b ON b.board_id = c.board_id LEFT JOIN people p ON p.id = m.author_person
+WHERE b.person_id = ?1 AND m.id = ?2;
 
 -- name: InsertComment :exec
-INSERT INTO comments (id, card_id, author_name, author_automated, author_agent, author_color, author_icon, text, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9);
+INSERT INTO comments (id, card_id, author_name, author_automated, author_person, author_agent, author_color, author_icon, text, created_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10);
 
 -- name: UpdateComment :exec
 UPDATE comments SET text = ?2, edited_at = ?3 WHERE id = ?1;
@@ -193,13 +227,14 @@ UPDATE comments SET text = ?2, edited_at = ?3 WHERE id = ?1;
 DELETE FROM comments WHERE id = ?1;
 
 -- name: History :many
-SELECT id, card_id, actor_name, actor_automated, text, at, CAST(previous_description IS NOT NULL AS boolean) AS has_previous
-FROM card_history
-WHERE card_id = sqlc.arg(card_id) AND (sqlc.narg(before) IS NULL OR id < sqlc.narg(before))
-ORDER BY id DESC LIMIT sqlc.arg(max);
+SELECT h.id, h.card_id, h.actor_name, h.actor_automated, h.actor_person, h.text, h.at, CAST(h.previous_description IS NOT NULL AS boolean) AS has_previous,
+       p.name AS person_name, p.color AS person_color, p.picture AS person_picture
+FROM card_history h LEFT JOIN people p ON p.id = h.actor_person
+WHERE h.card_id = sqlc.arg(card_id) AND (sqlc.narg(before) IS NULL OR h.id < sqlc.narg(before))
+ORDER BY h.id DESC LIMIT sqlc.arg(max);
 
 -- name: InsertHistory :exec
-INSERT INTO card_history (id, card_id, actor_name, actor_automated, text, at, previous_description) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7);
+INSERT INTO card_history (id, card_id, actor_name, actor_automated, actor_person, text, at, previous_description) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8);
 
 -- name: ForgetDescriptions :exec
 UPDATE card_history SET previous_description = NULL
@@ -210,25 +245,26 @@ WHERE card_history.card_id = sqlc.arg(card_id) AND previous_description IS NOT N
 
 -- name: PreviousDescription :one
 SELECT h.card_id, h.previous_description
-FROM card_history h JOIN cards c ON c.id = h.card_id JOIN boards b ON b.id = c.board_id
-WHERE b.owner_id = ?1 AND h.id = ?2 AND h.previous_description IS NOT NULL;
+FROM card_history h JOIN cards c ON c.id = h.card_id JOIN board_people m ON m.board_id = c.board_id
+WHERE m.person_id = ?1 AND h.id = ?2 AND h.previous_description IS NOT NULL;
 
 -- name: Archived :many
+-- Only what this person can bring back.
 SELECT CAST('card' AS text) AS kind, c.id, CAST(b.code || '-' || c.number AS text) AS code, c.title AS name, b.id AS board_id, b.name AS board_name, l.name AS list_name,
        CAST(0 AS integer) AS count, CAST(0 AS integer) AS earlier, CAST('[]' AS text) AS earlier_names, c.archived_at
-FROM cards c JOIN boards b ON b.id = c.board_id JOIN lists l ON l.id = c.list_id
-WHERE b.owner_id = sqlc.arg(owner_id) AND c.archived_at < sqlc.arg(before) AND (CAST(sqlc.arg(only_kind) AS text) = '' OR CAST(sqlc.arg(only_kind) AS text) = 'card')
+FROM cards c JOIN boards b ON b.id = c.board_id JOIN lists l ON l.id = c.list_id JOIN board_people p ON p.board_id = b.id
+WHERE p.person_id = sqlc.arg(person_id) AND p.role <> 'read' AND c.archived_at < sqlc.arg(before) AND (CAST(sqlc.arg(only_kind) AS text) = '' OR CAST(sqlc.arg(only_kind) AS text) = 'card')
 UNION ALL
 SELECT 'list', l.id, '', l.name, b.id, b.name, '',
        (SELECT count(*) FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NULL),
        (SELECT count(*) FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NOT NULL),
        (SELECT json_group_array(n.title) FROM (
                 SELECT c.title FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NOT NULL ORDER BY c.archived_at DESC, c.id LIMIT 3) n), l.archived_at
-FROM lists l JOIN boards b ON b.id = l.board_id
-WHERE b.owner_id = sqlc.arg(owner_id) AND l.archived_at < sqlc.arg(before) AND (CAST(sqlc.arg(only_kind) AS text) = '' OR CAST(sqlc.arg(only_kind) AS text) = 'list')
+FROM lists l JOIN boards b ON b.id = l.board_id JOIN board_people p ON p.board_id = b.id
+WHERE p.person_id = sqlc.arg(person_id) AND p.role <> 'read' AND l.archived_at < sqlc.arg(before) AND (CAST(sqlc.arg(only_kind) AS text) = '' OR CAST(sqlc.arg(only_kind) AS text) = 'list')
 UNION ALL
 SELECT 'board', b.id, b.code, b.name, b.id, b.name, '',
        (SELECT count(*) FROM lists l WHERE l.board_id = b.id AND l.archived_at IS NULL), 0, '[]', b.archived_at
-FROM boards b
-WHERE b.owner_id = sqlc.arg(owner_id) AND b.archived_at < sqlc.arg(before) AND (CAST(sqlc.arg(only_kind) AS text) = '' OR CAST(sqlc.arg(only_kind) AS text) = 'board')
+FROM boards b JOIN board_people p ON p.board_id = b.id
+WHERE p.person_id = sqlc.arg(person_id) AND p.role = 'admin' AND b.archived_at < sqlc.arg(before) AND (CAST(sqlc.arg(only_kind) AS text) = '' OR CAST(sqlc.arg(only_kind) AS text) = 'board')
 ORDER BY archived_at DESC LIMIT sqlc.arg(max);

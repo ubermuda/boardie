@@ -17,46 +17,126 @@ var _ access.Store = (*DB)(nil)
 
 func (d *DB) Account(ctx context.Context) (access.Account, error) {
 	r, err := d.q(ctx).Account(ctx)
-	return access.Account{
-		OwnerID: r.OwnerID, Email: r.Email, PasswordHash: r.PasswordHash, LocalSignIn: access.LocalSignIn(r.LocalSignIn), HiddenIsLocal: r.HiddenIsLocal,
-		OIDCIssuer: r.OidcIssuer, OIDCSubject: r.OidcSubject, CreatedAt: r.CreatedAt,
-	}, translate(err, "account")
+	return access.Account{OwnerID: r.OwnerID, LocalSignIn: access.LocalSignIn(r.LocalSignIn), HiddenIsLocal: r.HiddenIsLocal, CreatedAt: r.CreatedAt}, translate(err, "account")
 }
 
 func (d *DB) InsertAccount(ctx context.Context, a access.Account) error {
-	return translate(d.q(ctx).InsertAccount(ctx, db.InsertAccountParams{
-		OwnerID: a.OwnerID, Email: a.Email, PasswordHash: a.PasswordHash, LocalSignIn: string(a.LocalSignIn), HiddenIsLocal: a.HiddenIsLocal,
-		OidcIssuer: a.OIDCIssuer, OidcSubject: a.OIDCSubject, CreatedAt: a.CreatedAt,
-	}), "account")
+	return translate(d.q(ctx).InsertAccount(ctx, db.InsertAccountParams{OwnerID: a.OwnerID, LocalSignIn: string(a.LocalSignIn), HiddenIsLocal: a.HiddenIsLocal, CreatedAt: a.CreatedAt}), "account")
 }
 
 func (d *DB) UpdateAccount(ctx context.Context, a access.Account) error {
 	return d.ending(ctx, func(q *db.Queries) (int64, error) {
-		return 1, q.UpdateAccount(ctx, db.UpdateAccountParams{
-			Email: a.Email, PasswordHash: a.PasswordHash, LocalSignIn: string(a.LocalSignIn), HiddenIsLocal: a.HiddenIsLocal,
-			OidcIssuer: a.OIDCIssuer, OidcSubject: a.OIDCSubject,
-		})
+		return 1, q.UpdateAccount(ctx, db.UpdateAccountParams{LocalSignIn: string(a.LocalSignIn), HiddenIsLocal: a.HiddenIsLocal})
 	})
 }
 
-func (d *DB) EndSessions(ctx context.Context) error {
-	return d.ending(ctx, func(q *db.Queries) (int64, error) { return q.EndSessions(ctx) })
+func personRef(r db.Person) core.PersonRef {
+	return core.PersonRef{ID: r.ID, Name: r.Name, Color: r.Color, Picture: r.Picture}
 }
 
-func (d *DB) AddResetLink(ctx context.Context, hash []byte, until, now time.Time) error {
+func person(r db.Person) access.Person {
+	return access.Person{
+		PersonRef: personRef(r), OwnerID: r.OwnerID, Named: r.Named, Email: r.Email, PasswordHash: r.PasswordHash, OIDCIssuer: r.OidcIssuer, OIDCSubject: r.OidcSubject,
+		Round: int(r.Round), InviteUntil: r.InviteUntil, CreatedAt: r.CreatedAt, LastActiveAt: r.LastActiveAt,
+	}
+}
+
+func (d *DB) People(ctx context.Context) ([]access.Person, error) {
+	rows, err := d.q(ctx).People(ctx)
+	return each(rows, err, person)
+}
+
+func (d *DB) Person(ctx context.Context, id core.ID) (access.Person, error) {
+	r, err := d.q(ctx).Person(ctx, id)
+	return person(r), translate(err, "person")
+}
+
+func (d *DB) PersonByEmail(ctx context.Context, email string) (access.Person, error) {
+	r, err := d.q(ctx).PersonByEmail(ctx, email)
+	return person(r), translate(err, "person")
+}
+
+func (d *DB) PersonByOIDC(ctx context.Context, issuer, subject string) (access.Person, error) {
+	r, err := d.q(ctx).PersonByOIDC(ctx, db.PersonByOIDCParams{OidcIssuer: issuer, OidcSubject: subject})
+	return person(r), translate(err, "person")
+}
+
+func (d *DB) PersonByInvite(ctx context.Context, hash []byte) (access.Person, error) {
+	r, err := d.q(ctx).PersonByInvite(ctx, hash)
+	return person(r), translate(err, "invite")
+}
+
+func (d *DB) InsertPerson(ctx context.Context, p access.Person, inviteHash []byte) error {
+	return translate(d.q(ctx).InsertPerson(ctx, db.InsertPersonParams{
+		ID: p.ID, OwnerID: p.OwnerID, Name: p.Name, Named: p.Named, Color: p.Color, Email: p.Email, PasswordHash: p.PasswordHash, OidcIssuer: p.OIDCIssuer, OidcSubject: p.OIDCSubject,
+		InviteHash: inviteHash, InviteUntil: p.InviteUntil, CreatedAt: p.CreatedAt,
+	}), "person")
+}
+
+func (d *DB) UpdatePerson(ctx context.Context, p access.Person) error {
+	return translate(d.ending(ctx, func(q *db.Queries) (int64, error) {
+		return 1, q.UpdatePerson(ctx, db.UpdatePersonParams{
+			ID: p.ID, Name: p.Name, Named: p.Named, Color: p.Color, Picture: p.Picture, Email: p.Email, PasswordHash: p.PasswordHash, OidcIssuer: p.OIDCIssuer, OidcSubject: p.OIDCSubject,
+		})
+	}), "person")
+}
+
+func (d *DB) SetInvite(ctx context.Context, person core.ID, hash []byte, until *time.Time) error {
+	return d.q(ctx).SetInvite(ctx, db.SetInviteParams{ID: person, InviteHash: hash, InviteUntil: until})
+}
+
+func (d *DB) TouchPerson(ctx context.Context, id core.ID, at time.Time) error {
+	return d.q(ctx).TouchPerson(ctx, db.TouchPersonParams{ID: id, LastActiveAt: &at})
+}
+
+func (d *DB) RemovePerson(ctx context.Context, id core.ID, at time.Time) error {
+	return d.ending(ctx, func(q *db.Queries) (int64, error) {
+		if err := q.DeleteAgents(ctx, id); err != nil {
+			return 0, err
+		}
+		if err := q.DeleteResetLinks(ctx, id); err != nil {
+			return 0, err
+		}
+		if err := q.DeletePicture(ctx, id); err != nil {
+			return 0, err
+		}
+		return 1, q.RemovePerson(ctx, db.RemovePersonParams{ID: id, RemovedAt: &at})
+	})
+}
+
+func (d *DB) Picture(ctx context.Context, person core.ID) ([]byte, error) {
+	b, err := d.q(ctx).Picture(ctx, person)
+	return b, translate(err, "picture")
+}
+
+func (d *DB) SetPicture(ctx context.Context, person core.ID, data []byte) error {
+	if data == nil {
+		return d.q(ctx).DeletePicture(ctx, person)
+	}
+	return d.q(ctx).SetPicture(ctx, db.SetPictureParams{PersonID: person, Data: data})
+}
+
+func (d *DB) EndSessions(ctx context.Context, person core.ID) error {
+	return d.ending(ctx, func(q *db.Queries) (int64, error) { return 1, q.EndSessions(ctx, person) })
+}
+
+func (d *DB) AddResetLink(ctx context.Context, person core.ID, hash []byte, until, now time.Time) error {
 	return d.InTx(ctx, func(ctx context.Context) error {
 		if err := d.q(ctx).PruneResetLinks(ctx, now); err != nil {
 			return err
 		}
-		return d.q(ctx).AddResetLink(ctx, db.AddResetLinkParams{Hash: hash, Until: until})
+		return d.q(ctx).AddResetLink(ctx, db.AddResetLinkParams{Hash: hash, PersonID: person, Until: until})
 	})
 }
 
-func (d *DB) HasResetLink(ctx context.Context, hash []byte, now time.Time) (bool, error) {
-	return d.q(ctx).HasResetLink(ctx, db.HasResetLinkParams{Hash: hash, Now: now})
+func (d *DB) ResetLink(ctx context.Context, hash []byte, now time.Time) (core.ID, error) {
+	id, err := d.q(ctx).ResetLink(ctx, db.ResetLinkParams{Hash: hash, Now: now})
+	return id, translate(err, "link")
 }
 
-func (d *DB) DeleteResetLinks(ctx context.Context) error { return d.q(ctx).DeleteResetLinks(ctx) }
+func (d *DB) DeleteResetLinks(ctx context.Context, person core.ID) error {
+	return d.q(ctx).DeleteResetLinks(ctx, person)
+}
 
 func (d *DB) Secret(ctx context.Context, name string, fresh []byte) ([]byte, error) {
 	return d.q(ctx).Secret(ctx, db.SecretParams{Name: name, Value: fresh})
@@ -66,24 +146,24 @@ func agent(r db.Agent) access.Agent {
 	return access.Agent{ID: r.ID, Name: r.Name, Color: r.Color, Icon: r.Icon, Kind: r.Kind, KeyEnding: r.KeyEnding, CreatedAt: r.CreatedAt, LastActiveAt: r.LastActiveAt, ReadOnly: r.ReadOnly, Paused: r.Paused}
 }
 
-func (d *DB) Agents(ctx context.Context, owner core.ID) ([]access.Agent, error) {
-	rows, err := d.q(ctx).Agents(ctx, owner)
+func (d *DB) Agents(ctx context.Context, person core.ID) ([]access.Agent, error) {
+	rows, err := d.q(ctx).Agents(ctx, person)
 	return each(rows, err, agent)
 }
 
-func (d *DB) Agent(ctx context.Context, id core.ID) (core.ID, access.Agent, error) {
+func (d *DB) Agent(ctx context.Context, id core.ID) (access.Person, access.Agent, error) {
 	r, err := d.q(ctx).Agent(ctx, id)
-	return r.OwnerID, agent(r), translate(err, "agent or script")
+	return person(r.Person), agent(r.Agent), translate(err, "agent or script")
 }
 
-func (d *DB) AgentByKey(ctx context.Context, keyHash []byte) (core.ID, access.Agent, error) {
+func (d *DB) AgentByKey(ctx context.Context, keyHash []byte) (access.Person, access.Agent, error) {
 	r, err := d.q(ctx).AgentByKey(ctx, keyHash)
-	return r.OwnerID, agent(r), translate(err, "agent or script")
+	return person(r.Person), agent(r.Agent), translate(err, "agent or script")
 }
 
-func (d *DB) InsertAgent(ctx context.Context, owner core.ID, a access.Agent, keyHash []byte) error {
+func (d *DB) InsertAgent(ctx context.Context, person core.ID, a access.Agent, keyHash []byte) error {
 	return translate(d.q(ctx).InsertAgent(ctx, db.InsertAgentParams{
-		ID: a.ID, OwnerID: owner, Name: a.Name, Color: a.Color, Icon: a.Icon, Kind: a.Kind, KeyHash: keyHash, KeyEnding: a.KeyEnding, CreatedAt: a.CreatedAt, ReadOnly: a.ReadOnly,
+		ID: a.ID, PersonID: person, Name: a.Name, Color: a.Color, Icon: a.Icon, Kind: a.Kind, KeyHash: keyHash, KeyEnding: a.KeyEnding, CreatedAt: a.CreatedAt, ReadOnly: a.ReadOnly,
 	}), "agent or script")
 }
 
@@ -108,8 +188,8 @@ func (d *DB) SetAgentPaused(ctx context.Context, id core.ID, paused bool) error 
 	return d.q(ctx).SetAgentPaused(ctx, db.SetAgentPausedParams{ID: id, Paused: paused})
 }
 
-func (d *DB) DeleteAgent(ctx context.Context, owner, id core.ID) error {
-	n, err := d.q(ctx).DeleteAgent(ctx, db.DeleteAgentParams{OwnerID: owner, ID: id})
+func (d *DB) DeleteAgent(ctx context.Context, person, id core.ID) error {
+	n, err := d.q(ctx).DeleteAgent(ctx, db.DeleteAgentParams{PersonID: person, ID: id})
 	if err == nil && n == 0 {
 		return core.NotFound("That agent or script isn’t connected.")
 	}

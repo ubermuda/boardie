@@ -177,7 +177,10 @@ func (d *DB) Append(ctx context.Context, owner core.ID, e core.Event) (core.Even
 	if err != nil {
 		return e, err
 	}
-	return e, q.InsertEvent(ctx, db.InsertEventParams{OwnerID: owner, Seq: seq, Payload: payload, CreatedAt: e.At, Seen: !e.Unseen()})
+	if err := q.InsertEvent(ctx, db.InsertEventParams{OwnerID: owner, Seq: seq, Payload: payload, CreatedAt: e.At}); err != nil || !e.Unseen() {
+		return e, err
+	}
+	return e, q.InsertUnseen(ctx, db.InsertUnseenParams{OwnerID: owner, Seq: seq, BoardID: e.BoardID, ExceptPerson: e.SeenBy()})
 }
 
 func (d *DB) Since(ctx context.Context, owner core.ID, seq int64, limit int) ([]core.Event, bool, error) {
@@ -206,16 +209,16 @@ func (d *DB) Told(ctx context.Context, owner, board core.ID, after, before int64
 	return told(rows)
 }
 
-func (d *DB) Unseen(ctx context.Context, owner, board core.ID, limit int) ([]core.Event, error) {
-	rows, err := d.q(ctx).EventsUnseen(ctx, db.EventsUnseenParams{OwnerID: owner, Board: string(board), Limit: int32(limit)})
+func (d *DB) Unseen(ctx context.Context, person, board core.ID, limit int) ([]core.Event, error) {
+	rows, err := d.q(ctx).EventsUnseen(ctx, db.EventsUnseenParams{PersonID: person, BoardID: board, Max: int32(limit)})
 	if err != nil {
 		return nil, err
 	}
 	return told(rows)
 }
 
-func (d *DB) See(ctx context.Context, owner, board core.ID, s core.Seen) (int64, error) {
-	return d.q(ctx).SeeEvents(ctx, db.SeeEventsParams{OwnerID: owner, After: s.After, Through: s.Through, Board: string(board)})
+func (d *DB) See(ctx context.Context, person, board core.ID, s core.Seen) (int64, error) {
+	return d.q(ctx).SeeEvents(ctx, db.SeeEventsParams{PersonID: person, BoardID: board, After: s.After, Through: s.Through})
 }
 
 // told reads events that come newest first, and puts them in order.

@@ -368,49 +368,16 @@ func TestWatchRemembers(t *testing.T) {
 	refused(t, 2, "something else in it", append([]string{"watch"}, args...)...)
 }
 
-// Without a sign-in, watching gets in exactly where a browser does.
+// Everything on the command line needs a sign-in, also where people only pick who they are.
 func TestWatchWithoutSignIn(t *testing.T) {
-	for name, trust := range map[string][]string{"local": {}, "elsewhere": {"127.0.0.1"}} {
-		t.Run(name, func(t *testing.T) {
-			in := start(t, func(c *config.Config) { c.TrustedProxies = trust })
-			cliHome(t)
-			t.Setenv("BOARDIE_URL", in.url)
-			t.Setenv("BOARDIE_KEY", "")
-			if name == "elsewhere" {
-				// The way in from outside: a proxy says so.
-				at, _ := url.Parse(in.url)
-				proxy := &httputil.ReverseProxy{FlushInterval: -1, Rewrite: func(r *httputil.ProxyRequest) {
-					r.SetURL(at)
-					r.Out.Header.Set("X-Forwarded-For", outside)
-				}}
-				front := httptest.NewServer(proxy)
-				t.Cleanup(front.Close)
-				t.Setenv("BOARDIE_URL", front.URL)
-				near := in.from(home)
-				near.ok("POST", "/api/v1/setup/skip", nil, nil)
-				near.ok("POST", "/api/v1/boards", obj{"name": "Website", "code": "WEB"}, nil)
-				refused(t, 4, "Sign in", "watch", "WEB")
-				return
-			}
-			near := in.from("")
-			refused(t, 4, "Sign in", "watch") // nobody has set it up
-			near.ok("POST", "/api/v1/setup/skip", nil, nil)
-			near.ok("POST", "/api/v1/boards", obj{"name": "Website", "code": "WEB"}, nil)
-			refused(t, 4, "not signed in", "board", "list")
-			w := watch(t, "WEB")
-			w.until(&w.errs, "Watching for changes after ")
-			near.ok("PATCH", "/api/v1/boards/WEB", obj{"name": "Site"}, nil)
-			w.until(&w.out, "Owner renamed this board")
-
-			// A key that doesn't work is refused, also here.
-			t.Setenv("BOARDIE_KEY", "made-up")
-			refused(t, 4, "", "watch", "WEB")
-			t.Setenv("BOARDIE_KEY", "")
-
-			// It ends when signing in is needed from then on.
-			near.ok("PUT", "/api/v1/password", obj{"email": email, "password": password}, nil)
-			near.ok("PATCH", "/api/v1/settings/sign-in", obj{"localSignIn": "ask"}, nil)
-			w.ends(4)
-		})
-	}
+	in := start(t, func(c *config.Config) { c.TrustedProxies = nil })
+	cliHome(t)
+	t.Setenv("BOARDIE_URL", in.url)
+	t.Setenv("BOARDIE_KEY", "")
+	near := in.from("")
+	near.ok("POST", "/api/v1/setup/skip", nil, nil)
+	near.ok("POST", "/api/v1/boards", obj{"name": "Website", "code": "WEB"}, nil)
+	refused(t, 4, "not signed in", "watch", "WEB")
+	t.Setenv("BOARDIE_KEY", "made-up")
+	refused(t, 4, "", "watch", "WEB")
 }

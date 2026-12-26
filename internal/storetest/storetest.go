@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ubermuda/boardie/internal/access"
 	"github.com/ubermuda/boardie/internal/boards"
 	"github.com/ubermuda/boardie/internal/core"
 	"github.com/ubermuda/boardie/internal/live"
@@ -19,6 +20,7 @@ import (
 // DB is everything the server needs from a database for boards and live updates.
 type DB interface {
 	boards.Store
+	access.Store
 	core.Transactor
 	core.Journal
 	core.Feed
@@ -52,13 +54,16 @@ func Run(t *testing.T, open func(testing.TB) DB) {
 		"capitals":      testCapitals,
 		"find":          testFind,
 		"batch":         testBatch,
+		"roles":         testRoles,
+		"sharing":       testSharing,
+		"people":        testPeople,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			db := open(t)
 			f := &fixture{db: db, s: boards.NewService(db, db, db), owner: core.NewID()}
-			f.ctx = core.WithActor(t.Context(), core.Actor{OwnerID: f.owner, Name: "sam@example.com"})
-			f.agent = core.WithActor(t.Context(), core.Actor{OwnerID: f.owner, AgentID: core.NewID(), Name: "Claude Code", Color: "rose"})
+			f.ctx = f.person(t, f.owner, f.owner, "Sam")
+			f.agent = agent(f.ctx, "Claude Code")
 			fn(t, f)
 		})
 	}
@@ -69,6 +74,21 @@ type fixture struct {
 	s          *boards.Service
 	owner      core.ID
 	ctx, agent context.Context
+}
+
+// person adds somebody to the install that owner owns, and returns a context with them.
+func (f *fixture) person(t testing.TB, owner, id core.ID, name string) context.Context {
+	t.Helper()
+	p := access.Person{PersonRef: core.PersonRef{ID: id, Name: name, Color: "blue"}, OwnerID: owner, Named: true, CreatedAt: core.Now()}
+	ok(t, f.db.InsertPerson(t.Context(), p, nil))
+	return core.WithActor(t.Context(), p.Actor())
+}
+
+// agent is one of somebody's.
+func agent(whose context.Context, name string) context.Context {
+	a, _ := core.ActorFrom(whose)
+	a.AgentID, a.Name, a.Color = core.NewID(), name, "rose"
+	return core.WithActor(whose, a)
 }
 
 func must[T any](v T, err error) func(testing.TB) T {
@@ -187,8 +207,9 @@ func testCodes(t *testing.T, f *fixture) {
 		fails(t, second(f.s.Card(f.ctx, bad)), core.KindInvalid)
 	}
 
-	// Somebody else has their own codes.
-	them := core.WithActor(t.Context(), core.Actor{OwnerID: core.NewID(), Name: "x"})
+	// Another install has its own codes.
+	id := core.NewID()
+	them := f.person(t, id, id, "x")
 	fails(t, second(f.s.Card(them, "HOME-1")), core.KindNotFound)
 	equal(t, must(f.s.CreateBoard(them, boards.NewBoard{Name: "Home"}))(t).Code, "HOME")
 
@@ -483,7 +504,11 @@ func testFullChecklist(t *testing.T, f *fixture) {
 func testReadOnly(t *testing.T, f *fixture) {
 	v := f.board(t)
 	c := f.add(t, v.Lists[0].ID, "Kept")
-	ctx := core.WithActor(t.Context(), core.Actor{OwnerID: f.owner, AgentID: core.NewID(), Name: "Watcher", ReadOnly: true})
+	a, _ := core.ActorFrom(f.agent)
+	a.ReadOnly = true
+	ctx := core.WithActor(t.Context(), a)
+	equal(t, must(f.s.Board(ctx, v.Board.ID))(t).Role, core.Read)
+	equal(t, must(f.s.Boards(ctx))(t)[0].Role, core.Read)
 	must(f.s.Card(ctx, c.ID))(t)
 	title := "Changed"
 	fails(t, second(f.s.UpdateCard(ctx, c.ID, boards.CardPatch{Title: &title})), core.KindForbidden)
@@ -507,7 +532,7 @@ func testComments(t *testing.T, f *fixture) {
 	v := must(f.s.Card(f.ctx, c.ID))(t)
 	equal(t, v.Card.Comments, 1)
 	equal(t, len(v.Comments), 1)
-	equal(t, v.Comments[0].Author, core.ActorRef{Name: v.Comments[0].Author.Name})
+	equal(t, v.Comments[0].Author, core.ActorRef{Name: "Sam", PersonID: f.owner, Color: "blue"})
 	equal(t, v.History[0].Text, "deleted a comment by Claude Code")
 	fails(t, second(f.s.CreateComment(f.ctx, c.ID, nil, " \n")), core.KindInvalid)
 }
@@ -581,7 +606,8 @@ func testOwners(t *testing.T, f *fixture) {
 	k := must(f.s.CreateChecklist(f.ctx, c.ID, nil, "k"))(t)
 	i := must(f.s.CreateItem(f.ctx, k.ID, nil, "i"))(t)
 	m := must(f.s.CreateComment(f.ctx, c.ID, nil, "m"))(t)
-	stranger := core.WithActor(t.Context(), core.Actor{OwnerID: core.NewID(), Name: "x"})
+	// Somebody on the same install, whom the board isn't shared with.
+	stranger := f.person(t, f.owner, core.NewID(), "x")
 	name := "x"
 	yes := true
 	for what, err := range map[string]error{
@@ -942,7 +968,7 @@ func testFind(t *testing.T, f *fixture) {
 	equal(t, got.ListName+" "+got.BoardName+" "+got.Code, "To do Work "+a.Code)
 	other := must(f.s.CreateBoard(f.ctx, boards.NewBoard{Name: "Else"}))(t)
 	equal(t, find(other.ID, "login"), "")
-	stranger := core.WithActor(t.Context(), core.Actor{OwnerID: core.NewID(), Name: "x"})
+	stranger := f.person(t, f.owner, core.NewID(), "x")
 	equal(t, len(must(f.s.FindCards(stranger, "", "login"))(t).Cards), 0)
 	fails(t, second(f.s.FindCards(f.ctx, "", " ")), core.KindInvalid)
 	fails(t, second(f.s.FindCards(f.ctx, "", "a b c d e f g h i j k")), core.KindInvalid)

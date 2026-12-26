@@ -58,7 +58,7 @@ func (s *Server) agentsOnly(next http.Handler) http.Handler {
 			return
 		}
 		// This tells agents where to ask for access.
-		challenge, problem := `Bearer resource_metadata="`+s.Config.URL+oauth.ResourcePath+`"`, "Connect with a key, or by asking the person who owns the boards."
+		challenge, problem := `Bearer resource_metadata="`+s.Config.URL+oauth.ResourcePath+`"`, "Connect with a key, or by asking the person whose boards you need."
 		if v.Failed != nil {
 			challenge, problem = challenge+`, error="invalid_token"`, v.Failed.Error()
 		}
@@ -75,7 +75,7 @@ type ByRequest struct {
 func (s *Server) approvalRoutes(api huma.API) {
 	add(api, operation("GET", "/approvals/{id}", "get-approval", inAgents, "See which agent asks to connect", "Used by the page where you approve it."),
 		func(ctx context.Context, in *ByRequest) (v oauth.Asking, err error) {
-			if err := signedIn(ctx); err != nil {
+			if err := person(ctx); err != nil {
 				return v, err
 			}
 			return s.OAuth.Asking(ctx, in.ID)
@@ -92,7 +92,7 @@ func (s *Server) approvalRoutes(api huma.API) {
 				ReadOnly *bool  `json:"readOnly,omitempty" doc:"Whether it can only see the boards, or change them too. Without it, the agent gets what it asked for"`
 			}
 		}) (v next, err error) {
-			if err := signedIn(ctx); err != nil {
+			if err := person(ctx); err != nil {
 				return v, err
 			}
 			v.URL, err = s.OAuth.Answer(ctx, in.ID, in.Body.Approve, in.Body.Name, in.Body.ReadOnly)

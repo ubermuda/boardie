@@ -81,9 +81,6 @@ It is shown whatever the filters say, and --once stops after it.
 --json prints one JSON object per line: the event, as the API sends it. With
 --quiet it is {"type":"changes","seq":812,"events":[...]}, with those in "events".
 
-Where the board opens in a browser without signing in, this works without it too.
-Set BOARDIE_URL to the address then.
-
 Exit codes are those of "boardie --help": 3 when the board or a list is gone, and
 4 when you have to sign in.`
 
@@ -188,7 +185,6 @@ boardie watch Website --into "To do" --out-of Blocked --quiet 15 --once --json -
 			if w.ref = defaultBoard(); len(args) > 0 {
 				w.ref = args[0]
 			}
-			a.open = true
 			return w.run(ctx)
 		})
 	c.Long = watchLong

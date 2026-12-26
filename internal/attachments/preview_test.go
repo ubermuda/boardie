@@ -35,7 +35,7 @@ func TestAnimationsUseLittleMemory(t *testing.T) {
 	g = nil
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
-	small := shrink(bytes.NewReader(b.Bytes()), pictures["image/gif"])
+	small := shrink(bytes.NewReader(b.Bytes()), pictures["image/gif"], nil)
 	runtime.ReadMemStats(&after)
 	if s := size(t, small); s != image.Pt(480, 360) {
 		t.Fatal(s)
@@ -54,7 +54,7 @@ func TestPhotosAreTurnedTheRightWayUp(t *testing.T) {
 	exif := append([]byte("Exif\x00\x00MM\x00*\x00\x00\x00\x08\x00\x01"), 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0)
 	head := binary.BigEndian.AppendUint16([]byte{0xff, 0xd8, 0xff, 0xe1}, uint16(len(exif)+2))
 	turned := append(append(head, exif...), b.Bytes()[2:]...)
-	if s := size(t, shrink(bytes.NewReader(turned), pictures["image/jpeg"])); s != image.Pt(320, 480) {
+	if s := size(t, shrink(bytes.NewReader(turned), pictures["image/jpeg"], nil)); s != image.Pt(320, 480) {
 		t.Fatal(s)
 	}
 }
@@ -91,7 +91,7 @@ func TestImagesThatNeedTooMuchMemory(t *testing.T) {
 	} {
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
-		small := shrink(bytes.NewReader(c.file), pictures[c.kind])
+		small := shrink(bytes.NewReader(c.file), pictures[c.kind], nil)
 		runtime.ReadMemStats(&after)
 		if (small != nil) != c.preview {
 			t.Errorf("%s: preview %v", c.name, small != nil)
@@ -105,12 +105,12 @@ func TestImagesThatNeedTooMuchMemory(t *testing.T) {
 func TestLargeAndClearImages(t *testing.T) {
 	var b bytes.Buffer
 	png.Encode(&b, image.NewPaletted(image.Rect(0, 0, 6000, 5000), color.Palette{color.Black}))
-	if shrink(bytes.NewReader(b.Bytes()), pictures["image/png"]) != nil {
+	if shrink(bytes.NewReader(b.Bytes()), pictures["image/png"], nil) != nil {
 		t.Fatal("an image of 30 megapixels got a preview")
 	}
 	b.Reset()
 	png.Encode(&b, image.NewNRGBA(image.Rect(0, 0, 40, 30))) // see-through
-	img, err := jpeg.Decode(bytes.NewReader(shrink(bytes.NewReader(b.Bytes()), pictures["image/png"])))
+	img, err := jpeg.Decode(bytes.NewReader(shrink(bytes.NewReader(b.Bytes()), pictures["image/png"], nil)))
 	if err != nil {
 		t.Fatal(err)
 	}

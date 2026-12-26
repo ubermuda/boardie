@@ -57,7 +57,7 @@ func New(ctx context.Context, c config.Config, version string) (*App, error) {
 		}
 	}
 	a.Boards = boards.NewService(d, d, d)
-	a.Access = access.NewService(d, d, d, mailer, c.URL)
+	a.Access = access.NewService(d, d, d, a.Boards, mailer, c.URL)
 	files, err := attachments.OpenFiles(ctx, c.Files)
 	if err != nil {
 		d.Close()

@@ -1,0 +1,254 @@
+package api
+
+import (
+	"context"
+	"mime/multipart"
+	"net/http"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humachi"
+	"github.com/go-chi/httprate"
+
+	"github.com/ubermuda/boardie/internal/access"
+	"github.com/ubermuda/boardie/internal/boards"
+	"github.com/ubermuda/boardie/internal/core"
+)
+
+const (
+	inPeople  = "People"
+	inSharing = "Sharing"
+)
+
+// Somebody is a person as the others see them, with more for the owner.
+type Somebody struct {
+	core.PersonRef
+	Owner        bool       `json:"owner" doc:"This Boardie is theirs"`
+	Invited      bool       `json:"invited,omitempty" doc:"They have a link, and haven't come in yet"`
+	InviteUntil  *time.Time `json:"inviteUntil,omitempty" doc:"How long their link works. Only for the owner"`
+	Email        string     `json:"email,omitempty" doc:"Only for the owner"`
+	CanSignIn    *bool      `json:"canSignIn,omitempty" doc:"False when they only get in on the local network. Only for the owner"`
+	LastActiveAt *time.Time `json:"lastActiveAt,omitempty" doc:"Only for the owner"`
+	OnlyAdminOf  int        `json:"onlyAdminOf,omitempty" doc:"How many boards would go to the owner if they were removed. Only for the owner"`
+}
+
+func (s *Server) somebody(ctx context.Context, p access.Person) (v Somebody, err error) {
+	v = Somebody{PersonRef: p.PersonRef, Owner: p.Owner(), Invited: p.Invited()}
+	if owner(ctx) != nil {
+		return v, nil
+	}
+	can := p.CanSignIn()
+	v.InviteUntil, v.Email, v.CanSignIn, v.LastActiveAt = p.InviteUntil, p.Email, &can, p.LastActiveAt
+	if !v.Owner {
+		v.OnlyAdminOf, err = s.Boards.ManagedAlone(ctx, p.ID)
+	}
+	return v, err
+}
+
+// Invite is a link for one person.
+type Invite struct {
+	Person Somebody `json:"person"`
+	URL    string   `json:"url" doc:"Shown only this once. It works for 7 days, and stops working when they come in"`
+}
+
+func (s *Server) invite(ctx context.Context, p access.Person, link string, err error) (v Invite, _ error) {
+	if err != nil {
+		return v, err
+	}
+	v.URL = link
+	v.Person, err = s.somebody(ctx, p)
+	return v, err
+}
+
+type ByCode struct {
+	Code string `path:"code" maxLength:"100"`
+}
+
+// mayPick refuses visits from where people have to sign in.
+func (s *Server) mayPick(ctx context.Context) error {
+	ok, err := s.trusts(ctx, visitor(ctx))
+	if err == nil && !ok {
+		err = core.Unauthorized("You have to sign in from here.")
+	}
+	return err
+}
+
+func (s *Server) peopleRoutes(api huma.API) {
+	open := func(op huma.Operation) huma.Operation {
+		op.Metadata = public
+		op.Security = []map[string][]string{}
+		return op
+	}
+	tries := httprate.NewRateLimiter(10, time.Minute, httprate.WithLimitHandler(func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusTooManyRequests, "Too many attempts. Wait a minute and try again.")
+	}))
+	slow := func(op huma.Operation) huma.Operation { return s.slow(op, tries) }
+
+	do(api, slow(open(operation("POST", "/people/{id}/pick", "pick-person", inSession, "Say who you are", "On the local network, when people don't have to sign in there. Starts a browser session. Whoever has a password has to enter it."))),
+		func(ctx context.Context, in *struct {
+			ByID
+			Body *struct {
+				Password string `json:"password,omitempty" maxLength:"1000"`
+			}
+		}) error {
+			if err := s.mayPick(ctx); err != nil {
+				return err
+			}
+			password := ""
+			if in.Body != nil {
+				password = in.Body.Password
+			}
+			p, err := s.Access.Pick(ctx, in.ID, password)
+			if err != nil {
+				return err
+			}
+			return s.startSession(ctx, p)
+		})
+	do(api, slow(open(operation("POST", "/people", "add-yourself", inSession, "Add yourself", "On the local network, when people don't have to sign in there. Starts a browser session."))),
+		func(ctx context.Context, in *struct{ Body access.Face }) error {
+			if err := s.mayPick(ctx); err != nil {
+				return err
+			}
+			p, err := s.Access.AddMyself(ctx, in.Body)
+			if err != nil {
+				return err
+			}
+			return s.startSession(ctx, p)
+		})
+
+	add(api, operation("GET", "/people", "list-people", inPeople, "List everyone who uses this Boardie", "The owner first. Boards can be shared with any of them, also before they come in with their invite."),
+		func(ctx context.Context, _ *none) ([]Somebody, error) {
+			all, err := s.Access.People(ctx)
+			out := make([]Somebody, len(all))
+			for i := range all {
+				if err == nil {
+					out[i], err = s.somebody(ctx, all[i])
+				}
+			}
+			return out, err
+		})
+	add(api, operation("PATCH", "/me", "update-me", inPeople, "Change your name or color", "What is left out stays as it is. Your past changes and comments get the new name too."),
+		func(ctx context.Context, in *struct {
+			Body struct {
+				Name  *string `json:"name,omitempty" maxLength:"200"`
+				Color *string `json:"color,omitempty" enum:"blue,rose,green,violet,teal,orange,amber,lime"`
+			}
+		}) (core.PersonRef, error) {
+			p, err := s.Access.ChangeMe(ctx, in.Body.Name, in.Body.Color)
+			return p.PersonRef, err
+		})
+	picture := operation("PUT", "/me/picture", "set-my-picture", inPeople, "Use a picture instead of the color", "Sent as a form, with the file in it. Boardie keeps a small square version.")
+	picture.MaxBodyBytes = 20 << 20
+	add(api, picture, func(ctx context.Context, in *struct {
+		RawBody huma.MultipartFormFiles[struct {
+			File huma.FormFile `form:"file" required:"true"`
+		}]
+	}) (core.PersonRef, error) {
+		defer in.RawBody.Form.RemoveAll()
+		var f multipart.File = in.RawBody.Data().File
+		defer f.Close()
+		if err := person(ctx); err != nil {
+			return core.PersonRef{}, err
+		}
+		small, err := s.Attachments.Square(ctx, f)
+		if err != nil {
+			return core.PersonRef{}, err
+		}
+		p, err := s.Access.SetPicture(ctx, small)
+		return p.PersonRef, err
+	})
+	add(api, operation("DELETE", "/me/picture", "remove-my-picture", inPeople, "Go back to the color", ""),
+		func(ctx context.Context, _ *none) (core.PersonRef, error) {
+			p, err := s.Access.SetPicture(ctx, nil)
+			return p.PersonRef, err
+		})
+	show := open(operation("GET", "/people/{id}/picture/{version}", "get-picture", inPeople, "Get somebody's picture", "The version is what their picture field says. On the local network, it works before anyone is picked too."))
+	show.Responses = map[string]*huma.Response{"200": {Description: "The picture", Content: map[string]*huma.MediaType{"image/jpeg": {}}}}
+	huma.Register(api, show, func(ctx context.Context, in *struct {
+		ByID
+		Version string `path:"version" maxLength:"100"`
+	}) (*huma.StreamResponse, error) {
+		if visitor(ctx).Actor.OwnerID == "" {
+			if err := s.mayPick(ctx); err != nil {
+				return nil, answer(err)
+			}
+		}
+		b, err := s.Access.Picture(ctx, in.ID)
+		if err != nil {
+			return nil, answer(err)
+		}
+		return &huma.StreamResponse{Body: func(ctx huma.Context) {
+			_, w := humachi.Unwrap(ctx)
+			w.Header().Set("Content-Type", "image/jpeg")
+			w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+			w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+			w.Write(b)
+		}}, nil
+	})
+	do(api, operation("DELETE", "/people/{id}", "remove-person", inPeople, "Remove somebody", "Only for the owner. They and their agents and scripts lose access right away. Their comments and changes stay, under the same name. Boards that only they were an admin of go to the owner."),
+		func(ctx context.Context, in *ByID) error {
+			if err := owner(ctx); err != nil {
+				return err
+			}
+			return s.Access.Remove(ctx, in.ID)
+		})
+
+	add(api, operation("POST", "/invites", "invite", inPeople, "Invite somebody", "Only for the owner. Answers with a link, which Boardie doesn't send by itself."),
+		func(ctx context.Context, in *struct {
+			Body struct {
+				Name string `json:"name" maxLength:"200" doc:"They can still change it"`
+			}
+		}) (Invite, error) {
+			p, link, err := s.Access.Invite(ctx, in.Body.Name)
+			return s.invite(ctx, p, link, err)
+		})
+	add(api, operation("POST", "/people/{id}/invite", "invite-again", inPeople, "Make a new link for somebody", "Only for the owner, and for somebody who can't sign in. The link they had stops working."),
+		func(ctx context.Context, in *ByID) (Invite, error) {
+			p, link, err := s.Access.InviteAgain(ctx, in.ID)
+			return s.invite(ctx, p, link, err)
+		})
+	type invited struct {
+		Name  string `json:"name"`
+		Color string `json:"color"`
+		By    string `json:"by" doc:"Whose Boardie it is"`
+	}
+	add(api, slow(open(operation("GET", "/invites/{code}", "get-invite", inSession, "See who an invite is for", "Doesn't use it up."))),
+		func(ctx context.Context, in *ByCode) (invited, error) {
+			p, by, err := s.Access.Invited(ctx, in.Code)
+			return invited{Name: p.Name, Color: p.Color, By: by.Name}, err
+		})
+	do(api, slow(open(operation("POST", "/invites/{code}/join", "join", inSession, "Come in with an invite", "The link stops working. Starts a browser session."))),
+		func(ctx context.Context, in *struct {
+			ByCode
+			Body struct {
+				Name     string `json:"name,omitempty" maxLength:"200"`
+				Color    string `json:"color,omitempty" enum:"blue,rose,green,violet,teal,orange,amber,lime"`
+				Email    string `json:"email" maxLength:"254"`
+				Password string `json:"password" maxLength:"1000"`
+			}
+		}) error {
+			p, err := s.Access.Join(ctx, in.Code, access.Joining{Face: access.Face{Name: in.Body.Name, Color: in.Body.Color}, Email: in.Body.Email, Password: in.Body.Password})
+			if err != nil {
+				return err
+			}
+			return s.startSession(ctx, p)
+		})
+
+	type OnBoard struct {
+		ByBoard
+		Person core.ID `path:"person" format:"uuid"`
+	}
+	add(api, operation("PUT", "/boards/{id}/people/{person}", "share-board", inSharing, "Share a board with somebody, or change what they can do there", "Only for admins of the board. Agents and scripts can't share."),
+		func(ctx context.Context, in *struct {
+			OnBoard
+			Body struct {
+				Role core.Role `json:"role" enum:"read,write,admin" doc:"read: see everything. write: also add, change, and delete cards and lists. admin: also share, rename, archive, and delete the board"`
+			}
+		}) (boards.Member, error) {
+			return s.Boards.SetPerson(ctx, in.ID, in.Person, in.Body.Role)
+		})
+	do(api, operation("DELETE", "/boards/{id}/people/{person}", "unshare-board", inSharing, "Remove somebody from a board", "Only for admins of the board, or to leave it yourself. A board always keeps an admin."),
+		func(ctx context.Context, in *OnBoard) error {
+			return s.Boards.RemovePerson(ctx, in.ID, in.Person)
+		})
+}

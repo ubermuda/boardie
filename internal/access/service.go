@@ -15,8 +15,7 @@ import (
 	"github.com/ubermuda/boardie/internal/core"
 )
 
-// OwnerName is how the person appears to agents and scripts. The web app says
-// "You".
+// OwnerName is how the owner appears until they have said what their name is.
 const OwnerName = "Owner"
 
 const (
@@ -28,24 +27,28 @@ type Service struct {
 	store   Store
 	tx      core.Transactor
 	journal core.Journal
+	boards  Boards
 	mailer  Mailer
 	baseURL string
 
 	mu       sync.Mutex
-	mailedAt time.Time // the last reset link
+	mailedAt map[core.ID]time.Time // the last reset link of each person
 }
 
-func NewService(store Store, tx core.Transactor, journal core.Journal, mailer Mailer, baseURL string) *Service {
-	return &Service{store: store, tx: tx, journal: journal, mailer: mailer, baseURL: baseURL}
+// Boards is what this module needs from the boards.
+type Boards interface {
+	// Leave takes a person off all boards. The ones that nobody else manages go to the owner.
+	Leave(ctx context.Context, person core.ID) error
 }
 
-// Person is the actor for the person who owns the install.
-func Person(owner core.ID) core.Actor { return core.Actor{OwnerID: owner, Name: OwnerName} }
+func NewService(store Store, tx core.Transactor, journal core.Journal, boards Boards, mailer Mailer, baseURL string) *Service {
+	return &Service{store: store, tx: tx, journal: journal, boards: boards, mailer: mailer, baseURL: baseURL, mailedAt: map[core.ID]time.Time{}}
+}
 
 // CanEmail says whether password resets can be sent by email.
 func (s *Service) CanEmail() bool { return s.mailer != nil }
 
-// Account returns a core not-found error until the first account is created.
+// Account returns a core not-found error until the install is set up.
 func (s *Service) Account(ctx context.Context) (Account, error) { return s.store.Account(ctx) }
 
 func cleanEmail(e string) (string, error) {
@@ -57,30 +60,29 @@ func cleanEmail(e string) (string, error) {
 	return e, nil
 }
 
-// CreateAccount makes the first account. After that, sign-up is closed.
-func (s *Service) CreateAccount(ctx context.Context, email, password string) (Account, error) {
+// CreateAccount sets up an install where everyone signs in. After that, sign-up is closed.
+func (s *Service) CreateAccount(ctx context.Context, email, password string) (Person, error) {
 	if err := s.isNew(ctx); err != nil {
-		return Account{}, err
+		return Person{}, err
 	}
 	email, err := cleanEmail(email)
 	if err != nil {
-		return Account{}, err
+		return Person{}, err
 	}
 	hash, err := hashPassword(ctx, password)
 	if err != nil {
-		return Account{}, err
+		return Person{}, err
 	}
-	a := Account{OwnerID: core.NewID(), Email: email, PasswordHash: hash, LocalSignIn: NotChosen, CreatedAt: core.Now()}
-	return a, s.insert(ctx, a)
+	return s.setUp(ctx, Account{LocalSignIn: NotChosen}, Person{Email: email, PasswordHash: hash})
 }
 
 // SkipAccount turns sign-in off on the local network, without a way to sign
 // in from a public one. The caller makes sure that this comes from the local network.
-func (s *Service) SkipAccount(ctx context.Context, hiddenIsLocal bool) error {
+func (s *Service) SkipAccount(ctx context.Context, hiddenIsLocal bool) (Person, error) {
 	if err := s.isNew(ctx); err != nil {
-		return err
+		return Person{}, err
 	}
-	return s.insert(ctx, Account{OwnerID: core.NewID(), LocalSignIn: Skip, HiddenIsLocal: hiddenIsLocal, CreatedAt: core.Now()})
+	return s.setUp(ctx, Account{LocalSignIn: Skip, HiddenIsLocal: hiddenIsLocal}, Person{})
 }
 
 var errSetUp = core.Conflict("This install is already set up. Open it again.")
@@ -96,76 +98,121 @@ func (s *Service) isNew(ctx context.Context) error {
 	return err
 }
 
-func (s *Service) insert(ctx context.Context, a Account) error {
-	err := s.store.InsertAccount(ctx, a)
+func (s *Service) setUp(ctx context.Context, a Account, p Person) (Person, error) {
+	a.OwnerID, a.CreatedAt = core.NewID(), core.Now()
+	p.PersonRef, p.OwnerID, p.CreatedAt = core.PersonRef{ID: a.OwnerID, Name: OwnerName, Color: PersonColors[0]}, a.OwnerID, a.CreatedAt
+	err := s.tx.InTx(ctx, func(ctx context.Context) error {
+		if err := s.store.InsertAccount(ctx, a); err != nil {
+			return err
+		}
+		return s.store.InsertPerson(ctx, p, nil)
+	})
 	if core.KindOf(err) == core.KindConflict {
-		return errSetUp
+		return p, errSetUp
 	}
-	return err
+	return p, err
 }
 
-// AddPassword gives an install without one an email and password.
-func (s *Service) AddPassword(ctx context.Context, email, password string) (Account, error) {
+// AddPassword gives the actor an email and password. The caller signs their browser back in.
+func (s *Service) AddPassword(ctx context.Context, email, password string) (Person, error) {
 	email, err := cleanEmail(email)
 	if err != nil {
-		return Account{}, err
+		return Person{}, err
 	}
 	hash, err := hashPassword(ctx, password)
 	if err != nil {
-		return Account{}, err
+		return Person{}, err
 	}
-	var out Account
-	err = s.update(ctx, func(_ context.Context, a *Account) error {
-		if a.PasswordHash != "" {
+	return s.updateMe(ctx, func(ctx context.Context, p *Person) error {
+		if p.PasswordHash != "" {
 			return core.Conflict("There is already an email and password. Sign in with them.")
 		}
-		a.Email, a.PasswordHash = email, hash
-		out = *a
-		return nil
+		p.Email, p.PasswordHash = email, hash
+		// Elsewhere it may be somebody who only picked this name.
+		return s.store.EndSessions(ctx, p.ID)
 	})
-	return out, err
 }
 
-// CheckPassword returns the account when the email and password match it.
-func (s *Service) CheckPassword(ctx context.Context, email, password string) (Account, error) {
+// CheckPassword returns the person that the email and password are from.
+func (s *Service) CheckPassword(ctx context.Context, email, password string) (Person, error) {
+	p, err := s.store.PersonByEmail(ctx, strings.TrimSpace(email))
+	if err != nil && core.KindOf(err) != core.KindNotFound {
+		return Person{}, err
+	}
+	return s.checkPassword(ctx, p, password, "That email and password don’t match.")
+}
+
+func (s *Service) checkPassword(ctx context.Context, p Person, password, wrong string) (Person, error) {
+	kept := p.PasswordHash
+	if kept == "" {
+		kept = nobodys() // takes as long, so that it doesn't show whether somebody is known
+	}
+	ok, err := checkPassword(ctx, password, kept)
+	if err != nil {
+		return Person{}, err
+	}
+	if !ok || p.PasswordHash == "" {
+		return Person{}, core.Unauthorized("%s", wrong)
+	}
+	return p, nil
+}
+
+// lock starts a change to who is there, so that two of them can't mix.
+func (s *Service) lock(ctx context.Context) (Account, error) {
 	a, err := s.store.Account(ctx)
 	if err != nil {
-		return Account{}, err
+		return a, err
 	}
-	if a.PasswordHash == "" {
-		return Account{}, core.Unauthorized("This install has no password yet.")
+	if err := s.journal.Lock(ctx, a.OwnerID); err != nil {
+		return a, err
 	}
-	ok, err := checkPassword(ctx, password, a.PasswordHash)
-	if err != nil {
-		return Account{}, err
-	}
-	if !strings.EqualFold(strings.TrimSpace(email), a.Email) || !ok {
-		return Account{}, core.Unauthorized("That email and password don’t match.")
-	}
-	return a, nil
+	return s.store.Account(ctx)
 }
 
-// update changes the account under a lock, so two changes can't mix.
-func (s *Service) update(ctx context.Context, fn func(ctx context.Context, a *Account) error) error {
-	return s.tx.InTx(ctx, func(ctx context.Context) error {
-		a, err := s.store.Account(ctx)
+// update changes a person.
+func (s *Service) update(ctx context.Context, id core.ID, fn func(ctx context.Context, p *Person) error) (p Person, err error) {
+	err = s.tx.InTx(ctx, func(ctx context.Context) error {
+		a, err := s.lock(ctx)
 		if err != nil {
 			return err
 		}
-		if err := s.journal.Lock(ctx, a.OwnerID); err != nil {
+		if p, err = s.store.Person(ctx, id); err != nil {
 			return err
 		}
-		if a, err = s.store.Account(ctx); err != nil {
+		if err := fn(ctx, &p); err != nil {
 			return err
 		}
-		if err := fn(ctx, &a); err != nil {
+		if err := canGetIn(a, p); err != nil {
 			return err
 		}
-		if !a.CanSignIn() && a.LocalSignIn != Skip {
-			return core.Invalid("Nobody could get in any more. Add an email and password first.")
+		if err := s.store.UpdatePerson(ctx, p); err != nil {
+			if core.KindOf(err) == core.KindConflict {
+				return core.Conflict("Somebody else here already uses that to sign in.")
+			}
+			return err
 		}
-		return s.store.UpdateAccount(ctx, a)
+		p, err = s.store.Person(ctx, id)
+		return err
 	})
+	return p, err
+}
+
+func (s *Service) updateMe(ctx context.Context, fn func(ctx context.Context, p *Person) error) (Person, error) {
+	a, err := core.ActorFrom(ctx)
+	if err != nil {
+		return Person{}, err
+	}
+	if a.Automated() {
+		return Person{}, core.Forbidden("Only a person can do this.")
+	}
+	return s.update(ctx, a.PersonID, fn)
+}
+
+func canGetIn(a Account, p Person) error {
+	if !p.CanSignIn() && !p.Invited() && a.LocalSignIn != Skip {
+		return core.Invalid("You couldn’t get in any more. Add an email and password first.")
+	}
+	return nil
 }
 
 // SetSignIn changes what happens on the local network, and which visits count
@@ -174,37 +221,52 @@ func (s *Service) SetSignIn(ctx context.Context, v *LocalSignIn, hiddenIsLocal *
 	if v != nil && *v != Ask && *v != Skip {
 		return core.Invalid("Choose whether sign-in is on or off on the local network: ask or skip.")
 	}
-	return s.update(ctx, func(_ context.Context, a *Account) error {
+	return s.tx.InTx(ctx, func(ctx context.Context) error {
+		a, err := s.lock(ctx)
+		if err != nil {
+			return err
+		}
+		owner, err := s.store.Person(ctx, a.OwnerID)
+		if err != nil {
+			return err
+		}
 		if v != nil {
 			a.LocalSignIn = *v
 		}
 		if hiddenIsLocal != nil {
-			if a.HiddenIsLocal && !*hiddenIsLocal && !a.CanSignIn() {
+			if a.HiddenIsLocal && !*hiddenIsLocal && !owner.CanSignIn() {
 				return core.Invalid("You might not get in any more. Add an email and password first.")
 			}
 			a.HiddenIsLocal = *hiddenIsLocal
 		}
-		return nil
+		if err := canGetIn(a, owner); err != nil {
+			return err
+		}
+		return s.store.UpdateAccount(ctx, a)
 	})
 }
 
-// ChangePassword also signs out every browser. The caller signs its own back in. The
-// agents and scripts in pause are paused with it, or nothing changes at all.
-func (s *Service) ChangePassword(ctx context.Context, current, next string, pause []core.ID) error {
-	a, err := s.store.Account(ctx)
+// ChangePassword also signs out every browser of that person. The caller signs its own back
+// in. The agents and scripts in pause are paused with it, or nothing changes at all.
+func (s *Service) ChangePassword(ctx context.Context, current, next string, pause []core.ID) (Person, error) {
+	a, err := core.ActorFrom(ctx)
 	if err != nil {
-		return err
+		return Person{}, err
 	}
-	if a.PasswordHash == "" {
-		return core.Invalid("There is no password yet.")
+	p, err := s.store.Person(ctx, a.PersonID)
+	if err != nil {
+		return Person{}, err
 	}
-	if ok, err := checkPassword(ctx, current, a.PasswordHash); err != nil {
-		return err
+	if p.PasswordHash == "" {
+		return Person{}, core.Invalid("There is no password yet.")
+	}
+	if ok, err := checkPassword(ctx, current, p.PasswordHash); err != nil {
+		return Person{}, err
 	} else if !ok {
-		return core.Invalid("The current password isn’t right.")
+		return Person{}, core.Invalid("The current password isn’t right.")
 	}
-	return s.setPassword(ctx, next, func(ctx context.Context, a *Account) error {
-		return s.pause(ctx, a.OwnerID, func(all []Agent) ([]Agent, error) {
+	return s.setPassword(ctx, p.ID, next, func(ctx context.Context, p *Person) error {
+		return s.pause(ctx, *p, func(all []Agent) ([]Agent, error) {
 			var out []Agent
 			for _, id := range pause {
 				i := slices.IndexFunc(all, func(g Agent) bool { return g.ID == id.Clean() })
@@ -218,72 +280,92 @@ func (s *Service) ChangePassword(ctx context.Context, current, next string, paus
 	})
 }
 
-func (s *Service) setPassword(ctx context.Context, password string, also func(context.Context, *Account) error) error {
+func (s *Service) setPassword(ctx context.Context, person core.ID, password string, also func(context.Context, *Person) error) (Person, error) {
 	hash, err := hashPassword(ctx, password)
 	if err != nil {
-		return err
+		return Person{}, err
 	}
-	return s.update(ctx, func(ctx context.Context, a *Account) error {
-		if err := also(ctx, a); err != nil {
+	return s.update(ctx, person, func(ctx context.Context, p *Person) error {
+		if err := also(ctx, p); err != nil {
 			return err
 		}
-		a.PasswordHash = hash
-		if err := s.store.DeleteResetLinks(ctx); err != nil {
+		p.PasswordHash = hash
+		if err := s.store.DeleteResetLinks(ctx, p.ID); err != nil {
 			return err
 		}
-		return s.store.EndSessions(ctx)
+		return s.store.EndSessions(ctx, p.ID)
 	})
 }
 
-// NewResetLink returns a link that sets a new password, for an hour. Others that were made
-// before keep working, until one of them is used.
-func (s *Service) NewResetLink(ctx context.Context) (string, error) {
-	if _, err := s.store.Account(ctx); err != nil {
+// NewResetLink returns a link that sets a new password for whoever has an email address, for
+// an hour. Without an address it is for the owner. Others that were made before keep working,
+// until one of them is used.
+func (s *Service) NewResetLink(ctx context.Context, email string) (string, error) {
+	a, err := s.store.Account(ctx)
+	if err != nil {
 		return "", err
 	}
-	token, now := rand.Text(), core.Now()
-	// After the #, so it stays out of server and proxy logs.
-	return s.baseURL + "/reset#" + token, s.store.AddResetLink(ctx, hash(token), now.Add(resetTime), now)
+	var p Person
+	if email == "" {
+		if p, err = s.store.Person(ctx, a.OwnerID); err != nil {
+			return "", err
+		}
+		return s.resetLink(ctx, p)
+	}
+	p, err = s.store.PersonByEmail(ctx, strings.TrimSpace(email))
+	if core.KindOf(err) == core.KindNotFound {
+		return "", core.NotFound("Nobody here has that email address.")
+	}
+	if err != nil {
+		return "", err
+	}
+	return s.resetLink(ctx, p)
 }
 
-// mayMail says whether enough time has passed since the last reset email, and counts this
-// one. When it can't be sent, undo lets the person try again.
-func (s *Service) mayMail() (undo func(), ok bool) {
+func (s *Service) resetLink(ctx context.Context, p Person) (string, error) {
+	token, now, page := rand.Text(), core.Now(), "/reset"
+	if p.Email == "" {
+		page += "?new" // it asks for an email too
+	}
+	// After the #, so it stays out of server and proxy logs.
+	return s.baseURL + page + "#" + token, s.store.AddResetLink(ctx, p.ID, hash(token), now.Add(resetTime), now)
+}
+
+// mayMail says whether enough time has passed since the last reset email to somebody, and
+// counts this one. When it can't be sent, undo lets the person try again.
+func (s *Service) mayMail(person core.ID) (undo func(), ok bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	last := s.mailedAt
+	last := s.mailedAt[person]
 	if time.Since(last) < resetPause {
 		return nil, false
 	}
-	s.mailedAt = time.Now()
+	s.mailedAt[person] = time.Now()
 	return func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		s.mailedAt = last
+		s.mailedAt[person] = last
 	}, true
 }
 
-// SendReset emails a reset link when the address is the account's, unless one was sent a
+// SendReset emails a reset link when the address is somebody's, unless one was sent a
 // moment ago. It never tells the caller whether it did.
 func (s *Service) SendReset(ctx context.Context, email string) error {
 	if s.mailer == nil {
 		return core.Invalid("This install can’t send email. Run “boardie reset-password” on the server instead.")
 	}
-	a, err := s.store.Account(ctx)
+	p, err := s.store.PersonByEmail(ctx, strings.TrimSpace(email))
 	if core.KindOf(err) == core.KindNotFound {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if a.Email == "" || !strings.EqualFold(strings.TrimSpace(email), a.Email) {
-		return nil
-	}
-	undo, ok := s.mayMail()
+	undo, ok := s.mayMail(p.ID)
 	if !ok {
 		return nil
 	}
-	link, err := s.NewResetLink(ctx)
+	link, err := s.resetLink(ctx, p)
 	if err != nil {
 		undo()
 		return err
@@ -292,7 +374,7 @@ func (s *Service) SendReset(ctx context.Context, email string) error {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 		defer cancel()
-		if err := s.mailer.Send(ctx, a.Email, core.Email{
+		if err := s.mailer.Send(ctx, p.Email, core.Email{
 			Subject: "Choose a new password",
 			Text:    "Somebody asked for a new password for your account.",
 			Button:  "Choose a password",
@@ -306,62 +388,66 @@ func (s *Service) SendReset(ctx context.Context, email string) error {
 	return nil
 }
 
-// ResetPassword sets a new password with the secret from a reset link. An
-// install without an email needs one too. It can pause all agents and scripts, but
+// ResetPassword sets a new password with the secret from a reset link. Somebody
+// without an email needs one too. It can pause all their agents and scripts, but
 // not some: whoever has the link isn't signed in, so nobody told them the names.
 func (s *Service) ResetPassword(ctx context.Context, token, email, password string, pauseAgents bool) error {
-	return s.setPassword(ctx, password, func(ctx context.Context, a *Account) error {
-		ok, err := s.store.HasResetLink(ctx, hash(token), core.Now())
-		if err != nil {
+	used := core.Invalid("This link has expired or was already used. Ask for a new one.")
+	id, err := s.store.ResetLink(ctx, hash(token), core.Now())
+	if core.KindOf(err) == core.KindNotFound {
+		return used
+	}
+	if err != nil {
+		return err
+	}
+	_, err = s.setPassword(ctx, id, password, func(ctx context.Context, p *Person) error {
+		// Again, now that nobody else can use it.
+		if _, err := s.store.ResetLink(ctx, hash(token), core.Now()); core.KindOf(err) == core.KindNotFound {
+			return used
+		} else if err != nil {
 			return err
 		}
-		if !ok {
-			return core.Invalid("This link has expired or was already used. Ask for a new one.")
-		}
-		if a.Email == "" {
-			if a.Email, err = cleanEmail(email); err != nil {
+		if p.Email == "" {
+			if p.Email, err = cleanEmail(email); err != nil {
 				return err
 			}
 		}
 		if !pauseAgents {
 			return nil
 		}
-		return s.pause(ctx, a.OwnerID, func(all []Agent) ([]Agent, error) { return all, nil })
+		return s.pause(ctx, *p, func(all []Agent) ([]Agent, error) { return all, nil })
+	})
+	return err
+}
+
+// LinkOIDC adds an OpenID Connect sign-in to the actor. The caller signs their browser back in.
+func (s *Service) LinkOIDC(ctx context.Context, issuer, subject string) (Person, error) {
+	return s.updateMe(ctx, func(ctx context.Context, p *Person) error {
+		first := !p.CanSignIn()
+		p.OIDCIssuer, p.OIDCSubject = issuer, subject
+		if !first {
+			return nil
+		}
+		return s.store.EndSessions(ctx, p.ID)
 	})
 }
 
-// LinkOIDC adds an OpenID Connect sign-in to the account.
-func (s *Service) LinkOIDC(ctx context.Context, issuer, subject string) (out Account, err error) {
-	err = s.update(ctx, func(_ context.Context, a *Account) error {
-		a.OIDCIssuer, a.OIDCSubject = issuer, subject
-		out = *a
-		return nil
+// UnlinkOIDC also signs out every browser of that person. The caller signs its own back in.
+func (s *Service) UnlinkOIDC(ctx context.Context) (Person, error) {
+	return s.updateMe(ctx, func(ctx context.Context, p *Person) error {
+		p.OIDCIssuer, p.OIDCSubject = "", ""
+		return s.store.EndSessions(ctx, p.ID)
 	})
-	return out, err
 }
 
-// UnlinkOIDC also signs out every browser. The caller signs its own back in when
-// there is still a way to sign in.
-func (s *Service) UnlinkOIDC(ctx context.Context) (out Account, err error) {
-	err = s.update(ctx, func(ctx context.Context, a *Account) error {
-		a.OIDCIssuer, a.OIDCSubject = "", ""
-		out = *a
-		return s.store.EndSessions(ctx)
-	})
-	return out, err
-}
-
-// CheckOIDC returns the account when this OpenID Connect sign-in was linked to
-// it. A matching email address is never enough.
-func (s *Service) CheckOIDC(ctx context.Context, issuer, subject string) (Account, error) {
-	a, err := s.store.Account(ctx)
-	if err != nil {
-		return Account{}, err
+// CheckOIDC returns the person that this OpenID Connect sign-in was linked to. A matching
+// email address is never enough.
+func (s *Service) CheckOIDC(ctx context.Context, issuer, subject string) (Person, error) {
+	p, err := s.store.PersonByOIDC(ctx, issuer, subject)
+	if core.KindOf(err) == core.KindNotFound {
+		return Person{}, core.Unauthorized("That sign-in isn’t linked to anyone here.")
 	}
-	if subject == "" || a.OIDCIssuer != issuer || a.OIDCSubject != subject {
-		return Account{}, core.Unauthorized("That sign-in isn’t linked to this app.")
-	}
-	return a, nil
+	return p, err
 }
 
 // Secret returns a random value of 32 bytes that stays the same for this install.
@@ -388,7 +474,7 @@ func (s *Service) Agents(ctx context.Context) ([]Agent, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.store.Agents(ctx, a.OwnerID)
+	return s.store.Agents(ctx, a.PersonID)
 }
 
 func cleanName(name string) (string, error) {
@@ -413,7 +499,7 @@ func (s *Service) AddAgent(ctx context.Context, name string, readOnly bool) (Age
 	key := keyPrefix + base64.RawURLEncoding.EncodeToString(raw)
 	g := Agent{ID: core.NewID(), Name: name, Icon: iconOfName(name), Kind: ByKey, KeyEnding: key[len(key)-4:], CreatedAt: core.Now(), ReadOnly: readOnly}
 	err = s.writeAgent(ctx, "agent.connected", func(ctx context.Context, a core.Actor) (core.Change, error) {
-		others, err := s.store.Agents(ctx, a.OwnerID)
+		others, err := s.store.Agents(ctx, a.PersonID)
 		if err != nil {
 			return core.Change{}, err
 		}
@@ -421,7 +507,7 @@ func (s *Service) AddAgent(ctx context.Context, name string, readOnly bool) (Age
 			return core.Change{}, nameTaken()
 		}
 		g.Color = nextColor(others)
-		return core.Set("agent", g.ID, g), s.store.InsertAgent(ctx, a.OwnerID, g, hash(key))
+		return core.Set("agent", g.ID, g), s.store.InsertAgent(ctx, a.PersonID, g, hash(key))
 	})
 	return g, key, err
 }
@@ -456,7 +542,7 @@ func (s *Service) ApproveAgent(ctx context.Context, name, app string, readOnly b
 		return err
 	}
 	return s.writeAgent(ctx, "agent.connected", func(ctx context.Context, a core.Actor) (core.Change, error) {
-		others, err := s.store.Agents(ctx, a.OwnerID)
+		others, err := s.store.Agents(ctx, a.PersonID)
 		if err != nil {
 			return core.Change{}, err
 		}
@@ -464,7 +550,7 @@ func (s *Service) ApproveAgent(ctx context.Context, name, app string, readOnly b
 			return core.Change{}, nameTaken()
 		}
 		g := Agent{ID: core.NewID(), Name: name, Color: nextColor(others), Icon: iconOf(app), Kind: ByApproval, CreatedAt: core.Now(), ReadOnly: readOnly}
-		if err := s.store.InsertAgent(ctx, a.OwnerID, g, nil); err != nil {
+		if err := s.store.InsertAgent(ctx, a.PersonID, g, nil); err != nil {
 			return core.Change{}, err
 		}
 		return core.Set("agent", g.ID, g), also(ctx, g)
@@ -486,7 +572,7 @@ func (s *Service) ChangeAgent(ctx context.Context, id core.ID, name, icon *strin
 		return g, core.Invalid("There is no such icon.")
 	}
 	err = s.writeAgent(ctx, "agent.changed", func(ctx context.Context, a core.Actor) (core.Change, error) {
-		others, err := s.store.Agents(ctx, a.OwnerID)
+		others, err := s.store.Agents(ctx, a.PersonID)
 		if err != nil {
 			return core.Change{}, err
 		}
@@ -529,10 +615,10 @@ func (s *Service) ChangeAgent(ctx context.Context, id core.ID, name, icon *strin
 
 func notConnected() error { return core.NotFound("That agent or script isn’t connected.") }
 
-// pause pauses the agents that pick returns, as part of a change to the account. It is
-// always the person who does that.
-func (s *Service) pause(ctx context.Context, owner core.ID, pick func(all []Agent) ([]Agent, error)) error {
-	all, err := s.store.Agents(ctx, owner)
+// pause pauses the agents that pick returns, as part of a change to a person. It is
+// always that person who does it.
+func (s *Service) pause(ctx context.Context, p Person, pick func(all []Agent) ([]Agent, error)) error {
+	all, err := s.store.Agents(ctx, p.ID)
 	if err != nil {
 		return err
 	}
@@ -554,13 +640,13 @@ func (s *Service) pause(ctx context.Context, owner core.ID, pick func(all []Agen
 	if len(changes) == 0 {
 		return nil
 	}
-	return core.Publish(ctx, s.journal, Person(owner), core.Event{Type: "agent.changed", Changes: changes})
+	return core.Publish(ctx, s.journal, p.Actor(), core.Event{Type: "agent.changed", To: []core.ID{p.ID}, Changes: changes})
 }
 
 // Disconnect removes an agent's access at once. What it did stays.
 func (s *Service) Disconnect(ctx context.Context, id core.ID) error {
 	return s.writeAgent(ctx, "agent.disconnected", func(ctx context.Context, a core.Actor) (core.Change, error) {
-		return core.Gone("agent", id.Clean()), s.store.DeleteAgent(ctx, a.OwnerID, id)
+		return core.Gone("agent", id.Clean()), s.store.DeleteAgent(ctx, a.PersonID, id)
 	})
 }
 
@@ -580,24 +666,24 @@ func (s *Service) writeAgent(ctx context.Context, event string, fn func(context.
 		if err != nil {
 			return err
 		}
-		return core.Publish(ctx, s.journal, a, core.Event{Type: event, Changes: []core.Change{c}})
+		return core.Publish(ctx, s.journal, a, core.Event{Type: event, To: []core.ID{a.PersonID}, Changes: []core.Change{c}})
 	})
 }
 
 // CheckKey returns who a key belongs to.
 func (s *Service) CheckKey(ctx context.Context, key string) (core.Actor, error) {
-	owner, g, err := s.store.AgentByKey(ctx, hash(key))
-	return s.active(ctx, owner, g, err)
+	whose, g, err := s.store.AgentByKey(ctx, hash(key))
+	return s.active(ctx, whose, g, err)
 }
 
 // CheckAgent returns the actor for an agent whose token was found to be good.
 func (s *Service) CheckAgent(ctx context.Context, id core.ID) (core.Actor, error) {
-	owner, g, err := s.store.Agent(ctx, id)
-	return s.active(ctx, owner, g, err)
+	whose, g, err := s.store.Agent(ctx, id)
+	return s.active(ctx, whose, g, err)
 }
 
 // active turns a found agent into an actor and notes that it is active.
-func (s *Service) active(ctx context.Context, owner core.ID, g Agent, err error) (core.Actor, error) {
+func (s *Service) active(ctx context.Context, whose Person, g Agent, err error) (core.Actor, error) {
 	if core.KindOf(err) == core.KindNotFound {
 		return core.Actor{}, core.Unauthorized("This key doesn’t work. It may have been disconnected.")
 	}
@@ -606,12 +692,12 @@ func (s *Service) active(ctx context.Context, owner core.ID, g Agent, err error)
 	}
 	// Not a sign-in problem: one that is told to sign in again would lose what it has.
 	if g.Paused {
-		return core.Actor{}, core.Forbidden("The owner has paused your access. Only they can resume it, in Settings, under “Agents and scripts”.")
+		return core.Actor{}, core.Forbidden("Your access is paused. Only %s can resume it, in Settings, under “Agents and scripts”.", whose.Name)
 	}
 	if now := core.Now(); g.LastActiveAt == nil || now.Sub(*g.LastActiveAt) > time.Minute {
 		if err := s.store.TouchAgent(ctx, g.ID, now); err != nil {
 			return core.Actor{}, err
 		}
 	}
-	return core.Actor{OwnerID: owner, AgentID: g.ID, Name: g.Name, Color: g.Color, Icon: g.Icon, ReadOnly: g.ReadOnly}, nil
+	return core.Actor{OwnerID: whose.OwnerID, PersonID: whose.ID, Person: whose.Name, AgentID: g.ID, Name: g.Name, Color: g.Color, Icon: g.Icon, ReadOnly: g.ReadOnly}, nil
 }

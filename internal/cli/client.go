@@ -57,7 +57,7 @@ func (a *app) connect(ctx context.Context) (*client, error) {
 	if s.Token != nil {
 		c.bearer = s.Token.AccessToken
 	}
-	if c.bearer == "" && !a.open {
+	if c.bearer == "" {
 		return nil, fail(exitSignIn, "You are not signed in to %s. Sign in with: boardie login %s", s.URL, s.URL)
 	}
 	a.api = c

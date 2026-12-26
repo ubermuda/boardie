@@ -2,20 +2,62 @@
 SELECT * FROM account;
 
 -- name: InsertAccount :exec
-INSERT INTO account (owner_id, email, password_hash, local_sign_in, oidc_issuer, oidc_subject, created_at, hidden_is_local)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8);
+INSERT INTO account (owner_id, local_sign_in, hidden_is_local, created_at) VALUES (?1, ?2, ?3, ?4);
 
 -- name: UpdateAccount :exec
-UPDATE account SET email = ?1, password_hash = ?2, local_sign_in = ?3, oidc_issuer = ?4, oidc_subject = ?5, hidden_is_local = ?6;
+UPDATE account SET local_sign_in = ?1, hidden_is_local = ?2;
+
+-- name: People :many
+SELECT * FROM people WHERE removed_at IS NULL ORDER BY created_at, id;
+
+-- name: Person :one
+SELECT * FROM people WHERE id = ?1 AND removed_at IS NULL;
+
+-- name: PersonByEmail :one
+SELECT * FROM people WHERE lower(email) = lower(?1) AND email <> '' AND removed_at IS NULL;
+
+-- name: PersonByOIDC :one
+SELECT * FROM people WHERE oidc_issuer = ?1 AND oidc_subject = ?2 AND oidc_subject <> '' AND removed_at IS NULL;
+
+-- name: PersonByInvite :one
+SELECT * FROM people WHERE invite_hash = ?1 AND removed_at IS NULL;
+
+-- name: InsertPerson :exec
+INSERT INTO people (id, owner_id, name, named, color, email, password_hash, oidc_issuer, oidc_subject, invite_hash, invite_until, created_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12);
+
+-- name: UpdatePerson :exec
+UPDATE people SET name = ?2, named = ?3, color = ?4, picture = ?5, email = ?6, password_hash = ?7, oidc_issuer = ?8, oidc_subject = ?9 WHERE id = ?1;
+
+-- name: SetInvite :exec
+UPDATE people SET invite_hash = ?2, invite_until = ?3 WHERE id = ?1;
+
+-- name: EndSessions :exec
+UPDATE people SET round = round + 1 WHERE id = ?1;
+
+-- name: TouchPerson :exec
+UPDATE people SET last_active_at = ?2 WHERE id = ?1;
+
+-- name: RemovePerson :exec
+UPDATE people SET removed_at = ?2, round = round + 1, email = '', password_hash = '', oidc_issuer = '', oidc_subject = '', invite_hash = NULL, invite_until = NULL WHERE id = ?1;
+
+-- name: Picture :one
+SELECT data FROM pictures WHERE person_id = ?1;
+
+-- name: SetPicture :exec
+INSERT INTO pictures (person_id, data) VALUES (?1, ?2) ON CONFLICT (person_id) DO UPDATE SET data = excluded.data;
+
+-- name: DeletePicture :exec
+DELETE FROM pictures WHERE person_id = ?1;
 
 -- name: AddResetLink :exec
-INSERT INTO reset_links (hash, until) VALUES (?1, ?2);
+INSERT INTO reset_links (hash, person_id, until) VALUES (?1, ?2, ?3);
 
--- name: HasResetLink :one
-SELECT EXISTS (SELECT 1 FROM reset_links WHERE hash = sqlc.arg(hash) AND until > sqlc.arg(now));
+-- name: ResetLink :one
+SELECT person_id FROM reset_links WHERE hash = sqlc.arg(hash) AND until > sqlc.arg(now);
 
 -- name: DeleteResetLinks :exec
-DELETE FROM reset_links;
+DELETE FROM reset_links WHERE person_id = ?1;
 
 -- name: PruneResetLinks :exec
 DELETE FROM reset_links WHERE until <= sqlc.arg(now);
@@ -35,26 +77,26 @@ ON CONFLICT (token) DO UPDATE SET data = excluded.data, expires = excluded.expir
 -- name: DeleteSession :execrows
 DELETE FROM sessions WHERE token = ?1;
 
--- name: EndSessions :execrows
-DELETE FROM sessions;
-
 -- name: PruneSessions :exec
 DELETE FROM sessions WHERE expires <= sqlc.arg(now);
 
 -- name: Agents :many
-SELECT * FROM agents WHERE owner_id = ?1 ORDER BY created_at, id;
+SELECT * FROM agents WHERE person_id = ?1 ORDER BY created_at, id;
 
 -- name: Agent :one
-SELECT * FROM agents WHERE id = ?1;
+SELECT sqlc.embed(agents), sqlc.embed(people) FROM agents JOIN people ON people.id = agents.person_id WHERE agents.id = ?1;
 
 -- name: AgentByKey :one
-SELECT * FROM agents WHERE key_hash = ?1;
+SELECT sqlc.embed(agents), sqlc.embed(people) FROM agents JOIN people ON people.id = agents.person_id WHERE agents.key_hash = ?1;
 
 -- name: InsertAgent :exec
-INSERT INTO agents (id, owner_id, name, kind, key_hash, key_ending, created_at, color, icon, read_only) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10);
+INSERT INTO agents (id, person_id, name, kind, key_hash, key_ending, created_at, color, icon, read_only) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10);
 
 -- name: DeleteAgent :execrows
-DELETE FROM agents WHERE owner_id = ?1 AND id = ?2;
+DELETE FROM agents WHERE person_id = ?1 AND id = ?2;
+
+-- name: DeleteAgents :exec
+DELETE FROM agents WHERE person_id = ?1;
 
 -- name: TouchAgent :exec
 UPDATE agents SET last_active_at = ?2 WHERE id = ?1;

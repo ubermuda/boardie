@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sync/atomic"
 	"time"
 )
@@ -26,7 +27,10 @@ type Event struct {
 	Excerpt string    `json:"excerpt,omitempty" doc:"The start of a new or edited comment, or of what is new in the description, as plain text"`
 	Client  string    `json:"client,omitempty" doc:"What the caller sent as Boardie-Client, so a program can recognize its own changes"`
 	Seen    *Seen     `json:"seen,omitempty" doc:"With activity.seen: which events of the board count as seen from now on"`
-	Changes []Change  `json:"changes" doc:"New values of everything that changed. Apply them in order."`
+	// To is who gets to see it. When empty, that is everyone on its board, or everyone
+	// when it has none.
+	To      []ID     `json:"to,omitempty" hidden:"true"`
+	Changes []Change `json:"changes" doc:"New values of everything that changed. Apply them in order."`
 }
 
 // ListRef names a list in an event.
@@ -41,13 +45,35 @@ type Seen struct {
 	Through int64 `json:"through" minimum:"0"`
 }
 
-// Unseen says whether an event waits until somebody has seen it. What the
-// owner did needs no telling, on any device.
-func (e Event) Unseen() bool { return e.Actor.Automated && e.BoardID != "" && len(e.Did) > 0 }
+// Unseen says whether an event waits until those on its board have seen it.
+func (e Event) Unseen() bool { return e.BoardID != "" && len(e.Did) > 0 && len(e.To) == 0 }
+
+// nobody is a valid ID that no person has.
+const nobody ID = "00000000-0000-0000-0000-000000000000"
+
+// SeenBy is the person who needs no telling, on any device: the one who did it. What
+// their agents and scripts did, they do want to know.
+func (e Event) SeenBy() ID {
+	if e.Actor.Automated {
+		return nobody
+	}
+	return e.Actor.PersonID
+}
+
+// For says whether an event is for a person, who sees some of the boards.
+func (e Event) For(person ID, sees func(board ID) bool) bool {
+	switch {
+	case len(e.To) > 0:
+		return slices.Contains(e.To, person)
+	case e.BoardID != "":
+		return sees(e.BoardID)
+	}
+	return true
+}
 
 // Change is the new value of one thing, or its removal.
 type Change struct {
-	Kind  string          `json:"kind" enum:"board,list,card,description,checklist,item,comment,history,attachment,agent,update"`
+	Kind  string          `json:"kind" enum:"board,list,card,description,checklist,item,comment,history,attachment,agent,update,person,member"`
 	ID    ID              `json:"id"`
 	Value json.RawMessage `json:"value,omitempty" doc:"The new value. Absent when it is gone."`
 }
@@ -71,7 +97,7 @@ type Transactor interface {
 	InSnapshot(ctx context.Context, fn func(ctx context.Context) error) error
 }
 
-// Journal stores events in order, one sequence per owner.
+// Journal stores events in order, one sequence per install, which goes by its owner.
 type Journal interface {
 	// Lock makes the caller's transaction the owner's only writer until it ends,
 	// so events are numbered in the order they become visible.
@@ -83,10 +109,10 @@ type Journal interface {
 	// Told returns the newest events of a board between two others that say what was
 	// done, in order and without their changes.
 	Told(ctx context.Context, owner, board ID, after, before int64, limit int) ([]Event, error)
-	// Unseen returns the newest events of a board that nobody has seen yet, like Told.
-	Unseen(ctx context.Context, owner, board ID, limit int) ([]Event, error)
+	// Unseen returns the newest events of a board that a person hasn't seen yet, like Told.
+	Unseen(ctx context.Context, person, board ID, limit int) ([]Event, error)
 	// See marks them as seen, and returns how many weren't.
-	See(ctx context.Context, owner, board ID, s Seen) (int64, error)
+	See(ctx context.Context, person, board ID, s Seen) (int64, error)
 	Prune(ctx context.Context, olderThan time.Time) error
 }
 
@@ -132,7 +158,8 @@ func Publish(ctx context.Context, j Journal, a Actor, e Event) error {
 	if err != nil {
 		return err
 	}
-	if r, ok := ctx.Value(receiptKey{}).(*Receipt); ok {
+	// The caller waits for this one in their live stream, so it has to get there.
+	if r, ok := ctx.Value(receiptKey{}).(*Receipt); ok && (len(e.To) == 0 || slices.Contains(e.To, a.PersonID)) {
 		r.seq.Store(e.Seq)
 	}
 	return nil

@@ -10,7 +10,7 @@ import (
 	"github.com/ubermuda/boardie/internal/core"
 )
 
-const isPaused = "The owner has paused your access"
+const isPaused = "Your access is paused"
 
 type listed struct {
 	ID, Name         string
@@ -157,7 +157,7 @@ func TestPausingWithThePassword(t *testing.T) {
 
 	reset := func(password string, pause bool) {
 		t.Helper()
-		link, err := in.app.Access.NewResetLink(t.Context())
+		link, err := in.app.Access.NewResetLink(t.Context(), "")
 		if err != nil {
 			t.Fatal(err)
 		}

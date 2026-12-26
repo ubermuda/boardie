@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -52,9 +53,9 @@ func (s *Server) oauth2(p *oidc.Provider) *oauth2.Config {
 	}
 }
 
-// oidcLinked says whether the account is linked to the provider that is set up now.
-func (s *Server) oidcLinked(a access.Account) bool {
-	return a.OIDCSubject != "" && a.OIDCIssuer == s.Config.OIDC.Issuer
+// oidcLinked says whether somebody is linked to the provider that is set up now.
+func (s *Server) oidcLinked(p access.Person) bool {
+	return p.OIDCSubject != "" && p.OIDCIssuer == s.Config.OIDC.Issuer
 }
 
 func (s *Server) oidcRoutes(api huma.API, open func(huma.Operation) huma.Operation) {
@@ -67,15 +68,18 @@ func (s *Server) oidcRoutes(api huma.API, open func(huma.Operation) huma.Operati
 	add(api, s.slow(open(operation("POST", "/oidc/start", "start-oidc", inSession, "Sign in with OpenID Connect", "")), tries),
 		func(ctx context.Context, in *struct {
 			Body struct {
-				Link bool   `json:"link,omitempty" doc:"Link it to the account instead of signing in"`
-				Next string `json:"next,omitempty" maxLength:"1000" doc:"The page of the app to open after signing in, such as /settings"`
+				Link   bool   `json:"link,omitempty" doc:"Link it to yourself instead of signing in"`
+				Invite string `json:"invite,omitempty" maxLength:"100" doc:"The code of an invite to come in with"`
+				Name   string `json:"name,omitempty" maxLength:"200" doc:"With an invite: your name"`
+				Color  string `json:"color,omitempty" maxLength:"20" doc:"With an invite: your color"`
+				Next   string `json:"next,omitempty" maxLength:"1000" doc:"The page of the app to open after signing in, such as /settings"`
 			}
 		}) (v start, err error) {
 			if s.Config.OIDC.Issuer == "" {
 				return v, core.NotFound("OpenID Connect isn’t set up.")
 			}
 			if in.Body.Link {
-				if err := signedIn(ctx); err != nil {
+				if err := person(ctx); err != nil {
 					return v, err
 				}
 			}
@@ -94,22 +98,25 @@ func (s *Server) oidcRoutes(api huma.API, open func(huma.Operation) huma.Operati
 			s.sessions.Put(ctx, "oidc.verifier", verifier)
 			s.sessions.Put(ctx, "oidc.link", in.Body.Link)
 			s.sessions.Put(ctx, "oidc.next", in.Body.Next)
+			s.sessions.Put(ctx, "oidc.invite", in.Body.Invite)
+			s.sessions.Put(ctx, "oidc.name", in.Body.Name)
+			s.sessions.Put(ctx, "oidc.color", in.Body.Color)
 			v.URL = s.oauth2(p).AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier))
 			return v, nil
 		})
-	do(api, operation("DELETE", "/oidc", "unlink-oidc", inSession, "Unlink OpenID Connect", "Signs out every other browser. Without a password it signs out this one too, and the install only opens on the local network."),
+	do(api, operation("DELETE", "/oidc", "unlink-oidc", inSession, "Unlink OpenID Connect", "Signs out every other browser. Without a password you only get in on the local network from then on."),
 		func(ctx context.Context, _ *none) error {
-			if err := signedIn(ctx); err != nil {
+			if err := person(ctx); err != nil {
 				return err
 			}
-			a, err := s.Access.UnlinkOIDC(ctx)
+			p, err := s.Access.UnlinkOIDC(ctx)
 			if err != nil {
 				return err
 			}
-			if !a.CanSignIn() {
-				return s.sessions.Destroy(ctx)
+			if ok, err := s.trusts(ctx, visitor(ctx)); err != nil || !p.CanSignIn() && !ok {
+				return errors.Join(err, s.sessions.Destroy(ctx))
 			}
-			return s.startSession(ctx, a.OwnerID)
+			return s.startSession(ctx, p)
 		})
 }
 
@@ -117,13 +124,16 @@ func (s *Server) oidcRoutes(api huma.API, open func(huma.Operation) huma.Operati
 func (s *Server) MountOIDC(r chi.Router) {
 	r.With(s.Identify).Get(oidcCallback, func(w http.ResponseWriter, r *http.Request) {
 		link, next := s.sessions.GetBool(r.Context(), "oidc.link"), s.sessions.PopString(r.Context(), "oidc.next")
-		err := s.finishOIDC(r, link)
+		invite := s.sessions.PopString(r.Context(), "oidc.invite")
+		err := s.finishOIDC(r, link, invite)
 		to := "/"
 		if link {
-			to = "/settings/sign-in"
+			to = "/settings/you"
 			if err == nil {
 				to += "?oidc=connected"
 			}
+		} else if err != nil && invite != "" {
+			to = "/join/" + url.PathEscape(invite)
 		} else if err != nil {
 			to = "/sign-in"
 		} else if strings.HasPrefix(next, "/") && !strings.HasPrefix(next, "//") && !strings.ContainsAny(next, "\\\t\r\n") {
@@ -134,6 +144,9 @@ func (s *Server) MountOIDC(r chi.Router) {
 			if core.KindOf(err) == core.KindUnauthorized {
 				problem = "not-linked"
 			}
+			if core.KindOf(err) == core.KindConflict {
+				problem = "taken"
+			}
 			warn("signing in with OpenID Connect failed", err)
 			to += "?oidc=" + problem
 		}
@@ -141,11 +154,12 @@ func (s *Server) MountOIDC(r chi.Router) {
 	})
 }
 
-func (s *Server) finishOIDC(r *http.Request, link bool) error {
+func (s *Server) finishOIDC(r *http.Request, link bool, invite string) error {
 	ctx := r.Context()
 	state := s.sessions.PopString(ctx, "oidc.state")
 	nonce := s.sessions.PopString(ctx, "oidc.nonce")
 	verifier := s.sessions.PopString(ctx, "oidc.verifier")
+	name, color := s.sessions.PopString(ctx, "oidc.name"), s.sessions.PopString(ctx, "oidc.color")
 	s.sessions.Remove(ctx, "oidc.link")
 	q := r.URL.Query()
 	if state == "" || q.Get("state") != state {
@@ -154,11 +168,11 @@ func (s *Server) finishOIDC(r *http.Request, link bool) error {
 	if e := q.Get("error"); e != "" {
 		return errors.New("the provider refused: " + e)
 	}
-	p, err := s.oidc.last(ctx, s.Config.OIDC)
+	provider, err := s.oidc.last(ctx, s.Config.OIDC)
 	if err != nil {
 		return err
 	}
-	cfg := s.oauth2(p)
+	cfg := s.oauth2(provider)
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	token, err := cfg.Exchange(ctx, q.Get("code"), oauth2.VerifierOption(verifier))
@@ -166,27 +180,34 @@ func (s *Server) finishOIDC(r *http.Request, link bool) error {
 		return err
 	}
 	raw, _ := token.Extra("id_token").(string)
-	id, err := p.Verifier(&oidc.Config{ClientID: cfg.ClientID}).Verify(ctx, raw)
+	id, err := provider.Verifier(&oidc.Config{ClientID: cfg.ClientID}).Verify(ctx, raw)
 	if err != nil {
 		return err
 	}
 	if id.Nonce != nonce {
 		return errors.New("the nonce doesn't match")
 	}
-	if link {
-		if err := signedIn(ctx); err != nil {
+	if invite != "" {
+		p, err := s.Access.Join(ctx, invite, access.Joining{Face: access.Face{Name: name, Color: color}, OIDCIssuer: s.Config.OIDC.Issuer, Subject: id.Subject})
+		if err != nil {
 			return err
 		}
-		a, err := s.Access.LinkOIDC(ctx, s.Config.OIDC.Issuer, id.Subject)
+		return s.startSession(ctx, p)
+	}
+	if link {
+		if err := person(ctx); err != nil {
+			return err
+		}
+		p, err := s.Access.LinkOIDC(ctx, s.Config.OIDC.Issuer, id.Subject)
 		if err != nil {
 			return err
 		}
 		// Without a password, this is what makes signing in needed from now on.
-		return s.startSession(ctx, a.OwnerID)
+		return s.startSession(ctx, p)
 	}
-	a, err := s.Access.CheckOIDC(ctx, s.Config.OIDC.Issuer, id.Subject)
+	p, err := s.Access.CheckOIDC(ctx, s.Config.OIDC.Issuer, id.Subject)
 	if err != nil {
 		return err
 	}
-	return s.startSession(ctx, a.OwnerID)
+	return s.startSession(ctx, p)
 }

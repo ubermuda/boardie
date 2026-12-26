@@ -181,7 +181,7 @@ func (s *Service) change(ctx context.Context, fn func(*State)) (u Updates, err e
 		if is != nil {
 			c = core.Set("update", owner, is)
 		}
-		return core.Publish(ctx, s.journal, core.Actor{OwnerID: owner, Name: "Boardie"}, core.Event{Type: "update.changed", Changes: []core.Change{c}})
+		return core.Publish(ctx, s.journal, core.Actor{OwnerID: owner, Name: "Boardie"}, core.Event{Type: "update.changed", To: []core.ID{owner}, Changes: []core.Change{c}})
 	})
 	return u, err
 }

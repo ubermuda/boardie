@@ -66,7 +66,7 @@ const Program = struct {
         const config = try p.settings();
         // Longer than a server takes to stop.
         if (std.mem.cutPrefix(u8, config.database, "sqlite:")) |path| try sqlite.claim(p.io, p.a, try sqlite.prepare(p.io, p.a, path), .fromSeconds(20));
-        const app = try App.init(p.a, p.gpa, p.io, config);
+        const app = try App.init(p.a, p.gpa, p.io, config, p.env);
         var all: Io.Group = .init;
         try app.serve(&all);
         std.log.info("ready at {s}, listening on {s}, version {s}", .{ config.url, config.listen, build.version });
@@ -76,7 +76,7 @@ const Program = struct {
     }
 
     fn resetPassword(p: Program) !void {
-        const app = try App.init(p.a, p.gpa, p.io, try p.settings());
+        const app = try App.init(p.a, p.gpa, p.io, try p.settings(), p.env);
         var r: Request = .{ .io = p.io, .a = p.a };
         const link = app.access.resetLink(&r, app.config.url) catch |e| return p.told(&r, e);
         try p.say("Open this link to choose a new password. It works once, for one hour.\n\n{s}\n", .{link});

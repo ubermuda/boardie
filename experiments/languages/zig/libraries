@@ -1,0 +1,18 @@
+#!/bin/sh
+# Downloads the C libraries that the Zig server is built with: zig/libraries [folder]
+set -eu
+to=${1:-"$(dirname "$0")/../out/libraries"}
+get() { # name, checksum, address
+	[ -d "$to/$1" ] && return
+	file=$(mktemp)
+	curl -fsSL "$3" -o "$file"
+	echo "$2  $file" | sha256sum -c - >/dev/null
+	mkdir -p "$to/$1.part"
+	tar xzf "$file" -C "$to/$1.part" --strip-components 1
+	mv "$to/$1.part" "$to/$1"
+	rm "$file"
+}
+get sqlite 7afda52a0fe64b054cb7027592478e1121f85e3a81cb767e9920eeb4578572aa https://static.crates.io/crates/libsqlite3-sys/libsqlite3-sys-0.41.0.crate
+get jpeg 4472c52069c5e42ceb073ecf56cfb88c832227c7e04a6d2b53fe32cd47c7e4d9 https://github.com/libjpeg-turbo/libjpeg-turbo/archive/refs/tags/3.2.2.tar.gz
+get webp 93a852c2b3efafee3723efd4636de855b46f9fe1efddd607e1f42f60fc8f2136 https://github.com/webmproject/libwebp/archive/refs/tags/v1.6.0.tar.gz
+get lcms 49908a4492fe7fc886517d636474bd953ebe698d38ecd3ee5862dfa308dd43ae https://github.com/mm2/Little-CMS/archive/refs/tags/lcms2.20.tar.gz

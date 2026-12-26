@@ -1,0 +1,142 @@
+//! Reads a form with a file in it, as browsers send them, without keeping it in memory.
+const std = @import("std");
+const Io = std.Io;
+const eql = std.mem.eql;
+const rules = @import("rules.zig");
+const Files = @import("files.zig").Files;
+const Draft = @import("files.zig").Draft;
+const R = *rules.Request;
+const E = rules.Request.Error;
+
+pub const Form = struct { id: []const u8 = "", name: []const u8 = "", file: Draft };
+
+pub const Problem = E || error{ TooLarge, Gone };
+
+/// Reads the whole form. The caller drops the file.
+pub fn read(r: R, in: *Io.Reader, content_type: []const u8, files: *Files, most: u64) Problem!Form {
+    const boundary = parameter(content_type, "boundary") orelse return r.fail(422, "Send the file as a form, multipart/form-data.", .{});
+    if (boundary.len == 0 or boundary.len > 70) return r.fail(422, "Send the file as a form, multipart/form-data.", .{});
+    const mark = try r.print("\r\n--{s}", .{boundary});
+    var form: Form = .{ .file = undefined };
+    var found = false;
+    errdefer if (found) form.file.drop(r.io);
+    // What comes before the first part means nothing. That part has no new line before it.
+    try skipLine(r, in, mark[2..]);
+    while (true) {
+        var disposition: []const u8 = "";
+        while (true) {
+            const line = std.mem.trimEnd(u8, in.takeDelimiterInclusive('\n') catch |e| return wrong(r, e), "\r\n");
+            if (line.len == 0) break;
+            const colon = std.mem.findScalar(u8, line, ':') orelse continue;
+            if (std.ascii.eqlIgnoreCase(line[0..colon], "content-disposition")) disposition = try r.a.dupe(u8, line[colon + 1 ..]);
+        }
+        const name = parameter(disposition, "name") orelse "";
+        if (eql(u8, name, "file") and !found) {
+            form.name = try unescaped(r, parameter(disposition, "filename") orelse "");
+            form.file = try files.draft(r);
+            found = true;
+            var room: [32 << 10]u8 = undefined;
+            var w = form.file.file.writerStreaming(r.io, &room);
+            pour(in, mark, &w.interface, most) catch |e| return if (e == error.WriteFailed) r.internal("saving a file: {t}", .{w.err.?}) else wrong(r, e);
+            w.interface.flush() catch return r.internal("saving a file: {t}", .{w.err.?});
+        } else {
+            var w: Io.Writer.Allocating = .init(r.a);
+            pour(in, mark, &w.writer, 1000) catch |e| return if (e == error.WriteFailed) error.OutOfMemory else wrong(r, e);
+            if (eql(u8, name, "id")) form.id = w.written();
+        }
+        // Two lines after the last one, and a new line after the others.
+        const end = in.takeDelimiterInclusive('\n') catch |e| switch (e) {
+            error.EndOfStream => "--",
+            else => return wrong(r, e),
+        };
+        if (std.mem.startsWith(u8, end, "--")) break;
+    }
+    _ = in.discardRemaining() catch return error.Gone;
+    if (!found) return r.unfit(422, "expected file to be present");
+    return form;
+}
+
+fn wrong(r: R, e: anyerror) Problem {
+    return switch (e) {
+        error.TooLarge => error.TooLarge,
+        error.ReadFailed => error.Gone,
+        else => r.fail(422, "That form isn’t complete.", .{}),
+    };
+}
+
+fn skipLine(r: R, in: *Io.Reader, mark: []const u8) Problem!void {
+    while (true) {
+        const line = in.takeDelimiterInclusive('\n') catch |e| return wrong(r, e);
+        if (eql(u8, std.mem.trimEnd(u8, line, " \t\r\n"), mark)) return;
+    }
+}
+
+/// Passes on everything up to a mark.
+fn pour(in: *Io.Reader, mark: []const u8, out: *Io.Writer, most: u64) !void {
+    var n: u64 = 0;
+    while (true) {
+        const b = in.buffered();
+        const at = std.mem.find(u8, b, mark);
+        // The start of a mark can be at the end of what is there.
+        const some = at orelse (b.len + 1) -| mark.len;
+        n += some;
+        if (n > most) return error.TooLarge;
+        try out.writeAll(b[0..some]);
+        in.toss(some);
+        if (at != null) return in.toss(mark.len);
+        try in.fillMore();
+    }
+}
+
+/// A parameter of a header, such as boundary in multipart/form-data; boundary=x.
+fn parameter(header: []const u8, name: []const u8) ?[]const u8 {
+    var i = std.mem.findScalar(u8, header, ';') orelse return null;
+    while (i < header.len) {
+        i += 1;
+        while (i < header.len and (header[i] == ' ' or header[i] == '\t')) i += 1;
+        const eq = std.mem.findScalarPos(u8, header, i, '=') orelse return null;
+        const this = header[i..eq];
+        var from = eq + 1;
+        var to = from;
+        if (from < header.len and header[from] == '"') {
+            from += 1;
+            to = from;
+            while (to < header.len and header[to] != '"') to += if (header[to] == '\\' and to + 1 < header.len and (header[to + 1] == '"' or header[to + 1] == '\\')) 2 else 1;
+            to = @min(to, header.len);
+        } else to = std.mem.findScalarPos(u8, header, from, ';') orelse header.len;
+        if (std.ascii.eqlIgnoreCase(this, name)) return header[from..to];
+        i = std.mem.findScalarPos(u8, header, to, ';') orelse header.len;
+    }
+    return null;
+}
+
+/// The name of a file, as it was before it went in quotes: programs write \", and browsers %22.
+fn unescaped(r: R, s: []const u8) E![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    var i: usize = 0;
+    while (i < s.len) : (i += 1) {
+        if (s[i] == '\\' and i + 1 < s.len and (s[i + 1] == '"' or s[i + 1] == '\\')) i += 1;
+        try out.append(r.a, s[i]);
+    }
+    return out.items;
+}
+
+test parameter {
+    const t = std.testing;
+    try t.expectEqualStrings("x1", parameter("multipart/form-data; boundary=x1", "boundary").?);
+    const h = " form-data; name=\"file\"; filename=\"a \\\"b\\\"; name=c.png\"";
+    try t.expectEqualStrings("file", parameter(h, "name").?);
+    try t.expectEqualStrings("a \\\"b\\\"; name=c.png", parameter(h, "filename").?);
+    try t.expectEqual(null, parameter(h, "other"));
+}
+
+test pour {
+    const t = std.testing;
+    for ([_][2][]const u8{ .{ "abc\r\n--xy", "abc" }, .{ "\r\n--xy", "" }, .{ "a\r\n--xz\r\n-\r\n--xy", "a\r\n--xz\r\n-" } }) |x| {
+        var in: Io.Reader = .fixed(x[0]);
+        var out: Io.Writer.Allocating = .init(t.allocator);
+        defer out.deinit();
+        try pour(&in, "\r\n--xy", &out.writer, 100);
+        try t.expectEqualStrings(x[1], out.written());
+    }
+}

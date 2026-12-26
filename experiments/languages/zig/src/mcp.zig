@@ -6,6 +6,7 @@
 const std = @import("std");
 const eql = std.mem.eql;
 const Value = std.json.Value;
+const image = @import("image.zig");
 const main = @import("main.zig");
 const m = @import("model.zig");
 const rules = @import("rules.zig");
@@ -182,6 +183,13 @@ fn meet(s: Session, info: ?Value) E!void {
     try s.app.access.meet(s.r, s.actor, try s.r.print("{s} {s}", .{ if (title.len > 0) title else name, name }));
 }
 
+/// What is in an attachment, in the way that agents can look at it.
+const Contents = union(enum) {
+    image: struct { type: []const u8 = "image", data: []const u8, mimeType: []const u8 },
+    text: Said,
+    resource: struct { type: []const u8 = "resource", resource: struct { uri: []const u8, mimeType: []const u8, blob: []const u8 } },
+};
+
 const Said = struct { type: []const u8 = "text", text: []const u8 };
 
 fn call(s: Session, comptime tool: anytype, given: Value) E!Reply {
@@ -191,6 +199,9 @@ fn call(s: Session, comptime tool: anytype, given: Value) E!Reply {
         const why = if (s.r.status == 500) "something went wrong on the server, try again" else s.r.message;
         s.r.status = 200;
         return s.result(.{ .content = &[_]Said{.{ .text = why }}, .isError = true });
+    };
+    if (@TypeOf(out) == Contents) return switch (out) {
+        inline else => |c| s.result(.{ .content = &[_]@TypeOf(c){c} }),
     };
     const json = try rules.json(s.r.a, out);
     return s.result(.{ .content = &[_]Said{.{ .text = json }}, .structuredContent = m.Raw{ .text = json } });
@@ -317,7 +328,7 @@ const tools_json = list: {
         out = out ++ (if (out.len > 0) "," else "") ++ "{\"name\":\"" ++ t.name ++ "\",\"title\":\"" ++ t.title ++ "\",\"description\":\"" ++ t.description ++
             "\",\"annotations\":{\"title\":\"" ++ t.title ++ "\",\"readOnlyHint\":" ++ flag(kind == .reads) ++ ",\"destructiveHint\":" ++ flag(kind == .destroys) ++
             ",\"idempotentHint\":" ++ flag(kind == .repeats) ++ ",\"openWorldHint\":false},\"inputSchema\":" ++ schema(Input(t.run), true, "") ++
-            ",\"outputSchema\":" ++ schema(Output(t.run), false, "") ++ "}";
+            (if (Output(t.run) == Contents) "" else ",\"outputSchema\":" ++ schema(Output(t.run), false, "")) ++ "}";
     }
     break :list "[" ++ out ++ "]";
 };
@@ -358,6 +369,9 @@ const tools = .{
     .{ .name = "delete_checklist_item", .kind = Kind.destroys, .title = "Delete a checklist item", .run = deleteItem, .description = "Deletes a checklist item, for good." },
     // Comments
     .{ .name = "add_comment", .kind = Kind.changes, .title = "Add a comment", .run = addComment, .description = "Adds a comment to a card. To also move the card, use update_cards." },
+    .{ .name = "get_attachment", .kind = Kind.reads, .title = "Get an attachment", .run = getAttachment, .description = "Shows what is in an attachment: an image, text, or the file itself." },
+    .{ .name = "attach_file", .kind = Kind.changes, .title = "Attach a file", .run = attachFile, .description = "Attaches a file to a card. Give what is in it as text, or as base64 for anything else." },
+    .{ .name = "delete_attachment", .kind = Kind.destroys, .title = "Remove an attachment", .run = deleteAttachment, .description = "Removes an attachment from its card, for good." },
     .{ .name = "update_comment", .kind = Kind.repeats, .title = "Edit a comment", .run = updateComment, .description = "Replaces the text of a comment." },
     .{ .name = "delete_comment", .kind = Kind.destroys, .title = "Delete a comment", .run = deleteComment, .description = "Deletes a comment, for good." },
     // Archive
@@ -852,6 +866,60 @@ fn updateItem(x: Agent, in: struct { itemId: Id, done: ?bool = null, text: ?[]co
 
 fn deleteItem(x: Agent, in: struct { itemId: Id }) E!Done {
     try x.save(Tx.deleteItem, .{in.itemId});
+    return .{};
+}
+
+const FileId = struct { attachmentId: Id };
+
+fn getAttachment(x: Agent, in: struct {
+    attachmentId: Id,
+    small: ?bool = null,
+
+    pub const about = .{ .small = "get the small version of an image" };
+}) E!Contents {
+    const r = x.r;
+    const small = in.small orelse false;
+    const a, const file = try x.app.attachments.open(r, x.actor, in.attachmentId, small);
+    defer file.close(r.io);
+    const size = file.length(r.io) catch |e| return r.internal("reading a file: {t}", .{e});
+    const data = try r.a.alloc(u8, @intCast(size));
+    if ((file.readPositionalAll(r.io, data, 0) catch 0) < data.len) return r.internal("reading a file", .{});
+    if (small or image.Kind.of(a.type) != null) return .{ .image = .{ .data = try based(r, data), .mimeType = if (small) "image/jpeg" else a.type } };
+    if (std.unicode.utf8ValidateSlice(data) and std.mem.findScalar(u8, data, 0) == null) return .{ .text = .{ .text = data } };
+    return .{ .resource = .{ .resource = .{ .uri = try r.print("{s}/api/v1/attachments/{s}/file", .{ x.app.config.url, in.attachmentId }), .mimeType = a.type, .blob = try based(r, data) } } };
+}
+
+fn based(r: R, data: []const u8) E![]const u8 {
+    const encoder = std.base64.standard.Encoder;
+    return encoder.encode(try r.a.alloc(u8, encoder.calcSize(data.len)), data);
+}
+
+fn attachFile(x: Agent, in: struct {
+    cardId: Id,
+    name: []const u8,
+    text: ?[]const u8 = null,
+    base64: ?[]const u8 = null,
+
+    pub const about = .{ .name = "file name with its extension" };
+}) E!File {
+    const r = x.r;
+    if (rules.trim(in.name).len == 0) return r.fail(422, "Give the file a name.", .{});
+    var data = in.text orelse "";
+    if (in.base64) |b| if (b.len > 0) {
+        if (data.len > 0) return r.fail(422, "Give text or base64, not both.", .{});
+        const decoder = std.base64.standard.decoderWithIgnore(" \t\r\n");
+        const room = try r.a.alloc(u8, decoder.calcSizeUpperBound(b.len));
+        data = room[0 .. decoder.decode(room, b) catch return r.fail(422, "That isn’t valid base64.", .{})];
+    };
+    if (data.len > x.app.attachments.most()) return x.app.attachments.tooLarge(r);
+    var d = try x.app.attachments.files.draft(r);
+    defer d.drop(r.io);
+    d.file.writePositionalAll(r.io, data, 0) catch |e| return r.internal("saving a file: {t}", .{e});
+    return .of((try x.app.attachments.add(r, x.actor, "", in.cardId, null, in.name, &d)).value);
+}
+
+fn deleteAttachment(x: Agent, in: FileId) E!Done {
+    _ = try x.app.attachments.delete(x.r, x.actor, "", in.attachmentId);
     return .{};
 }
 

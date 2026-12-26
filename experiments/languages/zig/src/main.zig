@@ -20,6 +20,11 @@ const signin = @import("signin.zig");
 const oidc = @import("oidc.zig");
 const oauth = @import("oauth.zig");
 const mcp = @import("mcp.zig");
+const upload = @import("upload.zig");
+const image = @import("image.zig");
+const Files = @import("files.zig").Files;
+const Attachments = @import("attachments.zig").Attachments;
+const disposition = @import("attachments.zig").disposition;
 const Fetch = @import("fetch.zig").Fetch;
 const build = @import("build_options");
 const Config = @import("config.zig").Config;
@@ -86,6 +91,9 @@ pub const Headers = struct {
     @"cf-connecting-ip": []const u8 = "",
     via: []const u8 = "",
     @"boardie-client": []const u8 = "",
+    range: []const u8 = "",
+    @"if-none-match": []const u8 = "",
+    @"if-range": []const u8 = "",
     @"mcp-protocol-version": []const u8 = "",
     @"mcp-method": []const u8 = "",
     @"mcp-name": []const u8 = "",
@@ -142,7 +150,10 @@ pub const Headers = struct {
     }
 };
 
-pub const Reply = struct { status: u16 = 200, kind: []const u8 = "", body: []const u8 = "", seq: i64 = 0 };
+pub const Reply = struct { status: u16 = 200, kind: []const u8 = "", body: []const u8 = "", seq: i64 = 0, file: ?File = null };
+
+/// A file to send, which is closed after that.
+const File = struct { from: Io.File, about: m.Attachment, small: bool };
 
 const Route = enum {
     @"GET /session",
@@ -199,6 +210,9 @@ const Route = enum {
     @"PATCH /items/*",
     @"DELETE /items/*",
     @"POST /cards/*/comments",
+    @"GET /attachments/*/file",
+    @"GET /attachments/*/preview",
+    @"DELETE /attachments/*",
     @"PATCH /comments/*",
     @"DELETE /comments/*",
 
@@ -286,9 +300,13 @@ pub const Call = struct {
         return c.app.counted(c.r, c.h, c.visit);
     }
 
+    /// What events that come of this are marked with.
+    fn client(c: *const Call) []const u8 {
+        return if (c.h.@"boardie-client".len <= 64) c.h.@"boardie-client" else "";
+    }
+
     pub fn save(c: *const Call, comptime f: anytype, args: anytype) E!Reply {
-        const client = if (c.h.@"boardie-client".len <= 64) c.h.@"boardie-client" else "";
-        const d = try c.app.boards.change(c.r, c.v.actor.?, client, f, args);
+        const d = try c.app.boards.change(c.r, c.v.actor.?, c.client(), f, args);
         if (@TypeOf(d.value) == void) return .{ .status = 204, .seq = d.seq };
         var reply = try json(c.r, d.value);
         reply.seq = d.seq;
@@ -317,6 +335,7 @@ pub const App = struct {
     requests: Limit,
     guesses: Limit,
     trips: Limit,
+    attachments: Attachments,
     fetch: Fetch,
     web: web.Web,
     /// How long a stream says nothing at most. Access is checked again then too.
@@ -331,7 +350,7 @@ pub const App = struct {
     arenas_lock: Io.Mutex = .init,
 
     /// Opens the database, brings it up to date, and gets everything ready.
-    pub fn init(a: Allocator, gpa: Allocator, io: Io, config: Config) !*App {
+    pub fn init(a: Allocator, gpa: Allocator, io: Io, config: Config, env: *const std.process.Environ.Map) !*App {
         const app = try a.create(App);
         app.* = .{
             .io = io,
@@ -348,6 +367,7 @@ pub const App = struct {
             },
             .boards = .{ .db = undefined, .hub = .{ .gpa = gpa } },
             .access = undefined,
+            .attachments = undefined,
             .requests = .{ .gpa = gpa, .most = config.requests },
             .guesses = .{ .gpa = gpa, .most = 10 },
             .trips = .{ .gpa = gpa, .most = 30 },
@@ -357,6 +377,8 @@ pub const App = struct {
         var r: Request = .{ .io = io, .a = a };
         app.boards.db = try openDatabase(&r, gpa, config.database);
         app.access = .{ .b = &app.boards, .browsers = try access.Access.secret(&app.boards, &r, "browsers") };
+        const files: Files = try .init(a, gpa, io, config.files, env);
+        app.attachments = try .init(a, gpa, &r, &app.boards, files, config.max_upload_mb);
         return app;
     }
 
@@ -410,6 +432,7 @@ pub const App = struct {
             defer arena.deinit();
             var r: Request = .{ .io = app.io, .a = arena.allocator() };
             app.boards.write(&r, prune, .{}) catch std.log.warn("removing what is old failed", .{});
+            app.attachments.sweep(&r) catch std.log.warn("cleaning up attachments failed", .{});
             app.io.sleep(.fromSeconds(6 * 3600), .awake) catch return;
         }
     }
@@ -478,6 +501,18 @@ pub const App = struct {
             defer _ = app.busy.fetchSub(1, .acq_rel);
             app.handle(&request, peer) catch return;
         }
+        lastWords(app.io, stream);
+    }
+
+    /// Closing while something is still coming in would also throw away the answer, before it is read.
+    fn lastWords(io: Io, stream: Io.net.Stream) void {
+        stream.shutdown(io, .send) catch return;
+        var room: [16 << 10]u8 = undefined;
+        var polls = [_]std.posix.pollfd{.{ .fd = stream.socket.handle, .events = std.posix.POLL.IN, .revents = 0 }};
+        for (0..64) |_| {
+            if ((std.posix.poll(&polls, 500) catch return) == 0) return;
+            if ((std.posix.read(stream.socket.handle, &room) catch return) == 0) return;
+        }
     }
 
     const safe_headers = [_]std.http.Header{
@@ -525,17 +560,123 @@ pub const App = struct {
             defer _ = app.busy.fetchAdd(1, .acq_rel);
             return s.run(request);
         }
+        if (method == .POST) if (uploadTo(path)) |card| {
+            const reply = app.receive(&r, request, card, query, h, peer) catch |e| {
+                if (e == error.Gone) return error.ReadFailed;
+                // What is still on its way isn't waited for.
+                request.head.keep_alive = false;
+                return failure(&r, request, if (e == error.OutOfMemory) error.OutOfMemory else error.Known);
+            };
+            return app.send(&r, request, reply, h);
+        };
         // Agents say who they are before anything they send is read, because it can be large: a file
         // is sent as text.
         const agent: ?boards.Actor = if (eql(u8, path, "/mcp")) mcp.who(app, &r, h, peer) catch |e| return failure(&r, request, e) else null;
         const most: usize = if (agent != null) (@as(usize, app.config.max_upload_mb) << 20) * 3 / 2 + (1 << 20) else max_body;
         const reader = try request.readerExpectContinue(&.{});
         const body = reader.allocRemaining(a, .limited(most + 1)) catch |e| switch (e) {
-            error.StreamTooLong => return failure(&r, request, r.fail(413, "The request is too large.", .{})),
+            error.StreamTooLong => {
+                request.head.keep_alive = false;
+                return failure(&r, request, r.fail(413, "The request is too large.", .{}));
+            },
             else => return e,
         };
         const reply = (if (agent) |x| mcp.answer(app, &r, x, @tagName(method), h, body) else app.answer(&r, @tagName(method), path, query, h, body, peer)) catch |e| return failure(&r, request, e);
 
+        if (reply.file) |f| return sendFile(&r, request, f, h);
+        return app.send(&r, request, reply, h);
+    }
+
+    /// The card in the address that files are sent to.
+    fn uploadTo(path: []const u8) ?[]const u8 {
+        const rest = std.mem.cutPrefix(u8, path, "/api/v1/cards/") orelse return null;
+        const card = std.mem.cutSuffix(u8, rest, "/attachments") orelse return null;
+        return if (std.mem.findScalar(u8, card, '/') == null) card else null;
+    }
+
+    /// Takes a file. Who sends it is known before anything of it is read.
+    fn receive(app: *App, r: *Request, request: *std.http.Server.Request, card: []const u8, q: Query, h: Headers, peer: network.Address) upload.Problem!Reply {
+        const c = try app.enter(r, "POST", q, h, "", peer);
+        if (c.v.failed) return error.Known;
+        const actor = c.v.actor orelse return r.fail(401, "Sign in, or use a valid key.", .{});
+        try actor.mayChange(r);
+        const x = &app.attachments;
+        // A form is a little longer than the file in it.
+        if (request.head.content_length) |n| if (n > x.most() + (1 << 20)) return x.tooLarge(r);
+        const room = try r.a.alloc(u8, 32 << 10);
+        const body = request.readerExpectContinue(room) catch return error.Gone;
+        var form = upload.read(r, body, h.@"content-type", &x.files, x.most()) catch |e| return if (e == error.TooLarge) x.tooLarge(r) else e;
+        defer form.file.drop(r.io);
+        const d = try x.add(r, actor, c.client(), card, if (form.id.len > 0) form.id else null, form.name, &form.file);
+        var reply = try json(r, d.value);
+        reply.seq = d.seq;
+        return reply;
+    }
+
+    /// Sends a file that anyone may have made. Browsers show pictures and save everything else, and never
+    /// run what is in it.
+    fn sendFile(r: *Request, request: *std.http.Server.Request, f: File, h: Headers) !void {
+        const io = r.io;
+        defer f.from.close(io);
+        const size = try f.from.length(io);
+        const picture = image.Kind.of(f.about.type) != null;
+        const tag = try r.print("\"{s}\"", .{f.about.id});
+        var all: std.ArrayList(std.http.Header) = .empty;
+        try all.appendSlice(r.a, &safe_headers);
+        try all.appendSlice(r.a, &.{
+            .{ .name = "content-type", .value = if (f.small) "image/jpeg" else if (picture) f.about.type else "application/octet-stream" },
+            .{ .name = "content-disposition", .value = try disposition(r.a, if (picture) "inline" else "attachment", f.about.name) },
+            .{ .name = "content-security-policy", .value = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; sandbox" },
+            .{ .name = "cross-origin-resource-policy", .value = "same-origin" },
+            .{ .name = "cache-control", .value = "private, max-age=31536000, immutable" }, // a file never changes
+            .{ .name = "etag", .value = tag },
+            .{ .name = "accept-ranges", .value = "bytes" },
+        });
+        var from: u64, var to: u64 = .{ 0, size };
+        var status: std.http.Status = .ok;
+        if (std.mem.find(u8, h.@"if-none-match", tag) != null or eql(u8, h.@"if-none-match", "*")) return request.respond("", .{ .status = .not_modified, .extra_headers = all.items });
+        if (h.range.len > 0 and (h.@"if-range".len == 0 or eql(u8, h.@"if-range", tag))) switch (range(h.range, size)) {
+            .all => {},
+            .none => {
+                try all.append(r.a, .{ .name = "content-range", .value = try r.print("bytes */{d}", .{size}) });
+                return request.respond("invalid range: failed to overlap\n", .{ .status = .range_not_satisfiable, .extra_headers = all.items });
+            },
+            .part => |p| {
+                from, to = p;
+                status = .partial_content;
+                try all.append(r.a, .{ .name = "content-range", .value = try r.print("bytes {d}-{d}/{d}", .{ from, to - 1, size }) });
+            },
+        };
+        try all.appendSlice(r.a, r.headers.items);
+        var out: [16 << 10]u8 = undefined;
+        var body = try request.respondStreaming(&out, .{ .content_length = to - from, .respond_options = .{ .status = status, .extra_headers = all.items } });
+        var room: [32 << 10]u8 = undefined;
+        while (from < to) {
+            const n = try f.from.readPositional(io, &.{room[0..@intCast(@min(room.len, to - from))]}, from);
+            if (n == 0) return error.EndOfStream;
+            try body.writer.writeAll(room[0..n]);
+            from += n;
+        }
+        try body.end();
+    }
+
+    /// The part of a file that is asked for. More than one part at a time gets all of it.
+    fn range(asked: []const u8, size: u64) union(enum) { all, none, part: [2]u64 } {
+        const s = std.mem.cutPrefix(u8, asked, "bytes=") orelse return .none;
+        if (std.mem.findScalar(u8, s, ',') != null) return .all;
+        const dash = std.mem.findScalar(u8, s, '-') orelse return .none;
+        const first, const last = .{ std.mem.trim(u8, s[0..dash], " "), std.mem.trim(u8, s[dash + 1 ..], " ") };
+        if (first.len == 0) {
+            const n = std.fmt.parseInt(u64, last, 10) catch return .none;
+            return if (n == 0 or size == 0) .none else .{ .part = .{ size -| n, size } };
+        }
+        const from = std.fmt.parseInt(u64, first, 10) catch return .none;
+        const to = if (last.len == 0) size else 1 +| (std.fmt.parseInt(u64, last, 10) catch return .none);
+        return if (from >= size or to <= from) .none else .{ .part = .{ from, @min(to, size) } };
+    }
+
+    fn send(app: *App, r: *Request, request: *std.http.Server.Request, reply: Reply, h: Headers) !void {
+        const a = r.a;
         var headers: std.ArrayList(std.http.Header) = try .initCapacity(a, 8 + r.headers.items.len);
         headers.appendSliceAssumeCapacity(r.headers.items);
         headers.appendAssumeCapacity(.{ .name = "vary", .value = "Accept-Encoding" });
@@ -803,6 +944,12 @@ pub const App = struct {
             .@"POST /checklists/*/items" => return change.save(Tx.createItem, .{ id, try take(m.NewText, r, body) }),
             .@"PATCH /items/*" => return change.save(Tx.updateItem, .{ id, try take(m.ItemPatch, r, body) }),
             .@"DELETE /items/*" => return change.save(Tx.deleteItem, .{id}),
+            .@"GET /attachments/*/file", .@"GET /attachments/*/preview" => {
+                const small = found.? == .@"GET /attachments/*/preview";
+                const a, const f = try c.app.attachments.open(r, actor, id, small);
+                return .{ .file = .{ .from = f, .about = a, .small = small } };
+            },
+            .@"DELETE /attachments/*" => return .{ .status = 204, .seq = try c.app.attachments.delete(r, actor, c.client(), id) },
             .@"POST /cards/*/comments" => return change.save(Tx.createComment, .{ id, try take(m.NewText, r, body) }),
             .@"PATCH /comments/*" => return change.save(Tx.updateComment, .{ id, try take(m.Text, r, body) }),
             .@"DELETE /comments/*" => return change.save(Tx.deleteComment, .{id}),
@@ -1025,4 +1172,7 @@ test {
     _ = oauth;
     _ = mcp;
     _ = @import("copy.zig");
+    _ = image;
+    _ = upload;
+    _ = @import("attachments.zig");
 }

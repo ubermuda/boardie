@@ -534,8 +534,8 @@ fn dotted(s: []const u8) bool {
 
 /// What an agent can have: its first letter, the app it is, or a picture for something else.
 const icons = [_][]const u8{
-    "letter", "claude", "codex",    "gemini", "grok", "cursor", "opencode", "pi",  "copilot", "robot",    "terminal",
-    "code",   "clock",  "server",   "database", "home", "mail",   "wrench",   "bug", "rocket",  "sparkles",
+    "letter", "claude", "codex",  "gemini",   "grok", "cursor", "opencode", "pi",  "copilot", "robot",    "terminal",
+    "code",   "clock",  "server", "database", "home", "mail",   "wrench",   "bug", "rocket",  "sparkles",
 };
 
 fn wordsOf(r: R, name: []const u8) E![]const []const u8 {

@@ -684,6 +684,23 @@ pub const Tx = struct {
         return out;
     }
 
+    /// Puts a file on a card, or takes it away.
+    pub fn file(t: *Tx, card: Id, id: Id, name: []const u8, a: ?m.Attachment) E!void {
+        var w = t.begin(if (a != null) "attachment.created" else "attachment.deleted");
+        var x = try w.activeCard(card);
+        if (a) |v| {
+            x.attachments += 1;
+            try w.set("attachment", id, v);
+        } else {
+            x.attachments -= 1;
+            try w.gone("attachment", id);
+        }
+        try w.setCard(x);
+        try store.updateCard(t.c, t.r, x);
+        try w.history(x.id, null, "{s} {s}", .{ if (a != null) "attached" else "removed", try rules.short(t.r.a, name) });
+        try w.save();
+    }
+
     // Checklists
 
     /// Adds a checklist with its items, or nothing when one can't be saved.
@@ -977,6 +994,16 @@ pub const Boards = struct {
         const c = try b.db.read(r);
         defer b.db.done(r, c);
         return readCard(c, r, a.owner, id);
+    }
+
+    /// The ID of a card, unless it can't be changed.
+    pub fn checkCard(b: *Boards, r: R, a: Actor, name: []const u8) E!Id {
+        try a.mayChange(r);
+        const c = try b.db.read(r);
+        defer b.db.done(r, c);
+        var t: Tx = .{ .c = c, .r = r, .actor = a, .client = "" };
+        var w = t.begin("");
+        return (try w.activeCard(name)).id;
     }
 
     pub fn history(b: *Boards, r: R, a: Actor, id: []const u8, before: ?Id) E![]m.HistoryEntry {

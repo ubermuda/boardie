@@ -3,8 +3,7 @@ const std = @import("std");
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
-    // The folder with sqlite3.c, such as the one of libsqlite3-sys that the Rust server uses.
-    const sqlite: std.Build.LazyPath = .{ .cwd_relative = b.option([]const u8, "sqlite", "Folder with sqlite3.c") orelse @panic("say where sqlite3.c is with -Dsqlite=folder") };
+    const libraries: std.Build.LazyPath = .{ .cwd_relative = b.option([]const u8, "libraries", "Folder that the script called libraries fills") orelse "../out/libraries" };
     const web = b.option([]const u8, "web", "Folder with the built web app") orelse @panic("say where the built web app is with -Dweb=folder");
 
     const m = b.createModule(.{ .root_source_file = b.path("src/boardie.zig"), .target = target, .optimize = optimize, .link_libc = true, .strip = optimize != .debug });
@@ -14,7 +13,7 @@ pub fn build(b: *std.Build) void {
     options.addOption(bool, "testing", b.option(bool, "testing", "Listen to the settings that tests need, BOARDIE_TEST_...") orelse false);
     m.addOptions("build_options", options);
     m.addCSourceFile(.{
-        .file = sqlite.path(b, "sqlite3.c"),
+        .file = libraries.path(b, "sqlite/sqlite3/sqlite3.c"),
         // The same as in the Rust server.
         .flags = &.{
             "-DSQLITE_CORE",                 "-DSQLITE_DEFAULT_FOREIGN_KEYS=1", "-DSQLITE_ENABLE_API_ARMOR",       "-DSQLITE_ENABLE_COLUMN_METADATA",
@@ -24,6 +23,7 @@ pub fn build(b: *std.Build) void {
             "-DHAVE_ISNAN",                  "-D_POSIX_THREAD_SAFE_FUNCTIONS",  "-DHAVE_LOCALTIME_R",              "-fno-sanitize=undefined",
         },
     });
+    images(b, m, libraries);
     m.addAnonymousImport("dist", .{ .root_source_file = folder(b, web) catch @panic("reading the built web app") });
     // The same migrations as the Go server.
     const go = b.option([]const u8, "go", "Folder with the Go server's packages, which has the migrations") orelse "../../../internal";
@@ -35,6 +35,95 @@ pub fn build(b: *std.Build) void {
     b.installArtifact(exe);
     const tests = b.addTest(.{ .root_module = m });
     b.step("test", "Run the tests").dependOn(&b.addRunArtifact(tests).step);
+}
+
+/// The libraries for small versions of images: JPEG, WebP, and the colors in photos. PNG and GIF are
+/// read in Zig.
+fn images(b: *std.Build, m: *std.Build.Module, libraries: std.Build.LazyPath) void {
+    const jpeg = libraries.path(b, "jpeg");
+    const config = b.addConfigHeader(.{ .style = .{ .cmake = jpeg.path(b, "src/jconfig.h.in") }, .include_path = "jconfig.h" }, .{
+        .JPEG_LIB_VERSION = 62,
+        .VERSION = .@"3.2.2",
+        .LIBJPEG_TURBO_VERSION_NUMBER = 3002002,
+        .C_ARITH_CODING_SUPPORTED = 1,
+        .D_ARITH_CODING_SUPPORTED = 1,
+        .WITH_SIMD = null,
+        .RIGHT_SHIFT_IS_UNSIGNED = null,
+    });
+    const internal = b.addConfigHeader(.{ .style = .{ .cmake = jpeg.path(b, "src/jconfigint.h.in") }, .include_path = "jconfigint.h" }, .{
+        .BUILD = "",
+        .HIDDEN = .@"__attribute__((visibility(\"hidden\")))",
+        .INLINE = .@"inline __attribute__((always_inline))",
+        .THREAD_LOCAL = .__thread,
+        .CMAKE_PROJECT_NAME = "libjpeg-turbo",
+        .VERSION = "3.2.2",
+        .SIZE_T = @divExact(m.resolved_target.?.result.ptrBitWidth(), 8),
+        .HAVE_BUILTIN_CTZL = 1,
+        .HAVE_INTRIN_H = null,
+        .C_ARITH_CODING_SUPPORTED = 1,
+        .D_ARITH_CODING_SUPPORTED = 1,
+        .WITH_SIMD = null,
+        .SIMD_ARCHITECTURE = .NONE,
+        .WITH_SIMDE = null,
+        .WITH_PROFILE = null,
+    });
+    const about = b.addConfigHeader(.{ .style = .{ .cmake = jpeg.path(b, "src/jversion.h.in") }, .include_path = "jversion.h" }, .{ .COPYRIGHT_YEAR = .@"1991-2026" });
+    for ([_]*std.Build.Step.ConfigHeader{ config, internal, about }) |h| m.addConfigHeader(h);
+    m.addIncludePath(jpeg.path(b, "src"));
+    m.addCSourceFile(.{ .file = b.path("src/image.c") });
+    m.addCSourceFiles(.{ .root = jpeg, .flags = &.{"-fno-sanitize=undefined"}, .files = &.{
+        "src/jcapimin.c", "src/wrapper/jcapistd-8.c", "src/wrapper/jcapistd-12.c", "src/wrapper/jcapistd-16.c",
+        "src/wrapper/jccoefct-8.c", "src/wrapper/jccoefct-12.c", "src/wrapper/jccolor-8.c", "src/wrapper/jccolor-12.c",
+        "src/wrapper/jccolor-16.c", "src/wrapper/jcdctmgr-8.c", "src/wrapper/jcdctmgr-12.c", "src/wrapper/jcdiffct-8.c",
+        "src/wrapper/jcdiffct-12.c", "src/wrapper/jcdiffct-16.c", "src/jchuff.c", "src/jcicc.c", "src/jcinit.c", "src/jclhuff.c",
+        "src/wrapper/jclossls-8.c", "src/wrapper/jclossls-12.c", "src/wrapper/jclossls-16.c", "src/wrapper/jcmainct-8.c",
+        "src/wrapper/jcmainct-12.c", "src/wrapper/jcmainct-16.c", "src/jcmarker.c", "src/jcmaster.c", "src/jcomapi.c",
+        "src/jcparam.c", "src/jcphuff.c", "src/wrapper/jcprepct-8.c", "src/wrapper/jcprepct-12.c", "src/wrapper/jcprepct-16.c",
+        "src/wrapper/jcsample-8.c", "src/wrapper/jcsample-12.c", "src/wrapper/jcsample-16.c", "src/jctrans.c", "src/jdapimin.c",
+        "src/wrapper/jdapistd-8.c", "src/wrapper/jdapistd-12.c", "src/wrapper/jdapistd-16.c", "src/jdatadst.c", "src/jdatasrc.c",
+        "src/wrapper/jdcoefct-8.c", "src/wrapper/jdcoefct-12.c", "src/wrapper/jdcolor-8.c", "src/wrapper/jdcolor-12.c",
+        "src/wrapper/jdcolor-16.c", "src/wrapper/jddctmgr-8.c", "src/wrapper/jddctmgr-12.c", "src/wrapper/jddiffct-8.c",
+        "src/wrapper/jddiffct-12.c", "src/wrapper/jddiffct-16.c", "src/jdhuff.c", "src/jdicc.c", "src/jdinput.c",
+        "src/jdlhuff.c", "src/wrapper/jdlossls-8.c", "src/wrapper/jdlossls-12.c", "src/wrapper/jdlossls-16.c",
+        "src/wrapper/jdmainct-8.c", "src/wrapper/jdmainct-12.c", "src/wrapper/jdmainct-16.c", "src/jdmarker.c", "src/jdmaster.c",
+        "src/wrapper/jdmerge-8.c", "src/wrapper/jdmerge-12.c", "src/jdphuff.c", "src/wrapper/jdpostct-8.c",
+        "src/wrapper/jdpostct-12.c", "src/wrapper/jdpostct-16.c", "src/wrapper/jdsample-8.c", "src/wrapper/jdsample-12.c",
+        "src/wrapper/jdsample-16.c", "src/jdtrans.c", "src/jerror.c", "src/jfdctflt.c", "src/wrapper/jfdctfst-8.c",
+        "src/wrapper/jfdctfst-12.c", "src/wrapper/jfdctint-8.c", "src/wrapper/jfdctint-12.c", "src/wrapper/jidctflt-8.c",
+        "src/wrapper/jidctflt-12.c", "src/wrapper/jidctfst-8.c", "src/wrapper/jidctfst-12.c", "src/wrapper/jidctint-8.c",
+        "src/wrapper/jidctint-12.c", "src/wrapper/jidctred-8.c", "src/wrapper/jidctred-12.c", "src/jmemmgr.c", "src/jmemnobs.c",
+        "src/jpeg_nbits.c", "src/wrapper/jquant1-8.c", "src/wrapper/jquant1-12.c", "src/wrapper/jquant2-8.c",
+        "src/wrapper/jquant2-12.c", "src/wrapper/jutils-8.c", "src/wrapper/jutils-12.c", "src/wrapper/jutils-16.c",
+        "src/jaricom.c", "src/jcarith.c", "src/jdarith.c",
+    } });
+
+    // Only what reads an image.
+    const webp = libraries.path(b, "webp");
+    m.addIncludePath(webp);
+    m.addIncludePath(webp.path(b, "src"));
+    m.addCSourceFiles(.{ .root = webp, .flags = &.{"-fno-sanitize=undefined"}, .files = &.{
+        "src/dec/alpha_dec.c", "src/dec/buffer_dec.c", "src/dec/frame_dec.c", "src/dec/idec_dec.c", "src/dec/io_dec.c",
+        "src/dec/quant_dec.c", "src/dec/tree_dec.c", "src/dec/vp8_dec.c", "src/dec/vp8l_dec.c", "src/dec/webp_dec.c",
+        "src/dsp/alpha_processing.c", "src/dsp/alpha_processing_neon.c", "src/dsp/alpha_processing_sse2.c",
+        "src/dsp/alpha_processing_sse41.c", "src/dsp/cpu.c", "src/dsp/dec.c", "src/dsp/dec_clip_tables.c", "src/dsp/dec_neon.c",
+        "src/dsp/dec_sse2.c", "src/dsp/dec_sse41.c", "src/dsp/filters.c", "src/dsp/filters_neon.c", "src/dsp/filters_sse2.c",
+        "src/dsp/lossless.c", "src/dsp/lossless_avx2.c", "src/dsp/lossless_neon.c", "src/dsp/lossless_sse2.c",
+        "src/dsp/lossless_sse41.c", "src/dsp/rescaler.c", "src/dsp/rescaler_neon.c", "src/dsp/rescaler_sse2.c",
+        "src/dsp/upsampling.c", "src/dsp/upsampling_neon.c", "src/dsp/upsampling_sse2.c", "src/dsp/upsampling_sse41.c",
+        "src/dsp/yuv.c", "src/dsp/yuv_neon.c", "src/dsp/yuv_sse2.c", "src/dsp/yuv_sse41.c", "src/utils/bit_reader_utils.c",
+        "src/utils/color_cache_utils.c", "src/utils/filters_utils.c", "src/utils/huffman_utils.c", "src/utils/palette.c",
+        "src/utils/quant_levels_dec_utils.c", "src/utils/random_utils.c", "src/utils/rescaler_utils.c",
+        "src/utils/thread_utils.c", "src/utils/utils.c",
+    } });
+
+    const lcms = libraries.path(b, "lcms");
+    m.addIncludePath(lcms.path(b, "include"));
+    m.addCSourceFiles(.{ .root = lcms, .flags = &.{ "-fno-sanitize=undefined", "-DCMS_NO_REGISTER_KEYWORD" }, .files = &.{
+        "src/cmsalpha.c", "src/cmscam02.c", "src/cmscgats.c", "src/cmscnvrt.c", "src/cmserr.c", "src/cmsgamma.c", "src/cmsgmt.c",
+        "src/cmshalf.c", "src/cmsintrp.c", "src/cmsio0.c", "src/cmsio1.c", "src/cmslut.c", "src/cmsmd5.c", "src/cmsmtrx.c",
+        "src/cmsnamed.c", "src/cmsopt.c", "src/cmspack.c", "src/cmspcs.c", "src/cmsplugin.c", "src/cmsps2.c", "src/cmssamp.c",
+        "src/cmssm.c", "src/cmstypes.c", "src/cmsvirt.c", "src/cmswtpnt.c", "src/cmsxform.c",
+    } });
 }
 
 /// The files in a folder go into the program: a copy of them, and a list in the order of their names.

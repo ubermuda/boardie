@@ -386,6 +386,35 @@ pub fn archived(c: C, r: R, owner: Id, kind: []const u8, before: m.Time, limit: 
     }, .{ owner, kind, before, limit });
 }
 
+const kept_columns = "a.id, a.card_id, a.name, a.size, a.type, a.has_preview, a.created_at, a.file_key FROM attachments a";
+const Kept = @import("attachments.zig").Kept;
+
+pub fn attachment(c: C, r: R, owner: Id, id: Id) E!Kept {
+    return c.one(r, "attachment", Kept, "SELECT " ++ kept_columns ++ " JOIN cards c ON c.id = a.card_id JOIN boards b ON b.id = c.board_id WHERE a.id = ?1 AND b.owner_id = ?2", .{ id, owner });
+}
+
+pub fn insertAttachment(c: C, r: R, a: m.Attachment, key: []const u8) E!void {
+    try c.insert(r, "attachment", "INSERT INTO attachments (id, card_id, name, size, type, has_preview, file_key, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)", .{ a.id, a.cardId, a.name, a.size, a.type, a.hasPreview, key, a.createdAt });
+}
+
+pub fn deleteAttachment(c: C, r: R, id: Id) E!void {
+    _ = try c.run(r, "DELETE FROM attachments WHERE id = ?1", .{id});
+}
+
+/// Attachments whose card was deleted.
+pub fn lostAttachments(c: C, r: R) E![]Kept {
+    return c.all(r, Kept, "SELECT " ++ kept_columns ++ " WHERE NOT EXISTS (SELECT 1 FROM cards c WHERE c.id = a.card_id)", .{});
+}
+
+pub fn usesFile(c: C, r: R, key: []const u8) E!bool {
+    return (try c.maybe(r, struct { is: bool }, "SELECT EXISTS (SELECT 1 FROM attachments WHERE file_key = ?1)", .{key})).?.is;
+}
+
+/// Never the same in two databases, unless one is a backup of the other.
+pub fn installId(c: C, r: R) E!Id {
+    return (try c.one(r, "install", struct { id: Id }, "SELECT id FROM install", .{})).id;
+}
+
 /// Removes all but the newest 100 descriptions kept with the history of a card.
 pub fn forgetDescriptions(c: C, r: R, of: Id) E!void {
     _ = try c.run(r,

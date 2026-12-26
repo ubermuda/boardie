@@ -70,7 +70,7 @@ What is not the same:
 - Email: only the usual ways to sign in to a mail server.
 - `licenses.txt` lists what is in the Go server, not the C libraries.
 - **Nobody has reviewed its security.** In Go, reading memory that was given back is impossible. Here it
-  happened once during the work, in the live updates.
+  happened twice during the work, both times in the live updates.
 
 Of Go's tests of the app, 74 of 76 pass on it with SQLite, and 75 with PostgreSQL. The others read the log
 of the Go program, or need a second server on one SQLite file.

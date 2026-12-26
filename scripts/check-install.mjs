@@ -9,7 +9,7 @@ let cookie = ''
 async function call(method, path, body) {
   const form = body instanceof FormData
   const r = await fetch(base + path, { method, headers: { cookie, ...(form ? {} : { 'Content-Type': 'application/json' }) }, body: form ? body : body && JSON.stringify(body) })
-  cookie = r.headers.getSetCookie()[0]?.split(';')[0] ?? cookie
+  cookie = r.headers.getSetCookie().find((c) => !c.includes('-known='))?.split(';')[0] ?? cookie
   const b = Buffer.from(await r.arrayBuffer())
   assert.ok(r.ok, `${method} ${path}: ${r.status} ${b.subarray(0, 300)}`)
   return r.headers.get('content-type')?.includes('json') ? JSON.parse(b) : b

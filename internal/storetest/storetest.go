@@ -536,7 +536,7 @@ func testActivity(t *testing.T, f *fixture) {
 	ok(t, f.s.ArchiveList(f.agent, todo))
 	ok(t, f.s.DeleteList(f.agent, todo))
 
-	v := must(f.s.Activity(f.ctx, b.Board.ID, start))(t)
+	v := must(f.s.Activity(f.ctx, b.Board.ID, start, 0))(t)
 	equal(t, v.Seq, must(f.db.LastSeq(f.ctx, f.owner))(t))
 	var got []string
 	for _, e := range v.Events {
@@ -556,8 +556,11 @@ func testActivity(t *testing.T, f *fixture) {
 	}, "\n"))
 	equal(t, v.Events[0].Client, "me")
 	equal(t, v.Events[1].Client, "")
-	equal(t, len(must(f.s.Activity(f.ctx, b.Board.ID, v.Seq))(t).Events), 0)
-	if _, err := f.s.Activity(f.ctx, core.NewID(), 0); core.KindOf(err) != core.KindNotFound {
+	equal(t, len(must(f.s.Activity(f.ctx, b.Board.ID, v.Seq, 0))(t).Events), 0)
+	part := must(f.s.Activity(f.ctx, b.Board.ID, v.Events[0].Seq, v.Events[3].Seq))(t).Events
+	equal(t, len(part), 2)
+	equal(t, part[0].Seq, v.Events[1].Seq)
+	if _, err := f.s.Activity(f.ctx, core.NewID(), 0, 0); core.KindOf(err) != core.KindNotFound {
 		t.Fatal(err)
 	}
 }

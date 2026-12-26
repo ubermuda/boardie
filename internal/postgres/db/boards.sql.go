@@ -606,22 +606,24 @@ func (q *Queries) EventsSince(ctx context.Context, arg EventsSinceParams) ([][]b
 
 const eventsTold = `-- name: EventsTold :many
 SELECT (payload - 'changes')::jsonb AS payload FROM events
-WHERE owner_id = $1 AND seq > $2 AND payload->>'boardId' = $4::text AND payload ? 'did'
-ORDER BY seq DESC LIMIT $3
+WHERE owner_id = $1 AND seq > $3 AND seq < $4 AND payload->>'boardId' = $5::text AND payload ? 'did'
+ORDER BY seq DESC LIMIT $2
 `
 
 type EventsToldParams struct {
 	OwnerID core.ID
-	Seq     int64
 	Limit   int32
+	After   int64
+	Before  int64
 	Board   string
 }
 
 func (q *Queries) EventsTold(ctx context.Context, arg EventsToldParams) ([][]byte, error) {
 	rows, err := q.db.Query(ctx, eventsTold,
 		arg.OwnerID,
-		arg.Seq,
 		arg.Limit,
+		arg.After,
+		arg.Before,
 		arg.Board,
 	)
 	if err != nil {

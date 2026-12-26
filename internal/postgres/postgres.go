@@ -198,8 +198,8 @@ func (d *DB) Since(ctx context.Context, owner core.ID, seq int64, limit int) ([]
 	return nil, last <= seq, err
 }
 
-func (d *DB) Told(ctx context.Context, owner, board core.ID, seq int64, limit int) ([]core.Event, error) {
-	rows, err := d.q(ctx).EventsTold(ctx, db.EventsToldParams{OwnerID: owner, Seq: seq, Board: string(board), Limit: int32(limit)})
+func (d *DB) Told(ctx context.Context, owner, board core.ID, after, before int64, limit int) ([]core.Event, error) {
+	rows, err := d.q(ctx).EventsTold(ctx, db.EventsToldParams{OwnerID: owner, After: after, Before: before, Board: string(board), Limit: int32(limit)})
 	if err != nil {
 		return nil, err
 	}

@@ -80,9 +80,9 @@ type Journal interface {
 	LastSeq(ctx context.Context, owner ID) (int64, error)
 	// Since returns events after seq. ok is false when some have been pruned.
 	Since(ctx context.Context, owner ID, seq int64, limit int) (events []Event, ok bool, err error)
-	// Told returns the newest events of a board after seq that say what was
+	// Told returns the newest events of a board between two others that say what was
 	// done, in order and without their changes.
-	Told(ctx context.Context, owner, board ID, seq int64, limit int) ([]Event, error)
+	Told(ctx context.Context, owner, board ID, after, before int64, limit int) ([]Event, error)
 	// Unseen returns the newest events of a board that nobody has seen yet, like Told.
 	Unseen(ctx context.Context, owner, board ID, limit int) ([]Event, error)
 	// See marks them as seen, and returns how many weren't.

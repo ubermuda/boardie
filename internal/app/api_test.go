@@ -84,6 +84,7 @@ func TestLiveUpdates(t *testing.T) {
 		t.Fatalf("not seen yet: %+v", a)
 	}
 	owner.fails(422, "GET", unseen+"?unseen=true&after=1", nil)
+	owner.fails(422, "GET", unseen+"?unseen=true&before=1", nil)
 	agent.fails(403, "POST", unseen+"/seen", map[string]any{"after": 0, "through": a.Seq})
 	device, script := owner.follow("?after="+strconv.FormatInt(a.Seq, 10)), agent.follow("?after="+strconv.FormatInt(a.Seq, 10))
 	owner.ok("POST", unseen+"/seen", map[string]any{"after": 0, "through": a.Seq}, nil)

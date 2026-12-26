@@ -663,6 +663,8 @@ the faces in comments.
   picture from `docs/images/bird.svg` and `bird-dark.svg`, so a new bird only has to go there.
 - ★ The form for a new board slides in above what is on the page, also when that is the bird.
 - ★ In the settings *You* comes first, then *People*, then *Agents and scripts*.
+- ★ To change their picture, a person clicks their face in the settings. A pencil covers it
+  while the pointer is on it. On a touch screen a small one always shows at its edge.
 - An invite is a plain address to send to somebody, and is only shown once.
 
 ## Emails

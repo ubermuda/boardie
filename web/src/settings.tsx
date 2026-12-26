@@ -1,4 +1,4 @@
-import { Contrast, Eye, Image, Pause, Pencil, Play, RefreshCw, SquareTerminal, UserRound, Users } from 'lucide'
+import { Contrast, Eye, Pause, Pencil, Play, RefreshCw, SquareTerminal, UserRound, Users } from 'lucide'
 import { Fragment, type ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ApiError, call, get } from './api'
@@ -344,7 +344,7 @@ export const Hues = ({ value, pick }: { value: string; pick: (c: Hue) => void })
   <div><p class="l">Color</p><div class="hues" role="group" aria-label="Color">{hues.map((c) => <button key={c} type="button" class="face who" data-f={c} aria-label={c} aria-pressed={c === value} onClick={() => pick(c)} />)}</div></div>
 )
 
-const Picture = icon(Image)
+const Pen = icon(Pencil)
 function You() {
   const { s, load } = useSignIn(), me = session.value.person!, { oidcName: name, picks } = session.value
   const [changing, setChanging] = useState(false), opener = useRef<HTMLButtonElement>(null)
@@ -374,10 +374,11 @@ function You() {
     if (!s.email && s.localSignIn !== 'skip') { problem.value = `You couldn’t get in without ${name}. Add an email and password first.`; return }
     question.value = { title: `Disconnect ${name}?`, text: s.email ? `You won’t be able to sign in with ${name} until you connect it again. You are signed out in every other browser.` : `You have no password, so you will only get in on your local network. ${s.local ? 'You are signed out in browsers on a public network.' : 'This browser isn’t on it, so you are signed out here too.'}`, label: 'Disconnect', wait: true, yes: async () => { if (await run('DELETE', '/oidc')) { if (!s.email) return location.reload(); await load(); toast(`${name} is disconnected`, 'done') } } }
   }
+  const pick = me.picture ? 'Change your picture' : 'Use a picture'
   return <>
-    <div class="that"><Mug p={me} class="s64" /><div><label class="l" for="me">Name<State id="me" /></label><Edit id="me" maxLength={80} autocomplete="off" value={me.name} save={(v) => change({ name: v })} /><p class="hint under">Others see it next to what you change.</p></div></div>
+    <div class="that"><label class="mug" data-tip={pick}><Mug p={me} class="s64" /><span><Pen /></span><input type="file" accept="image/*" aria-label={pick} onChange={(e) => { picture(e.currentTarget.files?.[0]); e.currentTarget.value = '' }} /></label><div><label class="l" for="me">Name<State id="me" /></label><Edit id="me" maxLength={80} autocomplete="off" value={me.name} save={(v) => change({ name: v })} /><p class="hint under">Others see it next to what you change.</p></div></div>
     {!me.picture && <Hues value={me.color} pick={(color) => change({ color })} />}
-    <div class="acts"><label class="btn sm sec file"><Picture />{me.picture ? 'Another picture' : 'Use a picture instead'}<input type="file" accept="image/*" onChange={(e) => { picture(e.currentTarget.files?.[0]); e.currentTarget.value = '' }} /></label>{me.picture && <Act class="btn sm sec" quiet act={plain}>Use a color</Act>}</div>
+    {me.picture && <div class="acts"><Act class="btn sm sec" quiet act={plain}>Use a color instead</Act></div>}
     <div class="rows">
       <div class="row split"><div class="mid"><h3>Email and password</h3><p class="hint">{s.email || (s.oidcLinked || !picks ? 'Not set up' : `Not set up, so anyone on this network can pick “${me.name}”. With a password only you can, and you can sign in from any other network.`)}</p></div><button class="btn sm sec" ref={opener} aria-expanded={changing} onClick={() => setChanging(!changing)}>{s.email ? 'Change password' : <><Plus />Add</>}</button></div>
       {changing && (s.email ? <ChangePassword close={close} leave={shut} /> : <AddPassword close={close} leave={shut} done={load} />)}

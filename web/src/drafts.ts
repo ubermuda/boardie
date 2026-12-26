@@ -6,6 +6,11 @@ export function keep(id: string, text: string) {
   try { text.trim() ? localStorage.setItem('draft:' + id, text) : localStorage.removeItem('draft:' + id) } catch { /* full, or not allowed */ }
 }
 
+const all = () => Object.keys(localStorage).filter((k) => k.startsWith('draft:'))
+export const anyKept = () => all().length > 0
+/** For signing out, because the next person at this computer could read them. */
+export const forget = () => { for (const k of all()) localStorage.removeItem(k) }
+
 /** A changed description is kept with the one it started from, to tell when somebody else changed that meanwhile. */
 export const keepDescription = (id: string, text: string | null, from: string) => keep(id, text === null || text === from ? '' : JSON.stringify([text, from]))
 /** Nothing when it was saved after all, such as in another tab. */

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it } from 'vitest'
-import { keep, keepDescription, kept, keptDescription } from './drafts'
+import { anyKept, forget, keep, keepDescription, kept, keptDescription } from './drafts'
 
 beforeEach(() => localStorage.clear())
 
@@ -19,6 +19,16 @@ it('keeps a changed description with the one it started from', () => {
   expect(keptDescription('1', 'Old')).toEqual(['', 'Old'])
   keepDescription('1', 'Old', 'Old')
   expect(keptDescription('1', 'Old')).toBeUndefined()
+})
+
+it('forgets all of them, and nothing else', () => {
+  localStorage.setItem('theme', 'dark')
+  keep('c1', 'A')
+  keepDescription('1', 'New', 'Old')
+  expect(anyKept()).toBe(true)
+  forget()
+  expect(anyKept()).toBe(false)
+  expect(localStorage.getItem('theme')).toBe('dark')
 })
 
 it('forgets a description that was saved after all', () => {

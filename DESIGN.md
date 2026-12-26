@@ -22,6 +22,7 @@ feature does isn't design. If the reason for it isn't obvious, it gets a record 
 - ★ A description or comment that isn't saved is there again when the card opens again, also
   after a reload. The browser keeps it until it is saved or Cancel throws it away. It doesn't
   take the focus then, and a line above the buttons says that a description isn't saved yet.
+  Signing out throws it away, after a question.
 - What somebody else changes never interrupts what a person is doing. A list stays open
   while a card is being written in it, and an open card keeps its unsaved text when its
   list is archived.

@@ -356,7 +356,8 @@ sharp corner on the faces in comments was tried and dropped.
 - ★ On a touch screen they are in a menu instead, behind three dots in the same place.
 - ★ The oldest comment is first. The box to write one is under the newest, and stays in
   view while it is used. When it is out of sight, a button next to the title goes to it.
-- ★ The person's own face is next to the box to write one.
+- ★ The box to write one has no face next to it, because that looked out of place. It is as
+  wide as the section and starts where the bubbles do.
 - An agent's face is the logo of its app, a picture, or its initial. What people look like is
   under "People".
 - ★ A logo has no ring around it. It is as its company draws it, in its own colors or in

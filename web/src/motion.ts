@@ -29,10 +29,10 @@ const slideOut = (height: number, was: number) => ({ transform: ['none', `transl
 
 // A message in the corner slides in from the edge of the window, and back out.
 const aside = (el: HTMLElement) => ({ transform: [`translateX(${innerWidth - el.getBoundingClientRect().left}px)`, 'none'] })
-/** The message above it makes room, or takes it back. */
+/** The message above it makes room, or takes it back once this one is out of the window. */
 function shove(el: HTMLElement, box: HTMLElement, way: 1 | -1) {
   const above = box.previousElementSibling?.querySelector(':scope > .news')
-  above?.animate({ transform: [`translateY(${way * (el.offsetHeight + 10)}px)`, 'none'] }, { duration: time, easing: 'ease-out' })
+  above?.animate({ transform: [`translateY(${way * (el.offsetHeight + 10)}px)`, 'none'] }, { duration: time, delay: way < 0 ? time : 0, easing: 'ease-out', fill: 'backwards' })
 }
 
 /** The list in a message slides open and closed from behind the line under it. `less` are the parts that come or go. */

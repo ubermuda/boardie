@@ -29,7 +29,7 @@ func start(t *testing.T, visitors int, maxTraffic float64) (*filter, *string) {
 	}
 	ready := make(chan struct{})
 	close(ready)
-	f := newFilter(&boardie{key: "visitors", ready: ready}, used, visitors)
+	f := newFilter(&boardie{key: "visitors", ready: ready}, used, openVisitors(filepath.Join(t.TempDir(), "visitors.json")), visitors)
 	f.proxy.Transport = redirect(strings.TrimPrefix(behind.URL, "http://"))
 	return f, &got
 }

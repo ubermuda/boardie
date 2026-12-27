@@ -17,6 +17,12 @@ isn't part of the app, and nobody needs it for their own Boardie.
   In a test with 256 MB it held 16,000 of them. Answers can take 24 MB together until they
   are sent.
 
+- **Visitors are counted** without a script or a cookie, and only totals are kept, by day: how
+  many came, how many changed something, the most pages open at once, the region where they came
+  in, and the site whose link they followed. To know somebody again on the same day, a hash of
+  the address stays in memory, made with a secret that changes each day. People who share an
+  address count as one, and after a restart somebody can count twice.
+
 | File | What it does |
 |---|---|
 | `filter.go` | What visitors can do |
@@ -24,6 +30,7 @@ isn't part of the app, and nobody needs it for their own Boardie.
 | `cache.go` | Keeps answers until something changes |
 | `boardie.go` | Starts Boardie, makes the board, and puts it back |
 | `traffic.go` | Counts what was sent, and what it costs |
+| `visitors.go` | Counts who comes |
 | `board.json` | The board |
 | `demo.css` | Hides what is turned off, and says that it is a demo |
 | `fly.toml` | The server on Fly.io |
@@ -42,6 +49,9 @@ The files of the web app come from this server too. A CDN (`DEMO_ASSETS_URL`) ma
 visit slower, 0.6 instead of 0.3 s in Lighthouse, because browsers need a second connection.
 
 `fly apps restart` puts the board back before the hour, for example to remove something.
+
+`fly ssh console -C "demo visitors"` shows how many came in the last 30 days. Checks of your own
+don't count when they send the header `X-Demo-Check: 1`.
 
 Behind something else than Fly.io, visitors could make up the `Fly-Client-IP` header and get
 around the limits for each address.

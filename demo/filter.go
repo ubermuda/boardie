@@ -66,11 +66,13 @@ var noDeadline time.Time
 type place struct {
 	reads, writes *rate.Limiter
 	live          int
+	site          string // whose link they followed
 }
 
 type filter struct {
 	b        *boardie
 	used     *traffic
+	people   *visitors
 	visitors int
 	proxy    *httputil.ReverseProxy
 	writes   *rate.Limiter // of everybody together
@@ -85,8 +87,8 @@ type filter struct {
 	text          int // bytes
 }
 
-func newFilter(b *boardie, used *traffic, visitors int) *filter {
-	f := &filter{b: b, used: used, visitors: visitors, places: map[string]*place{}, writes: rate.NewLimiter(4, 40)}
+func newFilter(b *boardie, used *traffic, people *visitors, visitors int) *filter {
+	f := &filter{b: b, used: used, people: people, visitors: visitors, places: map[string]*place{}, writes: rate.NewLimiter(4, 40)}
 	f.live, f.kept = newLive(b, used), newCache()
 	f.live.changed = f.kept.changed
 	to := &url.URL{Scheme: "http", Host: inside}
@@ -218,8 +220,9 @@ func (f *filter) ServeHTTP(to http.ResponseWriter, r *http.Request) {
 	}
 	f.used.add(overhead, w.price)
 
+	address := from(r)
 	f.mu.Lock()
-	p := f.place(from(r))
+	p := f.place(address)
 	f.mu.Unlock()
 	if !p.reads.Allow() {
 		refuse(w, http.StatusTooManyRequests, "Too many requests. Wait a moment and try again.")
@@ -267,8 +270,11 @@ func (f *filter) ServeHTTP(to http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusForbidden, off)
 		return
 	}
-	if method != http.MethodGet && !f.write(w, r, p) {
-		return
+	if method != http.MethodGet {
+		if !f.write(w, r, p) {
+			return
+		}
+		f.people.wrote(address, time.Now())
 	}
 	switch {
 	case oneBoard.MatchString(r.URL.Path):
@@ -278,15 +284,26 @@ func (f *filter) ServeHTTP(to http.ResponseWriter, r *http.Request) {
 			refuse(w, http.StatusTooManyRequests, "The demo is full right now.")
 			return
 		}
-		if err := f.live.join(to, r, func() { f.leave(p) }); err != nil {
-			slog.Warn("a visitor couldn't follow the board", "error", err)
+		f.mu.Lock()
+		site, others := p.site, p.live > 1
+		f.mu.Unlock()
+		counts := f.people.came(r, address, site, others, time.Now())
+		leave := func() {
 			f.leave(p)
+			if counts {
+				f.people.left(address, time.Now())
+			}
+		}
+		if err := f.live.join(to, r, leave); err != nil {
+			slog.Warn("a visitor couldn't follow the board", "error", err)
+			leave()
 			w.WriteHeader(http.StatusInternalServerError)
 		}
 		return
 	case strings.HasPrefix(r.URL.Path, "/b/"):
 		f.mu.Lock()
 		none := f.open >= f.visitors
+		p.site = site(r)
 		f.mu.Unlock()
 		if none {
 			sorry(w, "The demo is full right now", "Try again in a few minutes.")

@@ -9,6 +9,7 @@ import (
 	"image/gif"
 	"image/jpeg"
 	"image/png"
+	"io"
 	"runtime"
 	"testing"
 )
@@ -116,5 +117,33 @@ func TestLargeAndClearImages(t *testing.T) {
 	}
 	if r, _, _, _ := img.At(5, 5).RGBA(); r>>8 < 250 || img.Bounds().Dx() != 40 {
 		t.Fatalf("%v %v", img.At(5, 5), img.Bounds())
+	}
+}
+
+// Opening one takes whole rows on top of the image itself.
+func TestVeryWideImages(t *testing.T) {
+	for _, c := range []struct {
+		w, h  int
+		opens bool
+	}{{7_800_000, 1, false}, {1, 7_800_000, false}, {mostSide + 1, 1, false}, {mostSide, 100, true}, {100, mostSide, true}} {
+		var b bytes.Buffer
+		if err := png.Encode(&b, image.NewNRGBA64(image.Rect(0, 0, c.w, c.h))); err != nil {
+			t.Fatal(err)
+		}
+		file := bytes.NewReader(b.Bytes())
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		preview := shrink(file, pictures["image/png"], nil)
+		s := &Service{turn: make(chan struct{}, 1)}
+		file.Seek(0, io.SeekStart)
+		face, err := s.Square(t.Context(), file)
+		runtime.ReadMemStats(&after)
+		if (preview != nil) != c.opens || (face != nil) != c.opens || (err == nil) != c.opens {
+			t.Errorf("%d by %d: preview %v, face %v, %v", c.w, c.h, preview != nil, face != nil, err)
+		}
+		mb := (after.TotalAlloc - before.TotalAlloc) >> 20
+		if mb > 130 || !c.opens && mb > 1 { // 50 MB for the image, and it is opened twice
+			t.Errorf("%d by %d used %d MB", c.w, c.h, mb)
+		}
 	}
 }

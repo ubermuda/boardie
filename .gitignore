@@ -13,3 +13,4 @@ compose.override.yaml
 /backups/
 /bin/
 /dist/
+/.servers/

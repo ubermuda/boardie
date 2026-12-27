@@ -57,6 +57,9 @@ visit slower, 0.6 instead of 0.3 s in Lighthouse, because browsers need a second
 
 `fly apps restart` puts the board back before the hour, for example to remove something.
 
+The names in `DEMO_ALSO` lead to the demo for now, with a temporary redirect. Each needs a
+certificate (`fly certs add <name>`), and DNS records that point to the app.
+
 `fly ssh console -C "demo visitors"` shows how many came in the last 30 days. Checks of your own
 don't count when they send the header `X-Demo-Check: 1`.
 

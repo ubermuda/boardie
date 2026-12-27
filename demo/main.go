@@ -19,6 +19,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -73,6 +74,7 @@ func run() error {
 	}
 	defer b.stop()
 	f := newFilter(b, used, people, int(number("DEMO_VISITORS", 200)))
+	f.home, f.also = os.Getenv("DEMO_HOME"), strings.Fields(os.Getenv("DEMO_ALSO"))
 	b.back = func() {
 		f.guests.back()
 		f.live.back()

@@ -13,3 +13,5 @@ compose.override.yaml
 /backups/
 /bin/
 /dist/
+/.servers/
+/fuzz/out/

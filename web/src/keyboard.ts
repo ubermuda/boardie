@@ -7,6 +7,10 @@ export function setLetters(on: boolean) {
   localStorage.setItem('letters', on ? '' : 'n')
 }
 
+/** Whether this is the shortcut `letter`, and not something typed or meant for what is on top. `inside` is how many dialogs it works in. */
+export const isShortcut = (e: KeyboardEvent, letter: string, inside = 0) => letters.value && e.key.toLowerCase() === letter && !e.metaKey && !e.ctrlKey && !e.altKey
+  && !/^(INPUT|TEXTAREA)$/.test((e.target as Element).tagName) && document.querySelectorAll('dialog[open], [role=menu]:not([inert], [inert] *)').length <= inside
+
 // On a phone the keyboard covers the page instead of making it shorter, so a field at
 // the bottom of a list would be written in without being seen. `--keys` is how much of
 // the bottom is covered: the app, an open dialog, and messages stay above that.

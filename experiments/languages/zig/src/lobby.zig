@@ -127,10 +127,16 @@ pub const Connection = struct {
             if (c.still.len > 0) return;
         }
         const f = if (c.file) |*f| f else return;
+        // For this call, only the socket itself can say not to wait. Everything else expects one that does.
+        const socket = c.stream.socket.handle;
+        const flags = linux.fcntl(socket, linux.F.GETFL, 0);
+        const no_wait: u32 = @bitCast(linux.O{ .NONBLOCK = true });
+        if (linux.errno(flags) != .SUCCESS or linux.errno(linux.fcntl(socket, linux.F.SETFL, flags | no_wait)) != .SUCCESS) return error.WriteFailed;
+        defer _ = linux.fcntl(socket, linux.F.SETFL, flags);
         // Not all at once, because others wait too.
         var turns: usize = 4;
         while (f.at < f.end and turns > 0) : (turns -= 1) {
-            const n = linux.sendfile(c.stream.socket.handle, f.from.handle, &f.at, @intCast(@min(f.end - @as(u64, @intCast(f.at)), 256 << 10)));
+            const n = linux.sendfile(socket, f.from.handle, &f.at, @intCast(@min(f.end - @as(u64, @intCast(f.at)), 256 << 10)));
             switch (linux.errno(n)) {
                 .SUCCESS => if (n == 0) return error.WriteFailed, // the file is shorter than it was
                 .INTR => {},

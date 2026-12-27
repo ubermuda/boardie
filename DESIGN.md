@@ -484,6 +484,8 @@ sharp corner on the faces in comments was tried and dropped.
   stays where it is.
 - What an extra for the season draws lies over the page and takes no clicks. It can move for
   as long as it is on, because somebody turned it on. Nothing turns itself on.
+- Snow that lies on something is behind whatever covers it: menus, windows, messages, and
+  what is being dragged. Only falling snow passes in front of menus.
 - ★ The bar of a checklist glides to its new length in 300 ms, whoever changed the items.
 - None of it for people who ask their device for less motion. A button that only starts
   motion isn't there for them.

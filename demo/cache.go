@@ -106,11 +106,15 @@ func (c *cache) room(a *answer, n int) bool {
 
 // The parts of a query that mean something. With any other one, the same answer would be made
 // and kept again.
-var asks = map[string][]string{"activity": {"after", "before", "unseen"}, "history": {"before"}}
+var asks = map[string][]string{"activity": {"after", "before", "unseen"}, "history": {"before"}, "cards": {"from"}}
 
 func onlyKnown(u *url.URL) string {
 	q, out := u.Query(), url.Values{}
-	for _, name := range asks[u.Path[strings.LastIndexByte(u.Path, '/')+1:]] {
+	names := asks[u.Path[strings.LastIndexByte(u.Path, '/')+1:]]
+	if strings.HasPrefix(u.Path, "/b/") {
+		names = []string{"files"} // for browsers that can't get them from the other address
+	}
+	for _, name := range names {
 		if q.Has(name) {
 			out.Set(name, q.Get(name))
 		}

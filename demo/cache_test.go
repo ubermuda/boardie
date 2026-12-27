@@ -86,6 +86,10 @@ func TestOnlyKnownQueries(t *testing.T) {
 	if asked("/api/v1/cards/1?a=1") == "" || asked("/api/v1/cards/1?a=2") != "" {
 		t.Error("the same card should be asked for once")
 	}
+	asked("/b/DEMO")
+	if s := asked("/b/DEMO?files=own&a=1"); s != "GET /b/DEMO?files=own Bearer visitors " {
+		t.Errorf("a page with the server's own files: got %q", s)
+	}
 	if s := asked("/api/v1/boards/DEMO/activity?a=1&before=5"); s != "GET /api/v1/boards/DEMO/activity?before=5 Bearer visitors " {
 		t.Errorf("got %q", s)
 	}

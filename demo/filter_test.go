@@ -66,7 +66,6 @@ func TestOnlyCardsCanChange(t *testing.T) {
 		{"GET", "/DEMO", 302},
 		{"GET", "/settings", 302},
 		{"GET", "/setup", 302},
-		{"GET", "/api/v1/agents", 403},
 		{"POST", "/api/v1/agents", 403},
 		{"POST", "/api/v1/setup", 403},
 		{"PATCH", "/api/v1/agents/1", 403},
@@ -132,6 +131,22 @@ func TestTexts(t *testing.T) {
 	f, _ := start(t, 10, 1e9)
 	if w := ask(f, "PATCH", "/api/v1/cards/1", `{"title":"h\u0074tp:\/\/example.com"}`); w.Code != 422 {
 		t.Errorf("a link written another way: got %d", w.Code)
+	}
+}
+
+func TestNobodyToAssign(t *testing.T) {
+	f, got := start(t, 10, 1e9)
+	if w := ask(f, "PATCH", "/api/v1/cards/1", `{"Assignee":"me"}`); w.Code != 422 || *got != "" {
+		t.Errorf("assigning a card: got %d", w.Code)
+	}
+	if w := ask(f, "GET", "/api/v1/agents", ""); w.Code != 200 || w.Body.String() != "[]" || *got != "" {
+		t.Errorf("the agents: got %d, %s", w.Code, w.Body)
+	}
+	for _, call := range []string{"GET /people", "PATCH /me", "PUT /me/picture", "POST /me/picture/gravatar", "POST /invites", "POST /invites/1/join", "PUT /boards/1/people/2", "GET /people/1/picture/2", "DELETE /session"} {
+		method, path, _ := strings.Cut(call, " ")
+		if w := ask(f, method, "/api/v1"+path, "{}"); w.Code != 403 || *got != "" {
+			t.Errorf("%s: got %d", call, w.Code)
+		}
 	}
 }
 

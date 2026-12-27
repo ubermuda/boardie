@@ -250,6 +250,11 @@ func (f *filter) ServeHTTP(to http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
+	if call == "GET /api/v1/agents" { // then the app doesn't offer them, or tell them who is writing
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, "[]")
+		return
+	}
 	ok := false
 	for _, a := range allowed {
 		ok = ok || a.MatchString(call)
@@ -424,6 +429,9 @@ func look(v any) string {
 			// Pieces of a text can make a link together, or a text that is too long.
 			if strings.EqualFold(k, "replace") {
 				return "Changing pieces of a description is turned off in the demo."
+			}
+			if strings.EqualFold(k, "assignee") { // there is nobody to choose
+				return "Assigning cards is turned off in the demo."
 			}
 			if why := look(x); why != "" {
 				return why

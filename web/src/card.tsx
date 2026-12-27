@@ -18,7 +18,7 @@ import { boardPath, canEdit, loadCard, loadHistory, mine, problem, role, run, se
 import { toast } from './toast'
 import type { ActorRef, Attachment, Card, Comment, HistoryEntry, Item, Member } from './types'
 import { Viewer } from './viewer'
-import { Act, Auto, Busy, By, Clip, Close, Dialog, Dots, Edit, focus, icon, plural, Plus, question, size, Speech, State, Text, Time, nameOf, list, useLeave, Mug, Wait, who, whose, Join } from './ui'
+import { Act, Auto, Busy, By, Clip, Close, Dialog, Dots, Edit, focus, icon, plural, Plus, question, size, Speech, State, Text, Time, nameOf, list, useLeave, Wait, who, whose, Join } from './ui'
 
 /** Opened from the Home Screen of an iPhone. Other browsers don't have this. */
 const inApp = !!(navigator as { standalone?: boolean }).standalone
@@ -310,7 +310,6 @@ function Comments({ id, all }: { id: string; all: Comment[] }) {
       {all.map((m) => <CommentLine key={m.id} card={id} m={m} />)}
       {others.map(({ who: a, on }) => <article key={keyOf(a)} class="cm now"><By a={a} /><div><div class="cmh"><strong>{who(a)}</strong><Whose a={a} />{a.automated && <Auto />}<span class="hint">{on === 'comment' ? 'is writing' : 'is thinking'}</span></div><div class="say"><Busy /></div></div></article>)}
       {!reads && <form class={'addc' + (open ? ' open' : '')} ref={form} onSubmit={post} onKeyDown={(e) => { if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); shut() } }}>
-        <Mug p={session.value.person!} class="s28" />
         <textarea class="field" aria-label="Write a comment" data-kept placeholder="Write a comment" rows={open ? 3 : 1} value={text} onFocus={() => setOpen(true)} onInput={(e) => { set(e.currentTarget.value); if (e.currentTarget.value.trim()) writing(id, 'comment'); else wrote(id, 'comment') }}
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) post(e) }} />
         {/* Always there, so that they stay right under the box while it opens and closes. */}

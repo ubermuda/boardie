@@ -274,7 +274,7 @@ func (f *filter) ServeHTTP(to http.ResponseWriter, r *http.Request) {
 		if !f.write(w, r, p) {
 			return
 		}
-		f.people.wrote(address, time.Now())
+		f.people.wrote(r, address, time.Now())
 	}
 	switch {
 	case oneBoard.MatchString(r.URL.Path):
@@ -285,13 +285,13 @@ func (f *filter) ServeHTTP(to http.ResponseWriter, r *http.Request) {
 			return
 		}
 		f.mu.Lock()
-		site, others := p.site, p.live > 1
+		site := p.site
 		f.mu.Unlock()
-		counts := f.people.came(r, address, site, others, time.Now())
+		hash, counts := f.people.came(r, address, site, time.Now())
 		leave := func() {
 			f.leave(p)
 			if counts {
-				f.people.left(address, time.Now())
+				f.people.left(hash, time.Now())
 			}
 		}
 		if err := f.live.join(to, r, leave); err != nil {

@@ -20,8 +20,10 @@ isn't part of the app, and nobody needs it for their own Boardie.
 - **Visitors are counted** without a script or a cookie, and only totals are kept, by day: how
   many came, how many changed something, the most pages open at once, the region where they came
   in, and the site whose link they followed. To know somebody again on the same day, a hash of
-  the address stays in memory, made with a secret that changes each day. People who share an
-  address count as one, and after a restart somebody can count twice.
+  the address, the browser's name and version, and its language stays in memory, made with a
+  secret that changes each day. All of that is in every request. People who share an address and
+  have the same browser count as one, and somebody with two browsers, or after a restart, can
+  count twice. At most 20 count for one address.
 
 | File | What it does |
 |---|---|

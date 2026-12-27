@@ -21,27 +21,29 @@ import (
 )
 
 // visitors counts who comes to the demo, by day. It keeps only totals. To know a visitor again
-// on the same day, it holds a hash of the address in memory, made with a secret that is new each
-// day and is never written anywhere.
+// on the same day, it holds a hash in memory of the address, and of the browser and language that
+// each request names. The secret for it is new each day and is never written anywhere.
 type visitors struct {
 	path string
 
 	mu      sync.Mutex
 	secret  maphash.Seed
 	today   map[uint64]person
-	online  int // pages
+	from    map[uint64]int // different browsers, by address
+	online  int            // pages
 	changed bool
 	days    []day // the last one is today
 }
 
 type person struct {
 	last  time.Time // when the last page was opened or closed
+	open  int       // pages
 	wrote bool
 }
 
 type day struct {
 	Day      string
-	Visitors int            // different addresses
+	Visitors int            // different people, as well as that can be told
 	Visits   int            // a new one starts after half an hour away
 	Wrote    int            // visitors who changed something
 	Online   int            // the most pages open at once
@@ -51,6 +53,7 @@ type day struct {
 
 const (
 	mostKnown = 50_000 // visitors of one day; the ones after that aren't counted
+	mostAlike = 20     // of them with the same address
 	mostNames = 40     // of sites in a day, and of regions; the rest is counted together
 	mostDays  = 400
 	away      = 30 * time.Minute
@@ -99,9 +102,24 @@ func (v *visitors) now(at time.Time) *day {
 		v.today, v.changed = nil, true
 	}
 	if v.today == nil {
-		v.today, v.secret = map[uint64]person{}, maphash.MakeSeed()
+		v.today, v.from, v.secret = map[uint64]person{}, map[uint64]int{}, maphash.MakeSeed()
 	}
 	return &v.days[len(v.days)-1]
+}
+
+// hash is the same for the same texts on the same day.
+func (v *visitors) hash(texts ...string) uint64 {
+	var h maphash.Hash
+	h.SetSeed(v.secret)
+	for _, s := range texts {
+		h.WriteString(s)
+		h.WriteByte(0)
+	}
+	return h.Sum64()
+}
+
+func (v *visitors) who(r *http.Request, address string) uint64 {
+	return v.hash(address, r.UserAgent(), r.Header.Get("Accept-Language"))
 }
 
 // site is the name of the site whose link was followed to a page.
@@ -125,11 +143,11 @@ func count(in map[string]int, name string) {
 }
 
 // came counts a visitor whose page has started to follow the board. It says whether they count,
-// and then left has to be called too.
-func (v *visitors) came(r *http.Request, address, site string, others bool, at time.Time) bool {
+// and then left has to be called too, with the hash.
+func (v *visitors) came(r *http.Request, address, site string, at time.Time) (hash uint64, counts bool) {
 	// Our own checks send this header.
 	if r.Header.Get("X-Demo-Check") != "" || robot.MatchString(r.UserAgent()) {
-		return false
+		return 0, false
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -137,15 +155,18 @@ func (v *visitors) came(r *http.Request, address, site string, others bool, at t
 	v.online++
 	v.changed = true
 	d.Online = max(d.Online, v.online)
-	k := maphash.String(v.secret, address)
+	k := v.who(r, address)
 	who, known := v.today[k]
 	if !known {
-		if len(v.today) >= mostKnown {
-			return true
+		// Anybody can make up names of browsers.
+		at := v.hash(address)
+		if len(v.today) >= mostKnown || v.from[at] >= mostAlike {
+			return k, true
 		}
+		v.from[at]++
 		d.Visitors++
 	}
-	if !known || !others && at.Sub(who.last) > away {
+	if !known || who.open == 0 && at.Sub(who.last) > away {
 		d.Visits++
 		region := r.Header.Get("Fly-Region")
 		if !host.MatchString(region) {
@@ -155,28 +176,29 @@ func (v *visitors) came(r *http.Request, address, site string, others bool, at t
 		count(d.Sites, cmp.Or(site, direct))
 	}
 	who.last = at
+	who.open++
 	v.today[k] = who
-	return true
+	return k, true
 }
 
-func (v *visitors) left(address string, at time.Time) {
+func (v *visitors) left(hash uint64, at time.Time) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	v.now(at)
 	v.online--
-	k := maphash.String(v.secret, address)
-	if who, ok := v.today[k]; ok {
+	if who, ok := v.today[hash]; ok { // not after midnight
 		who.last = at
-		v.today[k] = who
+		who.open--
+		v.today[hash] = who
 	}
 }
 
 // wrote counts a visitor who changes something, once a day.
-func (v *visitors) wrote(address string, at time.Time) {
+func (v *visitors) wrote(r *http.Request, address string, at time.Time) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	d := v.now(at)
-	k := maphash.String(v.secret, address)
+	k := v.who(r, address)
 	if who, ok := v.today[k]; ok && !who.wrote {
 		who.wrote = true
 		v.today[k] = who

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -12,23 +13,60 @@ import (
 
 var noon = time.Date(2027, 1, 5, 12, 0, 0, 0, time.UTC)
 
-func (v *visitors) visit(address, site string, at time.Time) bool {
+func with(browser, language string) *http.Request {
 	r := httptest.NewRequest("GET", "/api/v1/events", nil)
 	r.Header.Set("Fly-Region", "fra")
-	return v.came(r, address, site, false, at)
+	r.Header.Set("User-Agent", browser)
+	r.Header.Set("Accept-Language", language)
+	return r
+}
+
+func (v *visitors) visit(address, site string, at time.Time) bool {
+	_, counts := v.came(with("Firefox", "en"), address, site, at)
+	return counts
+}
+
+func (v *visitors) gone(r *http.Request, address string, at time.Time) { v.left(v.who(r, address), at) }
+
+func TestVisitorsWithOneAddress(t *testing.T) {
+	v := openVisitors(filepath.Join(t.TempDir(), "visitors.json"))
+	for _, r := range []*http.Request{with("Firefox", "en"), with("Chrome", "en"), with("Chrome", "fr"), with("Chrome", "fr")} {
+		v.came(r, "192.0.2.1", "", noon)
+	}
+	v.wrote(with("Chrome", "fr"), "192.0.2.1", noon)
+	if d := v.days[0]; d.Visitors != 3 || d.Visits != 3 || d.Wrote != 1 || d.Online != 4 {
+		t.Errorf("three browsers, one with two pages: %+v", d)
+	}
+
+	// One is away for an hour while the others stay.
+	v.gone(with("Firefox", "en"), "192.0.2.1", noon)
+	v.came(with("Firefox", "en"), "192.0.2.1", "", noon.Add(time.Hour))
+	v.came(with("Chrome", "en"), "192.0.2.1", "", noon.Add(time.Hour))
+	if d := v.days[0]; d.Visitors != 3 || d.Visits != 4 {
+		t.Errorf("after an hour: %+v", d)
+	}
+
+	// Made-up browsers don't count without end, and don't get in the way of other addresses.
+	for i := range 60_000 {
+		v.came(with(fmt.Sprint("Browser ", i), "en"), "192.0.2.1", "", noon)
+	}
+	v.visit("192.0.2.2", "", noon)
+	if d := v.days[0]; d.Visitors != mostAlike+1 || len(v.today) != mostAlike+1 {
+		t.Errorf("%d visitors, %d in memory", d.Visitors, len(v.today))
+	}
 }
 
 func TestVisitorsOfADay(t *testing.T) {
 	v := openVisitors(filepath.Join(t.TempDir(), "visitors.json"))
 	v.visit("192.0.2.1", "news.example", noon)
 	v.visit("192.0.2.2", "", noon)
-	v.left("192.0.2.1", noon.Add(time.Minute))
+	v.gone(with("Firefox", "en"), "192.0.2.1", noon.Add(time.Minute))
 	v.visit("192.0.2.1", "news.example", noon.Add(2*time.Minute)) // only connected again
-	v.left("192.0.2.1", noon.Add(3*time.Minute))
+	v.gone(with("Firefox", "en"), "192.0.2.1", noon.Add(3*time.Minute))
 	v.visit("192.0.2.1", "", noon.Add(time.Hour))
-	v.wrote("192.0.2.1", noon.Add(time.Hour))
-	v.wrote("192.0.2.1", noon.Add(time.Hour))
-	v.wrote("192.0.2.9", noon) // never opened the board
+	v.wrote(with("Firefox", "en"), "192.0.2.1", noon.Add(time.Hour))
+	v.wrote(with("Firefox", "en"), "192.0.2.1", noon.Add(time.Hour))
+	v.wrote(with("Firefox", "en"), "192.0.2.9", noon) // never opened the board
 	want := "{2027-01-05 2 3 1 2 map[fra:3] map[news.example:1 no link, or not said:2]}"
 	if got := fmt.Sprint(v.days[0]); got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
@@ -110,7 +148,7 @@ func TestWhoCounts(t *testing.T) {
 		r := httptest.NewRequest("GET", "/api/v1/events", nil)
 		name, value, _ := strings.Cut(header, ": ")
 		r.Header.Set(name, value)
-		if got := v.came(r, "192.0.2.1", "", false, noon); got != want {
+		if _, got := v.came(r, "192.0.2.1", "", noon); got != want {
 			t.Errorf("%s: %v", header, got)
 		}
 	}

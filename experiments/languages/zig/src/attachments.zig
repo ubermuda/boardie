@@ -43,6 +43,8 @@ pub const Attachments = struct {
     most_mb: u32,
     /// Only one image is opened at a time.
     turn: Io.Mutex = .init,
+    /// Those that take little don't wait for the others.
+    quick_turn: Io.Mutex = .init,
 
     pub fn init(a: Allocator, gpa: Allocator, r: R, b: *boards.Boards, files: Files, most_mb: u32) E!Attachments {
         const c = try b.db.read(r);
@@ -95,8 +97,9 @@ pub const Attachments = struct {
     }
 
     fn shrink(x: *Attachments, io: Io, kind: image.Kind, bytes: []const u8, square_it: bool) ?[]u8 {
-        x.turn.lockUncancelable(io);
-        defer x.turn.unlock(io);
+        const turn = if (image.quick(kind, bytes)) &x.quick_turn else &x.turn;
+        turn.lockUncancelable(io);
+        defer turn.unlock(io);
         return image.shrink(std.heap.page_allocator, x.gpa, kind, bytes, square_it);
     }
 

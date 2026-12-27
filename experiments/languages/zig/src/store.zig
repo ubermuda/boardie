@@ -844,8 +844,19 @@ pub fn pruneClients(c: C, r: R, old: m.Time) E!void {
     , .{old});
 }
 
-pub fn document(c: C, r: R, id: []const u8, now: m.Time) E!?[]const u8 {
-    return c.maybe(r, []const u8, "SELECT record FROM oauth_documents WHERE id = ?1 AND expires_at > ?2", .{ id, now });
+const Document = struct { record: []const u8, expires_at: m.Time };
+
+pub fn document(c: C, r: R, id: []const u8) E!?Document {
+    return c.maybe(r, Document, "SELECT record, expires_at FROM oauth_documents WHERE id = ?1", .{id});
+}
+
+pub fn deleteDocument(c: C, r: R, id: []const u8) E!void {
+    _ = try c.run(r, "DELETE FROM oauth_documents WHERE id = ?1", .{id});
+}
+
+/// Ends what lets a program get new access.
+pub fn endClient(c: C, r: R, id: []const u8) E!void {
+    _ = try c.run(r, "UPDATE oauth_grants SET active = false WHERE kind = 'refresh' AND client_id = ?1", .{id});
 }
 
 pub fn documentsOf(c: C, r: R, domain: []const u8) E!i64 {

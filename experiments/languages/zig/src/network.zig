@@ -53,11 +53,20 @@ pub const Address = struct {
         return std.mem.allEqual(u8, a.b[0..15], 0) and a.b[15] == 1;
     }
 
-    /// Whether it is inside a network that others can't see, this machine, or nothing at all.
-    pub fn private(a: Address) bool {
-        if (a.near() or std.mem.allEqual(u8, &a.b, 0)) return true;
-        const x = a.four() orelse return a.b[0] == 0xff;
-        return x[0] == 0 or x[0] >= 224 or (x[0] == 100 and x[1] & 0xc0 == 64);
+    /// Whether it is no ordinary address on the internet: inside a network, this machine, or kept for
+    /// something else, such as forms of IPv6 that lead to IPv4. The list is that of the Go server's library.
+    pub fn special(a: Address) bool {
+        const all = if (a.four() != null) &[_][]const u8{
+            "0.0.0.0/8",       "10.0.0.0/8",    "100.64.0.0/10",   "127.0.0.0/8",     "169.254.0.0/16", "172.16.0.0/12",
+            "192.0.0.0/24",    "192.0.2.0/24",  "192.31.196.0/24", "192.52.193.0/24", "192.88.99.0/24", "192.168.0.0/16",
+            "192.175.48.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24",  "224.0.0.0/4",    "240.0.0.0/4",
+        } else &[_][]const u8{
+            "::/96",     "64:ff9b::/96",      "64:ff9b:1::/48", "100::/64",  "100:0:0:1::/64", "2001::/23", "2001:db8::/32",
+            "2002::/16", "2620:4f:8000::/48", "3fff::/20",      "5f00::/16", "fc00::/7",       "fe80::/10", "fec0::/10",
+            "ff00::/8",
+        };
+        for (all) |x| if (Range.parse(x).?.has(a)) return true;
+        return false;
     }
 
     /// What visitors are counted by: one connection to the internet often has a whole /64 of IPv6.
@@ -92,6 +101,23 @@ pub const Range = struct {
         return r.bits == 0 or (x ^ y) >> @intCast(128 - @as(u16, r.bits)) == 0;
     }
 };
+
+/// The site that an address belongs to, as whoever has the domain can make up any name in it. It is a
+/// guess, without the list of all endings: sites that share one count as the same.
+pub fn site(url: []const u8) []const u8 {
+    const uri = std.Uri.parse(url) catch return url;
+    const host = std.mem.trimEnd(u8, switch (uri.host orelse return url) {
+        inline else => |s| s,
+    }, ".");
+    if (Address.parse(host) != null or std.mem.startsWith(u8, host, "[")) return host;
+    var parts = std.mem.splitBackwardsScalar(u8, host, '.');
+    const last = parts.next().?;
+    const second = parts.next() orelse return host;
+    // Such as co.uk.
+    if (last.len == 2 and second.len <= 3) _ = parts.next();
+    const before = parts.rest().len;
+    return if (before == 0) host else host[before + 1 ..];
+}
 
 pub const Reason = enum { outside, proxy, hidden, address };
 
@@ -238,4 +264,33 @@ test "gateways" {
     try std.testing.expectEqual(2, out.items.len);
     try std.testing.expect(out.items[0].eql(Address.parse("172.30.0.1").?));
     try std.testing.expect(out.items[1].eql(Address.parse("fd4d:7c1e::1").?));
+}
+
+test "addresses that strangers can't choose" {
+    const t = std.testing;
+    for ([_][]const u8{
+        "0.0.0.0",         "10.1.2.3",        "100.64.0.1",         "127.0.0.1",       "169.254.169.254", "172.31.0.1",   "192.0.0.8",
+        "192.0.2.1",       "192.31.196.1",    "192.52.193.1",       "192.88.99.1",     "192.168.1.1",     "192.175.48.1", "198.19.0.1",
+        "198.51.100.1",    "203.0.113.1",     "224.0.0.1",          "255.255.255.255", "::",              "::1",          "::7f00:2",
+        "::ffff:10.1.2.3", "64:ff9b::7f00:1", "64:ff9b:1::a01:203", "100::1",          "2001::1",         "2001:db8::1",  "2002:a01:203::1",
+        "3fff::1",         "5f00::1",         "fd00::1",            "fe80::1",         "fec0::1",         "ff02::1",
+    }) |s| t.expect(Address.parse(s).?.special()) catch |e| {
+        std.debug.print("{s}\n", .{s});
+        return e;
+    };
+    for ([_][]const u8{ "93.184.216.34", "1.1.1.1", "100.128.0.1", "172.32.0.1", "192.0.1.1", "198.20.0.1", "::ffff:1.1.1.1", "2606:4700::1111", "2a00:1450::1", "2003::1" }) |s| try t.expect(!Address.parse(s).?.special());
+}
+
+test site {
+    const t = std.testing;
+    for ([_][2][]const u8{
+        .{ "https://agent.example/c.json", "agent.example" },
+        .{ "https://a.b.agent.example:8443/c.json", "agent.example" },
+        .{ "https://a.b.agent.example./c.json", "agent.example" },
+        .{ "https://a.b.co.uk/x", "b.co.uk" },
+        .{ "https://co.uk/x", "co.uk" },
+        .{ "https://localhost/x", "localhost" },
+        .{ "https://93.184.216.34/x", "93.184.216.34" },
+        .{ "https://[2606:4700::1]/x", "[2606:4700::1]" },
+    }) |x| try t.expectEqualStrings(x[1], site(x[0]));
 }

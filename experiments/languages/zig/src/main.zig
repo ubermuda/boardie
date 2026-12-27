@@ -850,8 +850,6 @@ pub const App = struct {
                 continue;
             };
             std.posix.setsockopt(stream.socket.handle, std.posix.IPPROTO.TCP, std.posix.TCP.NODELAY, std.mem.asBytes(&@as(c_int, 1))) catch {};
-            // Somebody who takes nothing for a minute has left, or wants to use up the memory.
-            std.posix.setsockopt(stream.socket.handle, std.posix.IPPROTO.TCP, linux.TCP.USER_TIMEOUT, std.mem.asBytes(&@as(c_int, 60_000))) catch {};
             app.lobby.enter(Connection.new(app.gpa, stream) catch {
                 stream.close(app.io);
                 continue;
@@ -931,7 +929,9 @@ pub const App = struct {
         out.again = again;
         out.last_try = now - c.asked.? >= patience;
         var http: std.http.Server = .init(in, &out.writer);
-        reader.allow(30);
+        // All of it is there already, or it is too large to be. Then it has to be counted before a thread
+        // waits for the rest: see hold.
+        reader.allow(0);
         var request = http.receiveHead() catch return .gone;
         if (app.stopping.load(.acquire)) return .gone;
         _ = app.busy.fetchAdd(1, .acq_rel);
@@ -947,7 +947,7 @@ pub const App = struct {
             if (e == error.OutOfMemory and !out.began()) {
                 request.head.keep_alive = false;
                 request.head.expect = null;
-                request.respond("{\"title\":\"Service Unavailable\",\"status\":503,\"detail\":\"" ++ too_busy ++ "\"}", .{ .status = .service_unavailable, .extra_headers = &.{ .{ .name = "content-type", .value = "application/problem+json" }, .{ .name = "retry-after", .value = "5" } } }) catch return .gone;
+                request.respond("{\"title\":\"Service Unavailable\",\"status\":503,\"detail\":\"" ++ rules.too_busy ++ "\"}", .{ .status = .service_unavailable, .extra_headers = &.{ .{ .name = "content-type", .value = "application/problem+json" }, .{ .name = "retry-after", .value = "5" } } }) catch return .gone;
                 return .last;
             }
             // Not in one step: Zig 0.17.1 gets that wrong in a debug build, because of the counting above.
@@ -1088,7 +1088,6 @@ pub const App = struct {
         // Agents say who they are before anything they send is read, because it can be large: a file
         // is sent as text.
         const agent: ?boards.Actor = if (eql(u8, path, "/mcp")) mcp.who(app, &r, h, peer) catch |e| return failure(&r, &request, e) else null;
-        if (agent != null) from.allow(120);
         var held: Held = .{ .out = request.out };
         defer app.letGo(&held);
         const body = app.read(&r, &request, h, peer, agent, &held) catch |e| {
@@ -1102,17 +1101,19 @@ pub const App = struct {
         return app.send(&r, &request, reply, h);
     }
 
-    /// Whether a request says only once, and clearly, how long it is. Something in front of this server
-    /// could otherwise see another request in it.
+    /// Whether a request says only once, and clearly, how long it is and which server it is for. Something
+    /// in front of this server could otherwise see another request in it. Go refuses the same.
     fn clear(head: []const u8) bool {
         var lines = std.mem.splitSequence(u8, head, "\r\n");
-        _ = lines.first();
+        const newer = std.mem.endsWith(u8, lines.first(), " HTTP/1.1");
         var sized: usize = 0;
+        var hosts: usize = 0;
         while (lines.next()) |line| {
             if (line.len == 0) break;
             const colon = std.mem.findScalar(u8, line, ':') orelse return false;
-            for (line[0..colon]) |c| if (c <= ' ' or c == 0x7f) return false;
-            for (line[colon..]) |c| if (c == '\r' or c == '\n' or c == 0) return false;
+            if (colon == 0) return false;
+            for (line[0..colon]) |c| if (!std.ascii.isAlphanumeric(c) and std.mem.findScalar(u8, "!#$%&'*+-.^_`|~", c) == null) return false;
+            for (line[colon..]) |c| if ((c < ' ' and c != '\t') or c == 0x7f) return false;
             if (Headers.of(line, "content-length")) |n| {
                 sized += 1;
                 if (n.len == 0) return false;
@@ -1120,9 +1121,12 @@ pub const App = struct {
             } else if (Headers.of(line, "transfer-encoding")) |x| {
                 sized += 1;
                 if (!std.ascii.eqlIgnoreCase(x, "chunked")) return false;
+            } else if (Headers.of(line, "host")) |x| {
+                hosts += 1;
+                for (x) |c| if (!std.ascii.isAlphanumeric(c) and std.mem.findScalar(u8, "!$%&()*+,-.:;=[]'_~", c) == null) return false;
             }
         }
-        return sized <= 1;
+        return sized <= 1 and (hosts == 1 or (hosts == 0 and !newer));
     }
 
     /// Reads what comes with a request. Large ones are only for those who are known, and all of them
@@ -1142,7 +1146,10 @@ pub const App = struct {
         }
         const too_large = if (agent != null) "This message is too large. " ++ mcp.too_much else "The request is too large.";
         if ((length orelse 0) > most) return r.fail(413, "{s}", .{too_large});
-        if (most > max_unknown_body and (length orelse most) > max_unknown_body) try app.hold(r, who.?.person, @intCast(length orelse most), held);
+        if (most > max_unknown_body and (length orelse most) > max_unknown_body) {
+            try app.hold(r, who.?.person, @intCast(length orelse most), held);
+            request.from.allow(if (agent != null) 120 else 30);
+        }
         var body = Body.init(request.http, &.{}, most) catch return error.Gone;
         if (length) |n| {
             const all = try r.a.alloc(u8, @intCast(n));
@@ -1174,9 +1181,7 @@ pub const App = struct {
         const all = app.held.load(.monotonic);
         const its = app.large.get(person[0..36].*) orelse Large{};
         if (its.requests == max_large_each or app.larges == max_large or its.size + size > max_held_each or all + size > max_held) {
-            r.later = held.out.canWait(r);
-            try r.header("retry-after", "5");
-            return r.fail(503, too_busy, .{});
+            return r.busy();
         }
         try app.large.put(app.gpa, person[0..36].*, .{ .requests = its.requests + 1, .size = its.size + size });
         app.larges += 1;
@@ -1203,7 +1208,7 @@ pub const App = struct {
         app.large_lock.lockUncancelable(app.io);
         defer app.large_lock.unlock(app.io);
         if (app.files_held + size > max_files) {
-            r.later = held.out.canWait(r);
+            r.later = true;
             return r.fail(503, "The server is busy with other large answers. Wait a moment and try again.", .{});
         }
         app.files_held += size;
@@ -1222,8 +1227,6 @@ pub const App = struct {
         app.files_held -= c.file_size;
         c.file_size = 0;
     }
-
-    const too_busy = "The server is busy. Wait a moment and try again.";
 
     /// What Go's tests do inside its app. This isn't in a normal build.
     fn testing(app: *App, r: *Request, asked: Query) !void {
@@ -1404,7 +1407,7 @@ pub const App = struct {
 
     fn failure(r: *Request, request: *const Incoming, e: E) !void {
         if (e == error.OutOfMemory) return e;
-        if (r.later) return error.Later;
+        if (r.later and request.out.canWait(r)) return error.Later;
         const Problem = struct { title: []const u8, status: u16, detail: []const u8, errors: ?[]const struct { message: []const u8 } };
         const status: std.http.Status = @fromBackingInt(@intCast(r.status));
         const body = try rules.json(r.a, Problem{
@@ -1996,7 +1999,7 @@ pub const App = struct {
 
     fn follow(app: *App, r: *Request, h: Headers, q: Query, peer: network.Address) E!*Stream {
         // Listening starts first, so nothing falls between that and what is read.
-        const news = app.boards.hub.join(app.io, app.streams_most) orelse return r.fail(503, too_busy, .{});
+        const news = app.boards.hub.join(app.io, app.streams_most) orelse return r.fail(503, rules.too_busy, .{});
         errdefer app.boards.hub.leave(app.io);
         const v = (try app.enter(r, "GET", q, h, "", peer)).v;
         if (v.failed) return stranger(r);
@@ -2072,6 +2075,8 @@ test {
     _ = @import("attachments.zig");
     _ = @import("mail.zig");
     _ = @import("gravatar.zig");
+    _ = @import("description.zig");
+    _ = @import("fetch.zig");
     _ = updates;
     _ = reference;
 }

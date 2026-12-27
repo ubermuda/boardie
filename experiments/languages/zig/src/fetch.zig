@@ -3,7 +3,8 @@ const std = @import("std");
 const Io = std.Io;
 const net = Io.net;
 const rules = @import("rules.zig");
-const Address = @import("network.zig").Address;
+const network = @import("network.zig");
+const Address = network.Address;
 
 pub const Ask = struct {
     url: []const u8,
@@ -27,34 +28,87 @@ pub const Answer = struct {
     body: []const u8,
     /// The sites whose pages can use it.
     allows: []const u8 = "",
+    kind: []const u8 = "",
+    /// How long it may be kept.
+    cache: []const u8 = "",
     /// Where it is, when that is somewhere else.
     location: []const u8 = "",
 };
 
+/// Something that asks other servers, for one request. It trusts what this machine trusts now. The library
+/// reads the certificates only once, and only when it makes the connection itself. After that it would
+/// judge all others by the time of that moment, and refuse what was made later.
+pub fn client(gpa: std.mem.Allocator, io: Io) !std.http.Client {
+    var c: std.http.Client = .{ .allocator = gpa, .io = io };
+    errdefer c.ca_bundle.deinit(gpa);
+    const now = Io.Clock.real.now(io);
+    try c.ca_bundle.rescan(gpa, io, now);
+    c.now = now;
+    return c;
+}
+
+/// How many requests may wait for another server at a time. Each keeps a thread, and that server can take
+/// as long as it likes.
+const most = 32;
+/// How many of them for addresses that strangers chose, as with the Go server's library, and how many of
+/// those for one site.
+const most_strangers = 16;
+const most_each = 4;
+
 pub const Fetch = struct {
-    client: std.http.Client,
+    gpa: std.mem.Allocator,
+    io: Io,
+    lock: Io.Mutex = .init,
+    waiting: u32 = 0,
+    /// The sites that strangers wait for. Nobody waits where it is 0.
+    sites: [most_strangers]u64 = @splat(0),
 
     pub fn init(gpa: std.mem.Allocator, io: Io) Fetch {
-        return .{ .client = .{ .allocator = gpa, .io = io } };
+        return .{ .gpa = gpa, .io = io };
+    }
+
+    /// Takes a place among those who wait. What strangers choose never takes the place of anything else.
+    fn enter(f: *Fetch, site: u64) error{Busy}!usize {
+        f.lock.lockUncancelable(f.io);
+        defer f.lock.unlock(f.io);
+        if (site == 0) {
+            if (f.waiting == most) return error.Busy;
+            f.waiting += 1;
+            return 0;
+        }
+        var same: usize = 0;
+        for (f.sites) |x| same += @intFromBool(x == site);
+        if (same >= most_each) return error.Busy;
+        const place = std.mem.findScalar(u64, &f.sites, 0) orelse return error.Busy;
+        f.sites[place] = site;
+        return place;
+    }
+
+    fn leave(f: *Fetch, site: u64, place: usize) void {
+        f.lock.lockUncancelable(f.io);
+        defer f.lock.unlock(f.io);
+        if (site == 0) f.waiting -= 1 else f.sites[place] = 0;
     }
 
     const Job = struct {
-        client: *std.http.Client,
+        gpa: std.mem.Allocator,
+        io: Io,
         a: std.mem.Allocator,
         ask: Ask,
         done: Io.Event = .unset,
 
         fn run(j: *Job) anyerror!Answer {
-            defer j.done.set(j.client.io);
+            defer j.done.set(j.io);
             // Nothing is read past the limit.
             const room = try j.a.alloc(u8, j.ask.limit);
             var out: Io.Writer = .fixed(room);
             const uri: std.Uri = try .parse(j.ask.url);
-            var given: ?*std.http.Client.Connection = null;
-            if (j.ask.stranger) given = try public(j.client, j.a, uri);
+            var c = try client(j.gpa, j.io);
+            defer c.deinit();
+            const given = if (j.ask.stranger) try public(&c, j.a, uri) else null;
             const method: std.http.Method = if (j.ask.form != null) .POST else .GET;
             const headers = [_]std.http.Header{ .{ .name = "accept", .value = j.ask.accept }, .{ .name = "origin", .value = j.ask.origin } };
-            var request = try j.client.request(method, uri, .{
+            var request = c.request(method, uri, .{
                 .connection = given,
                 .redirect_behavior = if (j.ask.stranger or j.ask.form != null) .not_allowed else if (j.ask.follow) @fromBackingInt(3) else .unhandled,
                 .keep_alive = false,
@@ -65,29 +119,34 @@ pub const Fetch = struct {
                     .content_type = if (j.ask.form != null) .{ .override = "application/x-www-form-urlencoded" } else .omit,
                 },
                 .extra_headers = headers[0..if (j.ask.origin.len > 0) 2 else 1],
-            });
+            }) catch |e| {
+                if (given) |x| c.connection_pool.release(x, j.io);
+                return e;
+            };
             defer request.deinit();
             if (j.ask.form) |form| try request.sendBodyComplete(try j.a.dupe(u8, form)) else try request.sendBodiless();
             var redirects: [4096]u8 = undefined;
             var response = try request.receiveHead(&redirects);
-            const status = @backingInt(response.head.status);
             // What the head holds is gone once the rest is read.
-            var allows: []const u8 = "";
-            const location = if (response.head.location) |l| try j.a.dupe(u8, l) else "";
+            var answer: Answer = .{ .status = @backingInt(response.head.status), .body = "" };
+            if (response.head.location) |l| answer.location = try j.a.dupe(u8, l);
             var lines = std.mem.splitSequence(u8, response.head.bytes, "\r\n");
             while (lines.next()) |line| {
                 const colon = std.mem.findScalar(u8, line, ':') orelse continue;
-                if (std.ascii.eqlIgnoreCase(line[0..colon], "access-control-allow-origin")) allows = try j.a.dupe(u8, std.mem.trim(u8, line[colon + 1 ..], " \t"));
+                inline for (.{ .{ "access-control-allow-origin", "allows" }, .{ "content-type", "kind" }, .{ "cache-control", "cache" } }) |x| {
+                    if (std.ascii.eqlIgnoreCase(line[0..colon], x[0])) @field(answer, x[1]) = try j.a.dupe(u8, std.mem.trim(u8, line[colon + 1 ..], " \t"));
+                }
             }
             var transfer: [1024]u8 = undefined;
             _ = response.reader(&transfer).streamRemaining(&out) catch |e| return if (e == error.WriteFailed) error.TooLarge else e;
-            return .{ .status = status, .body = out.buffered(), .allows = allows, .location = location };
+            answer.body = out.buffered();
+            return answer;
         }
 
         /// Connects to the server of an address, unless that is inside a network. The name is only
         /// looked up once, so it can't lead somewhere else after the check.
-        fn public(client: *std.http.Client, a: std.mem.Allocator, uri: std.Uri) !*std.http.Client.Connection {
-            const io = client.io;
+        fn public(c: *std.http.Client, a: std.mem.Allocator, uri: std.Uri) !*std.http.Client.Connection {
+            const io = c.io;
             var b: [net.HostName.max_len]u8 = undefined;
             const host: net.HostName = .{ .bytes = try a.dupe(u8, (try net.HostName.fromUri(uri, &b)).bytes) };
             const tls = std.mem.eql(u8, uri.scheme, "https");
@@ -95,26 +154,53 @@ pub const Fetch = struct {
             var room: [16]net.HostName.LookupResult = undefined;
             var found: Io.Queue(net.HostName.LookupResult) = .init(&room);
             try host.lookup(io, &found, .{ .port = port });
-            var to: ?Address = null;
+            var problem: anyerror = error.NoAddress;
             while (found.getOneUncancelable(io)) |x| switch (x) {
                 .address => |ip| {
                     const address: Address = .from(ip);
-                    if (address.private()) return error.InsideANetwork;
-                    if (to == null) to = address;
+                    if (address.special()) {
+                        problem = error.InsideANetwork;
+                        continue;
+                    }
+                    const at = try std.fmt.allocPrint(a, "{f}", .{address});
+                    // Many have an address of IPv6 too, and not every server can reach those.
+                    return c.connectTcpOptions(.{ .host = .{ .bytes = at }, .port = port, .protocol = if (tls) .tls else .plain, .proxied_host = host, .proxied_port = port }) catch |e| {
+                        if (e == error.Canceled) return e;
+                        problem = e;
+                        continue;
+                    };
                 },
                 .canonical_name => {},
             } else |_| {}
-            const at = try std.fmt.allocPrint(a, "{f}", .{to orelse return error.NoAddress});
-            return client.connectTcpOptions(.{ .host = .{ .bytes = at }, .port = port, .protocol = if (tls) .tls else .plain, .proxied_host = host, .proxied_port = port });
+            return problem;
         }
     };
 
     /// Asks, and waits a limited time for the whole answer.
     pub fn get(f: *Fetch, r: *rules.Request, ask: Ask) !Answer {
-        var job: Job = .{ .client = &f.client, .a = r.a, .ask = ask };
+        const site = if (ask.stranger) std.hash.Wyhash.hash(0, network.site(try std.ascii.allocLowerString(r.a, ask.url))) | 1 else 0;
+        const place = try f.enter(site);
+        defer f.leave(site, place);
+        var job: Job = .{ .gpa = f.gpa, .io = f.io, .a = r.a, .ask = ask };
         var future = try r.io.concurrent(Job.run, .{&job});
         job.done.waitTimeout(r.io, .{ .duration = .{ .raw = .fromSeconds(ask.seconds), .clock = .awake } }) catch {};
         // Stops it when it is still busy.
         return future.cancel(r.io);
     }
 };
+
+test "how many wait for other servers" {
+    const t = std.testing;
+    var f: Fetch = .init(t.allocator, t.io);
+    for (0..most) |_| _ = try f.enter(0);
+    try t.expectError(error.Busy, f.enter(0));
+    // That doesn't matter to those that strangers chose, and one site can't take all of theirs.
+    for (0..most_each) |_| _ = try f.enter(1);
+    try t.expectError(error.Busy, f.enter(1));
+    for (most_each..most_strangers) |i| _ = try f.enter(i * 2 + 1);
+    try t.expectError(error.Busy, f.enter(99));
+    f.leave(1, 0);
+    try t.expectEqual(0, try f.enter(99));
+    f.leave(0, 0);
+    _ = try f.enter(0);
+}

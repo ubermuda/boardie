@@ -24,6 +24,9 @@ pub fn build(b: *std.Build) void {
         },
     });
     images(b, m, libraries);
+    for ([_][]const u8{ "jpeg/LICENSE.md", "jpeg/README.ijg", "webp/COPYING", "webp/PATENTS", "lcms/LICENSE" }) |f| {
+        m.addAnonymousImport(f, .{ .root_source_file = libraries.path(b, f) });
+    }
     m.addAnonymousImport("dist", .{ .root_source_file = folder(b, web) catch @panic("reading the built web app") });
     // The same migrations, emails, and guides as the Go server.
     const go = b.option([]const u8, "go", "Folder with the Go server's packages, which has the migrations, the emails, and the guide for agents") orelse "../../../internal";

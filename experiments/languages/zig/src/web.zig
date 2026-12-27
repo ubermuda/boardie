@@ -4,6 +4,21 @@ const Allocator = std.mem.Allocator;
 const dist = @import("dist");
 const cdn = @import("cdn.zig");
 
+/// What the licenses ask to say about what only this server contains. The list that comes with the web app
+/// is made for the Go server.
+const licenses = notices: {
+    var all: []const u8 = "\n\nThis server is written in Zig. Of the parts in Go above, it only contains what is in the web app. It also\n" ++
+        "contains SQLite, which is in the public domain, and the software below.\n";
+    for ([_][2][]const u8{
+        .{ "Zig, its standard library", @embedFile("licenses/zig.txt") },
+        .{ "libjpeg-turbo", @embedFile("jpeg/LICENSE.md") },
+        .{ "libjpeg-turbo, the part of the Independent JPEG Group", @embedFile("jpeg/README.ijg") },
+        .{ "libwebp", @embedFile("webp/COPYING") ++ "\n" ++ @embedFile("webp/PATENTS") },
+        .{ "Little CMS", @embedFile("lcms/LICENSE") },
+    }) |x| all = all ++ "\n" ++ @as([80]u8, @splat('=')) ++ "\n" ++ x[0] ++ "\n\n" ++ x[1];
+    break :notices all;
+};
+
 /// The page, with its files at one address.
 const Look = struct {
     /// In four parts: up to what is added to the head, the title, the data, and the rest.
@@ -28,6 +43,7 @@ pub const Web = struct {
     pub fn init(a: Allocator, url: []const u8, other: []const u8) !Web {
         var w: Web = .{ .own = undefined };
         for (dist.files) |f| try w.files.put(a, f.name, f.bytes);
+        try w.files.put(a, "licenses.txt", try std.mem.concat(a, u8, &.{ w.files.get("licenses.txt") orelse "", licenses }));
         const index = w.files.get("index.html") orelse return error.WebAppNotBuilt;
         w.own = try look(a, index, url, "", .empty);
         if (other.len > 0) {

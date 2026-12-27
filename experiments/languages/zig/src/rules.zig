@@ -12,6 +12,8 @@ pub const max_comment = 50_000;
 pub const max_description = 200_000;
 pub const max_card_limit = 9999;
 
+pub const too_busy = "The server is busy. Wait a moment and try again.";
+
 /// One request: where its memory comes from, and what went wrong with it.
 pub const Request = struct {
     io: Io,
@@ -49,6 +51,13 @@ pub const Request = struct {
         // It can quote what was sent, and that can be anything.
         r.message = if (std.unicode.utf8ValidateSlice(message)) message else try std.fmt.allocPrint(r.a, "{f}", .{std.unicode.fmtUtf8(message)});
         return error.Known;
+    }
+
+    /// Ends the request because too many wait for the same. It can start again a little later.
+    pub fn busy(r: *Request) Error {
+        r.later = true;
+        try r.header("retry-after", "5");
+        return r.fail(503, too_busy, .{});
     }
 
     /// Ends the request because of the server, and logs why.

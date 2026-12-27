@@ -79,6 +79,7 @@ pub const Access = struct {
     cookies: [32]u8,
     /// Two at a time, so a burst of attempts can't take all the memory.
     hashing: Io.Semaphore = .{ .permits = 2 },
+    queued: std.atomic.Value(u32) = .init(0),
     /// The hash of a password that nobody knows.
     nobodys: ?[]const u8 = null,
     making: Io.Mutex = .init,
@@ -102,18 +103,33 @@ pub const Access = struct {
     const params: argon2.Params = .{ .t = 2, .m = 19 * 1024, .p = 1 };
     const min_password = 10;
 
+    /// Waits until a password can be hashed. Anybody can send one, so only a few may wait.
+    fn queue(x: *Access, r: R) E!void {
+        if (x.queued.fetchAdd(1, .acq_rel) >= 32) {
+            _ = x.queued.fetchSub(1, .acq_rel);
+            try r.header("retry-after", "5");
+            return r.fail(503, rules.too_busy, .{});
+        }
+        x.hashing.waitUncancelable(r.io);
+    }
+
+    fn done(x: *Access, r: R) void {
+        x.hashing.post(r.io);
+        _ = x.queued.fetchSub(1, .acq_rel);
+    }
+
     fn hashPassword(x: *Access, r: R, password: []const u8) E![]const u8 {
         if ((std.unicode.utf8CountCodepoints(password) catch 0) < min_password) return r.fail(422, "Use at least {d} characters for the password.", .{min_password});
         if (password.len > 1000) return r.fail(422, "That password is too long.", .{});
-        x.hashing.waitUncancelable(r.io);
-        defer x.hashing.post(r.io);
+        try x.queue(r);
+        defer x.done(r);
         return argon2.strHash(password, .{ .allocator = x.b.db.gpa, .params = params }, try r.a.alloc(u8, 256), r.io) catch |e| r.internal("hashing a password: {t}", .{e});
     }
 
     fn checkPassword(x: *Access, r: R, password: []const u8, kept: []const u8) E!bool {
         if (password.len > 1000) return false;
-        x.hashing.waitUncancelable(r.io);
-        defer x.hashing.post(r.io);
+        try x.queue(r);
+        defer x.done(r);
         argon2.strVerify(kept, password, .{ .allocator = x.b.db.gpa }, r.io) catch |e| switch (e) {
             error.PasswordVerificationFailed => return false,
             else => return r.internal("checking a password: {t}", .{e}),

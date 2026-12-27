@@ -18,6 +18,10 @@ pub const max_head = 16 << 10;
 pub const max_small = 64 << 10;
 /// Somebody could send a small request in a great many pieces.
 const max_pieces = 4 * max_small;
+/// Whoever takes an answer slowly can do so as long as they want, but at least this much each minute.
+/// Otherwise they left, or only want to use up the memory. An answer that others wait for has to go faster.
+const least_taken = 32 << 10;
+const most_kept = 120_000;
 /// What requests may take together that are unfinished or wait for their turn, and answers that nobody
 /// took yet.
 const max_waiting = 32 << 20;
@@ -31,6 +35,8 @@ pub const Connection = struct {
     /// The rest of the answer: first this, then something that is always there, then a file.
     rest: std.ArrayList(u8) = .empty,
     sent: usize = 0,
+    /// What the connection took in all.
+    taken: u64 = 0,
     still: []const u8 = "",
     file: ?struct { from: Io.File, at: i64, end: u64 } = null,
     /// Whether it ends after that.
@@ -50,6 +56,9 @@ pub const Connection = struct {
     // Only the thread of the lobby uses these.
     place: ?Place = null,
     since: i64 = 0,
+    /// When it began to send its answer, and what had arrived when that was last looked at.
+    began: i64 = 0,
+    seen: u64 = 0,
     counted: usize = 0,
     before: ?*Connection = null,
     after: ?*Connection = null,
@@ -72,6 +81,14 @@ pub const Connection = struct {
     pub fn close(c: *Connection, app: *App) void {
         c.stream.close(app.io);
         c.free(app);
+    }
+
+    /// Closes it without waiting until the rest was sent. Whoever takes nothing would keep that in the
+    /// system's memory.
+    fn drop(c: *Connection, app: *App) void {
+        const linger: std.posix.linger = .{ .onoff = 1, .linger = 0 };
+        std.posix.setsockopt(c.stream.socket.handle, std.posix.SOL.SOCKET, std.posix.SO.LINGER, std.mem.asBytes(&linger)) catch {};
+        c.close(app);
     }
 
     pub fn look(c: *Connection) Scan.Found {
@@ -111,7 +128,15 @@ pub const Connection = struct {
                 else => return error.WriteFailed,
             }
         }
+        c.taken += sent;
         return sent;
+    }
+
+    /// What arrived at the other side.
+    fn arrived(c: *const Connection) u64 {
+        var left: c_int = 0;
+        if (linux.errno(linux.ioctl(c.stream.socket.handle, linux.SIOCOUTQ, @intFromPtr(&left))) != .SUCCESS) return 0;
+        return c.taken -| @as(u64, @intCast(@max(0, left)));
     }
 
     /// Goes on with the answer, as far as the connection takes it.
@@ -138,7 +163,10 @@ pub const Connection = struct {
         while (f.at < f.end and turns > 0) : (turns -= 1) {
             const n = linux.sendfile(socket, f.from.handle, &f.at, @intCast(@min(f.end - @as(u64, @intCast(f.at)), 256 << 10)));
             switch (linux.errno(n)) {
-                .SUCCESS => if (n == 0) return error.WriteFailed, // the file is shorter than it was
+                .SUCCESS => {
+                    if (n == 0) return error.WriteFailed; // the file is shorter than it was
+                    c.taken += n;
+                },
                 .INTR => {},
                 .AGAIN => return,
                 else => return error.WriteFailed,
@@ -294,7 +322,7 @@ const Place = enum {
             .idle => 120_000,
             .partial, .ready => 30_000,
             .later => 50,
-            .sending => 600_000,
+            .sending => 60_000,
             .leaving => 5_000,
         };
     }
@@ -474,6 +502,10 @@ pub const Lobby = struct {
         b.count += 1;
         c.place = p;
         c.since = b.now();
+        if (p == .sending) {
+            c.began = c.since;
+            c.seen = c.arrived();
+        }
         b.lines.getPtr(p).add(c);
     }
 
@@ -486,8 +518,9 @@ pub const Lobby = struct {
     }
 
     fn end(b: *Lobby, c: *Connection) void {
+        const sending = c.place == .sending;
         b.remove(c);
-        c.close(b.app);
+        if (sending) c.drop(b.app) else c.close(b.app);
     }
 
     fn hear(b: *Lobby, c: *Connection) void {
@@ -565,6 +598,13 @@ pub const Lobby = struct {
         if (line.first != null and b.app.open.load(.acquire) < main.max_threads) b.ring();
     }
 
+    /// Whether somebody still takes their answer. Others may wait for what it keeps.
+    fn goesOn(c: *Connection, time: i64) bool {
+        const before = c.seen;
+        c.seen = c.arrived();
+        return c.seen >= before + least_taken and (time - c.began < most_kept or !(c.big or c.file_size > 0));
+    }
+
     /// Ends what took too long, and when there is too much, what has waited longest.
     fn clear(b: *Lobby) void {
         const time = b.now();
@@ -577,14 +617,12 @@ pub const Lobby = struct {
                 _ = c.put("HTTP/1.1 503 Service Unavailable\r\ncontent-length: 0\r\nretry-after: 5\r\nconnection: close\r\n\r\n", false) catch {};
                 c.last = true;
                 b.settle(c);
+            } else if (p == .sending and goesOn(c, time)) {
+                const line = b.lines.getPtr(p);
+                line.remove(c);
+                c.since = time;
+                line.add(c);
             } else b.end(c);
-        }
-        // Others wait for what these keep.
-        var next_one = b.lines.get(.sending).first;
-        while (next_one) |c| {
-            next_one = c.after;
-            if (time - c.since < 120_000) break;
-            if (c.big or c.file_size > 0) b.end(c);
         }
         for ([_]Place{ .partial, .later, .ready }) |p| while (b.lines.get(p).first) |c| {
             if (b.lines.get(.partial).size + b.lines.get(.later).size + b.lines.get(.ready).size <= max_waiting) break;

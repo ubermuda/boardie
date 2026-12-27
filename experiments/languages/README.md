@@ -73,7 +73,8 @@ one, so what a library does in Go had to be written here:
 - `oidc.zig`: OpenID Connect, with the check of signatures. The cryptography is the standard library's.
 - `oauth.zig`: gives agents their codes and tokens.
 - `mcp.zig`: the protocol, and the descriptions of the tools, made from the types of their functions.
-- `fetch.zig`: requests to other servers, with a time limit and no way into the private network.
+- `fetch.zig`: requests to other servers, with a time limit and no way into the private network. Only a few
+  wait for one at a time. `description.zig`: what a program says about itself at its web address.
 - `files.zig`: attachments in a folder or S3. `image.zig`: previews.
 - `gravatar.zig`: the picture that somebody keeps at Gravatar.
 - `mail.zig`: email over SMTP.
@@ -92,17 +93,21 @@ What is not the same:
   that its author is writing. It goes away by itself.
 - A file under 64 KB is read before it is checked whether somebody may add it.
 - Email: only the usual ways to sign in to a mail server.
-- `licenses.txt` lists what is in the Go server, not the C libraries.
+- `licenses.txt` lists what is in the Go server, followed by what is only in this one.
 - It has limits that Go doesn't have, to keep its memory small: 10,000 connections that wait, 10,000 that
   follow, 256 requests at a time, and 192 MB for all of them together. Too large for that moment means
   waiting up to 15 seconds, and then the answer to try again. When too many wait, the oldest have to go.
   News that waits for those who follow takes 64 MB at most, and whoever reads none of it is let go.
-  Without signing in, 64 KB is the most a request can send.
+  Without signing in, 64 KB is the most a request can send. Only 16 requests of strangers, 32 others, and 64
+  for S3 wait for another server at a time, and 32 for a password to be checked.
+- Whoever takes an answer slowly can do so for as long as it takes, but at least 32 KB each minute. Go has
+  no such limit for files.
+- The address of an agent's description can't have a dot at the end of its host, and its name no zero byte.
 - **It is less safe than Go.** In Go, reading memory that was given back is impossible. Here it happened
   twice during the work, both times in the live updates. A first review found four ways to stop the server
   from outside, three of them without signing in, and looking further found a few more. A second one, about
-  memory, found eight, of which three could use up all of it. They are fixed, and `broken.mjs` tests what
-  came from outside. The program is built with safety checks (`safe`): a wrong index or a number that
+  memory, found eight, of which three could use up all of it. A third one found a crash and two ways to make
+  everybody wait. They are fixed, and `broken.mjs` tests what came from outside. The program is built with safety checks (`safe`): a wrong index or a number that
   gets too large stops it, instead of going on with the wrong memory. That doesn't catch everything. The
   image can't be built from a program without them.
 

@@ -299,6 +299,8 @@ pub const Streams = struct {
 
     /// Takes over a stream, with its connection.
     pub fn adopt(t: *Streams, s: *Stream) void {
+        // Somebody who takes nothing for a minute has left.
+        std.posix.setsockopt(s.socket.socket.handle, std.posix.IPPROTO.TCP, std.os.linux.TCP.USER_TIMEOUT, std.mem.asBytes(&@as(c_int, 60_000))) catch {};
         t.broken.add(t.app.io, s);
         t.work.post(t.app.io);
     }

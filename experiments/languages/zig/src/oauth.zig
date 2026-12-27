@@ -11,6 +11,7 @@ const store = @import("store.zig");
 const access = @import("access.zig");
 const boards = @import("boards.zig");
 const signin = @import("signin.zig");
+const description = @import("description.zig");
 const network = @import("network.zig");
 const oidc = @import("oidc.zig");
 const R = *rules.Request;
@@ -99,7 +100,13 @@ fn metadata(app: *App, r: R) E!Reply {
 // Programs
 
 /// A program that asks to connect, as it described itself.
-const Client = struct { id: []const u8 = "", client_name: []const u8 = "", redirect_uris: []const []const u8 = &.{} };
+const Client = struct {
+    id: []const u8 = "",
+    client_name: []const u8 = "",
+    redirect_uris: []const []const u8 = &.{},
+    /// Whether its description can't be used after its time, even when its server doesn't answer.
+    must_ask: bool = false,
+};
 
 /// Schemes that do something in the browser itself, or open files.
 const unsafe_schemes = [_][]const u8{ "javascript", "data", "vbscript", "blob", "file", "filesystem", "about", "view-source", "ws", "wss", "ftp", "chrome", "intent" };
@@ -193,47 +200,164 @@ fn saveClient(t: *Tx, c: Client, now: m.Time) E!void {
 
 /// The program with an ID, or null when nobody knows it.
 fn client(app: *App, r: R, id: []const u8) E!?Client {
-    const document = startsWith(u8, id, "https://");
-    const kept = kept: {
+    if (startsWith(u8, id, "https://")) return described(app, r, id) catch |e| if (e == error.OutOfMemory) error.OutOfMemory else null;
+    const text = text: {
         const c = try app.boards.db.read(r);
         defer app.boards.db.done(r, c);
-        break :kept if (document) try store.document(c, r, id, r.now()) else try store.client(c, r, id);
+        break :text try store.client(c, r, id) orelse return null;
     };
-    if (kept) |text| if (std.json.parseFromSliceLeaky(Client, r.a, text, .{ .ignore_unknown_fields = true })) |c| {
-        var out = c;
-        out.id = id;
-        return out;
-    } else |_| {};
-    return if (document) look(app, r, id) else null;
+    return known(r, id, text);
 }
 
-/// Reads what a program says about itself at its web address.
-fn look(app: *App, r: R, id: []const u8) E!?Client {
-    const u = Url.parse(id) orelse return null;
-    const path = Url.part(u.uri.path);
-    if (!u.safe() or path.len < 2 or std.mem.find(u8, path, "/.") != null or id.len > 1000) return null;
-    const got = app.fetch.get(r, .{ .url = id, .stranger = true, .limit = 16 << 10 }) catch |e| {
-        std.log.warn("an agent’s description at {s} can't be read: {t}", .{ id, e });
-        return null;
-    };
-    if (got.status != 200) return null;
-    const Document = struct { client_id: []const u8, client_name: []const u8 = "", redirect_uris: []const []const u8, token_endpoint_auth_method: []const u8 = "none", client_secret: ?std.json.Value = null };
-    const d = std.json.parseFromSliceLeaky(Document, r.a, got.body, .{ .ignore_unknown_fields = true }) catch return null;
-    if (!eql(u8, d.client_id, id) or d.client_secret != null or !eql(u8, d.token_endpoint_auth_method, "none") or d.redirect_uris.len == 0) return null;
-    for (d.redirect_uris) |x| if (!(Url.parse(x) orelse return null).safe()) return null;
-    if (std.mem.findScalar(u8, d.client_name, 0) != null) return null;
-    const c: Client = .{ .id = id, .client_name = d.client_name, .redirect_uris = d.redirect_uris };
-    try app.boards.write(r, saveDocument, .{ c, u.host });
+fn known(r: R, id: []const u8, text: []const u8) ?Client {
+    var c = std.json.parseFromSliceLeaky(Client, r.a, text, .{ .ignore_unknown_fields = true }) catch return null;
+    c.id = id;
     return c;
 }
 
-fn saveDocument(t: *Tx, c: Client, domain: []const u8) E!void {
+/// For how long a description can be used after its time, when its server doesn't answer.
+const grace = 24 * 60 * minute;
+
+const Trouble = error{
+    /// It isn't there, or not right.
+    NoProgram,
+    /// Its server can't be asked now.
+    NotNow,
+};
+
+/// A program that is known by its web address, and what it says about itself there.
+fn described(app: *App, r: R, id: []const u8) (E || Trouble)!Client {
+    const u = Url.parse(id) orelse return error.NoProgram;
+    if (!u.safe() or id.len > 1000 or !plain(id, Url.part(u.uri.path))) return error.NoProgram;
+    const found = found: {
+        const c = try app.boards.db.read(r);
+        defer app.boards.db.done(r, c);
+        break :found try store.document(c, r, id);
+    };
+    const now = r.now();
+    if (found) |d| if (d.expires_at.us > now.us) if (known(r, id, d.record)) |c| return c;
+    return look(app, r, id, u.host) catch |e| {
+        const d = found orelse return e;
+        if (e == error.NoProgram) try app.boards.write(r, dropDocument, .{id});
+        const c = known(r, id, d.record) orelse return e;
+        return if (e != error.NotNow or d.expires_at.us + grace <= now.us or c.must_ask) e else c;
+    };
+}
+
+/// Whether an address can only be read in one way, and has a path that leads to one place.
+fn plain(id: []const u8, path: []const u8) bool {
+    var i: usize = 0;
+    while (std.mem.findScalarPos(u8, id, i, '%')) |sign| : (i = sign + 3) {
+        if (sign + 3 > id.len or !std.ascii.isHex(id[sign + 1]) or !std.ascii.isHex(id[sign + 2])) return false;
+    }
+    if (path.len < 2) return false;
+    var parts = std.mem.splitScalar(u8, path, '/');
+    while (parts.next()) |part| {
+        var dots: usize = 0;
+        var rest = part;
+        while (rest.len > 0) : (dots += 1) {
+            rest = if (rest[0] == '.') rest[1..] else if (std.ascii.startsWithIgnoreCase(rest, "%2e")) rest[3..] else break;
+        }
+        if (rest.len == 0 and (dots == 1 or dots == 2)) return false;
+    }
+    return true;
+}
+
+test plain {
+    const t = std.testing;
+    for ([_][]const u8{ "/c.json", "/.well-known/c.json", "/a%20b/c...", "/.../x", "/x/" }) |s| try t.expect(plain(s, s));
+    for ([_][]const u8{ "", "/", "/a/../c", "/a/%2E%2e/c", "/./c", "/c%2", "/c%zz", "/a/." }) |s| try t.expect(!plain(s, s));
+}
+
+/// Reads what a program says about itself.
+fn look(app: *App, r: R, id: []const u8, host: []const u8) (E || Trouble)!Client {
+    // As long as the Go server's library waits, and as much as it reads.
+    const got = app.fetch.get(r, .{ .url = id, .stranger = true, .limit = 5 << 10, .seconds = 5 }) catch |e| {
+        std.log.warn("an agent’s description at {s} can't be read: {t}", .{ id, e });
+        return if (e == error.TooLarge) error.NoProgram else error.NotNow;
+    };
+    if (got.status == 408 or got.status == 429 or got.status >= 500) return error.NotNow;
+    if (got.status != 200 or !isJson(got.kind)) return error.NoProgram;
+    const d = description.read(r.a, id, try rules.mended(r.a, got.body)) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.NotUsable => return error.NoProgram,
+        error.AnotherProgram => {
+            // So whoever has access from this address may not be the same any more.
+            try app.boards.write(r, endClient, .{id});
+            return error.NoProgram;
+        },
+    };
+    if (d.redirect_uris.len == 0 or std.mem.findScalar(u8, d.client_name, 0) != null) return error.NoProgram;
+    for (d.redirect_uris) |x| if (!(Url.parse(x) orelse return error.NoProgram).safe()) return error.NoProgram;
+    const c: Client = .{ .id = id, .client_name = d.client_name, .redirect_uris = d.redirect_uris };
+    try app.boards.write(r, saveDocument, .{ c, try std.ascii.allocLowerString(r.a, network.site(host)), Lasts.read(got.cache) });
+    return c;
+}
+
+fn isJson(kind: []const u8) bool {
+    const k = std.mem.trim(u8, kind[0 .. std.mem.findScalar(u8, kind, ';') orelse kind.len], " \t");
+    return std.ascii.eqlIgnoreCase(k, "application/json") or (std.ascii.startsWithIgnoreCase(k, "application/") and std.ascii.endsWithIgnoreCase(k, "+json"));
+}
+
+/// How long a description may be kept, from its cache-control header.
+const Lasts = struct {
+    keep: bool = true,
+    must_ask: bool = false,
+    seconds: i64 = 3600,
+
+    fn read(header: []const u8) Lasts {
+        var out: Lasts = .{};
+        var shared = false;
+        var never = false;
+        var it = std.mem.splitScalar(u8, header, ',');
+        while (it.next()) |x| {
+            const part = std.mem.trim(u8, x, " \t");
+            const eq = std.mem.findScalar(u8, part, '=') orelse part.len;
+            const name = part[0..eq];
+            const n = std.fmt.parseInt(u32, std.mem.trim(u8, part[@min(eq + 1, part.len)..], "\" "), 10) catch 0;
+            const is = std.ascii.eqlIgnoreCase;
+            if (is(name, "no-store") or (is(name, "private") and eq == part.len)) out.keep = false;
+            if (is(name, "no-cache") and eq == part.len) never = true;
+            if (is(name, "must-revalidate") or is(name, "proxy-revalidate")) out.must_ask = true;
+            if (is(name, "max-age") and !shared) out.seconds = n;
+            if (is(name, "s-maxage")) {
+                shared = true;
+                out.must_ask = true;
+                out.seconds = n;
+            }
+        }
+        if (never) out = .{ .keep = out.keep, .must_ask = true, .seconds = 0 };
+        out.seconds = @min(out.seconds, 24 * 3600);
+        return out;
+    }
+};
+
+test Lasts {
+    const t = std.testing;
+    try t.expectEqual(Lasts{}, Lasts.read(""));
+    try t.expectEqual(Lasts{ .seconds = 60 }, Lasts.read("public, Max-Age=60"));
+    try t.expectEqual(Lasts{ .seconds = 24 * 3600 }, Lasts.read("max-age=99999999"));
+    try t.expectEqual(Lasts{ .seconds = 5, .must_ask = true }, Lasts.read("s-maxage=5, max-age=60"));
+    try t.expectEqual(Lasts{ .seconds = 0, .must_ask = true }, Lasts.read("no-cache, max-age=60"));
+    try t.expect(!Lasts.read("no-store").keep);
+}
+
+fn saveDocument(t: *Tx, c: Client, domain: []const u8, lasts: Lasts) E!void {
     const now = t.r.now();
-    try store.pruneDocuments(t.c, t.r, now);
+    try store.pruneDocuments(t.c, t.r, .{ .us = now.us - grace });
+    if (!lasts.keep) return dropDocument(t, c.id);
     // Nobody can fill the database from one domain.
-    if (try store.documentsOf(t.c, t.r, domain) >= 20) return;
-    const kept = try rules.json(t.r.a, .{ .client_name = c.client_name, .redirect_uris = c.redirect_uris });
-    try store.saveDocument(t.c, t.r, c.id, domain, kept, .{ .us = now.us + 60 * minute });
+    if (try store.document(t.c, t.r, c.id) == null and try store.documentsOf(t.c, t.r, domain) >= 100) return;
+    const all = try rules.json(t.r.a, .{ .client_name = c.client_name, .redirect_uris = c.redirect_uris, .must_ask = lasts.must_ask });
+    try store.saveDocument(t.c, t.r, c.id, domain, all, .{ .us = now.us + lasts.seconds * 1_000_000 });
+}
+
+fn dropDocument(t: *Tx, id: []const u8) E!void {
+    try store.deleteDocument(t.c, t.r, id);
+}
+
+fn endClient(t: *Tx, id: []const u8) E!void {
+    try store.endClient(t.c, t.r, id);
 }
 
 // Asking
@@ -420,11 +544,33 @@ fn no(comptime what: []const u8, comptime why: []const u8) Outcome {
 }
 
 fn token(app: *App, r: R, q: Query) E!Reply {
+    if (try stillThere(app, r, q)) |no_more| return no_more;
     // Refusals are kept too: a code or token that is used twice ends them all.
     return switch (try app.boards.write(r, trade, .{ app, q })) {
         .given => |x| reply(r, 200, x),
         .refused => |x| reply(r, 400, x),
     };
+}
+
+/// A program that is known by its web address has to be there still, and be the same. That can take a
+/// while, so it is looked up before anything is changed, and only for whoever has something to trade.
+fn stillThere(app: *App, r: R, q: Query) E!?Reply {
+    const id = try q.get(r.a, "client_id");
+    if (!startsWith(u8, id, "https://")) return null;
+    const refresh = eql(u8, try q.get(r.a, "grant_type"), "refresh_token");
+    const sign = try signature(r, try q.get(r.a, if (refresh) "refresh_token" else "code"));
+    const g = found: {
+        const c = try app.boards.db.read(r);
+        defer app.boards.db.done(r, c);
+        break :found try store.grant(c, r, if (refresh) "refresh" else "code", sign) orelse return null;
+    };
+    if (!g.active or !eql(u8, g.client, id)) return null;
+    _ = described(app, r, id) catch |e| switch (e) {
+        error.NoProgram => return try refuse(r, 400, "invalid_client", "The agent’s description can’t be used."),
+        error.NotNow => return try refuse(r, 503, "temporarily_unavailable", "The agent’s description can’t be read now. Try again later."),
+        else => |x| return x,
+    };
+    return null;
 }
 
 fn trade(t: *Tx, app: *App, q: Query) E!Outcome {

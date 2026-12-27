@@ -185,7 +185,7 @@ const Program = struct {
         const port = at[(std.mem.findScalarLast(u8, at, ':') orelse return fail("BOARDIE_LISTEN has no port", .{})) + 1 ..];
         var fetch: @import("fetch.zig").Fetch = .init(p.gpa, p.io);
         var r: Request = .{ .io = p.io, .a = p.a };
-        const answer = fetch.get(&r, .{ .url = try r.print("http://127.0.0.1:{s}/healthz", .{port}), .seconds = 5 }) catch |e| return fail("the server doesn't answer: {t}", .{e});
+        const answer = fetch.get(&r, .{ .url = try r.print("http://127.0.0.1:{s}/healthz", .{port}), .follow = false, .seconds = 5 }) catch |e| return fail("the server doesn't answer: {t}", .{e});
         if (answer.status != 200) return fail("the server answered {d}", .{answer.status});
     }
 };

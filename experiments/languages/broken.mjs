@@ -53,7 +53,8 @@ const cases = {
   'a whole address': [`GET http://localhost/healthz HTTP/1.1\r\n${H}\r\n`, 400],
   'a star': [`OPTIONS * HTTP/1.1\r\n${H}\r\n`, 400],
   'two slashes': [`GET // HTTP/1.1\r\n${H}\r\n`, 404],
-  'no host': ['GET /healthz HTTP/1.1\r\n\r\n', 200],
+  'no host': ['GET /healthz HTTP/1.1\r\n\r\n', 400],
+  'two hosts': [`GET /healthz HTTP/1.1\r\n${H}Host: evil.example\r\n\r\n`, 400],
   'an odd host': ['GET /api/v1/session HTTP/1.1\r\nHost: [\r\n\r\n', 200],
   'no path in the API': [`GET /api/v1 HTTP/1.1\r\n${H}\r\n`, 404],
   'a line without a colon': [`GET /healthz HTTP/1.1\r\nabc\r\n\r\n`, 400],
@@ -207,6 +208,9 @@ await crowd('half a request', 1100, `GET / HTTP/1.1\r\n${H}`, most)
 await crowd('stalled when signing in', 1100, `${post}Content-Length: 1048576\r\n\r\n` + spaces, most)
 await crowd('stalled with less', 1500, `${post}Content-Length: 65536\r\n\r\n` + ' '.repeat(65_000), most)
 await crowd('stalled in pieces', 1500, `${post}${chunked}\r\n` + '1\r\na\r\n'.repeat(20_000), most)
+await crowd('stalled before a piece ends', 1500, `${post}${chunked}\r\n${'a'.repeat(5000)}`, most)
+await crowd('stalled in a large piece', 1500, `${post}${chunked}\r\n20000\r\nab`, most)
+await crowd('stalled after the last piece', 1500, `${post}${chunked}\r\n0\r\nVia: ${'a'.repeat(4200)}`, most)
 await crowd('stalled when told to go on', 1500, `${post}Expect: 100-continue\r\nContent-Length: 65536\r\n\r\n`, most)
 await crowd('stalled with many headers', 1500, `${post}${'Via: a\r\n'.repeat(1900)}Content-Length: 65536\r\n\r\n` + ' '.repeat(65_000), most)
 await crowd('stalled by an agent', 1100, `${mcp}Content-Length: 4000000\r\n\r\n` + ' '.repeat(3_900_000), 300)

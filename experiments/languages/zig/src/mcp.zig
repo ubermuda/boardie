@@ -1006,7 +1006,9 @@ fn attachFile(x: Agent, in: struct {
         if (data.len > 0) return r.fail(422, "Give text or base64, not both.", .{});
         const decoder = std.base64.standard.decoderWithIgnore(" \t\r\n");
         const room = try r.a.alloc(u8, decoder.calcSizeUpperBound(b.len));
-        data = room[0 .. decoder.decode(room, b) catch return r.fail(422, "That isn’t valid base64.", .{})];
+        // Other kinds of space are rare, and leaving them out takes a copy.
+        const size = decoder.decode(room, b) catch decoder.decode(room, try rules.joined(r.a, b)) catch return r.fail(422, "That isn’t valid base64.", .{});
+        data = room[0..size];
     };
     if (data.len > max_file) return r.fail(413, too_much, .{});
     if (data.len > x.app.attachments.most()) return x.app.attachments.tooLarge(r);

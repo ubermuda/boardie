@@ -16,7 +16,7 @@ pub const Files = union(enum) {
     s3: S3,
 
     pub fn init(a: Allocator, gpa: Allocator, io: Io, where: []const u8, env: *const std.process.Environ.Map) !Files {
-        if (std.mem.startsWith(u8, where, "s3://")) return .{ .s3 = try .init(a, gpa, io, where, env) };
+        if (std.mem.startsWith(u8, where, "s3://")) return .{ .s3 = try .init(a, gpa, where, env) };
         return .{ .folder = try .init(io, where) };
     }
 
@@ -171,7 +171,11 @@ const Folder = struct {
 };
 
 const S3 = struct {
-    client: std.http.Client,
+    /// How many requests may wait for it at a time.
+    const most = 64;
+
+    gpa: Allocator,
+    waiting: std.atomic.Value(u32) = .init(0),
     /// Such as https://bucket.s3.us-east-1.amazonaws.com, with the bucket at the end for some services.
     base: []const u8,
     host: []const u8,
@@ -195,7 +199,7 @@ const S3 = struct {
         may_miss: bool = false,
     };
 
-    fn init(a: Allocator, gpa: Allocator, io: Io, where: []const u8, env: *const std.process.Environ.Map) !S3 {
+    fn init(a: Allocator, gpa: Allocator, where: []const u8, env: *const std.process.Environ.Map) !S3 {
         const mark = std.mem.findScalar(u8, where, '?') orelse where.len;
         const bucket = std.mem.trimEnd(u8, where["s3://".len..mark], "/");
         var region = env.get("AWS_REGION") orelse env.get("AWS_DEFAULT_REGION") orelse "us-east-1";
@@ -223,7 +227,7 @@ const S3 = struct {
         });
         const host = if (in_path) endpoint[at..] else try std.fmt.allocPrint(a, "{s}.{s}", .{ bucket, endpoint[at..] });
         return .{
-            .client = .{ .allocator = gpa, .io = io },
+            .gpa = gpa,
             .base = try std.mem.concat(a, u8, &.{ endpoint[0..at], host }),
             .host = host,
             .path = if (in_path) try std.fmt.allocPrint(a, "/{s}", .{bucket}) else "",
@@ -248,6 +252,12 @@ const S3 = struct {
 
     /// Asks, and waits a limited time for the whole answer. Returns nothing when there is no such file.
     fn send(s: *S3, r: R, ask: Ask) E!?[]const u8 {
+        // Each of them keeps a thread, and S3 may not answer.
+        if (s.waiting.fetchAdd(1, .acq_rel) >= most) {
+            _ = s.waiting.fetchSub(1, .acq_rel);
+            return r.busy();
+        }
+        defer _ = s.waiting.fetchSub(1, .acq_rel);
         var job: Job = .{ .s = s, .r = r, .ask = ask };
         var future = r.io.concurrent(Job.run, .{&job}) catch return error.OutOfMemory;
         job.done.waitTimeout(r.io, .{ .duration = .{ .raw = .fromSeconds(300), .clock = .awake } }) catch {};
@@ -309,7 +319,9 @@ const S3 = struct {
         const authorization = try r.print("AWS4-HMAC-SHA256 Credential={s}/{s}, SignedHeaders={s}, Signature={x}", .{ s.id, scope, names.items, key });
 
         const address = try r.print("{s}{s}{s}{s}", .{ s.base, path, if (ask.query.len > 0) "?" else "", ask.query });
-        var request = try s.client.request(ask.method, try .parse(address), .{
+        var client = try @import("fetch.zig").client(s.gpa, io);
+        defer client.deinit();
+        var request = try client.request(ask.method, try .parse(address), .{
             .redirect_behavior = .not_allowed,
             .keep_alive = false,
             .headers = .{

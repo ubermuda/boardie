@@ -37,6 +37,34 @@ pub fn shrink(work: Allocator, gpa: Allocator, kind: Kind, bytes: []const u8, fa
     return make(gpa, arena.allocator(), kind, bytes, face) catch null;
 }
 
+/// Whether it says that it has few pixels, which take little time and memory.
+pub fn quick(kind: Kind, b: []const u8) bool {
+    const width: usize, const height: usize = switch (kind) {
+        .png => if (b.len < 24) return true else .{ std.mem.readInt(u32, b[16..20], .big), std.mem.readInt(u32, b[20..24], .big) },
+        .gif => if (b.len < 10) return true else .{ std.mem.readInt(u16, b[6..8], .little), std.mem.readInt(u16, b[8..10], .little) },
+        .webp => webp: {
+            var w: c_int = 0;
+            var h: c_int = 0;
+            var lossless: c_int = 0;
+            if (c.boardie_webp_size(b.ptr, b.len, &w, &h, &lossless) == 0) return true;
+            break :webp .{ @intCast(w), @intCast(h) };
+        },
+        .jpeg => jpeg: {
+            var i: usize = 2;
+            while (i + 9 <= b.len) {
+                if (b[i] != 0xff) return false;
+                switch (b[i + 1]) {
+                    0xff => i += 1,
+                    0xc0...0xc3, 0xc5...0xc7, 0xc9...0xcb, 0xcd...0xcf => break :jpeg .{ std.mem.readInt(u16, b[i + 7 ..][0..2], .big), std.mem.readInt(u16, b[i + 5 ..][0..2], .big) },
+                    else => i += 2 + @as(usize, std.mem.readInt(u16, b[i + 2 ..][0..2], .big)),
+                }
+            }
+            return true;
+        },
+    };
+    return width *| height <= 2_000_000;
+}
+
 fn make(gpa: Allocator, a: Allocator, kind: Kind, bytes: []const u8, face: bool) Error![]u8 {
     var small = try switch (kind) {
         .jpeg => jpeg(a, bytes),
@@ -728,6 +756,18 @@ test "the size of a small version" {
     try t.expectEqual([2]usize{ 480, 1 }, fit(4000, 2));
 }
 
+test quick {
+    const t = std.testing;
+    const png_start = "\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR";
+    try t.expect(quick(.png, png_start ++ "\x00\x00\x04\x00\x00\x00\x04\x00"));
+    try t.expect(!quick(.png, png_start ++ "\x00\x00\x10\x00\x00\x00\x10\x00"));
+    try t.expect(!quick(.png, png_start ++ "\xff\xff\xff\xff\xff\xff\xff\xff"));
+    try t.expect(!quick(.gif, "GIF89a\x00\x10\x00\x10"));
+    const photo = "\xff\xd8\xff\xe0\x00\x04ab\xff\xc0\x00\x11\x08";
+    try t.expect(quick(.jpeg, photo ++ "\x02\x00\x02\x00\x03"));
+    try t.expect(!quick(.jpeg, photo ++ "\x10\x00\x10\x00\x03"));
+}
+
 test "broken images" {
     const t = std.testing;
     var random: std.Random.DefaultPrng = .init(1);
@@ -742,6 +782,7 @@ test "broken images" {
             .webp => "RIFF\x50\x02\x00\x00WEBPVP8L\x44\x02\x00\x00\x2f\x1f\xc0\x07\x00",
         };
         @memcpy(b[0..head.len], head);
+        _ = quick(kind, &b);
         if (shrink(t.allocator, t.allocator, kind, &b, i % 8 < 4)) |x| t.allocator.free(x);
     }
 }

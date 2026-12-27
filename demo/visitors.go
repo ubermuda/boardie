@@ -142,11 +142,28 @@ func count(in map[string]int, name string) {
 	in[name]++
 }
 
+const uncounted = "uncounted" // the cookie
+
+// leaveOut keeps the visits of this browser out of the count from now on.
+func leaveOut(w http.ResponseWriter, r *http.Request) {
+	// Browsers keep a cookie for 400 days at most.
+	http.SetCookie(w, &http.Cookie{Name: uncounted, Value: "1", Path: "/", MaxAge: 400 * 24 * 60 * 60, HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: r.Header.Get("X-Forwarded-Proto") == "https"})
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	io.WriteString(w, `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Boardie</title><h1>You’re not counted</h1><p>The demo leaves out your visits with this browser for the next 400 days. <a href="/b/DEMO">Open the demo</a></p>`)
+}
+
+// isOurs says whether a request comes from somebody who left themselves out, or from our own checks.
+func isOurs(r *http.Request) bool {
+	_, err := r.Cookie(uncounted)
+	return err == nil || r.Header.Get("X-Demo-Check") != ""
+}
+
 // came counts a visitor whose page has started to follow the board. It says whether they count,
 // and then left has to be called too, with the hash.
 func (v *visitors) came(r *http.Request, address, site string, at time.Time) (hash uint64, counts bool) {
-	// Our own checks send this header.
-	if r.Header.Get("X-Demo-Check") != "" || robot.MatchString(r.UserAgent()) {
+	if isOurs(r) || robot.MatchString(r.UserAgent()) {
 		return 0, false
 	}
 	v.mu.Lock()
@@ -195,6 +212,9 @@ func (v *visitors) left(hash uint64, at time.Time) {
 
 // wrote counts a visitor who changes something, once a day.
 func (v *visitors) wrote(r *http.Request, address string, at time.Time) {
+	if isOurs(r) { // someone who counts can look the same
+		return
+	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	d := v.now(at)

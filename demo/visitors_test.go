@@ -172,3 +172,30 @@ func TestSite(t *testing.T) {
 		}
 	}
 }
+
+func TestASecretAddressLeavesOutABrowser(t *testing.T) {
+	f, _ := start(t, 10, 1e9)
+	if w := ask(f, "GET", "/", ""); len(w.Result().Cookies()) != 0 {
+		t.Error("without a secret, the first page leaves people out")
+	}
+	f.uncounted = "a-long-word"
+	if w := ask(f, "GET", "/another-word", ""); strings.Contains(w.Header().Get("Set-Cookie"), uncounted) {
+		t.Error("another address leaves people out")
+	}
+	w := ask(f, "GET", "/a-long-word", "")
+	if w.Code != http.StatusOK || !strings.Contains(w.Header().Get("Set-Cookie"), uncounted+"=1") {
+		t.Fatalf("the secret address: got %d, %v", w.Code, w.Header())
+	}
+
+	v := openVisitors(filepath.Join(t.TempDir(), "visitors.json"))
+	mine := with("Firefox", "en")
+	mine.AddCookie(w.Result().Cookies()[0])
+	if _, counts := v.came(mine, "192.0.2.1", "", noon); counts || len(v.days) != 0 {
+		t.Errorf("a browser that was left out counts: %+v", v.days)
+	}
+	v.visit("192.0.2.1", "", noon)
+	v.wrote(mine, "192.0.2.1", noon)
+	if d := v.days[0]; d.Visitors != 1 || d.Wrote != 0 {
+		t.Errorf("next to one that counts: %+v", d)
+	}
+}

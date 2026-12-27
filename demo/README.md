@@ -41,6 +41,7 @@ isn't part of the app, and nobody needs it for their own Boardie.
 | `board.json` | The board |
 | `demo.css` | Hides what is turned off, and says that it is a demo |
 | `demo.js` | Keeps the shortcut for attaching a file from opening a window |
+| `load/` | Puts a copy of the demo under load |
 | `fly.toml` | The server on Fly.io |
 
 ## Change or update it

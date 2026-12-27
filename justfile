@@ -24,6 +24,10 @@ vulnerabilities *part:
 test *args="./...":
     scripts/go test {{args}}
 
+# Put a server under load, for example: just load short --against last. See load/README.md
+load *args:
+    scripts/servers load/run.mjs {{args}}
+
 # Send random and broken input to a server, for example: just fuzz both --seconds 300. See fuzz/README.md
 fuzz *args:
     scripts/servers fuzz/run.mjs {{args}}

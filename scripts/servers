@@ -10,7 +10,7 @@ fi
 docker build -q -t boardie-servers - >/dev/null <<END || exit 1
 FROM $(scripts/image server) AS go
 FROM $(scripts/image web)
-RUN apk add --no-cache curl git libpq unzip && git config --system safe.directory '*'
+RUN apk add --no-cache curl git libpq postgresql18 postgresql18-client unzip && git config --system safe.directory '*'
 COPY --from=go /usr/local/go /usr/local/go
 ENV PATH=/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin GOTOOLCHAIN=local
 END

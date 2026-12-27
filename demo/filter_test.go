@@ -1,13 +1,16 @@
 package main
 
 import (
+	"bufio"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/time/rate"
 )
@@ -243,5 +246,28 @@ func TestOtherNamesLeadToTheDemo(t *testing.T) {
 		if w.Code != 302 || w.Header().Get("Location") != want || *got != "" {
 			t.Errorf("%s: %d to %s", host, w.Code, w.Header().Get("Location"))
 		}
+	}
+}
+
+func TestReadingDoesNotWaitForABody(t *testing.T) {
+	f, _ := start(t, 10, 1e9)
+	s := httptest.NewServer(f)
+	defer s.Close()
+	for _, head := range []string{
+		"GET /b/DEMO HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\n\r\n",
+		"HEAD /b/DEMO HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\n\r\n",
+		"GET /api/v1/boards/DEMO HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nab",
+		"GET /api/v1/archive HTTP/1.1\r\nHost: x\r\nExpect: 100-continue\r\nContent-Length: 100\r\n\r\n",
+	} {
+		c, err := net.Dial("tcp", s.Listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		io.WriteString(c, head)
+		c.SetReadDeadline(time.Now().Add(3 * time.Second))
+		if line, err := bufio.NewReader(c).ReadString('\n'); err != nil || !strings.HasPrefix(line, "HTTP/1.1 ") || strings.Contains(line, " 100 ") {
+			t.Errorf("%q, %v for %q", line, err, head)
+		}
+		c.Close()
 	}
 }

@@ -4,7 +4,7 @@ import { Page } from './bar'
 import { BoardMenu, BoardScreen } from './board'
 import { BoardsScreen } from './boards'
 import { About, answered, apple, install, offer, suggest, title } from './install'
-import { letters } from './keyboard'
+import { isTyping, letters } from './keyboard'
 import { Me } from './me'
 import { dismiss, fresh, lines, opened, recent, show, watch } from './recap'
 import { fromCli, path, rename } from './router'
@@ -67,7 +67,7 @@ function Bar({ board, at }: { board: string | undefined; at: string }) {
   const [keys, setKeys] = useState(false)
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (!letters.value || e.key !== '?' || /^(INPUT|TEXTAREA)$/.test((e.target as Element).tagName)) return
+      if (!letters.value || e.key !== '?' || isTyping(e)) return
       e.preventDefault(); setKeys(true)
     }
     addEventListener('keydown', key)

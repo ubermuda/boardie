@@ -74,15 +74,16 @@ type place struct {
 }
 
 type filter struct {
-	b        *boardie
-	used     *traffic
-	people   *visitors
-	guests   *guests
-	visitors int
-	home     string   // the address of the demo
-	also     []string // names of other sites that lead there
-	proxy    *httputil.ReverseProxy
-	writes   *rate.Limiter // of everybody together
+	b         *boardie
+	used      *traffic
+	people    *visitors
+	guests    *guests
+	visitors  int
+	home      string   // the address of the demo
+	also      []string // names of other sites that lead there
+	uncounted string   // the secret address that leaves out who opens it, without the slash
+	proxy     *httputil.ReverseProxy
+	writes    *rate.Limiter // of everybody together
 
 	live *live
 	kept *cache
@@ -253,6 +254,10 @@ func (f *filter) ServeHTTP(to http.ResponseWriter, r *http.Request) {
 		// Only for now, so that these names can get a page of their own.
 		w.Header().Set("Cache-Control", "no-store")
 		http.Redirect(w, r, f.home, http.StatusFound)
+		return
+	}
+	if f.uncounted != "" && r.URL.Path == "/"+f.uncounted {
+		leaveOut(w, r)
 		return
 	}
 	switch r.URL.Path {

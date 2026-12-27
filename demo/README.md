@@ -62,7 +62,9 @@ The names in `DEMO_ALSO` lead to the demo for now, with a temporary redirect. Ea
 certificate (`fly certs add <name>`), and DNS records that point to the app.
 
 `fly ssh console -C "demo visitors"` shows how many came in the last 30 days. Checks of your own
-don't count when they send the header `X-Demo-Check: 1`.
+don't count when they send the header `X-Demo-Check: 1`. To leave out your own browsers, choose a
+long random word, set it with `fly secrets set DEMO_UNCOUNTED=<word>`, and open
+`https://<your demo>/<word>` once in each. A cookie remembers it for 400 days.
 
 Behind something else than Fly.io, visitors could make up the `Fly-Client-IP` header and get
 around the limits for each address.

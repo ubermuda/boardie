@@ -32,6 +32,8 @@ pub const Request = struct {
     again: bool = false,
     /// The last event that came of it.
     seq: i64 = 0,
+    /// Whether it comes from somebody who signed in here before, or still is.
+    familiar: bool = false,
     /// The browser it comes from: what its session goes by, which nobody else gets to see, and what
     /// it says it is. Requests with a key have none.
     browser: struct {

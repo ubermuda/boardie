@@ -204,6 +204,24 @@ pub const Write = struct {
         }
     }
 
+    /// Takes the values and texts of what is deleted out of the events before, so that nobody can read them
+    /// back.
+    fn forget(w: *Write, seq: i64) E!void {
+        const t = w.t;
+        var ids: std.ArrayList(Id) = .empty;
+        for (w.changes.items) |x| if (x.gone()) try ids.append(t.r.a, x.id);
+        if (ids.items.len == 0) return;
+        const all = try store.eventsAbout(t.c, t.r, t.actor.owner, seq, try rules.json(t.r.a, ids.items));
+        // One at a time, because some can be large.
+        var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+        defer arena.deinit();
+        for (all) |n| {
+            _ = arena.reset(.{ .retain_with_limit = 1 << 20 });
+            var r: rules.Request = .{ .io = t.r.io, .a = arena.allocator() };
+            store.changeEvent(t.c, &r, t.actor.owner, n, ids.items) catch |e| return if (e == error.OutOfMemory) e else t.r.internal("event {d} still has what was deleted", .{n});
+        }
+    }
+
     /// Saves the event, and what to publish. One that changes nothing publishes nothing.
     pub fn save(w: *Write) E!void {
         if (w.changes.items.len == 0 and w.seen == null) return;
@@ -235,6 +253,7 @@ pub const Write = struct {
         // It is needed until the change is saved, which is after the caller is done.
         e.to = if (w.to.len > 0) try t.r.a.dupe(Id, w.to) else null;
         try store.insertEvent(t.c, t.r, t.actor.owner, seq, if (w.to.len > 0) try rules.json(t.r.a, e) else payload, at);
+        try w.forget(seq);
         // The one who did it needs no telling, on any device. What their agents and scripts did, they do
         // want to know.
         if (w.board.len > 0 and w.did.items.len > 0 and w.to.len == 0)
@@ -575,6 +594,7 @@ pub const Tx = struct {
         if (l.archivedAt == null) return t.r.fail(409, archive_first, .{});
         w.list = l.id;
         try w.gone("list", l.id);
+        for (try store.cardsIn(t.c, t.r, l.id)) |x| try w.gone("card", x);
         try w.tell("deleted the list {s}", .{try rules.short(t.r.a, l.name)});
         try store.deleteList(t.c, t.r, l.id);
         try w.save();
@@ -942,8 +962,10 @@ pub const Tx = struct {
         var w = t.begin("checklist.deleted");
         const k = try store.checklist(t.c, r, t.actor.person, id);
         const x = try w.activeCard(k.cardId);
+        const items = try store.items(t.c, r, x.id);
         try store.deleteChecklist(t.c, r, k.id);
         try w.gone("checklist", k.id);
+        for (items) |i| if (eql(u8, i.checklistId, k.id)) try w.gone("item", i.id);
         try w.recount(x);
         try w.history(x.id, null, "removed the checklist {s}", .{try rules.short(r.a, k.name)});
         try w.save();

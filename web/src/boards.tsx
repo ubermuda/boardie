@@ -5,9 +5,10 @@ import { createBoard, createBoardAs } from './actions'
 import { ApiError } from './api'
 import { Page } from './bar'
 import { goodCode, suggestCode } from './codes'
+import { keep, kept } from './drafts'
 import { go } from './router'
-import { boardPath, canEdit, loadBoard, shownBoards, watchBoards } from './store'
-import { focus, Heads, icon, others, Opener, plural, saving, State, useLeave, Wait } from './ui'
+import { boardPath, canEdit, here, loadBoard, shownBoards, watchBoards } from './store'
+import { focus, Heads, icon, others, Opener, plural, saving, State, useDraft, useLeave, Wait } from './ui'
 import bird from '../node_modules/bird.svg?url'
 
 const Look = icon(Eye, 14)
@@ -41,7 +42,7 @@ export function BoardsScreen() {
 }
 
 function NewBoard({ close, leave }: { close: () => void; leave: () => void }) {
-  const [name, setName] = useState(''), [own, setOwn] = useState<string | null>(null)
+  const [name, setName] = useDraft('n'), [own, setOwn] = useState<string | null>(null)
   const [error, setError] = useState(''), [busy, setBusy] = useState(false)
   const idea = name.trim() ? suggestCode(name, (shownBoards.value ?? []).map((b) => b.code)) : ''
   const code = own?.trim() || undefined
@@ -49,15 +50,19 @@ function NewBoard({ close, leave }: { close: () => void; leave: () => void }) {
   const add = async (e: Event) => {
     e.preventDefault()
     if (busy || !name.trim() || !canEdit()) return
-    if (!code) return go(boardPath(createBoard(name.trim())))
+    if (!code) {
+      const n = name.trim(), id = createBoard(n, () => { if (kept('n')) return; keep('n', n); newBoard.value = true; if (here.peek().board === id) go('/') })
+      setName('')
+      return go(boardPath(id))
+    }
     if (!goodCode(code)) return setError('Use 2 to 10 letters and digits, starting with a letter.')
     // Another board can have it, also an archived one, so this one waits.
     setBusy(true)
-    try { go(boardPath(await createBoardAs(name.trim(), code))) } catch (e) { setError(e instanceof ApiError ? e.message : 'The server can’t be reached. Try again.'); setBusy(false) }
+    try { const id = await createBoardAs(name.trim(), code); setName(''); go(boardPath(id)) } catch (e) { setError(e instanceof ApiError ? e.message : 'The server can’t be reached. Try again.'); setBusy(false) }
   }
   return (
     <form class="newb" ref={form} onSubmit={add} onKeyDown={(e) => { if (e.key === 'Escape') close() }}>
-      <div class="grow"><label class="l" for="nb">Board name</label><input class="field" id="nb" ref={focus} maxLength={200} placeholder="For example: Home renovation" value={name} onInput={(e) => setName(e.currentTarget.value)} /></div>
+      <div class="grow"><label class="l" for="nb">Board name</label><input class="field" id="nb" data-kept ref={focus} maxLength={200} placeholder="For example: Home renovation" value={name} onInput={(e) => setName(e.currentTarget.value)} /></div>
       <div class="short"><label class="l" for="nc">Code</label><input class="field caps" id="nc" maxLength={10} autocomplete="off" autocapitalize="characters" spellcheck={false} placeholder={idea || 'HOME'} aria-invalid={!!error} aria-describedby="nch" value={own ?? idea} onInput={(e) => { setOwn(e.currentTarget.value || null); setError('') }} /></div>
       <button class="btn" type="submit" {...saving(busy)}>Create board</button>
       {error ? <p role="alert" class="alert" id="nch">{error}</p> : <p class="hint" id="nch">{idea || code ? `Cards will be ${(code ?? idea).toUpperCase()}-1, ${(code ?? idea).toUpperCase()}-2, and so on.` : 'The code goes in front of the number of each card, such as HOME-1.'}</p>}

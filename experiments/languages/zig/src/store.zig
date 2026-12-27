@@ -126,6 +126,21 @@ fn nextEvents(comptime text: []const u8) [:0]const u8 {
     return "SELECT seq, payload FROM (SELECT seq, payload, sum(size) OVER (ORDER BY seq) - size AS ahead FROM (SELECT seq, payload, octet_length(" ++ text ++ ") AS size FROM events WHERE owner_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3) e) f WHERE ahead < ?4 ORDER BY seq";
 }
 
+/// The events with a value of one of some things, or on one of these as a card. ids is a JSON list.
+pub fn eventsAbout(c: C, r: R, owner: Id, before: i64, ids: []const u8) E![]i64 {
+    return c.all(r, i64, .{
+        .sqlite = "SELECT seq FROM events WHERE owner_id = ?1 AND seq < ?2 AND (payload ->> 'cardId' IN (SELECT value FROM json_each(?3)) OR EXISTS (SELECT 1 FROM json_each(payload, '$.changes') c WHERE c.value ->> 'id' IN (SELECT value FROM json_each(?3)))) ORDER BY seq",
+        .postgres = "SELECT seq FROM events WHERE owner_id = $1 AND seq < $2 AND (payload ->> 'cardId' IN (SELECT jsonb_array_elements_text($3::jsonb)) OR EXISTS (SELECT 1 FROM jsonb_array_elements(payload -> 'changes') c WHERE c ->> 'id' IN (SELECT jsonb_array_elements_text($3::jsonb)))) ORDER BY seq",
+    }, .{ owner, before, ids });
+}
+
+/// Takes the values and texts of some things out of an event.
+pub fn changeEvent(c: C, r: R, owner: Id, seq: i64, ids: []const Id) E!void {
+    const payload = try c.maybe(r, []const u8, "SELECT payload FROM events WHERE owner_id = ?1 AND seq = ?2", .{ owner, seq }) orelse return;
+    const kept = m.eventWithout(r.a, payload, ids) catch |e| return if (e == error.OutOfMemory) error.OutOfMemory else r.internal("an event isn't readable: {t}", .{e});
+    _ = try c.run(r, "UPDATE events SET payload = ?3 WHERE owner_id = ?1 AND seq = ?2", .{ owner, seq, kept orelse return });
+}
+
 fn inOrder(c: C, r: R, payload: []const u8) E![]const u8 {
     if (c.* == .sqlite) return payload;
     return m.eventInOrder(r.a, payload) catch |e| if (e == error.OutOfMemory) error.OutOfMemory else r.internal("an event isn't readable: {t}", .{e});
@@ -329,6 +344,11 @@ pub fn cardByCode(c: C, r: R, owner: Id, code: []const u8, number: i64) E!Id {
 /// Gives the card the next number of its board, and returns its code.
 pub fn deleteCard(c: C, r: R, id: Id) E!void {
     _ = try c.run(r, "DELETE FROM cards WHERE id = ?1", .{id});
+}
+
+/// The IDs of all cards in a list, archived ones too.
+pub fn cardsIn(c: C, r: R, list_id: Id) E![]Id {
+    return c.all(r, Id, "SELECT id FROM cards WHERE list_id = ?1 ORDER BY id", .{list_id});
 }
 
 pub fn deleteList(c: C, r: R, id: Id) E!void {

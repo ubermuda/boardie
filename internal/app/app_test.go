@@ -11,6 +11,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"os"
 	"os/exec"
 	"strings"
@@ -128,6 +129,11 @@ func (in *install) gateways(all ...string) {
 		in.app.API.Network.Gateways = append(in.app.API.Network.Gateways, netip.MustParseAddr(a))
 	}
 	in.inside("gateways=" + strings.Join(all, ","))
+}
+
+func (in *install) issuer(is string) {
+	in.app.Access.Issuer = is
+	in.inside("issuer=" + url.QueryEscape(is))
 }
 
 func (in *install) heartbeat(d time.Duration) {

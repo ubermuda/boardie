@@ -4,8 +4,10 @@ import { h } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { signal } from '@preact/signals'
 import { Bot, ChevronDown, ChevronsRightLeft, Ellipsis, MessageSquare, Paperclip, Plus as PlusShape, Settings, SquareCheck, TextAlignStart, type IconNode, UserPlus, X } from 'lucide'
-import { mine, session, states } from './store'
+import { canEdit, mine, session, states } from './store'
+import { news } from './recap'
 import type { ActorRef, PersonRef } from './types'
+import { keep, kept } from './drafts'
 
 export type Svg = { size?: number; label?: string }
 /** An icon from Lucide, with lines of the same thickness at every size. */
@@ -35,6 +37,10 @@ export const size = (n: number) => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB
 /** Focuses something when it appears. */
 export const focus = (el: HTMLElement | null) => { if (el && !el.dataset.met) { el.dataset.met = 'y'; el.focus({ preventScroll: true }); el.scrollIntoView?.({ block: 'nearest' }) } }
 
+/** Says what happens on the board to screen readers, which can't see it. */
+export const Said = () => <p class="said" role="status">{news.value.length > 3 ? plural(news.value.length, 'change') + ' on this board'
+  : news.value.map(({ line: l, at = '' }) => `${nameOf(l.actor)} ${l.did}${at}${l.title ? ': ' + l.title : ''}.`).join(' ')}</p>
+
 /** The browser's own dialog: it keeps the focus inside and gives it back. */
 export function Dialog({ label, width, close, children, center, padded = true, tall, alert, drop, dropText }: { label: string; width: number; close: () => void; children: ComponentChildren; center?: boolean; padded?: boolean; /** Its `.body` scrolls, and the rest stays. */ tall?: boolean; alert?: boolean; drop?: (files: File[]) => void; dropText?: string }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -63,6 +69,8 @@ export function Dialog({ label, width, close, children, center, padded = true, t
       onPointerDown={(e) => { pressed.current = e.target === e.currentTarget }}
       onClick={(e) => { if (e.target === e.currentTarget && pressed.current) close() }}>
       <div class={'dlg' + (padded ? ' pad' : '') + (tall ? ' tall' : '')} style={`max-width:${width}px`}>{children}{over && <div class="drop"><span>{dropText}</span></div>}</div>
+      {/* The one of the page can't be heard while this is open. */}
+      <Said />
     </dialog>
   )
 }
@@ -103,11 +111,20 @@ export function Opener({ open, icon: Icon = Plus, button, class: c = '', childre
   return <button class={'btn opens ' + c} ref={button} data-open={open} aria-expanded={open} {...rest}><span ref={ref}><Icon /><span>{children}</span></span><span><Shut /><span>Close</span></span></button>
 }
 
-/** A text box that saves when it is left or on Enter, and Escape puts it back. */
-export function Edit({ value, save, done, multiline, take: outer, ...rest }: { take?: (el: HTMLElement | null) => void; value: string; save: (v: string) => void; done?: () => void; multiline?: boolean } & Record<string, unknown>) {
-  const [draft, set] = useState<string | null>(null)
+/** Text that the browser keeps while it isn't saved. */
+export function useDraft(id: string) {
+  const [text, show] = useState(() => kept(id))
+  return [text, (t: string) => { show(t); keep(id, t) }] as const
+}
+
+// What the server refused, by the ID of the thing, until it is saved or put back.
+const refused = new Map<string, string>()
+/** A text box that saves when it is left or on Enter, and Escape puts it back. What couldn't be saved stays
+ *  in it, and is only tried again on Enter or after a change. `again` opens the box when it is gone by then. */
+export function Edit({ value, save, done, held, again, multiline, take: outer, ...rest }: { take?: (el: HTMLElement | null) => void; value: string; save: (v: string) => Promise<unknown>; done?: () => void; held: string; again?: () => void; multiline?: boolean } & Record<string, unknown>) {
+  const [draft, set] = useState<string | null>(() => refused.get(held) ?? null), bad = draft !== null && draft === refused.get(held)
   const el = useRef<HTMLInputElement & HTMLTextAreaElement>(null)
-  const drop = useRef(false)
+  const drop = useRef(false), enter = useRef(false)
   const fit = () => {
     const t = el.current
     if (!multiline || !t) return
@@ -120,17 +137,23 @@ export function Edit({ value, save, done, multiline, take: outer, ...rest }: { t
   useEffect(() => { if (!multiline) return; addEventListener('resize', fit); return () => removeEventListener('resize', fit) }, [])
   const Tag = (multiline ? 'textarea' : 'input') as unknown as FunctionComponent<Record<string, unknown>>
   return (
-    <Tag class="field" {...rest} ref={(e: HTMLInputElement & HTMLTextAreaElement | null) => { el.current = e!; if (typeof outer === 'function') outer(e) }} value={draft ?? value} rows={multiline ? 1 : undefined}
+    <Tag class="field" {...rest} aria-invalid={bad} ref={(e: HTMLInputElement & HTMLTextAreaElement | null) => { el.current = e!; if (typeof outer === 'function') outer(e) }} value={draft ?? value} rows={multiline ? 1 : undefined}
       onInput={(e: Event) => set((e.target as HTMLInputElement).value.replace(/\n/g, ''))}
       onKeyDown={(e: KeyboardEvent) => {
-        if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); el.current!.blur() }
+        if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); enter.current = true; el.current!.blur() }
         if (e.key === 'Escape' && (draft !== null || done)) { e.preventDefault(); e.stopPropagation(); drop.current = true; el.current!.blur() }
       }}
       onBlur={() => {
-        const v = draft?.trim()
-        if (v && v !== value && !drop.current) save(v)
-        drop.current = false
+        const v = draft?.trim(), on = v && v !== value && !drop.current, same = bad && !enter.current
+        drop.current = enter.current = false
+        if (on && (same || !canEdit())) return
+        refused.delete(held)
         set(null); done?.()
+        if (on) save(v).then((ok) => {
+          if (ok) return
+          refused.set(held, v); set(v)
+          if (!document.activeElement?.matches('input, textarea')) again?.()
+        })
       }} />
   )
 }

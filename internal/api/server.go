@@ -176,7 +176,7 @@ const oops = "Something went wrong on the server. Try again."
 var statuses = map[core.ErrorKind]int{
 	core.KindInvalid: http.StatusUnprocessableEntity, core.KindUnauthorized: http.StatusUnauthorized, core.KindForbidden: http.StatusForbidden,
 	core.KindNotFound: http.StatusNotFound, core.KindConflict: http.StatusConflict, core.KindTooLarge: http.StatusRequestEntityTooLarge,
-	core.KindUnavailable: http.StatusFailedDependency, core.KindBusy: http.StatusServiceUnavailable,
+	core.KindUnavailable: http.StatusFailedDependency, core.KindBusy: http.StatusServiceUnavailable, core.KindTooMany: http.StatusTooManyRequests,
 }
 
 func answer(err error) error {
@@ -192,6 +192,17 @@ func answer(err error) error {
 		slog.Error("a request failed", "error", err)
 	}
 	return huma.NewError(http.StatusInternalServerError, oops)
+}
+
+// The library answers 500 when it can't read what was sent. That is up to whoever sends it.
+func init() {
+	make := huma.NewError
+	huma.NewError = func(status int, message string, errs ...error) huma.StatusError {
+		if status == http.StatusInternalServerError && message == "cannot read request body" {
+			status, message = http.StatusBadRequest, "The request ended early, or isn’t written the way HTTP asks for."
+		}
+		return make(status, message, errs...)
+	}
 }
 
 func writeError(w http.ResponseWriter, status int, detail string) {
@@ -239,15 +250,16 @@ func (s *Server) clientKey(r *http.Request) string {
 	return s.addressKey(r)
 }
 
-// attemptKey is like clientKey, but by person. See browsers.go.
-func (s *Server) attemptKey(r *http.Request) string {
+// attemptKey is like clientKey, but by person. familiar is false when it goes by address.
+// See browsers.go.
+func (s *Server) attemptKey(r *http.Request) (key string, familiar bool) {
 	if p := visitor(r.Context()).Person; p.CanSignIn() {
-		return "person " + string(p.ID)
+		return "person " + string(p.ID), true
 	}
 	if id, ok := s.knownBrowser(r); ok && signedInBefore(id) != "" {
-		return "person " + signedInBefore(id)
+		return "person " + signedInBefore(id), true
 	}
-	return s.addressKey(r)
+	return s.addressKey(r), false
 }
 
 func (s *Server) addressKey(r *http.Request) string {

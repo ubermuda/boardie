@@ -368,10 +368,10 @@ function PersonLine({ p, asks, made }: { p: Somebody; asks: boolean; made: (i: I
   const remove = () => { question.value = { title: `Remove ${p.name}?`, text: p.invited ? 'Their link stops working.' : `${p.name} and their agents lose access right away. Their comments and changes stay, under the same name.${boards}`, label: 'Remove', wait: true, yes: async () => { if (await run('DELETE', '/people/' + p.id)) { toast(`${p.name} is removed`, 'deleted'); loadPeople().catch(() => {}) } } } }
   const until = p.inviteUntil && new Date(p.inviteUntil)
   const about = p.invited ? until && +until > Date.now() ? `The link works until ${until.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}` : 'The link doesn’t work any more'
-    : <>{p.email || !p.canSignIn && (asks ? p.trusted ? 'Adds a password at their next visit' : 'No password, so they can’t sign in' : 'No password, so only on your local network')}{(p.email || !p.canSignIn) && <br />}{me ? 'This is you' : active(p)}</>
+    : <>{p.email || !p.canSignIn && (asks ? p.trusted ? 'Adds a password at their next visit' : 'No password, so they can’t sign in' : 'No password, so only on your local network') || p.lockedOut && 'Can’t sign in: their provider isn’t set up any more'}{(p.email || !p.canSignIn || p.lockedOut) && <br />}{me ? 'This is you' : active(p)}</>
   return (
     <div class="row agent"><Mug p={p} class="s40" /><div class="mid"><div class="strong">{p.name}{p.owner && <Tag>Owner</Tag>}{p.invited && <Tag>Invited</Tag>}</div><p class="hint">{about}</p></div>
-      {!me && <div class="acts">{(p.invited || asks && !p.canSignIn) && <LinkFor p={p} made={made} />}<button class="btn sm sec" aria-label={`Remove ${p.name}`} onClick={remove}>Remove</button></div>}</div>
+      {!me && <div class="acts">{(p.invited || asks && !p.canSignIn || p.lockedOut) && <LinkFor p={p} made={made} />}<button class="btn sm sec" aria-label={`Remove ${p.name}`} onClick={remove}>Remove</button></div>}</div>
   )
 }
 
@@ -421,7 +421,9 @@ function You() {
     const was = { name: me.name, color: me.color, recap: me.recap }
     if (!canEdit()) return
     setMe(v)
-    if (!await run('PATCH', '/me', v, id)) setMe(was)
+    const ok = await run('PATCH', '/me', v, id)
+    if (!ok) setMe(was)
+    return ok
   }
   const plain = async () => { const p = await run<PersonRef>('DELETE', '/me/picture', undefined, 'me'); if (p) setMe({ ...p, picture: '' }); return p }
   const link = async () => { const r = await run<{ url: string }>('POST', '/oidc/start', { link: true }); if (r) location.assign(r.url); return r }
@@ -433,7 +435,7 @@ function You() {
   const fold = () => { setMenu(null); face.current?.focus() }, r = menu && face.current!.getBoundingClientRect()
   const item = (Icon: typeof Pen, text: string, act: () => void, off = false) => <button class="item" role="menuitem" disabled={off} onClick={() => { fold(); act() }}><Icon />{text}</button>
   return <>
-    <div class="that"><button class="mug" ref={face} data-tip="Change your picture" aria-label="Change your picture" aria-haspopup="menu" aria-expanded={!!menu} onClick={(e) => setMenu({ keys: !e.detail })}><Mug p={me} class="s64" /><span><Pen /></span></button><input type="file" accept="image/*" hidden ref={file} onChange={(e) => { setBox(e.currentTarget.files?.[0] ?? null); e.currentTarget.value = '' }} /><div><label class="l" for="me">Name<State id="me" /></label><Edit id="me" maxLength={80} autocomplete="off" value={me.name} save={(v) => change({ name: v })} /><p class="hint under">Others see it next to what you change.</p></div></div>
+    <div class="that"><button class="mug" ref={face} data-tip="Change your picture" aria-label="Change your picture" aria-haspopup="menu" aria-expanded={!!menu} onClick={(e) => setMenu({ keys: !e.detail })}><Mug p={me} class="s64" /><span><Pen /></span></button><input type="file" accept="image/*" hidden ref={file} onChange={(e) => { setBox(e.currentTarget.files?.[0] ?? null); e.currentTarget.value = '' }} /><div><label class="l" for="me">Name<State id="me" /></label><Edit id="me" held="me" maxLength={80} autocomplete="off" value={me.name} save={(v) => change({ name: v })} /><p class="hint under">Others see it next to what you change.</p></div></div>
     {!me.picture && <Hues value={me.color} pick={(color) => change({ color })} />}
     {box && (box === 'gravatar' ? <Gravatar email={s.email} close={unbox} /> : <Crop key={box} file={box} close={unbox} />)}
     {r && <div class="veil" onClick={(e) => { if (e.target === e.currentTarget) fold() }}>

@@ -30,6 +30,8 @@ type Service struct {
 	boards  Boards
 	mailer  Mailer
 	baseURL string
+	// Issuer is the OpenID Connect provider that is set up, if any.
+	Issuer string
 
 	mu       sync.Mutex
 	mailedAt map[core.ID]time.Time // the last reset link of each person
@@ -526,6 +528,14 @@ func (s *Service) Agents(ctx context.Context) ([]Agent, error) {
 	return s.store.Agents(ctx, a.PersonID)
 }
 
+// savable refuses what PostgreSQL can't keep in a text.
+func savable(name string) error {
+	if strings.ContainsRune(name, 0) {
+		return core.Invalid("The name contains characters that can’t be saved.")
+	}
+	return nil
+}
+
 func cleanName(name string) (string, error) {
 	name = strings.Join(strings.Fields(name), " ")
 	if name == "" {
@@ -534,7 +544,7 @@ func cleanName(name string) (string, error) {
 	if len([]rune(name)) > 80 {
 		return "", core.Invalid("The name can’t be longer than 80 characters.")
 	}
-	return name, nil
+	return name, savable(name)
 }
 
 // AddAgent connects an agent or script and returns its key, which is not kept.

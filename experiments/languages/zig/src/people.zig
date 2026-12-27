@@ -24,6 +24,8 @@ const Somebody = struct {
     inviteUntil: ?m.Time = null,
     email: ?[]const u8 = null,
     canSignIn: ?bool = null,
+    /// They have no password, and signed in with an OpenID Connect provider that isn't set up any more.
+    lockedOut: ?bool = null,
     /// They can't sign in yet, and one of their browsers may add an email and password.
     trusted: ?bool = null,
     lastActiveAt: ?m.Time = null,
@@ -35,6 +37,7 @@ const Somebody = struct {
         s.inviteUntil = p.invite_until;
         s.email = if (p.email.len > 0) p.email else null;
         s.canSignIn = p.canSignIn();
+        if (Access.lockedOut(p, c.app.access.issuer)) s.lockedOut = true;
         s.lastActiveAt = p.last_active_at;
         if (!s.owner) {
             var n: usize = 0;
@@ -125,20 +128,20 @@ pub fn remove(c: *Call, id: []const u8) E!Reply {
 }
 
 /// The link of an invite. It is only shown once, and Boardie doesn't send it.
-fn link(c: *Call, comptime f: anytype, what: []const u8) E!Reply {
+fn link(c: *Call, comptime f: anytype, args: anytype) E!Reply {
     if (c.v.actor.?.automated() or !c.v.person.?.owns()) return c.r.fail(403, "Only the owner of this Boardie can do that.", .{});
-    const made = try c.app.boards.change(c.r, c.v.actor.?, "", f, .{what});
+    const made = try c.app.boards.change(c.r, c.v.actor.?, "", f, args);
     const db = try c.app.boards.db.read(c.r);
     defer c.app.boards.db.done(c.r, db);
     return main.json(c.r, .{ .person = try Somebody.of(c, db, made.person), .url = try c.r.print("{s}/join/{s}", .{ c.app.config.url, made.code }) });
 }
 
 pub fn invite(c: *Call) E!Reply {
-    return link(c, Access.invite, (try c.take(struct { name: []const u8 })).name);
+    return link(c, Access.invite, .{(try c.take(struct { name: []const u8 })).name});
 }
 
 pub fn inviteAgain(c: *Call, id: []const u8) E!Reply {
-    return link(c, Access.inviteAgain, id);
+    return link(c, Access.inviteAgain, .{ c.app.access.issuer, id });
 }
 
 pub fn whoseInvite(c: *Call, code: []const u8) E!Reply {

@@ -267,8 +267,43 @@ func (d *DB) Append(ctx context.Context, owner core.ID, e core.Event) (core.Even
 	return e, nil
 }
 
-func (d *DB) Since(ctx context.Context, owner core.ID, seq int64, limit int) ([]core.Event, bool, error) {
-	rows, err := d.q(ctx).EventsSince(ctx, db.EventsSinceParams{OwnerID: owner, Seq: seq, Limit: int64(limit)})
+func (d *DB) Forget(ctx context.Context, owner core.ID, e core.Event) error {
+	q := d.q(ctx)
+	ids, err := json.Marshal(e.About())
+	if err != nil {
+		return err
+	}
+	seqs, err := q.EventsAbout(ctx, db.EventsAboutParams{OwnerID: owner, Before: e.Seq, Ids: string(ids)})
+	if err != nil {
+		return err
+	}
+	// One at a time, because some can be large.
+	for _, seq := range seqs {
+		payload, err := q.Event(ctx, db.EventParams{OwnerID: owner, Seq: seq})
+		if err != nil {
+			return err
+		}
+		var was core.Event
+		if err := json.Unmarshal([]byte(payload), &was); err != nil {
+			return err
+		}
+		kept, changed := was.Without(e)
+		if !changed {
+			continue
+		}
+		now, err := json.Marshal(kept)
+		if err != nil {
+			return err
+		}
+		if err := q.UpdateEvent(ctx, db.UpdateEventParams{Payload: string(now), OwnerID: owner, Seq: seq}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (d *DB) Since(ctx context.Context, owner core.ID, seq int64, limit, size int) ([]core.Event, bool, error) {
+	rows, err := d.q(ctx).EventsSince(ctx, db.EventsSinceParams{OwnerID: owner, Seq: seq, Limit: int64(limit), Size: int64(size)})
 	if err != nil {
 		return nil, false, err
 	}

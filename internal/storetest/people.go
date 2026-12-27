@@ -100,7 +100,7 @@ func testSharing(t *testing.T, f *fixture) {
 	board := v.Board.ID
 	last := func() core.Event {
 		t.Helper()
-		events, _, err := f.db.Since(f.ctx, f.owner, must(f.db.LastSeq(f.ctx, f.owner))(t)-1, 1)
+		events, _, err := f.db.Since(f.ctx, f.owner, must(f.db.LastSeq(f.ctx, f.owner))(t)-1, 1, 1<<20)
 		ok(t, err)
 		return events[0]
 	}

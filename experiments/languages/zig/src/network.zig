@@ -173,6 +173,7 @@ pub const Network = struct {
         // Last, because the owner can choose to count these as local. Nothing else may be wrong
         // with them then.
         for (n.gateways) |g| if (g.eql(a)) return .hidden;
+        if (n.gateways.len > 0 and n.trusted(v.peer) and hides(a)) return .hidden;
         return null;
     }
 
@@ -182,6 +183,15 @@ pub const Network = struct {
             ascii.eqlIgnoreCase(name, "localhost") or Address.parse(name) != null;
     }
 };
+
+/// Whether an address from a proxy is one that Docker puts in place of others: the first address of one
+/// of its own networks. The proxy can be on another one than this container, so gateways doesn't have it.
+/// Docker Desktop has 192.168.65.1.
+fn hides(a: Address) bool {
+    if (a.eql(.v4(.{ 192, 168, 65, 1 }))) return true;
+    for (17..32) |i| if (a.eql(.v4(.{ 172, @intCast(i), 0, 1 }))) return true;
+    return false;
+}
 
 pub fn withoutPort(host: []const u8) []const u8 {
     if (host.len > 0 and host[0] == '[') return host[1 .. std.mem.findScalar(u8, host, ']') orelse host.len];
@@ -248,6 +258,8 @@ test "who counts as local" {
     try t.expectEqual(.outside, n.notLocal(visit("192.168.1.20, 203.0.113.7", "boardie.example.com")).?);
     try t.expectEqual(.address, n.notLocal(visit("192.168.1.20", "evil.example")).?);
     try t.expectEqual(.hidden, n.notLocal(visit("172.30.0.1", "[::1]:80")).?);
+    for ([_][]const u8{ "172.17.0.1", "172.31.0.1", "192.168.65.1" }) |a| try t.expectEqual(.hidden, n.notLocal(visit(a, "localhost")).?);
+    for ([_][]const u8{ "192.168.1.1", "10.0.0.1", "172.16.0.1", "172.20.0.5" }) |a| try t.expectEqual(null, n.notLocal(visit(a, "localhost")));
     try t.expectEqual(.proxy, n.notLocal(visit("", "localhost")).?);
     try t.expectEqual(.proxy, n.notLocal(visit("nonsense", "localhost")).?);
     try t.expect(Range.parse("10.0.0.0/8").?.has(Address.parse("10.9.8.7").?));

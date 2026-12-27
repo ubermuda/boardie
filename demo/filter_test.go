@@ -1,13 +1,16 @@
 package main
 
 import (
+	"bufio"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/time/rate"
 )
@@ -196,11 +199,56 @@ func TestLimits(t *testing.T) {
 	}
 }
 
+func TestOneAddressCantUseUpTheMonth(t *testing.T) {
+	f, got := start(t, 10, 1e6)
+	from := func(address, path string) (w *httptest.ResponseRecorder, closed bool) {
+		w = httptest.NewRecorder()
+		r := httptest.NewRequest("GET", path, nil)
+		r.Header.Set("Fly-Client-IP", address)
+		defer func() { closed = recover() == http.ErrAbortHandler }()
+		f.ServeHTTP(w, r)
+		return w, false
+	}
+	n := 0
+	for ; n < 50; n++ {
+		if w, _ := from("203.0.113.1", "/b/DEMO"); w.Code != 200 {
+			break
+		}
+	}
+	if n == 0 || n > 20 { // each is over 500 bytes, and one address gets 10,000
+		t.Fatalf("stopped after %d", n)
+	}
+	*got = ""
+	if w, _ := from("203.0.113.1", "/b/DEMO"); w.Code != 503 || !strings.Contains(w.Body.String(), "tomorrow") || w.Header().Get("Connection") != "close" || *got != "" {
+		t.Errorf("a page: %d %q", w.Code, w.Body)
+	}
+	if w, _ := from("203.0.113.1", "/api/v1/session"); w.Code != 429 {
+		t.Errorf("a call: %d", w.Code)
+	}
+	if w, _ := from("203.0.113.2", "/b/DEMO"); w.Code != 200 {
+		t.Errorf("somebody else: %d", w.Code)
+	}
+	// Whoever goes on gets no answer any more, which costs next to nothing.
+	before, ended := f.used.sent(), 0
+	for range 100 {
+		if _, closed := from("203.0.113.1", "/b/DEMO"); closed {
+			ended++
+		}
+	}
+	if ended < 75 || f.used.sent()-before > 40_000 {
+		t.Errorf("%d of 100 ended without an answer, %d bytes", ended, f.used.sent()-before)
+	}
+	f.shares.day = "2026-01-01"
+	if w, _ := from("203.0.113.1", "/api/v1/session"); w.Code != 200 {
+		t.Errorf("the next day: %d", w.Code)
+	}
+}
+
 func TestPageSaysItIsADemo(t *testing.T) {
 	f, _ := start(t, 10, 1e9)
 	w := ask(f, "GET", "/b/DEMO", "")
-	if b := w.Body.String(); !strings.Contains(b, "/demo.css") || !strings.Contains(b, source) {
-		t.Errorf("the page lacks the style or the link: %s", b)
+	if b := w.Body.String(); !strings.Contains(b, "/demo.css") || !strings.Contains(b, "/demo.js") || !strings.Contains(b, source) {
+		t.Errorf("the page lacks the style, the script, or the link: %s", b)
 	}
 	if b := w.Body.String(); !strings.Contains(b, `content="https://example.com/icon-maskable-512.png"`) {
 		t.Errorf("the picture for links has another address: %s", b)
@@ -243,5 +291,28 @@ func TestOtherNamesLeadToTheDemo(t *testing.T) {
 		if w.Code != 302 || w.Header().Get("Location") != want || *got != "" {
 			t.Errorf("%s: %d to %s", host, w.Code, w.Header().Get("Location"))
 		}
+	}
+}
+
+func TestReadingDoesNotWaitForABody(t *testing.T) {
+	f, _ := start(t, 10, 1e9)
+	s := httptest.NewServer(f)
+	defer s.Close()
+	for _, head := range []string{
+		"GET /b/DEMO HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\n\r\n",
+		"HEAD /b/DEMO HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\n\r\n",
+		"GET /api/v1/boards/DEMO HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nab",
+		"GET /api/v1/archive HTTP/1.1\r\nHost: x\r\nExpect: 100-continue\r\nContent-Length: 100\r\n\r\n",
+	} {
+		c, err := net.Dial("tcp", s.Listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		io.WriteString(c, head)
+		c.SetReadDeadline(time.Now().Add(3 * time.Second))
+		if line, err := bufio.NewReader(c).ReadString('\n'); err != nil || !strings.HasPrefix(line, "HTTP/1.1 ") || strings.Contains(line, " 100 ") {
+			t.Errorf("%q, %v for %q", line, err, head)
+		}
+		c.Close()
 	}
 }

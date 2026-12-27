@@ -5,6 +5,7 @@ package live
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -15,8 +16,10 @@ const (
 	// Recent events held in memory for each owner. Older ones come from the database.
 	kept     = 1024
 	keptSize = 8 << 20
-	// batch is small because an event can have a whole description in it.
-	batch = 50
+	// A batch is small because an event can have a whole description in it, and many
+	// readers can hold one at the same time.
+	batch     = 50
+	batchSize = 256 << 10
 )
 
 type Hub struct {
@@ -123,7 +126,7 @@ func (h *Hub) load(ctx context.Context, owner core.ID, t *topic) error {
 		t.mu.Lock()
 		last := t.last
 		t.mu.Unlock()
-		events, ok, err := h.journal.Since(ctx, owner, last, batch)
+		events, ok, err := h.journal.Since(ctx, owner, last, batch, batchSize)
 		if err != nil {
 			return err
 		}
@@ -134,7 +137,7 @@ func (h *Hub) load(ctx context.Context, owner core.ID, t *topic) error {
 		if !ok {
 			t.events = nil
 		}
-		t.events = append(t.events, events...)
+		t.events = append(forget(t.events, events), events...)
 		if n := tooMany(t.events); n > 0 {
 			t.events = append([]core.Event(nil), t.events[n:]...)
 		}
@@ -147,21 +150,44 @@ func (h *Hub) load(ctx context.Context, owner core.ID, t *topic) error {
 				fn(ctx, owner, e)
 			}
 		}
-		if len(events) < batch {
+		// Large ones can be fewer.
+		if len(events) < batch && size(events) < batchSize/16 {
 			return nil
 		}
 	}
 }
 
+// size is roughly how much memory events take.
+func size(events []core.Event) (n int) {
+	for _, e := range events {
+		n += 512 // for everything but the new values
+		for _, c := range e.Changes {
+			n += 64 + len(c.Value)
+		}
+	}
+	return n
+}
+
+// forget does to the events in memory what the database did to the kept ones. Readers may
+// hold the old ones, so it returns others.
+func forget(events, later []core.Event) []core.Event {
+	for _, l := range later {
+		if !l.Deletes() {
+			continue
+		}
+		events = slices.Clone(events)
+		for i, e := range events {
+			events[i], _ = e.Without(l)
+		}
+	}
+	return events
+}
+
 // tooMany returns how many of the oldest events have to go.
 func tooMany(events []core.Event) int {
-	size := 0
+	all := 0
 	for i := len(events) - 1; i >= 0; i-- {
-		size += 512 // roughly, for everything but the new values
-		for _, c := range events[i].Changes {
-			size += 64 + len(c.Value)
-		}
-		if size > keptSize || len(events)-i > kept {
+		if all += size(events[i : i+1]); all > keptSize || len(events)-i > kept {
 			return i + 1
 		}
 	}
@@ -208,7 +234,7 @@ func (h *Hub) Next(ctx context.Context, owner core.ID, after int64) (events []co
 			return held, true, nil
 		}
 		if after < last {
-			events, ok, err := h.journal.Since(ctx, owner, after, batch)
+			events, ok, err := h.journal.Since(ctx, owner, after, batch, batchSize)
 			if err != nil || len(events) > 0 || !ok {
 				return events, ok, err
 			}

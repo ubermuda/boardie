@@ -116,9 +116,9 @@ func (d *DB) q(ctx context.Context) *db.Queries { return db.New(d.conn(ctx)) }
 
 func (d *DB) conn(ctx context.Context) db.DBTX {
 	if tx, ok := ctx.Value(txKey{}).(pgx.Tx); ok {
-		return tx
+		return checked{tx}
 	}
-	return d.pool
+	return checked{d.pool}
 }
 
 func (d *DB) InTx(ctx context.Context, fn func(context.Context) error) error {
@@ -183,8 +183,39 @@ func (d *DB) Append(ctx context.Context, owner core.ID, e core.Event) (core.Even
 	return e, q.InsertUnseen(ctx, db.InsertUnseenParams{OwnerID: owner, Seq: seq, BoardID: e.BoardID, ExceptPerson: e.SeenBy()})
 }
 
-func (d *DB) Since(ctx context.Context, owner core.ID, seq int64, limit int) ([]core.Event, bool, error) {
-	rows, err := d.q(ctx).EventsSince(ctx, db.EventsSinceParams{OwnerID: owner, Seq: seq, Limit: int32(limit)})
+func (d *DB) Forget(ctx context.Context, owner core.ID, e core.Event) error {
+	q := d.q(ctx)
+	seqs, err := q.EventsAbout(ctx, db.EventsAboutParams{OwnerID: owner, Before: e.Seq, Ids: e.About()})
+	if err != nil {
+		return err
+	}
+	// One at a time, because some can be large.
+	for _, seq := range seqs {
+		payload, err := q.Event(ctx, db.EventParams{OwnerID: owner, Seq: seq})
+		if err != nil {
+			return err
+		}
+		var was core.Event
+		if err := json.Unmarshal(payload, &was); err != nil {
+			return err
+		}
+		kept, changed := was.Without(e)
+		if !changed {
+			continue
+		}
+		now, err := json.Marshal(kept)
+		if err != nil {
+			return err
+		}
+		if err := q.UpdateEvent(ctx, db.UpdateEventParams{Payload: now, OwnerID: owner, Seq: seq}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (d *DB) Since(ctx context.Context, owner core.ID, seq int64, limit, size int) ([]core.Event, bool, error) {
+	rows, err := d.q(ctx).EventsSince(ctx, db.EventsSinceParams{OwnerID: owner, Seq: seq, Limit: int32(limit), Size: int64(size)})
 	if err != nil {
 		return nil, false, err
 	}

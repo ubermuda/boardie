@@ -19,7 +19,24 @@ RETURNING pg_notify('events', owner_id::text || ' ' || seq);
 SELECT pg_notify('events', sqlc.arg(payload)::text);
 
 -- name: EventsSince :many
-SELECT payload FROM events WHERE owner_id = $1 AND seq > $2 ORDER BY seq LIMIT $3;
+-- Stops once they are large together. The first one always comes.
+SELECT payload FROM (
+    SELECT e.payload, e.seq, sum(length(e.payload::text)) OVER (ORDER BY e.seq) - length(e.payload::text) AS before
+    FROM (SELECT payload, seq FROM events WHERE owner_id = $1 AND seq > $2 ORDER BY seq LIMIT $3) e
+) s WHERE s.before < sqlc.arg(size)::bigint ORDER BY s.seq;
+
+-- name: EventsAbout :many
+-- Those with a value of one of some things, or on one of these as a card.
+SELECT seq FROM events
+WHERE owner_id = sqlc.arg(owner_id) AND seq < sqlc.arg(before)
+  AND (payload->>'cardId' = ANY(sqlc.arg(ids)::text[])
+    OR EXISTS (SELECT 1 FROM jsonb_array_elements(payload->'changes') c WHERE c->>'id' = ANY(sqlc.arg(ids)::text[])));
+
+-- name: Event :one
+SELECT payload FROM events WHERE owner_id = sqlc.arg(owner_id) AND seq = sqlc.arg(seq);
+
+-- name: UpdateEvent :exec
+UPDATE events SET payload = sqlc.arg(payload) WHERE owner_id = sqlc.arg(owner_id) AND seq = sqlc.arg(seq);
 
 -- name: EventsTold :many
 SELECT (payload - 'changes')::jsonb AS payload FROM events
@@ -119,6 +136,9 @@ INSERT INTO lists (id, board_id, name, color, card_limit, collapsed, position, s
 
 -- name: UpdateList :exec
 UPDATE lists SET name = $2, color = $3, card_limit = $4, collapsed = $5, position = $6, archived_at = $7, show_last = $8, show_days = $9 WHERE id = $1;
+
+-- name: CardsIn :many
+SELECT id FROM cards WHERE list_id = $1 ORDER BY id;
 
 -- name: DeleteList :exec
 DELETE FROM lists WHERE id = $1;

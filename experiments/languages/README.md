@@ -99,7 +99,8 @@ What is not the same:
   waiting up to 15 seconds, and then the answer to try again. When too many wait, the oldest have to go.
   News that waits for those who follow takes 64 MB at most, and whoever reads none of it is let go.
   Without signing in, 64 KB is the most a request can send. Only 16 requests of strangers, 32 others, and 64
-  for S3 wait for another server at a time, and 32 for a password to be checked.
+  for S3 wait for another server at a time, and 25 strangers for a password to be
+  checked, as in Go.
 - Whoever takes an answer slowly can do so for as long as it takes, but at least 32 KB each minute. Go has
   no such limit for files.
 - The address of an agent's description can't have a dot at the end of its host, and its name no zero byte.

@@ -15,8 +15,10 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/ubermuda/boardie/internal/config"
+	"github.com/ubermuda/boardie/internal/core"
 	"github.com/ubermuda/boardie/internal/database"
 	"github.com/ubermuda/boardie/internal/database/dbtest"
 )
@@ -25,6 +27,7 @@ type person struct {
 	who
 	Email       string
 	CanSignIn   *bool
+	LockedOut   bool
 	InviteUntil *string
 	OnlyAdminOf int
 }
@@ -311,6 +314,82 @@ func TestInviteWithOpenIDConnect(t *testing.T) {
 	if to := p.visit(again, false); to != "/" || again.session().Person.Name != "Noor" {
 		t.Fatal(to)
 	}
+}
+
+func TestInvitesEnd(t *testing.T) {
+	in, owner := trusting(t)
+	id, code := owner.invite("Noor")
+	until := owner.people()["Noor"].InviteUntil
+	if at, err := time.Parse(time.RFC3339, *until); err != nil || time.Until(at) > 7*24*time.Hour || time.Until(at) < 7*24*time.Hour-time.Minute {
+		t.Fatal(*until)
+	}
+	noor := in.from(home)
+	noor.ok("GET", "/api/v1/invites/"+code, nil, nil)
+	key, past := sha256.Sum256([]byte(code)), core.Now().Add(-time.Second)
+	if err := in.app.DB.SetInvite(t.Context(), core.ID(id), key[:], &past); err != nil {
+		t.Fatal(err)
+	}
+	noor.fails(404, "GET", "/api/v1/invites/"+code, nil)
+	noor.fails(404, "POST", "/api/v1/invites/"+code+"/join", obj{"name": "Noor", "email": "noor@example.com", "password": password})
+	noor.want("who")
+}
+
+// Until somebody joins with a password, anybody at home could have picked their name.
+func TestJoiningSignsOutTheOthers(t *testing.T) {
+	in, owner := trusting(t)
+	linda := in.linda()
+	id := linda.session().Person.ID
+	other := in.from("192.168.1.31")
+	other.ok("POST", "/api/v1/people/"+id+"/pick", nil, nil)
+	other.want("open")
+	var link struct{ URL string }
+	owner.ok("POST", "/api/v1/people/"+id+"/invite", nil, &link)
+	in.from(outside).ok("POST", "/api/v1/invites/"+strings.TrimPrefix(link.URL, in.url+"/join/")+"/join", obj{"email": "linda@example.com", "password": password}, nil)
+	other.want("who")
+	linda.want("who")
+}
+
+func TestGuessingInvites(t *testing.T) {
+	in, _ := trusting(t)
+	c := in.from(outside)
+	for range 10 {
+		c.fails(404, "GET", "/api/v1/invites/aaaa-bbbb-cccc-dddd", nil)
+	}
+	c.fails(429, "GET", "/api/v1/invites/aaaa-bbbb-cccc-dddd", nil)
+	in.from("203.0.113.8").fails(404, "GET", "/api/v1/invites/aaaa-bbbb-cccc-dddd", nil)
+}
+
+// Whoever only signed in with a provider that isn't there any more gets a new link.
+func TestLockedOut(t *testing.T) {
+	p := startProvider(t)
+	in, owner := trusting(t, p.set)
+	owner.ok("PUT", "/api/v1/password", obj{"email": "sam@example.com", "password": password}, nil)
+	id, code := owner.invite("Noor")
+	noor := in.from(outside)
+	p.invite, p.subject = code, "noor"
+	p.visit(noor, false)
+	noor.want("open")
+	if owner.people()["Noor"].LockedOut {
+		t.Fatal("the provider is still there")
+	}
+	owner.fails(409, "POST", "/api/v1/people/"+id+"/invite", nil)
+
+	in.issuer("https://another.example")
+	if n := owner.people()["Noor"]; !n.LockedOut || !*n.CanSignIn {
+		t.Fatalf("%+v", n)
+	}
+	in.from(home).fails(401, "POST", "/api/v1/people/"+id+"/pick", obj{}) // still nobody else
+	var link struct{ URL string }
+	owner.ok("POST", "/api/v1/people/"+id+"/invite", nil, &link)
+	join := "/api/v1/invites/" + strings.TrimPrefix(link.URL, in.url+"/join/") + "/join"
+	again := in.from(home)
+	again.fails(422, "POST", join, obj{"name": "Noor"})
+	again.ok("POST", join, obj{"email": "noor@example.com", "password": password}, nil)
+	again.want("open")
+	if n := owner.people()["Noor"]; n.LockedOut {
+		t.Fatalf("%+v", n)
+	}
+	noor.want("signed-out") // where they were before
 }
 
 func TestPictures(t *testing.T) {

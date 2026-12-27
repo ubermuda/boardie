@@ -148,6 +148,12 @@ func TestOpenIDConnect(t *testing.T) {
 		}
 		c.want("signed-out")
 	}
+	if to := p.visitThen(c, false, "/b/HOME-2?x=1"); to != "/sign-in?oidc=failed&next=%2Fb%2FHOME-2%3Fx%3D1" {
+		t.Fatal(to) // for another try
+	}
+	if to := p.visitThen(c, false, "//evil.example"); to != "/sign-in?oidc=failed" {
+		t.Fatal(to)
+	}
 	p.wrong = ""
 	c = in.from(outside)
 	if _, h, _ := c.send("GET", "/auth/oidc/callback?code=the-code&state=made-up", nil); h.Get("Location") != "/sign-in?oidc=failed" {

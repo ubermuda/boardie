@@ -252,7 +252,21 @@ pub const ChangedCard = struct { card: Card, listName: []const u8, comments: ?[]
 
 pub const ListRef = struct { id: Id, name: []const u8 };
 pub const Seen = struct { after: i64, through: i64 };
-pub const Change = struct { kind: []const u8, id: Id, value: ?Raw };
+pub const Change = struct {
+    kind: []const u8,
+    id: Id,
+    value: ?Raw,
+
+    /// Whether it is the end of something that earlier events can have texts of.
+    pub fn gone(x: Change) bool {
+        return x.value == null and among(x.kind, &.{ "card", "checklist", "item", "comment", "attachment" });
+    }
+};
+
+fn among(s: []const u8, all: []const []const u8) bool {
+    for (all) |x| if (std.mem.eql(u8, x, s)) return true;
+    return false;
+}
 
 pub const Event = struct {
     seq: i64,
@@ -288,6 +302,32 @@ pub fn eventToSend(a: std.mem.Allocator, payload: []const u8) ![]const u8 {
     var v = try std.json.parseFromSliceLeaky(std.json.Value, a, payload, .{});
     _ = v.object.orderedRemove("to");
     return written(a, v);
+}
+
+/// An event as it is once some things are deleted: without their values and texts. Null when it had none.
+pub fn eventWithout(a: std.mem.Allocator, payload: []const u8, ids: []const Id) !?[]const u8 {
+    var v = try std.json.parseFromSliceLeaky(std.json.Value, a, payload, .{});
+    const e = &v.object;
+    const text = struct {
+        fn f(o: *const std.json.ObjectMap, name: []const u8) []const u8 {
+            return if (o.get(name)) |x| if (x == .string) x.string else "" else "";
+        }
+    }.f;
+    const card = among(text(e, "cardId"), ids);
+    var changed = false;
+    if (e.getPtr("changes")) |all| if (all.* == .array) {
+        var kept: std.json.Array = .init(a);
+        for (all.array.items) |x| {
+            const kind = text(&x.object, "kind");
+            const has_value = if (x.object.get("value")) |y| y != .null else false;
+            if (has_value and (among(text(&x.object, "id"), ids) or (card and !among(kind, &.{ "board", "list", "card", "member" })))) {
+                changed = true;
+            } else try kept.append(x);
+        }
+        all.* = .{ .array = kept };
+    };
+    if (card or among(text(e, "commentId"), ids)) changed = e.orderedRemove("excerpt") or changed;
+    return if (changed) try written(a, v) else null;
 }
 
 fn written(a: std.mem.Allocator, v: std.json.Value) ![]const u8 {
@@ -329,6 +369,23 @@ fn orderedValue(w: *std.Io.Writer, kind: []const u8, v: std.json.Value) !void {
         if (std.mem.eql(u8, name, kind)) return ordered(T, w, v);
     }
     return std.json.Stringify.value(v, .{}, w);
+}
+
+test eventWithout {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const said =
+        \\{"seq":4,"type":"comment.added","cardId":"a","commentId":"c","excerpt":"Hi","changes":[{"kind":"comment","id":"c","value":{"id":"c","cardId":"a","text":"Hi"}},{"kind":"card","id":"a","value":{"id":"a","title":"One"}},{"kind":"item","id":"i","value":null}]}
+    ;
+    // Nothing of it, its comment, and its card.
+    try std.testing.expectEqual(null, try eventWithout(a, said, &.{ "x", "i" }));
+    try std.testing.expectEqualStrings(
+        \\{"seq":4,"type":"comment.added","cardId":"a","commentId":"c","changes":[{"kind":"card","id":"a","value":{"id":"a","title":"One"}},{"kind":"item","id":"i","value":null}]}
+    , (try eventWithout(a, said, &.{"c"})).?);
+    try std.testing.expectEqualStrings(
+        \\{"seq":4,"type":"comment.added","cardId":"a","commentId":"c","changes":[{"kind":"item","id":"i","value":null}]}
+    , (try eventWithout(a, said, &.{"a"})).?);
 }
 
 test eventInOrder {

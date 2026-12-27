@@ -106,9 +106,13 @@ pub fn finish(c: *Call) E!Reply {
             else => "failed",
         };
     };
-    const to = if (problem) |x|
-        try r.print("{s}?oidc={s}", .{ if (link) "/settings/you" else if (invite.len > 0) try r.print("/join/{s}", .{try escaped(r, invite)}) else @as([]const u8, "/sign-in"), x })
-    else if (link) "/settings/you?oidc=connected" else if (ours(trip.?.next)) trip.?.next else "/";
+    const next = if (trip) |t| if (ours(t.next)) t.next else "" else "";
+    const to = if (problem) |x| to: {
+        const page = if (link) "/settings/you" else if (invite.len > 0) try r.print("/join/{s}", .{try escaped(r, invite)}) else "/sign-in";
+        // For another try.
+        const again = if (next.len > 0 and !link) try std.mem.concat(r.a, u8, &.{ "&next=", try escaped(r, next) }) else "";
+        break :to try r.print("{s}?oidc={s}{s}", .{ page, x, again });
+    } else if (link) "/settings/you?oidc=connected" else if (next.len > 0) next else "/";
     try r.headers.append(r.a, .{ .name = "location", .value = to });
     return .{ .status = 303 };
 }
@@ -160,7 +164,7 @@ fn check(c: *Call, maybe: ?access.Session.Trip) !void {
     const Access = access.Access;
     const who = if (trip.invite.len > 0) joined: {
         const color = if (trip.color.len == 0) null else std.meta.stringToEnum(Access.PersonColor, trip.color) orelse return error.NoSuchColor;
-        break :joined try c.app.boards.write(r, Access.join, .{ trip.invite, Access.Joining{ .name = trip.name, .color = color, .issuer = p.issuer, .subject = claims.sub } });
+        break :joined try c.app.boards.write(r, Access.join, .{ p.issuer, trip.invite, Access.Joining{ .name = trip.name, .color = color, .issuer = p.issuer, .subject = claims.sub } });
     } else if (trip.link) linked: {
         const me = try signin.known(c);
         // Without a password, this is what makes signing in needed from now on.

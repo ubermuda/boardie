@@ -4,6 +4,14 @@ Before that, try the update from the last version with an agent that connects be
 keeps going after it. Use a real MCP client: it checks answers against the descriptions of
 the tools it read when it connected, which a plain request doesn't.
 
+Then look for slowdowns and memory growth, on a computer that has nothing else to do. This
+runs the new version next to the last release for about 9 minutes, and fails when it is
+clearly slower or larger. [The guide](../load/README.md) says what to do with the answer.
+
+```sh
+just load short --against last
+```
+
 To publish a version, push a tag with its number:
 
 ```sh

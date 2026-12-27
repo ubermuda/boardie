@@ -19,6 +19,13 @@ feature does isn't design. If the reason for it isn't obvious, it gets a record 
 - ★ Instant: a change shows at once. Saving happens behind the scenes.
 - Never lose what someone typed. If saving fails, the text comes back. A form with
   text in it doesn't close by itself.
+- The browser also keeps what is typed in a form for a new card, list, item, or board. The form
+  can close, by a click on another one or by leaving the page. Its button says "Continue your
+  card" then. Escape keeps the text too, and Cancel throws it away.
+- A name or title that couldn't be saved stays in its field, with a red outline. It is saved
+  with Enter or after another change, not by only clicking away, and Escape puts the old one back.
+- "This doesn't exist" is only said when the server says so. When the server can't be reached,
+  the page keeps waiting and loads by itself.
 - ★ A description or comment that isn't saved is there again when the card opens again, also
   after a reload. The browser keeps it until it is saved or Cancel throws it away. It doesn't
   take the focus then, and a line above the buttons says that a description isn't saved yet.
@@ -28,6 +35,11 @@ feature does isn't design. If the reason for it isn't obvious, it gets a record 
   list is archived.
 - Stay quiet until needed. Forms, options, and history wait behind a click.
 - Everything works with a mouse, a finger, and a keyboard, in light and dark.
+- What is saved, and what others do on the board, is also said to screen readers, in the
+  words of the history: "You moved this card to Doing, 2 of 5: Buy paint." More than three
+  at once are only counted. What a message in the corner says isn't said twice.
+- With the high contrast colors of the system, whatever is only a background or a shadow
+  elsewhere gets a line, and what is chosen gets the system's highlight.
 
 ## The Soft look
 

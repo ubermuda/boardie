@@ -75,6 +75,7 @@ func run() error {
 	defer b.stop()
 	f := newFilter(b, used, people, int(number("DEMO_VISITORS", 200)))
 	f.home, f.also = os.Getenv("DEMO_HOME"), strings.Fields(os.Getenv("DEMO_ALSO"))
+	f.uncounted = os.Getenv("DEMO_UNCOUNTED")
 	b.back = func() {
 		f.guests.back()
 		f.live.back()

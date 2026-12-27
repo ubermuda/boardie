@@ -77,9 +77,14 @@ pub const Access = struct {
     b: *boards.Boards,
     /// Signs the cookie that tells browsers apart that signed in before.
     cookies: [32]u8,
+    /// The OpenID Connect provider that is set up, if any.
+    issuer: []const u8,
     /// Two at a time, so a burst of attempts can't take all the memory.
     hashing: Io.Semaphore = .{ .permits = 2 },
-    queued: std.atomic.Value(u32) = .init(0),
+    /// Strangers only get one of the two, and not all of them can wait, so that a crowd of them can't keep
+    /// out whoever has signed in before.
+    strangers: Io.Semaphore = .{ .permits = 1 },
+    line: std.atomic.Value(u32) = .init(0),
     /// The hash of a password that nobody knows.
     nobodys: ?[]const u8 = null,
     making: Io.Mutex = .init,
@@ -103,19 +108,21 @@ pub const Access = struct {
     const params: argon2.Params = .{ .t = 2, .m = 19 * 1024, .p = 1 };
     const min_password = 10;
 
-    /// Waits until a password can be hashed. Anybody can send one, so only a few may wait.
+    /// Waits until a password can be hashed. How often somebody can try who signed in before is counted by
+    /// person, so they always get to wait.
     fn queue(x: *Access, r: R) E!void {
-        if (x.queued.fetchAdd(1, .acq_rel) >= 32) {
-            _ = x.queued.fetchSub(1, .acq_rel);
-            try r.header("retry-after", "5");
-            return r.fail(503, rules.too_busy, .{});
+        if (!r.familiar) {
+            defer _ = x.line.fetchSub(1, .acq_rel);
+            // They take about a second on a small server.
+            if (x.line.fetchAdd(1, .acq_rel) >= 25) return r.fail(429, "Too many people are signing in right now. Try again in a moment.", .{});
+            x.strangers.waitUncancelable(r.io);
         }
         x.hashing.waitUncancelable(r.io);
     }
 
     fn done(x: *Access, r: R) void {
         x.hashing.post(r.io);
-        _ = x.queued.fetchSub(1, .acq_rel);
+        if (!r.familiar) x.strangers.post(r.io);
     }
 
     fn hashPassword(x: *Access, r: R, password: []const u8) E![]const u8 {
@@ -359,23 +366,29 @@ pub const Access = struct {
         return .{ .person = p, .code = code };
     }
 
+    /// Whether somebody could sign in once, but only with an OpenID Connect provider that isn't set up any
+    /// more. Nobody else can pick them.
+    pub fn lockedOut(p: store.Person, issuer: []const u8) bool {
+        return p.canSignIn() and p.password_hash.len == 0 and !std.mem.eql(u8, p.oidc_issuer, issuer);
+    }
+
     /// Makes a new link for somebody who can't sign in: they haven't come in yet, or only on the local
-    /// network. The one before stops working.
-    pub fn inviteAgain(t: *Tx, id: m.Id) E!Invited {
+    /// network, or are locked out. The one before stops working.
+    pub fn inviteAgain(t: *Tx, issuer: []const u8, id: m.Id) E!Invited {
         const r = t.r;
         const a = try open(t);
         try browsers.mustKnowOwner(t.c, r, a.owner);
         var p = try store.thePerson(t.c, r, try rules.clean(r.a, id));
-        if (p.owns() or p.canSignIn()) return r.fail(409, "{s} can already sign in.", .{p.ref.name});
+        if (p.owns() or (p.canSignIn() and !lockedOut(p, issuer))) return r.fail(409, "{s} can already sign in.", .{p.ref.name});
         const code = try newInvite(r);
         p.invite_until = .{ .us = r.now().us + invite_time * 1_000_000 };
         try store.setInvite(t.c, r, p.ref.id, &hash(code), p.invite_until);
         return .{ .person = p, .code = code };
     }
 
-    fn invited(c: *store.Connection, r: R, code: []const u8) E!store.Person {
+    fn invited(c: *store.Connection, r: R, issuer: []const u8, code: []const u8) E!store.Person {
         const p = try store.personByInvite(c, r, &hash(code));
-        if (p == null or p.?.invite_until.?.us < r.now().us or p.?.canSignIn()) return r.fail(404, "This link has expired or was already used. Ask for a new one.", .{});
+        if (p == null or p.?.invite_until.?.us < r.now().us or (p.?.canSignIn() and !lockedOut(p.?, issuer))) return r.fail(404, "This link has expired or was already used. Ask for a new one.", .{});
         return p.?;
     }
 
@@ -383,7 +396,7 @@ pub const Access = struct {
     pub fn whoseInvite(x: *Access, r: R, code: []const u8) E![2]store.Person {
         const c = try x.b.db.read(r);
         defer x.b.db.done(r, c);
-        const p = try invited(c, r, code);
+        const p = try invited(c, r, x.issuer, code);
         return .{ p, try store.thePerson(c, r, p.owner) };
     }
 
@@ -405,12 +418,12 @@ pub const Access = struct {
             j.email = try cleanEmail(r, how.email);
             j.password_hash = try x.hashPassword(r, password);
         }
-        return x.b.write(r, join, .{ code, j });
+        return x.b.write(r, join, .{ x.issuer, code, j });
     }
 
-    pub fn join(t: *Tx, code: []const u8, j: Joining) E!store.Person {
+    pub fn join(t: *Tx, issuer: []const u8, code: []const u8, j: Joining) E!store.Person {
         const a = try open(t);
-        var p = try invited(t.c, t.r, code);
+        var p = try invited(t.c, t.r, issuer, code);
         p.ref = try cleanFace(t, .{ .name = if (j.name.len > 0) j.name else p.ref.name, .color = j.color orelse std.meta.stringToEnum(PersonColor, p.ref.color) }, p.ref.id);
         p.named = true;
         p.email = j.email;

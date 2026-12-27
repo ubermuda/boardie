@@ -18,7 +18,7 @@ async function leaveNow() {
 export async function leave() {
   if (!anyKept()) return leaveNow()
   const label = session.value.picks ? 'Switch person' : 'Sign out'
-  question.value = { title: label + '?', text: 'This browser has descriptions or comments that aren’t saved. They will be lost.', label, wait: true, yes: leaveNow }
+  question.value = { title: label + '?', text: 'This browser has text that isn’t saved. It will be lost.', label, wait: true, yes: leaveNow }
   return
 }
 

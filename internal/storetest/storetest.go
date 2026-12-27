@@ -41,6 +41,7 @@ func Run(t *testing.T, open func(testing.TB) DB) {
 		"checklists":    testChecklists,
 		"full list":     testFullChecklist,
 		"comments":      testComments,
+		"forgotten":     testForgotten,
 		"read only":     testReadOnly,
 		"history pages": testHistoryPages,
 		"owners":        testOwners,
@@ -649,6 +650,79 @@ func testComments(t *testing.T, f *fixture) {
 	fails(t, second(f.s.CreateComment(f.ctx, c.ID, nil, " \n")), core.KindInvalid)
 }
 
+// What was deleted can't be read back from the events before it.
+func testForgotten(t *testing.T, f *fixture) {
+	b := f.board(t)
+	todo, done := b.Lists[0].ID, b.Lists[1].ID
+	start := must(f.db.LastSeq(f.ctx, f.owner))(t)
+	has := func(text string, want int) {
+		t.Helper()
+		events, _, err := f.db.Since(f.ctx, f.owner, start, 1000, 1<<30)
+		ok(t, err)
+		n := 0
+		for i, e := range events {
+			equal(t, e.Seq, start+int64(i)+1) // all still there
+			if e.Changes == nil {
+				t.Fatalf("no list of changes: %+v", e)
+			}
+			for _, c := range e.Changes {
+				n += strings.Count(string(c.Value), text)
+			}
+			n += strings.Count(e.Excerpt, text)
+		}
+		equal(t, n, want)
+	}
+
+	c := f.add(t, todo, "a")
+	m := must(f.s.CreateComment(f.ctx, c.ID, nil, "secret one"))(t)
+	must(f.s.UpdateComment(f.ctx, m.ID, "secret two"))(t)
+	must(f.s.CreateComment(f.ctx, c.ID, nil, "stays"))(t)
+	has("secret", 4)
+	ok(t, f.s.DeleteComment(f.ctx, m.ID))
+	has("secret", 0)
+	has("stays", 2)
+
+	k, items, err := f.s.CreateFullChecklist(f.ctx, c.ID, "Steps", []string{"itemone", "itemtwo", "itemthree"})
+	ok(t, err)
+	k2 := must(f.s.CreateChecklist(f.ctx, c.ID, nil, "Others"))(t)
+	must(f.s.CreateItem(f.ctx, k2.ID, nil, "kept"))(t)
+	ok(t, f.s.DeleteItem(f.ctx, items[0].ID))
+	count := func(text string) (n int) {
+		events, _, err := f.db.Since(f.ctx, f.owner, start, 1000, 1<<30)
+		ok(t, err)
+		for _, e := range events {
+			for _, c := range e.Changes {
+				if c.Kind == "item" {
+					n += strings.Count(string(c.Value), text)
+				}
+			}
+		}
+		return n
+	}
+	equal(t, count("itemone"), 0)
+	equal(t, count("itemtwo"), 1)
+	ok(t, f.s.DeleteChecklist(f.ctx, k.ID))
+	equal(t, count("itemtwo"), 0)
+	equal(t, count("kept"), 1)
+
+	// A card takes everything on it along, and a list its cards, archived ones too.
+	other := f.add(t, done, "other card")
+	text := "secret plans"
+	for _, id := range []core.ID{c.ID, other.ID} {
+		must(f.s.UpdateCard(f.ctx, id, boards.CardPatch{Description: &text}))(t)
+	}
+	has("secret plans", 4)
+	ok(t, f.s.ArchiveCard(f.ctx, c.ID))
+	ok(t, f.s.DeleteCard(f.ctx, c.ID))
+	has("stays", 0)
+	has("secret plans", 2)
+	ok(t, f.s.ArchiveCard(f.ctx, other.ID))
+	ok(t, f.s.ArchiveList(f.ctx, done))
+	ok(t, f.s.DeleteList(f.ctx, done))
+	has("secret plans", 0)
+	has("other card", 0)
+}
+
 func testHistoryPages(t *testing.T, f *fixture) {
 	b := f.board(t)
 	c := f.add(t, b.Lists[0].ID, "a")
@@ -681,7 +755,7 @@ func testCapitals(t *testing.T, f *fixture) {
 	gone := func(id core.ID) {
 		t.Helper()
 		seq := must(f.db.LastSeq(f.ctx, f.owner))(t)
-		events, _, err := f.db.Since(f.ctx, f.owner, seq-1, 1)
+		events, _, err := f.db.Since(f.ctx, f.owner, seq-1, 1, 1<<20)
 		ok(t, err)
 		equal(t, events[0].Changes[0].ID, id)
 	}
@@ -764,19 +838,27 @@ func testEvents(t *testing.T, f *fixture) {
 	ctx, receipt := core.WithReceipt(f.agent)
 	c := must(f.s.CreateCard(ctx, b.Lists[0].ID, boards.NewCard{Title: "a"}))(t)
 	equal(t, receipt.Seq(), b.Seq+1)
-	events, complete, err := f.db.Since(f.ctx, f.owner, b.Seq, 10)
+	events, complete, err := f.db.Since(f.ctx, f.owner, b.Seq, 10, 1<<20)
 	ok(t, err)
 	equal(t, complete, true)
 	equal(t, len(events), 1)
 	e := events[0]
+	// Large ones come a few at a time, and at least one.
+	must(f.s.CreateCard(ctx, b.Lists[0].ID, boards.NewCard{Title: "b", Description: strings.Repeat("é", 1000)}))(t)
+	must(f.s.CreateCard(ctx, b.Lists[0].ID, boards.NewCard{Title: "c"}))(t)
+	for size, want := range map[int]int{1: 1, 1500: 2, 1 << 20: 3} {
+		some, _, err := f.db.Since(f.ctx, f.owner, b.Seq, 10, size)
+		ok(t, err)
+		equal(t, len(some), want)
+	}
 	if e.Type != "card.created" || e.Seq != b.Seq+1 || e.CardID != c.ID || e.BoardID != b.Board.ID || !e.Actor.Automated || len(e.Changes) != 2 || e.Changes[0].Kind != "card" {
 		t.Fatalf("event: %+v", e)
 	}
 	ok(t, f.db.Prune(f.ctx, time.Now().Add(time.Hour)))
-	_, complete, err = f.db.Since(f.ctx, f.owner, 0, 10)
+	_, complete, err = f.db.Since(f.ctx, f.owner, 0, 10, 1<<20)
 	ok(t, err)
 	equal(t, complete, false)
-	_, complete, err = f.db.Since(f.ctx, f.owner, e.Seq, 10)
+	_, complete, err = f.db.Since(f.ctx, f.owner, must(f.db.LastSeq(f.ctx, f.owner))(t), 10, 1<<20)
 	ok(t, err)
 	equal(t, complete, true)
 }
@@ -858,7 +940,7 @@ func testSeen(t *testing.T, f *fixture) {
 	ok(t, f.s.See(f.ctx, b.Board.ID, core.Seen{After: es[0].Seq, Through: es[1].Seq}))
 	unseen("a", "c")
 	equal(t, seq(), before+1)
-	last, _, err := f.db.Since(f.ctx, f.owner, before, 10)
+	last, _, err := f.db.Since(f.ctx, f.owner, before, 10, 1<<20)
 	ok(t, err)
 	equal(t, last[0].Type, "activity.seen")
 	equal(t, *last[0].Seen, core.Seen{After: es[0].Seq, Through: es[1].Seq})
@@ -876,8 +958,9 @@ func testSeen(t *testing.T, f *fixture) {
 	for _, text := range []string{"Water it", "Water it\n\nTwice a day", "Water it"} {
 		must(f.s.UpdateCard(f.agent, card, boards.CardPatch{Description: &text}))(t)
 	}
+	// The texts of a deleted comment are gone here too.
 	es = unseen("d", "d", "d", "d", "d", "d", "d")
-	for i, want := range []string{"", "Done by noon", "Done by one", "", "Water it", "Twice a day", ""} {
+	for i, want := range []string{"", "", "", "", "Water it", "Twice a day", ""} {
 		equal(t, es[i].Excerpt, want)
 		equal(t, es[i].Comment == m, i >= 1 && i <= 3)
 	}
@@ -955,7 +1038,7 @@ func testConcurrency(t *testing.T, f *fixture) {
 		seen[c.Position] = true
 	}
 	equal(t, len(v.Cards), 80)
-	events, complete, err := f.db.Since(f.ctx, f.owner, b.Seq, 1000)
+	events, complete, err := f.db.Since(f.ctx, f.owner, b.Seq, 1000, 1<<20)
 	ok(t, err)
 	equal(t, complete, true)
 	for i, e := range events {
@@ -1121,7 +1204,7 @@ func testBatch(t *testing.T, f *fixture) {
 		t.Fatalf("the earlier description is gone: %+v", v.History)
 	}
 	// What follows the board sees one change after the other.
-	events, _, err := f.db.Since(f.ctx, f.owner, seq, 100)
+	events, _, err := f.db.Since(f.ctx, f.owner, seq, 100, 1<<20)
 	ok(t, err)
 	var types []string
 	for _, e := range events {

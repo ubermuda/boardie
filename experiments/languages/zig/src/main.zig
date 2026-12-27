@@ -608,9 +608,15 @@ pub const Call = struct {
     /// What attempts are counted by, such as guesses of a password: the person who signed in, or else the
     /// address.
     pub fn attempts(c: *const Call) E![]const u8 {
-        if (c.v.person) |p| if (p.canSignIn()) return c.r.print("person {s}", .{p.ref.id});
+        if (c.v.person) |p| if (p.canSignIn()) {
+            c.r.familiar = true;
+            return c.r.print("person {s}", .{p.ref.id});
+        };
         if (c.app.access.knownBrowser(c.h.cookieNamed(c.app.known_cookie))) |id| {
-            if (try access.Access.signedInBefore(c.r, id)) |person| return c.r.print("person {s}", .{person});
+            if (try access.Access.signedInBefore(c.r, id)) |person| {
+                c.r.familiar = true;
+                return c.r.print("person {s}", .{person});
+            }
         }
         return c.app.addressOf(c.r, c.visit);
     }
@@ -723,7 +729,7 @@ pub const App = struct {
         var r: Request = .{ .io = io, .a = a };
         app.boards.db = try openDatabase(&r, gpa, config.database);
         app.boards.signs = .{ .gpa = gpa, .hub = &app.boards.hub };
-        app.access = .{ .b = &app.boards, .cookies = try access.Access.secret(&app.boards, &r, "browsers") };
+        app.access = .{ .b = &app.boards, .cookies = try access.Access.secret(&app.boards, &r, "browsers"), .issuer = if (config.oidc) |o| o.issuer else "" };
         app.updates = .{ .b = &app.boards, .fetch = &app.fetch, .url = config.releases, .version = version };
         const files: Files = try .init(a, gpa, io, config.files, env);
         app.attachments = try .init(a, gpa, &r, &app.boards, files, config.max_upload_mb);
@@ -1233,6 +1239,7 @@ pub const App = struct {
         var q = asked;
         while (try q.next(r.a)) |p| {
             if (eql(u8, p[0], "heartbeat")) app.heartbeat = .fromMilliseconds(try std.fmt.parseInt(i64, p[1], 10));
+            if (eql(u8, p[0], "issuer")) app.access.issuer = try app.gpa.dupe(u8, p[1]);
             if (eql(u8, p[0], "sweep")) try app.attachments.sweep(r);
             if (eql(u8, p[0], "gateways")) {
                 var all: std.ArrayList(network.Address) = .empty;
@@ -1709,6 +1716,7 @@ pub const App = struct {
             .@"struct" => inline for (comptime std.meta.fieldNames(@TypeOf(x))) |name| {
                 const y = @field(x, name);
                 if (comptime eql(u8, name, "id")) if (@as(?[]const u8, y)) |id| if (try rules.parseId(r.a, id) == null) return r.unfit(422, "expected string to be RFC 4122 uuid");
+                if (comptime eql(u8, name, "lists") or eql(u8, name, "listIds")) if (@as(?[]const []const u8, y)) |all| if (all.len > 50) return r.unfit(422, "expected array length <= 50");
                 try limited(r, y);
             },
             else => {},

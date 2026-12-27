@@ -163,9 +163,16 @@ export const loadCard = (id: string, again = false) => cards.has(id) && !again ?
 })
 export const loadBoards = () => summaries && !summariesStale ? Promise.resolve() : once('all', async () => {
   summariesStale = false
-  summaries = await get<BoardSummary[]>('/boards')
+  try { summaries = await get<BoardSummary[]>('/boards') } catch (e) { summariesStale = true; throw e }
   changed()
 })
+/** Loads something, and again once the server is back when it couldn't be reached. Returns false when it isn't there. */
+export async function until(load: () => Promise<unknown>): Promise<boolean> {
+  for (;;) try { await load(); return true } catch (e) {
+    if (e instanceof ApiError && e.status < 500 && e.status !== 429) return false
+    await reconnected()
+  }
+}
 export const loadAgents = () => once('agents', async () => { agents = await get<Agent[]>('/agents'); changed() })
 export const loadPeople = () => once('people', async () => { people = await get<Somebody[]>('/people'); changed() })
 export async function loadHistory(id: string) {
@@ -203,7 +210,7 @@ function away(b: BoardBase, list: string, all = false) {
 function arrives(b: BoardBase, e: Event, c: Card): boolean {
   if (e.type === 'card.moved' && e.from) away(b, e.from.id)
   else if (e.type === 'card.archived') away(b, c.listId)
-  else return /(created|restored)$/.test(e.type) || !c.archivedAt && !b.away.has(c.listId)
+  else return /^(card\.(created|restored)|list\.restored)$/.test(e.type) || !c.archivedAt && !b.away.has(c.listId)
   return true
 }
 
@@ -326,13 +333,13 @@ function renamed(p: PersonRef) {
 let staleTimer = 0
 function staleSummaries() {
   summariesStale = true
-  if (watching && !staleTimer) staleTimer = window.setTimeout(() => { staleTimer = 0; loadBoards().catch(() => {}) }, 200)
+  if (watching && !staleTimer) staleTimer = window.setTimeout(() => { staleTimer = 0; until(loadBoards) }, 200)
 }
 let watching = false
 /** Keeps the overview fresh while it is on screen. */
 export function watchBoards() {
   watching = true
-  loadBoards().catch(() => {})
+  until(loadBoards)
   return () => { watching = false }
 }
 
@@ -442,15 +449,29 @@ function lost() {
   clearTimeout(quiet); clearTimeout(retry)
   // A restart of the server is over before anyone needs to know about it.
   if (!dropped) dropped = window.setTimeout(() => { online.value = false }, 1500)
-  retry = window.setTimeout(async () => {
-    try {
-      const { ended } = changing, s = await get<Session>('/session')
-      // Somebody else can be picked in another tab. A new password ends the stream before its
-      // answer signs this browser back in, and a reload then would lose what comes next.
-      if (s.state !== 'open' || s.person?.id !== session.value.person?.id) return changing.now || changing.ended !== ended ? lost() : location.reload()
-      connect()
-    } catch { lost() }
-  }, Math.min(10_000, 250 * 2 ** tries++))
+  retry = window.setTimeout(again, Math.min(10_000, 250 * 2 ** tries++))
+}
+
+async function again() {
+  try {
+    const { ended } = changing, s = await get<Session>('/session')
+    // Somebody else can be picked in another tab. A new password ends the stream before its
+    // answer signs this browser back in, and a reload then would lose what comes next.
+    if (s.state !== 'open' || s.person?.id !== session.value.person?.id) {
+      if (changing.now || changing.ended !== ended) return lost()
+      location.reload()
+      return new Promise<void>(() => {}) // nothing is saved for somebody else meanwhile
+    }
+    connect()
+  } catch { lost() }
+}
+/** After this tab let go of the stream. What is changed right now waits until it is known who is here. */
+function wake() {
+  if (source || session.value.state !== 'open') return
+  clearTimeout(retry)
+  tries = 0
+  const checked = again()
+  queue = queue.then(() => checked)
 }
 
 /** Waits for the live stream to be back. */
@@ -461,11 +482,11 @@ if (typeof document !== 'undefined') {
     clearTimeout(hidden)
     // Browsers allow few connections, so tabs nobody looks at give theirs back.
     if (document.hidden) hidden = window.setTimeout(() => { source?.close(); source = null; connecting = false; clearTimeout(quiet); clearTimeout(retry); clearTimeout(dropped); dropped = 0 }, 60_000)
-    else if (!source && session.value.state === 'open') { tries = 0; connect() }
+    else wake()
   })
   // The browser asks in its own words, and only when the page was used.
   addEventListener('beforeunload', (e) => { if (unsaved()) e.preventDefault() })
-  window.addEventListener('online', () => { if (!source && session.value.state === 'open') { tries = 0; connect() } })
+  window.addEventListener('online', wake)
 }
 
 /* Changes by the person */
@@ -503,15 +524,17 @@ export function canEdit(): boolean {
 /**
  * Shows edits at once and saves them. Changes are sent one after the other, so
  * they arrive in the order they were made, except slow ones sent `aside`.
- * `at` is one more place that shows how it goes. Returns whether saving worked.
+ * `at` is one more place that shows how it goes. `stop` takes the edits back while
+ * they are being saved. Returns whether saving worked.
  */
-export function change(what: string, edits: Edit[], send: () => Promise<Answer<unknown>>, { aside, at }: { aside?: boolean; at?: string } = {}): Promise<boolean> {
+export function change(what: string, edits: Edit[], send: () => Promise<Answer<unknown>>, { aside, at, stop }: { aside?: boolean; at?: string; stop?: AbortSignal } = {}): Promise<boolean> {
   if (!canEdit()) return Promise.resolve(false)
   tellMoves(edits)
   const op: Op = { edits, seq: 0 }
   ops.value = [...ops.value, op]
   const drop = () => { tellMoves(edits); ops.value = ops.value.filter((o) => o !== op) }
-  const saved = queue.then(async () => {
+  const stopped = new Promise<false>((go) => stop?.addEventListener('abort', () => { drop(); go(false) }))
+  const work = queue.then(async () => {
     for (let again = false; ; again = true) {
       try {
         const { seq } = await send()
@@ -519,17 +542,19 @@ export function change(what: string, edits: Edit[], send: () => Promise<Answer<u
         else drop()
         return true
       } catch (e) {
+        if (stop?.aborted) return false
         if (e instanceof Unreachable) { await reconnected(); continue }
         // Sent twice because the first answer got lost, and the first one worked.
         const did = again && e instanceof ApiError && (e.status === 409 && edits.some((x) => 'make' in x) || e.status === 404 && edits.some((x) => 'gone' in x))
         drop()
         if (did) return true
-        problem.value = e instanceof ApiError && e.status < 500 ? `${what} wasn’t saved. ${e.message}` : `${what} wasn’t saved, so it’s back as it was. Try again.`
+        problem.value = e instanceof ApiError && e.status < 500 ? `${what} wasn’t saved. ${e.message}` : `${what} wasn’t saved. Try again.`
         return false
       }
     }
   })
-  if (!aside) queue = saved
+  if (!aside) queue = work
+  const saved = stop ? Promise.race([work, stopped]) : work
   // The first edit is what the person changed. The others only follow from it.
   const e = edits[0]
   track([...(e && !('gone' in e) ? [e.kind === 'description' ? 'description:' + e.id : e.id] : []), ...(at ? [at] : [])], saved)

@@ -25,6 +25,9 @@ import (
 //go:embed demo.css
 var style []byte
 
+//go:embed demo.js
+var script []byte
+
 const (
 	largest   = 8 << 10 // of a request
 	longest   = 2000    // characters in one text
@@ -66,20 +69,23 @@ var noDeadline time.Time
 
 type place struct {
 	reads, writes *rate.Limiter
+	refusals      *rate.Limiter // that get an answer
 	live          int
 	site          string // whose link they followed
 }
 
 type filter struct {
-	b        *boardie
-	used     *traffic
-	people   *visitors
-	guests   *guests
-	visitors int
-	home     string   // the address of the demo
-	also     []string // names of other sites that lead there
-	proxy    *httputil.ReverseProxy
-	writes   *rate.Limiter // of everybody together
+	b         *boardie
+	used      *traffic
+	shares    *shares // of each address
+	people    *visitors
+	guests    *guests
+	visitors  int
+	home      string   // the address of the demo
+	also      []string // names of other sites that lead there
+	uncounted string   // the secret address that leaves out who opens it, without the slash
+	proxy     *httputil.ReverseProxy
+	writes    *rate.Limiter // of everybody together
 
 	live *live
 	kept *cache
@@ -92,7 +98,7 @@ type filter struct {
 }
 
 func newFilter(b *boardie, used *traffic, people *visitors, visitors int) *filter {
-	f := &filter{b: b, used: used, people: people, visitors: visitors, places: map[string]*place{}, writes: rate.NewLimiter(4, 40)}
+	f := &filter{b: b, used: used, shares: &shares{most: used.max / 100}, people: people, visitors: visitors, places: map[string]*place{}, writes: rate.NewLimiter(4, 40)}
 	f.live, f.kept, f.guests = newLive(b, used), newCache(), newGuests(b)
 	f.live.changed = f.kept.changed
 	to := &url.URL{Scheme: "http", Host: inside}
@@ -157,9 +163,9 @@ func (f *filter) change(r *http.Response, how func([]byte) []byte) error {
 	return nil
 }
 
-// page adds the style, the name of the visitor, and the address of the demo to a page.
+// page adds the style, the script, the name of the visitor, and the address of the demo to a page.
 func page(b []byte, host string) []byte {
-	b = bytes.Replace(b, []byte("</head>"), []byte(`<link rel="stylesheet" href="/demo.css"></head>`), 1)
+	b = bytes.Replace(b, []byte("</head>"), []byte(`<link rel="stylesheet" href="/demo.css"><script src="/demo.js" defer></script></head>`), 1)
 	b = bytes.Replace(b, []byte("</body>"), []byte(`<div class="demo"><p><span>You’re </span><b>`+slotName+`</b></p><a href="`+source+`" target="_blank" rel="noopener">Get Boardie on GitHub</a></div></body>`), 1)
 	// The picture for links to the page has a whole address, which Boardie makes from its own.
 	return bytes.ReplaceAll(b, []byte(`content="http://`+inside+`/`), []byte(`content="https://`+html.EscapeString(host)+`/`))
@@ -201,7 +207,7 @@ func (f *filter) place(at string) *place {
 				}
 			}
 		}
-		p = &place{reads: rate.NewLimiter(5, 100), writes: rate.NewLimiter(1, 20)}
+		p = &place{reads: rate.NewLimiter(5, 100), writes: rate.NewLimiter(1, 20), refusals: rate.NewLimiter(.2, 20)}
 		f.places[at] = p
 	}
 	return p
@@ -226,7 +232,9 @@ const (
 )
 
 func (f *filter) ServeHTTP(to http.ResponseWriter, r *http.Request) {
-	w := &counted{ResponseWriter: to, used: f.used, price: priceFor(r), empty: r.Method == http.MethodHead}
+	address, cost := from(r), priceFor(r)
+	paid := func(n int) { f.used.add(n, cost); f.shares.add(address, n, cost) }
+	w := &counted{ResponseWriter: to, used: f.used, empty: r.Method == http.MethodHead, paid: paid}
 	to.Header().Set("X-Robots-Tag", "noindex, nofollow, noarchive")
 	if r.URL.Path == "/healthz" {
 		to.WriteHeader(http.StatusNoContent)
@@ -236,20 +244,39 @@ func (f *filter) ServeHTTP(to http.ResponseWriter, r *http.Request) {
 		sorry(to, "The demo is closed until next month", "It has used up its traffic for this month.")
 		return
 	}
-	f.used.add(overhead, w.price)
-
-	address := from(r)
 	f.mu.Lock()
 	p := f.place(address)
 	f.mu.Unlock()
-	if !p.reads.Allow() {
-		refuse(w, http.StatusTooManyRequests, "Too many requests. Wait a moment and try again.")
+	if spent := f.shares.over(address); spent || !p.reads.Allow() {
+		if !p.refusals.Allow() {
+			// Answers to somebody who doesn't stop would cost more than what they ask for. Past
+			// their share it isn't counted, or they could still use up the month.
+			if !spent {
+				paid(closing)
+			}
+			panic(http.ErrAbortHandler)
+		}
+		paid(overhead)
+		w.Header().Set("Connection", "close")
+		switch {
+		case !spent:
+			refuse(w, http.StatusTooManyRequests, "Too many requests. Wait a moment and try again.")
+		case strings.HasPrefix(r.URL.Path, "/b/"):
+			sorry(w, "That was a lot for one day", "The demo sent as much to your address as it can in a day. It is open again tomorrow.")
+		default:
+			refuse(w, http.StatusTooManyRequests, "The demo sent as much to your address as it can in a day.")
+		}
 		return
 	}
+	paid(overhead)
 	if f.home != "" && slices.Contains(f.also, strings.ToLower(r.Host)) {
 		// Only for now, so that these names can get a page of their own.
 		w.Header().Set("Cache-Control", "no-store")
 		http.Redirect(w, r, f.home, http.StatusFound)
+		return
+	}
+	if f.uncounted != "" && r.URL.Path == "/"+f.uncounted {
+		leaveOut(w, r)
 		return
 	}
 	switch r.URL.Path {
@@ -263,6 +290,11 @@ func (f *filter) ServeHTTP(to http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
 		w.Header().Set("Cache-Control", "public, max-age=3600")
 		w.Write(style)
+		return
+	case "/demo.js":
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		w.Write(script)
 		return
 	case "/source.tar.gz":
 		http.Redirect(w, r, source, http.StatusFound)
@@ -293,6 +325,12 @@ func (f *filter) ServeHTTP(to http.ResponseWriter, r *http.Request) {
 		}
 		refuse(w, http.StatusForbidden, off)
 		return
+	}
+	if method == http.MethodGet {
+		// Boardie would wait for what it says it sends, and others wait for Boardie.
+		r.Body, r.ContentLength, r.TransferEncoding = http.NoBody, 0, nil
+		r.Header.Del("Content-Length")
+		r.Header.Del("Expect")
 	}
 	if method != http.MethodGet {
 		if !f.write(w, r, p) {
@@ -332,7 +370,7 @@ func (f *filter) ServeHTTP(to http.ResponseWriter, r *http.Request) {
 				f.people.left(hash, time.Now())
 			}
 		}
-		if err := f.live.join(to, r, leave); err != nil {
+		if err := f.live.join(to, r, paid, leave); err != nil {
 			slog.Warn("a visitor couldn't follow the board", "error", err)
 			leave()
 			w.WriteHeader(http.StatusInternalServerError)

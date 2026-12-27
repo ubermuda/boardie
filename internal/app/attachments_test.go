@@ -218,6 +218,36 @@ func TestAttachments(t *testing.T) {
 }
 
 // MCP needs a whole file in memory, so there it can't be as large as elsewhere.
+// Only people on a board get its files, whatever ID they ask for.
+func TestFilesOfOthers(t *testing.T) {
+	in, owner := trusting(t)
+	b := owner.board("Private")
+	var made thing
+	owner.ok("POST", "/api/v1/lists/"+b.Lists[0].ID+"/cards", obj{"title": "With files"}, &made)
+	status, a := owner.upload(made.ID, "", "dog.png", picture(900, 600))
+	if status != 200 {
+		t.Fatal(status)
+	}
+	linda := in.linda()
+	file := "/api/v1/attachments/" + a.ID
+	see := func(want int) {
+		t.Helper()
+		for _, path := range []string{file + "/file", file + "/preview"} {
+			if status, _, _ := linda.send("GET", path, nil); status != want {
+				t.Fatalf("%s: got %d, want %d", path, status, want)
+			}
+		}
+	}
+	see(404)
+	linda.fails(404, "DELETE", file, nil)
+	person := "/api/v1/boards/" + b.Board.ID + "/people/" + linda.session().Person.ID
+	owner.ok("PUT", person, obj{"role": "read"}, nil)
+	see(200)
+	linda.fails(403, "DELETE", file, nil)
+	owner.ok("DELETE", person, nil, nil)
+	see(404)
+}
+
 func TestLargeFilesOverMCP(t *testing.T) {
 	const most = 3 << 20
 	in := start(t, func(c *config.Config) { c.MaxUploadMB = 25 })

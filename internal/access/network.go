@@ -78,6 +78,22 @@ func forwarded(r *http.Request) bool {
 	return false
 }
 
+// Docker's own networks, whose first address stands for every visitor that it hides from the
+// proxy. The proxy can be on another one than this container, so Gateways doesn't have it.
+var dockers = []netip.Prefix{netip.MustParsePrefix("172.17.0.0/16"), netip.MustParsePrefix("172.18.0.0/15"), netip.MustParsePrefix("172.20.0.0/14"), netip.MustParsePrefix("172.24.0.0/13")}
+
+// hides says whether an address from a proxy is one that Docker puts in place of others. Docker
+// Desktop has 192.168.65.1.
+func hides(a netip.Addr) bool {
+	if a == netip.AddrFrom4([4]byte{192, 168, 65, 1}) {
+		return true
+	}
+	return slices.ContainsFunc(dockers, func(p netip.Prefix) bool {
+		b := a.AsSlice()
+		return p.Contains(a) && b[2] == 0 && b[3] == 1
+	})
+}
+
 // Reasons a connection doesn't count as local.
 const (
 	Outside       = "outside"
@@ -102,7 +118,7 @@ func (n Network) Local(r *http.Request) (local bool, reason string) {
 	}
 	// Last, because the owner can choose to count these as local. Nothing else
 	// may be wrong with them then.
-	if slices.Contains(n.Gateways, a) {
+	if slices.Contains(n.Gateways, a) || len(n.Gateways) > 0 && n.trusted(peer(r)) && hides(a) {
 		return false, HiddenAddress
 	}
 	return true, ""

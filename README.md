@@ -13,7 +13,7 @@
   <a href="https://demo.boardie.net/DEMO"><strong>Try the demo</strong></a>: one board that everybody shares, reset every hour.
 </p>
 
-https://github.com/user-attachments/assets/07a0ac31-0210-45f9-8b27-78cf3edd6656
+https://github.com/user-attachments/assets/422a1026-df18-4854-84be-d7138f0d07a3
 
 ## Why it exists
 

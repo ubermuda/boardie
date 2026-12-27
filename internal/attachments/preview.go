@@ -27,6 +27,8 @@ import (
 const (
 	previewSize = 480
 	mostPixels  = 25_000_000
+	// Opening an image also takes a few of its rows. No JPEG or GIF can be wider than this.
+	mostSide = 65_535
 	// Images that need more to open just get no preview.
 	mostMemory = 60 << 20
 )
@@ -280,7 +282,7 @@ func shrink(file io.ReadSeeker, d decoder, then func(image.Image) image.Image) (
 		return nil
 	}
 	c, memory, err := d.needs(file)
-	if err != nil || c.Width < 1 || c.Height < 1 || c.Width > mostPixels/c.Height || memory > mostMemory {
+	if err != nil || c.Width < 1 || c.Height < 1 || max(c.Width, c.Height) > mostSide || c.Width > mostPixels/c.Height || memory > mostMemory {
 		return nil
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
@@ -323,7 +325,9 @@ func (s *Service) Square(ctx context.Context, file io.ReadSeeker) ([]byte, error
 	}
 	defer done()
 	b := shrink(file, d, func(img image.Image) image.Image {
-		return imaging.Fill(img, faceSize, faceSize, imaging.Center, imaging.Lanczos)
+		// Cut first: a narrow image would get huge if it was made as high as a face.
+		side := min(img.Bounds().Dx(), img.Bounds().Dy())
+		return imaging.Resize(imaging.CropCenter(img, side, side), faceSize, faceSize, imaging.Lanczos)
 	})
 	if b == nil {
 		return nil, core.Invalid("That picture can’t be opened. Try another one, or a smaller one.")

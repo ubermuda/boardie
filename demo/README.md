@@ -16,6 +16,8 @@ isn't part of the app, and nobody needs it for their own Boardie.
 - **Traffic:** it closes for the rest of the month once its traffic costs $2. The count is the
   program's own estimate, by what Fly.io asks for each region, and refused visits still send
   a little, so also look at the bill on Fly.io.
+  Each address gets at most a hundredth of that in a day, which is enough for hundreds of
+  visits. Whoever asks for too much for too long gets no answer at all, and that isn't counted.
 - **Memory:** Boardie sends each change once, and the program passes it on to all visitors.
   In a test with 256 MB it held 16,000 of them. Answers can take 24 MB together until they
   are sent.

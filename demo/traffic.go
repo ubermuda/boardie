@@ -102,7 +102,37 @@ func (t *traffic) save() error {
 	return os.Rename(t.path+".new", t.path)
 }
 
+// shares counts what each address costs in a day, so that one alone can't use up the month.
+// It is only in memory: a restart starts again.
+type shares struct {
+	most  float64 // dollars for each
+	mu    sync.Mutex
+	day   string
+	spent map[string]float64
+}
+
+// mostShares is how many addresses are counted on a day. Later ones aren't, and nobody has that many visitors.
+const mostShares = 100_000
+
+func (s *shares) add(address string, n int, p price) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if d := time.Now().UTC().Format(time.DateOnly); d != s.day {
+		s.day, s.spent = d, map[string]float64{}
+	}
+	if _, known := s.spent[address]; known || len(s.spent) < mostShares {
+		s.spent[address] += float64(n) * float64(p)
+	}
+}
+
+func (s *shares) over(address string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.day == time.Now().UTC().Format(time.DateOnly) && s.spent[address] >= s.most
+}
+
 const (
+	closing  = 100 // about what ending a connection without an answer costs
 	overhead = 500 // about what the headers and encryption of an answer add
 	patience = 15 * time.Second
 )
@@ -112,8 +142,8 @@ const (
 type counted struct {
 	http.ResponseWriter
 	used  *traffic
-	price price
 	empty bool // only the headers were asked for
+	paid  func(int)
 }
 
 func (w *counted) Unwrap() http.ResponseWriter { return w.ResponseWriter }
@@ -127,6 +157,6 @@ func (w *counted) Write(b []byte) (int, error) {
 	}
 	http.NewResponseController(w.ResponseWriter).SetWriteDeadline(time.Now().Add(patience))
 	n, err := w.ResponseWriter.Write(b)
-	w.used.add(n, w.price)
+	w.paid(n)
 	return n, err
 }

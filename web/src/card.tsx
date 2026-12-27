@@ -4,7 +4,7 @@ import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import {
   archiveCard, attach, createChecklist, createComment, createItem, deleteAttachment, deleteChecklist, deleteComment, deleteItem, describeCard,
-  moveCard, renameCard, renameChecklist, restoreDescription, updateComment, updateItem,
+  moveCard, renameCard, renameChecklist, restoreDescription, stopUpload, updateComment, updateItem,
 } from './actions'
 import { get } from './api'
 import { Bar } from './bar'
@@ -409,7 +409,7 @@ function FileTile({ card, a }: { card: string; a: Attachment }) {
   return (
     <div class="ft">
       {sending ? <div class="pic">{picture}</div> : <a class="pic" data-plain href={`/api/v1/attachments/${a.id}/file`} {...shows ? { onClick: (e: MouseEvent) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); view(a.id) } } : { download: a.name }} aria-label={`${shows ? 'Open' : 'Download'} ${a.name}`}>{picture}</a>}
-      <div class="fd"><p data-tip={a.name}>{a.name}</p><div><span class="hint">{sending ? 'Uploading…' : size(a.size)}<State id={a.id} /></span>{!sending && role.value !== 'read' && <button class="link" aria-label={`Remove ${a.name}`} onClick={() => sure('Remove this file?', `${a.name} will be deleted. This can’t be undone.`, 'Remove', () => deleteAttachment(card, a.id))}>Remove</button>}</div></div>
+      <div class="fd"><p data-tip={a.name}>{a.name}</p><div><span class="hint">{sending ? 'Uploading…' : size(a.size)}<State id={a.id} /></span>{sending ? <button class="link" aria-label={`Cancel uploading ${a.name}`} onClick={() => stopUpload(a.id)}>Cancel</button> : role.value !== 'read' && <button class="link" aria-label={`Remove ${a.name}`} onClick={() => sure('Remove this file?', `${a.name} will be deleted. This can’t be undone.`, 'Remove', () => deleteAttachment(card, a.id))}>Remove</button>}</div></div>
     </div>
   )
 }

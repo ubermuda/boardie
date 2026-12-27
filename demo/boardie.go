@@ -19,8 +19,8 @@ import (
 )
 
 const (
-	inside  = "127.0.0.1:8101" // where only this program reaches Boardie
-	visitor = "Visitor"
+	inside = "127.0.0.1:8101" // where only this program reaches Boardie
+	reader = "Reader"         // nobody sees this name
 )
 
 //go:embed board.json
@@ -29,7 +29,11 @@ var example []byte
 // boardie is the server behind the filter.
 type boardie struct {
 	program, dir string
-	key          string      // what visitors come in with
+	key          string // to read with, for everybody
+	most         int    // people to make
+	people       []*guest
+	everybody    []byte      // what Boardie tells the app about whoever has the key
+	code         string      // of the board
 	owner        http.Client // signed in as the owner, while the board is made
 	died         chan error
 	back         func() // called when the board has been put back, before anybody can use it
@@ -183,7 +187,7 @@ func copyFile(from, to string) error {
 	return os.WriteFile(to, data, 0o600)
 }
 
-// fill makes the board, as its owner, and the key for visitors.
+// fill makes the board, as its owner, and the people that visitors can be.
 func (b *boardie) fill(ctx context.Context) error {
 	var board struct {
 		Name, Code, Color string
@@ -213,10 +217,10 @@ func (b *boardie) fill(ctx context.Context) error {
 		return err
 	}
 	var agent struct{ Key string }
-	if err := b.call(ctx, "POST", "/agents", map[string]any{"name": visitor}, &agent); err != nil {
+	if err := b.call(ctx, "POST", "/agents", map[string]any{"name": reader}, &agent); err != nil {
 		return err
 	}
-	b.key = agent.Key
+	b.key, b.code = agent.Key, board.Code
 	names := []string{}
 	for _, l := range board.Lists {
 		names = append(names, l.Name)
@@ -256,10 +260,14 @@ func (b *boardie) fill(ctx context.Context) error {
 			}
 		}
 	}
-	return nil
+	return b.invite(ctx)
 }
 
 func (b *boardie) call(ctx context.Context, method, path string, in, out any) error {
+	return b.callAs(ctx, &b.owner, method, path, in, out)
+}
+
+func (b *boardie) callAs(ctx context.Context, as *http.Client, method, path string, in, out any) error {
 	var body io.Reader
 	if in != nil {
 		data, err := json.Marshal(in)
@@ -273,7 +281,7 @@ func (b *boardie) call(ctx context.Context, method, path string, in, out any) er
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	res, err := b.owner.Do(req)
+	res, err := as.Do(req)
 	if err != nil {
 		return err
 	}

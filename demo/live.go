@@ -31,6 +31,7 @@ type live struct {
 	last      int64  // the last event so far
 	recent    []news // all since the start, or the last ones
 	said      time.Time
+	waiting   string // that somebody is on the board now, which goes with their first change
 }
 
 // news is one message, ready to be sent.
@@ -152,7 +153,12 @@ func (l *live) follow(ctx context.Context) error {
 		case "ping":
 			l.hello(data)
 		case "change":
-			l.change(message(seq, text.String()))
+			var v struct{ Type string }
+			if json.Unmarshal(data, &v) == nil && v.Type == "board.shared" {
+				l.hold(seq, text.String())
+				break
+			}
+			l.change(message(seq, l.held()+text.String()))
 		case "reset":
 			var v struct{ Seq int64 }
 			if err := json.Unmarshal(data, &v); err != nil {
@@ -186,6 +192,23 @@ func (l *live) newest() int64 {
 	return l.last
 }
 
+// hold keeps a message for the next one, because two take twice as long to send to everybody.
+func (l *live) hold(seq int64, text string) {
+	l.changed()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.last = seq
+	l.waiting += text
+}
+
+func (l *live) held() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	s := l.waiting
+	l.waiting = ""
+	return s
+}
+
 func (l *live) change(n news) {
 	l.changed()
 	l.mu.Lock()
@@ -202,7 +225,7 @@ func (l *live) again(seq int64) {
 	l.changed()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.last, l.recent = seq, nil
+	l.last, l.recent, l.waiting = seq, nil, ""
 	l.tell(reset(seq))
 }
 

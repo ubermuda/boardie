@@ -13,12 +13,19 @@ limits and a reset that no other install has a use for.
 ## Decision
 
 The demo is a small program in `demo/` that runs in front of the published image. It lets
-visitors in as an agent, passes on only what they may do, and puts the database file back
-every hour. Boardie has no demo mode and doesn't know about it.
+visitors in, passes on only what they may do, and puts the database file back every hour.
+Boardie has no demo mode and doesn't know about it.
+
+Since 2026-12-27, each visitor is one of 1,000 people with a made-up name, which the owner
+asked for. They are made together with the board, and the program knows who is who by a cookie.
+Everybody still reads the same answers. Only the few bytes that say who somebody is are filled
+in for each visitor, so names cost next to nothing.
 
 ## Turned down
 
 - A demo setting in Boardie: code in every install that only one needs.
+- Names that visitors type: strangers would read them, and nobody checks them.
+- An agent for each visitor: they would show as somebody's agents and scripts, with a robot.
 - A copy of the board for each visitor: no text from strangers to remove, but more to build,
   and visitors wouldn't see each other's changes arrive.
 

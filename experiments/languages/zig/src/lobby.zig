@@ -533,7 +533,8 @@ pub const Lobby = struct {
         const app = b.app;
         if (app.open.load(.acquire) < main.max_threads) {
             _ = app.open.fetchAdd(1, .acq_rel);
-            if (b.group.concurrent(app.io, App.connection, .{ app, c })) return true else |_| {}
+            if (app.spares.give(app.io, c)) return true;
+            if (b.group.concurrent(app.io, App.connections, .{ app, c })) return true else |_| {}
             _ = app.open.fetchSub(1, .acq_rel);
         }
         return false;

@@ -64,6 +64,7 @@ one, so what a library does in Go had to be written here:
 - `browsers.zig`: which browsers are really somebody's, and who has to ask the owner.
 - `lobby.zig`: keeps all connections that wait with one thread, and gives a request to a thread once all
   of it is there. An answer that isn't taken at once goes back there too.
+- `spares.zig`: threads that wait for the next request, and give back their memory when none comes.
 - `room.zig`: the memory of a request, which gives back large pieces early.
 - `body.zig`: reads what a request sends along. The standard library's reader can be made to crash.
 - `cdn.zig`: lets pages load their files from another address.

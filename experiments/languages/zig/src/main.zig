@@ -34,6 +34,7 @@ const image = @import("image.zig");
 const Patient = @import("patient.zig").Patient;
 const lobby = @import("lobby.zig");
 const Connection = lobby.Connection;
+const Spares = @import("spares.zig");
 const updates = @import("updates.zig");
 const reference = @import("reference.zig");
 const Mailer = @import("mail.zig").Mailer;
@@ -669,6 +670,7 @@ pub const App = struct {
     stopping: std.atomic.Value(bool) = .init(false),
     /// Threads that answer requests.
     open: std.atomic.Value(u32) = .init(0),
+    spares: Spares = .{},
     /// Bytes of large requests and answers that are on their way.
     held: std.atomic.Value(usize) = .init(0),
     /// Who sends large requests, by the ID of the person.
@@ -861,9 +863,19 @@ pub const App = struct {
         app.lobby.next();
     }
 
+    /// What a thread does: one connection after another, as long as they keep coming.
+    pub fn connections(app: *App, first: *Connection) void {
+        var c = first;
+        while (true) {
+            app.connection(c);
+            app.left();
+            c = app.spares.next(app.io) orelse break;
+        }
+        Spares.shed();
+    }
+
     /// Answers a request that is complete, and those that follow soon.
-    pub fn connection(app: *App, c: *Connection) void {
-        defer app.left();
+    noinline fn connection(app: *App, c: *Connection) void {
         while (true) {
             const said = app.talk(c);
             if (!c.answering()) app.sent(c);
@@ -2001,6 +2013,7 @@ test {
     _ = @import("old.zig");
     _ = cdn;
     _ = lobby;
+    _ = Spares;
     _ = Counted;
     _ = Room;
     _ = Config;

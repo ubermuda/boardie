@@ -12,7 +12,7 @@ import { boardPath, cardPath, here, installed, isCard, isID, loadBoard, loadCard
 import { season, seasonal, snowing, toggleSnow } from './seasons'
 import { Switcher } from './switcher'
 import { type Kind, shownToast } from './toast'
-import { Act, Ask, Close, Dialog, Down, icon, focus, later, list, Logo, plural, question, State, Wait } from './ui'
+import { Act, Ask, Close, Dialog, Down, icon, focus, later, list, Logo, plural, question, Said, State, Wait } from './ui'
 
 const CardDialog = later(() => import('./rest').then((m) => m.CardDialog))
 const Archive = later(() => import('./rest').then((m) => m.ArchiveScreen))
@@ -51,6 +51,7 @@ export function App() {
       <Ask />
       <div class="newsat"><Recap board={board} /><News /></div>
       <Toast />
+      <Said />
     </div>
   )
 }

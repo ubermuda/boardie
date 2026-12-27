@@ -232,3 +232,16 @@ func TestLongTextsAreLimited(t *testing.T) {
 		t.Errorf("after the reset: got %d", w.Code)
 	}
 }
+
+func TestOtherNamesLeadToTheDemo(t *testing.T) {
+	f, got := start(t, 10, 1e9)
+	f.home, f.also = "https://demo.example/b/DEMO", []string{"example.net", "www.example.net"}
+	for host, want := range map[string]string{"example.net": f.home, "WWW.example.net": f.home, "demo.example": "/b/DEMO", "example.net.example": "/b/DEMO"} {
+		r, w := httptest.NewRequest("GET", "/", nil), httptest.NewRecorder()
+		r.Host = host
+		f.ServeHTTP(w, r)
+		if w.Code != 302 || w.Header().Get("Location") != want || *got != "" {
+			t.Errorf("%s: %d to %s", host, w.Code, w.Header().Get("Location"))
+		}
+	}
+}

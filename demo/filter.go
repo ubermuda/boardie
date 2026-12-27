@@ -14,6 +14,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -75,6 +76,8 @@ type filter struct {
 	people   *visitors
 	guests   *guests
 	visitors int
+	home     string   // the address of the demo
+	also     []string // names of other sites that lead there
 	proxy    *httputil.ReverseProxy
 	writes   *rate.Limiter // of everybody together
 
@@ -241,6 +244,12 @@ func (f *filter) ServeHTTP(to http.ResponseWriter, r *http.Request) {
 	f.mu.Unlock()
 	if !p.reads.Allow() {
 		refuse(w, http.StatusTooManyRequests, "Too many requests. Wait a moment and try again.")
+		return
+	}
+	if f.home != "" && slices.Contains(f.also, strings.ToLower(r.Host)) {
+		// Only for now, so that these names can get a page of their own.
+		w.Header().Set("Cache-Control", "no-store")
+		http.Redirect(w, r, f.home, http.StatusFound)
 		return
 	}
 	switch r.URL.Path {

@@ -328,8 +328,17 @@ func TestSetupWithHiddenAddress(t *testing.T) {
 	if s := see(in.from("fd4d:7c1e::20")); !s.CanSkip || s.NotLocal != "" {
 		t.Fatalf("at home, with IPv6: %+v", s)
 	}
-	if s := see(in.from(home)); !s.CanSkip || s.NotLocal != "" {
-		t.Fatalf("at home: %+v", s)
+	// The proxy is on another network of Docker's than this container.
+	for _, addr := range []string{"172.17.0.1", "172.31.0.1", "192.168.65.1"} {
+		if s := see(in.from(addr)); s.CanSkip || s.NotLocal != "hidden" {
+			t.Fatalf("hidden from the proxy as %s: %+v", addr, s)
+		}
+	}
+	// A router, a device, and another container.
+	for _, addr := range []string{home, "192.168.1.1", "10.0.0.1", "172.16.0.1", "172.20.0.5"} {
+		if s := see(in.from(addr)); !s.CanSkip || s.NotLocal != "" {
+			t.Fatalf("at home, from %s: %+v", addr, s)
+		}
 	}
 	if s := see(in.from(outside)); s.CanSkip || s.NotLocal != "outside" {
 		t.Fatalf("outside: %+v", s)

@@ -121,8 +121,9 @@ type Journal interface {
 	Lock(ctx context.Context, owner ID) error
 	Append(ctx context.Context, owner ID, e Event) (Event, error)
 	LastSeq(ctx context.Context, owner ID) (int64, error)
-	// Since returns events after seq. ok is false when some have been pruned.
-	Since(ctx context.Context, owner ID, seq int64, limit int) (events []Event, ok bool, err error)
+	// Since returns events after seq, at most limit, and none after they are size bytes
+	// together. ok is false when some have been pruned.
+	Since(ctx context.Context, owner ID, seq int64, limit, size int) (events []Event, ok bool, err error)
 	// Told returns the newest events of a board between two others that say what was
 	// done, in order and without their changes.
 	Told(ctx context.Context, owner, board ID, after, before int64, limit int) ([]Event, error)

@@ -267,8 +267,8 @@ func (d *DB) Append(ctx context.Context, owner core.ID, e core.Event) (core.Even
 	return e, nil
 }
 
-func (d *DB) Since(ctx context.Context, owner core.ID, seq int64, limit int) ([]core.Event, bool, error) {
-	rows, err := d.q(ctx).EventsSince(ctx, db.EventsSinceParams{OwnerID: owner, Seq: seq, Limit: int64(limit)})
+func (d *DB) Since(ctx context.Context, owner core.ID, seq int64, limit, size int) ([]core.Event, bool, error) {
+	rows, err := d.q(ctx).EventsSince(ctx, db.EventsSinceParams{OwnerID: owner, Seq: seq, Limit: int64(limit), Size: int64(size)})
 	if err != nil {
 		return nil, false, err
 	}

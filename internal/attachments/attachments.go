@@ -159,14 +159,21 @@ func (s *Service) Add(ctx context.Context, card core.ID, id *core.ID, name strin
 	if a.HasPreview, err = s.makePreview(ctx, a, file); err != nil {
 		return a, err
 	}
-	err = s.tx.InTx(ctx, func(ctx context.Context) error {
+	// The file is there, so this no longer ends when the sender goes away.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	return a, s.tx.InTx(ctx, func(ctx context.Context) error {
 		if err := s.cards.FileAttached(ctx, card, a.Name, core.Set("attachment", a.ID, a)); err != nil {
 			return err
 		}
-		return s.store.InsertAttachment(ctx, a)
+		if err := s.store.InsertAttachment(ctx, a); err != nil {
+			return err
+		}
+		// From here on the database can have it, even if its answer gets lost. When it
+		// doesn't, Sweep finds the file.
+		kept = true
+		return nil
 	})
-	kept = err == nil
-	return a, err
 }
 
 func (s *Service) Delete(ctx context.Context, id core.ID) error {

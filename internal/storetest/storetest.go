@@ -681,7 +681,7 @@ func testCapitals(t *testing.T, f *fixture) {
 	gone := func(id core.ID) {
 		t.Helper()
 		seq := must(f.db.LastSeq(f.ctx, f.owner))(t)
-		events, _, err := f.db.Since(f.ctx, f.owner, seq-1, 1)
+		events, _, err := f.db.Since(f.ctx, f.owner, seq-1, 1, 1<<20)
 		ok(t, err)
 		equal(t, events[0].Changes[0].ID, id)
 	}
@@ -764,19 +764,27 @@ func testEvents(t *testing.T, f *fixture) {
 	ctx, receipt := core.WithReceipt(f.agent)
 	c := must(f.s.CreateCard(ctx, b.Lists[0].ID, boards.NewCard{Title: "a"}))(t)
 	equal(t, receipt.Seq(), b.Seq+1)
-	events, complete, err := f.db.Since(f.ctx, f.owner, b.Seq, 10)
+	events, complete, err := f.db.Since(f.ctx, f.owner, b.Seq, 10, 1<<20)
 	ok(t, err)
 	equal(t, complete, true)
 	equal(t, len(events), 1)
 	e := events[0]
+	// Large ones come a few at a time, and at least one.
+	must(f.s.CreateCard(ctx, b.Lists[0].ID, boards.NewCard{Title: "b", Description: strings.Repeat("é", 1000)}))(t)
+	must(f.s.CreateCard(ctx, b.Lists[0].ID, boards.NewCard{Title: "c"}))(t)
+	for size, want := range map[int]int{1: 1, 1500: 2, 1 << 20: 3} {
+		some, _, err := f.db.Since(f.ctx, f.owner, b.Seq, 10, size)
+		ok(t, err)
+		equal(t, len(some), want)
+	}
 	if e.Type != "card.created" || e.Seq != b.Seq+1 || e.CardID != c.ID || e.BoardID != b.Board.ID || !e.Actor.Automated || len(e.Changes) != 2 || e.Changes[0].Kind != "card" {
 		t.Fatalf("event: %+v", e)
 	}
 	ok(t, f.db.Prune(f.ctx, time.Now().Add(time.Hour)))
-	_, complete, err = f.db.Since(f.ctx, f.owner, 0, 10)
+	_, complete, err = f.db.Since(f.ctx, f.owner, 0, 10, 1<<20)
 	ok(t, err)
 	equal(t, complete, false)
-	_, complete, err = f.db.Since(f.ctx, f.owner, e.Seq, 10)
+	_, complete, err = f.db.Since(f.ctx, f.owner, must(f.db.LastSeq(f.ctx, f.owner))(t), 10, 1<<20)
 	ok(t, err)
 	equal(t, complete, true)
 }
@@ -858,7 +866,7 @@ func testSeen(t *testing.T, f *fixture) {
 	ok(t, f.s.See(f.ctx, b.Board.ID, core.Seen{After: es[0].Seq, Through: es[1].Seq}))
 	unseen("a", "c")
 	equal(t, seq(), before+1)
-	last, _, err := f.db.Since(f.ctx, f.owner, before, 10)
+	last, _, err := f.db.Since(f.ctx, f.owner, before, 10, 1<<20)
 	ok(t, err)
 	equal(t, last[0].Type, "activity.seen")
 	equal(t, *last[0].Seen, core.Seen{After: es[0].Seq, Through: es[1].Seq})
@@ -955,7 +963,7 @@ func testConcurrency(t *testing.T, f *fixture) {
 		seen[c.Position] = true
 	}
 	equal(t, len(v.Cards), 80)
-	events, complete, err := f.db.Since(f.ctx, f.owner, b.Seq, 1000)
+	events, complete, err := f.db.Since(f.ctx, f.owner, b.Seq, 1000, 1<<20)
 	ok(t, err)
 	equal(t, complete, true)
 	for i, e := range events {
@@ -1121,7 +1129,7 @@ func testBatch(t *testing.T, f *fixture) {
 		t.Fatalf("the earlier description is gone: %+v", v.History)
 	}
 	// What follows the board sees one change after the other.
-	events, _, err := f.db.Since(f.ctx, f.owner, seq, 100)
+	events, _, err := f.db.Since(f.ctx, f.owner, seq, 100, 1<<20)
 	ok(t, err)
 	var types []string
 	for _, e := range events {

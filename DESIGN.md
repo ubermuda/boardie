@@ -354,9 +354,10 @@ sharp corner on the faces in comments was tried and dropped.
 
 ## Long text
 
-- Descriptions and release notes are for reading: 16 px, with lines of at most about 85 characters and a line height
-  of 1.6. There is more space above a heading than below it, and a little between the
-  items of a list. Comments are more compact.
+- Descriptions, comments, and release notes are for reading: 16 px, with lines of at most about
+  85 characters and a line height of 1.6. There is more space above a heading than below it,
+  and a little between the items of a list. ★ Comments look like descriptions, because they
+  can be long and complex too.
 - The box to edit it grows with the text up to half the window. Save and Cancel are right
   under it, above the preview.
 

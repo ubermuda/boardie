@@ -1,0 +1,29 @@
+# Fuzz tests: by hand, and when the tests themselves change. Each run sends other values, so
+# they aren't part of every pull request, which could fail on something it didn't change.
+name: Fuzz
+on:
+  workflow_dispatch:
+    inputs:
+      args: { description: "What to run, see fuzz/README.md", default: "both --seconds 600" }
+  pull_request: { paths: [fuzz/**, scripts/servers, scripts/servers.mjs, .github/workflows/fuzz.yml] }
+permissions:
+  contents: read
+concurrency:
+  group: fuzz-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+jobs:
+  fuzz:
+    name: ${{ matrix.args }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        args: ${{ fromJSON(github.event_name == 'pull_request' && '["go --seconds 120", "both --seconds 120"]' || format('[{0}]', toJSON(inputs.args))) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 26, cache: npm, cache-dependency-path: web/package-lock.json }
+      - run: scripts/servers fuzz/run.mjs $ARGS
+        env: { ARGS: "${{ matrix.args }}" }

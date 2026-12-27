@@ -148,6 +148,7 @@ func TestWorkingForAgents(t *testing.T) {
 	m.call("working_on_card", obj{"cardId": "WEB-1", "stop": true}, nil)
 	f.you.sign(yours, "Script", "")
 	m.fails("up to 30 minutes", "working_on_card", obj{"cardId": "WEB-1", "minutes": 31})
+	m.fails("up to 30 minutes", "working_on_card", obj{"cardId": "WEB-1", "minutes": 1 << 53}) // that many wrap around to a few
 	m.fails("thinking, comment, or description", "working_on_card", obj{"cardId": "WEB-1", "on": "lunch"})
 }
 

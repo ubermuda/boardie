@@ -194,6 +194,17 @@ func answer(err error) error {
 	return huma.NewError(http.StatusInternalServerError, oops)
 }
 
+// The library answers 500 when it can't read what was sent. That is up to whoever sends it.
+func init() {
+	make := huma.NewError
+	huma.NewError = func(status int, message string, errs ...error) huma.StatusError {
+		if status == http.StatusInternalServerError && message == "cannot read request body" {
+			status, message = http.StatusBadRequest, "The request ended early, or isn’t written the way HTTP asks for."
+		}
+		return make(status, message, errs...)
+	}
+}
+
 func writeError(w http.ResponseWriter, status int, detail string) {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(status)

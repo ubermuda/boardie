@@ -1,11 +1,15 @@
 package app_test
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/sha256"
+	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"regexp"
 	"strings"
 	"testing"
@@ -469,6 +473,65 @@ func TestUnlistedProxy(t *testing.T) {
 	owner.ok("PATCH", "/api/v1/settings/sign-in", map[string]any{"localSignIn": "skip"}, nil)
 	in.from(home).want("signed-out") // through a proxy nobody listed
 	in.from("").want("who")          // straight from this computer
+}
+
+// Fuzz tests found these. PostgreSQL can't keep a zero byte in a text.
+func TestNamesThatCantBeSaved(t *testing.T) {
+	in := start(t)
+	owner := in.setUp()
+	for _, c := range []struct {
+		status       int
+		method, path string
+		body         obj
+	}{
+		{422, "POST", "/api/v1/agents", obj{"name": "a\x00b"}},
+		{422, "PATCH", "/api/v1/me", obj{"name": "a\x00b"}},
+		{400, "POST", "/oauth/register", obj{"client_name": "a\x00b", "redirect_uris": []string{"http://localhost/"}}},
+	} {
+		if text := owner.fails(c.status, c.method, c.path, c.body); !strings.Contains(text, "can’t be saved") {
+			t.Error(c.path, text)
+		}
+	}
+}
+
+// Nor bytes that aren't UTF-8. What can't be there isn't found, instead of a problem of the server.
+func TestLookingForWhatCantBeSaved(t *testing.T) {
+	in := start(t)
+	owner := in.setUp()
+	for _, at := range []string{"kb_\xd4\xd3.\xbe", "kb_a.b"} {
+		in.withKey(at).fails(401, "GET", "/api/v1/boards", nil)
+	}
+	for _, v := range []url.Values{
+		{"grant_type": {"refresh_token"}, "client_id": {"app_\x00"}, "refresh_token": {"a.\xff"}},
+		{"grant_type": {"authorization_code"}, "client_id": {owner.register("http://localhost/")}, "code": {"a.\x00"}},
+	} {
+		if status, got := owner.form("/oauth/token", v); status != 400 && status != 401 {
+			t.Errorf("%d %+v", status, got)
+		}
+	}
+	if status, _, b := owner.send("POST", "/api/v1/session", obj{"email": "a\x00@example.com", "password": "long enough"}); status != 401 && status != 422 {
+		t.Errorf("%d %s", status, b)
+	}
+}
+
+// A request that breaks off isn't a problem of the server.
+func TestRequestsThatBreakOff(t *testing.T) {
+	in := start(t)
+	in.setUp()
+	conn, err := net.Dial("tcp", strings.TrimPrefix(in.url, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	fmt.Fprint(conn, "POST /api/v1/session HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\nnot a length\r\n")
+	res, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 400 {
+		t.Fatal(res.Status)
+	}
 }
 
 func TestAgents(t *testing.T) {

@@ -64,6 +64,9 @@ func (f Face) clean(ctx context.Context, s *Service, self core.ID) (core.PersonR
 	if len([]rune(r.Name)) > maxPerson {
 		return r, core.Invalid("The name can’t be longer than %d characters.", maxPerson)
 	}
+	if err := savable(r.Name); err != nil {
+		return r, err
+	}
 	all, err := s.store.People(ctx)
 	if err != nil {
 		return r, err

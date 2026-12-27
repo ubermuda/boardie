@@ -148,6 +148,9 @@ func adjust(m *oauth2.ClientRegistrationMetadata) error {
 		}
 		native = native || u.Scheme != "https"
 	}
+	if strings.ContainsRune(m.ClientName, 0) {
+		return oauth2.ErrInvalidClientMetadata.WithHint("The name contains characters that can’t be saved.")
+	}
 	m.ApplicationType = "web"
 	if native {
 		m.ApplicationType = "native"

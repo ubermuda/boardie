@@ -36,6 +36,10 @@ SQLite with `BOARDIE_TEST_DATABASE=sqlite just test ./internal/app`.
 `just load` puts a server under load, Go or Zig (`load/README.md`). Run `just load short
 --against last` after a change to how requests, live updates, or files are handled.
 
+`just fuzz` sends random and broken input to a server, Go or Zig, and `just fuzz-code` to
+the functions that read text (`fuzz/README.md`). Run them after a change to what the server
+accepts: they read the API and the MCP tools themselves, so new ones are included.
+
 ## How the server is built
 
 - `internal/core`: IDs, errors, actors, events, and the interfaces modules share.

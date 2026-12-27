@@ -301,7 +301,7 @@ func (f *follower) send(b []byte) bool {
 }
 
 // join answers a visitor who wants to follow the board, and keeps the connection.
-func (l *live) join(w http.ResponseWriter, r *http.Request, done func()) error {
+func (l *live) join(w http.ResponseWriter, r *http.Request, paid func(int), done func()) error {
 	after, err := strconv.ParseInt(r.Header.Get("Last-Event-ID"), 10, 64)
 	if err != nil {
 		if after, err = strconv.ParseInt(r.URL.Query().Get("after"), 10, 64); err != nil {
@@ -359,7 +359,7 @@ func (l *live) join(w http.ResponseWriter, r *http.Request, done func()) error {
 			first = append(first, f.pick(n)...)
 		}
 	}
-	l.used.add(len(first), f.cost)
+	paid(len(first))
 	joined := f.send(first)
 	if joined {
 		l.followers[f] = struct{}{}

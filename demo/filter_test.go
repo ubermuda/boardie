@@ -199,6 +199,51 @@ func TestLimits(t *testing.T) {
 	}
 }
 
+func TestOneAddressCantUseUpTheMonth(t *testing.T) {
+	f, got := start(t, 10, 1e6)
+	from := func(address, path string) (w *httptest.ResponseRecorder, closed bool) {
+		w = httptest.NewRecorder()
+		r := httptest.NewRequest("GET", path, nil)
+		r.Header.Set("Fly-Client-IP", address)
+		defer func() { closed = recover() == http.ErrAbortHandler }()
+		f.ServeHTTP(w, r)
+		return w, false
+	}
+	n := 0
+	for ; n < 50; n++ {
+		if w, _ := from("203.0.113.1", "/b/DEMO"); w.Code != 200 {
+			break
+		}
+	}
+	if n == 0 || n > 20 { // each is over 500 bytes, and one address gets 10,000
+		t.Fatalf("stopped after %d", n)
+	}
+	*got = ""
+	if w, _ := from("203.0.113.1", "/b/DEMO"); w.Code != 503 || !strings.Contains(w.Body.String(), "tomorrow") || w.Header().Get("Connection") != "close" || *got != "" {
+		t.Errorf("a page: %d %q", w.Code, w.Body)
+	}
+	if w, _ := from("203.0.113.1", "/api/v1/session"); w.Code != 429 {
+		t.Errorf("a call: %d", w.Code)
+	}
+	if w, _ := from("203.0.113.2", "/b/DEMO"); w.Code != 200 {
+		t.Errorf("somebody else: %d", w.Code)
+	}
+	// Whoever goes on gets no answer any more, which costs next to nothing.
+	before, ended := f.used.sent(), 0
+	for range 100 {
+		if _, closed := from("203.0.113.1", "/b/DEMO"); closed {
+			ended++
+		}
+	}
+	if ended < 75 || f.used.sent()-before > 40_000 {
+		t.Errorf("%d of 100 ended without an answer, %d bytes", ended, f.used.sent()-before)
+	}
+	f.shares.day = "2026-01-01"
+	if w, _ := from("203.0.113.1", "/api/v1/session"); w.Code != 200 {
+		t.Errorf("the next day: %d", w.Code)
+	}
+}
+
 func TestPageSaysItIsADemo(t *testing.T) {
 	f, _ := start(t, 10, 1e9)
 	w := ask(f, "GET", "/b/DEMO", "")

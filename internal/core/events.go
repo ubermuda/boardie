@@ -114,15 +114,34 @@ func (c Change) gone() bool {
 	return c.Value == nil && slices.Contains([]string{"card", "checklist", "item", "comment", "attachment"}, c.Kind)
 }
 
-// About returns the things to look for in earlier events when this one deletes something.
-func (e Event) About() []string {
-	var ids []string
+// Gone returns the things that an event deletes.
+func (e Event) Gone() []ID {
+	var ids []ID
 	for _, c := range e.Changes {
 		if c.gone() {
-			ids = append(ids, string(c.ID))
+			ids = append(ids, c.ID)
 		}
 	}
 	return ids
+}
+
+// Things returns what an event holds texts of, each once. The journal keeps them next to
+// it, so that Without gets every event it has to change when one of them is deleted.
+func (e Event) Things() []ID {
+	var ids []ID
+	add := func(id ID) {
+		if id != "" {
+			ids = append(ids, id)
+		}
+	}
+	add(e.CardID)
+	for _, c := range e.Changes {
+		if c.Value != nil && slices.Contains([]string{"card", "description", "checklist", "item", "comment", "attachment"}, c.Kind) {
+			add(c.ID)
+		}
+	}
+	slices.Sort(ids)
+	return slices.Compact(ids)
 }
 
 // Without returns an event as it is once a later one has deleted things: without their

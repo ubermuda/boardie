@@ -144,6 +144,12 @@ type Event struct {
 	CreatedAt time.Time
 }
 
+type EventThing struct {
+	OwnerID core.ID
+	Seq     int64
+	ThingID core.ID
+}
+
 type Install struct {
 	OnlyOne bool
 	ID      core.ID

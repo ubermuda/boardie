@@ -965,21 +965,20 @@ func (q *Queries) Event(ctx context.Context, arg EventParams) (string, error) {
 }
 
 const eventsAbout = `-- name: EventsAbout :many
-SELECT seq FROM events
-WHERE owner_id = ?1 AND seq < ?2
-  AND (payload ->> 'cardId' IN (SELECT value FROM json_each(CAST(?3 AS text)))
-    OR EXISTS (SELECT 1 FROM json_each(payload, '$.changes') c WHERE c.value ->> 'id' IN (SELECT value FROM json_each(CAST(?3 AS text)))))
+SELECT DISTINCT seq FROM event_things
+WHERE thing_id IN (SELECT value FROM json_each(CAST(?1 AS text))) AND +owner_id = ?2 AND seq < ?3
 `
 
 type EventsAboutParams struct {
+	Ids     string
 	OwnerID core.ID
 	Before  int64
-	Ids     string
 }
 
-// Those with a value of one of some things, or on one of these as a card. ids is a JSON list.
+// Those that hold one of some things. ids is a JSON list. The + keeps SQLite from reading
+// all events of the owner instead of using the index on things.
 func (q *Queries) EventsAbout(ctx context.Context, arg EventsAboutParams) ([]int64, error) {
-	rows, err := q.db.QueryContext(ctx, eventsAbout, arg.OwnerID, arg.Before, arg.Ids)
+	rows, err := q.db.QueryContext(ctx, eventsAbout, arg.Ids, arg.OwnerID, arg.Before)
 	if err != nil {
 		return nil, err
 	}
@@ -1491,6 +1490,23 @@ func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) error 
 		arg.Payload,
 		arg.CreatedAt,
 	)
+	return err
+}
+
+const insertEventThings = `-- name: InsertEventThings :exec
+INSERT INTO event_things (owner_id, seq, thing_id)
+SELECT ?1, ?2, value FROM json_each(CAST(?3 AS text))
+`
+
+type InsertEventThingsParams struct {
+	OwnerID core.ID
+	Seq     int64
+	Ids     string
+}
+
+// ids is a JSON list.
+func (q *Queries) InsertEventThings(ctx context.Context, arg InsertEventThingsParams) error {
+	_, err := q.db.ExecContext(ctx, insertEventThings, arg.OwnerID, arg.Seq, arg.Ids)
 	return err
 }
 

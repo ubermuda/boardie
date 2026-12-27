@@ -35,12 +35,11 @@ does too. For another version of Boardie, change `BOARDIE` in the `Dockerfile`. 
 folder:
 
 ```sh
-# The files of the web app, which come from a CDN (DEMO_ASSETS_URL in fly.toml)
-mkdir files && docker run --rm ghcr.io/ubermuda/boardie:<version> assets | tar x -C files
-wrangler pages deploy files --project-name boardie-assets --branch main
-
 fly deploy --ha=false   # two servers would each have their own board
 ```
+
+The files of the web app come from this server too. A CDN (`DEMO_ASSETS_URL`) made the first
+visit slower, 0.6 instead of 0.3 s in Lighthouse, because browsers need a second connection.
 
 `fly apps restart` puts the board back before the hour, for example to remove something.
 

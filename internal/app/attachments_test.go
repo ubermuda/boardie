@@ -488,12 +488,12 @@ func TestDeletedIDsAreNotUsedAgain(t *testing.T) {
 // Whoever may not add a file hears it at once, instead of when all of it is there.
 func TestUploadsAreCheckedFirst(t *testing.T) {
 	in, owner := trusting(t)
-	laura := in.laura()
+	linda := in.linda()
 	b := owner.board("Files")
 	var card thing
 	owner.ok("POST", "/api/v1/lists/"+b.Lists[0].ID+"/cards", map[string]any{"title": "Card"}, &card)
-	owner.ok("PUT", "/api/v1/boards/"+b.Board.ID+"/people/"+laura.session().Person.ID, obj{"role": "read"}, nil)
-	for want, c := range map[int]*client{403: laura, 404: owner} {
+	owner.ok("PUT", "/api/v1/boards/"+b.Board.ID+"/people/"+linda.session().Person.ID, obj{"role": "read"}, nil)
+	for want, c := range map[int]*client{403: linda, 404: owner} {
 		id := card.ID
 		if want == 404 {
 			id = "0198c0de-3333-7000-8000-000000000001"
@@ -518,6 +518,25 @@ func TestUploadsAreCheckedFirst(t *testing.T) {
 			}
 		case <-time.After(3 * time.Second):
 			t.Errorf("it waits for the rest of a file that it won't take (%d)", want)
+		}
+	}
+}
+
+func TestPagesHaveTheSameLimit(t *testing.T) {
+	in := start(t, func(c *config.Config) { c.RequestsLimit = 30 })
+	owner := in.setUp()
+	owner.board("Plans")
+	bot, _ := in.agent(owner, "Codex")
+	for name, c := range map[string]*client{"an agent": bot, "a person": owner} {
+		if n, _, page := c.send("GET", "/b/PLANS", nil); n != 200 || !bytes.Contains(page, []byte("Plans")) {
+			t.Errorf("%s gets %d", name, n)
+		}
+		last := 0
+		for range 40 {
+			last, _, _ = c.send("GET", "/", nil)
+		}
+		if last != 429 {
+			t.Errorf("no limit for %s: %d", name, last)
 		}
 	}
 }

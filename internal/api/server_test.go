@@ -88,16 +88,18 @@ func TestLanes(t *testing.T) {
 	if _, err := enter("sam"); core.KindOf(err) != core.KindBusy {
 		t.Fatal(err)
 	}
-	other, err := enter("laura")
+	other, err := enter("linda")
 	if err != nil {
 		t.Fatal("others wait too")
 	}
 	l.wait = 5 * time.Second
-	time.AfterFunc(50*time.Millisecond, one)
+	left := make(chan struct{})
+	time.AfterFunc(50*time.Millisecond, func() { one(); close(left) })
 	three, err := enter("sam")
 	if err != nil {
 		t.Fatal("it doesn't wait for the one that ends")
 	}
+	<-left
 	two()
 	three()
 	other()

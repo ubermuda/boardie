@@ -62,7 +62,7 @@ func TestCodesEverywhere(t *testing.T) {
 				at := "/api/v1" + strings.Replace(path, "{id}", ref, 1)
 				if strings.Contains(at, "{person}") {
 					var v struct{ Person thing }
-					owner.ok("POST", "/api/v1/invites", obj{"name": "Laura " + b.Code}, &v)
+					owner.ok("POST", "/api/v1/invites", obj{"name": "Linda " + b.Code}, &v)
 					at = strings.Replace(at, "{person}", v.Person.ID, 1)
 					if op.OperationID == "unshare-board" {
 						owner.ok("PUT", at, obj{"role": "read"}, nil)

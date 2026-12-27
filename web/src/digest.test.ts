@@ -27,7 +27,7 @@ it('tells how it ended', () => {
 
 it('tells apart what is removed', () => {
   expect(facts('removed the item “x”', 'removed the checklist x', 'removed plan.pdf', 'removed notes.txt')).toEqual(['1 item removed', '1 checklist removed', '2 files removed'])
-  expect(facts('removed Laura from this card')).toEqual(['removed Laura from this card'])
+  expect(facts('removed Linda from this card')).toEqual(['removed Linda from this card'])
 })
 
 it('knows every line the server writes about a card, and shows others as they are', () => {

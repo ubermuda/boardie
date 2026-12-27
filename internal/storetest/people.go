@@ -105,11 +105,11 @@ func testSharing(t *testing.T, f *fixture) {
 		return events[0]
 	}
 	one := core.NewID()
-	laura := f.person(t, f.owner, one, "Laura")
-	fails(t, second(f.s.Board(laura, board)), core.KindNotFound)
+	linda := f.person(t, f.owner, one, "Linda")
+	fails(t, second(f.s.Board(linda, board)), core.KindNotFound)
 
 	// A board of hers has a code that he can't take, and doesn't learn about.
-	hers := must(f.s.CreateBoard(laura, boards.NewBoard{Name: "Secret plans", Code: "PLANS"}))(t)
+	hers := must(f.s.CreateBoard(linda, boards.NewBoard{Name: "Secret plans", Code: "PLANS"}))(t)
 	_, err := f.s.CreateBoard(f.ctx, boards.NewBoard{Name: "x", Code: "PLANS"})
 	fails(t, err, core.KindConflict)
 	if strings.Contains(err.Error(), "Secret") {
@@ -118,19 +118,19 @@ func testSharing(t *testing.T, f *fixture) {
 	equal(t, len(must(f.s.Boards(f.ctx))(t)), 1)
 
 	m := must(f.s.SetPerson(f.ctx, board, one, core.Write))(t)
-	equal(t, m.Name+" "+string(m.Role), "Laura write")
+	equal(t, m.Name+" "+string(m.Role), "Linda write")
 	e := last()
-	equal(t, e.Type+": "+strings.Join(e.Did, ","), "board.shared: shared this board with Laura")
-	equal(t, len(must(f.s.Board(laura, board))(t).People), 2)
-	equal(t, len(must(f.s.Boards(laura))(t)), 2)
-	for _, b := range must(f.s.Boards(laura))(t) {
+	equal(t, e.Type+": "+strings.Join(e.Did, ","), "board.shared: shared this board with Linda")
+	equal(t, len(must(f.s.Board(linda, board))(t).People), 2)
+	equal(t, len(must(f.s.Boards(linda))(t)), 2)
+	for _, b := range must(f.s.Boards(linda))(t) {
 		equal(t, len(b.People), map[core.ID]int{board: 2, hers.ID: 1}[b.ID])
 	}
 	seq := must(f.db.LastSeq(f.ctx, f.owner))(t)
 	must(f.s.SetPerson(f.ctx, board, one, core.Write))(t)
 	equal(t, must(f.db.LastSeq(f.ctx, f.owner))(t), seq) // nothing changed
 
-	fails(t, second(f.s.SetPerson(laura, board, one, core.Admin)), core.KindForbidden)
+	fails(t, second(f.s.SetPerson(linda, board, one, core.Admin)), core.KindForbidden)
 	fails(t, second(f.s.SetPerson(f.agent, board, one, core.Admin)), core.KindForbidden)
 	fails(t, second(f.s.SetPerson(f.ctx, board, core.NewID(), core.Read)), core.KindNotFound)
 	fails(t, second(f.s.SetPerson(f.ctx, board, one, "boss")), core.KindInvalid)
@@ -152,44 +152,44 @@ func testSharing(t *testing.T, f *fixture) {
 		must(f.s.CreateCard(ctx, list, boards.NewCard{Title: title}))(t)
 	}
 	add(f.ctx, "sam")
-	add(laura, "laura")
-	add(agent(laura, "Codex"), "codex")
-	unseen(f.ctx, "laura codex")
-	unseen(laura, "sam codex")
+	add(linda, "linda")
+	add(agent(linda, "Codex"), "codex")
+	unseen(f.ctx, "linda codex")
+	unseen(linda, "sam codex")
 	ok(t, f.s.See(f.ctx, board, core.Seen{Through: 1 << 40}))
 	if to := last().To; len(to) != 1 || to[0] != f.owner {
 		t.Fatalf("everyone hears what Sam has seen: %v", to)
 	}
 	unseen(f.ctx, "")
-	unseen(laura, "sam codex")
+	unseen(linda, "sam codex")
 
 	// A board always keeps an admin.
 	fails(t, f.s.RemovePerson(f.ctx, board, f.owner), core.KindConflict)
 	fails(t, second(f.s.SetPerson(f.ctx, board, f.owner, core.Read)), core.KindConflict)
-	fails(t, f.s.RemovePerson(laura, board, f.owner), core.KindForbidden)
+	fails(t, f.s.RemovePerson(linda, board, f.owner), core.KindForbidden)
 	fails(t, f.s.RemovePerson(f.agent, board, one), core.KindForbidden)
 	fails(t, f.s.RemovePerson(f.ctx, board, core.NewID()), core.KindNotFound)
-	ok(t, f.s.RemovePerson(laura, board, one)) // she leaves
-	fails(t, second(f.s.Board(laura, board)), core.KindNotFound)
+	ok(t, f.s.RemovePerson(linda, board, one)) // she leaves
+	fails(t, second(f.s.Board(linda, board)), core.KindNotFound)
 	e = last()
 	if e.Type != "board.removed" || len(e.To) != 1 || e.To[0] != one {
 		t.Fatalf("%+v", e)
 	}
 	must(f.s.SetPerson(f.ctx, board, one, core.Admin))(t)
-	unseen(laura, "")
-	ok(t, f.s.RemovePerson(laura, board, f.owner))
+	unseen(linda, "")
+	ok(t, f.s.RemovePerson(linda, board, f.owner))
 	fails(t, second(f.s.Board(f.ctx, board)), core.KindNotFound)
 
 	// What only she managed goes to the owner when she is removed.
 	equal(t, must(f.s.ManagedAlone(f.ctx, one))(t), 2)
 	ok(t, f.s.Leave(f.ctx, one))
 	ok(t, f.db.RemovePerson(f.ctx, one, core.Now()))
-	equal(t, len(must(f.s.Boards(laura))(t)), 0)
+	equal(t, len(must(f.s.Boards(linda))(t)), 0)
 	equal(t, must(f.s.Board(f.ctx, hers.ID))(t).Role, core.Admin)
 	equal(t, len(must(f.s.Board(f.ctx, hers.ID))(t).People), 1)
 	for _, c := range must(f.s.Board(f.ctx, board))(t).Cards {
-		if c.Title == "laura" {
-			equal(t, must(f.s.Card(f.ctx, c.ID))(t).History[0].Actor.Name, "Laura")
+		if c.Title == "linda" {
+			equal(t, must(f.s.Card(f.ctx, c.ID))(t).History[0].Actor.Name, "Linda")
 		}
 	}
 	fails(t, second(f.s.SetPerson(f.ctx, board, one, core.Read)), core.KindNotFound)

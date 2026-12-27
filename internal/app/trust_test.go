@@ -42,21 +42,21 @@ func add(name string) obj { return obj{"email": name + "@example.com", "password
 func TestPickingANameIsNotEnough(t *testing.T) {
 	p := startProvider(t)
 	in, owner := trusting(t, p.set)
-	laura := in.laura()
-	id := laura.session().Person.ID
-	eve := in.from("192.168.1.66").pick("Laura")
-	if me := eve.session().Person; me.Trusted || !laura.session().Person.Trusted {
+	linda := in.linda()
+	id := linda.session().Person.ID
+	eve := in.from("192.168.1.66").pick("Linda")
+	if me := eve.session().Person; me.Trusted || !linda.session().Person.Trusted {
 		t.Fatalf("%+v", me)
 	}
 	eve.fails(403, "PUT", "/api/v1/password", add("eve"))
 	eve.fails(403, "POST", "/api/v1/oidc/start", obj{"link": true})
 	eve.fails(403, "DELETE", "/api/v1/oidc", nil)
-	laura.want("open")
+	linda.want("open")
 
 	// Nor by asking twice, answering herself, or picking the owner to do it.
 	eve.ok("POST", "/api/v1/me/ask", nil, nil)
 	eve.ok("POST", "/api/v1/me/ask", nil, nil)
-	if s := owner.session(); len(s.Asks) != 1 || s.Asks[0] != "Laura" || eve.session().Person.Asked != "asking" {
+	if s := owner.session(); len(s.Asks) != 1 || s.Asks[0] != "Linda" || eve.session().Person.Asked != "asking" {
 		t.Fatalf("%+v", s)
 	}
 	eve.fails(403, "PUT", "/api/v1/password", add("eve"))
@@ -90,7 +90,7 @@ func TestPickingANameIsNotEnough(t *testing.T) {
 		t.Fatal("it still asks")
 	}
 
-	laura.ok("PUT", "/api/v1/password", add("laura"), nil)
+	linda.ok("PUT", "/api/v1/password", add("linda"), nil)
 	eve.want("who")
 }
 
@@ -102,8 +102,8 @@ func (c *client) become(id string) {
 
 func TestTheOwnerTrustsABrowser(t *testing.T) {
 	in, owner := trusting(t)
-	in.laura()
-	tablet := in.from("192.168.1.40").pick("Laura")
+	in.linda()
+	tablet := in.from("192.168.1.40").pick("Linda")
 	stream := owner.follow("")
 	tablet.ok("POST", "/api/v1/me/ask", nil, nil)
 	if e := <-stream; !strings.Contains(e.data, "person.asked") {
@@ -122,8 +122,8 @@ func TestTheOwnerTrustsABrowser(t *testing.T) {
 	}
 	tablet.fails(403, "PUT", "/api/v1/password", add("sam"))
 	tablet.become(id)
-	tablet.ok("PUT", "/api/v1/password", add("laura"), nil)
-	if p := owner.people()["Laura"]; !*p.CanSignIn || p.Trusted {
+	tablet.ok("PUT", "/api/v1/password", add("linda"), nil)
+	if p := owner.people()["Linda"]; !*p.CanSignIn || p.Trusted {
 		t.Fatalf("%+v", p)
 	}
 }
@@ -132,22 +132,22 @@ func TestTheOwnerTrustsABrowser(t *testing.T) {
 func TestAddingAPasswordWhenEverybodySignsIn(t *testing.T) {
 	p := startProvider(t)
 	in, owner := trusting(t, p.set)
-	laura, shared := in.laura(), in.from("192.168.1.50")
-	id := laura.session().Person.ID
+	linda, shared := in.linda(), in.from("192.168.1.50")
+	id := linda.session().Person.ID
 	shared.ok("POST", "/api/v1/people", obj{"name": "Noor"}, nil)
 	shared.ok("DELETE", "/api/v1/session", nil, nil)
-	picked := in.from("192.168.1.40").pick("Laura")
+	picked := in.from("192.168.1.40").pick("Linda")
 	in.from("192.168.1.41").ok("POST", "/api/v1/people", obj{"name": "Mila"}, nil)
 	all := owner.people()
-	if !all["Laura"].Trusted || !all["Noor"].Trusted || laura.people()["Noor"].Trusted {
+	if !all["Linda"].Trusted || !all["Noor"].Trusted || linda.people()["Noor"].Trusted {
 		t.Fatalf("%+v", all)
 	}
 	owner.ok("PUT", "/api/v1/password", add("sam"), nil)
 	owner.ok("PATCH", "/api/v1/settings/sign-in", obj{"localSignIn": "ask"}, nil)
 
-	for _, c := range []*client{laura, picked} {
+	for _, c := range []*client{linda, picked} {
 		s := c.session()
-		if s.State != "signed-out" || s.Known == nil || s.Known.ID != id || s.Known.Trusted != (c == laura) {
+		if s.State != "signed-out" || s.Known == nil || s.Known.ID != id || s.Known.Trusted != (c == linda) {
 			t.Fatalf("%+v", s)
 		}
 		for _, path := range []string{"/boards", "/people", "/agents", "/people/asks"} {
@@ -166,9 +166,9 @@ func TestAddingAPasswordWhenEverybodySignsIn(t *testing.T) {
 	picked.ok("POST", "/api/v1/me/ask", nil, nil)
 	picked.want("signed-out")
 	owner.answer(true)
-	picked.ok("PUT", "/api/v1/password", add("laura"), nil)
+	picked.ok("PUT", "/api/v1/password", add("linda"), nil)
 	picked.want("open")
-	if s := laura.session(); s.State != "signed-out" || s.Known != nil { // her password is there now
+	if s := linda.session(); s.State != "signed-out" || s.Known != nil { // her password is there now
 		t.Fatalf("%+v", s)
 	}
 	p.subject = "noor"
@@ -223,36 +223,36 @@ func TestAgentsOfAPickedNameArePaused(t *testing.T) {
 	p := startProvider(t)
 	in, owner := trusting(t, p.set)
 	for _, how := range []string{"password", "provider", "link"} {
-		laura := in.from("192.168.1.30")
-		laura.ok("POST", "/api/v1/people", obj{"name": how}, nil)
-		id := laura.session().Person.ID
+		linda := in.from("192.168.1.30")
+		linda.ok("POST", "/api/v1/people", obj{"name": how}, nil)
+		id := linda.session().Person.ID
 		eve := in.from("192.168.1.66").pick(how)
-		hers, _ := in.agent(laura, "Hers")
+		hers, _ := in.agent(linda, "Hers")
 		bad, bot := in.agent(eve, "Eve's")
 		eve.approve(ask(in, in.from(outside).register("http://localhost/callback"), nil), "Approved")
 		bad.ok("GET", "/api/v1/boards", nil, nil)
 		stream := bad.follow("")
 		switch how {
 		case "password":
-			laura.ok("PUT", "/api/v1/password", add(how), nil)
+			linda.ok("PUT", "/api/v1/password", add(how), nil)
 		case "provider":
 			p.subject = how
-			if to := p.visit(laura, true); to != connected {
+			if to := p.visit(linda, true); to != connected {
 				t.Fatal(to)
 			}
 		case "link":
 			var link struct{ URL string }
 			owner.ok("POST", "/api/v1/people/"+id+"/invite", nil, &link)
-			laura = in.from(outside)
-			laura.ok("POST", "/api/v1/invites/"+link.URL[strings.LastIndex(link.URL, "/")+1:]+"/join", add(how), nil)
+			linda = in.from(outside)
+			linda.ok("POST", "/api/v1/invites/"+link.URL[strings.LastIndex(link.URL, "/")+1:]+"/join", add(how), nil)
 		}
 		ends(t, stream)
 		bad.fails(403, "GET", "/api/v1/boards", nil)
 		hers.ok("GET", "/api/v1/boards", nil, nil)
-		if all := laura.agents(); !all["Eve's"].Paused || !all["Approved"].Paused || all["Hers"].Paused {
+		if all := linda.agents(); !all["Eve's"].Paused || !all["Approved"].Paused || all["Hers"].Paused {
 			t.Fatalf("%s: %+v", how, all)
 		}
-		laura.pause(bot, false)
+		linda.pause(bot, false)
 		bad.ok("GET", "/api/v1/boards", nil, nil)
 	}
 }
@@ -347,8 +347,8 @@ func (in *install) changes(t *testing.T, ids map[string]string, call func(method
 func TestNothingMakesAPickedNameTrusted(t *testing.T) {
 	p := startProvider(t)
 	in, owner := trusting(t, p.set)
-	laura := in.laura()
-	for name, real := range map[string]*client{"Laura": laura, "Sam": owner} {
+	linda := in.linda()
+	for name, real := range map[string]*client{"Linda": linda, "Sam": owner} {
 		n, worked, id := 0, 0, real.session().Person.ID
 		in.changes(t, map[string]string{"person": id, "id": real.board("Plans").Board.ID, "code": "no-such-code"}, func(method, path string, body any) {
 			n++
@@ -368,7 +368,7 @@ func TestNothingMakesAPickedNameTrusted(t *testing.T) {
 			if eve.session().Person.Trusted {
 				t.Errorf("%s: trusted after %s %s", name, method, path)
 			}
-			for _, c := range []*client{laura, owner} {
+			for _, c := range []*client{linda, owner} {
 				if s := c.session(); s.State != "open" || !s.Person.Trusted {
 					t.Fatalf("%s %s as %s: %+v", method, path, name, s)
 				}
@@ -402,7 +402,7 @@ func TestKeysNeverReachSessions(t *testing.T) {
 // lost on the way.
 func TestAskingEveryoneWithTheFirstPassword(t *testing.T) {
 	in, owner := trusting(t)
-	laura := in.laura()
+	linda := in.linda()
 	how := func() (v struct{ Email, LocalSignIn string }) {
 		owner.ok("GET", "/api/v1/settings/sign-in", nil, &v)
 		return v
@@ -412,8 +412,8 @@ func TestAskingEveryoneWithTheFirstPassword(t *testing.T) {
 		b["localSignIn"] = sign
 		return b
 	}
-	laura.fails(403, "PUT", "/api/v1/password", with("laura", "ask"))
-	if laura.session().Person.HasPassword {
+	linda.fails(403, "PUT", "/api/v1/password", with("linda", "ask"))
+	if linda.session().Person.HasPassword {
 		t.Fatal("half of it was saved")
 	}
 	owner.fails(422, "PUT", "/api/v1/password", with("sam", "never"))
@@ -425,7 +425,7 @@ func TestAskingEveryoneWithTheFirstPassword(t *testing.T) {
 	if v := how(); v.Email != "sam@example.com" || v.LocalSignIn != "ask" {
 		t.Fatalf("%+v", v)
 	}
-	laura.want("signed-out")
+	linda.want("signed-out")
 }
 
 // A request that is under way when somebody gets their first password doesn't count as theirs
@@ -433,28 +433,28 @@ func TestAskingEveryoneWithTheFirstPassword(t *testing.T) {
 func TestAFirstPasswordEndsWhatIsUnderWay(t *testing.T) {
 	p := startProvider(t)
 	in, _ := trusting(t, p.set)
-	laura := in.laura()
-	service, id := in.app.Access, core.ID(laura.session().Person.ID)
+	linda := in.linda()
+	service, id := in.app.Access, core.ID(linda.session().Person.ID)
 	was, err := service.Person(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
 	late := access.WithRound(core.WithActor(t.Context(), was.Actor()), was)
 
-	// Eve comes back from the provider as Laura, who adds a password at that moment.
+	// Eve comes back from the provider as Linda, who adds a password at that moment.
 	eve := in.from("192.168.1.66")
 	eve.ok("POST", "/api/v1/people", obj{"name": "Eve"}, nil)
 	state := p.start(eve, true, "")
 	eve.become(string(id))
 	p.subject = "eve"
-	p.during = func() { laura.ok("PUT", "/api/v1/password", add("laura"), nil) }
+	p.during = func() { linda.ok("PUT", "/api/v1/password", add("linda"), nil) }
 	if to := p.back(eve, state); to == connected {
 		t.Fatal("it is connected")
 	}
 	p.during = nil
 	eve.want("who")
 	if p.visit(in.from(outside), false) != "/sign-in?oidc=not-linked" {
-		t.Fatal("Eve gets in as Laura")
+		t.Fatal("Eve gets in as Linda")
 	}
 
 	_, _, one := service.AddAgent(late, "Late", false)
@@ -470,7 +470,7 @@ func TestAFirstPasswordEndsWhatIsUnderWay(t *testing.T) {
 	if err := service.MayLink(late); core.KindOf(err) != core.KindForbidden {
 		t.Error(err)
 	}
-	if len(laura.agents()) != 0 || laura.session().Person.Name != "Laura" {
+	if len(linda.agents()) != 0 || linda.session().Person.Name != "Linda" {
 		t.Fatal("something was saved")
 	}
 }
@@ -492,15 +492,15 @@ func TestAnInviteEndsWithTheFirstWayToSignIn(t *testing.T) {
 		eve.want("signed-out")
 	}
 
-	laura := in.laura()
-	at := link(laura.session().Person.ID)
-	laura.ok("PUT", "/api/v1/password", add("laura"), nil)
+	linda := in.linda()
+	at := link(linda.session().Person.ID)
+	linda.ok("PUT", "/api/v1/password", add("linda"), nil)
 	refused(at)
-	if owner.people()["Laura"].InviteUntil != nil {
+	if owner.people()["Linda"].InviteUntil != nil {
 		t.Fatal("the link is still there")
 	}
-	laura.want("open")
-	in.from(outside).ok("POST", "/api/v1/session", add("laura"), nil)
+	linda.want("open")
+	in.from(outside).ok("POST", "/api/v1/session", add("linda"), nil)
 
 	noor := in.from("192.168.1.31")
 	noor.ok("POST", "/api/v1/people", obj{"name": "Noor"}, nil)

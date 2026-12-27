@@ -34,30 +34,30 @@ func (c *client) change(ch <-chan sent, kind string) {
 
 func TestShowingWhoIsWorking(t *testing.T) {
 	in, sam := trusting(t)
-	laura := in.laura()
+	linda := in.linda()
 	b := sam.board("Plans")
 	other := sam.board("Private")
 	var card, hidden struct{ ID, Code string }
 	sam.ok("POST", "/api/v1/lists/"+b.Lists[0].ID+"/cards", obj{"title": "Write it down"}, &card)
 	sam.ok("POST", "/api/v1/lists/"+other.Lists[0].ID+"/cards", obj{"title": "Secret"}, &hidden)
-	people := "/api/v1/boards/" + b.Board.ID + "/people/" + laura.session().Person.ID
+	people := "/api/v1/boards/" + b.Board.ID + "/people/" + linda.session().Person.ID
 	sam.ok("PUT", people, obj{"role": "write"}, nil)
 	script, scriptID := in.agent(sam, "Script")
 	at := "/api/v1/cards/" + card.ID
 	var before, after struct{ Seq int64 }
 	sam.ok("GET", "/api/v1/boards/"+b.Board.ID, nil, &before)
 
-	mine, hers := sam.follow(""), laura.follow("?board="+b.Board.ID)
-	laura.ok("POST", at+"/working", obj{"on": "comment"}, nil)
-	if s := sam.sign(mine, "Laura", "comment"); s.CardID != card.ID || s.BoardID != b.Board.ID || s.Who.PersonID == "" {
+	mine, hers := sam.follow(""), linda.follow("?board="+b.Board.ID)
+	linda.ok("POST", at+"/working", obj{"on": "comment"}, nil)
+	if s := sam.sign(mine, "Linda", "comment"); s.CardID != card.ID || s.BoardID != b.Board.ID || s.Who.PersonID == "" {
 		t.Fatalf("%+v", s)
 	}
 	// Showing it again says nothing new, and something else does. A code works too.
-	laura.ok("POST", at+"/working", obj{"on": "comment"}, nil)
-	laura.ok("POST", "/api/v1/cards/"+card.Code+"/working", obj{"on": "description"}, nil)
-	sam.sign(mine, "Laura", "description")
-	laura.ok("DELETE", at+"/working", nil, nil)
-	sam.sign(mine, "Laura", "")
+	linda.ok("POST", at+"/working", obj{"on": "comment"}, nil)
+	linda.ok("POST", "/api/v1/cards/"+card.Code+"/working", obj{"on": "description"}, nil)
+	sam.sign(mine, "Linda", "description")
+	linda.ok("DELETE", at+"/working", nil, nil)
+	sam.sign(mine, "Linda", "")
 
 	// Only those on the board hear of it, and nobody hears of themselves.
 	sam.ok("POST", "/api/v1/cards/"+hidden.ID+"/working", obj{}, nil)
@@ -65,7 +65,7 @@ func TestShowingWhoIsWorking(t *testing.T) {
 	sam.sign(mine, "Script", "thinking")
 	script.ok("POST", at+"/working", obj{"on": "thinking"}, nil)
 	sam.sign(mine, "Script", "thinking")
-	if s := laura.sign(hers, "Script", "thinking"); s.CardID != card.ID || s.Who.For != "Sam" || s.Who.AgentID != scriptID {
+	if s := linda.sign(hers, "Script", "thinking"); s.CardID != card.ID || s.Who.For != "Sam" || s.Who.AgentID != scriptID {
 		t.Fatalf("%+v", s)
 	}
 	sam.ok("GET", "/api/v1/boards/"+b.Board.ID, nil, &after)
@@ -74,56 +74,56 @@ func TestShowingWhoIsWorking(t *testing.T) {
 	}
 
 	// Whoever connects later gets the ones there are.
-	late := laura.follow("")
-	laura.sign(late, "Script", "thinking")
+	late := linda.follow("")
+	linda.sign(late, "Script", "thinking")
 
 	// Any change by the one who thinks is the answer. What others do is not.
-	laura.ok("PATCH", at, obj{"title": "Written down"}, nil)
-	laura.change(hers, "card.updated")
+	linda.ok("PATCH", at, obj{"title": "Written down"}, nil)
+	linda.change(hers, "card.updated")
 	script.ok("POST", at+"/comments", obj{"text": "Done"}, nil)
-	laura.change(hers, "comment.created")
-	laura.sign(hers, "Script", "")
+	linda.change(hers, "comment.created")
+	linda.sign(hers, "Script", "")
 	// The next one can follow at once.
 	script.ok("POST", at+"/working", obj{}, nil)
-	laura.sign(hers, "Script", "thinking")
+	linda.sign(hers, "Script", "thinking")
 	script.ok("PATCH", at, obj{"title": "Written"}, nil)
-	laura.change(hers, "card.updated")
-	laura.sign(hers, "Script", "")
+	linda.change(hers, "card.updated")
+	linda.sign(hers, "Script", "")
 
 	// Writing a comment goes on while the same person ticks or moves something.
 	sam.ok("POST", at+"/working", obj{"on": "comment"}, nil)
-	laura.sign(hers, "Sam", "comment")
+	linda.sign(hers, "Sam", "comment")
 	sam.ok("PATCH", at, obj{"description": "New"}, nil)
-	laura.change(hers, "card.updated")
+	linda.change(hers, "card.updated")
 	sam.ok("POST", at+"/comments", obj{"text": "Yes"}, nil)
-	laura.change(hers, "comment.created")
-	laura.sign(hers, "Sam", "")
+	linda.change(hers, "comment.created")
+	linda.sign(hers, "Sam", "")
 
 	// It goes away by itself.
 	sam.ok("POST", at+"/working", obj{"on": "comment", "seconds": 1}, nil)
-	laura.sign(hers, "Sam", "comment")
-	laura.sign(hers, "Sam", "")
+	linda.sign(hers, "Sam", "comment")
+	linda.sign(hers, "Sam", "")
 
 	// Pausing an agent ends its signs.
 	script.ok("POST", at+"/working", obj{}, nil)
-	laura.sign(hers, "Script", "thinking")
+	linda.sign(hers, "Script", "thinking")
 	sam.ok("PATCH", "/api/v1/agents/"+scriptID, obj{"paused": true}, nil)
-	laura.sign(hers, "Script", "")
+	linda.sign(hers, "Script", "")
 
 	// Who may only look at the board sees it, but has nothing to show.
 	sam.ok("PUT", people, obj{"role": "read"}, nil)
-	laura.change(hers, "board.shared")
-	laura.fails(403, "POST", at+"/working", obj{})
-	laura.fails(404, "POST", "/api/v1/cards/"+hidden.ID+"/working", obj{})
+	linda.change(hers, "board.shared")
+	linda.fails(403, "POST", at+"/working", obj{})
+	linda.fails(404, "POST", "/api/v1/cards/"+hidden.ID+"/working", obj{})
 	sam.ok("POST", at+"/working", obj{"on": "description"}, nil)
-	laura.sign(hers, "Sam", "description")
+	linda.sign(hers, "Sam", "description")
 	sam.fails(422, "POST", at+"/working", obj{"on": "lunch"})
 	sam.fails(422, "POST", at+"/working", obj{"seconds": 1801})
 
 	// An archived card has nobody on it.
 	sam.ok("POST", at+"/archive", nil, nil)
-	laura.change(hers, "card.archived")
-	laura.sign(hers, "Sam", "")
+	linda.change(hers, "card.archived")
+	linda.sign(hers, "Sam", "")
 	sam.fails(409, "POST", at+"/working", obj{})
 }
 
@@ -175,9 +175,9 @@ func TestWatchWaitsForWriters(t *testing.T) {
 // The event that takes somebody off a board can come after a sign from there.
 func TestSignsStopWithTheAccess(t *testing.T) {
 	in, sam := trusting(t)
-	laura := in.laura()
+	linda := in.linda()
 	first, second := sam.board("Plans"), sam.board("Garden")
-	id := laura.session().Person.ID
+	id := linda.session().Person.ID
 	at := map[string]string{}
 	for _, b := range []boardView{first, second} {
 		var card thing
@@ -185,13 +185,13 @@ func TestSignsStopWithTheAccess(t *testing.T) {
 		sam.ok("PUT", "/api/v1/boards/"+b.Board.ID+"/people/"+id, obj{"role": "write"}, nil)
 		at[b.Board.ID] = "/api/v1/cards/" + card.ID + "/working"
 	}
-	hers := laura.follow("")
+	hers := linda.follow("")
 	if err := in.app.DB.RemoveBoardPerson(t.Context(), core.ID(first.Board.ID), core.ID(id)); err != nil { // without the event
 		t.Fatal(err)
 	}
 	sam.ok("POST", at[first.Board.ID], obj{"on": "comment"}, nil)
 	sam.ok("POST", at[second.Board.ID], obj{"on": "comment"}, nil)
-	if s := laura.sign(hers, "Sam", "comment"); s.BoardID != second.Board.ID {
+	if s := linda.sign(hers, "Sam", "comment"); s.BoardID != second.Board.ID {
 		t.Fatalf("she hears of a board she isn't on: %+v", s)
 	}
 }

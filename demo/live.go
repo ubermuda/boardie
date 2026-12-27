@@ -52,6 +52,8 @@ const (
 	quiet = 15 * time.Second
 	// About what the network adds to each message.
 	perSend = 80
+	// More than this at once doesn't fit in a connection. Loading the board again is less.
+	mostMissed = 64 << 10 // bytes
 )
 
 func newLive(b *boardie, used *traffic) *live {
@@ -77,6 +79,7 @@ var (
 
 // run follows Boardie until ctx ends.
 func (l *live) run(ctx context.Context) {
+	go l.watchTraffic(ctx)
 	go func() {
 		for t := time.NewTicker(time.Second); ; {
 			select {
@@ -235,6 +238,26 @@ func (l *live) tell(n news) {
 	}
 }
 
+// watchTraffic lets everybody go when the traffic of this month is used up.
+func (l *live) watchTraffic(ctx context.Context) {
+	for t := time.NewTicker(time.Second); ; {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if !l.used.over() {
+				continue
+			}
+			l.mu.Lock()
+			for f := range l.followers {
+				delete(l.followers, f)
+				f.conn.Close()
+			}
+			l.mu.Unlock()
+		}
+	}
+}
+
 func (f *follower) pick(n news) []byte {
 	if f.gzip {
 		return n.gzip
@@ -300,9 +323,13 @@ func (l *live) join(w http.ResponseWriter, r *http.Request, done func()) error {
 	if len(l.recent) >= kept/2 {
 		oldest = l.recent[0].seq - 1
 	}
+	size := 0
+	for _, n := range missed {
+		size += len(f.pick(n))
+	}
 	switch {
 	case after < 0:
-	case after > l.last, after < oldest:
+	case after > l.last, after < oldest, size > mostMissed:
 		first = append(first, f.pick(reset(l.last))...)
 	default:
 		for _, n := range missed {

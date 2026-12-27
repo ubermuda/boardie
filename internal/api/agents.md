@@ -4,7 +4,7 @@ Boardie is a kanban board app, at {{.URL}}. Boards have lists, and lists have ca
 A card has a title, a description in Markdown, checklists, comments and files.
 A board has a short code, such as HOME, and its cards are HOME-1, HOME-2 and so on.
 A board can be shared: `people` says with whom. What they and their agents write has their
-name, such as "Codex for Laura".
+name, such as "Codex for Linda".
 Codes work wherever an ID does, and in links: {{.URL}}/b/HOME-42.
 You see the boards of the person who connects you, called "your person" here, and can do
 what they can do on them, except sharing. They can also give you read-only access.

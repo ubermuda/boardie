@@ -75,8 +75,10 @@ func Take(ctx context.Context, size int64) error {
 	if !ok || size <= free {
 		return nil
 	}
-	// People read one thing at a time, and never wait for agents.
+	// People read one thing at a time, and never wait for agents. But whoever stops reading
+	// doesn't keep it either.
 	if a, err := core.ActorFrom(ctx); err == nil && !a.Automated() {
+		s.out.SetWriteDeadline(time.Now().Add(transfer))
 		return nil
 	}
 	n := min(size*each, all)

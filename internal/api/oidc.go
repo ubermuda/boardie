@@ -127,6 +127,9 @@ func (s *Server) MountOIDC(r chi.Router) {
 		link, next := s.sessions.GetBool(r.Context(), "oidc.link"), s.sessions.PopString(r.Context(), "oidc.next")
 		invite := s.sessions.PopString(r.Context(), "oidc.invite")
 		err := s.finishOIDC(r, link, invite)
+		if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.ContainsAny(next, "\\\t\r\n") {
+			next = "" // only pages of this app
+		}
 		to := "/"
 		if link {
 			to = "/settings/you"
@@ -137,8 +140,8 @@ func (s *Server) MountOIDC(r chi.Router) {
 			to = "/join/" + url.PathEscape(invite)
 		} else if err != nil {
 			to = "/sign-in"
-		} else if strings.HasPrefix(next, "/") && !strings.HasPrefix(next, "//") && !strings.ContainsAny(next, "\\\t\r\n") {
-			to = next // only pages of this app
+		} else if next != "" {
+			to = next
 		}
 		if err != nil {
 			problem := "failed"
@@ -150,6 +153,9 @@ func (s *Server) MountOIDC(r chi.Router) {
 			}
 			warn("signing in with OpenID Connect failed", err)
 			to += "?oidc=" + problem
+			if next != "" && !link {
+				to += "&next=" + url.QueryEscape(next) // for another try
+			}
 		}
 		http.Redirect(w, r, to, http.StatusSeeOther)
 	})

@@ -43,6 +43,8 @@ type Store interface {
 	InsertList(ctx context.Context, l List) error
 	UpdateList(ctx context.Context, l List) error
 	DeleteList(ctx context.Context, id core.ID) error
+	// CardsIn returns the IDs of all cards in a list, archived ones too.
+	CardsIn(ctx context.Context, list core.ID) ([]core.ID, error)
 
 	// Cards returns the cards of a board that are not archived, nor in an archived list.
 	Cards(ctx context.Context, board core.ID) ([]Card, error)

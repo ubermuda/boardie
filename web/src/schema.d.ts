@@ -2126,6 +2126,8 @@ export interface components {
              * @description Only for the owner
              */
             lastActiveAt?: string;
+            /** @description They have no password, and signed in with an OpenID Connect provider that isn't set up any more. A new link lets them choose a password. Only for the owner */
+            lockedOut?: boolean;
             name: string;
             /**
              * Format: int64

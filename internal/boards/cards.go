@@ -528,10 +528,19 @@ func (s *Service) DeleteChecklist(ctx context.Context, id core.ID) error {
 		if err != nil {
 			return err
 		}
+		items, err := s.store.Items(ctx, c.ID)
+		if err != nil {
+			return err
+		}
 		if err := s.store.DeleteChecklist(ctx, k.ID); err != nil {
 			return err
 		}
 		w.gone("checklist", k.ID)
+		for _, i := range items {
+			if i.ChecklistID == k.ID {
+				w.gone("item", i.ID)
+			}
+		}
 		if err := w.recount(ctx, c); err != nil {
 			return err
 		}

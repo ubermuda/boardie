@@ -368,10 +368,10 @@ function PersonLine({ p, asks, made }: { p: Somebody; asks: boolean; made: (i: I
   const remove = () => { question.value = { title: `Remove ${p.name}?`, text: p.invited ? 'Their link stops working.' : `${p.name} and their agents lose access right away. Their comments and changes stay, under the same name.${boards}`, label: 'Remove', wait: true, yes: async () => { if (await run('DELETE', '/people/' + p.id)) { toast(`${p.name} is removed`, 'deleted'); loadPeople().catch(() => {}) } } } }
   const until = p.inviteUntil && new Date(p.inviteUntil)
   const about = p.invited ? until && +until > Date.now() ? `The link works until ${until.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}` : 'The link doesn’t work any more'
-    : <>{p.email || !p.canSignIn && (asks ? p.trusted ? 'Adds a password at their next visit' : 'No password, so they can’t sign in' : 'No password, so only on your local network')}{(p.email || !p.canSignIn) && <br />}{me ? 'This is you' : active(p)}</>
+    : <>{p.email || !p.canSignIn && (asks ? p.trusted ? 'Adds a password at their next visit' : 'No password, so they can’t sign in' : 'No password, so only on your local network') || p.lockedOut && 'Can’t sign in: their provider isn’t set up any more'}{(p.email || !p.canSignIn || p.lockedOut) && <br />}{me ? 'This is you' : active(p)}</>
   return (
     <div class="row agent"><Mug p={p} class="s40" /><div class="mid"><div class="strong">{p.name}{p.owner && <Tag>Owner</Tag>}{p.invited && <Tag>Invited</Tag>}</div><p class="hint">{about}</p></div>
-      {!me && <div class="acts">{(p.invited || asks && !p.canSignIn) && <LinkFor p={p} made={made} />}<button class="btn sm sec" aria-label={`Remove ${p.name}`} onClick={remove}>Remove</button></div>}</div>
+      {!me && <div class="acts">{(p.invited || asks && !p.canSignIn || p.lockedOut) && <LinkFor p={p} made={made} />}<button class="btn sm sec" aria-label={`Remove ${p.name}`} onClick={remove}>Remove</button></div>}</div>
   )
 }
 

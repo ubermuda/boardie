@@ -19,6 +19,20 @@ var hashing = &argon2id.Params{Memory: 19 * 1024, Iterations: 2, Parallelism: 1,
 // Two at a time, so a burst of attempts can't take all the memory.
 var hashers = make(chan struct{}, 2)
 
+// Strangers only get one of the two, and not all of them can wait, so that a crowd of them
+// can't keep out whoever has signed in before.
+var (
+	strangers = make(chan struct{}, 1)
+	line      = make(chan struct{}, 25) // takes about a second on a small server
+)
+
+type familiarKey struct{}
+
+// WithFamiliar marks a request from a browser where somebody signed in before.
+func WithFamiliar(ctx context.Context) context.Context {
+	return context.WithValue(ctx, familiarKey{}, true)
+}
+
 // nobodys is the hash of a password that nobody knows.
 var nobodys = sync.OnceValue(func() string {
 	h, err := argon2id.CreateHash(rand.Text(), hashing)
@@ -29,9 +43,31 @@ var nobodys = sync.OnceValue(func() string {
 })
 
 func hashSlot(ctx context.Context) (func(), error) {
+	if ctx.Value(familiarKey{}) != nil {
+		return take(ctx, hashers)
+	}
 	select {
-	case hashers <- struct{}{}:
-		return func() { <-hashers }, nil
+	case line <- struct{}{}:
+	default:
+		return nil, core.TooMany("Too many people are signing in right now. Try again in a moment.")
+	}
+	defer func() { <-line }()
+	next, err := take(ctx, strangers)
+	if err != nil {
+		return nil, err
+	}
+	done, err := take(ctx, hashers)
+	if err != nil {
+		next()
+		return nil, err
+	}
+	return func() { done(); next() }, nil
+}
+
+func take(ctx context.Context, from chan struct{}) (func(), error) {
+	select {
+	case from <- struct{}{}:
+		return func() { <-from }, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}

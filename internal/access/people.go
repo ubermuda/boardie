@@ -227,8 +227,14 @@ func (s *Service) Invite(ctx context.Context, name string) (p Person, link strin
 	return p, s.inviteLink(code), err
 }
 
+// LockedOut says whether somebody could sign in once, but only with an OpenID Connect
+// provider that isn't set up any more. Nobody else can pick them.
+func (s *Service) LockedOut(p Person) bool {
+	return p.CanSignIn() && p.PasswordHash == "" && p.OIDCIssuer != s.Issuer
+}
+
 // InviteAgain makes a new link for somebody who can't sign in: they haven't come in yet, or
-// only on the local network. The one before stops working.
+// only on the local network, or are locked out. The one before stops working.
 func (s *Service) InviteAgain(ctx context.Context, id core.ID) (p Person, link string, err error) {
 	if err := s.asKnownOwner(ctx); err != nil {
 		return p, "", err
@@ -241,7 +247,7 @@ func (s *Service) InviteAgain(ctx context.Context, id core.ID) (p Person, link s
 		if p, err = s.store.Person(ctx, id); err != nil {
 			return err
 		}
-		if p.Owner() || p.CanSignIn() {
+		if p.Owner() || p.CanSignIn() && !s.LockedOut(p) {
 			return core.Conflict("%s can already sign in.", p.Name)
 		}
 		p.InviteUntil = &until
@@ -253,7 +259,7 @@ func (s *Service) InviteAgain(ctx context.Context, id core.ID) (p Person, link s
 // Invited returns who a link is for, and who sent it.
 func (s *Service) Invited(ctx context.Context, code string) (p, by Person, err error) {
 	p, err = s.store.PersonByInvite(ctx, hash(code))
-	if core.KindOf(err) == core.KindNotFound || err == nil && (p.InviteUntil.Before(core.Now()) || p.CanSignIn()) {
+	if core.KindOf(err) == core.KindNotFound || err == nil && (p.InviteUntil.Before(core.Now()) || p.CanSignIn() && !s.LockedOut(p)) {
 		return p, by, core.NotFound("This link has expired or was already used. Ask for a new one.")
 	}
 	if err != nil {

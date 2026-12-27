@@ -30,6 +30,8 @@ type Service struct {
 	boards  Boards
 	mailer  Mailer
 	baseURL string
+	// Issuer is the OpenID Connect provider that is set up, if any.
+	Issuer string
 
 	mu       sync.Mutex
 	mailedAt map[core.ID]time.Time // the last reset link of each person

@@ -35,6 +35,11 @@ feature does isn't design. If the reason for it isn't obvious, it gets a record 
   list is archived.
 - Stay quiet until needed. Forms, options, and history wait behind a click.
 - Everything works with a mouse, a finger, and a keyboard, in light and dark.
+- What is saved, and what others do on the board, is also said to screen readers, in the
+  words of the history: "You moved this card to Doing, 2 of 5: Buy paint." More than three
+  at once are only counted. What a message in the corner says isn't said twice.
+- With the high contrast colors of the system, whatever is only a background or a shadow
+  elsewhere gets a line, and what is chosen gets the system's highlight.
 
 ## The Soft look
 

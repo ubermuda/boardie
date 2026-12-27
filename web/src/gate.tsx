@@ -35,6 +35,12 @@ function next() {
   location.reload()
 }
 
+/** The page to come back to from another site: the one in the address, or this one. */
+function here() {
+  const at = location.pathname + location.search, to = new URLSearchParams(location.search).get('next') ?? (/^\/(sign-in|reset|join)\b/.test(at) ? '' : at)
+  return to.length > 1 && to.length <= 1000 ? to : undefined
+}
+
 /** Goes on to the next question, or to the boards when there is none left. */
 async function onward() {
   const s = await get<Session>('/session')
@@ -120,7 +126,7 @@ function AskLocal() {
 }
 
 type Send = ReturnType<typeof useForm>['send']
-const Provider = ({ kind, send, body }: { kind: string; send: Send; body?: object }) => <Act class={kind} act={() => send(async () => { location.assign((await call<{ url: string }>('POST', '/oidc/start', { next: new URLSearchParams(location.search).get('next') ?? undefined, ...body })).data.url) })}>Continue with {session.value.oidcName}</Act>
+const Provider = ({ kind, send, body }: { kind: string; send: Send; body?: object }) => <Act class={kind} act={() => send(async () => { location.assign((await call<{ url: string }>('POST', '/oidc/start', { next: here(), ...body })).data.url) })}>Continue with {session.value.oidcName}</Act>
 const NoProvider = () => <><p class="hint">If {session.value.oidcName ?? 'what you signed in with before'} doesn’t work any more, run this on the server for a link to choose a password:</p><p class="addr">boardie reset-password</p></>
 
 function Forgot({ back }: { back: () => void }) {

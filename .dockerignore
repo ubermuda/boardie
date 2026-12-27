@@ -23,6 +23,7 @@
 !go.sum
 !internal
 !justfile
+!load
 !scripts
 !skills
 !sqlc.yaml

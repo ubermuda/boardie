@@ -522,7 +522,8 @@ sharp corner on the faces in comments was tried and dropped.
 - ★ It is a toast in the bottom right corner. It stays until it is closed, because it can
   appear when nobody is looking.
 - ★ It slides in from the side of the window, and back out when it is closed, in about
-  200 ms. The message above it moves over at the same time.
+  200 ms. The message above it makes room at the same time, but moves back down only once
+  the closed one is out of the window, so that they never overlap.
 - ★ In light mode it is light, because black was too aggressive. All messages have the
   surface and the shadow of a menu, in light and in dark mode.
 - The other messages stay at the bottom in the middle, with the same look. When one of

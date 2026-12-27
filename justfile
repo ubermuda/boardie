@@ -24,6 +24,10 @@ vulnerabilities *part:
 test *args="./...":
     scripts/go test {{args}}
 
+# Put a server under load, for example: just load short --against last. See load/README.md
+load *args:
+    scripts/servers load/run.mjs {{args}}
+
 # Build the web app into the server
 web:
     cd web && ([ -d node_modules ] || npm ci --no-audit --no-fund) && npm run -s build

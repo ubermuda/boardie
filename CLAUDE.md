@@ -33,6 +33,9 @@ scripts, also run `just check-install`. To try another PostgreSQL version:
 supported versions are 15 and 19. Tests that start a whole server use PostgreSQL, or
 SQLite with `BOARDIE_TEST_DATABASE=sqlite just test ./internal/app`.
 
+`just load` puts a server under load, Go or Zig (`load/README.md`). Run `just load short
+--against last` after a change to how requests, live updates, or files are handled.
+
 ## How the server is built
 
 - `internal/core`: IDs, errors, actors, events, and the interfaces modules share.

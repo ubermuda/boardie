@@ -28,6 +28,7 @@ type Somebody struct {
 	InviteUntil  *time.Time `json:"inviteUntil,omitempty" doc:"How long their link works. Only for the owner"`
 	Email        string     `json:"email,omitempty" doc:"Only for the owner"`
 	CanSignIn    *bool      `json:"canSignIn,omitempty" doc:"False when they only get in on the local network. Only for the owner"`
+	LockedOut    bool       `json:"lockedOut,omitempty" doc:"They have no password, and signed in with an OpenID Connect provider that isn't set up any more. A new link lets them choose a password. Only for the owner"`
 	Trusted      bool       `json:"trusted,omitempty" doc:"They can't sign in yet, and one of their browsers may add an email and password. The others have to ask. Only for the owner"`
 	LastActiveAt *time.Time `json:"lastActiveAt,omitempty" doc:"Only for the owner"`
 	OnlyAdminOf  int        `json:"onlyAdminOf,omitempty" doc:"How many boards would go to the owner if they were removed. Only for the owner"`
@@ -40,6 +41,7 @@ func (s *Server) somebody(ctx context.Context, p access.Person) (v Somebody, err
 	}
 	can := p.CanSignIn()
 	v.InviteUntil, v.Email, v.CanSignIn, v.LastActiveAt = p.InviteUntil, p.Email, &can, p.LastActiveAt
+	v.LockedOut = s.Access.LockedOut(p)
 	if !v.Owner {
 		v.OnlyAdminOf, err = s.Boards.ManagedAlone(ctx, p.ID)
 	}

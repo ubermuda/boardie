@@ -5,6 +5,7 @@ package live
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -136,7 +137,7 @@ func (h *Hub) load(ctx context.Context, owner core.ID, t *topic) error {
 		if !ok {
 			t.events = nil
 		}
-		t.events = append(t.events, events...)
+		t.events = append(forget(t.events, events), events...)
 		if n := tooMany(t.events); n > 0 {
 			t.events = append([]core.Event(nil), t.events[n:]...)
 		}
@@ -165,6 +166,21 @@ func size(events []core.Event) (n int) {
 		}
 	}
 	return n
+}
+
+// forget does to the events in memory what the database did to the kept ones. Readers may
+// hold the old ones, so it returns others.
+func forget(events, later []core.Event) []core.Event {
+	for _, l := range later {
+		if !l.Deletes() {
+			continue
+		}
+		events = slices.Clone(events)
+		for i, e := range events {
+			events[i], _ = e.Without(l)
+		}
+	}
+	return events
 }
 
 // tooMany returns how many of the oldest events have to go.

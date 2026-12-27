@@ -145,6 +145,10 @@ func (d *DB) UpdateList(ctx context.Context, l boards.List) error {
 	return d.q(ctx).UpdateList(ctx, db.UpdateListParams{ID: l.ID, Name: l.Name, Color: l.Color, CardLimit: int64(l.CardLimit), ShowLast: int64(l.ShowLast), ShowDays: l.ShowDays, Collapsed: l.Collapsed, Position: l.Position, ArchivedAt: l.ArchivedAt})
 }
 
+func (d *DB) CardsIn(ctx context.Context, list core.ID) ([]core.ID, error) {
+	return d.q(ctx).CardsIn(ctx, list)
+}
+
 func (d *DB) DeleteList(ctx context.Context, id core.ID) error { return d.q(ctx).DeleteList(ctx, id) }
 
 // assignee is who has a card, or nil.

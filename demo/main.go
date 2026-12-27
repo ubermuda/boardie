@@ -4,8 +4,8 @@
 //
 // "demo visitors" shows how many came, by day.
 //
-// Boardie itself is not changed. Visitors come in as an agent, so Boardie also
-// refuses to show or change its settings and keys.
+// Boardie itself is not changed. Each visitor is one of 1,000 people with a made-up name.
+// None of them owns the install, so Boardie also refuses them its settings.
 package main
 
 import (
@@ -67,13 +67,16 @@ func run() error {
 		return err
 	}
 	people := openVisitors(text("DEMO_VISITORS_FILE", "/data/visitors.json"))
-	b := &boardie{program: text("DEMO_BOARDIE", "/usr/local/bin/boardie"), dir: text("DEMO_DIR", "/tmp/boardie")}
+	b := &boardie{program: text("DEMO_BOARDIE", "/usr/local/bin/boardie"), dir: text("DEMO_DIR", "/tmp/boardie"), most: int(number("DEMO_NAMES", 1000))}
 	if err := b.prepare(ctx); err != nil {
 		return err
 	}
 	defer b.stop()
 	f := newFilter(b, used, people, int(number("DEMO_VISITORS", 200)))
-	b.back = f.live.back
+	b.back = func() {
+		f.guests.back()
+		f.live.back()
+	}
 	go f.live.run(ctx)
 	srv := &http.Server{Addr: text("DEMO_LISTEN", ":8080"), Handler: f, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 20 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 16 << 10}
 	failed := make(chan error, 1)

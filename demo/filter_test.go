@@ -18,9 +18,9 @@ func start(t *testing.T, visitors int, maxTraffic float64) (*filter, *string) {
 	var got string
 	behind := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
-		got = r.Method + " " + r.URL.RequestURI() + " " + r.Header.Get("Authorization") + " " + string(b)
+		got = r.Method + " " + r.URL.RequestURI() + " " + r.Header.Get("Authorization") + r.Header.Get("Cookie") + " " + string(b)
 		w.Header().Set("Content-Type", "text/html")
-		io.WriteString(w, `<head><meta property="og:image" content="http://`+inside+`/icon-maskable-512.png"></head><body></body>`)
+		io.WriteString(w, `<head><meta property="og:image" content="http://`+inside+`/icon-maskable-512.png"></head><body>{"person":{"name":"Boardie"}}</body>`)
 	}))
 	t.Cleanup(behind.Close)
 	used, err := openTraffic(filepath.Join(t.TempDir(), "traffic.json"), maxTraffic*float64(high))
@@ -29,7 +29,12 @@ func start(t *testing.T, visitors int, maxTraffic float64) (*filter, *string) {
 	}
 	ready := make(chan struct{})
 	close(ready)
-	f := newFilter(&boardie{key: "visitors", ready: ready}, used, openVisitors(filepath.Join(t.TempDir(), "visitors.json")), visitors)
+	b := &boardie{key: "visitors", ready: ready, code: "DEMO", everybody: []byte(`{"name":"Boardie"}`)}
+	for _, n := range []string{"1", "2", "3"} {
+		b.people = append(b.people, &guest{name: "Bird " + n, id: "id" + n, session: "session=" + n, me: []byte(`{"name":"Bird ` + n + `"}`)})
+	}
+	b.owner.Transport = redirect(strings.TrimPrefix(behind.URL, "http://"))
+	f := newFilter(b, used, openVisitors(filepath.Join(t.TempDir(), "visitors.json")), visitors)
 	f.proxy.Transport = redirect(strings.TrimPrefix(behind.URL, "http://"))
 	return f, &got
 }
@@ -97,7 +102,11 @@ func TestOnlyCardsCanChange(t *testing.T) {
 		if passed := *got != ""; passed != (c.want == 200) {
 			t.Errorf("%s %s: reached Boardie: %v", c.method, c.path, passed)
 		}
-		if *got != "" && !strings.Contains(*got, "Bearer visitors") {
+		as := " session="
+		if c.method == "GET" || c.method == "HEAD" {
+			as = " Bearer visitors "
+		}
+		if *got != "" && !strings.Contains(*got, as) {
 			t.Errorf("%s %s: not sent as a visitor: %s", c.method, c.path, *got)
 		}
 	}
@@ -134,11 +143,8 @@ func TestTexts(t *testing.T) {
 	}
 }
 
-func TestNobodyToAssign(t *testing.T) {
+func TestPeopleAreNotManaged(t *testing.T) {
 	f, got := start(t, 10, 1e9)
-	if w := ask(f, "PATCH", "/api/v1/cards/1", `{"Assignee":"me"}`); w.Code != 422 || *got != "" {
-		t.Errorf("assigning a card: got %d", w.Code)
-	}
 	if w := ask(f, "GET", "/api/v1/agents", ""); w.Code != 200 || w.Body.String() != "[]" || *got != "" {
 		t.Errorf("the agents: got %d, %s", w.Code, w.Body)
 	}

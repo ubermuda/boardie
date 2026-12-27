@@ -4,9 +4,12 @@ What runs at [demo.boardie.net](https://demo.boardie.net): a small program in fr
 unchanged, published Boardie. Everybody shares one board, which starts again every hour. It
 isn't part of the app, and nobody needs it for their own Boardie.
 
-- **Visitors can** add, edit, move, and archive cards, and use checklists and comments.
+- **Visitors can** add, edit, move, assign, and archive cards, and use checklists and comments.
+- **Everybody gets a name,** such as Curious Wren, so people see who did what. Nobody types one.
+  A cookie keeps it until the browser is closed. There are 1,000 names: somebody new gets the
+  one that wasn't used for the longest time, and with more people online, some share one.
 - **They can't** change lists or the board, upload files, post links, or reach settings, keys,
-  sign-in, or MCP. Boardie sees them as an agent, so it refuses its settings by itself too.
+  sign-in, or MCP. None of them owns the install, so Boardie refuses its settings by itself too.
 - **Limits:** 3,000 visitors at once, 2,000 characters in a text, 200 new cards between resets,
   1 change per second for each address, and 4 per second for everybody. Long texts can take
   1 MB together between resets.
@@ -17,7 +20,7 @@ isn't part of the app, and nobody needs it for their own Boardie.
   In a test with 256 MB it held 16,000 of them. Answers can take 24 MB together until they
   are sent.
 
-- **Visitors are counted** without a script or a cookie, and only totals are kept, by day: how
+- **Visitors are counted** without a script or the cookie above, and only totals are kept, by day: how
   many came, how many changed something, the most pages open at once, the region where they came
   in, and the site whose link they followed. To know somebody again on the same day, a hash of
   the address, the browser's name and version, and its language stays in memory, made with a
@@ -28,6 +31,8 @@ isn't part of the app, and nobody needs it for their own Boardie.
 | File | What it does |
 |---|---|
 | `filter.go` | What visitors can do |
+| `guests.go` | Gives visitors their names |
+| `personal.go` | Puts the name in a page that is otherwise the same for everybody |
 | `live.go` | Passes live updates on to everybody |
 | `cache.go` | Keeps answers until something changes |
 | `boardie.go` | Starts Boardie, makes the board, and puts it back |

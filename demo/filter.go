@@ -2,7 +2,7 @@ package main
 
 import (
 	"bytes"
-	"compress/gzip"
+	"context"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -73,6 +73,7 @@ type filter struct {
 	b        *boardie
 	used     *traffic
 	people   *visitors
+	guests   *guests
 	visitors int
 	proxy    *httputil.ReverseProxy
 	writes   *rate.Limiter // of everybody together
@@ -89,26 +90,37 @@ type filter struct {
 
 func newFilter(b *boardie, used *traffic, people *visitors, visitors int) *filter {
 	f := &filter{b: b, used: used, people: people, visitors: visitors, places: map[string]*place{}, writes: rate.NewLimiter(4, 40)}
-	f.live, f.kept = newLive(b, used), newCache()
+	f.live, f.kept, f.guests = newLive(b, used), newCache(), newGuests(b)
 	f.live.changed = f.kept.changed
 	to := &url.URL{Scheme: "http", Host: inside}
 	f.proxy = &httputil.ReverseProxy{
 		FlushInterval: -1,
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetURL(to)
+			if g, ok := r.In.Context().Value(guestKey{}).(*guest); ok {
+				// Only what a change needs, so that nothing makes Boardie doubt that it is local.
+				r.Out.Header = http.Header{"Cookie": {g.session}, "Accept-Encoding": {r.In.Header.Get("Accept-Encoding")}}
+				if t := r.In.Header.Get("Content-Type"); t != "" {
+					r.Out.Header.Set("Content-Type", t)
+				}
+				return
+			}
 			r.Out.Header.Del("Cookie")
 			if r.In.Method == http.MethodHead {
 				r.Out.Method = http.MethodGet // Boardie only knows GET
 			}
 			r.Out.Header.Set("Authorization", "Bearer "+b.key)
-			if strings.HasPrefix(r.In.URL.Path, "/b/") {
+			if personal(r.In.URL.Path) {
 				r.Out.Header.Set("Accept-Encoding", "identity") // changed below
 			}
 		},
 		ModifyResponse: func(r *http.Response) error {
 			r.Header.Del("Set-Cookie")
 			if strings.HasPrefix(r.Request.URL.Path, "/b/") && strings.HasPrefix(r.Header.Get("Content-Type"), "text/html") {
-				return page(r)
+				return f.change(r, func(text []byte) []byte { return page(b.mark(text), r.Request.Header.Get("X-Demo-Host")) })
+			}
+			if r.Request.URL.Path == session && r.StatusCode == http.StatusOK {
+				return f.change(r, b.mark)
 			}
 			return nil
 		},
@@ -122,29 +134,32 @@ func newFilter(b *boardie, used *traffic, people *visitors, visitors int) *filte
 	return f
 }
 
-// page adds the style and the address of the demo to a page, and compresses it.
-func page(r *http.Response) error {
+type guestKey struct{} // in the context of a change, for who makes it
+
+const session = "/api/v1/session"
+
+// personal says whether an answer has in it who it is for.
+func personal(path string) bool { return path == session || strings.HasPrefix(path, "/b/") }
+
+func (f *filter) change(r *http.Response, how func([]byte) []byte) error {
 	b, err := io.ReadAll(r.Body)
 	r.Body.Close()
 	if err != nil {
 		return err
 	}
-	b = bytes.Replace(b, []byte("</head>"), []byte(`<link rel="stylesheet" href="/demo.css"></head>`), 1)
-	b = bytes.Replace(b, []byte("</body>"), []byte(`<a class="get" href="`+source+`" target="_blank" rel="noopener">Get Boardie on GitHub</a></body>`), 1)
-	// The picture for links to the page has a whole address, which Boardie makes from its own.
-	b = bytes.ReplaceAll(b, []byte(`content="http://`+inside+`/`), []byte(`content="https://`+html.EscapeString(r.Request.Header.Get("X-Demo-Host"))+`/`))
-	if strings.Contains(r.Request.Header.Get("X-Demo-Encoding"), "gzip") {
-		var small bytes.Buffer
-		z := gzip.NewWriter(&small)
-		z.Write(b)
-		z.Close()
-		b = small.Bytes()
-		r.Header.Set("Content-Encoding", "gzip")
-	}
+	b = how(b)
 	r.Header.Del("Content-Length")
 	r.ContentLength = int64(len(b))
 	r.Body = io.NopCloser(bytes.NewReader(b))
 	return nil
+}
+
+// page adds the style, the name of the visitor, and the address of the demo to a page.
+func page(b []byte, host string) []byte {
+	b = bytes.Replace(b, []byte("</head>"), []byte(`<link rel="stylesheet" href="/demo.css"></head>`), 1)
+	b = bytes.Replace(b, []byte("</body>"), []byte(`<div class="demo"><p><span>You’re </span><b>`+slotName+`</b></p><a href="`+source+`" target="_blank" rel="noopener">Get Boardie on GitHub</a></div></body>`), 1)
+	// The picture for links to the page has a whole address, which Boardie makes from its own.
+	return bytes.ReplaceAll(b, []byte(`content="http://`+inside+`/`), []byte(`content="https://`+html.EscapeString(host)+`/`))
 }
 
 // forget starts the limits of what can be added again, after a reset.
@@ -275,6 +290,17 @@ func (f *filter) ServeHTTP(to http.ResponseWriter, r *http.Request) {
 			return
 		}
 		f.people.wrote(r, address, time.Now())
+		g := f.guest(r, address, false)
+		err := f.b.wait(r.Context())
+		if err == nil {
+			err = f.guests.join(r.Context(), g)
+		}
+		if err != nil {
+			slog.Warn("a visitor couldn't change anything", "error", err)
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		r = r.WithContext(context.WithValue(r.Context(), guestKey{}, g))
 	}
 	switch {
 	case oneBoard.MatchString(r.URL.Path):
@@ -288,8 +314,11 @@ func (f *filter) ServeHTTP(to http.ResponseWriter, r *http.Request) {
 		site := p.site
 		f.mu.Unlock()
 		hash, counts := f.people.came(r, address, site, time.Now())
+		g := f.guest(r, address, false)
+		f.guests.opened(g)
 		leave := func() {
 			f.leave(p)
+			f.guests.closed(g, time.Now())
 			if counts {
 				f.people.left(hash, time.Now())
 			}
@@ -309,15 +338,20 @@ func (f *filter) ServeHTTP(to http.ResponseWriter, r *http.Request) {
 			sorry(w, "The demo is full right now", "Try again in a few minutes.")
 			return
 		}
-		zip := ""
-		if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
-			zip = "gzip"
-		}
-		r.Header.Set("X-Demo-Encoding", zip)
-		r.Header.Set("Accept-Encoding", zip)
 		r.Header.Set("X-Demo-Host", r.Host)
 	}
 	if method == http.MethodGet && r.Method != http.MethodHead {
+		if personal(r.URL.Path) {
+			isPage := r.URL.Path != session
+			g := f.guest(r, address, isPage)
+			if isPage {
+				f.remember(w, r, g)
+			}
+			zip := strings.Contains(r.Header.Get("Accept-Encoding"), "gzip")
+			r.Header.Set("Accept-Encoding", "")
+			f.personal(w, r, g, zip)
+			return
+		}
 		f.kept.serve(w, r, http.HandlerFunc(f.pass))
 		return
 	}
@@ -446,9 +480,6 @@ func look(v any) string {
 			// Pieces of a text can make a link together, or a text that is too long.
 			if strings.EqualFold(k, "replace") {
 				return "Changing pieces of a description is turned off in the demo."
-			}
-			if strings.EqualFold(k, "assignee") { // there is nobody to choose
-				return "Assigning cards is turned off in the demo."
 			}
 			if why := look(x); why != "" {
 				return why

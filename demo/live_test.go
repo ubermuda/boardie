@@ -171,3 +171,44 @@ func TestWhoMissedMuchLoadsTheBoardAgain(t *testing.T) {
 		t.Errorf("got %.60q", got)
 	}
 }
+
+func TestSomebodyNewComesWithTheirChange(t *testing.T) {
+	f, _ := start(t, 3, 1e9)
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	sent := make(chan string)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for {
+			select {
+			case s := <-sent:
+				io.WriteString(w, s)
+				w.(http.Flusher).Flush()
+			case <-ctx.Done():
+				return
+			}
+		}
+	}))
+	defer srv.Close()
+	defer stop()
+	was := http.DefaultClient.Transport
+	http.DefaultClient.Transport = redirect(strings.TrimPrefix(srv.URL, "http://"))
+	defer func() { http.DefaultClient.Transport = was }()
+	go f.live.follow(ctx)
+	sent <- "event: ping\ndata: {\"seq\":10,\"version\":\"1.2.3\"}\n\n"
+	sent <- "event: change\nid: 11\ndata: {\"type\":\"board.shared\"}\n\n"
+	for end := time.Now().Add(3 * time.Second); f.live.newest() != 11 && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+	}
+	f.live.mu.Lock()
+	if f.live.last != 11 || len(f.live.recent) != 0 {
+		t.Errorf("after somebody new: %d, %d messages", f.live.last, len(f.live.recent))
+	}
+	f.live.mu.Unlock()
+	sent <- "event: change\nid: 12\ndata: {\"type\":\"card.created\"}\n\n"
+	for end := time.Now().Add(3 * time.Second); f.live.newest() != 12 && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+	}
+	f.live.mu.Lock()
+	defer f.live.mu.Unlock()
+	if len(f.live.recent) != 1 || !strings.Contains(string(f.live.recent[0].plain), "board.shared") || !strings.Contains(string(f.live.recent[0].plain), "card.created") {
+		t.Errorf("not in one message: %v", f.live.recent)
+	}
+}

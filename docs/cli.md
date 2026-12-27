@@ -98,7 +98,7 @@ boardie card add "Fix login" --list Doing --description - < notes.md
 boardie card move "Fix login" --list Done
 boardie card move WEB-42 WEB-43 --list Done --comment "Released."
 boardie card edit WEB-42 --replace "on Safari" --with "on Safari 26"
-boardie card edit WEB-42 --assign Laura
+boardie card edit WEB-42 --assign Linda
 boardie list edit Done --show-last 7d
 boardie checklist add "Fix login" Steps --item Reproduce --item Fix
 boardie comment add "Fix login" "It only happens on Safari."

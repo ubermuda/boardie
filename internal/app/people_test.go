@@ -49,9 +49,9 @@ func trusting(t *testing.T, change ...func(*config.Config)) (*install, *client) 
 	return in, owner
 }
 
-func (in *install) laura() *client {
+func (in *install) linda() *client {
 	c := in.from("192.168.1.30")
-	c.ok("POST", "/api/v1/people", obj{"name": "Laura", "color": "rose"}, nil)
+	c.ok("POST", "/api/v1/people", obj{"name": "Linda", "color": "rose"}, nil)
 	return c
 }
 
@@ -74,32 +74,32 @@ func TestWhoAreYou(t *testing.T) {
 	if me := owner.session().Person; me.Name != "Sam" || !me.Owner || !me.Named || me.HasPassword {
 		t.Fatalf("%+v", me)
 	}
-	laura := in.laura()
-	if me := laura.session().Person; me.Name != "Laura" || me.Color != "rose" || me.Owner {
+	linda := in.linda()
+	if me := linda.session().Person; me.Name != "Linda" || me.Color != "rose" || me.Owner {
 		t.Fatalf("%+v", me)
 	}
-	laura.fails(409, "PATCH", "/api/v1/me", obj{"name": " sam "})
-	laura.fails(422, "PATCH", "/api/v1/me", obj{"name": " "})
-	laura.fails(422, "PATCH", "/api/v1/me", obj{"color": "pink"})
-	in.from(home).fails(409, "POST", "/api/v1/people", obj{"name": "LAURA"})
+	linda.fails(409, "PATCH", "/api/v1/me", obj{"name": " sam "})
+	linda.fails(422, "PATCH", "/api/v1/me", obj{"name": " "})
+	linda.fails(422, "PATCH", "/api/v1/me", obj{"color": "pink"})
+	in.from(home).fails(409, "POST", "/api/v1/people", obj{"name": "LINDA"})
 
 	// Another device can be hers too, until she has a password.
-	tablet := in.from("192.168.1.40").pick("Laura")
+	tablet := in.from("192.168.1.40").pick("Linda")
 	stream := tablet.follow("")
 	next := in.from(home)
 	if all := next.session().People; len(all) != 2 || all[0].Name != "Sam" || all[1].Locked {
 		t.Fatalf("%+v", all)
 	}
-	laura.ok("PUT", "/api/v1/password", obj{"email": "laura@example.com", "password": password}, nil)
-	laura.want("open")
+	linda.ok("PUT", "/api/v1/password", obj{"email": "linda@example.com", "password": password}, nil)
+	linda.want("open")
 	ends(t, stream)
 	tablet.want("who")
-	at := "/api/v1/people/" + laura.session().Person.ID + "/pick"
+	at := "/api/v1/people/" + linda.session().Person.ID + "/pick"
 	tablet.fails(401, "POST", at, nil)
 	tablet.fails(401, "POST", at, obj{"password": "wrong password"})
 	tablet.ok("POST", at, obj{"password": password}, nil)
-	if tablet.session().Person.Name != "Laura" {
-		t.Fatal("it isn't Laura")
+	if tablet.session().Person.Name != "Linda" {
+		t.Fatal("it isn't Linda")
 	}
 	far := in.from(outside)
 	far.want("signed-out")
@@ -108,25 +108,25 @@ func TestWhoAreYou(t *testing.T) {
 	}
 	far.fails(401, "POST", at, obj{"password": password})
 	far.fails(401, "POST", "/api/v1/people", obj{"name": "Eve"})
-	far.ok("POST", "/api/v1/session", obj{"email": "Laura@example.com", "password": password}, nil)
-	if far.session().Person.Name != "Laura" {
-		t.Fatal("it isn't Laura")
+	far.ok("POST", "/api/v1/session", obj{"email": "Linda@example.com", "password": password}, nil)
+	if far.session().Person.Name != "Linda" {
+		t.Fatal("it isn't Linda")
 	}
-	owner.fails(409, "PUT", "/api/v1/password", obj{"email": "LAURA@example.com", "password": password})
+	owner.fails(409, "PUT", "/api/v1/password", obj{"email": "LINDA@example.com", "password": password})
 
 	// Only the owner knows more than names and colors.
-	if p := laura.people()["Sam"]; p.CanSignIn != nil || !p.Owner {
+	if p := linda.people()["Sam"]; p.CanSignIn != nil || !p.Owner {
 		t.Fatalf("%+v", p)
 	}
-	if p := owner.people()["Laura"]; p.Email != "laura@example.com" || !*p.CanSignIn {
+	if p := owner.people()["Linda"]; p.Email != "linda@example.com" || !*p.CanSignIn {
 		t.Fatalf("%+v", p)
 	}
 }
 
 func TestBoardsArePrivateUntilShared(t *testing.T) {
 	in, owner := trusting(t)
-	laura := in.laura()
-	mine, hers := owner.follow(""), laura.follow("")
+	linda := in.linda()
+	mine, hers := owner.follow(""), linda.follow("")
 	b := owner.board("Plans")
 	card := struct{ ID, Code string }{}
 	owner.ok("POST", "/api/v1/lists/"+b.Lists[0].ID+"/cards", obj{"title": "Secret"}, &card)
@@ -134,11 +134,11 @@ func TestBoardsArePrivateUntilShared(t *testing.T) {
 	next(t, mine)
 	owner.upload(card.ID, "", "a.txt", []byte("hello"))
 	next(t, mine)
-	bot, _ := in.agent(laura, "Codex")
+	bot, _ := in.agent(linda, "Codex")
 	if e := next(t, hers); !strings.Contains(e.data, "agent.connected") && !strings.Contains(e.data, `"agent`) {
 		t.Fatal(e.data)
 	}
-	for _, c := range []*client{laura, bot} {
+	for _, c := range []*client{linda, bot} {
 		for _, path := range []string{"/boards/" + b.Board.ID, "/boards/" + "PLANS", "/cards/" + card.ID, "/cards/" + card.Code, "/boards/" + b.Board.ID + "/activity", "/events?board=" + b.Board.ID} {
 			c.fails(404, "GET", "/api/v1"+path, nil)
 		}
@@ -150,17 +150,17 @@ func TestBoardsArePrivateUntilShared(t *testing.T) {
 			t.Fatal("the page gives its name away")
 		}
 	}
-	id := laura.session().Person.ID
+	id := linda.session().Person.ID
 	at := "/api/v1/boards/" + b.Board.ID + "/people/" + id
-	laura.fails(404, "PUT", at, obj{"role": "admin"})
+	linda.fails(404, "PUT", at, obj{"role": "admin"})
 	owner.ok("PUT", at, obj{"role": "read"}, nil)
 	for _, ch := range []<-chan sent{mine, hers} { // nothing of before reached her
-		if e := next(t, ch); !strings.Contains(e.data, "shared this board with Laura") || strings.Contains(e.data, `"to":`) {
+		if e := next(t, ch); !strings.Contains(e.data, "shared this board with Linda") || strings.Contains(e.data, `"to":`) {
 			t.Fatal(e.data)
 		}
 	}
 	comments := "/api/v1/cards/" + card.ID + "/comments"
-	for _, c := range []*client{laura, bot} {
+	for _, c := range []*client{linda, bot} {
 		c.ok("GET", "/api/v1/cards/"+card.Code, nil, nil)
 		c.fails(403, "POST", comments, obj{"text": "x"})
 		if status, _ := c.upload(card.ID, "", "a.txt", []byte("hello")); status != 403 {
@@ -174,7 +174,7 @@ func TestBoardsArePrivateUntilShared(t *testing.T) {
 	}
 	board := bot.follow("?board=" + "PLANS")
 	bot.ok("POST", comments, obj{"text": "x"}, &said)
-	if said.Author.Name != "Codex" || said.Author.For != "Laura" || said.Author.PersonID != id {
+	if said.Author.Name != "Codex" || said.Author.For != "Linda" || said.Author.PersonID != id {
 		t.Fatalf("%+v", said)
 	}
 	next(t, hers)
@@ -190,11 +190,11 @@ func TestBoardsArePrivateUntilShared(t *testing.T) {
 	}
 	ends(t, board)
 	owner.ok("PATCH", "/api/v1/boards/"+b.Board.ID, obj{"name": "Still secret"}, nil)
-	own := laura.board("Mine")
+	own := linda.board("Mine")
 	if e := next(t, hers); !strings.Contains(e.data, own.Board.ID) {
 		t.Fatal(e.data)
 	}
-	laura.fails(404, "GET", "/api/v1/cards/"+card.ID, nil)
+	linda.fails(404, "GET", "/api/v1/cards/"+card.ID, nil)
 }
 
 func TestInvites(t *testing.T) {
@@ -360,11 +360,11 @@ func TestPictures(t *testing.T) {
 func TestSharingAfterMissedEvents(t *testing.T) {
 	address := dbtest.URL(t)
 	in, owner := trusting(t, func(c *config.Config) { c.Database = address })
-	laura := in.laura()
+	linda := in.linda()
 	b, at := owner.board("Plans"), ""
-	at = "/api/v1/boards/" + b.Board.ID + "/people/" + laura.session().Person.ID
+	at = "/api/v1/boards/" + b.Board.ID + "/people/" + linda.session().Person.ID
 	owner.ok("PUT", at, obj{"role": "read"}, nil)
-	hers, board := laura.follow(""), laura.follow("?board="+b.Board.ID)
+	hers, board := linda.follow(""), linda.follow("?board="+b.Board.ID)
 
 	db, err := database.Open(t.Context(), address)
 	if err != nil {
@@ -390,7 +390,7 @@ func TestSharingAfterMissedEvents(t *testing.T) {
 		}
 	}
 	ends(t, board)
-	own := laura.board("Mine")
+	own := linda.board("Mine")
 	if e := next(t, hers); !strings.Contains(e.data, own.Board.ID) {
 		t.Fatal(e.data)
 	}
@@ -405,11 +405,11 @@ func TestSharingAfterMissedEvents(t *testing.T) {
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	laura.ok("PATCH", "/api/v1/boards/"+own.Board.ID, obj{"name": "Before"}, nil)
+	linda.ok("PATCH", "/api/v1/boards/"+own.Board.ID, obj{"name": "Before"}, nil)
 	if e := next(t, hers); e.event != "reset" {
 		t.Fatalf("%+v", e)
 	}
-	laura.ok("PATCH", "/api/v1/boards/"+own.Board.ID, obj{"name": "After"}, nil)
+	linda.ok("PATCH", "/api/v1/boards/"+own.Board.ID, obj{"name": "After"}, nil)
 	if e := next(t, hers); !strings.Contains(e.data, `"After"`) {
 		t.Fatalf("%+v", e)
 	}
@@ -417,15 +417,15 @@ func TestSharingAfterMissedEvents(t *testing.T) {
 
 func TestAgentsHearWhatTheyMayDoOnABoard(t *testing.T) {
 	in, owner := trusting(t)
-	laura := in.laura()
+	linda := in.linda()
 	b := owner.board("Plans")
-	bot, _ := in.agent(laura, "Codex")
+	bot, _ := in.agent(linda, "Codex")
 	type board struct {
 		ReadOnly bool
 		People   []string
 	}
 	for _, role := range []string{"read", "write"} {
-		owner.ok("PUT", "/api/v1/boards/"+b.Board.ID+"/people/"+laura.session().Person.ID, obj{"role": role}, nil)
+		owner.ok("PUT", "/api/v1/boards/"+b.Board.ID+"/people/"+linda.session().Person.ID, obj{"role": role}, nil)
 		var one board
 		var all struct{ Boards []board }
 		m := bot.mcp("2026-07-28")
@@ -441,22 +441,22 @@ func TestAgentsHearWhatTheyMayDoOnABoard(t *testing.T) {
 
 func TestQuiet(t *testing.T) {
 	in, owner := trusting(t)
-	laura := in.laura()
+	linda := in.linda()
 	recap := func(c *client) bool {
 		var s struct{ Person struct{ Recap bool } }
 		c.ok("GET", "/api/v1/session", nil, &s)
 		return s.Person.Recap
 	}
-	if !recap(owner) || !recap(laura) {
+	if !recap(owner) || !recap(linda) {
 		t.Fatal("the message is on at first")
 	}
-	laura.ok("PATCH", "/api/v1/me", obj{"recap": false}, nil)
-	laura.ok("PATCH", "/api/v1/me", obj{"color": "teal"}, nil) // this leaves it alone
-	if recap(laura) || !recap(owner) {
+	linda.ok("PATCH", "/api/v1/me", obj{"recap": false}, nil)
+	linda.ok("PATCH", "/api/v1/me", obj{"color": "teal"}, nil) // this leaves it alone
+	if recap(linda) || !recap(owner) {
 		t.Fatal("it is off for her only")
 	}
-	laura.ok("PATCH", "/api/v1/me", obj{"recap": true}, nil)
-	if !recap(laura) {
+	linda.ok("PATCH", "/api/v1/me", obj{"recap": true}, nil)
+	if !recap(linda) {
 		t.Fatal("it is on again")
 	}
 }
@@ -529,9 +529,9 @@ func TestAttemptsCountForThePerson(t *testing.T) {
 	in, owner := trusting(t)
 	owner.ok("PUT", "/api/v1/password", obj{"email": email, "password": password}, nil)
 	right, wrong := obj{"email": email, "password": password}, obj{"email": email, "password": "wrong password"}
-	id, code := owner.invite("Laura")
+	id, code := owner.invite("Linda")
 	member := in.from("198.51.100.4")
-	member.ok("POST", "/api/v1/invites/"+code+"/join", obj{"email": "laura@example.com", "password": password}, nil)
+	member.ok("POST", "/api/v1/invites/"+code+"/join", obj{"email": "linda@example.com", "password": password}, nil)
 	picked := in.from("192.168.1.31")
 	picked.ok("POST", "/api/v1/people", obj{"name": "Noor"}, nil)
 
@@ -559,6 +559,6 @@ func TestAttemptsCountForThePerson(t *testing.T) {
 	owner.ok("DELETE", "/api/v1/session", nil, nil)
 	owner.ok("POST", "/api/v1/session", right, nil)
 	if owner.session().Person.ID == id {
-		t.Fatal("it is Laura")
+		t.Fatal("it is Linda")
 	}
 }

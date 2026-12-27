@@ -88,7 +88,7 @@ func TestLanes(t *testing.T) {
 	if _, err := enter("sam"); core.KindOf(err) != core.KindBusy {
 		t.Fatal(err)
 	}
-	other, err := enter("laura")
+	other, err := enter("linda")
 	if err != nil {
 		t.Fatal("others wait too")
 	}

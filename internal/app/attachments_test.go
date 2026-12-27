@@ -488,12 +488,12 @@ func TestDeletedIDsAreNotUsedAgain(t *testing.T) {
 // Whoever may not add a file hears it at once, instead of when all of it is there.
 func TestUploadsAreCheckedFirst(t *testing.T) {
 	in, owner := trusting(t)
-	laura := in.laura()
+	linda := in.linda()
 	b := owner.board("Files")
 	var card thing
 	owner.ok("POST", "/api/v1/lists/"+b.Lists[0].ID+"/cards", map[string]any{"title": "Card"}, &card)
-	owner.ok("PUT", "/api/v1/boards/"+b.Board.ID+"/people/"+laura.session().Person.ID, obj{"role": "read"}, nil)
-	for want, c := range map[int]*client{403: laura, 404: owner} {
+	owner.ok("PUT", "/api/v1/boards/"+b.Board.ID+"/people/"+linda.session().Person.ID, obj{"role": "read"}, nil)
+	for want, c := range map[int]*client{403: linda, 404: owner} {
 		id := card.ID
 		if want == 404 {
 			id = "0198c0de-3333-7000-8000-000000000001"

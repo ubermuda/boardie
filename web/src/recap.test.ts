@@ -357,3 +357,21 @@ it('tells what other people did, and says "you" about the person', async () => {
   await moment()
   expect(told().toSorted()).toEqual(['shared this board with Kim', 'shared this board with you'])
 })
+
+it('says what happens on the board to screen readers, for a while', async () => {
+  const { recap, store } = await open()
+  store.session.value = { ...store.session.value, person: { id: 'me' } } as typeof store.session.value
+  const me = { actor: { name: 'Owner', personId: 'me', automated: false } as Event['actor'] }
+  const said = async () => { await vi.advanceTimersByTimeAsync(500); return recap.news.value.map((n) => n.line.did) }
+  happen(['ticked “a”'], me)
+  happen(['commented'])
+  expect(recap.news.value).toEqual([])
+  expect(await said()).toEqual(['ticked “a”', 'commented'])
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(recap.news.value).toEqual([])
+  happen(undefined, { ...me, type: 'card.moved' }) // up or down in its list
+  happen(undefined, { type: 'card.moved' }) // by somebody else, that is nothing to tell
+  happen(['archived this card'], { ...me, type: 'card.archived' }) // the message in the corner says it
+  happen(['commented'], { boardId: 'other' })
+  expect(await said()).toEqual(['moved this card'])
+})

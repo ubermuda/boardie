@@ -203,9 +203,26 @@ export const lines = computed(() => linesOf(told.value.values()))
 /** What was seen before, among the recent changes. */
 export const earlier = computed(() => linesOf([...recent.value?.events.values() ?? []].filter((e) => !told.value.has(e.seq))))
 
+/** What just happened on the board, for screen readers. It is gone again after a while, so that nobody finds it later. */
+export const news = signal<{ line: Line; at?: string }[]>([])
+let soon: { line: Line; at?: string }[] = [], saying = 0
+function say(e: Event) {
+  const own = mine(e.actor), moved = e.type === 'card.moved' && own
+  // A message in the corner says these.
+  if (document.hidden || own && /\.(archived|deleted)$/.test(e.type) || !moved && !e.did?.length) return
+  const cards = moved && shownBoard(board!).peek()?.seen.get(e.listId!), n = cards ? cards.findIndex((c) => c.id === e.cardId) + 1 : 0
+  for (const line of linesOf([e.did?.length ? e : { ...e, did: ['moved this card'] }]).reverse()) soon.push({ line, ...(cards && n && { at: `, ${n} of ${cards.length}` }) })
+  clearTimeout(saying)
+  saying = window.setTimeout(() => {
+    news.value = soon; soon = []
+    saying = window.setTimeout(() => { news.value = [] }, 5000)
+  }, 500)
+}
+
 function hear(e: Event) {
   if (e.boardId !== board) return
   if (e.seen) return saw(e.seen)
+  say(e)
   // What the person does isn't told, whichever device it was on.
   if (mine(e.actor) || !e.did?.length) return
   if (recent.value) recent.value = { ...recent.value, events: new Map(recent.value.events).set(e.seq, e) }

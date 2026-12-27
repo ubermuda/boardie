@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it } from 'vitest'
-import { anyKept, forget, keep, keepDescription, kept, keptDescription } from './drafts'
+import { anyKept, forget, keep, keepDescription, kept, keptDescription, settle } from './drafts'
 
 beforeEach(() => localStorage.clear())
 
@@ -35,4 +35,20 @@ it('forgets a description that was saved after all', () => {
   keepDescription('1', 'New', 'Old')
   expect(keptDescription('1', 'New')).toBeUndefined()
   expect(localStorage).toHaveLength(0)
+})
+
+it('keeps a text until the server has it', async () => {
+  let done = (_ok: boolean) => {}, back = ''
+  const save = (text: string) => { keep('c1', text); settle('c1', new Promise<boolean>((go) => { done = go }), () => { back = text }) }, end = async (ok: boolean) => { done(ok); await Promise.resolve(); await Promise.resolve() }
+  save('Sent')
+  expect(kept('c1')).toBe('Sent')
+  await end(true)
+  expect(kept('c1')).toBe('')
+  save('Refused')
+  await end(false)
+  expect([kept('c1'), back]).toEqual(['Refused', 'Refused'])
+  save('Refused too')
+  keep('c1', 'Newer')
+  await end(false)
+  expect([kept('c1'), back]).toEqual(['Newer', 'Refused'])
 })

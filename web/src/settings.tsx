@@ -421,7 +421,9 @@ function You() {
     const was = { name: me.name, color: me.color, recap: me.recap }
     if (!canEdit()) return
     setMe(v)
-    if (!await run('PATCH', '/me', v, id)) setMe(was)
+    const ok = await run('PATCH', '/me', v, id)
+    if (!ok) setMe(was)
+    return ok
   }
   const plain = async () => { const p = await run<PersonRef>('DELETE', '/me/picture', undefined, 'me'); if (p) setMe({ ...p, picture: '' }); return p }
   const link = async () => { const r = await run<{ url: string }>('POST', '/oidc/start', { link: true }); if (r) location.assign(r.url); return r }
@@ -433,7 +435,7 @@ function You() {
   const fold = () => { setMenu(null); face.current?.focus() }, r = menu && face.current!.getBoundingClientRect()
   const item = (Icon: typeof Pen, text: string, act: () => void, off = false) => <button class="item" role="menuitem" disabled={off} onClick={() => { fold(); act() }}><Icon />{text}</button>
   return <>
-    <div class="that"><button class="mug" ref={face} data-tip="Change your picture" aria-label="Change your picture" aria-haspopup="menu" aria-expanded={!!menu} onClick={(e) => setMenu({ keys: !e.detail })}><Mug p={me} class="s64" /><span><Pen /></span></button><input type="file" accept="image/*" hidden ref={file} onChange={(e) => { setBox(e.currentTarget.files?.[0] ?? null); e.currentTarget.value = '' }} /><div><label class="l" for="me">Name<State id="me" /></label><Edit id="me" maxLength={80} autocomplete="off" value={me.name} save={(v) => change({ name: v })} /><p class="hint under">Others see it next to what you change.</p></div></div>
+    <div class="that"><button class="mug" ref={face} data-tip="Change your picture" aria-label="Change your picture" aria-haspopup="menu" aria-expanded={!!menu} onClick={(e) => setMenu({ keys: !e.detail })}><Mug p={me} class="s64" /><span><Pen /></span></button><input type="file" accept="image/*" hidden ref={file} onChange={(e) => { setBox(e.currentTarget.files?.[0] ?? null); e.currentTarget.value = '' }} /><div><label class="l" for="me">Name<State id="me" /></label><Edit id="me" held="me" maxLength={80} autocomplete="off" value={me.name} save={(v) => change({ name: v })} /><p class="hint under">Others see it next to what you change.</p></div></div>
     {!me.picture && <Hues value={me.color} pick={(color) => change({ color })} />}
     {box && (box === 'gravatar' ? <Gravatar email={s.email} close={unbox} /> : <Crop key={box} file={box} close={unbox} />)}
     {r && <div class="veil" onClick={(e) => { if (e.target === e.currentTarget) fold() }}>

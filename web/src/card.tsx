@@ -10,16 +10,16 @@ import { get } from './api'
 import { Bar } from './bar'
 import { assignees, Copy, copyLink, keyOf, Menu } from './cardmenu'
 import { Choose } from './choose'
-import { keep, keepDescription, kept, keptDescription } from './drafts'
+import { keep, keepDescription, kept, keptDescription, settle } from './drafts'
 import { isShortcut, numbered, watchNumbers } from './keyboard'
 import { Markdown } from './markdown'
 import { Checklist, Clock, pastIcon } from './past'
 import { back, view, viewing } from './router'
-import { boardPath, canEdit, loadCard, loadHistory, mine, problem, role, run, session, signs, shownBoard, shownCard, type ShownCard, writing, wrote } from './store'
+import { boardPath, canEdit, loadCard, loadHistory, mine, problem, role, run, session, signs, shownBoard, shownCard, states, type ShownCard, until, writing, wrote } from './store'
 import { toast } from './toast'
 import type { ActorRef, Attachment, Card, Comment, HistoryEntry, Item, Member } from './types'
 import { Viewer } from './viewer'
-import { Act, Auto, Busy, By, Clip, Close, Dialog, Dots, Edit, focus, icon, plural, Plus, question, size, Speech, State, Text, Time, nameOf, list, useLeave, Wait, who, whose, Join } from './ui'
+import { Act, Auto, Busy, By, Clip, Close, Dialog, Dots, Edit, focus, icon, plural, Plus, question, size, Speech, State, Text, Time, useDraft, nameOf, list, useLeave, Wait, who, whose, Join } from './ui'
 
 /** Opened from the Home Screen of an iPhone. Other browsers don't have this. */
 const inApp = !!(navigator as { standalone?: boolean }).standalone
@@ -41,7 +41,7 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
   // What was just added can be out of sight, because the buttons always show.
   const added = useRef(''), parts = (d?.checklists.length ?? 0) + (d?.attachments.length ?? 0)
   useEffect(() => { if (added.current) [...body.current!.querySelectorAll(added.current)].at(-1)?.scrollIntoView({ block: 'center' }); added.current = '' }, [parts])
-  useEffect(() => { loadCard(id).catch(() => setMissing(true)) }, [id])
+  useEffect(() => { until(() => loadCard(id)).then((ok) => setMissing(!ok)) }, [id])
   let front = d?.card
   if (!front && b) for (const cards of b.cards.values()) front ??= cards.find((c) => c.id === id)
   const close = () => back(boardPath(board))
@@ -68,7 +68,7 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
   return <>
     <Dialog label={c.title} width={820} close={close} padded={false} tall drop={add} dropText={d && !archived && !reads ? 'Drop to attach' : ''}>
       <div class="ct">
-        <div class="tt"><div class="ref"><span class="cid">{c.code}</span>{c.code && <button class="ico" aria-label="Copy link" data-tip="Copy link" onClick={() => copyLink(id)}><Copy /></button>}</div><Edit class="field title" multiline aria-label="Card title" maxLength={500} value={c.title} readOnly={archived || reads} save={(t: string) => renameCard(id, t)} /></div>
+        <div class="tt"><div class="ref"><span class="cid">{c.code}</span>{c.code && <button class="ico" aria-label="Copy link" data-tip="Copy link" onClick={() => copyLink(id)}><Copy /></button>}</div><Edit class="field title" multiline aria-label="Card title" maxLength={500} held={id} value={c.title} readOnly={archived || reads} save={(t: string) => renameCard(id, t)} /></div>
         <span class="slot"><State id={'title:' + id} /></span>
         <button class="ico big" aria-label="Close" onClick={close}><Close /></button>
       </div>
@@ -120,11 +120,11 @@ function Details({ d, fixed, reads }: { d: ShownCard; fixed: boolean; reads: boo
         const n = items.filter((i) => i.done).length, hiding = hidden.value.includes(k.id)
         return (
           <section key={k.id}>
-            <div class="kh"><Checklist size={16} /><Edit class="field bare" aria-label="Checklist name" maxLength={200} readOnly={reads} value={k.name} save={(v: string) => renameChecklist(k.id, v)} /><State id={k.id} /><span class="hint">{n} of {items.length}</span>{(n > 0 || hiding) && <button class="btn sm sec" onClick={() => hide(k.id, !hiding)}>{hiding ? 'Show completed' : 'Hide completed'}</button>}{!reads && <button class="btn sm sec" onClick={() => sure(`Remove “${k.name}”?`, items.length ? `Its ${plural(items.length, 'item')} ${items.length === 1 ? 'goes' : 'go'} too. This can’t be undone.` : 'This can’t be undone.', 'Remove', () => deleteChecklist(id, k.id))}>Remove</button>}</div>
+            <div class="kh"><Checklist size={16} /><Edit class="field bare" aria-label="Checklist name" maxLength={200} held={k.id} readOnly={reads} value={k.name} save={(v: string) => renameChecklist(k.id, v)} /><State id={k.id} /><span class="hint">{n} of {items.length}</span>{(n > 0 || hiding) && <button class="btn sm sec" onClick={() => hide(k.id, !hiding)}>{hiding ? 'Show completed' : 'Hide completed'}</button>}{!reads && <button class="btn sm sec" onClick={() => sure(`Remove “${k.name}”?`, items.length ? `Its ${plural(items.length, 'item')} ${items.length === 1 ? 'goes' : 'go'} too. This can’t be undone.` : 'This can’t be undone.', 'Remove', () => deleteChecklist(id, k.id))}>Remove</button>}</div>
             <div class="bar" role="progressbar" aria-label={k.name} aria-valuemin={0} aria-valuemax={items.length} aria-valuenow={n}><div style={`width:${items.length ? n / items.length * 100 : 0}%`} /></div>
             {hiding && n > 0 && n === items.length && <p class="hint">All items are completed and hidden.</p>}
             {items.map((i) => <ItemLine key={i.id} card={id} i={i} off={hiding && i.done} />)}
-            {!reads && <AddItem add={(t) => createItem(id, k.id, t)} />}
+            {!reads && <AddItem id={k.id} add={(t) => createItem(id, k.id, t)} />}
           </section>
         )
       })}
@@ -167,7 +167,7 @@ function DescriptionPart({ id, text, fixed, reads }: { id: string; text: string;
   const edit = () => { from.current = text; setOld(false); setDraft(text) }
   // An archived card shows what is saved, and the rest once it is restored.
   useLayoutEffect(() => {
-    const was = !fixed && draft === null && keptDescription(id, text)
+    const was = !fixed && draft === null && states.peek().get('description:' + id) !== 'saving' && keptDescription(id, text)
     if (was) { from.current = was[1]; setOld(true); show(was[0]) }
   }, [fixed])
   const cancel = () => { wrote(id, 'description'); setDraft(null) }
@@ -177,9 +177,9 @@ function DescriptionPart({ id, text, fixed, reads }: { id: string; text: string;
     if (v === text) return cancel()
     if (!canEdit()) return
     wrote(id, 'description', true)
-    setDraft(null)
+    show(null)
     // What was written comes back when it can't be saved.
-    describeCard(id, v).then((ok) => { if (!ok && !kept(id)) setDraft(v) })
+    settle(id, describeCard(id, v), () => setDraft(v))
   }
   if (reads && draft === null) return text || others.length ? <section><div class="head slim"><h3 class="sect"><Text size={16} />Description</h3>{others}</div>{text && <div class="desc still read"><Markdown text={text} /></div>}</section> : null
   return (
@@ -248,7 +248,7 @@ function ItemLine({ card, i, off }: { card: string; i: Item; off: boolean }) {
     <div class={'it' + (off ? ' off' : '')} ref={line}>
       <label class="tick"><input class="check" type="checkbox" aria-label={i.text} checked={i.done} disabled={reads} onChange={() => updateItem(card, i.id, { done: !i.done })} /></label>
       {editing
-        ? <div key="box" class="grow" onKeyDownCapture={(e) => { byKey.current = e.key === 'Enter' || e.key === 'Escape' }}><Edit aria-label="Checklist item" multiline maxLength={1000} take={start} value={i.text} save={(t) => updateItem(card, i.id, { text: t })} done={() => setEditing(false)} /></div>
+        ? <div key="box" class="grow" onKeyDownCapture={(e) => { byKey.current = e.key === 'Enter' || e.key === 'Escape' }}><Edit aria-label="Checklist item" multiline maxLength={1000} take={start} held={i.id} again={() => setEditing(true)} value={i.text} save={(t) => updateItem(card, i.id, { text: t })} done={() => setEditing(false)} /></div>
         : reads ? <span class={'itx' + (i.done ? ' done' : '')}>{i.text}</span> : <button key="text" class={'itx' + (i.done ? ' done' : '')} ref={text} aria-label={`Edit ${i.text}`} onClick={edit}>{i.text}</button>}
       <span class="slot"><State id={i.id} /></span>
       {!reads && <button key="remove" class="ico" aria-label={`Remove ${i.text}`} data-tip="Remove" onClick={() => sure('Remove this item?', `“${i.text}” will be gone. This can’t be undone.`, 'Remove', () => deleteItem(card, i.id))}><Close size={12} /></button>}
@@ -256,13 +256,13 @@ function ItemLine({ card, i, off }: { card: string; i: Item; off: boolean }) {
   )
 }
 
-function AddItem({ add }: { add: (t: string) => Promise<boolean> }) {
+function AddItem({ id, add }: { id: string; add: (t: string) => Promise<boolean> }) {
   const [open, setOpen] = useState(false)
-  return open ? <NewItem add={add} close={() => setOpen(false)} /> : <button class="btn sm sec addi" onClick={() => setOpen(true)}><Plus />Add an item</button>
+  return open ? <NewItem id={id} add={add} close={() => setOpen(false)} /> : <button class="btn sm sec addi" onClick={() => setOpen(true)}><Plus />{kept('n' + id) ? 'Continue your item' : 'Add an item'}</button>
 }
 
-function NewItem({ add, close }: { add: (t: string) => Promise<boolean>; close: () => void }) {
-  const [text, set] = useState('')
+function NewItem({ id, add, close }: { id: string; add: (t: string) => Promise<boolean>; close: () => void }) {
+  const [text, set] = useDraft('n' + id)
   const form = useLeave<HTMLFormElement>(close), box = useRef<HTMLInputElement | null>(null)
   return (
     <form class="newi" ref={form} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() } }} onSubmit={(e) => {
@@ -271,16 +271,16 @@ function NewItem({ add, close }: { add: (t: string) => Promise<boolean>; close: 
       const t = text.trim()
       if (!t || !canEdit()) return
       set('')
-      add(t).then((ok) => { if (!ok) set((v) => v || t) })
+      add(t).then((ok) => { if (!ok && !kept('n' + id)) set(t) })
     }}>
-      <input class="field" aria-label="New checklist item" placeholder="What needs doing?" maxLength={1000} ref={(el) => { box.current = el; focus(el) }} value={text} onInput={(e) => set(e.currentTarget.value)} />
-      <div class="acts"><button class="btn sm" type="submit">Add</button><button class="btn sm sec" type="button" onClick={close}>Cancel</button></div>
+      <input class="field" aria-label="New checklist item" placeholder="What needs doing?" maxLength={1000} data-kept ref={(el) => { box.current = el; focus(el) }} value={text} onInput={(e) => set(e.currentTarget.value)} />
+      <div class="acts"><button class="btn sm" type="submit">Add</button><button class="btn sm sec" type="button" onClick={() => { set(''); close() }}>Cancel</button></div>
     </form>
   )
 }
 
 function Comments({ id, all }: { id: string; all: Comment[] }) {
-  const [text, show] = useState(() => kept('c' + id)), [open, setOpen] = useState(!!text)
+  const [text, show] = useState(() => { const t = kept('c' + id); return all.some((m) => mine(m.author) && m.text === t.trim()) ? '' : t }), [open, setOpen] = useState(!!text)
   const set = (t: string) => { show(t); keep('c' + id, t) }
   const reads = role.value === 'read' && !text
   const form = useLeave<HTMLFormElement>(() => setOpen(false))
@@ -312,10 +312,10 @@ function Comments({ id, all }: { id: string; all: Comment[] }) {
     const t = text.trim()
     if (!t || !canEdit()) return
     wrote(id, 'comment', true)
-    set('')
+    show('')
     shut()
     sent.current = Date.now()
-    createComment(id, t).then((ok) => { if (!ok) { if (!kept('c' + id)) set(t); setOpen(true) } })
+    settle('c' + id, createComment(id, t), () => { set(t); setOpen(true) })
   }
   const others = busy(id, false)
   if (reads && !all.length && !others.length) return null
@@ -357,13 +357,14 @@ function CommentMenu() {
 const Whose = ({ a }: { a: ActorRef }) => whose(a) ? <span class="for">{whose(a)}</span> : null
 
 function CommentLine({ card, m }: { card: string; m: Comment }) {
-  const [draft, show] = useState(() => kept(m.id) || null), old = useRef(draft !== null)
+  const [draft, show] = useState(() => { const t = kept(m.id); return t && t !== m.text ? t : null }), old = useRef(draft !== null)
   const set = (v: string | null) => { show(v); keep(m.id, v === m.text ? '' : v ?? '') }
   const save = () => {
     const t = draft!.trim()
     if (!t || !canEdit()) return
-    set(null)
-    if (t !== m.text) updateComment(m.id, t).then((ok) => { if (!ok && !kept(m.id)) set(t) })
+    if (t === m.text) return set(null)
+    show(null)
+    settle(m.id, updateComment(m.id, t), () => set(t))
   }
   // Of their own, and what their agents wrote. An admin of the board can also delete the others.
   const own = role.value !== 'read' && m.author.personId === session.value.person?.id

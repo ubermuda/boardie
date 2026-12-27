@@ -6,14 +6,15 @@ import { Archive, ArrowLeft, ArrowRight, Clock, Eye, Share as Out, Users } from 
 import { archiveBoard, archiveCard, archiveList, boardColors, createCard, createList, listColors, moveCard, moveList, renameCard, updateBoard, updateList } from './actions'
 import { cardContext, CardMenu, cardMenu, held, menuAt } from './cardmenu'
 import { cancel, drag, dropped, ghost, missed, over, press } from './drag'
+import { kept } from './drafts'
 import { fold, settle } from './folds'
 import { isTyping, letters } from './keyboard'
 import { Cards, Name, Panel, Row } from './lists'
 import { recall, recent } from './recap'
-import { byPosition, canEdit, expectCard, lastCards, loadAgents, loadBoard, loadOlder, opened, shownAgents, role, run, shownBoard, states, touched, type ShownBoard, type Touch } from './store'
+import { byPosition, canEdit, expectCard, lastCards, loadAgents, loadBoard, loadOlder, opened, shownAgents, role, run, shownBoard, states, touched, type ShownBoard, type Touch, until } from './store'
 import { toast } from './toast'
 import type { Card, List } from './types'
-import { Act, By, Check, Clip, Cog, Dots, Edit, focus, Fold, Heads, icon, later, list as names, Mark, nameOf, others, plural, Plus, Pop, question, saving, Seg, Speech, State, Text, useLeave, Wait } from './ui'
+import { Act, By, Check, Clip, Cog, Dots, Edit, focus, Fold, Heads, icon, later, list as names, Mark, nameOf, others, plural, Plus, Pop, question, saving, Seg, Speech, State, Text, useDraft, useLeave, Wait } from './ui'
 
 const Past = icon(Clock), Box = icon(Archive), Give = icon(Out), Group = icon(Users), Look = icon(Eye, 14), Left = icon(ArrowLeft), Right = icon(ArrowRight)
 const Share = later(() => import('./rest').then((m) => m.Share))
@@ -31,9 +32,9 @@ export function BoardScreen({ id, card }: { id: string; card: boolean }) {
   const b = shownBoard(id).value
   const [missing, setMissing] = useState(false)
   // Also when it goes away while it is open.
-  useEffect(() => { setMissing(false); if (!b) loadBoard(id).catch(() => setMissing(true)) }, [id, !b])
+  useEffect(() => { setMissing(false); if (!b) until(() => loadBoard(id)).then((ok) => setMissing(!ok)) }, [id, !b])
   // Who a card can be assigned to, before one is opened.
-  useEffect(() => { if (!shownAgents.peek()) loadAgents().catch(() => {}) }, [])
+  useEffect(() => { if (!shownAgents.peek()) until(loadAgents) }, [])
   useEffect(() => () => { adding.value = menu.value = renaming.value = cardMenu.value = null; cancel() }, [id])
   useEffect(() => {
     if (card) return
@@ -147,7 +148,7 @@ function Column({ list: l, cards, count: { all, older, away }, room, index, last
     <Panel shut={false} data-lc={l.color} data-list={gone ? undefined : l.id} data-title={l.name} data-over={l.cardLimit > 0 && all > l.cardLimit ? 'y' : 'n'} aria-label={l.name} style={moving ? 'display:none' : ''}>
       <div class="lh" onPointerDown={down}>
         {isRenaming
-          ? <Edit aria-label="List name" take={focus} value={l.name} save={(name) => updateList(l.id, { name })} done={() => { renaming.value = null }} />
+          ? <Edit aria-label="List name" take={focus} held={l.id} again={() => { renaming.value ??= l.id }} value={l.name} save={(name) => updateList(l.id, { name })} done={() => { renaming.value = null }} />
           : reads() ? <span class="name still"><Name text={l.name} /></span> : <button class="name" data-tip="Rename" onClick={() => { if (!gone && !dropped() && canEdit()) renaming.value = l.id }}><Name text={l.name} /></button>}
         <span class="num" role="img" aria-label={said} data-tip={said}>{l.cardLimit ? `${all}/${l.cardLimit}` : cards.length < all ? `${cards.length} of ${short(all)}` : short(all)}</span>
         <State id={l.id} />
@@ -160,7 +161,7 @@ function Column({ list: l, cards, count: { all, older, away }, room, index, last
         {open && away > 0 && <Act class="item" quiet act={() => loadOlder(l.boardId, l.id)}>Show more</Act>}
       </div>}
       <Cards>{items}{isAdding && <AddCard list={l} gone={!!gone} />}</Cards><Bar />
-      {!isAdding && !reads() && <button class="item add" onClick={() => { adding.value = l.id }}><Plus />Add a card</button>}
+      {!isAdding && !reads() && <button class="item add" onClick={() => { adding.value = l.id }}><Plus />{kept('n' + l.id) ? 'Continue your card' : 'Add a card'}</button>}
     </Panel>
   )
 }
@@ -224,7 +225,7 @@ class Front extends Component<FrontProps> {
     // Enter and Escape give the focus back to the card.
     if (edit) return (
       <a class="card" data-card={c.id} data-board={c.boardId} data-title={c.title} onKeyDownCapture={(e) => { if (/^(Enter|Escape)$/.test(e.key) && !e.isComposing) wantFocus = c.id }}>
-        <Edit multiline aria-label="Card title" maxLength={500} take={focus} value={c.title} save={(title) => renameCard(c.id, title)} done={() => { renaming.value = null }} />
+        <Edit multiline aria-label="Card title" maxLength={500} take={focus} held={c.id} again={() => { renaming.value ??= c.id }} value={c.title} save={(title) => renameCard(c.id, title)} done={() => { renaming.value = null }} />
         {meta}
       </a>
     )
@@ -239,7 +240,7 @@ class Front extends Component<FrontProps> {
 }
 
 function AddCard({ list, gone }: { list: List; gone: boolean }) {
-  const [title, setTitle] = useState('')
+  const [title, setTitle] = useDraft('n' + list.id)
   const [busy, setBusy] = useState(false)
   const box = useRef<HTMLInputElement>(null)
   typed = title
@@ -248,7 +249,7 @@ function AddCard({ list, gone }: { list: List; gone: boolean }) {
   const add = () => {
     const t = title.trim()
     if (!t || !canEdit()) return
-    createCard(list.boardId, list.id, t).then((ok) => { if (!ok) setTitle((v) => v || t) })
+    createCard(list.boardId, list.id, t).then((ok) => { if (!ok && !kept('n' + list.id)) setTitle(t) })
     setTitle('')
     box.current?.focus()
     requestAnimationFrame(() => box.current?.closest('.cards')?.scrollTo({ top: 1e9 }))
@@ -258,25 +259,25 @@ function AddCard({ list, gone }: { list: List; gone: boolean }) {
   useLayoutEffect(() => { box.current?.focus({ preventScroll: true }); box.current?.closest('.cards')?.scrollTo({ top: 1e9 }) }, [])
   return (
     <form class="draft" ref={form} onSubmit={(e) => { e.preventDefault(); if (gone) { if (!busy) restore() } else add() }} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); cancelAdd() } }}>
-      <input class="field" aria-label="Card title" placeholder="Card title" maxLength={500} ref={box} value={title} onInput={(e) => setTitle(e.currentTarget.value)} />
+      <input class="field" aria-label="Card title" placeholder="Card title" maxLength={500} data-kept ref={box} value={title} onInput={(e) => setTitle(e.currentTarget.value)} />
       {gone && <p class="hint" role="status">This list was archived. Restore it to add the card.</p>}
-      <div class="acts"><button class="btn sm" type="submit" {...saving(busy)}>{gone ? 'Restore list' : 'Add card'}</button><button class="btn sm sec" type="button" onClick={cancelAdd}>Cancel</button></div>
+      <div class="acts"><button class="btn sm" type="submit" {...saving(busy)}>{gone ? 'Restore list' : 'Add card'}</button><button class="btn sm sec" type="button" onClick={() => { setTitle(''); cancelAdd() }}>Cancel</button></div>
     </form>
   )
 }
 
 function AddList({ board }: { board: string }) {
   const [open, setOpen] = useState(false)
-  return open ? <NewList board={board} close={() => setOpen(false)} /> : <button class="addl" onClick={() => setOpen(true)}><Plus />Add a list</button>
+  return open ? <NewList board={board} close={() => setOpen(false)} again={() => setOpen(true)} /> : <button class="addl" onClick={() => setOpen(true)}><Plus />{kept('n' + board) ? 'Continue your list' : 'Add a list'}</button>
 }
 
-function NewList({ board, close }: { board: string; close: () => void }) {
-  const [name, setName] = useState('')
+function NewList({ board, close, again }: { board: string; close: () => void; again: () => void }) {
+  const [name, setName] = useDraft('n' + board)
   const form = useLeave<HTMLFormElement>(close)
   return (
-    <form class="list new" ref={form} onSubmit={(e) => { e.preventDefault(); if (name.trim() && canEdit()) { createList(board, name.trim()); close() } }} onKeyDown={(e) => { if (e.key === 'Escape') close() }}>
-      <input class="field" aria-label="List name" placeholder="List name" maxLength={200} ref={focus} value={name} onInput={(e) => setName(e.currentTarget.value)} />
-      <div class="acts"><button class="btn sm" type="submit">Add list</button><button class="btn sm sec" type="button" onClick={close}>Cancel</button></div>
+    <form class="list new" ref={form} onSubmit={(e) => { e.preventDefault(); const n = name.trim(); if (n && canEdit()) { setName(''); createList(board, n).then((ok) => { if (!ok && !kept('n' + board)) { setName(n); again() } }); close() } }} onKeyDown={(e) => { if (e.key === 'Escape') close() }}>
+      <input class="field" aria-label="List name" placeholder="List name" maxLength={200} data-kept ref={focus} value={name} onInput={(e) => setName(e.currentTarget.value)} />
+      <div class="acts"><button class="btn sm" type="submit">Add list</button><button class="btn sm sec" type="button" onClick={() => { setName(''); close() }}>Cancel</button></div>
     </form>
   )
 }
@@ -292,9 +293,9 @@ export function BoardMenu({ id }: { id: string }) {
       <button class="bn" data-tip={admin ? 'Board settings' : 'About this board'} aria-expanded={open} onClick={() => setOpen(!open)}><span>{b.name}</span>{!reads() && <Cog />}</button>
       {open && <Pop close={() => setOpen(false)} style="left:0;width:272px">
         {admin && <><label class="l" for="bname">Board name</label>
-        <Edit id="bname" value={b.name} maxLength={200} save={(name) => updateBoard(id, { name })} />
+        <Edit id="bname" held={id} value={b.name} maxLength={200} save={(name) => updateBoard(id, { name })} />
         <label class="l" for="bcode" style="margin-top:14px">Code<State id={'code:' + id} /></label>
-        <Edit id="bcode" class="field caps" value={b.code} maxLength={10} autocomplete="off" autocapitalize="characters" spellcheck={false} aria-describedby="bcodeh" save={(code) => run('PATCH', '/boards/' + id, { code }, 'code:' + id)} />
+        <Edit id="bcode" held={'code:' + id} class="field caps" value={b.code} maxLength={10} autocomplete="off" autocapitalize="characters" spellcheck={false} aria-describedby="bcodeh" save={(code) => run('PATCH', '/boards/' + id, { code }, 'code:' + id)} />
         <p class="hint" id="bcodeh" style="margin:6px 0 0">Cards are {b.code || 'HOME'}-1, {b.code || 'HOME'}-2, and so on. After a change, old links keep working.</p>
         <p class="lab" style="margin-top:14px">Color</p>
         <div class="sws wide">{boardColors.map((c) => <button key={c} class="sw" data-c={c} style="background:var(--t)" aria-label={c} aria-pressed={b.color === c} onClick={() => updateBoard(id, { color: c })} />)}</div></>}

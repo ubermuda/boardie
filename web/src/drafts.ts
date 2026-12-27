@@ -21,3 +21,9 @@ export function keptDescription(id: string, now: string): [text: string, from: s
   if (text !== now) return [text, from]
   keep(id, '')
 }
+
+/** Saves a kept text. It stays kept until the server has it, because the page can go away before that. `back` is for when it can't be saved, unless something newer was written meanwhile. */
+export function settle(id: string, saved: Promise<boolean>, back: () => void) {
+  const sent = kept(id)
+  saved.then((ok) => { const now = kept(id); if (now && now !== sent) return; ok ? keep(id, '') : back() })
+}

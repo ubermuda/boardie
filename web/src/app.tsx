@@ -8,7 +8,7 @@ import { alt, isTyping, letters } from './keyboard'
 import { Me } from './me'
 import { dismiss, fresh, lines, opened, recent, show, watch } from './recap'
 import { fromCli, path, rename } from './router'
-import { boardPath, cardPath, here, installed, isCard, isID, loadBoard, loadCard, notesOf, online, run, session, settled, shownBoard } from './store'
+import { boardPath, cardPath, here, installed, isCard, isID, loadBoard, loadCard, notesOf, online, run, session, settled, shownBoard, until } from './store'
 import { season, seasonal, snowing, toggleSnow } from './seasons'
 import { Switcher } from './switcher'
 import { type Kind, shownToast } from './toast'
@@ -57,7 +57,7 @@ export function App() {
 
 function Find({ id, card }: { id: string; card: boolean }) {
   const [missing, setMissing] = useState(isID(id) && !card)
-  useEffect(() => { if (!missing) (card ? loadCard : loadBoard)(id).catch(() => setMissing(true)) }, [id])
+  useEffect(() => { if (!missing) until(() => (card ? loadCard : loadBoard)(id)).then((ok) => setMissing(!ok)) }, [id])
   return missing ? <Page><div class="wrap"><h1>This {card ? 'card' : 'board'} doesn’t exist</h1><p class="hint big">It may have been deleted, or it isn’t shared with you any more. <a href="/">See your boards</a></p></div></Page> : <main class="lists"><Wait /></main>
 }
 

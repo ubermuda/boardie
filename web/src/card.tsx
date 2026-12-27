@@ -11,7 +11,7 @@ import { Bar } from './bar'
 import { assignees, Copy, copyLink, keyOf, Menu } from './cardmenu'
 import { Choose } from './choose'
 import { keep, keepDescription, kept, keptDescription } from './drafts'
-import { isShortcut } from './keyboard'
+import { isShortcut, numbered, watchNumbers } from './keyboard'
 import { Markdown } from './markdown'
 import { Checklist, Clock, pastIcon } from './past'
 import { back, view, viewing } from './router'
@@ -56,6 +56,8 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
     addEventListener('keydown', key)
     return () => removeEventListener('keydown', key)
   }, [writes, history])
+  const [numbers, setNumbers] = useState(false)
+  useEffect(() => watchNumbers(setNumbers), [])
   const file = d?.attachments.find((a) => a.id === viewing.value)
   // Removed meanwhile by an agent, or on another device.
   useEffect(() => { if (d && viewing.value && !file) window.history.back() }, [d, file])
@@ -74,17 +76,17 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
       {archived && <div class="note"><span class="grow">This card is archived.</span>{!reads && <Act class="btn sm" act={restore}>Restore</Act>}</div>}
       {noList && <div class="note"><span class="grow">This card’s list is archived. {!reads && ' Restore the list to change the card.'}</span>{!reads && <Act class="btn sm" act={() => run('POST', `/lists/${c.listId}/restore`)}>Restore list</Act>}</div>}
       <div class={'two' + (strip.value ? ' strip' : '')}>
-        <div class="does" data-tips={strip.value ? 'left' : undefined}>
+        <div class={'does' + (numbers ? ' numbers' : '')} data-tips={strip.value ? 'left' : undefined}>
           {!reads && <div class="tools" inert={archived}>
-            {b && !noList && <Choose label="List" value={c.listId} options={b.lists.map((l) => ({ id: l.id, name: l.name, dot: l.color }))} pick={(to) => moveCard(board, id, to, -1)} mark={<State id={'list:' + id} />} />}
-            <button class="btn sec" data-tip="Add checklist" onClick={() => { show(false); added.current = '.kh'; createChecklist(id) }}><Checklist /><span>Add checklist</span></button>
-            <label class="btn sec file" data-tip="Attach a file"><Clip /><span>Attach a file</span><input type="file" multiple onChange={(e) => { add([...e.currentTarget.files ?? []]); e.currentTarget.value = '' }} /></label>
+            {b && !noList && <Choose label="List" keys={numbered(1)} value={c.listId} options={b.lists.map((l) => ({ id: l.id, name: l.name, dot: l.color }))} pick={(to) => moveCard(board, id, to, -1)} mark={<State id={'list:' + id} />} />}
+            <button class="btn sec" {...numbered(2)} data-tip="Add checklist" onClick={() => { show(false); added.current = '.kh'; createChecklist(id) }}><Checklist /><span>Add checklist</span></button>
+            <label class="btn sec file" {...numbered(3)} data-tip="Attach a file"><Clip /><span>Attach a file</span><input type="file" multiple onChange={(e) => { add([...e.currentTarget.files ?? []]); e.currentTarget.value = '' }} /></label>
           </div>}
-          <button class="btn sec" data-tip="History" aria-pressed={history} onClick={() => show(!history)}><Clock /><span>History</span></button>
-          {!archived && !reads && <button class="btn sec" data-tip="Archive card" onClick={() => {
+          <button class="btn sec" {...numbered(4)} data-tip="History" aria-pressed={history} onClick={() => show(!history)}><Clock /><span>History</span></button>
+          {!archived && !reads && <button class="btn sec" {...numbered(5)} data-tip="Archive card" onClick={() => {
             question.value = { title: 'Archive this card?', text: 'It leaves the board. You can bring it back from the archive.', label: 'Archive', safe: true, yes: () => { close(); archiveCard(board, id) } }
           }}><Box /><span>Archive card</span></button>}
-          <button class="btn sec fit" data-tip={strip.value ? 'Expand' : 'Collapse'} aria-label={strip.value ? 'Expand the sidebar' : 'Collapse the sidebar'} onClick={() => { strip.value = !strip.value; localStorage.setItem('stripCard', strip.value ? 'y' : '') }}><Side /><span>Collapse</span></button>
+          <button class="btn sec fit" {...numbered(6)} data-tip={strip.value ? 'Expand' : 'Collapse'} aria-label={strip.value ? 'Expand the sidebar' : 'Collapse the sidebar'} onClick={() => { strip.value = !strip.value; localStorage.setItem('stripCard', strip.value ? 'y' : '') }}><Side /><span>Collapse</span></button>
         </div>
         {/* It has the focus at first, so that the keys scroll it. */}
         <div class="body" ref={body} tabIndex={-1} data-met>

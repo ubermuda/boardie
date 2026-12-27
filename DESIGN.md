@@ -331,6 +331,10 @@ sharp corner on the faces in comments was tried and dropped.
   owner chose it on 2026-12-25 over a row of buttons under the title. It slides, the icons
   stay in their place, and the window keeps its size. The browser remembers it for all
   cards. Collapsed, the names are in tooltips and the list is only its dot.
+- ★ While Option (Alt) is held, each button in the sidebar shows the number that presses it
+  together with that key. The number is at the right, where the list has its arrow, and in
+  the corner of an icon. It shows and goes at once, like a tooltip. A button keeps its number
+  when others are missing, so that it can be learned.
 - On a phone there is no sidebar. The list and the icons are in a row under the title.
 - What a button adds out of sight scrolls into view.
 - Where a file can be dropped, the whole window takes it, so a near miss doesn't

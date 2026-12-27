@@ -1,7 +1,7 @@
 // Everything a person can do on a board. Each action says what the screen
 // shows at once, and what the server is asked to save.
 import { generateKeyBetween } from 'fractional-indexing'
-import { call } from './api'
+import { ApiError, call, Unreachable } from './api'
 import { canEdit, change, imagine, loadBoard, problem, session, shownBoard, shownBoards, shownCard, type Edit } from './store'
 import { toast } from './toast'
 import type { ActorRef, Attachment, Board, Card, Item, List } from './types'
@@ -198,18 +198,27 @@ const files = (cardId: string, by: number): Edit => ({ kind: 'card', id: cardId,
 // Four files are sent at a time. The server lets each person send eight.
 const lanes: Promise<unknown>[] = []
 let nextLane = 0
+/** Those on their way, to stop one. */
+const uploads = new Map<string, AbortController>()
+export const stopUpload = (id: string) => uploads.get(id)?.abort()
 export function attach(cardId: string, file: File, maxMb: number) {
   if (file.size > maxMb * 1048576) { problem.value = `That file is over the ${maxMb} MB limit.`; return }
   const id = newId()
   const a = { id, cardId, name: file.name, size: file.size, type: file.type, hasPreview: false, createdAt: now(), uploading: true } as Attachment
-  const body = new FormData(), n = nextLane++ % 4
+  const body = new FormData(), n = nextLane++ % 4, stop = new AbortController(), { signal } = stop
+  uploads.set(id, stop)
   body.set('id', id)
   body.set('file', file, file.name)
   change('The file', [{ kind: 'attachment', id, make: a }, files(cardId, 1)], () => {
-    const sent = (lanes[n] ?? Promise.resolve()).then(() => call('POST', `/cards/${cardId}/attachments`, body))
+    const sent = (lanes[n] ?? Promise.resolve()).then(() => call('POST', `/cards/${cardId}/attachments`, body, false, signal))
+      // It looks the same as a lost connection, but trying again doesn't help.
+      .catch(async (e) => {
+        if (e instanceof Unreachable) await file.slice(-1).arrayBuffer().catch(() => { throw new ApiError(400, 'It was moved or changed. Choose it again.') })
+        throw e
+      })
     lanes[n] = sent.catch(() => {})
     return sent
-  }, { aside: true })
+  }, { aside: true, stop: signal }).finally(() => uploads.delete(id))
 }
 export const deleteAttachment = (cardId: string, id: string) =>
   remove('File removed', 'Removing the file', [{ kind: 'attachment', id, gone: true }, files(cardId, -1)], '/attachments/' + id)

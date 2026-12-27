@@ -45,3 +45,18 @@ it('keeps only text and harmless elements of any HTML', () => {
   for (const kept of ['bold', 'under', 'more']) expect(text).toContain(kept)
   expect(text).not.toContain('alert')
 })
+
+it('shows deep nesting and huge tables as text', () => {
+  const quotes = (n: number) => page('> '.repeat(n) + 'deep').querySelectorAll('blockquote').length
+  expect(quotes(20)).toBe(20)
+  expect(quotes(300)).toBeLessThan(60)
+  const deep = '> '.repeat(20_000) + 'deep'
+  expect(page(deep).textContent).toContain('deep')
+  const table = (columns: number, rows: number) => '|a'.repeat(columns) + '\n' + '|-'.repeat(columns) + '\n' + '|b\n'.repeat(rows)
+  expect(page(table(10, 500)).querySelectorAll('tr')).toHaveLength(501)
+  const start = performance.now(), el = page(table(5000, 5000) + '\n' + (table(100, 100) + '\n').repeat(50) + '\n\nafter')
+  expect(el.querySelectorAll('td').length).toBeLessThan(20_000)
+  expect(el.textContent).toContain('after')
+  expect(page(table(10, 5)).querySelectorAll('td')).toHaveLength(50) // counted for each text
+  expect(performance.now() - start).toBeLessThan(10_000)
+})

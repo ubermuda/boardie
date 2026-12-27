@@ -13,8 +13,8 @@ export interface Answer<T> { data: T; seq: number }
 /** How many calls that change something are on their way, and how many have ended. */
 export const changing = { now: 0, ended: 0 }
 
-/** `last` is for a call that has to arrive even if the page closes. */
-export async function call<T = void>(method: string, path: string, body?: unknown, last = false): Promise<Answer<T>> {
+/** `last` is for a call that has to arrive even if the page closes, and `stop` ends one. */
+export async function call<T = void>(method: string, path: string, body?: unknown, last = false, stop?: AbortSignal): Promise<Answer<T>> {
   let res: Response
   const form = body instanceof FormData, changes = method !== 'GET'
   if (changes) changing.now++
@@ -22,7 +22,7 @@ export async function call<T = void>(method: string, path: string, body?: unknow
     res = await fetch('/api/v1' + path, {
       method, credentials: 'same-origin',
       ...(body !== undefined && { body: form ? body : JSON.stringify(body) }),
-      ...(body !== undefined && !form && { headers: { 'Content-Type': 'application/json' } }), keepalive: last,
+      ...(body !== undefined && !form && { headers: { 'Content-Type': 'application/json' } }), keepalive: last, ...(stop && { signal: stop }),
     })
   } catch {
     throw new Unreachable()

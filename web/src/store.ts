@@ -524,15 +524,17 @@ export function canEdit(): boolean {
 /**
  * Shows edits at once and saves them. Changes are sent one after the other, so
  * they arrive in the order they were made, except slow ones sent `aside`.
- * `at` is one more place that shows how it goes. Returns whether saving worked.
+ * `at` is one more place that shows how it goes. `stop` takes the edits back while
+ * they are being saved. Returns whether saving worked.
  */
-export function change(what: string, edits: Edit[], send: () => Promise<Answer<unknown>>, { aside, at }: { aside?: boolean; at?: string } = {}): Promise<boolean> {
+export function change(what: string, edits: Edit[], send: () => Promise<Answer<unknown>>, { aside, at, stop }: { aside?: boolean; at?: string; stop?: AbortSignal } = {}): Promise<boolean> {
   if (!canEdit()) return Promise.resolve(false)
   tellMoves(edits)
   const op: Op = { edits, seq: 0 }
   ops.value = [...ops.value, op]
   const drop = () => { tellMoves(edits); ops.value = ops.value.filter((o) => o !== op) }
-  const saved = queue.then(async () => {
+  const stopped = new Promise<false>((go) => stop?.addEventListener('abort', () => { drop(); go(false) }))
+  const work = queue.then(async () => {
     for (let again = false; ; again = true) {
       try {
         const { seq } = await send()
@@ -540,6 +542,7 @@ export function change(what: string, edits: Edit[], send: () => Promise<Answer<u
         else drop()
         return true
       } catch (e) {
+        if (stop?.aborted) return false
         if (e instanceof Unreachable) { await reconnected(); continue }
         // Sent twice because the first answer got lost, and the first one worked.
         const did = again && e instanceof ApiError && (e.status === 409 && edits.some((x) => 'make' in x) || e.status === 404 && edits.some((x) => 'gone' in x))
@@ -550,7 +553,8 @@ export function change(what: string, edits: Edit[], send: () => Promise<Answer<u
       }
     }
   })
-  if (!aside) queue = saved
+  if (!aside) queue = work
+  const saved = stop ? Promise.race([work, stopped]) : work
   // The first edit is what the person changed. The others only follow from it.
   const e = edits[0]
   track([...(e && !('gone' in e) ? [e.kind === 'description' ? 'description:' + e.id : e.id] : []), ...(at ? [at] : [])], saved)

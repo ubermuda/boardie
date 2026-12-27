@@ -4,7 +4,7 @@ import { Page } from './bar'
 import { BoardMenu, BoardScreen } from './board'
 import { BoardsScreen } from './boards'
 import { About, answered, apple, install, offer, suggest, title } from './install'
-import { letters } from './keyboard'
+import { isTyping, letters } from './keyboard'
 import { Me } from './me'
 import { dismiss, fresh, lines, opened, recent, show, watch } from './recap'
 import { fromCli, path, rename } from './router'
@@ -67,7 +67,7 @@ function Bar({ board, at }: { board: string | undefined; at: string }) {
   const [keys, setKeys] = useState(false)
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (!letters.value || e.key !== '?' || /^(INPUT|TEXTAREA)$/.test((e.target as Element).tagName) || document.querySelector('dialog[open]')) return
+      if (!letters.value || e.key !== '?' || isTyping(e)) return
       e.preventDefault(); setKeys(true)
     }
     addEventListener('keydown', key)
@@ -88,7 +88,7 @@ function Bar({ board, at }: { board: string | undefined; at: string }) {
   )
 }
 
-const shortcuts = [['Move between cards', 'Arrow keys'], ['Move the card', 'Shift + arrow keys'], ['Open the card', 'Enter'], ['New card', 'N'], ['Archive the card', 'A'], ['Menu of the card', 'M'], ['Switch boards', 'B'], ['Close', 'Esc'], ['Show this list', '?']]
+const shortcuts = [['Move between cards', 'Arrow keys'], ['Move the card', 'Shift + arrow keys'], ['Open the card', 'Enter'], ['New card', 'N'], ['Archive the card', 'A'], ['Menu of the card', 'M'], ['Write a comment in an open card', 'C'], ['Switch boards', 'B'], ['Close', 'Esc'], ['Show this list', '?']]
 const Shortcuts = ({ close }: { close: () => void }) => (
   <Dialog label="Keyboard shortcuts" width={460} close={close}>
     <div class="head slim"><h2>Keyboard shortcuts</h2><button class="btn sm sec" onClick={close}>Close</button></div>

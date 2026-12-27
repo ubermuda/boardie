@@ -7,7 +7,7 @@ import { archiveBoard, archiveCard, archiveList, boardColors, createCard, create
 import { cardContext, CardMenu, cardMenu, held, menuAt } from './cardmenu'
 import { cancel, drag, dropped, ghost, missed, over, press } from './drag'
 import { fold, settle } from './folds'
-import { letters } from './keyboard'
+import { isTyping, letters } from './keyboard'
 import { Cards, Name, Panel, Row } from './lists'
 import { recall, recent } from './recap'
 import { byPosition, canEdit, expectCard, lastCards, loadAgents, loadBoard, loadOlder, opened, shownAgents, role, run, shownBoard, states, touched, type ShownBoard, type Touch } from './store'
@@ -315,7 +315,7 @@ export function BoardMenu({ id }: { id: string }) {
 function keys(e: KeyboardEvent, id: string) {
   if (e.key === 'Escape' && drag.peek()) return cancel()
   const t = e.target as HTMLElement
-  if (/^(INPUT|TEXTAREA)$/.test(t.tagName) || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('dialog[open]')) return
+  if (isTyping(e) || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('dialog[open]')) return
   const b = shownBoard(id).peek()
   if (!b) return
   const on = t.closest<HTMLElement>('[data-card]')?.dataset.card

@@ -11,6 +11,7 @@ import { Bar } from './bar'
 import { assignees, Copy, copyLink, keyOf, Menu } from './cardmenu'
 import { Choose } from './choose'
 import { keep, keepDescription, kept, keptDescription } from './drafts'
+import { isShortcut } from './keyboard'
 import { Markdown } from './markdown'
 import { Checklist, Clock, pastIcon } from './past'
 import { back, view, viewing } from './router'
@@ -35,7 +36,8 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
   // The history starts at its top, and the card comes back where it was.
   const body = useRef<HTMLDivElement>(null), top = useRef(0)
   const show = (on: boolean) => { if (on && !history) top.current = body.current!.scrollTop; setHistory(on) }
-  useLayoutEffect(() => { body.current?.scrollTo(0, history ? 0 : top.current) }, [history])
+  const comment = useRef(false), write = () => { comment.current = false; body.current?.querySelector<HTMLElement>('.addc textarea')?.focus() }
+  useLayoutEffect(() => { body.current?.scrollTo(0, history ? 0 : top.current); if (comment.current) write() }, [history])
   // What was just added can be out of sight, because the buttons always show.
   const added = useRef(''), parts = (d?.checklists.length ?? 0) + (d?.attachments.length ?? 0)
   useEffect(() => { if (added.current) [...body.current!.querySelectorAll(added.current)].at(-1)?.scrollIntoView({ block: 'center' }); added.current = '' }, [parts])
@@ -43,6 +45,17 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
   let front = d?.card
   if (!front && b) for (const cards of b.cards.values()) front ??= cards.find((c) => c.id === id)
   const close = () => back(boardPath(board))
+  const writes = !!d && !d.card.archivedAt && role.value !== 'read'
+  useEffect(() => {
+    if (!writes) return
+    const key = (e: KeyboardEvent) => {
+      if (!isShortcut(e, 'c', 1)) return
+      e.preventDefault()
+      if (history) { comment.current = true; show(false) } else write()
+    }
+    addEventListener('keydown', key)
+    return () => removeEventListener('keydown', key)
+  }, [writes, history])
   const file = d?.attachments.find((a) => a.id === viewing.value)
   // Removed meanwhile by an agent, or on another device.
   useEffect(() => { if (d && viewing.value && !file) window.history.back() }, [d, file])

@@ -351,9 +351,9 @@ it('tells what other people did, and says "you" about the person', async () => {
   store.session.value = { ...store.session.value, person: { id: 'me' } } as typeof store.session.value
   blur()
   const sam = { name: 'Sam', personId: 'them', automated: false }
-  happen(['shared this board with Laura'], { type: 'board.shared', cardId: undefined, actor: sam, changes: [{ kind: 'member', id: 'me' }] } as Partial<Event>)
+  happen(['shared this board with Linda'], { type: 'board.shared', cardId: undefined, actor: sam, changes: [{ kind: 'member', id: 'me' }] } as Partial<Event>)
   happen(['shared this board with Kim'], { type: 'board.shared', cardId: undefined, actor: sam, changes: [{ kind: 'member', id: 'kim' }] } as Partial<Event>)
-  happen(['commented'], { actor: { name: 'Laura', personId: 'me', automated: false } })
+  happen(['commented'], { actor: { name: 'Linda', personId: 'me', automated: false } })
   await moment()
   expect(told().toSorted()).toEqual(['shared this board with Kim', 'shared this board with you'])
 })

@@ -5,7 +5,7 @@ you make them [read-only](#read-only-access). Only sharing, settings, and managi
 and scripts need you. What they do is marked with a robot in a card's history.
 
 Your agents and scripts are yours: other people don't see them in Settings, and on a board
-that you share they read "Codex for Laura". Two people can each have one with the same name.
+that you share they read "Codex for Linda". Two people can each have one with the same name.
 
 ## Read-only access
 

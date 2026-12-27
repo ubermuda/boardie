@@ -29,7 +29,14 @@ pub const Files = union(enum) {
             .s3 => .{ Io.Dir.cwd(), try r.print("/tmp/boardie-{x}", .{b}) },
         };
         const file = dir.createFile(r.io, name, .{ .read = true, .exclusive = true, .permissions = .fromMode(0o600) }) catch |e| return r.internal("making a file: {t}", .{e});
-        return .{ .dir = dir, .name = name, .file = file };
+        // One for S3 stays there until it is closed, also when the server stops before that.
+        if (f.* == .s3) dir.deleteFile(r.io, name) catch {};
+        return .{ .dir = dir, .name = name, .file = file, .kept = f.* == .s3 };
+    }
+
+    /// Removes what was coming in when a server stopped.
+    pub fn tidy(f: *Files, r: R) E!void {
+        if (f.* == .folder) try f.folder.tidy(r);
     }
 
     pub fn put(f: *Files, r: R, key: []const u8, d: *Draft, kind: []const u8) E!void {
@@ -135,6 +142,17 @@ const Folder = struct {
     fn rename(f: Folder, r: R, from: []const u8, to: []const u8) E!void {
         _ = f.dir.createDirPathStatus(r.io, std.fs.path.dirname(to).?, .fromMode(0o700)) catch |e| return r.internal("a folder for {s}: {t}", .{ to, e });
         f.dir.rename(from, f.dir, to, r.io) catch |e| return r.internal("moving {s}: {t}", .{ from, e });
+    }
+
+    fn tidy(f: *const Folder, r: R) E!void {
+        const now = Io.Clock.real.now(r.io);
+        var it = f.dir.iterate();
+        while (it.next(r.io) catch |e| return r.internal("reading a folder: {t}", .{e})) |x| {
+            if (x.kind != .file or !std.mem.startsWith(u8, x.name, ".new-")) continue;
+            const about = f.dir.statFile(r.io, x.name, .{}) catch continue;
+            // Another server may still be writing it, but never this long without anything new.
+            if (now.nanoseconds - about.mtime.nanoseconds > std.time.ns_per_hour) f.dir.deleteFile(r.io, x.name) catch {};
+        }
     }
 
     fn list(f: *const Folder, r: R, prefix: []const u8) E![]const Item {
@@ -365,3 +383,23 @@ const S3 = struct {
         return out.items;
     }
 };
+
+test "what a server left behind when it stopped" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var r: rules.Request = .{ .io = io, .a = arena.allocator() };
+    var f: Files = .{ .folder = .{ .dir = tmp.dir } };
+    // Reading the folder has to start from its beginning each time.
+    try f.tidy(&r);
+    for ([_][]const u8{ ".new-old", ".new-now", "other" }) |name| {
+        const x = try tmp.dir.createFile(io, name, .{});
+        defer x.close(io);
+        if (name.len != 8 or name[5] != 'n') try x.setTimestamps(io, .{ .modify_timestamp = .{ .new = .fromNanoseconds(0) } });
+    }
+    try f.tidy(&r);
+    try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(io, ".new-old", .{}));
+    for ([_][]const u8{ ".new-now", "other" }) |name| _ = try tmp.dir.statFile(io, name, .{});
+}

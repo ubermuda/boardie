@@ -202,7 +202,7 @@ func TestLocalNetwork(t *testing.T) {
 	}
 	near.fails(401, "POST", "/api/v1/people/"+string(in.owner())+"/pick", nil)
 	near.fails(401, "POST", "/api/v1/people/"+string(in.owner())+"/pick", obj{"password": "wrong password"})
-	near.ok("POST", "/api/v1/people", obj{"name": "Laura"}, nil)
+	near.ok("POST", "/api/v1/people", obj{"name": "Linda"}, nil)
 	near.want("open")
 	var b struct{ ID string }
 	near.ok("POST", "/api/v1/boards", map[string]any{"name": "Home"}, &b)
@@ -412,7 +412,7 @@ func TestHiddenVisitsAsLocal(t *testing.T) {
 			t.Fatalf("one changed the other: %+v", s)
 		}
 		hidden.want("who")
-		hidden.ok("POST", "/api/v1/people", obj{"name": "Laura"}, nil)
+		hidden.ok("POST", "/api/v1/people", obj{"name": "Linda"}, nil)
 		hidden.fails(403, "PATCH", "/api/v1/settings/sign-in", no)
 		for _, c := range strangers(in) {
 			c.want("signed-out")

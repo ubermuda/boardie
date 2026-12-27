@@ -100,8 +100,8 @@ What is not the same:
   from outside, three of them without signing in, and looking further found a few more. A second one, about
   memory, found eight, of which three could use up all of it. They are fixed, and `broken.mjs` tests what
   came from outside. The program is built with safety checks (`safe`): a wrong index or a number that
-  gets too large stops it, instead of going on with the wrong memory. That doesn't catch everything. The image can't be
-  built from a program without them.
+  gets too large stops it, instead of going on with the wrong memory. That doesn't catch everything. The
+  image can't be built from a program without them.
 
 Of Go's tests of the app, all but two pass on it with SQLite, and all but one with PostgreSQL. The others read the log
 of the Go program, or need a second server on one SQLite file.

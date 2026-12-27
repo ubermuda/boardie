@@ -375,7 +375,7 @@ sharp corner on the faces in comments was tried and dropped.
 - ★ Who writes a comment, or thinks about an answer, has a comment of their own under the
   newest one: face, name, "is writing" or "is thinking" where the time goes, and a bubble with
   three dots. The dots are 5 px, in the main color.
-- ★ Who edits the description is on the line of its title: a small face, "Laura is editing", and
+- ★ Who edits the description is on the line of its title: a small face, "Linda is editing", and
   three dots of 3 px in gray. The large dots were too much there.
 - The dots get lighter and darker one after the other, in 1.8 seconds. With less motion they
   stand still.
@@ -676,7 +676,7 @@ sharp corner on the faces in comments was tried and dropped.
   picture. An agent's circle is pale, so the two can't be mixed up.
 - The eight colors for people are the hues of the agents, all equally dark. In dark mode the
   circle is light and the letter dark. Someone new starts with a color that nobody has yet.
-- ★ What somebody else's agent does says whose it is, such as "Codex for Laura". The person's
+- ★ What somebody else's agent does says whose it is, such as "Codex for Linda". The person's
   own agents only have their name.
 - The person is "You" everywhere, also when it is about them: "Sam shared this board with you".
 - ★ In the menu on the board name, a line separates its settings from what opens or archives
@@ -695,7 +695,7 @@ sharp corner on the faces in comments was tried and dropped.
 - ★ A card is assigned to one person or agent. In a list only the face shows, 22 px, at the
   right end of the line with the icons.
 - ★ In the open card the assignee is alone on a line under the title, such as "Assigned to
-  Laura". The whole line opens the menu to change it. With nobody it says "Assign to
+  Linda". The whole line opens the menu to change it. With nobody it says "Assign to
   someone", and it isn't there for a person who is alone and has no agents.
 - That menu has the person first, then the others on the board, and the person's agents under
   a line. *Nobody* is last, and only when there is somebody

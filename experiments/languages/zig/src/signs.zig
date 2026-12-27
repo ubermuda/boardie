@@ -327,7 +327,7 @@ test "signs" {
     const boards_on = [_][36]u8{id(2)[0..36].*};
     const on: Signs.Boards = .{ .on = &boards_on, .upto = 1000 };
     var sam: Signs.Reader = .{ .who = id(3), .person = id(3), .boards = on, .board = "" };
-    const laura: m.ActorRef = .{ .name = "Laura", .automated = false, .personId = id(4) };
+    const linda: m.ActorRef = .{ .name = "Linda", .automated = false, .personId = id(4) };
     const hears = struct {
         fn hears(s: *Signs, d: *Signs.Reader, words: []const []const u8) !void {
             var out: std.ArrayList(u8) = .empty;
@@ -338,9 +338,9 @@ test "signs" {
             for (words) |w| try t.expect(std.mem.find(u8, out.items, w) != null);
         }
     }.hears;
-    try x.show(&r, card, laura, .comment, 15);
+    try x.show(&r, card, linda, .comment, 15);
     try hears(&x, &sam, &.{"\"on\":\"comment\""});
-    try x.show(&r, card, laura, .comment, 15);
+    try x.show(&r, card, linda, .comment, 15);
     try hears(&x, &sam, &.{});
     x.stop(t.io, id(1), id(4));
     try hears(&x, &sam, &.{"\"}}"});
@@ -348,9 +348,9 @@ test "signs" {
     var late: Signs.Reader = .{ .who = id(3), .person = id(3), .boards = on, .board = "" };
     try hears(&x, &late, &.{});
     // Two at once, and one that goes away by itself.
-    try x.show(&r, card, laura, .thinking, 0);
+    try x.show(&r, card, linda, .thinking, 0);
     card.id = id(5);
-    try x.show(&r, card, laura, .thinking, 100);
+    try x.show(&r, card, linda, .thinking, 100);
     try hears(&x, &sam, &.{ id(1), id(5) });
     x.tidy(t.io);
     try hears(&x, &sam, &.{id(1)});
@@ -362,18 +362,18 @@ test "signs" {
     sam.boards = on;
     try x.moved(t.io, sam, .{}, &out);
     try t.expectEqual(1, std.mem.count(u8, out.items, "thinking"));
-    // What Laura was thinking about, but not what she did before.
+    // What Linda was thinking about, but not what she did before.
     x.heard(t.io, .{ .type = "card.updated", .at = .{ .us = 0 }, .who = id(4), .card = id(5), .board = id(2) });
     try hears(&x, &sam, &.{});
     x.heard(t.io, .{ .type = "card.updated", .at = r.now(), .who = id(4), .card = id(5), .board = id(2) });
     try hears(&x, &sam, &.{id(5)});
     // It isn't known yet that Sam was taken off the board, and then Sam is on it.
     sam.boards.upto = 0;
-    try x.show(&r, card, laura, .comment, 15);
+    try x.show(&r, card, linda, .comment, 15);
     try hears(&x, &sam, &.{});
     x.stop(t.io, id(5), id(4));
     try hears(&x, &sam, &.{});
-    try x.show(&r, card, laura, .comment, 15);
+    try x.show(&r, card, linda, .comment, 15);
     const from, const upto = .{ sam.after, x.count.load(.acquire) };
     try t.expectEqual(1, (try x.changed(&r, from, upto)).len);
     try t.expectEqual(0, (try x.changed(&r, upto, upto)).len);

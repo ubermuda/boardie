@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"compress/gzip"
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -145,5 +146,28 @@ func TestPrices(t *testing.T) {
 	r.Header.Set("Fly-Region", "fra")
 	if priceFor(r) != low {
 		t.Error("Frankfurt is among the cheapest")
+	}
+}
+
+func TestNobodyFollowsWhenTheMonthIsUsedUp(t *testing.T) {
+	f, url := hearing(t)
+	next := listen(t, url, "12", "identity")
+	next()
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	go f.live.watchTraffic(ctx)
+	f.used.add(2e9, high)
+	if got := next(); got != "" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestWhoMissedMuchLoadsTheBoardAgain(t *testing.T) {
+	f, url := hearing(t)
+	f.live.change(message(13, "data: "+strings.Repeat("a", mostMissed)+"\n\n"))
+	late := listen(t, url, "12", "identity")
+	late()
+	if got := late(); got != "event: reset\ndata: {\"seq\":13}\n\n" {
+		t.Errorf("got %.60q", got)
 	}
 }

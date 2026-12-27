@@ -198,6 +198,7 @@ func (s *Server) stream(ctx context.Context, w http.ResponseWriter, a core.Actor
 				out.Flush()
 				return
 			}
+			events = nil // the reader starts over from the number in the reset
 		}
 		for _, e := range events {
 			after = e.Seq

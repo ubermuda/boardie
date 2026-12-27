@@ -158,6 +158,7 @@ pub const Attachments = struct {
     /// because they may still be on their way to a card. Files in the trash come back when they are
     /// used after all, which happens after a backup of the database is restored.
     pub fn sweep(x: *Attachments, r: R) E!void {
+        try x.files.tidy(r);
         for (try x.b.write(r, dropLost, .{})) |a| x.remove(r, a) catch {};
         const now = Io.Clock.real.now(r.io);
         for (try x.used(r, x.own)) |f| {

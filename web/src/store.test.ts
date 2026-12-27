@@ -55,15 +55,15 @@ describe('changes by the person', () => {
   })
 
   it('show who a card is assigned to, by the name they have now', async () => {
-    const laura = { automated: false, name: 'Laura', personId: 'p1' }, who = () => shownBoard('b').value!.cards.get('l1')![0]!.assignee
+    const linda = { automated: false, name: 'Linda', personId: 'p1' }, who = () => shownBoard('b').value!.cards.get('l1')![0]!.assignee
     replies = [{ seq: 5 }]
-    assignCard('x', laura)
-    expect(who()?.name).toBe('Laura')
+    assignCard('x', linda)
+    expect(who()?.name).toBe('Linda')
     await settle()
     expect(sent).toEqual([{ method: 'PATCH', path: '/cards/x', body: { assignee: 'p1' } }])
-    internals.apply(event(5, { ...card('x', 'l1', 'a0'), assignee: laura }))
-    internals.apply({ seq: 6, type: 'person.updated', actor: laura, at: '', changes: [{ kind: 'person', id: 'p1', value: { id: 'p1', name: 'Laura B.', color: 'teal' } }] } as unknown as Event)
-    expect(who()).toMatchObject({ name: 'Laura B.', color: 'teal' })
+    internals.apply(event(5, { ...card('x', 'l1', 'a0'), assignee: linda }))
+    internals.apply({ seq: 6, type: 'person.updated', actor: linda, at: '', changes: [{ kind: 'person', id: 'p1', value: { id: 'p1', name: 'Linda B.', color: 'teal' } }] } as unknown as Event)
+    expect(who()).toMatchObject({ name: 'Linda B.', color: 'teal' })
     assignCard('x', undefined)
     expect(who()).toBeUndefined()
     await settle()
@@ -137,11 +137,11 @@ describe('live events', () => {
 })
 
 describe('who is writing', () => {
-  const laura = { name: 'Laura', automated: false, personId: 'p2' }, codex = { name: 'Codex', automated: true, personId: 'p2', agentId: 'a1' }
+  const linda = { name: 'Linda', automated: false, personId: 'p2' }, codex = { name: 'Codex', automated: true, personId: 'p2', agentId: 'a1' }
   it('is there until their comment is', () => {
-    signs.value = [{ cardId: 'x', who: laura, on: 'comment' }, { cardId: 'x', who: codex, on: 'thinking' }, { cardId: 'y', who: laura, on: 'comment' }]
-    internals.apply({ ...event(2, card('x', 'l1', 'a0')), type: 'comment.created', actor: laura } as unknown as Event)
-    expect(signs.value.map((s) => s.cardId + s.who.name)).toEqual(['xCodex', 'yLaura'])
+    signs.value = [{ cardId: 'x', who: linda, on: 'comment' }, { cardId: 'x', who: codex, on: 'thinking' }, { cardId: 'y', who: linda, on: 'comment' }]
+    internals.apply({ ...event(2, card('x', 'l1', 'a0')), type: 'comment.created', actor: linda } as unknown as Event)
+    expect(signs.value.map((s) => s.cardId + s.who.name)).toEqual(['xCodex', 'yLinda'])
     signs.value = []
   })
   it('is told once, and taken back only when nothing was sent', async () => {
@@ -218,7 +218,7 @@ describe('codes', () => {
 })
 
 describe('somebody else', () => {
-  const me = { id: 'me', name: 'Laura', color: 'blue' }, them = { id: 'them', name: 'Sam', color: 'rose' }
+  const me = { id: 'me', name: 'Linda', color: 'blue' }, them = { id: 'them', name: 'Sam', color: 'rose' }
   const about = (seq: number, type: string, changes: object[], more = {}) => internals.apply({ seq, type, boardId: 'b', actor: { name: 'Sam', personId: 'them', automated: false }, at: '', changes, ...more } as unknown as Event)
   beforeEach(() => {
     session.value = { state: 'open', person: me } as typeof session.value

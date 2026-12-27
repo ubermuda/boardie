@@ -1236,7 +1236,7 @@ pub const App = struct {
 
     /// Takes a file. Who sends it is known before anything of it is read.
     fn receive(app: *App, r: *Request, request: *const Incoming, card: []const u8, q: Query, h: Headers, peer: network.Address) upload.Problem!Reply {
-        const c = try app.enter(r, "POST", q, h, "", peer, true);
+        const c = try app.enter(r, "POST", q, h, "", peer);
         if (c.v.failed) return stranger(r);
         const actor = c.v.actor orelse return stranger(r);
         try actor.mayChange(r);
@@ -1265,7 +1265,7 @@ pub const App = struct {
 
     /// Takes a picture of whoever sends it.
     fn receiveFace(app: *App, r: *Request, request: *const Incoming, q: Query, h: Headers, peer: network.Address) upload.Problem!Reply {
-        var c = try app.enter(r, "PUT", q, h, "", peer, true);
+        var c = try app.enter(r, "PUT", q, h, "", peer);
         if (c.v.failed) return stranger(r);
         const actor = c.v.actor orelse return stranger(r);
         try actor.mayChange(r);
@@ -1565,7 +1565,7 @@ pub const App = struct {
     }
 
     /// Everything that comes before the answer to a request: who it is, and whether they may.
-    fn enter(app: *App, r: *Request, method: []const u8, q: Query, h: Headers, body: []const u8, peer: network.Address, counts: bool) E!Call {
+    fn enter(app: *App, r: *Request, method: []const u8, q: Query, h: Headers, body: []const u8, peer: network.Address) E!Call {
         const visit = h.visit(peer);
         const v = try app.identify(r, h, visit);
         if (h.authorization.len == 0) {
@@ -1576,8 +1576,7 @@ pub const App = struct {
         }
         const who = if (v.actor != null and v.actor.?.automated()) v.actor.?.agent.? else try app.counted(r, h, visit);
         // The reason a key was refused stays in the request.
-        // Pages aren't counted, only what they ask for.
-        if (counts) try app.requests.check(r, who, "Too many requests. Wait a moment and try again.");
+        try app.requests.check(r, who, "Too many requests. Wait a moment and try again.");
         try r.header("vary", if (h.authorization.len > 0) "Accept-Encoding" else "Cookie, Accept-Encoding");
         return .{ .app = app, .r = r, .h = h, .visit = visit, .v = v, .q = q, .body = body };
     }
@@ -1612,7 +1611,7 @@ pub const App = struct {
                 return .{ .kind = "text/html; charset=utf-8", .kept = try app.prepared(r, &app.reference_page, reference.html) };
             }
             if (eql(u8, path, "/api/openapi.json")) {
-                _ = try app.enter(r, method, query, h, body, peer, true);
+                _ = try app.enter(r, method, query, h, body, peer);
                 return .{ .kind = "application/openapi+json", .kept = try app.prepared(r, &app.reference_file, reference.openapi) };
             }
         }
@@ -1623,7 +1622,7 @@ pub const App = struct {
         const back = eql(u8, path, oidc.callback) and eql(u8, method, "GET");
         if (rest == null and !isPage(path) and !back) return nothing(r);
         if (rest) |x| if (Route.find(method, x).route == null) return nothing(r);
-        var c = try app.enter(r, method, query, h, body, peer, !isPage(path));
+        var c = try app.enter(r, method, query, h, body, peer);
         if (rest) |x| {
             var reply = try api(&c, method, x);
             reply.seq = r.seq;
@@ -1935,7 +1934,7 @@ pub const App = struct {
         // Listening starts first, so nothing falls between that and what is read.
         const news = app.boards.hub.join(app.io, app.streams_most) orelse return r.fail(503, too_busy, .{});
         errdefer app.boards.hub.leave(app.io);
-        const v = (try app.enter(r, "GET", q, h, "", peer, true)).v;
+        const v = (try app.enter(r, "GET", q, h, "", peer)).v;
         if (v.failed) return stranger(r);
         const actor = v.actor orelse return stranger(r);
         const c = try app.boards.db.read(r);
@@ -1996,6 +1995,7 @@ test {
     _ = @import("patient.zig");
     _ = following;
     _ = image;
+    _ = @import("files.zig");
     _ = upload;
     _ = Body;
     _ = @import("old.zig");

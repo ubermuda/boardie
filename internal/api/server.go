@@ -210,6 +210,12 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	w.Write([]byte("ok"))
 }
 
+// Page is what the pages of the web app go through. They come with data, so what goes for
+// the API goes for them too.
+func (s *Server) Page(next http.Handler) http.Handler {
+	return s.Identify(s.limit(s.room.Share(next)))
+}
+
 // limit counts requests for each agent, or as in clientKey. The router calls this once for
 // every route, so the counter they share is made in New.
 func (s *Server) limit(next http.Handler) http.Handler {

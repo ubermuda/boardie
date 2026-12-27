@@ -499,7 +499,8 @@ fn png(a: Allocator, bytes: []const u8) Error!Small {
     if (!fits or h[10] != 0 or h[11] != 0 or h[12] > 1) return error.BadImage;
     try check(p.width, p.height);
     const pieces = h[12] == 1;
-    if (pieces and p.width * p.height * 4 > most_memory) return error.BadImage;
+    // Two rows as they are in the file, and one with all colors. One that comes in pieces is there as a whole.
+    if (p.rowBytes(p.width) * 2 + p.width * 4 + (if (pieces) p.width * p.height * 4 else 0) > most_memory) return error.BadImage;
     while (true) {
         const before = rest;
         const x = Parts.part(&rest) orelse return error.BadImage;
@@ -740,5 +741,17 @@ test "broken images" {
         };
         @memcpy(b[0..head.len], head);
         if (shrink(t.allocator, t.allocator, kind, &b, i % 8 < 4)) |x| t.allocator.free(x);
+    }
+}
+
+test "a wide image" {
+    const t = std.testing;
+    var room: [1 << 20]u8 = undefined;
+    // Only what is counted decides, because nothing follows that could be read.
+    for ([_]struct { u32, u8, anyerror }{ .{ 20_000_000, 6, error.BadImage }, .{ 20_000, 6, error.ReadFailed } }) |x| {
+        var b = "\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR\x00\x00\x00\x00\x00\x00\x00\x01\x10\x06\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00IDAT\x00\x00\x00\x00".*;
+        std.mem.writeInt(u32, b[16..20], x[0], .big);
+        var fixed: std.heap.FixedBufferAllocator = .init(&room);
+        try t.expectError(x[2], png(fixed.allocator(), &b));
     }
 }

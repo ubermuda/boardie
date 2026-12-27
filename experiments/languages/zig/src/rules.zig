@@ -301,8 +301,9 @@ const Beginning = struct {
             try b.kept.writer.writeAll(held);
             try b.kept.writer.writeSplatAll(@constCast(data), splat);
         } else if (was <= most) {
+            const a = b.kept.allocator;
             b.kept.deinit();
-            b.kept = .init(b.kept.allocator);
+            b.kept = .init(a);
         }
         w.end = 0;
         return n;

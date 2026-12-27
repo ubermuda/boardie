@@ -13,7 +13,7 @@ const c = struct {
     extern fn sqlite3_prepare_v3(db: *Db, sql: [*]const u8, len: c_int, flags: c_uint, out: *?*Statement, tail: ?*anyopaque) c_int;
     extern fn sqlite3_step(s: *Statement) c_int;
     extern fn sqlite3_finalize(s: *Statement) c_int;
-    extern fn sqlite3_close(db: *Db) c_int;
+    extern fn sqlite3_close(db: ?*Db) c_int;
     extern fn sqlite3_column_count(s: *Statement) c_int;
     extern fn sqlite3_reset(s: *Statement) c_int;
     extern fn sqlite3_changes(db: *Db) c_int;
@@ -28,6 +28,9 @@ const c = struct {
     extern fn sqlite3_column_text(s: *Statement, i: c_int) ?[*]const u8;
     extern fn sqlite3_column_bytes(s: *Statement, i: c_int) c_int;
     extern fn sqlite3_create_function_v2(db: *Db, name: [*:0]const u8, args: c_int, flags: c_int, context: ?*anyopaque, f: *const fn (*Context, c_int, [*]*Value) callconv(.c) void, step: ?*anyopaque, final: ?*anyopaque, destroy: ?*anyopaque) c_int;
+    extern fn sqlite3_value_type(v: *Value) c_int;
+    extern fn sqlite3_hard_heap_limit64(n: i64) i64;
+    extern fn sqlite3_memory_used() i64;
     extern fn sqlite3_value_text(v: *Value) ?[*]const u8;
     extern fn sqlite3_value_bytes(v: *Value) c_int;
     extern fn sqlite3_result_text(x: *Context, v: [*]const u8, len: c_int, free: isize) void;
@@ -104,6 +107,8 @@ pub const Connection = struct {
 
     pub fn open(gpa: Allocator, path: [:0]const u8, write: bool) error{Closed}!Connection {
         var db: ?*c.Db = null;
+        // There can be one also when this fails.
+        errdefer _ = c.sqlite3_close(db);
         // Reading and writing, creating it, and no locks, as only one thread uses a connection at a time.
         if (c.sqlite3_open_v2(path, &db, 2 | 4 | 0x8000, null) != 0) return error.Closed;
         const settings =
@@ -123,6 +128,7 @@ pub const Connection = struct {
         const at = try std.fmt.allocPrintSentinel(gpa, "{f}", .{uri}, 0);
         defer gpa.free(at);
         var db: ?*c.Db = null;
+        errdefer _ = c.sqlite3_close(db);
         // Reading only, and the path is an address.
         if (c.sqlite3_open_v2(at, &db, 1 | 0x40 | 0x8000, null) != 0) return error.Closed;
         return .{ .db = db.?, .gpa = gpa };
@@ -261,7 +267,10 @@ fn column(a: Allocator, comptime T: type, s: *c.Statement, i: *c_int) Allocator.
         model.Raw => return .{ .text = try column(a, []const u8, s, i) },
         []const u8 => {
             defer i.* += 1;
-            const p = c.sqlite3_column_text(s, i.*) orelse return "";
+            // There is also no text when the memory for it runs out. That must not look like an empty one,
+            // because it could be saved.
+            if (c.sqlite3_column_type(s, i.*) == c.null_type) return "";
+            const p = c.sqlite3_column_text(s, i.*) orelse return error.OutOfMemory;
             return a.dupe(u8, p[0..@intCast(c.sqlite3_column_bytes(s, i.*))]);
         },
         Blob => return .{ .bytes = try column(a, []const u8, s, i) },
@@ -297,11 +306,43 @@ fn column(a: Allocator, comptime T: type, s: *c.Statement, i: *c_int) Allocator.
 
 /// Text in small letters, for searching.
 fn fold(x: *c.Context, _: c_int, args: [*]*c.Value) callconv(.c) void {
-    const p = c.sqlite3_value_text(args[0]) orelse return c.sqlite3_result_text(x, "", 0, 0);
+    if (c.sqlite3_value_type(args[0]) == c.null_type) return c.sqlite3_result_text(x, "", 0, 0);
+    const p = c.sqlite3_value_text(args[0]) orelse return c.sqlite3_result_error_nomem(x);
     const text = p[0..@intCast(c.sqlite3_value_bytes(args[0]))];
     var arena: std.heap.ArenaAllocator = .init(std.heap.smp_allocator);
     defer arena.deinit();
     const out = rules.lower(arena.allocator(), text) catch return c.sqlite3_result_error_nomem(x);
     // SQLite makes its own copy.
     c.sqlite3_result_text(x, out.ptr, @intCast(out.len), -1);
+}
+
+test "text when there is no memory for it" {
+    const t = std.testing;
+    var arena: std.heap.ArenaAllocator = .init(t.allocator);
+    defer arena.deinit();
+    var r: Request = .{ .io = t.io, .a = arena.allocator() };
+    var db: Connection = try .open(t.allocator, ":memory:", true);
+    defer db.close();
+    // So that it takes memory to read text.
+    try db.script(&r, "PRAGMA encoding = 'UTF-16le'; CREATE TABLE x AS SELECT hex(zeroblob(500000)) AS y");
+    try t.expectEqualStrings("", (try db.maybe(&r, []const u8, "SELECT NULL", .{})).?);
+    try t.expectEqualStrings("", (try db.maybe(&r, []const u8, "SELECT x''", .{})).?);
+    try t.expectEqualStrings("", (try db.maybe(&r, []const u8, "SELECT fold(NULL)", .{})).?);
+    try t.expectEqualStrings("a", (try db.maybe(&r, []const u8, "SELECT fold('A')", .{})).?);
+    try t.expectEqual(1_000_000, (try db.maybe(&r, []const u8, "SELECT y FROM x", .{})).?.len);
+    // Enough to find the row, which is 2 MB.
+    _ = c.sqlite3_hard_heap_limit64(c.sqlite3_memory_used() + 3_000_000);
+    defer _ = c.sqlite3_hard_heap_limit64(0);
+    try t.expectError(error.OutOfMemory, db.maybe(&r, []const u8, "SELECT y FROM x", .{}));
+    try t.expectError(error.OutOfMemory, db.all(&r, ?[]const u8, "SELECT y FROM x ", .{}));
+}
+
+test "a connection that can't be set up" {
+    const t = std.testing;
+    const before = c.sqlite3_memory_used();
+    for (0..10) |_| {
+        try t.expectError(error.Closed, Connection.open(t.allocator, "/", true));
+        try t.expectError(error.Closed, Connection.openCopy(t.allocator, "/nothing/here"));
+    }
+    try t.expectEqual(before, c.sqlite3_memory_used());
 }

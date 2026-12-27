@@ -17,6 +17,11 @@ const App = main.App;
 const Connection = @import("lobby.zig").Connection;
 const Request = rules.Request;
 
+/// What is read for one that is behind, in bytes. The last event may go over it.
+const most_at_once = 256 << 10;
+/// What may wait for everybody who follows. Whoever is slow then has to come back, and goes on from there.
+const most_waiting = 64 << 20;
+
 pub const Stream = struct {
     app: *App,
     /// Holds all of it.
@@ -54,6 +59,8 @@ pub const Stream = struct {
     place: usize = 0,
     /// What was told of who is busy on a card.
     signs: u64 = 0,
+    /// The memory for what is waiting, as it was counted.
+    counted: usize = 0,
     next: ?*Stream = null,
 
     pub fn leave(s: *Stream) void {
@@ -61,7 +68,20 @@ pub const Stream = struct {
         const gpa = s.app.gpa;
         gpa.free(s.on.on);
         s.waiting.deinit(gpa);
+        _ = s.app.streams.waiting.fetchSub(s.counted, .monotonic);
         s.keep.promote(gpa).deinit();
+    }
+
+    /// Counts the memory for what is waiting, and says whether there is enough for everybody.
+    fn count(s: *Stream) bool {
+        const size, const all = .{ s.waiting.capacity, &s.app.streams.waiting };
+        defer s.counted = size;
+        if (size <= s.counted) {
+            _ = all.fetchSub(s.counted - size, .monotonic);
+            return true;
+        }
+        const more = size - s.counted;
+        return all.fetchAdd(more, .monotonic) + more <= most_waiting;
     }
 
     /// The beginning of the answer, still by the thread of the connection.
@@ -165,14 +185,13 @@ pub const Stream = struct {
 
     /// Takes the next events from the database.
     fn catchUp(s: *Stream) !void {
-        const most = 50;
         var arena = s.app.takeArena();
         defer s.app.giveArena(arena);
         var r: Request = .{ .io = s.app.io, .a = arena.allocator() };
         const rows, const last = read: {
             const c = try s.app.boards.db.read(&r);
             defer s.app.boards.db.done(&r, c);
-            break :read .{ try store.eventsSince(c, &r, s.owner, s.after, most), try store.lastSeq(c, &r, s.owner) };
+            break :read .{ try store.eventsSince(c, &r, s.owner, s.after, 50, most_at_once), try store.lastSeq(c, &r, s.owner) };
         };
         if (if (rows.len > 0) rows[0].seq != s.after + 1 else last != s.after) {
             s.after = last;
@@ -199,7 +218,7 @@ pub const Stream = struct {
                 return;
             }
         }
-        s.behind = rows.len == most;
+        s.behind = s.after < last;
     }
 
     /// Whether it is the last thing that somebody who follows one board hears.
@@ -261,6 +280,8 @@ pub const Streams = struct {
     asked: std.atomic.Value(bool) = .init(false),
     /// The last one for which it was looked up.
     looked: std.atomic.Value(u64) = .init(0),
+    /// The memory for what waits for everybody.
+    waiting: std.atomic.Value(usize) = .init(0),
     broken: Line = .{},
     work: Io.Semaphore = .{},
     mended: Line = .{},
@@ -303,6 +324,10 @@ pub const Streams = struct {
             s.mend() catch {
                 s.over = true;
             };
+            if (!s.count()) {
+                close(s);
+                continue;
+            }
             t.mended.add(io, s);
             t.app.boards.hub.ring();
         }
@@ -389,7 +414,11 @@ pub const Streams = struct {
                 const next = @min(s.checked, s.said) + heartbeat;
                 if (next > time) {
                     due = @min(due, next);
-                } else if (s.waiting.items.len == 0) t.mend(s);
+                } else if (s.waiting.items.len == 0) {
+                    t.mend(s);
+                } else if (s.said + heartbeat > time) {
+                    due = @min(due, s.said + heartbeat);
+                } else t.end(s); // they take nothing any more
             }
         }
     }
@@ -481,7 +510,10 @@ pub const Streams = struct {
         if (s.checks < t.news.checks) s.doubted = true;
         if (s.over) s.waiting.appendSlice(t.app.gpa, "0\r\n\r\n") catch return t.end(s);
         if (s.doubted and !s.over) return t.mend(s);
-        if (s.waiting.items.len > 0) return t.push(s);
+        if (s.waiting.items.len > 0) {
+            s.said = now(t.app.io);
+            return t.push(s);
+        }
         if (s.behind) t.mend(s) else t.tellSigns(s);
     }
 
@@ -496,11 +528,15 @@ pub const Streams = struct {
     }
 
     fn send(t: *Streams, s: *Stream, bytes: []const u8) void {
-        if (s.waiting.items.len > 0) return s.waiting.appendSlice(t.app.gpa, bytes) catch t.end(s);
+        if (s.waiting.items.len > 0) {
+            s.waiting.appendSlice(t.app.gpa, bytes) catch return t.end(s);
+            return if (!s.count()) t.end(s);
+        }
         const sent = put(s, bytes) catch return t.end(s);
         s.said = now(t.app.io);
         if (sent == bytes.len) return;
         s.waiting.appendSlice(t.app.gpa, bytes[sent..]) catch return t.end(s);
+        if (!s.count()) return t.end(s);
         t.control(linux.EPOLL.CTL_MOD, s.socket.socket.handle, linux.EPOLL.IN | linux.EPOLL.RDHUP | linux.EPOLL.OUT, s) catch t.end(s);
     }
 
@@ -513,6 +549,7 @@ pub const Streams = struct {
         t.control(linux.EPOLL.CTL_MOD, s.socket.socket.handle, linux.EPOLL.IN | linux.EPOLL.RDHUP | if (left) @as(u32, linux.EPOLL.OUT) else 0, s) catch return t.end(s);
         if (left) return;
         s.waiting.clearAndFree(t.app.gpa);
+        _ = s.count();
         if (s.over) {
             // The connection can be used for something else.
             const socket = s.socket;

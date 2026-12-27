@@ -108,10 +108,11 @@ pub const Hub = struct {
         h.ring();
     }
 
-    /// Says that somebody follows, so that what is new is kept.
-    pub fn join(h: *Hub, io: Io) Follower {
+    /// Says that somebody follows, so that what is new is kept. There may be only so many.
+    pub fn join(h: *Hub, io: Io, most: usize) ?Follower {
         h.lock.lockUncancelable(io);
         defer h.lock.unlock(io);
+        if (h.followers >= most) return null;
         h.followers += 1;
         return .{ .hub = h, .next = h.count, .checks = h.checks, .gaps = h.gaps };
     }

@@ -1933,9 +1933,8 @@ pub const App = struct {
 
     fn follow(app: *App, r: *Request, h: Headers, q: Query, peer: network.Address) E!*Stream {
         // Listening starts first, so nothing falls between that and what is read.
-        const news = app.boards.hub.join(app.io);
+        const news = app.boards.hub.join(app.io, app.streams_most) orelse return r.fail(503, too_busy, .{});
         errdefer app.boards.hub.leave(app.io);
-        if (app.boards.hub.followers > app.streams_most) return r.fail(503, "The server is busy. Wait a moment and try again.", .{});
         const v = (try app.enter(r, "GET", q, h, "", peer, true)).v;
         if (v.failed) return stranger(r);
         const actor = v.actor orelse return stranger(r);
@@ -1993,6 +1992,9 @@ test {
     _ = browsers;
     _ = signs;
     _ = @import("copy.zig");
+    _ = @import("sqlite.zig");
+    _ = @import("patient.zig");
+    _ = following;
     _ = image;
     _ = upload;
     _ = Body;

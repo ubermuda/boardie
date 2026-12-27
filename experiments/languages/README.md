@@ -93,12 +93,15 @@ What is not the same:
 - It has limits that Go doesn't have, to keep its memory small: 10,000 connections that wait, 10,000 that
   follow, 256 requests at a time, and 192 MB for all of them together. Too large for that moment means
   waiting up to 15 seconds, and then the answer to try again. When too many wait, the oldest have to go.
+  News that waits for those who follow takes 64 MB at most, and whoever reads none of it is let go.
   Without signing in, 64 KB is the most a request can send.
 - **It is less safe than Go.** In Go, reading memory that was given back is impossible. Here it happened
   twice during the work, both times in the live updates. A first review found four ways to stop the server
-  from outside, three of them without signing in, and looking further found a few more. They are fixed, and
-  `broken.mjs` tests them. The program is built with safety checks (`safe`): a wrong index or a number that
-  gets too large stops it, instead of going on with the wrong memory. That doesn't catch everything.
+  from outside, three of them without signing in, and looking further found a few more. A second one, about
+  memory, found eight, of which three could use up all of it. They are fixed, and `broken.mjs` tests what
+  came from outside. The program is built with safety checks (`safe`): a wrong index or a number that
+  gets too large stops it, instead of going on with the wrong memory. That doesn't catch everything. The image can't be
+  built from a program without them.
 
 Of Go's tests of the app, all but two pass on it with SQLite, and all but one with PostgreSQL. The others read the log
 of the Go program, or need a second server on one SQLite file.

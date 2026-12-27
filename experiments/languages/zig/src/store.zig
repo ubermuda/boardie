@@ -115,10 +115,15 @@ pub fn askToCheck(c: C, r: R) E!void {
 
 pub const Saved = struct { seq: i64, payload: []const u8 };
 
-pub fn eventsSince(c: C, r: R, owner: Id, seq: i64, limit: i64) E![]Saved {
-    const all = try c.all(r, Saved, "SELECT seq, payload FROM events WHERE owner_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3", .{ owner, seq, limit });
+/// The next events, but no more than so many, and none after the first that goes over so many bytes.
+pub fn eventsSince(c: C, r: R, owner: Id, seq: i64, limit: i64, bytes: i64) E![]Saved {
+    const all = try c.all(r, Saved, comptime .{ .sqlite = nextEvents("payload"), .postgres = db.post(nextEvents("payload::text")) }, .{ owner, seq, limit, bytes });
     for (all) |*e| e.payload = try inOrder(c, r, e.payload);
     return all;
+}
+
+fn nextEvents(comptime text: []const u8) [:0]const u8 {
+    return "SELECT seq, payload FROM (SELECT seq, payload, sum(size) OVER (ORDER BY seq) - size AS ahead FROM (SELECT seq, payload, octet_length(" ++ text ++ ") AS size FROM events WHERE owner_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3) e) f WHERE ahead < ?4 ORDER BY seq";
 }
 
 fn inOrder(c: C, r: R, payload: []const u8) E![]const u8 {

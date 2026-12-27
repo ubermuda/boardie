@@ -213,7 +213,7 @@ pub fn main(init: std.process.Init) !void {
         .restore => p.restore(),
         .assets => p.assets(),
         .health => p.health(),
-        .version => p.say("{s}{s}\n", .{ build.version, if (build.commit.len > 0) " (" ++ build.commit[0..@min(7, build.commit.len)] ++ ")" else "" }),
+        .version => p.say("{s}{s}{s}\n", .{ build.version, if (build.commit.len > 0) " (" ++ build.commit[0..@min(7, build.commit.len)] ++ ")" else "", if (std.debug.runtime_safety) "" else ", without safety checks" }),
     }) catch |e| {
         switch (e) {
             // It said why.

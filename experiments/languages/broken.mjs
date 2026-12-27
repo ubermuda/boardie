@@ -217,6 +217,10 @@ await crowd('a page that nobody takes', 1500, `GET /api/openapi.json HTTP/1.1\r\
 await crowd('a compressed page that nobody takes', 1500, `GET / HTTP/1.1\r\n${H}Accept-Encoding: gzip\r\n\r\n`.repeat(20), 300, false)
 await crowd('the API reference that nobody takes', 1500, `GET /api HTTP/1.1\r\n${H}Accept-Encoding: gzip\r\n\r\n`.repeat(20), 300, false)
 await crowd('a large board that nobody takes', 600, `GET /api/v1/boards/${k.boards[5000]?.id ?? k.boards[1000].id} HTTP/1.1\r\n${H}${key}\r\n`, 300, false)
+// They follow from some time ago, when there was a lot to tell.
+for (let i = 0; i < 60; i++) await s.send('POST', `/api/v1/cards/${k.boards[50].cards[1]}/comments`, { text: 'a'.repeat(49_000) })
+const seq = (await s.send('GET', '/api/v1/boards/' + k.boards[50].id)).json.seq
+await crowd('much news that nobody takes', 1500, `GET /api/v1/events?after=${seq - 60} HTTP/1.1\r\n${H}${key}\r\n`, 300, false)
 
 await s.stop()
 console.log(wrong ? `${wrong} went wrong` : 'nothing went wrong')

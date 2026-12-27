@@ -23,6 +23,9 @@ const Library = struct {
     PQerrorMessage: *const fn (*Conn) callconv(.c) [*:0]const u8,
     PQprepare: *const fn (*Conn, [*:0]const u8, [*:0]const u8, c_int, ?*const anyopaque) callconv(.c) ?*Result,
     PQexecPrepared: *const fn (*Conn, [*:0]const u8, c_int, [*]const ?[*]const u8, [*]const c_int, [*]const c_int, c_int) callconv(.c) ?*Result,
+    PQsendQueryPrepared: *const fn (*Conn, [*:0]const u8, c_int, [*]const ?[*]const u8, [*]const c_int, [*]const c_int, c_int) callconv(.c) c_int,
+    PQsetSingleRowMode: *const fn (*Conn) callconv(.c) c_int,
+    PQgetResult: *const fn (*Conn) callconv(.c) ?*Result,
     PQexecParams: *const fn (*Conn, [*:0]const u8, c_int, ?*const anyopaque, [*]const ?[*:0]const u8, ?*const anyopaque, ?*const anyopaque, c_int) callconv(.c) ?*Result,
     PQnfields: *const fn (*Result) callconv(.c) c_int,
     PQexec: *const fn (*Conn, [*:0]const u8) callconv(.c) ?*Result,
@@ -84,6 +87,7 @@ const ok = 0;
 const idle = 0;
 const command_ok = 1;
 const tuples_ok = 2;
+const one_row = 9;
 
 /// The numbers that PostgreSQL has for types.
 const oid = struct {
@@ -100,6 +104,8 @@ pub const Connection = struct {
     gpa: Allocator,
     /// Statements that were prepared, by the address of their SQL, which is part of the program.
     prepared: std.AutoHashMapUnmanaged(usize, void) = .empty,
+    /// What PostgreSQL calls this connection. Another thread asks for it, while it may be made again.
+    pid: std.atomic.Value(c_int) = .init(0),
 
     pub fn open(gpa: Allocator, url: [:0]const u8) error{Closed}!Connection {
         const conn = pq.PQconnectdb(url) orelse return error.Closed;
@@ -115,6 +121,7 @@ pub const Connection = struct {
     }
 
     fn settle(self: *Connection) void {
+        self.pid.store(pq.PQbackendPID(self.conn), .release);
         pq.PQclear(pq.PQexec(self.conn, "SET client_encoding TO 'UTF8'; SET client_min_messages TO warning"));
     }
 
@@ -130,7 +137,7 @@ pub const Connection = struct {
             while (pq.PQnotifies(self.conn)) |n| {
                 defer pq.PQfreemem(n);
                 // This server told its own followers already.
-                if (n.from == pq.PQbackendPID(writer.conn)) continue;
+                if (n.from == writer.pid.load(.acquire)) continue;
                 // Without an owner, access may have ended for somebody.
                 if (n.text[0] == ' ') hub.recheck(r.io) else hub.look(r.io);
             }
@@ -200,24 +207,34 @@ pub const Connection = struct {
         };
     }
 
-    fn query(self: *Connection, r: *Request, comptime what: []const u8, comptime sql: [:0]const u8, args: anytype) Error!*Result {
-        var b: [24]u8 = undefined;
-        const name = std.fmt.bufPrintSentinel(&b, "s{x}", .{@intFromPtr(sql.ptr)}, 0) catch unreachable;
+    /// A statement with its values.
+    fn Asked(comptime n: usize) type {
+        return struct { name: [24:0]u8, values: [n + 1]?[*]const u8, lengths: [n + 1]c_int, formats: [n + 1]c_int };
+    }
+
+    fn prepare(self: *Connection, r: *Request, comptime sql: [:0]const u8, args: anytype) Error!Asked(args.len) {
+        var out: Asked(args.len) = undefined;
+        const name = std.fmt.bufPrintSentinel(&out.name, "s{x}", .{@intFromPtr(sql.ptr)}, 0) catch unreachable;
         if (!self.prepared.contains(@intFromPtr(sql.ptr))) {
+            // First, because PostgreSQL refuses to prepare the same one again.
+            try self.prepared.ensureUnusedCapacity(self.gpa, 1);
             const result = pq.PQprepare(self.conn, name, sql, 0, null);
             defer pq.PQclear(result);
             if (pq.PQresultStatus(result) != command_ok) return self.wrong(r, result, "");
-            try self.prepared.put(self.gpa, @intFromPtr(sql.ptr), {});
+            self.prepared.putAssumeCapacity(@intFromPtr(sql.ptr), {});
         }
-        var values: [args.len + 1]?[*]const u8 = undefined;
-        var lengths: [args.len + 1]c_int = undefined;
-        var formats: [args.len + 1]c_int = undefined;
         inline for (args, 0..) |v, i| {
             const x = try bind(r, v);
-            values[i], lengths[i], formats[i] = .{ x.p, x.len, x.binary };
+            out.values[i], out.lengths[i], out.formats[i] = .{ x.p, x.len, x.binary };
         }
+        return out;
+    }
+
+    /// For one row at most.
+    fn query(self: *Connection, r: *Request, comptime what: []const u8, comptime sql: [:0]const u8, args: anytype) Error!*Result {
+        const x = try self.prepare(r, sql, args);
         // Answers come in binary.
-        const result = pq.PQexecPrepared(self.conn, name, args.len, &values, &lengths, &formats, 1);
+        const result = pq.PQexecPrepared(self.conn, &x.name, args.len, &x.values, &x.lengths, &x.formats, 1);
         errdefer pq.PQclear(result);
         return switch (pq.PQresultStatus(result)) {
             command_ok, tuples_ok => result.?,
@@ -268,15 +285,27 @@ pub const Connection = struct {
         pq.PQclear(try self.query(r, what, sql, args));
     }
 
+    /// The rows come one by one. Otherwise the library takes memory for all of them, which nothing counts.
     pub fn all(self: *Connection, r: *Request, comptime T: type, comptime sql: [:0]const u8, args: anytype) Error![]T {
-        const result = try self.query(r, "", sql, args);
-        defer pq.PQclear(result);
-        const out = try r.a.alloc(T, @intCast(pq.PQntuples(result)));
-        for (out, 0..) |*x, i| {
-            var row: Row = .{ .result = result, .row = @intCast(i) };
-            x.* = try row.next(r.a, T);
+        const x = try self.prepare(r, sql, args);
+        if (pq.PQsendQueryPrepared(self.conn, &x.name, args.len, &x.values, &x.lengths, &x.formats, 1) != 1) return self.failed(r);
+        // Nothing else can be asked before the end of the answer.
+        defer while (pq.PQgetResult(self.conn)) |rest| pq.PQclear(rest);
+        if (pq.PQsetSingleRowMode(self.conn) != 1) return self.failed(r);
+        var out: std.ArrayList(T) = .empty;
+        while (pq.PQgetResult(self.conn)) |result| {
+            defer pq.PQclear(result);
+            switch (pq.PQresultStatus(result)) {
+                one_row => {
+                    var row: Row = .{ .result = result, .row = 0 };
+                    try out.append(r.a, try row.next(r.a, T));
+                },
+                // After the last one.
+                tuples_ok => {},
+                else => return self.wrong(r, result, ""),
+            }
         }
-        return out;
+        return out.items;
     }
 
     pub fn maybe(self: *Connection, r: *Request, comptime T: type, comptime sql: [:0]const u8, args: anytype) Error!?T {

@@ -8,6 +8,8 @@ FROM alpine:3.25
 COPY --from=postgres /out/lib/ /usr/lib/
 COPY --from=postgres --chown=65532:65532 /out/data /data
 COPY boardie /usr/local/bin/boardie
+# A wrong index must end the program, and not read what is somebody else's.
+RUN boardie version && ! boardie version | grep "without safety checks"
 USER 65532
 VOLUME /data/files
 EXPOSE 8080

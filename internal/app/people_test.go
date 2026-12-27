@@ -25,6 +25,7 @@ type person struct {
 	who
 	Email       string
 	CanSignIn   *bool
+	LockedOut   bool
 	InviteUntil *string
 	OnlyAdminOf int
 }
@@ -311,6 +312,39 @@ func TestInviteWithOpenIDConnect(t *testing.T) {
 	if to := p.visit(again, false); to != "/" || again.session().Person.Name != "Noor" {
 		t.Fatal(to)
 	}
+}
+
+// Whoever only signed in with a provider that isn't there any more gets a new link.
+func TestLockedOut(t *testing.T) {
+	p := startProvider(t)
+	in, owner := trusting(t, p.set)
+	owner.ok("PUT", "/api/v1/password", obj{"email": "sam@example.com", "password": password}, nil)
+	id, code := owner.invite("Noor")
+	noor := in.from(outside)
+	p.invite, p.subject = code, "noor"
+	p.visit(noor, false)
+	noor.want("open")
+	if owner.people()["Noor"].LockedOut {
+		t.Fatal("the provider is still there")
+	}
+	owner.fails(409, "POST", "/api/v1/people/"+id+"/invite", nil)
+
+	in.app.Access.Issuer = "https://another.example"
+	if n := owner.people()["Noor"]; !n.LockedOut || !*n.CanSignIn {
+		t.Fatalf("%+v", n)
+	}
+	in.from(home).fails(401, "POST", "/api/v1/people/"+id+"/pick", obj{}) // still nobody else
+	var link struct{ URL string }
+	owner.ok("POST", "/api/v1/people/"+id+"/invite", nil, &link)
+	join := "/api/v1/invites/" + strings.TrimPrefix(link.URL, in.url+"/join/") + "/join"
+	again := in.from(home)
+	again.fails(422, "POST", join, obj{"name": "Noor"})
+	again.ok("POST", join, obj{"email": "noor@example.com", "password": password}, nil)
+	again.want("open")
+	if n := owner.people()["Noor"]; n.LockedOut {
+		t.Fatalf("%+v", n)
+	}
+	noor.want("signed-out") // where they were before
 }
 
 func TestPictures(t *testing.T) {

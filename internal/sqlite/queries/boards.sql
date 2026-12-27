@@ -16,6 +16,19 @@ SELECT s.payload FROM (
     FROM (SELECT payload, seq FROM events WHERE owner_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3) e
 ) s WHERE s.before < CAST(sqlc.arg(size) AS integer) ORDER BY s.seq;
 
+-- name: EventsAbout :many
+-- Those with a value of one of some things, or on one of these as a card. ids is a JSON list.
+SELECT seq FROM events
+WHERE owner_id = sqlc.arg(owner_id) AND seq < sqlc.arg(before)
+  AND (payload ->> 'cardId' IN (SELECT value FROM json_each(CAST(sqlc.arg(ids) AS text)))
+    OR EXISTS (SELECT 1 FROM json_each(payload, '$.changes') c WHERE c.value ->> 'id' IN (SELECT value FROM json_each(CAST(sqlc.arg(ids) AS text)))));
+
+-- name: Event :one
+SELECT payload FROM events WHERE owner_id = sqlc.arg(owner_id) AND seq = sqlc.arg(seq);
+
+-- name: UpdateEvent :exec
+UPDATE events SET payload = sqlc.arg(payload) WHERE owner_id = sqlc.arg(owner_id) AND seq = sqlc.arg(seq);
+
 -- name: EventsTold :many
 SELECT CAST(json_remove(payload, '$.changes') AS text) AS payload FROM events
 WHERE owner_id = sqlc.arg(owner_id) AND seq > sqlc.arg(after) AND seq < sqlc.arg(before) AND payload ->> 'boardId' = CAST(sqlc.arg(board) AS text) AND payload ->> 'did' IS NOT NULL
@@ -114,6 +127,9 @@ INSERT INTO lists (id, board_id, name, color, card_limit, collapsed, position, s
 
 -- name: UpdateList :exec
 UPDATE lists SET name = ?2, color = ?3, card_limit = ?4, collapsed = ?5, position = ?6, archived_at = ?7, show_last = ?8, show_days = ?9 WHERE id = ?1;
+
+-- name: CardsIn :many
+SELECT id FROM cards WHERE list_id = ?1 ORDER BY id;
 
 -- name: DeleteList :exec
 DELETE FROM lists WHERE id = ?1;

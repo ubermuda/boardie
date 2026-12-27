@@ -572,6 +572,30 @@ func (q *Queries) Cards(ctx context.Context, boardID core.ID) ([]CardsRow, error
 	return items, nil
 }
 
+const cardsIn = `-- name: CardsIn :many
+SELECT id FROM cards WHERE list_id = $1 ORDER BY id
+`
+
+func (q *Queries) CardsIn(ctx context.Context, listID core.ID) ([]core.ID, error) {
+	rows, err := q.db.Query(ctx, cardsIn, listID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []core.ID
+	for rows.Next() {
+		var id core.ID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const checklist = `-- name: Checklist :one
 SELECT k.id, k.card_id, k.name, k.position FROM checklists k JOIN cards c ON c.id = k.card_id JOIN board_people m ON m.board_id = c.board_id
 WHERE m.person_id = $1 AND k.id = $2
@@ -886,6 +910,56 @@ func (q *Queries) DescriptionsSize(ctx context.Context, listID core.ID) (int64, 
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const event = `-- name: Event :one
+SELECT payload FROM events WHERE owner_id = $1 AND seq = $2
+`
+
+type EventParams struct {
+	OwnerID core.ID
+	Seq     int64
+}
+
+func (q *Queries) Event(ctx context.Context, arg EventParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, event, arg.OwnerID, arg.Seq)
+	var payload []byte
+	err := row.Scan(&payload)
+	return payload, err
+}
+
+const eventsAbout = `-- name: EventsAbout :many
+SELECT seq FROM events
+WHERE owner_id = $1 AND seq < $2
+  AND (payload->>'cardId' = ANY($3::text[])
+    OR EXISTS (SELECT 1 FROM jsonb_array_elements(payload->'changes') c WHERE c->>'id' = ANY($3::text[])))
+`
+
+type EventsAboutParams struct {
+	OwnerID core.ID
+	Before  int64
+	Ids     []string
+}
+
+// Those with a value of one of some things, or on one of these as a card.
+func (q *Queries) EventsAbout(ctx context.Context, arg EventsAboutParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, eventsAbout, arg.OwnerID, arg.Before, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var seq int64
+		if err := rows.Scan(&seq); err != nil {
+			return nil, err
+		}
+		items = append(items, seq)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const eventsSince = `-- name: EventsSince :many
@@ -1984,6 +2058,21 @@ type UpdateCommentParams struct {
 
 func (q *Queries) UpdateComment(ctx context.Context, arg UpdateCommentParams) error {
 	_, err := q.db.Exec(ctx, updateComment, arg.ID, arg.Text, arg.EditedAt)
+	return err
+}
+
+const updateEvent = `-- name: UpdateEvent :exec
+UPDATE events SET payload = $1 WHERE owner_id = $2 AND seq = $3
+`
+
+type UpdateEventParams struct {
+	Payload []byte
+	OwnerID core.ID
+	Seq     int64
+}
+
+func (q *Queries) UpdateEvent(ctx context.Context, arg UpdateEventParams) error {
+	_, err := q.db.Exec(ctx, updateEvent, arg.Payload, arg.OwnerID, arg.Seq)
 	return err
 }
 

@@ -105,6 +105,46 @@ func Set(kind string, id ID, v any) Change {
 
 func Gone(kind string, id ID) Change { return Change{Kind: kind, ID: id} }
 
+// Deletes says whether an event is the end of something that others hold texts of.
+func (e Event) Deletes() bool {
+	return slices.ContainsFunc(e.Changes, func(c Change) bool { return c.gone() })
+}
+
+func (c Change) gone() bool {
+	return c.Value == nil && slices.Contains([]string{"card", "checklist", "item", "comment", "attachment"}, c.Kind)
+}
+
+// About returns the things to look for in earlier events when this one deletes something.
+func (e Event) About() []string {
+	var ids []string
+	for _, c := range e.Changes {
+		if c.gone() {
+			ids = append(ids, string(c.ID))
+		}
+	}
+	return ids
+}
+
+// Without returns an event as it is once a later one has deleted things: without their
+// values and texts, so that nobody can read them back. changed is false when it had none.
+func (e Event) Without(later Event) (kept Event, changed bool) {
+	gone := func(id ID) bool {
+		return id != "" && slices.ContainsFunc(later.Changes, func(c Change) bool { return c.gone() && c.ID == id })
+	}
+	card := gone(e.CardID)
+	kept = e
+	kept.Changes = []Change{}
+	for _, c := range e.Changes {
+		if c.Value == nil || !gone(c.ID) && (!card || slices.Contains([]string{"board", "list", "card", "member"}, c.Kind)) {
+			kept.Changes = append(kept.Changes, c)
+		}
+	}
+	if card || gone(e.Comment) {
+		kept.Excerpt = ""
+	}
+	return kept, kept.Excerpt != e.Excerpt || len(kept.Changes) != len(e.Changes)
+}
+
 // Transactor runs work as one unit. Calls nest: an inner call joins the outer one.
 type Transactor interface {
 	// InTx runs changes. Others wait until it ends, so fn uses only the
@@ -120,6 +160,8 @@ type Journal interface {
 	// so events are numbered in the order they become visible.
 	Lock(ctx context.Context, owner ID) error
 	Append(ctx context.Context, owner ID, e Event) (Event, error)
+	// Forget rewrites the events before one that deletes something, see Event.Without.
+	Forget(ctx context.Context, owner ID, e Event) error
 	LastSeq(ctx context.Context, owner ID) (int64, error)
 	// Since returns events after seq, at most limit, and none after they are size bytes
 	// together. ok is false when some have been pruned.
@@ -175,6 +217,11 @@ func Publish(ctx context.Context, j Journal, a Actor, e Event) error {
 	e, err := j.Append(ctx, a.OwnerID, e)
 	if err != nil {
 		return err
+	}
+	if e.Deletes() {
+		if err := j.Forget(ctx, a.OwnerID, e); err != nil {
+			return err
+		}
 	}
 	// The caller waits for this one in their live stream, so it has to get there.
 	if r, ok := ctx.Value(receiptKey{}).(*Receipt); ok && (len(e.To) == 0 || slices.Contains(e.To, a.PersonID)) {

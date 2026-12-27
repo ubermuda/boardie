@@ -182,7 +182,11 @@ type credentials struct {
 func (s *Server) slow(op huma.Operation, l *httprate.RateLimiter) huma.Operation {
 	op.Middlewares = append(op.Middlewares, func(ctx huma.Context, next func(huma.Context)) {
 		r, w := humachi.Unwrap(ctx)
-		if !l.RespondOnLimit(w, r, s.attemptKey(r)) {
+		key, familiar := s.attemptKey(r)
+		if familiar {
+			ctx = huma.WithContext(ctx, access.WithFamiliar(ctx.Context()))
+		}
+		if !l.RespondOnLimit(w, r, key) {
 			next(ctx)
 		}
 	})

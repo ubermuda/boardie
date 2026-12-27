@@ -872,8 +872,15 @@ func (s *Service) DeleteList(ctx context.Context, id core.ID) error {
 		if l.ArchivedAt == nil {
 			return core.Conflict(archiveFirst)
 		}
+		cards, err := s.store.CardsIn(ctx, l.ID)
+		if err != nil {
+			return err
+		}
 		w.list = l.ID
 		w.gone("list", l.ID)
+		for _, c := range cards {
+			w.gone("card", c)
+		}
 		w.tell("deleted the list " + short(l.Name))
 		return s.store.DeleteList(ctx, l.ID)
 	})

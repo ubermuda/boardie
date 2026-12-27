@@ -52,3 +52,21 @@ func TestLongTextsAreNotAllKeptInMemory(t *testing.T) {
 		}
 	}
 }
+
+func TestDeletedTextsLeaveMemory(t *testing.T) {
+	comment := func(id core.ID) core.Event {
+		return core.Event{CardID: "c", Comment: id, Excerpt: "text", Changes: []core.Change{core.Set("comment", id, "text"), core.Set("card", "c", "front")}}
+	}
+	before := []core.Event{comment("a"), comment("b")}
+	now := forget(before, []core.Event{{CardID: "c", Changes: []core.Change{core.Gone("comment", "a"), core.Set("card", "c", "front")}}})
+	if now[0].Excerpt != "" || len(now[0].Changes) != 1 || now[0].Changes[0].Kind != "card" || now[1].Excerpt == "" || len(now[1].Changes) != 2 {
+		t.Fatalf("after a comment was deleted: %+v", now)
+	}
+	if before[0].Excerpt == "" || len(before[0].Changes) != 2 {
+		t.Fatal("changed what a reader may be reading")
+	}
+	now = forget(before, []core.Event{{CardID: "c", Changes: []core.Change{core.Gone("card", "c")}}})
+	if len(now[0].Changes)+len(now[1].Changes) != 0 || now[1].Excerpt != "" {
+		t.Fatalf("after the card was deleted: %+v", now)
+	}
+}

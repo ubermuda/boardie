@@ -7,7 +7,7 @@ import { Menu } from './cardmenu'
 import { drag } from './drag'
 import { isShortcut } from './keyboard'
 import { go, path } from './router'
-import { boardPath, canEdit, loadBoard, loadBoards, shownBoards, watchBoards } from './store'
+import { boardPath, canEdit, loadBoard, loadBoards, shownBoards, until, watchBoards } from './store'
 import { icon, Logo, Plus } from './ui'
 
 const All = icon(LayoutGrid), Box = icon(Archive)
@@ -17,7 +17,7 @@ export function Switcher({ board }: { board: string | undefined }) {
   const bird = useRef<HTMLAnchorElement>(null), from = useRef<Element | null>(null)
   const show = (keys: boolean) => { from.current = keys ? document.activeElement : null; setOpen({ keys }) }
   // Known before the menu opens, so that it opens with the boards in it.
-  useEffect(() => { loadBoards().catch(() => {}) }, [])
+  useEffect(() => { until(loadBoards) }, [])
   useLayoutEffect(() => setOpen(null), [path.value])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {

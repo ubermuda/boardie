@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { archiveCard, assignCard, createCard, moveCard, newId, renameCard, spot } from './actions'
-import { aboutToMove, boardID, boardPath, cardID, cardPath, internals, lastCards, loadOlder, online, opened, problem, session, shownBoard, shownCard, signs, writing, wrote } from './store'
+import { aboutToMove, boardID, boardPath, cardID, cardPath, internals, lastCards, loadBoard, loadOlder, online, opened, problem, session, shownBoard, shownCard, signs, until, writing, wrote } from './store'
 import { shownToast } from './toast'
 import type { Card, Event, List } from './types'
 
@@ -374,4 +374,28 @@ describe('older cards that are not here', () => {
     expect(shownToast.value?.text).toContain('Try again')
     expect(counts()!.away).toBe(3)
   })
+})
+
+describe('loading', () => {
+  it('says that something isn’t there only when the server does', async () => {
+    replies = [{ status: 404, body: { detail: 'Not found.' } }]
+    expect(await until(() => loadBoard('gone'))).toBe(false)
+    let ended = false
+    vi.stubGlobal('window', { setTimeout: () => 1 })
+    replies = ['unreachable']
+    until(() => loadBoard('later')).then(() => { ended = true })
+    await settle()
+    expect(ended).toBe(false)
+  })
+})
+
+it('counts older cards once, whatever happens on them', () => {
+  internals.keepBoard({ ...view(), older: [{ listId: 'l1', count: 7, from: '' }] } as never)
+  const all = () => shownBoard('b').value!.counts.get('l1')!.all, away = card('old', 'l1', 'Zz')
+  expect(all()).toBe(9)
+  internals.apply({ ...event(2, away), type: 'comment.created' })
+  internals.apply({ ...event(3, away), type: 'checklist.created' })
+  expect(all()).toBe(9)
+  internals.apply({ ...event(4, card('new', 'l1', 'a5')), type: 'card.created' })
+  expect(all()).toBe(10)
 })

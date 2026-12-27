@@ -38,7 +38,7 @@ button { border: 0; background: none; padding: 0; text-align: inherit } a { colo
 @media (hover: hover) { .btn:hover { filter: brightness(.95) } } :is(.btn, .opt):disabled { opacity: .6 } .btn.sec { background: var(--quiet); color: var(--ink) } .btn.sec.bad { color: var(--bad) } .btn.danger { background: var(--bad); color: light-dark(#fff, #2b0805) } .btn.sm { min-height: 36px; padding: 0 13px; font-size: 14px }
 .link { min-height: 32px; font-size: 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 2px } .link.end { margin-left: auto }
 .ico { width: 36px; height: 36px; border-radius: var(--r-small); display: inline-grid; place-items: center; flex: none } @media (hover: hover) { .ico:hover { background: light-dark(#00000014, #ffffff1f) } } .ico.big { width: 44px; height: 44px }
-.field { width: 100%; min-height: 44px; border: 1.5px solid var(--line); border-radius: var(--r-card); background: var(--card); padding: 9px 12px; font-size: 16px }
+.field { width: 100%; min-height: 44px; border: 1.5px solid var(--line); border-radius: var(--r-card); background: var(--card); padding: 9px 12px; font-size: 16px } .field[aria-invalid=true] { box-shadow: inset 0 0 0 1.5px var(--bad) }
 form { scroll-margin-block: 12px } textarea.field { resize: vertical; line-height: 1.45; display: block }
 .l { display: block; font-weight: 650; margin-bottom: 6px } .lab { font-weight: 650; margin-bottom: 8px }
 .acts { display: flex; gap: 8px } .acts.even > * { flex: 1 } .stack { display: grid; gap: 18px }

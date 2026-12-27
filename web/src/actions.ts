@@ -42,7 +42,8 @@ const cardsOf = (boardId: string, listId: string, except?: string) => (board(boa
 export const boardColors = ['blue', 'plum', 'forest', 'coral', 'yellow', 'teal', 'lime', 'rose'] as const
 export const listColors = ['none', 'sky', 'lime', 'amber', 'rose', 'lilac'] as const
 
-export function createBoard(name: string): string {
+/** `refused` is told when it couldn't be saved. */
+export function createBoard(name: string, refused: () => void): string {
   const id = newId(), listIds = [newId(), newId(), newId()], names = ['To do', 'Doing', 'Done']
   const color = boardColors[(shownBoards.peek()?.length ?? 0) % boardColors.length]!
   const b: Board = { id, code: '', name, color, createdAt: now() }
@@ -52,7 +53,7 @@ export function createBoard(name: string): string {
     seq: 0, board: b, cards: [], ...alone,
     lists: listIds.map((lid, i) => ({ id: lid, boardId: id, name: names[i]!, color: 'none', cardLimit: 0, showLast: i === 2 ? 20 : 0, showDays: false, collapsed: false, position: last = generateKeyBetween(last, null) })),
   })
-  change('The board', [{ kind: 'board', id, make: { ...b, ...alone, cardsPerList: [0, 0, 0] } }], () => call('POST', '/boards', { id, name, color, listIds })).then((ok) => { if (!ok) undo() })
+  change('The board', [{ kind: 'board', id, make: { ...b, ...alone, cardsPerList: [0, 0, 0] } }], () => call('POST', '/boards', { id, name, color, listIds })).then((ok) => { if (!ok) { refused(); undo() } })
   return id
 }
 

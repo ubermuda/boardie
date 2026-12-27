@@ -307,6 +307,12 @@ func (f *filter) ServeHTTP(to http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusForbidden, off)
 		return
 	}
+	if method == http.MethodGet {
+		// Boardie would wait for what it says it sends, and others wait for Boardie.
+		r.Body, r.ContentLength, r.TransferEncoding = http.NoBody, 0, nil
+		r.Header.Del("Content-Length")
+		r.Header.Del("Expect")
+	}
 	if method != http.MethodGet {
 		if !f.write(w, r, p) {
 			return

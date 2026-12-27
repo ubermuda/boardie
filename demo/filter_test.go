@@ -199,8 +199,8 @@ func TestLimits(t *testing.T) {
 func TestPageSaysItIsADemo(t *testing.T) {
 	f, _ := start(t, 10, 1e9)
 	w := ask(f, "GET", "/b/DEMO", "")
-	if b := w.Body.String(); !strings.Contains(b, "/demo.css") || !strings.Contains(b, source) {
-		t.Errorf("the page lacks the style or the link: %s", b)
+	if b := w.Body.String(); !strings.Contains(b, "/demo.css") || !strings.Contains(b, "/demo.js") || !strings.Contains(b, source) {
+		t.Errorf("the page lacks the style, the script, or the link: %s", b)
 	}
 	if b := w.Body.String(); !strings.Contains(b, `content="https://example.com/icon-maskable-512.png"`) {
 		t.Errorf("the picture for links has another address: %s", b)

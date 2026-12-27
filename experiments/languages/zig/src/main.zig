@@ -1243,18 +1243,24 @@ pub const App = struct {
         const x = &app.attachments;
         var held: Held = .{ .out = request.out };
         defer app.letGo(&held);
-        try app.hold(r, actor.person, 0, &held);
-        request.from.allow(null); // a file gets all the time it needs
         // A form is a little longer than the file in it.
         if (request.http.head.content_length) |n| if (n > x.most() + (1 << 20)) return x.tooLarge(r);
+        // Before anything is read, so that only those who may add a file can take up room.
+        _ = try app.boards.checkCard(r, actor, card);
+        try app.hold(r, actor.person, 0, &held);
+        request.from.allowFile();
         const room = try r.a.alloc(u8, 32 << 10);
         var body = Body.init(request.http, room, x.most() + (1 << 20)) catch return error.Gone;
-        var form = upload.read(r, &body.reader, h.@"content-type", &x.files, x.most()) catch |e| return if (e == error.TooLarge or body.too_large) x.tooLarge(r) else e;
+        var form = upload.read(r, &body.reader, h.@"content-type", &x.files, x.most()) catch |e| return if (e == error.TooLarge or body.too_large) x.tooLarge(r) else if (request.from.late) stopped(r) else e;
         defer form.file.drop(r.io);
         const a = try x.add(r, actor, c.client(), card, if (form.id.len > 0) form.id else null, form.name, &form.file);
         var reply = try json(r, a);
         reply.seq = r.seq;
         return reply;
+    }
+
+    fn stopped(r: *Request) E {
+        return r.fail(422, "The file stopped arriving, or came too slowly, so it wasn’t saved. Try again.", .{});
     }
 
     /// Takes a picture of whoever sends it.
@@ -1269,10 +1275,10 @@ pub const App = struct {
         var held: Held = .{ .out = request.out };
         defer app.letGo(&held);
         try app.hold(r, actor.person, 0, &held);
-        request.from.allow(null);
+        request.from.allowFile();
         const room = try r.a.alloc(u8, 32 << 10);
         var body = Body.init(request.http, room, most + (1 << 20)) catch return error.Gone;
-        var form = upload.read(r, &body.reader, h.@"content-type", &app.attachments.files, most) catch |e| return if (e == error.TooLarge or body.too_large) r.fail(413, "The request is too large.", .{}) else e;
+        var form = upload.read(r, &body.reader, h.@"content-type", &app.attachments.files, most) catch |e| return if (e == error.TooLarge or body.too_large) r.fail(413, "The request is too large.", .{}) else if (request.from.late) stopped(r) else e;
         defer form.file.drop(r.io);
         var reply = try c.save(access.Access.setPicture, .{@as(?[]const u8, try app.attachments.square(r, &form.file))});
         reply.seq = r.seq;

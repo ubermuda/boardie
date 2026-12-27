@@ -9,12 +9,15 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ubermuda/boardie/internal/core"
 )
 
 func TestInTime(t *testing.T) {
 	was := bodyTime
-	bodyTime = 200 * time.Millisecond
-	t.Cleanup(func() { bodyTime = was })
+	paused := uploadPause
+	bodyTime, uploadPause = 200*time.Millisecond, 800*time.Millisecond
+	t.Cleanup(func() { bodyTime, uploadPause = was, paused })
 	mux := http.NewServeMux()
 	mux.HandleFunc("/read", func(w http.ResponseWriter, r *http.Request) {
 		if _, err := io.ReadAll(r.Body); err != nil {
@@ -23,7 +26,7 @@ func TestInTime(t *testing.T) {
 	})
 	mux.HandleFunc("/ignore", func(http.ResponseWriter, *http.Request) {})
 	mux.HandleFunc("/upload", func(w http.ResponseWriter, r *http.Request) {
-		takeTime(w)
+		keepMoving(w, r)
 		b, err := io.ReadAll(r.Body)
 		fmt.Fprint(w, len(b), err)
 	})
@@ -63,6 +66,7 @@ func TestInTime(t *testing.T) {
 		{"a body that never comes", "/read", "1", "", " 408 "},
 		{"a body nobody reads", "/ignore", "1", "", " 200 "},
 		{"a slow upload", "/upload", "1", "2345", "5 <nil>"},
+		{"an upload that stops", "/upload", "1", "", "i/o timeout"},
 		{"a long answer", "/long", "12345", "", "done"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -70,5 +74,34 @@ func TestInTime(t *testing.T) {
 				t.Fatalf("got %q, want %q", got, c.want)
 			}
 		})
+	}
+}
+
+func TestLanes(t *testing.T) {
+	l := &lanes{most: 2, wait: 50 * time.Millisecond}
+	enter := func(who core.ID) (func(), error) { return l.enter(t.Context(), who) }
+	one, err := enter("sam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	two, _ := enter("sam")
+	if _, err := enter("sam"); core.KindOf(err) != core.KindBusy {
+		t.Fatal(err)
+	}
+	other, err := enter("laura")
+	if err != nil {
+		t.Fatal("others wait too")
+	}
+	l.wait = 5 * time.Second
+	time.AfterFunc(50*time.Millisecond, one)
+	three, err := enter("sam")
+	if err != nil {
+		t.Fatal("it doesn't wait for the one that ends")
+	}
+	two()
+	three()
+	other()
+	if len(l.all) != 0 {
+		t.Fatal(l.all)
 	}
 }

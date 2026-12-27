@@ -474,13 +474,17 @@ pub const Access = struct {
     pub fn changePassword(x: *Access, r: R, a: boards.Actor, current: []const u8, next: []const u8, pause_these: []const m.Id) E!store.Person {
         const p = try x.person(r, a.person);
         if (p.password_hash.len == 0) return r.fail(422, "There is no password yet.", .{});
-        if (!try x.checkPassword(r, current, p.password_hash)) return r.fail(422, "The current password isn’t right.", .{});
-        return x.b.change(r, a, "", putChanged, .{ try x.hashPassword(r, next), pause_these });
+        if (!try x.checkPassword(r, current, p.password_hash)) return r.fail(422, wrong_password, .{});
+        return x.b.change(r, a, "", putChanged, .{ p.password_hash, try x.hashPassword(r, next), pause_these });
     }
 
-    fn putChanged(t: *Tx, hashed: []const u8, these: []const m.Id) E!store.Person {
+    const wrong_password = "The current password isn’t right.";
+
+    fn putChanged(t: *Tx, checked: []const u8, hashed: []const u8, these: []const m.Id) E!store.Person {
         const a = try open(t);
         var p = try myself(t);
+        // It may have been reset since, by somebody who no longer trusts whoever has the old one.
+        if (!eql(u8, p.password_hash, checked)) return t.r.fail(422, wrong_password, .{});
         const all = try store.agents(t.c, t.r, p.ref.id);
         const picked = try t.r.a.alloc(m.Agent, these.len);
         for (these, picked) |id, *g| g.* = all[try find(t.r, all, id)];

@@ -310,7 +310,7 @@ func (s *Server) Secure(next http.Handler) http.Handler {
 var bodyTime = 30 * time.Second
 
 // InTime ends requests whose body takes too long to arrive. Uploads get all the time they
-// need, once it is known who sends them.
+// need, as long as they keep moving.
 func InTime(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.ContentLength != 0 {
@@ -320,11 +320,6 @@ func InTime(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
-}
-
-// takeTime lets a request take as long as it needs to arrive.
-func takeTime(w http.ResponseWriter) {
-	http.NewResponseController(w).SetReadDeadline(time.Time{})
 }
 
 type timed struct {

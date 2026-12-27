@@ -1,5 +1,6 @@
 // Somebody who only picked a name connects agents while that person adds their first password. None of
-// those agents may keep working afterwards. node moment.mjs <program>
+// those agents may keep working afterwards. And when two change a password with the same old one, only
+// one of them does. node moment.mjs <program>
 import { setTimeout as sleep } from 'node:timers/promises'
 import { start } from './lib.mjs'
 
@@ -38,6 +39,18 @@ for (let i = 1; i <= 40; i++) {
   await agents
   seen['still working'] += (await own('GET', '/agents')).json.filter((g) => !g.paused).length
 }
+// Two devices of one person. Each person has only a few attempts a minute.
+let both = 0
+for (let i = 1; i <= 20; i++) {
+  const now = { email: `person${i}@example.com`, password: 'long enough for this' }
+  const two = [browser('127.0.3.' + i), browser('127.0.4.' + i)]
+  for (const b of two) if ((await b('POST', '/session', now)).status !== 204) throw new Error('no sign-in')
+  const got = await Promise.all(two.map((b, n) => b('POST', '/password', { current: now.password, password: 'another password ' + n })))
+  const won = got.filter((r) => r.status === 204).length
+  if (won === 0) throw new Error(got.map((r) => r.text).join())
+  if (won === 2) both++
+}
+seen['both changed'] = both
 await s.stop()
 console.log(name, seen)
-if (seen['still working'] || !seen.connected || !seen.refused) process.exit(1)
+if (seen['still working'] || both || !seen.connected || !seen.refused) process.exit(1)

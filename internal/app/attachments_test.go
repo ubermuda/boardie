@@ -484,3 +484,40 @@ func TestDeletedIDsAreNotUsedAgain(t *testing.T) {
 	owner.ok("POST", "/api/v1/boards", map[string]any{"id": "0198c0de-2222-7000-8000-000000000003", "name": "New"}, nil)
 	owner.ok("POST", cards, map[string]any{"id": "0198c0de-2222-7000-8000-000000000004", "title": "New"}, nil)
 }
+
+// Whoever may not add a file hears it at once, instead of when all of it is there.
+func TestUploadsAreCheckedFirst(t *testing.T) {
+	in, owner := trusting(t)
+	laura := in.laura()
+	b := owner.board("Files")
+	var card thing
+	owner.ok("POST", "/api/v1/lists/"+b.Lists[0].ID+"/cards", map[string]any{"title": "Card"}, &card)
+	owner.ok("PUT", "/api/v1/boards/"+b.Board.ID+"/people/"+laura.session().Person.ID, obj{"role": "read"}, nil)
+	for want, c := range map[int]*client{403: laura, 404: owner} {
+		id := card.ID
+		if want == 404 {
+			id = "0198c0de-3333-7000-8000-000000000001"
+		}
+		r, w := io.Pipe()
+		t.Cleanup(func() { w.Close() })
+		req := c.request("POST", "/api/v1/cards/"+id+"/attachments", nil)
+		req.Body, req.ContentLength = r, 1000
+		req.Header.Set("Content-Type", "multipart/form-data; boundary=x")
+		go io.WriteString(w, "--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.txt\"\r\n\r\nhalf")
+		got := make(chan int, 1)
+		go func() {
+			if res, err := c.http.Do(req); err == nil {
+				res.Body.Close()
+				got <- res.StatusCode
+			}
+		}()
+		select {
+		case n := <-got:
+			if n != want {
+				t.Errorf("got %d, want %d", n, want)
+			}
+		case <-time.After(3 * time.Second):
+			t.Errorf("it waits for the rest of a file that it won't take (%d)", want)
+		}
+	}
+}

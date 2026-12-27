@@ -14,7 +14,8 @@ does all that the Go server does, for a comparison of two complete servers: see 
 - `load/`: asks for things and measures.
 - `check.mjs`: makes the same 361 calls to the Go server and another one, and compares every answer, the
   live stream, and what is in the database afterwards.
-- `moment.mjs`: connects agents under a picked name while that person adds their first password.
+- `moment.mjs`: connects agents under a picked name while that person adds their first password,
+  and changes a password twice at once.
 - `broken.mjs`: sends the server what no program would send, over a raw socket: 103 requests with
   the answer each should get, the same ones cut off early, thousands with random damage, and crowds of
   connections that stop halfway. The server has to go on, also for others, without using too much
@@ -86,6 +87,7 @@ What is not the same:
 - Codes for boards from names in other than Western and Central European letters.
 - With several servers on one PostgreSQL, a comment that comes in through another server doesn't end the sign
   that its author is writing. It goes away by itself.
+- A file under 64 KB is read before it is checked whether somebody may add it.
 - Email: only the usual ways to sign in to a mail server.
 - `licenses.txt` lists what is in the Go server, not the C libraries.
 - It has limits that Go doesn't have, to keep its memory small: 10,000 connections that wait, 10,000 that

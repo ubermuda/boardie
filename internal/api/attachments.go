@@ -131,6 +131,9 @@ func (u uploadForm) read(mostMB int64) (file *os.File, name string, id *core.ID,
 			if file, err = os.CreateTemp("", "upload-"); err != nil {
 				return nil, "", nil, err
 			}
+			// It stays there until it is closed, also when the server stops before that. Only
+			// Windows doesn't allow it yet, so whoever closes it removes it too.
+			os.Remove(file.Name())
 			name = p.FileName()
 			// What can't be written is our problem, and what can't be read is theirs.
 			if _, err := io.Copy(file, reading{p}); err != nil {

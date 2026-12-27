@@ -521,3 +521,22 @@ func TestUploadsAreCheckedFirst(t *testing.T) {
 		}
 	}
 }
+
+func TestPagesHaveTheSameLimit(t *testing.T) {
+	in := start(t, func(c *config.Config) { c.RequestsLimit = 30 })
+	owner := in.setUp()
+	owner.board("Plans")
+	bot, _ := in.agent(owner, "Codex")
+	for name, c := range map[string]*client{"an agent": bot, "a person": owner} {
+		if n, _, page := c.send("GET", "/b/PLANS", nil); n != 200 || !bytes.Contains(page, []byte("Plans")) {
+			t.Errorf("%s gets %d", name, n)
+		}
+		last := 0
+		for range 40 {
+			last, _, _ = c.send("GET", "/", nil)
+		}
+		if last != 429 {
+			t.Errorf("no limit for %s: %d", name, last)
+		}
+	}
+}

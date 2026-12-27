@@ -91,7 +91,7 @@ var pages = []string{"/", "/b/{code}", "/archive", "/settings", "/settings/{tab}
 // Mount adds the pages and files of the web app to a router.
 func (s *Site) Mount(r chi.Router) {
 	r.Group(func(r chi.Router) {
-		r.Use(s.api.Identify, func(h http.Handler) http.Handler { return gzhttp.GzipHandler(h) })
+		r.Use(s.api.Page, func(h http.Handler) http.Handler { return gzhttp.GzipHandler(h) })
 		for _, p := range pages {
 			r.Get(p, s.page)
 		}

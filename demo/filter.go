@@ -25,6 +25,9 @@ import (
 //go:embed demo.css
 var style []byte
 
+//go:embed demo.js
+var script []byte
+
 const (
 	largest   = 8 << 10 // of a request
 	longest   = 2000    // characters in one text
@@ -157,9 +160,9 @@ func (f *filter) change(r *http.Response, how func([]byte) []byte) error {
 	return nil
 }
 
-// page adds the style, the name of the visitor, and the address of the demo to a page.
+// page adds the style, the script, the name of the visitor, and the address of the demo to a page.
 func page(b []byte, host string) []byte {
-	b = bytes.Replace(b, []byte("</head>"), []byte(`<link rel="stylesheet" href="/demo.css"></head>`), 1)
+	b = bytes.Replace(b, []byte("</head>"), []byte(`<link rel="stylesheet" href="/demo.css"><script src="/demo.js" defer></script></head>`), 1)
 	b = bytes.Replace(b, []byte("</body>"), []byte(`<div class="demo"><p><span>You’re </span><b>`+slotName+`</b></p><a href="`+source+`" target="_blank" rel="noopener">Get Boardie on GitHub</a></div></body>`), 1)
 	// The picture for links to the page has a whole address, which Boardie makes from its own.
 	return bytes.ReplaceAll(b, []byte(`content="http://`+inside+`/`), []byte(`content="https://`+html.EscapeString(host)+`/`))
@@ -263,6 +266,11 @@ func (f *filter) ServeHTTP(to http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
 		w.Header().Set("Cache-Control", "public, max-age=3600")
 		w.Write(style)
+		return
+	case "/demo.js":
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		w.Write(script)
 		return
 	case "/source.tar.gz":
 		http.Redirect(w, r, source, http.StatusFound)

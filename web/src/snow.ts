@@ -30,10 +30,15 @@ export function land({ h }: Pile, i: number, n: number, much: number) {
 const some = (from: number, to: number) => from + Math.random() * (to - from)
 
 export function snow() {
-  const canvas = document.createElement('canvas'), c = canvas.getContext('2d')!
-  // Over the bar and the lists, and under menus. Like the button, it hides with less motion.
-  canvas.className = 'flake'
-  document.querySelector('.kb')!.append(canvas)
+  // What lies is under everything that can cover a list, and what falls is over the bar too.
+  // Like the button, both hide with less motion.
+  const [lying, falling] = ['flake lying', 'flake'].map((name) => {
+    const canvas = document.createElement('canvas')
+    canvas.className = name
+    document.querySelector('.kb')!.append(canvas)
+    return canvas.getContext('2d')!
+  }) as [CanvasRenderingContext2D, CanvasRenderingContext2D]
+  const canvas = falling.canvas
 
   let flakes: Flake[] = [], last = performance.now(), due = 0
   const piles = new Map<string, Pile>()
@@ -46,6 +51,8 @@ export function snow() {
   // Pointer events stop when the finger scrolls. Those for a touch don't.
   for (const kind of ['mousemove', 'touchstart', 'touchmove'] as const) addEventListener(kind, (e) => {
     const { clientX: x, clientY: y } = 'touches' in e ? e.changedTouches[0]! : e
+    // The snow is behind these.
+    if ((e.target as Element).closest?.('.pop, dialog, .news, .toast')) { was = null; return }
     // Everything on the way from the last place, or a quick one would leave snow behind.
     const from = was && e.timeStamp - was.at < 100 ? was : { x, y }
     was = { x, y, at: e.timeStamp }
@@ -64,7 +71,7 @@ export function snow() {
   const forget = snowing.subscribe((yes) => {
     if (yes) return
     off.abort()
-    canvas.animate({ opacity: 0 }, 400).finished.then(() => canvas.remove())
+    for (const { canvas } of [lying, falling]) canvas.animate({ opacity: 0 }, 400).finished.then(() => canvas.remove())
   })
 
   const frame = (now: number) => {
@@ -77,7 +84,7 @@ export function snow() {
     const t = Math.min(now - last, 50) / 1000, w = canvas.clientWidth, h = canvas.clientHeight, sharp = Math.min(devicePixelRatio, 2)
     last = now
     // What scrolled under the bar is out of sight, and so is its snow.
-    const at = lists(), bar = document.querySelector<HTMLElement>('.top')?.offsetHeight ?? 0
+    const at = lists(), bar = document.querySelector<HTMLElement>('.top')?.getBoundingClientRect().bottom ?? 0
     // Each row gets its part, or the first one would catch it all.
     const rows = [...new Set(at.map(({ r }) => r.top))].filter((y) => y > bar && y < h)
     for (due += t * w * .028; due > 1; due--) {
@@ -104,17 +111,21 @@ export function snow() {
     })
 
     // A new size also makes it empty.
-    canvas.width = w * sharp
-    canvas.height = h * sharp
-    c.scale(sharp, sharp)
-    c.fillStyle = '#fff'
-    c.strokeStyle = c.shadowColor = shade
+    for (const c of [lying, falling]) {
+      c.canvas.width = w * sharp
+      c.canvas.height = h * sharp
+      c.scale(sharp, sharp)
+      c.fillStyle = '#fff'
+      c.strokeStyle = c.shadowColor = shade
+    }
+    let c = falling
     c.beginPath()
     for (const f of flakes) { const r = f.r * Math.min(1, (f.life ?? 1) * 3); c.moveTo(f.x + r, f.y); c.arc(f.x, f.y, r, 0, 7) }
     c.stroke()
     c.fill()
 
     // An outline would also be there where no snow lies.
+    c = lying
     c.beginPath()
     c.rect(0, bar, w, h)
     c.clip()

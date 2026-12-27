@@ -10,6 +10,8 @@ pub const size = 480;
 /// Enough for the largest circle that shows somebody.
 const face_size = 208;
 const most_pixels = 25_000_000;
+/// No JPEG or GIF can be wider than this.
+const most_side = 65_535;
 /// Images that need more than this to open just get no preview.
 const most_memory = 60 << 20;
 
@@ -111,7 +113,7 @@ const c = struct {
 const Small = struct { width: usize, height: usize, pixels: []u8 };
 
 fn check(width: usize, height: usize) error{BadImage}!void {
-    if (width == 0 or height == 0 or width > most_pixels / height) return error.BadImage;
+    if (width == 0 or height == 0 or @max(width, height) > most_side or width > most_pixels / height) return error.BadImage;
 }
 
 /// The size of the small version.
@@ -744,14 +746,20 @@ test "broken images" {
     }
 }
 
-test "a wide image" {
+test "wide and high images" {
     const t = std.testing;
-    var room: [1 << 20]u8 = undefined;
-    // Only what is counted decides, because nothing follows that could be read.
-    for ([_]struct { u32, u8, anyerror }{ .{ 20_000_000, 6, error.BadImage }, .{ 20_000, 6, error.ReadFailed } }) |x| {
-        var b = "\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR\x00\x00\x00\x00\x00\x00\x00\x01\x10\x06\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00IDAT\x00\x00\x00\x00".*;
+    var arena: std.heap.ArenaAllocator = .init(t.allocator);
+    defer arena.deinit();
+    // Only the size decides, because nothing follows that could be read.
+    for ([_]struct { u32, u32, anyerror }{
+        .{ most_side + 1, 1, error.BadImage },
+        .{ 1, most_side + 1, error.BadImage },
+        .{ most_side, 1, error.ReadFailed },
+        .{ 1, most_side, error.ReadFailed },
+    }) |x| {
+        var b = "\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR\x00\x00\x00\x00\x00\x00\x00\x00\x10\x06\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00IDAT\x00\x00\x00\x00".*;
         std.mem.writeInt(u32, b[16..20], x[0], .big);
-        var fixed: std.heap.FixedBufferAllocator = .init(&room);
-        try t.expectError(x[2], png(fixed.allocator(), &b));
+        std.mem.writeInt(u32, b[20..24], x[1], .big);
+        try t.expectError(x[2], png(arena.allocator(), &b));
     }
 }

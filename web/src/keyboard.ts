@@ -7,6 +7,43 @@ export function setLetters(on: boolean) {
   localStorage.setItem('letters', on ? '' : 'n')
 }
 
+/** Whether somebody can be typing here. Ticking a box or attaching a file leaves the focus on an input too. */
+export const isTyping = (e: Event) => (e.target as Element).matches('textarea, input:not([type=checkbox], [type=file], [type=radio])')
+
+/** Whether a key can be a shortcut, and is not typed or meant for what is on top. `inside` is how many dialogs it works in. */
+const isFree = (e: KeyboardEvent, inside: number) => !isTyping(e) && document.querySelectorAll('dialog[open], [role=menu]:not([inert], [inert] *)').length <= inside
+export const isShortcut = (e: KeyboardEvent, letter: string, inside = 0) => letters.value && e.key.toLowerCase() === letter && !e.metaKey && !e.ctrlKey && !e.altKey && isFree(e, inside)
+
+/** What the Alt key is called here. */
+export const alt = /^(Mac|iP)/.test(navigator.platform) ? 'Option' : 'Alt'
+/** For a button in an open card that Alt and this number press. */
+export const numbered = (n: number) => ({ 'data-n': n, 'aria-keyshortcuts': 'Alt+' + n })
+
+/** Presses the `numbered` buttons, and says when their numbers should show: while only Alt is held. In a text field the keys type, because on a Mac they make characters such as [ and @. */
+export function watchNumbers(show: (on: boolean) => void) {
+  let used = false
+  const down = (e: KeyboardEvent) => {
+    if (e.key === 'Alt' && e.repeat) return
+    const only = e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && isFree(e, 1)
+    if (e.key === 'Alt') { used = false; return show(only) }
+    // Not e.key, which is the character that it makes together with Alt.
+    const n = only && /^(?:Digit|Numpad)(\d)$/.exec(e.code)?.[1]
+    const button = n && document.querySelector<HTMLElement>(`dialog[open] [data-n="${n}"]`)
+    if (!button) return show(false)
+    // Some browsers would go to another tab.
+    e.preventDefault()
+    used = true
+    if (e.repeat || button.closest('[inert]')) return
+    show(false)
+    button.click()
+  }
+  // On Windows, letting go of Alt would move the focus to the browser's menu.
+  const up = (e: KeyboardEvent) => { if (e.key !== 'Alt') return; if (used) e.preventDefault(); show(false) }
+  const away = () => show(false)
+  addEventListener('keydown', down); addEventListener('keyup', up); addEventListener('blur', away)
+  return () => { removeEventListener('keydown', down); removeEventListener('keyup', up); removeEventListener('blur', away) }
+}
+
 // On a phone the keyboard covers the page instead of making it shorter, so a field at
 // the bottom of a list would be written in without being seen. `--keys` is how much of
 // the bottom is covered: the app, an open dialog, and messages stay above that.

@@ -331,6 +331,10 @@ sharp corner on the faces in comments was tried and dropped.
   owner chose it on 2026-12-25 over a row of buttons under the title. It slides, the icons
   stay in their place, and the window keeps its size. The browser remembers it for all
   cards. Collapsed, the names are in tooltips and the list is only its dot.
+- ★ While Option (Alt) is held, each button in the sidebar shows the number that presses it
+  together with that key. The number is at the right, where the list has its arrow, and in
+  the corner of an icon. It shows and goes at once, like a tooltip. A button keeps its number
+  when others are missing, so that it can be learned.
 - On a phone there is no sidebar. The list and the icons are in a row under the title.
 - What a button adds out of sight scrolls into view.
 - Where a file can be dropped, the whole window takes it, so a near miss doesn't
@@ -356,7 +360,8 @@ sharp corner on the faces in comments was tried and dropped.
 - ★ On a touch screen they are in a menu instead, behind three dots in the same place.
 - ★ The oldest comment is first. The box to write one is under the newest, and stays in
   view while it is used. When it is out of sight, a button next to the title goes to it.
-- ★ The person's own face is next to the box to write one.
+- ★ The box to write one has no face next to it, because that looked out of place. It is as
+  wide as the section and starts where the bubbles do.
 - An agent's face is the logo of its app, a picture, or its initial. What people look like is
   under "People".
 - ★ A logo has no ring around it. It is as its company draws it, in its own colors or in
@@ -484,6 +489,8 @@ sharp corner on the faces in comments was tried and dropped.
   stays where it is.
 - What an extra for the season draws lies over the page and takes no clicks. It can move for
   as long as it is on, because somebody turned it on. Nothing turns itself on.
+- Snow that lies on something is behind whatever covers it: menus, windows, messages, and
+  what is being dragged. Only falling snow passes in front of menus.
 - ★ The bar of a checklist glides to its new length in 300 ms, whoever changed the items.
 - None of it for people who ask their device for less motion. A button that only starts
   motion isn't there for them.

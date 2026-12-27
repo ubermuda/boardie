@@ -37,6 +37,9 @@ type answer struct {
 	status int
 	header http.Header
 	body   bytes.Buffer
+
+	splitting sync.Once // see personal
+	parts     []part
 }
 
 const (
@@ -106,11 +109,15 @@ func (c *cache) room(a *answer, n int) bool {
 
 // The parts of a query that mean something. With any other one, the same answer would be made
 // and kept again.
-var asks = map[string][]string{"activity": {"after", "before", "unseen"}, "history": {"before"}}
+var asks = map[string][]string{"activity": {"after", "before", "unseen"}, "history": {"before"}, "cards": {"from"}}
 
 func onlyKnown(u *url.URL) string {
 	q, out := u.Query(), url.Values{}
-	for _, name := range asks[u.Path[strings.LastIndexByte(u.Path, '/')+1:]] {
+	names := asks[u.Path[strings.LastIndexByte(u.Path, '/')+1:]]
+	if strings.HasPrefix(u.Path, "/b/") {
+		names = []string{"files"} // for browsers that can't get them from the other address
+	}
+	for _, name := range names {
 		if q.Has(name) {
 			out.Set(name, q.Get(name))
 		}
@@ -161,8 +168,27 @@ func (a *answer) fail(status int) {
 	a.size = 0
 }
 
-// serve answers with what is kept, or asks next. Requests for the same wait for one answer.
+// serve answers with what is kept, or asks next.
 func (c *cache) serve(w http.ResponseWriter, r *http.Request, next http.Handler) {
+	has := r.Header.Get("If-None-Match")
+	a := c.get(r, next)
+	defer c.done(a)
+	for k, v := range a.header {
+		w.Header()[k] = v
+	}
+	// The answer is for everybody, so what a browser already has is only looked at afterwards.
+	if tag := a.header.Get("ETag"); a.status == http.StatusOK && tag != "" && strings.Contains(has, strings.TrimPrefix(tag, "W/")) {
+		w.Header().Del("Content-Length")
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	w.WriteHeader(a.status)
+	w.Write(a.body.Bytes())
+}
+
+// get returns what is kept, or asks next. Requests for the same wait for one answer. Whoever
+// gets it calls done.
+func (c *cache) get(r *http.Request, next http.Handler) *answer {
 	// Few ways of compressing, so that few answers have to be kept.
 	encoding := ""
 	for _, e := range []string{"br", "gzip"} {
@@ -172,8 +198,6 @@ func (c *cache) serve(w http.ResponseWriter, r *http.Request, next http.Handler)
 		}
 	}
 	r.Header.Set("Accept-Encoding", encoding)
-	// The answer is for everybody, so what a browser already has is only looked at afterwards.
-	has := r.Header.Get("If-None-Match")
 	for _, h := range []string{"If-None-Match", "If-Modified-Since", "If-Range", "Range"} {
 		r.Header.Del(h)
 	}
@@ -197,7 +221,6 @@ func (c *cache) serve(w http.ResponseWriter, r *http.Request, next http.Handler)
 	}
 	a.users++
 	c.mu.Unlock()
-	defer c.done(a)
 	a.once.Do(func() {
 		// Somebody who leaves must not spoil it for the others.
 		a.fill(next, r.WithContext(context.WithoutCancel(r.Context())))
@@ -208,14 +231,5 @@ func (c *cache) serve(w http.ResponseWriter, r *http.Request, next http.Handler)
 			delete(in, key)
 		}
 	})
-	for k, v := range a.header {
-		w.Header()[k] = v
-	}
-	if tag := a.header.Get("ETag"); a.status == http.StatusOK && tag != "" && strings.Contains(has, strings.TrimPrefix(tag, "W/")) {
-		w.Header().Del("Content-Length")
-		w.WriteHeader(http.StatusNotModified)
-		return
-	}
-	w.WriteHeader(a.status)
-	w.Write(a.body.Bytes())
+	return a
 }

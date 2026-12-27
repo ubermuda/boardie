@@ -11,6 +11,7 @@ import { Bar } from './bar'
 import { assignees, Copy, copyLink, keyOf, Menu } from './cardmenu'
 import { Choose } from './choose'
 import { keep, keepDescription, kept, keptDescription } from './drafts'
+import { isShortcut, numbered, watchNumbers } from './keyboard'
 import { Markdown } from './markdown'
 import { Checklist, Clock, pastIcon } from './past'
 import { back, view, viewing } from './router'
@@ -18,7 +19,7 @@ import { boardPath, canEdit, loadCard, loadHistory, mine, problem, role, run, se
 import { toast } from './toast'
 import type { ActorRef, Attachment, Card, Comment, HistoryEntry, Item, Member } from './types'
 import { Viewer } from './viewer'
-import { Act, Auto, Busy, By, Clip, Close, Dialog, Dots, Edit, focus, icon, plural, Plus, question, size, Speech, State, Text, Time, nameOf, list, useLeave, Mug, Wait, who, whose, Join } from './ui'
+import { Act, Auto, Busy, By, Clip, Close, Dialog, Dots, Edit, focus, icon, plural, Plus, question, size, Speech, State, Text, Time, nameOf, list, useLeave, Wait, who, whose, Join } from './ui'
 
 /** Opened from the Home Screen of an iPhone. Other browsers don't have this. */
 const inApp = !!(navigator as { standalone?: boolean }).standalone
@@ -35,7 +36,8 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
   // The history starts at its top, and the card comes back where it was.
   const body = useRef<HTMLDivElement>(null), top = useRef(0)
   const show = (on: boolean) => { if (on && !history) top.current = body.current!.scrollTop; setHistory(on) }
-  useLayoutEffect(() => { body.current?.scrollTo(0, history ? 0 : top.current) }, [history])
+  const comment = useRef(false), write = () => { comment.current = false; body.current?.querySelector<HTMLElement>('.addc textarea')?.focus() }
+  useLayoutEffect(() => { body.current?.scrollTo(0, history ? 0 : top.current); if (comment.current) write() }, [history])
   // What was just added can be out of sight, because the buttons always show.
   const added = useRef(''), parts = (d?.checklists.length ?? 0) + (d?.attachments.length ?? 0)
   useEffect(() => { if (added.current) [...body.current!.querySelectorAll(added.current)].at(-1)?.scrollIntoView({ block: 'center' }); added.current = '' }, [parts])
@@ -43,6 +45,19 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
   let front = d?.card
   if (!front && b) for (const cards of b.cards.values()) front ??= cards.find((c) => c.id === id)
   const close = () => back(boardPath(board))
+  const writes = !!d && !d.card.archivedAt && role.value !== 'read'
+  useEffect(() => {
+    if (!writes) return
+    const key = (e: KeyboardEvent) => {
+      if (!isShortcut(e, 'c', 1)) return
+      e.preventDefault()
+      if (history) { comment.current = true; show(false) } else write()
+    }
+    addEventListener('keydown', key)
+    return () => removeEventListener('keydown', key)
+  }, [writes, history])
+  const [numbers, setNumbers] = useState(false)
+  useEffect(() => watchNumbers(setNumbers), [])
   const file = d?.attachments.find((a) => a.id === viewing.value)
   // Removed meanwhile by an agent, or on another device.
   useEffect(() => { if (d && viewing.value && !file) window.history.back() }, [d, file])
@@ -61,17 +76,17 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
       {archived && <div class="note"><span class="grow">This card is archived.</span>{!reads && <Act class="btn sm" act={restore}>Restore</Act>}</div>}
       {noList && <div class="note"><span class="grow">This card’s list is archived. {!reads && ' Restore the list to change the card.'}</span>{!reads && <Act class="btn sm" act={() => run('POST', `/lists/${c.listId}/restore`)}>Restore list</Act>}</div>}
       <div class={'two' + (strip.value ? ' strip' : '')}>
-        <div class="does" data-tips={strip.value ? 'left' : undefined}>
+        <div class={'does' + (numbers ? ' numbers' : '')} data-tips={strip.value ? 'left' : undefined}>
           {!reads && <div class="tools" inert={archived}>
-            {b && !noList && <Choose label="List" value={c.listId} options={b.lists.map((l) => ({ id: l.id, name: l.name, dot: l.color }))} pick={(to) => moveCard(board, id, to, -1)} mark={<State id={'list:' + id} />} />}
-            <button class="btn sec" data-tip="Add checklist" onClick={() => { show(false); added.current = '.kh'; createChecklist(id) }}><Checklist /><span>Add checklist</span></button>
-            <label class="btn sec file" data-tip="Attach a file"><Clip /><span>Attach a file</span><input type="file" multiple onChange={(e) => { add([...e.currentTarget.files ?? []]); e.currentTarget.value = '' }} /></label>
+            {b && !noList && <Choose label="List" keys={numbered(1)} value={c.listId} options={b.lists.map((l) => ({ id: l.id, name: l.name, dot: l.color }))} pick={(to) => moveCard(board, id, to, -1)} mark={<State id={'list:' + id} />} />}
+            <button class="btn sec" {...numbered(2)} data-tip="Add checklist" onClick={() => { show(false); added.current = '.kh'; createChecklist(id) }}><Checklist /><span>Add checklist</span></button>
+            <label class="btn sec file" {...numbered(3)} data-tip="Attach a file"><Clip /><span>Attach a file</span><input type="file" multiple onChange={(e) => { add([...e.currentTarget.files ?? []]); e.currentTarget.value = '' }} /></label>
           </div>}
-          <button class="btn sec" data-tip="History" aria-pressed={history} onClick={() => show(!history)}><Clock /><span>History</span></button>
-          {!archived && !reads && <button class="btn sec" data-tip="Archive card" onClick={() => {
+          <button class="btn sec" {...numbered(4)} data-tip="History" aria-pressed={history} onClick={() => show(!history)}><Clock /><span>History</span></button>
+          {!archived && !reads && <button class="btn sec" {...numbered(5)} data-tip="Archive card" onClick={() => {
             question.value = { title: 'Archive this card?', text: 'It leaves the board. You can bring it back from the archive.', label: 'Archive', safe: true, yes: () => { close(); archiveCard(board, id) } }
           }}><Box /><span>Archive card</span></button>}
-          <button class="btn sec fit" data-tip={strip.value ? 'Expand' : 'Collapse'} aria-label={strip.value ? 'Expand the sidebar' : 'Collapse the sidebar'} onClick={() => { strip.value = !strip.value; localStorage.setItem('stripCard', strip.value ? 'y' : '') }}><Side /><span>Collapse</span></button>
+          <button class="btn sec fit" {...numbered(6)} data-tip={strip.value ? 'Expand' : 'Collapse'} aria-label={strip.value ? 'Expand the sidebar' : 'Collapse the sidebar'} onClick={() => { strip.value = !strip.value; localStorage.setItem('stripCard', strip.value ? 'y' : '') }}><Side /><span>Collapse</span></button>
         </div>
         {/* It has the focus at first, so that the keys scroll it. */}
         <div class="body" ref={body} tabIndex={-1} data-met>
@@ -310,7 +325,6 @@ function Comments({ id, all }: { id: string; all: Comment[] }) {
       {all.map((m) => <CommentLine key={m.id} card={id} m={m} />)}
       {others.map(({ who: a, on }) => <article key={keyOf(a)} class="cm now"><By a={a} /><div><div class="cmh"><strong>{who(a)}</strong><Whose a={a} />{a.automated && <Auto />}<span class="hint">{on === 'comment' ? 'is writing' : 'is thinking'}</span></div><div class="say"><Busy /></div></div></article>)}
       {!reads && <form class={'addc' + (open ? ' open' : '')} ref={form} onSubmit={post} onKeyDown={(e) => { if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); shut() } }}>
-        <Mug p={session.value.person!} class="s28" />
         <textarea class="field" aria-label="Write a comment" data-kept placeholder="Write a comment" rows={open ? 3 : 1} value={text} onFocus={() => setOpen(true)} onInput={(e) => { set(e.currentTarget.value); if (e.currentTarget.value.trim()) writing(id, 'comment'); else wrote(id, 'comment') }}
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) post(e) }} />
         {/* Always there, so that they stay right under the box while it opens and closes. */}

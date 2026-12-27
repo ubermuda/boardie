@@ -18,9 +18,9 @@ type journal struct {
 
 func (j *journal) LastSeq(context.Context, core.ID) (int64, error) { return j.last, nil }
 
-func (j *journal) Since(_ context.Context, _ core.ID, seq int64, limit int) (all []core.Event, ok bool, err error) {
+func (j *journal) Since(_ context.Context, _ core.ID, seq int64, limit, size int) (all []core.Event, ok bool, err error) {
 	text := append(append([]byte{'"'}, bytes.Repeat([]byte{'a'}, j.size)...), '"')
-	for n := seq + 1; n <= j.last && len(all) < limit; n++ {
+	for n := seq + 1; n <= j.last && len(all) < limit && len(all)*j.size < size; n++ {
 		all = append(all, core.Event{Seq: n, Changes: []core.Change{{Kind: "description", Value: json.RawMessage(bytes.Clone(text))}}})
 	}
 	return all, true, nil

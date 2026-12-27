@@ -889,17 +889,27 @@ func (q *Queries) DescriptionsSize(ctx context.Context, listID core.ID) (int64, 
 }
 
 const eventsSince = `-- name: EventsSince :many
-SELECT payload FROM events WHERE owner_id = $1 AND seq > $2 ORDER BY seq LIMIT $3
+SELECT payload FROM (
+    SELECT e.payload, e.seq, sum(length(e.payload::text)) OVER (ORDER BY e.seq) - length(e.payload::text) AS before
+    FROM (SELECT payload, seq FROM events WHERE owner_id = $1 AND seq > $2 ORDER BY seq LIMIT $3) e
+) s WHERE s.before < $4::bigint ORDER BY s.seq
 `
 
 type EventsSinceParams struct {
 	OwnerID core.ID
 	Seq     int64
 	Limit   int32
+	Size    int64
 }
 
+// Stops once they are large together. The first one always comes.
 func (q *Queries) EventsSince(ctx context.Context, arg EventsSinceParams) ([][]byte, error) {
-	rows, err := q.db.Query(ctx, eventsSince, arg.OwnerID, arg.Seq, arg.Limit)
+	rows, err := q.db.Query(ctx, eventsSince,
+		arg.OwnerID,
+		arg.Seq,
+		arg.Limit,
+		arg.Size,
+	)
 	if err != nil {
 		return nil, err
 	}

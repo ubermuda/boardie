@@ -19,7 +19,7 @@ type broken struct {
 
 func (b *broken) LastSeq(context.Context, core.ID) (int64, error) { return b.last, nil }
 
-func (b *broken) Since(_ context.Context, _ core.ID, seq int64, limit int) (all []core.Event, ok bool, err error) {
+func (b *broken) Since(_ context.Context, _ core.ID, seq int64, limit, _ int) (all []core.Event, ok bool, err error) {
 	if b.fails > 0 {
 		b.fails--
 		return nil, false, errors.New("the database is away")

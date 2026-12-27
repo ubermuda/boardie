@@ -10,7 +10,11 @@ SELECT CAST(coalesce(max(seq), 0) AS integer) FROM streams WHERE owner_id = ?1;
 INSERT INTO events (owner_id, seq, payload, created_at) VALUES (?1, ?2, ?3, ?4);
 
 -- name: EventsSince :many
-SELECT payload FROM events WHERE owner_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3;
+-- Stops once they are large together. The first one always comes.
+SELECT s.payload FROM (
+    SELECT e.payload, e.seq, CAST(sum(octet_length(e.payload)) OVER (ORDER BY e.seq) - octet_length(e.payload) AS integer) AS before
+    FROM (SELECT payload, seq FROM events WHERE owner_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3) e
+) s WHERE s.before < CAST(sqlc.arg(size) AS integer) ORDER BY s.seq;
 
 -- name: EventsTold :many
 SELECT CAST(json_remove(payload, '$.changes') AS text) AS payload FROM events

@@ -19,7 +19,11 @@ RETURNING pg_notify('events', owner_id::text || ' ' || seq);
 SELECT pg_notify('events', sqlc.arg(payload)::text);
 
 -- name: EventsSince :many
-SELECT payload FROM events WHERE owner_id = $1 AND seq > $2 ORDER BY seq LIMIT $3;
+-- Stops once they are large together. The first one always comes.
+SELECT payload FROM (
+    SELECT e.payload, e.seq, sum(length(e.payload::text)) OVER (ORDER BY e.seq) - length(e.payload::text) AS before
+    FROM (SELECT payload, seq FROM events WHERE owner_id = $1 AND seq > $2 ORDER BY seq LIMIT $3) e
+) s WHERE s.before < sqlc.arg(size)::bigint ORDER BY s.seq;
 
 -- name: EventsTold :many
 SELECT (payload - 'changes')::jsonb AS payload FROM events

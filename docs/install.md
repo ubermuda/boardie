@@ -167,6 +167,10 @@ why:
   "Count visits that Docker hides as local". That includes visits from a public network if
   the port can be reached from there. On Linux, visits from other devices normally work as
   they are. `BOARDIE_ONLY_LOCAL=true` in `.env` does the same without asking in the app.
+  Docker can hide them from a reverse proxy in a container too, and Boardie notices that on
+  Docker's usual networks (`172.17.0.0` to `172.31.255.255`). If the proxy is on a network with
+  addresses that you chose yourself, check that it logs the real address of a visit from outside
+  before you turn sign-in off.
 - "This isn't the app's own address": open the app at the address in `BOARDIE_URL`, at an IP address, or at
   `localhost`.
 

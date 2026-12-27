@@ -490,7 +490,9 @@ func (s *Server) tools(srv *toolbox) {
 				_, err := s.boards.DoneWorking(ctx, in.CardID)
 				return ok(err)
 			}
-			_, err := s.boards.Working(ctx, in.CardID, in.On, time.Duration(in.Minutes)*time.Minute)
+			// Far too many minutes would come out as a few of them.
+			minutes := max(-1, min(in.Minutes, 60))
+			_, err := s.boards.Working(ctx, in.CardID, in.On, time.Duration(minutes)*time.Minute)
 			return ok(err)
 		})
 	add(srv, repeats, "restore_description", "Bring back an earlier description", "Replaces a card's description with the one from before a change. The current one stays in the history.",

@@ -24,6 +24,16 @@ vulnerabilities *part:
 test *args="./...":
     scripts/go test {{args}}
 
+# Send random and broken input to a server, for example: just fuzz both --seconds 300. See fuzz/README.md
+fuzz *args:
+    scripts/servers fuzz/run.mjs {{args}}
+
+# Give random text to the functions that read it, without a server
+fuzz-code seconds="20":
+    cd web && ([ -d node_modules ] || npm ci --no-audit --no-fund) && FUZZ_SEED=$(date +%s) FUZZ_ROUNDS=5000 npx vitest run src/fuzz.test.ts
+    scripts/go test ./internal/boards -run '^$' -fuzz '^FuzzExcerpt$' -fuzztime {{seconds}}s
+    scripts/go test ./internal/boards -run '^$' -fuzz '^FuzzCode$' -fuzztime {{seconds}}s
+
 # Build the web app into the server
 web:
     cd web && ([ -d node_modules ] || npm ci --no-audit --no-fund) && npm run -s build

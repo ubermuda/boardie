@@ -15,7 +15,8 @@ type storage struct{ Store }
 
 // missing is what the library expects when something isn't there.
 func missing(err error) error {
-	if core.KindOf(err) == core.KindNotFound {
+	// What can't be saved can't be there either.
+	if k := core.KindOf(err); k == core.KindNotFound || k == core.KindInvalid {
 		return oauth2.ErrNotFound
 	}
 	return err

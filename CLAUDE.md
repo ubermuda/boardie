@@ -33,6 +33,10 @@ scripts, also run `just check-install`. To try another PostgreSQL version:
 supported versions are 15 and 19. Tests that start a whole server use PostgreSQL, or
 SQLite with `BOARDIE_TEST_DATABASE=sqlite just test ./internal/app`.
 
+`just fuzz` sends random and broken input to a server, Go or Zig, and `just fuzz-code` to
+the functions that read text (`fuzz/README.md`). Run them after a change to what the server
+accepts: they read the API and the MCP tools themselves, so new ones are included.
+
 ## How the server is built
 
 - `internal/core`: IDs, errors, actors, events, and the interfaces modules share.

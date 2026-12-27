@@ -103,28 +103,28 @@ func (d *DB) UseChallenge(ctx context.Context, clientID, challenge string, until
 }
 
 func (d *DB) SaveDocument(ctx context.Context, doc oauth.Document) error {
-	return db.New(d.pool).SaveOAuthDocument(ctx, db.SaveOAuthDocumentParams{ID: doc.ID, Domain: doc.Domain, Record: doc.Record, ExpiresAt: doc.Expires})
+	return db.New(checked{d.pool}).SaveOAuthDocument(ctx, db.SaveOAuthDocumentParams{ID: doc.ID, Domain: doc.Domain, Record: doc.Record, ExpiresAt: doc.Expires})
 }
 
 func (d *DB) Document(ctx context.Context, id string) ([]byte, error) {
-	b, err := db.New(d.pool).OAuthDocument(ctx, id)
+	b, err := db.New(checked{d.pool}).OAuthDocument(ctx, id)
 	return b, translate(err, "document")
 }
 
 func (d *DB) DeleteDocument(ctx context.Context, id string) error {
-	return db.New(d.pool).DeleteOAuthDocument(ctx, id)
+	return db.New(checked{d.pool}).DeleteOAuthDocument(ctx, id)
 }
 
 func (d *DB) PruneDocuments(ctx context.Context, before time.Time) error {
-	return db.New(d.pool).PruneOAuthDocuments(ctx, before)
+	return db.New(checked{d.pool}).PruneOAuthDocuments(ctx, before)
 }
 
 func (d *DB) EndClient(ctx context.Context, clientID string) error {
-	return db.New(d.pool).EndOAuthClient(ctx, clientID)
+	return db.New(checked{d.pool}).EndOAuthClient(ctx, clientID)
 }
 
 func (d *DB) CountDocuments(ctx context.Context, domain string) (int, error) {
-	n, err := db.New(d.pool).CountOAuthDocuments(ctx, domain)
+	n, err := db.New(checked{d.pool}).CountOAuthDocuments(ctx, domain)
 	return int(n), err
 }
 

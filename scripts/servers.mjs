@@ -25,6 +25,13 @@ const run = (command, args, options = {}) => execFileSync(command, args, { cwd: 
 
 /** Builds a server, 'go' or 'zig', and returns the path of its program. A path to a program stays as it is. */
 export function build(server) {
+  if (!built.has(server)) built.set(server, make(server))
+  return built.get(server)
+}
+
+const built = new Map()
+
+function make(server) {
   if (server !== 'go' && server !== 'zig') {
     if (!existsSync(server)) throw new Error(`There is no server called ${server}. Say go, zig, or the path to a program.`)
     return resolve(server)
@@ -40,8 +47,9 @@ export function build(server) {
 }
 
 function buildGo() {
-  const to = join(cache, 'bin/go')
-  run('go', ['build', '-trimpath', '-buildvcs=false', '-ldflags', '-s -w', '-o', to, './cmd/boardie'], { env: { ...process.env, CGO_ENABLED: '0' } })
+  const to = join(cache, 'bin/go'), part = `${to}.${process.pid}`
+  run('go', ['build', '-trimpath', '-buildvcs=false', '-ldflags', '-s -w', '-o', part, './cmd/boardie'], { env: { ...process.env, CGO_ENABLED: '0' } })
+  renameSync(part, to)
   return to
 }
 
@@ -64,10 +72,11 @@ function buildZig() {
     }
   }
   console.error('Building the Zig server…')
-  const folder = join(source, 'experiments/languages/zig'), libraries = join(cache, 'libraries'), out = join(cache, 'zig-out')
+  const folder = join(source, 'experiments/languages/zig'), libraries = join(cache, 'libraries'), out = join(cache, `zig-out.${process.pid}`)
   run(join(folder, 'libraries'), [libraries])
   run(zig(), ['build', '-Doptimize=safe', `-Dweb=${dist}`, `-Dlibraries=${libraries}`, '-p', out], { cwd: folder })
   renameSync(join(out, 'bin/boardie'), to)
+  rmSync(out, { recursive: true })
   return to
 }
 

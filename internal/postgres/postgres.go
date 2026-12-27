@@ -116,9 +116,9 @@ func (d *DB) q(ctx context.Context) *db.Queries { return db.New(d.conn(ctx)) }
 
 func (d *DB) conn(ctx context.Context) db.DBTX {
 	if tx, ok := ctx.Value(txKey{}).(pgx.Tx); ok {
-		return tx
+		return checked{tx}
 	}
-	return d.pool
+	return checked{d.pool}
 }
 
 func (d *DB) InTx(ctx context.Context, fn func(context.Context) error) error {

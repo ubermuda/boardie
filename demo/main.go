@@ -2,6 +2,8 @@
 // visitors in without signing in, allows only what the demo needs, puts the
 // board back every hour, and stops for the month when a lot was downloaded.
 //
+// "demo visitors" shows how many came, by day.
+//
 // Boardie itself is not changed. Visitors come in as an agent, so Boardie also
 // refuses to show or change its settings and keys.
 package main
@@ -10,6 +12,7 @@ import (
 	"context"
 	_ "embed"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -35,6 +38,17 @@ func text(name, def string) string {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "visitors" {
+		days, err := readDays(text("DEMO_VISITORS_FILE", "/data/visitors.json"))
+		if err == nil {
+			err = show(os.Stdout, days, 30)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(); err != nil {
 		slog.Error("the demo stopped", "error", err)
 		os.Exit(1)
@@ -52,12 +66,13 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	people := openVisitors(text("DEMO_VISITORS_FILE", "/data/visitors.json"))
 	b := &boardie{program: text("DEMO_BOARDIE", "/usr/local/bin/boardie"), dir: text("DEMO_DIR", "/tmp/boardie")}
 	if err := b.prepare(ctx); err != nil {
 		return err
 	}
 	defer b.stop()
-	f := newFilter(b, used, int(number("DEMO_VISITORS", 200)))
+	f := newFilter(b, used, people, int(number("DEMO_VISITORS", 200)))
 	b.back = f.live.back
 	go f.live.run(ctx)
 	srv := &http.Server{Addr: text("DEMO_LISTEN", ":8080"), Handler: f, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 20 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 16 << 10}
@@ -81,13 +96,16 @@ func run() error {
 			if err := used.save(); err != nil {
 				slog.Warn("saving the traffic failed", "error", err)
 			}
+			if err := people.save(); err != nil {
+				slog.Warn("saving the visitors failed", "error", err)
+			}
 		case err := <-b.died:
-			return errors.Join(errors.New("boardie stopped by itself"), err, used.save())
+			return errors.Join(errors.New("boardie stopped by itself"), err, used.save(), people.save())
 		case err := <-failed:
 			return err
 		case <-ctx.Done():
 			srv.Close()
-			return used.save()
+			return errors.Join(used.save(), people.save())
 		}
 	}
 }

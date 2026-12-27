@@ -85,6 +85,8 @@ What is not the same:
 - People sign in once more, and agents that were approved in the browser are approved once more: Go
   libraries keep sessions and those tokens in their own way. Keys go on working.
 - The program for the command line (`boardie list` and so on), and `boardie openapi`, only exist in Go.
+- Its JSON library takes a list of numbers for a text, and only takes keys written as in the description of
+  the API. Go refuses the first, and takes `Name` for `name`.
 - Codes for boards from names in other than Western and Central European letters.
 - With several servers on one PostgreSQL, a comment that comes in through another server doesn't end the sign
   that its author is writing. It goes away by itself.
@@ -103,6 +105,9 @@ What is not the same:
   came from outside. The program is built with safety checks (`safe`): a wrong index or a number that
   gets too large stops it, instead of going on with the wrong memory. That doesn't catch everything. The
   image can't be built from a program without them.
+
+The fuzz tests in main (`just fuzz both`, `fuzz/README.md` there) send the same random and broken input to
+both servers and compare the answers. They found about 15 small differences, all fixed but the ones above.
 
 Of Go's tests of the app, all but two pass on it with SQLite, and all but one with PostgreSQL. The others read the log
 of the Go program, or need a second server on one SQLite file.

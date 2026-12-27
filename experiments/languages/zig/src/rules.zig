@@ -45,7 +45,9 @@ pub const Request = struct {
     /// Ends the request with a message that is safe to show.
     pub fn fail(r: *Request, status: u16, comptime format: []const u8, args: anytype) Error {
         r.status = status;
-        r.message = try std.fmt.allocPrint(r.a, format, args);
+        const message = try std.fmt.allocPrint(r.a, format, args);
+        // It can quote what was sent, and that can be anything.
+        r.message = if (std.unicode.utf8ValidateSlice(message)) message else try std.fmt.allocPrint(r.a, "{f}", .{std.unicode.fmtUtf8(message)});
         return error.Known;
     }
 
@@ -142,8 +144,15 @@ pub fn clean(a: Allocator, s: []const u8) Allocator.Error![]const u8 {
 }
 
 /// An ID in the way it is saved, or null for anything else.
-pub fn parseId(a: Allocator, s: []const u8) Allocator.Error!?[]const u8 {
-    if (s.len != 36) return null;
+/// It can also be written the other ways that Go reads: after urn:uuid:, between braces, and without hyphens.
+pub fn parseId(a: Allocator, given: []const u8) Allocator.Error!?[]const u8 {
+    const s = switch (given.len) {
+        36 => given,
+        38 => given[1..37],
+        45 => if (std.ascii.eqlIgnoreCase(given[0..9], "urn:uuid:")) given[9..] else return null,
+        32 => try std.fmt.allocPrint(a, "{s}-{s}-{s}-{s}-{s}", .{ given[0..8], given[8..12], given[12..16], given[16..20], given[20..] }),
+        else => return null,
+    };
     const out = try a.alloc(u8, 36);
     for (s, out, 0..) |c, *o, i| {
         const fits = switch (i) {
@@ -339,6 +348,64 @@ pub fn tangled(a: Allocator, text: []const u8) Allocator.Error!bool {
             if (n > 50_000 or s.stackHeight() > 100) return true;
         },
     };
+}
+
+/// JSON can write half of a character that takes two escapes, such as \\ud83d when a text was cut in an
+/// emoji. That becomes the sign for a character that isn't known, as in Go.
+pub fn mended(a: Allocator, given: []const u8) Allocator.Error![]const u8 {
+    const json_text = try readable(a, given);
+    if (std.mem.find(u8, json_text, "\\ud") == null and std.mem.find(u8, json_text, "\\uD") == null) return json_text;
+    const out = try a.dupe(u8, json_text);
+    var i: usize = 0;
+    while (std.mem.findScalarPos(u8, out, i, '\\')) |at| {
+        const one = half(out[at..]) orelse {
+            i = @min(at + 2, out.len);
+            continue;
+        };
+        i = at + 6;
+        if (one < 0xdc00) if (half(out[i..])) |two| if (two >= 0xdc00) {
+            i += 6;
+            continue;
+        };
+        @memcpy(out[at + 2 ..][0..4], "fffd");
+    }
+    return out;
+}
+
+/// Text with a \u{fffd} for every byte that isn't UTF-8.
+fn readable(a: Allocator, text: []const u8) Allocator.Error![]const u8 {
+    if (std.unicode.utf8ValidateSlice(text)) return text;
+    var out: std.ArrayList(u8) = .empty;
+    var i: usize = 0;
+    while (i < text.len) {
+        const n = std.unicode.utf8ByteSequenceLength(text[i]) catch 0;
+        if (n > 0 and i + n <= text.len and std.unicode.utf8ValidateSlice(text[i..][0..n])) {
+            try out.appendSlice(a, text[i..][0..n]);
+            i += n;
+        } else {
+            try out.appendSlice(a, "\u{fffd}");
+            i += 1;
+        }
+    }
+    return out.items;
+}
+
+/// The half of a character that a text starts with, as an escape.
+fn half(s: []const u8) ?u16 {
+    if (s.len < 6 or s[0] != '\\' or s[1] != 'u') return null;
+    for (s[2..6]) |c| if (!std.ascii.isHex(c)) return null;
+    const n = std.fmt.parseInt(u16, s[2..6], 16) catch return null;
+    return if (n >= 0xd800 and n <= 0xdfff) n else null;
+}
+
+test mended {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    for ([_][2][]const u8{
+        .{ "\"a\\ud83d\\udc26\"", "\"a\\ud83d\\udc26\"" }, .{ "\"\\ud83d\"", "\"\\ufffd\"" },               .{ "\"\\uDC26\\uD83Da\"", "\"\\ufffd\\ufffda\"" },
+        .{ "\"\\\\ud83d\"", "\"\\\\ud83d\"" },             .{ "\"\\ud83d\\u0041\"", "\"\\ufffd\\u0041\"" }, .{ "\"\\ud83", "\"\\ud83" },
+        .{ "\"\\ud83d\\", "\"\\ufffd\\" },
+    }) |x| try std.testing.expectEqualStrings(x[1], try mended(arena.allocator(), x[0]));
 }
 
 test "half of a character" {
@@ -645,9 +712,7 @@ pub fn changedPart(a: Allocator, was: []const u8, now: []const u8) Allocator.Err
     var start = std.mem.findDiff(u8, was, now) orelse return "";
     var end: usize = 0;
     while (end < was.len - start and end < now.len - start and was[was.len - 1 - end] == now[now.len - 1 - end]) end += 1;
-    for (now[start .. now.len - end]) |c| {
-        if (!blank(c)) break;
-    } else return "";
+    if (trim(now[start .. now.len - end]).len == 0) return "";
     while (start < now.len and (now[start] == '\n' or now[start] == '\r')) start += 1;
     const begin = if (std.mem.findScalarLast(u8, now[0..start], '\n')) |i| i + 1 else 0;
     if (start - begin <= 40) return excerpt(a, now[begin..]);

@@ -231,7 +231,7 @@ pub const Access = struct {
         const r = t.r;
         const name = try rules.joined(r.a, f.name);
         if (name.len == 0) return r.fail(422, "Enter a name.", .{});
-        if ((std.unicode.utf8CountCodepoints(name) catch 41) > 40) return r.fail(422, "The name can’t be longer than 40 characters.", .{});
+        try r.length("The name", name, 40);
         const small = try rules.lower(r.a, name);
         var others: std.ArrayList([]const u8) = .empty;
         for (try store.people(t.c, r)) |p| {

@@ -143,7 +143,7 @@ fn unescaped(r: R, s: []const u8) E![]const u8 {
     var out: std.ArrayList(u8) = .empty;
     var i: usize = 0;
     while (i < s.len) : (i += 1) {
-        if (s[i] == '\\' and i + 1 < s.len and (s[i + 1] == '"' or s[i + 1] == '\\')) i += 1;
+        if (s[i] == '\\' and i + 1 < s.len and std.mem.findScalar(u8, "()<>@,;:\\\"/[]?=", s[i + 1]) != null) i += 1;
         try out.append(r.a, s[i]);
     }
     return out.items;

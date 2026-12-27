@@ -142,7 +142,7 @@ pub fn answer(app: *App, r: R, actor: boards.Actor, http: []const u8, h: main.He
     // No version of the protocol here has that. All the answers would be in memory together.
     if (std.mem.startsWith(u8, std.mem.trimStart(u8, body, " \t\r\n"), "[")) return plain(400, "Send one call at a time.\n");
     if (try rules.tangled(r.a, body)) return plain(413, "The message has too much in it.\n");
-    const x = std.json.parseFromSliceLeaky(Message, r.a, body, .{ .ignore_unknown_fields = true }) catch |e| switch (e) {
+    const x = std.json.parseFromSliceLeaky(Message, r.a, try rules.mended(r.a, body), .{ .ignore_unknown_fields = true }) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return plain(400, "The body must be one JSON-RPC message.\n"),
     };
@@ -233,9 +233,13 @@ fn run(x: Agent, comptime tool: anytype, given: Value) E!Output(tool.run) {
     const In = Input(tool.run);
     const wrong = try unfit(x.r, In, given, "");
     if (wrong) |why| return x.r.fail(422, "The arguments don’t fit: {s}.", .{why});
-    const in = std.json.parseFromValueLeaky(In, x.r.a, given, .{}) catch |e| switch (e) {
+    var in = std.json.parseFromValueLeaky(In, x.r.a, given, .{}) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return x.r.fail(422, "The arguments don’t fit: {t}.", .{e}),
+    };
+    // An ID can be written in more than one way.
+    inline for (comptime std.meta.fieldNames(In)) |name| if (@FieldType(In, name) == Id and comptime (eql(u8, name, "id") or std.mem.endsWith(u8, name, "Id"))) {
+        @field(in, name) = try rules.clean(x.r.a, @field(in, name));
     };
     return tool.run(x, in);
 }
@@ -719,7 +723,8 @@ fn getHistory(x: Agent, in: struct {
 
     pub const about = .{ .before = "only entries older than the one with this ID" };
 }) E!struct { history: []const Past } {
-    return .{ .history = try eachFor(x, Past, try x.app.boards.history(x.r, x.actor, in.cardId, some(u8, in.before))) };
+    const before = if (in.before.len > 0) try rules.parseId(x.r.a, in.before) orelse return x.r.fail(422, "\"{s}\" is not a valid ID.", .{in.before}) else null;
+    return .{ .history = try eachFor(x, Past, try x.app.boards.history(x.r, x.actor, in.cardId, before)) };
 }
 
 const Entry = struct {

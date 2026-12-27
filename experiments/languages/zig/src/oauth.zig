@@ -116,6 +116,7 @@ const Url = struct {
         const host = if (uri.host) |h| switch (h) {
             inline else => |s| s,
         } else "";
+        if (std.mem.findScalar(u8, host, '%') != null) return null;
         return .{ .text = text, .uri = uri, .host = if (startsWith(u8, host, "[")) network.withoutPort(host) else host };
     }
 
@@ -157,7 +158,7 @@ const Url = struct {
 fn register(app: *App, r: R, body: []const u8) E!Reply {
     const invalid = "invalid_client_metadata";
     if (body.len > 16 << 10) return refuse(r, 400, invalid, "The body must be JSON, and at most 16 KB.");
-    var c = std.json.parseFromSliceLeaky(Client, r.a, body, .{ .ignore_unknown_fields = true }) catch |e| switch (e) {
+    var c = std.json.parseFromSliceLeaky(Client, r.a, try rules.mended(r.a, body), .{ .ignore_unknown_fields = true }) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return refuse(r, 400, invalid, "The body must be JSON, and at most 16 KB."),
     };
@@ -168,6 +169,7 @@ fn register(app: *App, r: R, body: []const u8) E!Reply {
         if (u == null or !u.?.safe()) return refuse(r, 400, "invalid_redirect_uri", "Redirect URIs must use https, a loopback address, or a scheme of the app’s own.");
         native = native or !u.?.is("https");
     }
+    if (std.mem.findScalar(u8, c.client_name, 0) != null) return refuse(r, 400, invalid, "The name contains characters that can’t be saved.");
     c.id = try r.print("app_{s}", .{try access.secretText(r)});
     const now = r.now();
     try app.boards.write(r, saveClient, .{ c, now });
@@ -219,6 +221,7 @@ fn look(app: *App, r: R, id: []const u8) E!?Client {
     const d = std.json.parseFromSliceLeaky(Document, r.a, got.body, .{ .ignore_unknown_fields = true }) catch return null;
     if (!eql(u8, d.client_id, id) or d.client_secret != null or !eql(u8, d.token_endpoint_auth_method, "none") or d.redirect_uris.len == 0) return null;
     for (d.redirect_uris) |x| if (!(Url.parse(x) orelse return null).safe()) return null;
+    if (std.mem.findScalar(u8, d.client_name, 0) != null) return null;
     const c: Client = .{ .id = id, .client_name = d.client_name, .redirect_uris = d.redirect_uris };
     try app.boards.write(r, saveDocument, .{ c, u.host });
     return c;

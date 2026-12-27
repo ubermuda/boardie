@@ -578,7 +578,8 @@ pub const Query = struct {
     fn number(q: Query, r: *Request, comptime name: []const u8) E!i64 {
         const s = try q.get(r.a, name);
         if (s.len == 0) return 0;
-        return std.fmt.parseInt(i64, s, 10) catch r.unfit(422, "invalid " ++ name);
+        const n = std.fmt.parseInt(i64, s, 10) catch return r.unfit(422, "invalid " ++ name);
+        return if (n < 0) r.unfit(422, "expected number >= 0") else n;
     }
 };
 
@@ -1656,20 +1657,66 @@ pub const App = struct {
         return r.fail(404, "There is nothing at this address.", .{});
     }
 
-    fn take(comptime T: type, r: *Request, body: []const u8) E!T {
+    fn take(comptime T: type, r: *Request, given: []const u8) E!T {
+        const body = try rules.mended(r.a, given);
         if (body.len == 0) return r.fail(400, "request body is required", .{});
         if (try rules.tangled(r.a, body)) return r.fail(413, "The request is too large.", .{});
-        return std.json.parseFromSliceLeaky(T, r.a, body, .{}) catch |e| switch (e) {
+        const x = parsed(T, r.a, body) catch |e| return switch (e) {
             error.OutOfMemory => error.OutOfMemory,
             error.SyntaxError, error.UnexpectedEndOfInput => r.unfit(400, @errorName(e)),
             else => r.unfit(422, @errorName(e)),
         };
+        try limited(r, x);
+        return x;
+    }
+
+    /// Like Go, takes null for something that isn't there.
+    fn parsed(comptime T: type, a: std.mem.Allocator, body: []const u8) !T {
+        return std.json.parseFromSliceLeaky(T, a, body, .{}) catch |e| {
+            if (e != error.UnexpectedToken) return e;
+            var all = try std.json.parseFromSliceLeaky(std.json.Value, a, body, .{});
+            withoutNulls(&all);
+            return std.json.parseFromValueLeaky(T, a, all, .{});
+        };
+    }
+
+    fn withoutNulls(v: *std.json.Value) void {
+        switch (v.*) {
+            .object => |*o| {
+                var i: usize = 0;
+                while (i < o.count()) if (o.values()[i] == .null) o.orderedRemoveAt(i) else {
+                    withoutNulls(&o.values()[i]);
+                    i += 1;
+                };
+            },
+            .array => |l| for (l.items) |*x| withoutNulls(x),
+            else => {},
+        }
+    }
+
+    /// The limits in the description of the API that hold wherever something is.
+    fn limited(r: *Request, x: anytype) E!void {
+        switch (@typeInfo(@TypeOf(x))) {
+            .int => if (x < 0) return r.unfit(422, "expected number >= 0"),
+            .optional => if (x) |y| try limited(r, y),
+            .pointer => |p| if (p.child != u8) {
+                if (p.child == m.Replacement and x.len > 50) return r.unfit(422, "expected array length <= 50");
+                for (x) |y| try limited(r, y);
+            },
+            .@"struct" => inline for (comptime std.meta.fieldNames(@TypeOf(x))) |name| {
+                const y = @field(x, name);
+                if (comptime eql(u8, name, "id")) if (@as(?[]const u8, y)) |id| if (try rules.parseId(r.a, id) == null) return r.unfit(422, "expected string to be RFC 4122 uuid");
+                try limited(r, y);
+            },
+            else => {},
+        }
     }
 
     fn api(c: *Call, method: []const u8, path: []const u8) E!Reply {
         const r, const q, const body = .{ c.r, c.q, c.body };
         const at = Route.find(method, path);
-        const found, const id = .{ at.route, at.id };
+        const found = at.route;
+        var ids = [_][]const u8{ std.Uri.percentDecodeInPlace(try r.a.dupe(u8, at.id)), std.Uri.percentDecodeInPlace(try r.a.dupe(u8, at.second)) };
         if (c.v.failed) return stranger(r);
         if (found == .@"GET /session") return json(r, try session(c));
         const public = found != null and found.?.public();
@@ -1680,7 +1727,10 @@ pub const App = struct {
             // What works without signing in is for browsers. A request with a key has no session.
             if (public and actor.automated()) return r.fail(403, "Only a person can do this.", .{});
         }
-        if (found) |f| for (f.needsId(), [_][]const u8{ id, at.second }) |needs, x| if (needs and try rules.parseId(r.a, x) == null) return r.unfit(422, "expected string to be RFC 4122 uuid");
+        if (found) |f| for (f.needsId(), &ids) |needs, *x| if (needs) {
+            x.* = try rules.parseId(r.a, x.*) orelse return r.unfit(422, "expected string to be RFC 4122 uuid");
+        };
+        const id, const second = ids;
         const b = &c.app.boards;
         const change = c;
         switch (found orelse return nothing(r)) {
@@ -1708,7 +1758,7 @@ pub const App = struct {
             .@"POST /invites" => return people.invite(c),
             .@"GET /invites/*" => return people.whoseInvite(c, id),
             .@"POST /invites/*/join" => return people.join(c, id),
-            .@"PUT /boards/*/people/*" => return change.save(Tx.share, .{ id, at.second, (try c.take(struct { role: m.Role })).role }),
+            .@"PUT /boards/*/people/*" => return change.save(Tx.share, .{ id, second, (try c.take(struct { role: m.Role })).role }),
             .@"DELETE /boards/*/people/*" => return change.save(Tx.unshare, .{ id, at.second }),
             .@"POST /oidc/start" => return oidc.start(c),
             .@"DELETE /oidc" => return oidc.unlink(c),
@@ -1728,12 +1778,13 @@ pub const App = struct {
             .@"GET /boards/*" => {
                 var lists: std.ArrayList([]const u8) = .empty;
                 var it = q;
-                while (try it.next(r.a)) |p| if (eql(u8, p[0], "list")) try lists.append(r.a, p[1]);
+                while (try it.next(r.a)) |p| if (eql(u8, p[0], "list") and p[1].len > 0) try lists.append(r.a, p[1]);
                 var part: boards.Part = .{ .lists = lists.items, .recent = try q.truth(r, "recent") };
-                var include = std.mem.splitScalar(u8, try q.get(r.a, "include"), ',');
-                while (include.next()) |x| {
-                    if (eql(u8, x, "descriptions")) part.descriptions = true else if (eql(u8, x, "comments")) part.comments = true else if (x.len > 0) return r.unfit(422, "expected value to be one of \"descriptions, comments\"");
-                }
+                const all = try q.get(r.a, "include");
+                var include = std.mem.splitScalar(u8, all, ',');
+                if (all.len > 0) while (include.next()) |x| {
+                    if (eql(u8, x, "descriptions")) part.descriptions = true else if (eql(u8, x, "comments")) part.comments = true else return r.unfit(422, "expected value to be one of \"descriptions, comments\"");
+                };
                 return json(r, try b.board(r, actor, id, part));
             },
             .@"GET /boards/*/activity" => {
@@ -1750,7 +1801,8 @@ pub const App = struct {
             .@"GET /cards/*" => return json(r, try b.card(r, actor, id)),
             .@"GET /cards/*/history" => {
                 const before = try q.get(r.a, "before");
-                return json(r, try b.history(r, actor, id, if (before.len > 0) before else null));
+                if (before.len > 0 and try rules.parseId(r.a, before) == null) return r.unfit(422, "expected string to be RFC 4122 uuid");
+                return json(r, try b.history(r, actor, id, if (before.len > 0) try rules.clean(r.a, before) else null));
             },
             .@"PATCH /boards/*" => return change.save(Tx.updateBoard, .{ id, try take(m.BoardPatch, r, body) }),
             .@"POST /boards/*/activity/seen" => {
@@ -1814,7 +1866,7 @@ pub const App = struct {
                     .@"POST /updates/check" => json(r, try u.check(r, actor.owner, true)),
                     else => {
                         const seen = (try c.take(struct { version: []const u8 })).version;
-                        if (seen.len > 100) return r.unfit(422, "expected length <= 100");
+                        if ((std.unicode.utf8CountCodepoints(seen) catch 101) > 100) return r.unfit(422, "expected length <= 100");
                         try u.dismiss(r, actor.owner, seen);
                         return .{ .status = 204 };
                     },

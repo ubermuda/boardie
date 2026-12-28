@@ -61,6 +61,11 @@ type Server struct {
 	proxies   proxies
 	room      *room.Room
 	requests  *httprate.RateLimiter
+	persons   *httprate.RateLimiter // everything of one person, see limit
+	turns     room.Lanes            // see turn
+	arriving  room.Lanes
+	streams   room.Lanes
+	asking    *httprate.RateLimiter // agents that ask to connect
 	huma      huma.API
 }
 
@@ -82,9 +87,15 @@ func New(d Deps) *Server {
 		writeError(w, http.StatusInternalServerError, oops)
 	}
 	s.sessions = m
-	s.requests = httprate.NewRateLimiter(d.Config.RequestsLimit, time.Minute, httprate.WithLimitHandler(func(w http.ResponseWriter, _ *http.Request) {
+	tooMany := httprate.WithLimitHandler(func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusTooManyRequests, "Too many requests. Wait a moment and try again.")
-	}))
+	})
+	s.requests = httprate.NewRateLimiter(d.Config.RequestsLimit, time.Minute, tooMany)
+	s.persons = httprate.NewRateLimiter(4*d.Config.RequestsLimit, time.Minute, tooMany, httprate.WithResponseHeaders(httprate.ResponseHeaders{RetryAfter: "Retry-After"}))
+	s.asking = httprate.NewRateLimiter(30, time.Minute, tooMany)
+	s.turns = room.Lanes{Most: 32, Wait: 15 * time.Second, Full: core.Busy("You’re asking for too much at the same time. Wait a moment and try again.")}
+	s.arriving = room.Lanes{Most: 32 << 20, Wait: s.turns.Wait, Full: s.turns.Full}
+	s.streams = room.Lanes{Most: 200, Full: core.TooMany("You’re following the changes in too many places already. Close some of them.")}
 	return s
 }
 
@@ -92,7 +103,7 @@ func New(d Deps) *Server {
 func (s *Server) Mount(r chi.Router) {
 	r.Get("/healthz", s.health)
 	r.Group(func(r chi.Router) {
-		r.Use(s.Identify, s.limit, s.room.Share, receipts, compressed)
+		r.Use(unkept, s.Identify, s.limit, s.turn, s.room.Share, receipts, compressed)
 		s.register(r)
 	})
 	r.Get("/agents.md", s.agentsGuide())
@@ -224,21 +235,63 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 // Page is what the pages of the web app go through. They come with data, so what goes for
 // the API goes for them too.
 func (s *Server) Page(next http.Handler) http.Handler {
-	return s.Identify(s.limit(s.room.Share(next)))
+	return s.Identify(s.limit(s.turn(s.room.Share(next))))
 }
 
 // limit counts requests for each agent, or as in clientKey. The router calls this once for
-// every route, so the counter they share is made in New.
+// every route, so the counter they share is made in New. What a person and all their agents
+// and browsers ask for has a limit too, because one person can have any number of those.
 func (s *Server) limit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := s.clientKey(r)
-		if v := visitor(r.Context()); v.Actor.Automated() {
+		v := visitor(r.Context())
+		if v.Actor.Automated() {
 			key = string(v.Actor.AgentID)
 		}
-		if !s.requests.RespondOnLimit(w, r, key) {
-			next.ServeHTTP(w, r)
+		if s.requests.RespondOnLimit(w, r, key) || v.Actor.PersonID != "" && s.persons.RespondOnLimit(w, r, string(v.Actor.PersonID)) {
+			return
 		}
+		next.ServeHTTP(w, r)
 	})
+}
+
+// answerTime is how long an answer may take, with the time that somebody reads it.
+const answerTime = 2 * time.Minute
+
+// turn lets each person have some requests under way at a time, because an answer is in memory
+// until it is read. What somebody sends is in memory too, and counts by its size, so that a slow
+// connection doesn't keep their other browsers waiting. Files aren't, and take as long as they
+// need. Live updates have a limit of their own.
+func (s *Server) turn(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		a, at := visitor(r.Context()).Actor, r.URL.Path
+		if a.PersonID == "" || at == Prefix+"/events" || strings.HasPrefix(at, Prefix+"/attachments/") || strings.HasSuffix(at, "/attachments") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		lanes, n := &s.turns, int64(1)
+		if r.ContentLength != 0 {
+			lanes, n = &s.arriving, 1<<20 // the most that is read, when it doesn't say how much it is
+			if r.ContentLength > 0 {
+				n = min(max(r.ContentLength, 16<<10), n)
+			}
+		}
+		leave, err := lanes.Enter(r.Context(), room.Whose(a), n)
+		if err != nil {
+			s.refuse(w, err)
+			return
+		}
+		defer leave()
+		http.NewResponseController(w).SetWriteDeadline(time.Now().Add(answerTime))
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) refuse(w http.ResponseWriter, err error) {
+	if status := statuses[core.KindOf(err)]; status != 0 {
+		w.Header().Set("Retry-After", "5")
+		writeError(w, status, err.Error())
+	}
 }
 
 // clientKey tells visitors apart: by browser when it signed in before, and by address
@@ -250,16 +303,16 @@ func (s *Server) clientKey(r *http.Request) string {
 	return s.addressKey(r)
 }
 
-// attemptKey is like clientKey, but by person. familiar is false when it goes by address.
-// See browsers.go.
-func (s *Server) attemptKey(r *http.Request) (key string, familiar bool) {
+// attemptKey is like clientKey, but by person. familiar is who that is, and empty when it goes
+// by address. See browsers.go.
+func (s *Server) attemptKey(r *http.Request) (key string, familiar core.ID) {
 	if p := visitor(r.Context()).Person; p.CanSignIn() {
-		return "person " + string(p.ID), true
+		return "person " + string(p.ID), p.ID
 	}
 	if id, ok := s.knownBrowser(r); ok && signedInBefore(id) != "" {
-		return "person " + signedInBefore(id), true
+		return "person " + signedInBefore(id), core.ID(signedInBefore(id))
 	}
-	return s.addressKey(r), false
+	return s.addressKey(r), ""
 }
 
 func (s *Server) addressKey(r *http.Request) string {
@@ -290,6 +343,15 @@ func receipts(next http.Handler) http.Handler {
 }
 
 var gzip, _ = gzhttp.NewWrapper(gzhttp.MinSize(1024), gzhttp.CompressionLevel(4), gzhttp.ContentTypes([]string{"application/json", "text/html", "application/problem+json"}))
+
+// unkept tells browsers, and what is in between, not to keep answers with somebody's data.
+// Files say otherwise themselves.
+func unkept(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	})
+}
 
 func compressed(next http.Handler) http.Handler {
 	zipped := gzip(next)

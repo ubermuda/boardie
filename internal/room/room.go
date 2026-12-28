@@ -1,6 +1,6 @@
 // Package room keeps large answers from using up the memory of the server. Whoever is
-// about to read much says so first, and waits while others have too much already. See
-// ADR-017.
+// about to read much says so first, and waits while they have too much already. See
+// ADR-021.
 package room
 
 import (
@@ -9,13 +9,11 @@ import (
 	"sync"
 	"time"
 
-	"golang.org/x/sync/semaphore"
-
 	"github.com/ubermuda/boardie/internal/core"
 )
 
 const (
-	// all is what large answers can take together.
+	// all is what large answers can take together for one person, and as much for their agents.
 	all = 192 << 20
 	// each is what one byte takes while it is made into an answer: there are several
 	// copies, some of them longer. The most we measured is 18.
@@ -32,19 +30,21 @@ var (
 
 var errBusy = core.Busy("The server is busy with other large answers. Wait a moment and try again.")
 
-// Room is the memory that the answers of one server share.
-type Room struct{ left *semaphore.Weighted }
+// Room is the memory for the answers of one server.
+type Room struct{ own Lanes }
 
-func New() *Room { return &Room{semaphore.NewWeighted(all)} }
+func New() *Room {
+	return &Room{Lanes{Most: all, Wait: patience, Full: errBusy}}
+}
 
 // share is what one request has.
 type share struct {
 	room *Room
 	out  *http.ResponseController
 
-	mu   sync.Mutex
-	has  int64
-	over bool
+	mu    sync.Mutex
+	leave []func()
+	over  bool
 }
 
 type shareKey struct{}
@@ -63,7 +63,9 @@ func (s *share) end() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.over = true
-	s.room.left.Release(s.has)
+	for _, leave := range s.leave {
+		leave()
+	}
 }
 
 // Take waits until there is room to answer with this many bytes from the database or a
@@ -75,28 +77,19 @@ func Take(ctx context.Context, size int64) error {
 	if !ok || size <= free {
 		return nil
 	}
-	// People read one thing at a time, and never wait for agents. But whoever stops reading
-	// doesn't keep it either.
-	if a, err := core.ActorFrom(ctx); err == nil && !a.Automated() {
-		s.out.SetWriteDeadline(time.Now().Add(transfer))
-		return nil
-	}
 	n := min(size*each, all)
-	wait, cancel := context.WithTimeout(ctx, patience)
-	defer cancel()
-	if s.room.left.Acquire(wait, n) != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return errBusy
+	a, _ := core.ActorFrom(ctx) // strangers can't read much, and share a lane
+	leave, err := s.room.own.Enter(ctx, Whose(a), n)
+	if err != nil {
+		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.over { // whoever asked is gone already
-		s.room.left.Release(n)
+		leave()
 		return context.Canceled
 	}
-	s.has += n
+	s.leave = append(s.leave, leave)
 	s.out.SetWriteDeadline(time.Now().Add(transfer))
 	return nil
 }

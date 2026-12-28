@@ -65,7 +65,7 @@ DELETE FROM oauth_grants WHERE expires_at < now();
 -- name: PruneOAuthRequests :exec
 -- Only the newest are kept.
 DELETE FROM oauth_requests WHERE oauth_requests.expires_at < now()
-    OR id NOT IN (SELECT r.id FROM oauth_requests r ORDER BY r.expires_at DESC LIMIT 1000);
+    OR id NOT IN (SELECT r.id FROM oauth_requests r ORDER BY r.expires_at DESC LIMIT 5000);
 
 -- name: PruneOAuthChallenges :exec
 DELETE FROM oauth_challenges WHERE expires_at < now();
@@ -74,7 +74,7 @@ DELETE FROM oauth_challenges WHERE expires_at < now();
 -- Anyone can register, so those never approved don't stay forever.
 DELETE FROM oauth_clients WHERE NOT approved AND (
     created_at < now() - interval '30 days'
-    OR id NOT IN (SELECT c.id FROM oauth_clients c WHERE NOT c.approved ORDER BY c.created_at DESC LIMIT 1000));
+    OR id NOT IN (SELECT c.id FROM oauth_clients c WHERE NOT c.approved ORDER BY c.created_at DESC LIMIT 5000));
 
 -- name: EndOAuthClient :exec
 UPDATE oauth_grants SET active = false WHERE kind = 'refresh' AND client_id = $1;

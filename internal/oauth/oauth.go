@@ -184,7 +184,9 @@ func safe(u *url.URL) bool {
 	case "":
 		return false
 	}
-	return !slices.Contains(unsafeSchemes, strings.ToLower(u.Scheme)) && u.Opaque == ""
+	scheme := strings.ToLower(u.Scheme)
+	// Windows opens its own programs with ms- and search-ms, and passes them what comes after.
+	return !slices.Contains(unsafeSchemes, scheme) && !strings.HasPrefix(scheme, "ms-") && !strings.HasPrefix(scheme, "search") && u.Opaque == ""
 }
 
 func loopback(u *url.URL) bool {

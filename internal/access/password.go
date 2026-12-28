@@ -3,7 +3,10 @@ package access
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/alexedwards/argon2id"
@@ -28,9 +31,42 @@ var (
 
 type familiarKey struct{}
 
-// WithFamiliar marks a request from a browser where somebody signed in before.
-func WithFamiliar(ctx context.Context) context.Context {
-	return context.WithValue(ctx, familiarKey{}, true)
+// WithFamiliar marks a request from a browser where somebody signed in before, and says who.
+func WithFamiliar(ctx context.Context, person core.ID) context.Context {
+	return context.WithValue(ctx, familiarKey{}, person)
+}
+
+const (
+	mostGuesses = 100
+	guessTime   = time.Hour
+)
+
+// guesses counts wrong passwords for each email address, wherever they come from. Many
+// computers together could try far more than each of them alone.
+type guesses struct {
+	mu    sync.Mutex
+	since time.Time
+	wrong map[[32]byte]int
+}
+
+// count adds some, and returns how many there are.
+func (g *guesses) count(email string, by int) int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if time.Since(g.since) > guessTime {
+		g.since, g.wrong = time.Now(), map[[32]byte]int{}
+	}
+	k := sha256.Sum256([]byte(strings.ToLower(email)))
+	if by > 0 {
+		g.wrong[k] += by
+	}
+	return g.wrong[k]
+}
+
+func (g *guesses) forget(email string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	delete(g.wrong, sha256.Sum256([]byte(strings.ToLower(email))))
 }
 
 // nobodys is the hash of a password that nobody knows.

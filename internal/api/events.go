@@ -14,6 +14,7 @@ import (
 
 	"github.com/ubermuda/boardie/internal/core"
 	"github.com/ubermuda/boardie/internal/live"
+	"github.com/ubermuda/boardie/internal/room"
 )
 
 // heartbeat is how long a stream says nothing at most. That keeps the connection
@@ -59,7 +60,12 @@ func (s *Server) eventRoutes(api huma.API) {
 				return nil, answer(err)
 			}
 		}
+		leave, err := s.streams.Enter(ctx, room.Whose(a), 1)
+		if err != nil {
+			return nil, answer(err)
+		}
 		return &huma.StreamResponse{Body: func(hc huma.Context) {
+			defer leave()
 			r, w := humachi.Unwrap(hc)
 			s.stream(r.Context(), w, a, after, in.Board)
 		}}, nil

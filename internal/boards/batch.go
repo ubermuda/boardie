@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/ubermuda/boardie/internal/core"
+	"github.com/ubermuda/boardie/internal/room"
 )
 
 const (
@@ -242,6 +243,11 @@ func (s *Service) FindCards(ctx context.Context, board core.ID, text string) (f 
 	if len(words) > maxWords {
 		return f, core.Invalid("Use at most %d words.", maxWords)
 	}
+	leave, err := s.searches.Enter(ctx, room.Whose(a), 1)
+	if err != nil {
+		return f, err
+	}
+	defer leave()
 	err = s.tx.InSnapshot(ctx, func(ctx context.Context) error {
 		var on *core.ID
 		if board != "" {

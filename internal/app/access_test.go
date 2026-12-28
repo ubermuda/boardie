@@ -676,6 +676,81 @@ func TestRequestLimit(t *testing.T) {
 	b.ok("GET", "/api/v1/boards", nil, nil)
 }
 
+// More browsers or agents don't give a person more without an end.
+func TestRequestLimitOfAPerson(t *testing.T) {
+	in := start(t, func(c *config.Config) { c.RequestsLimit = 20 })
+	owner := in.setUp()
+	_, code := owner.invite("Linda")
+	linda := in.from("198.51.100.7")
+	linda.ok("POST", "/api/v1/invites/"+code+"/join", obj{"name": "Linda", "email": "linda@example.com", "password": password}, nil)
+	answered := 0
+	for i := range 6 {
+		agent, _ := in.agent(owner, fmt.Sprint("Agent ", i))
+		for range 19 {
+			if status, _, _ := agent.send("GET", "/api/v1/boards", nil); status == http.StatusOK {
+				answered++
+			}
+		}
+		if answered < 19*(i+1) {
+			break
+		}
+	}
+	if answered < 60 || answered > 80 {
+		t.Fatalf("%d requests were answered", answered)
+	}
+	linda.ok("GET", "/api/v1/boards", nil, nil)
+}
+
+// Many computers together can't guess either, and can't lock anybody out.
+func TestGuessesFromEverywhere(t *testing.T) {
+	in := start(t)
+	owner := in.setUp()
+	wrong := obj{"email": strings.ToUpper(email), "password": "not the password"}
+	for i := range 100 {
+		in.from(fmt.Sprintf("198.51.100.%d", i+1)).fails(401, "POST", "/api/v1/session", wrong)
+	}
+	right := obj{"email": email, "password": password}
+	in.from("203.0.113.1").fails(429, "POST", "/api/v1/session", right)
+	owner.ok("DELETE", "/api/v1/session", nil, nil)
+	owner.ok("POST", "/api/v1/session", right, nil)
+	link, err := in.app.Access.NewResetLink(t.Context(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, token, _ := strings.Cut(link, "#")
+	in.from("203.0.113.2").ok("POST", "/api/v1/password/reset", obj{"token": token, "password": "a new password"}, nil)
+	in.from("203.0.113.1").ok("POST", "/api/v1/session", obj{"email": email, "password": "a new password"}, nil)
+}
+
+// A link from before the first password can't replace it.
+func TestFirstPasswordEndsResetLinks(t *testing.T) {
+	in := start(t)
+	near := in.from(home)
+	near.ok("POST", "/api/v1/setup/skip", nil, nil)
+	hash, now := sha256.Sum256([]byte("old")), time.Now()
+	if err := in.app.DB.AddResetLink(t.Context(), in.owner(), hash[:], now.Add(time.Hour), now); err != nil {
+		t.Fatal(err)
+	}
+	near.ok("PUT", "/api/v1/password", obj{"email": email, "password": password}, nil)
+	in.from(outside).fails(422, "POST", "/api/v1/password/reset", obj{"token": "old", "password": "another good one"})
+}
+
+// Agents that ask to connect come one after another, not by the hundred.
+func TestAskingToConnectIsSlow(t *testing.T) {
+	in := start(t)
+	in.setUp()
+	far := in.from(outside)
+	n := 0
+	for ; n < 40; n++ {
+		if status, _, _ := far.send("GET", "/oauth/authorize", nil); status == http.StatusTooManyRequests {
+			break
+		}
+	}
+	if n != 30 {
+		t.Fatalf("%d requests were answered", n)
+	}
+}
+
 func TestReference(t *testing.T) {
 	in := start(t)
 	status, _, b := in.from(outside).send("GET", "/api", nil)

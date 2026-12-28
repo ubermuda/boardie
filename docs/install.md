@@ -358,8 +358,8 @@ It fails when there is no valid signature. This is optional, and Boardie runs wi
 
 ### Go back
 
-The database is brought up to date when the app starts. To go back to an older
-version, restore the backup you made before updating.
+The database is brought up to date when the app starts, and an older version refuses to
+start on it. To go back to that version, restore the backup you made before updating.
 
 A new major version of PostgreSQL can't read the old one's files. Make a
 backup, change the version in `compose.yaml`, remove the old database volume,

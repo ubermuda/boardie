@@ -124,6 +124,14 @@ func (d *DB) migrate(ctx context.Context) error {
 	for _, r := range done {
 		slog.Info("database updated", "step", r.Source.Version)
 	}
+	if err != nil {
+		return err
+	}
+	// Later versions can have changed anything, so this one could fail or do damage.
+	has, knows, err := p.GetVersions(ctx)
+	if err == nil && has > knows {
+		err = core.ErrNewer
+	}
 	return err
 }
 

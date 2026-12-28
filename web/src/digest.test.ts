@@ -30,8 +30,12 @@ it('tells apart what is removed', () => {
   expect(facts('removed Linda from this card')).toEqual(['removed Linda from this card'])
 })
 
+it('counts links apart from files', () => {
+  expect(facts('added the link “a”', 'added the link “b”', 'removed the link “a”', 'removed a.png')).toEqual(['2 links added', '1 link removed', '1 file removed'])
+})
+
 it('knows every line the server writes about a card, and shows others as they are', () => {
-  const go = ['boards/cards.go', 'attachments/attachments.go'].map((f) => readFileSync(`../internal/${f}`, 'utf8')).join('\n')
+  const go = ['boards/cards.go', 'boards/links.go', 'attachments/attachments.go'].map((f) => readFileSync(`../internal/${f}`, 'utf8')).join('\n')
   const lines = [...go.matchAll(/"((?:added|renamed|changed|removed|moved|archived|restored|ticked|unticked|commented|edited|deleted|attached)\b[^"]*)"/g)].map((m) => m[1]!)
   expect(lines.length).toBeGreaterThan(18)
   expect(lines.filter((l) => !told(l + ' “x”') && !told(l + '“x”'))).toEqual([])

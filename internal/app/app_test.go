@@ -48,6 +48,7 @@ func start(t *testing.T, change ...func(*config.Config)) *install {
 		URL: "http://" + srv.Listener.Addr().String(), Database: dbtest.URL(t), Files: t.TempDir(), MaxUploadMB: 1, RequestsLimit: 100000,
 		// Tests come from 127.0.0.1 and say where they come from with this header.
 		TrustedProxies: []string{"127.0.0.1"},
+		LinkTitles:     "off", // tests don't ask other servers
 	}
 	for _, fn := range change {
 		fn(&c)

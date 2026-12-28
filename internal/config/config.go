@@ -7,9 +7,12 @@ import (
 	"fmt"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/caarlos0/env/v11"
+
+	"github.com/ubermuda/boardie/internal/titles"
 )
 
 type Config struct {
@@ -53,6 +56,10 @@ type Config struct {
 
 	// Gravatar has pictures of people by the hash of their email address.
 	Gravatar string `env:"GRAVATAR_URL" envDefault:"https://gravatar.com/avatar/"`
+
+	// LinkTitles says which pages the server asks for their title when somebody adds a link:
+	// public ones, all with those on a private network, or none with off.
+	LinkTitles string `env:"LINK_TITLES" envDefault:"public"`
 
 	SMTP SMTP `envPrefix:"SMTP_"`
 	OIDC OIDC `envPrefix:"OIDC_"`
@@ -130,6 +137,12 @@ func (c *Config) Finish() error {
 	}
 	if c.BetaInvitesEach < 0 || c.BetaInvitesEach > 0 && !c.Teams {
 		return fmt.Errorf("%sBETA_INVITES_EACH is for %sTEAMS, and can't be below 0", Prefix, Prefix)
+	}
+	if !slices.Contains([]string{"", titles.Off, titles.Public, titles.All}, c.LinkTitles) {
+		return fmt.Errorf("%sLINK_TITLES must be %s, %s, or %s", Prefix, titles.Public, titles.All, titles.Off)
+	}
+	if c.Teams && c.LinkTitles == titles.All {
+		return fmt.Errorf("%sLINK_TITLES can't be %s with %sTEAMS, or everybody could read titles from the network of the server", Prefix, titles.All, Prefix)
 	}
 	if c.Teams && c.OnlyLocal {
 		return fmt.Errorf("%sONLY_LOCAL can't be used with %sTEAMS, where everybody signs in", Prefix, Prefix)

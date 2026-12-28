@@ -17,7 +17,10 @@ var agentsGuide string
 
 func (s *Server) agentsGuide() http.HandlerFunc {
 	var b bytes.Buffer
-	template.Must(template.New("guide").Parse(agentsGuide)).Execute(&b, struct{ URL, Skill string }{s.Config.URL, build.File(s.Version, build.Commit, "skills/boardie/SKILL.md")})
+	template.Must(template.New("guide").Parse(agentsGuide)).Execute(&b, struct {
+		URL, Skill string
+		Teams      bool
+	}{s.Config.URL, build.File(s.Version, build.Commit, "skills/boardie/SKILL.md"), s.Config.Teams})
 	return func(w http.ResponseWriter, _ *http.Request) {
 		h := w.Header()
 		h.Set("Content-Type", "text/markdown; charset=utf-8")

@@ -189,3 +189,21 @@ func TestTeamsNeedAMailServer(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestLinkTitlesSetting(t *testing.T) {
+	c := config.Config{URL: "https://boardie.example.com", Database: "sqlite:x", Files: "x", MaxUploadMB: 1, RequestsLimit: 1}
+	for _, v := range []string{"public", "all", "off"} {
+		if c.LinkTitles = v; c.Finish() != nil {
+			t.Fatal(c.Finish())
+		}
+	}
+	c.LinkTitles = "yes"
+	if err := c.Finish(); err == nil || !strings.Contains(err.Error(), "BOARDIE_LINK_TITLES") {
+		t.Fatal(err)
+	}
+	// Teams that don't know each other must not look around in the network of the server.
+	c.Teams, c.SMTP, c.LinkTitles = true, config.SMTP{Host: "mail", From: "a@example.com"}, "all"
+	if err := c.Finish(); err == nil || !strings.Contains(err.Error(), "BOARDIE_LINK_TITLES") {
+		t.Fatal(err)
+	}
+}

@@ -99,6 +99,7 @@ type (
 		Assignee    string      `json:"assignee,omitempty"`
 		Description string      `json:"description,omitempty" jsonschema:"Markdown"`
 		Checklists  []checklist `json:"checklists,omitempty"`
+		Links       []link      `json:"links,omitempty" jsonschema:"to discussions, pull requests, and other pages, newest first"`
 		Comments    []comment   `json:"comments,omitempty" jsonschema:"oldest first"`
 		Attachments []file      `json:"attachments,omitempty" jsonschema:"get_attachment shows what is in them"`
 	}
@@ -111,6 +112,11 @@ type (
 		ID   core.ID `json:"id"`
 		Text string  `json:"text"`
 		Done bool    `json:"done"`
+	}
+	link struct {
+		ID   core.ID `json:"id"`
+		URL  string  `json:"url"`
+		Name string  `json:"name"`
 	}
 	comment struct {
 		ID     core.ID   `json:"id"`
@@ -314,7 +320,7 @@ func (s *Server) tools(srv *toolbox) {
 			}
 			return out, err
 		})
-	add(srv, reads, "get_card", "Get a card", "Shows everything on a card: description, checklists, comments and attachments. get_card_history has who changed it.",
+	add(srv, reads, "get_card", "Get a card", "Shows everything on a card: description, links, checklists, comments and attachments. get_card_history has who changed it.",
 		func(ctx context.Context, in cardID) (card, error) {
 			v, err := s.boards.Card(ctx, in.CardID)
 			if err != nil {
@@ -331,6 +337,9 @@ func (s *Server) tools(srv *toolbox) {
 					}
 				}
 				out.Checklists = append(out.Checklists, ck)
+			}
+			for _, l := range v.Links {
+				out.Links = append(out.Links, link{l.ID, l.URL, l.Name})
 			}
 			for _, m := range v.Comments {
 				out.Comments = append(out.Comments, toComment(ctx, m))
@@ -573,6 +582,21 @@ func (s *Server) tools(srv *toolbox) {
 		})
 
 	// Comments
+	add(srv, changes, "add_link", "Add a link", "Adds a link to a card, for a pull request, a page, or this discussion. The instructions of this server say where to find the address of a discussion. A card has each link once.",
+		func(ctx context.Context, in struct {
+			CardID core.ID `json:"cardId" jsonschema:"ID or code, such as HOME-42"`
+			URL    string  `json:"url" jsonschema:"starts with https:// or http://, or is a ChatGPT discussion such as codex://threads/ID"`
+			Name   string  `json:"name,omitempty" jsonschema:"what people read. Left out, it is the title of the page. Give one for a discussion, because its page needs a sign-in"`
+		}) (link, error) {
+			l, err := s.boards.CreateLink(ctx, in.CardID, nil, in.URL, in.Name)
+			return link{l.ID, l.URL, l.Name}, err
+		})
+	add(srv, destroys, "delete_link", "Remove a link", "Removes a link from a card, for good.",
+		func(ctx context.Context, in struct {
+			LinkID core.ID `json:"linkId"`
+		}) (done, error) {
+			return ok(s.boards.DeleteLink(ctx, in.LinkID))
+		})
 	add(srv, changes, "add_comment", "Add a comment", "Adds a comment to a card. To also move the card, use update_cards.",
 		func(ctx context.Context, in struct {
 			CardID core.ID `json:"cardId" jsonschema:"ID or code, such as HOME-42"`

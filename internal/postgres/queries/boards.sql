@@ -284,6 +284,19 @@ UPDATE checklist_items SET text = $2, done = $3 WHERE id = $1;
 -- name: DeleteItem :exec
 DELETE FROM checklist_items WHERE id = $1;
 
+-- name: Links :many
+SELECT * FROM links WHERE card_id = $1 ORDER BY created_at DESC, id DESC;
+
+-- name: Link :one
+SELECT l.* FROM links l JOIN cards c ON c.id = l.card_id JOIN board_people m ON m.board_id = c.board_id
+WHERE m.person_id = $1 AND l.id = $2;
+
+-- name: InsertLink :exec
+INSERT INTO links (id, card_id, url, name, created_at) VALUES ($1, $2, $3, $4, $5);
+
+-- name: DeleteLink :exec
+DELETE FROM links WHERE id = $1;
+
 -- name: Comments :many
 SELECT sqlc.embed(m), p.name AS person_name, p.color AS person_color, p.picture AS person_picture
 FROM comments m LEFT JOIN people p ON p.id = m.author_person WHERE m.card_id = $1 ORDER BY m.created_at, m.id;

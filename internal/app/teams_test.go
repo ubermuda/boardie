@@ -121,6 +121,7 @@ func (in *install) team(word string) *team {
 	v.owner.ok("PATCH", "/api/v1/cards/"+card, obj{"description": word + " second", "assignee": word + " bot"}, nil)
 	id("checklist", "POST", "/cards/"+card+"/checklists", obj{"name": word + " checklist"})
 	id("item", "POST", "/checklists/"+v.ids["checklist"]+"/items", obj{"text": word + " item"})
+	id("link", "POST", "/cards/"+card+"/links", obj{"url": "https://example.com/" + word, "name": word + " link"})
 	id("comment", "POST", "/cards/"+card+"/comments", obj{"text": word + " comment"})
 	status, file := v.owner.upload(card, "", word+".png", picture(400, 300))
 	if status != 201 && status != 200 {
@@ -183,7 +184,7 @@ func (v *team) all() string {
 }
 
 // kinds says what an {id} in a path is, by what comes before it.
-var kinds = map[string]string{"agents": "agent", "attachments": "attachment", "boards": "board", "cards": "card", "checklists": "checklist", "comments": "comment", "history": "history", "items": "item", "lists": "list", "people": "person"}
+var kinds = map[string]string{"agents": "agent", "attachments": "attachment", "boards": "board", "cards": "card", "checklists": "checklist", "comments": "comment", "history": "history", "items": "item", "links": "link", "lists": "list", "people": "person"}
 
 const nothing = "0197b2c4-5d6e-7f80-9a1b-2c3d4e5f6071" // an ID that is nobody's
 
@@ -233,7 +234,7 @@ func TestTeamsCantReachEachOther(t *testing.T) {
 			delete(b, "after") // not together with first
 			delete(b, "replace")
 			delete(b, "color")
-			for k, v := range map[string]any{"code": "XY", "assignee": "me"} {
+			for k, v := range map[string]any{"code": "XY", "assignee": "me", "url": "https://example.com"} {
 				if b[k] != nil {
 					b[k] = v
 				}
@@ -302,6 +303,7 @@ func TestTeamsCantReachEachOther(t *testing.T) {
 			{"POST", "/boards", obj{"name": "x", "id": his["board"]}},
 			{"POST", "/lists/" + mine["list"] + "/cards", obj{"title": "x", "id": his["card"]}},
 			{"POST", "/cards/" + mine["card"] + "/comments", obj{"text": "x", "id": his["comment"]}},
+			{"POST", "/cards/" + mine["card"] + "/links", obj{"url": "https://example.com/x", "name": "x", "id": his["link"]}},
 		} {
 			status, _, answer := c.send(x.method, "/api/v1"+x.path, x.body)
 			if status < 400 || status >= 500 || strings.Contains(strings.ReplaceAll(string(answer), secret+" Bo", ""), secret) {
@@ -348,7 +350,7 @@ func TestTeamsCantReachEachOtherOverMCP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	props := map[string]string{"boardId": "board", "cardId": "card", "listId": "list", "checklistId": "checklist", "itemId": "item", "commentId": "comment", "attachmentId": "attachment", "historyId": "history"}
+	props := map[string]string{"boardId": "board", "cardId": "card", "listId": "list", "checklistId": "checklist", "itemId": "item", "linkId": "link", "commentId": "comment", "attachmentId": "attachment", "historyId": "history"}
 	tried := 0
 	for _, tool := range list.Tools {
 		var schema struct {
@@ -367,6 +369,8 @@ func TestTeamsCantReachEachOtherOverMCP(t *testing.T) {
 					one[name] = id(kind)
 				case name == "cards":
 					one[name] = []any{obj{"cardId": id("card"), "comment": "x"}}
+				case name == "url":
+					one[name] = "https://example.com"
 				default:
 					one[name] = "x"
 				}
@@ -471,28 +475,55 @@ func TestTeamsLiveSideBySide(t *testing.T) {
 	ann.fails(404, "GET", "/api/v1/boards/HERS", nil)
 }
 
+func second(_, code string) string { return code }
+
 // What is about the whole install is nobody's who signs in, and nobody gets in without an invite.
 func TestSharedInstallIsNobodys(t *testing.T) {
 	in := shared(t)
 	near := in.from(home)
 	near.want("signed-out") // not setup, although it is empty
-	near.fails(409, "POST", "/api/v1/setup", obj{"email": email, "password": password})
-	near.fails(409, "POST", "/api/v1/setup/skip", obj{"hiddenIsLocal": true})
-	near.fails(401, "POST", "/api/v1/people", obj{"name": "Eve"})
-
 	ann := in.newTeam("Ann")
 	near.want("signed-out")
 	if s := near.session(); s.People != nil || s.NoPassword {
 		t.Fatalf("%+v", s)
 	}
-	near.fails(401, "POST", "/api/v1/people/"+ann.session().Person.ID+"/pick", nil)
-	ann.fails(403, "PATCH", "/api/v1/settings/sign-in", obj{"localSignIn": "skip"})
-	ann.fails(403, "PATCH", "/api/v1/settings/sign-in", obj{"hiddenIsLocal": true})
-	ann.fails(403, "GET", "/api/v1/updates", nil)
-	ann.fails(403, "PATCH", "/api/v1/updates", obj{"daily": true})
-	ann.fails(403, "POST", "/api/v1/updates/check", nil)
-	ann.fails(403, "POST", "/api/v1/updates/dismiss", obj{"version": "1.0.0"})
-	ann.fails(403, "POST", "/api/v1/setup/skip", nil)
+	bo := in.come(second(ann.invite("Bo")), "Bo")
+	bot, _ := in.agent(ann, "Codex")
+	// Not refused, but not there at all: for strangers, for the owner of a team, and for anybody else.
+	for _, c := range []*client{near, in.from(outside), ann, bo, bot} {
+		for _, x := range []struct {
+			method, path string
+			body         any
+		}{
+			{"POST", "/setup", obj{"email": email, "password": password}},
+			{"POST", "/setup/skip", obj{"hiddenIsLocal": true}},
+			{"POST", "/people", obj{"name": "Eve"}},
+			{"POST", "/people/" + ann.session().Person.ID + "/pick", obj{}},
+			{"POST", "/me/ask", nil},
+			{"GET", "/people/asks", nil},
+			{"POST", "/people/asks/" + nothing, obj{"allow": true}},
+			{"PATCH", "/settings/sign-in", obj{"localSignIn": "skip"}},
+			{"PATCH", "/settings/sign-in", obj{"hiddenIsLocal": true}},
+			{"GET", "/updates", nil},
+			{"PATCH", "/updates", obj{"daily": true}},
+			{"POST", "/updates/check", nil},
+			{"POST", "/updates/dismiss", obj{"version": "1.0.0"}},
+		} {
+			c.fails(404, x.method, "/api/v1"+x.path, x.body)
+		}
+	}
+	if n := len(ann.people()); n != 2 {
+		t.Fatalf("%d people", n)
+	}
+	// Nor by way of something else, and before an email is sent.
+	ann.fails(403, "PUT", "/api/v1/password", obj{"email": "eve@example.com", "password": password, "localSignIn": "skip"})
+	var how obj
+	near2 := in.from(home)
+	near2.ok("POST", "/api/v1/session", obj{"email": "ann@example.com", "password": password}, nil)
+	near2.ok("GET", "/api/v1/settings/sign-in", nil, &how)
+	if how["localSignIn"] != "ask" || how["local"] != false || how["hiddenIsLocal"] != false || how["notLocal"] != nil {
+		t.Fatal(how)
+	}
 
 	// A link for a password is for one person.
 	if _, err := in.resetLink(""); core.KindOf(err) != core.KindInvalid {
@@ -565,4 +596,27 @@ func TestABoardCanBeFull(t *testing.T) {
 	ann.ok("PUT", b+boID, obj{"role": "write"}, nil)
 	bo.ok("DELETE", b+boID, nil, nil)
 	ann.ok("PUT", b+dee, obj{"role": "read"}, nil)
+}
+
+// What is told about Boardie leaves out what only somebody who runs their own can do.
+func TestGuidesForTeams(t *testing.T) {
+	one, several := start(t), shared(t)
+	about := func(in *install) (guide, reference string) {
+		_, _, b := in.from(outside).send("GET", "/api", nil)
+		_, _, doc := in.from(outside).send("GET", "/api/openapi.json", nil)
+		return read(t, in.url+"/agents.md"), string(b) + string(doc)
+	}
+	guide, reference := about(one)
+	theirs, short := about(several)
+	if !strings.Contains(guide, "local network") || strings.Contains(theirs, "local network") {
+		t.Error(theirs)
+	}
+	for _, s := range []string{"New versions", "/updates/check", "/setup/skip", "/people/asks", "/people/{id}/pick", "Turn sign-in on the local network"} {
+		if !strings.Contains(reference, s) || strings.Contains(short, s) {
+			t.Errorf("%s: %v with one team, %v with several", s, strings.Contains(reference, s), strings.Contains(short, s))
+		}
+	}
+	if !strings.Contains(short, "/settings/sign-in") || !strings.Contains(short, "list-people") {
+		t.Error("too much is gone")
+	}
 }

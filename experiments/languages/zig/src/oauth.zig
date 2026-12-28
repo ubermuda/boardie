@@ -444,7 +444,15 @@ fn authorize(app: *App, r: R, q: Query) E!Reply {
     var to = try r.print("/approve?request={s}", .{id});
     if (asked) |x| {
         if (x.wrong) |wrong| {
-            to = try x.refused(app, r, wrong);
+            // Nobody has signed in yet, and anyone can publish an agent with a web address. It would get a
+            // link here that leads to its own site.
+            if (!startsWith(u8, x.client.id, "https://")) {
+                to = try x.refused(app, r, wrong);
+            } else {
+                // Connecting again doesn't solve a wrong address for this app, so the page says that instead.
+                if (eql(u8, wrong.@"error", "invalid_target")) to = "/approve?wrong=address";
+                std.log.warn("an agent’s request to connect was refused: {s}", .{wrong.error_description});
+            }
         } else {
             var kept: std.ArrayList(u8) = .empty;
             var it = q;

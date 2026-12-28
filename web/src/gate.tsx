@@ -7,7 +7,7 @@ import { call, get } from './api'
 import { Drift } from './drift'
 import { fromCli } from './router'
 import { session } from './store'
-import { about, active, Access, Email, type Hue, Hues, hues, Networks, Password, shownWhere, Tick, useForm, Vouch } from './settings'
+import { about, active, Access, Code, Email, type Hue, Hues, hues, Networks, Password, shownWhere, Tick, useForm, Vouch } from './settings'
 import type { Agent, Asking, Invited, Session, SignInSettings } from './types'
 import { Act, bird, focus, icon, Logo, Mug, saving, Wait } from './ui'
 
@@ -314,12 +314,13 @@ function Reset() {
 
 /** An agent that asked to connect. */
 function Approve() {
-  const id = new URLSearchParams(location.search).get('request') ?? ''
+  const query = new URLSearchParams(location.search), id = query.get('request') ?? '', wrong = query.get('wrong') === 'address'
   const [ask, setAsk] = useState<Asking | null>(null), [name, setName] = useState(''), [reads, setReads] = useState(false), [others, setOthers] = useState<Agent[]>([])
   const { send, busy, alert } = useForm()
   const same = others.find((a) => a.name.toLowerCase() === name.trim().replace(/\s+/g, ' ').toLowerCase())
-  useEffect(() => { call<Agent[]>('GET', '/agents').then((r) => setOthers(r.data), () => {}); send(async () => { const { data } = await call<Asking>('GET', '/approvals/' + encodeURIComponent(id)); setAsk(data); setName(data.name); setReads(data.readOnly) }) }, [])
+  useEffect(() => { if (wrong) return; call<Agent[]>('GET', '/agents').then((r) => setOthers(r.data), () => {}); send(async () => { const { data } = await call<Asking>('GET', '/approvals/' + encodeURIComponent(id)); setAsk(data); setName(data.name); setReads(data.readOnly) }) }, [])
   const answer = async (approve: boolean) => approve && same ? document.getElementById('an')!.focus() : send(async () => { location.assign((await call<{ url: string }>('POST', '/approvals/' + encodeURIComponent(id), { approve, name, readOnly: reads })).data.url) })
+  if (wrong) return <section><Bird /><h1>Your agent has the wrong address</h1><p>Change the address of Boardie in your agent’s settings to this, then connect again.</p><Code text={location.origin + '/mcp'} /><a class="btn" data-plain href="/">Open your boards</a></section>
   if (!ask) return alert ? <section><Bird /><h1>This request has expired</h1><p>Go back to your agent and connect again.</p><a class="btn" data-plain href="/">Open your boards</a></section> : <Wait />
   return (
     <section>

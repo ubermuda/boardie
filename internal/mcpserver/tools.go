@@ -17,7 +17,7 @@ type (
 		Code     string   `json:"code" jsonschema:"works wherever the ID does"`
 		Name     string   `json:"name"`
 		Color    string   `json:"color"`
-		URL      string   `json:"url"`
+		URL      string   `json:"url" jsonschema:"its page. Give people this link as it is"`
 		Lists    int      `json:"lists"`
 		Cards    int      `json:"cards"`
 		Archived bool     `json:"archived,omitempty"`
@@ -32,7 +32,7 @@ type (
 		Code     string   `json:"code" jsonschema:"works wherever the ID does"`
 		Name     string   `json:"name"`
 		Color    string   `json:"color"`
-		URL      string   `json:"url"`
+		URL      string   `json:"url" jsonschema:"its page. Give people this link as it is"`
 		Archived bool     `json:"archived,omitempty"`
 		ReadOnly bool     `json:"readOnly,omitempty" jsonschema:"you can only look at this one"`
 		People   []string `json:"people,omitempty" jsonschema:"everyone on it, when it is shared"`
@@ -67,9 +67,14 @@ type (
 	foundCard struct {
 		Code     string `json:"code"`
 		Title    string `json:"title"`
+		URL      string `json:"url" jsonschema:"its page. Give people this link as it is"`
 		List     string `json:"list"`
 		Board    string `json:"board"`
 		Assignee string `json:"assignee,omitempty"`
+	}
+	changedBoard struct {
+		Code string `json:"code"`
+		URL  string `json:"url" jsonschema:"its page. Give people this link as it is"`
 	}
 	changedCards struct {
 		Cards []changedCard `json:"cards"`
@@ -87,7 +92,7 @@ type (
 		ListID      core.ID     `json:"listId"`
 		List        string      `json:"list" jsonschema:"name of its list"`
 		Title       string      `json:"title"`
-		URL         string      `json:"url"`
+		URL         string      `json:"url" jsonschema:"its page. Give people this link as it is"`
 		Archived    bool        `json:"archived,omitempty"`
 		Assignee    string      `json:"assignee,omitempty"`
 		Description string      `json:"description,omitempty" jsonschema:"Markdown"`
@@ -139,7 +144,7 @@ type (
 		BoardID core.ID `json:"boardId"`
 		ListID  core.ID `json:"listId"`
 		Title   string  `json:"title"`
-		URL     string  `json:"url"`
+		URL     string  `json:"url" jsonschema:"its page. Give people this link as it is"`
 	}
 	text struct {
 		Text string `json:"text"`
@@ -161,8 +166,11 @@ type (
 	}
 )
 
+// page is the link to a board or card.
+func (s *Server) page(code string) string { return s.url + "/b/" + code }
+
 func (s *Server) board(b boards.Board) wholeBoard {
-	return wholeBoard{ID: b.ID, Code: b.Code, Name: b.Name, Color: b.Color, URL: s.url + "/b/" + b.Code, Archived: b.ArchivedAt != nil, Lists: []list{}}
+	return wholeBoard{ID: b.ID, Code: b.Code, Name: b.Name, Color: b.Color, URL: s.page(b.Code), Archived: b.ArchivedAt != nil, Lists: []list{}}
 }
 
 // people names everyone on a board that more than one person can see.
@@ -180,7 +188,7 @@ func toList(l boards.List) list {
 }
 
 func (s *Server) placed(c boards.Card) placedCard {
-	return placedCard{ID: c.ID, Code: c.Code, BoardID: c.BoardID, ListID: c.ListID, Title: c.Title, URL: s.url + "/b/" + c.Code}
+	return placedCard{ID: c.ID, Code: c.Code, BoardID: c.BoardID, ListID: c.ListID, Title: c.Title, URL: s.page(c.Code)}
 }
 
 // name says who did something, to the agent that asks.
@@ -240,7 +248,7 @@ func (s *Server) tools(srv *toolbox) {
 				for _, c := range b.CardsPerList {
 					n += c
 				}
-				out.Boards = append(out.Boards, board{ID: b.ID, Code: b.Code, Name: b.Name, Color: b.Color, URL: s.url + "/b/" + b.Code, Lists: len(b.CardsPerList), Cards: n, ReadOnly: b.Role == core.Read, People: people(b.People)})
+				out.Boards = append(out.Boards, board{ID: b.ID, Code: b.Code, Name: b.Name, Color: b.Color, URL: s.page(b.Code), Lists: len(b.CardsPerList), Cards: n, ReadOnly: b.Role == core.Read, People: people(b.People)})
 			}
 			return out, err
 		})
@@ -294,7 +302,7 @@ func (s *Server) tools(srv *toolbox) {
 			f, err := s.boards.FindCards(ctx, in.BoardID, in.Text)
 			out := foundCards{Cards: []foundCard{}, More: f.More}
 			for _, c := range f.Cards {
-				out.Cards = append(out.Cards, foundCard{c.Code, c.Title, c.ListName, c.BoardName, assignee(ctx, c.Card)})
+				out.Cards = append(out.Cards, foundCard{c.Code, c.Title, s.page(c.Code), c.ListName, c.BoardName, assignee(ctx, c.Card)})
 			}
 			return out, err
 		})
@@ -305,7 +313,7 @@ func (s *Server) tools(srv *toolbox) {
 				return card{}, err
 			}
 			c := v.Card
-			out := card{ID: c.ID, Code: c.Code, BoardID: c.BoardID, ListID: c.ListID, List: v.ListName, Title: c.Title, URL: s.url + "/b/" + c.Code, Archived: c.ArchivedAt != nil,
+			out := card{ID: c.ID, Code: c.Code, BoardID: c.BoardID, ListID: c.ListID, List: v.ListName, Title: c.Title, URL: s.page(c.Code), Archived: c.ArchivedAt != nil,
 				Assignee: assignee(ctx, c), Description: v.Description}
 			for _, k := range v.Checklists {
 				ck := checklist{ID: k.ID, Name: k.Name}
@@ -379,9 +387,9 @@ func (s *Server) tools(srv *toolbox) {
 			Name    *string `json:"name,omitempty"`
 			Code    *string `json:"code,omitempty" jsonschema:"2 to 10 letters and digits, starting with a letter"`
 			Color   *string `json:"color,omitempty" jsonschema:"blue, plum, forest, coral, yellow, teal, lime, or rose"`
-		}) (done, error) {
-			_, err := s.boards.UpdateBoard(ctx, in.BoardID, boards.BoardPatch{Name: in.Name, Code: in.Code, Color: in.Color})
-			return ok(err)
+		}) (changedBoard, error) {
+			b, err := s.boards.UpdateBoard(ctx, in.BoardID, boards.BoardPatch{Name: in.Name, Code: in.Code, Color: in.Color})
+			return changedBoard{b.Code, s.page(b.Code)}, err
 		})
 	add(srv, changes, "create_list", "Add a list", "Adds a list to a board.",
 		func(ctx context.Context, in struct {

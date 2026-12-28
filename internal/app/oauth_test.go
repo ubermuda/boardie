@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ubermuda/boardie/internal/oauth"
 )
 
 // Every request needs a new one.
@@ -311,6 +313,41 @@ func TestWhatIsKeptOfARequest(t *testing.T) {
 	for id, want := range map[string]bool{id: true, early: false, "client 0": true, "client 999": true} {
 		if _, _, err := db.Client(t.Context(), id); (err == nil) != want {
 			t.Errorf("client %s: %v", id, err)
+		}
+	}
+}
+
+// Agents such as Codex and Claude Code are known by a web address, and don't register.
+func TestAgentsKnownByAnAddress(t *testing.T) {
+	in := start(t)
+	owner := in.setUp()
+	const id = "https://agent.example/client.json"
+	redirects := []string{"http://localhost/callback"}
+	// The first two are what the Zig server keeps, which has its own way.
+	record, _ := json.Marshal(obj{"client_name": "Claude Code", "redirect_uris": redirects, "id": id, "expires_at": time.Now().Add(time.Hour), "fetched_at": time.Now(), "metadata": obj{
+		"client_id": id, "client_name": "Claude Code", "redirect_uris": redirects, "application_type": "native",
+		"token_endpoint_auth_method": "none", "grant_types": []string{"authorization_code", "refresh_token"}, "response_types": []string{"code"},
+	}})
+	if err := in.app.DB.SaveDocument(t.Context(), oauth.Document{ID: id, Domain: "agent.example", Record: record, Expires: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if q := owner.approve(ask(in, id, nil), ""); q.Get("error") != "access_denied" {
+		t.Errorf("refused: %v", q)
+	}
+	if q := owner.approve(ask(in, id, nil), "Claude Code"); q.Get("code") == "" {
+		t.Errorf("approved: %v", q)
+	}
+	// Nobody has signed in yet, so errors stay here. A wrong address gets its own page.
+	for _, x := range []struct {
+		change obj
+		start  string
+	}{
+		{obj{"resource": in.url + "/COMM"}, "/approve?wrong=address"},
+		{obj{"resource": "https://other.example/mcp"}, "/approve?wrong=address"},
+		{obj{"response_type": "token"}, "/approve?request="},
+	} {
+		if status, h, b := in.from(outside).send("GET", ask(in, id, x.change), nil); status != 303 || !strings.HasPrefix(h.Get("Location"), x.start) {
+			t.Errorf("%v: %d %s %s", x.change, status, h.Get("Location"), b)
 		}
 	}
 }

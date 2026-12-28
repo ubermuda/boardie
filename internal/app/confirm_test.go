@@ -69,6 +69,16 @@ func TestEmailIsConfirmed(t *testing.T) {
 	if status, answer := try(first, obj{"emailCode": other(code)}); status != 403 {
 		t.Fatal(status, answer)
 	}
+	// Letters that look alike, or that become the same in small letters, make another address.
+	for _, email := range []string{"noor@examp\u0130le.com", "noor@\u212Aexample.com"} {
+		try(second, obj{"email": email})
+		m := nextMail(t, in.mails)
+		for _, plain := range []string{"noor@exampile.com", "noor@kexample.com"} {
+			if status, answer := try(second, obj{"emailCode": sixDigits.FindStringSubmatch(m)[1], "email": plain}); status != 403 {
+				t.Fatal(email, plain, status, answer)
+			}
+		}
+	}
 	// It may be typed in parts, and the address in capitals.
 	if status, answer := try(first, obj{"emailCode": " " + code[:3] + " " + code[3:], "email": "Noor@Example.com"}); status != 200 {
 		t.Fatal(status, answer)

@@ -47,6 +47,34 @@ pub fn client(gpa: std.mem.Allocator, io: Io) !std.http.Client {
     return c;
 }
 
+/// Connects to a server, unless its address isn't open. The name is only looked up once, so it can't lead
+/// somewhere else after the check.
+pub fn connect(c: *std.http.Client, a: std.mem.Allocator, host: net.HostName, chosen: ?u16, tls: bool, context: anytype, comptime open: fn (@TypeOf(context), Address) bool) !*std.http.Client.Connection {
+    const port = chosen orelse @as(u16, if (tls) 443 else 80);
+    var room: [16]net.HostName.LookupResult = undefined;
+    var found: Io.Queue(net.HostName.LookupResult) = .init(&room);
+    try host.lookup(c.io, &found, .{ .port = port });
+    var problem: anyerror = error.NoAddress;
+    while (found.getOneUncancelable(c.io)) |x| switch (x) {
+        .address => |ip| {
+            const address: Address = .from(ip);
+            if (!open(context, address)) {
+                problem = error.InsideANetwork;
+                continue;
+            }
+            const at = try std.fmt.allocPrint(a, "{f}", .{address});
+            // Many have an address of IPv6 too, and not every server can reach those.
+            return c.connectTcpOptions(.{ .host = .{ .bytes = at }, .port = port, .protocol = if (tls) .tls else .plain, .proxied_host = host, .proxied_port = port }) catch |e| {
+                if (e == error.Canceled) return e;
+                problem = e;
+                continue;
+            };
+        },
+        .canonical_name => {},
+    } else |_| {}
+    return problem;
+}
+
 /// How many requests may wait for another server at a time. Each keeps a thread, and that server can take
 /// as long as it likes.
 const most = 32;
@@ -143,36 +171,14 @@ pub const Fetch = struct {
             return answer;
         }
 
-        /// Connects to the server of an address, unless that is inside a network. The name is only
-        /// looked up once, so it can't lead somewhere else after the check.
         fn public(c: *std.http.Client, a: std.mem.Allocator, uri: std.Uri) !*std.http.Client.Connection {
-            const io = c.io;
             var b: [net.HostName.max_len]u8 = undefined;
             const host: net.HostName = .{ .bytes = try a.dupe(u8, (try net.HostName.fromUri(uri, &b)).bytes) };
-            const tls = std.mem.eql(u8, uri.scheme, "https");
-            const port = uri.port orelse @as(u16, if (tls) 443 else 80);
-            var room: [16]net.HostName.LookupResult = undefined;
-            var found: Io.Queue(net.HostName.LookupResult) = .init(&room);
-            try host.lookup(io, &found, .{ .port = port });
-            var problem: anyerror = error.NoAddress;
-            while (found.getOneUncancelable(io)) |x| switch (x) {
-                .address => |ip| {
-                    const address: Address = .from(ip);
-                    if (address.special()) {
-                        problem = error.InsideANetwork;
-                        continue;
-                    }
-                    const at = try std.fmt.allocPrint(a, "{f}", .{address});
-                    // Many have an address of IPv6 too, and not every server can reach those.
-                    return c.connectTcpOptions(.{ .host = .{ .bytes = at }, .port = port, .protocol = if (tls) .tls else .plain, .proxied_host = host, .proxied_port = port }) catch |e| {
-                        if (e == error.Canceled) return e;
-                        problem = e;
-                        continue;
-                    };
-                },
-                .canonical_name => {},
-            } else |_| {}
-            return problem;
+            return connect(c, a, host, uri.port, std.mem.eql(u8, uri.scheme, "https"), {}, struct {
+                fn open(_: void, x: Address) bool {
+                    return !x.special();
+                }
+            }.open);
         }
     };
 

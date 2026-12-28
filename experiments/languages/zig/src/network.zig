@@ -27,7 +27,7 @@ pub const Address = struct {
         return .{ .b = x.bytes };
     }
 
-    fn four(a: Address) ?[4]u8 {
+    pub fn four(a: Address) ?[4]u8 {
         return if (std.mem.startsWith(u8, &a.b, &v4_prefix)) a.b[12..16].* else null;
     }
 
@@ -96,7 +96,7 @@ pub const Range = struct {
         return if (bits > 128 - before) null else .{ .a = a, .bits = before + bits };
     }
 
-    fn has(r: Range, a: Address) bool {
+    pub fn has(r: Range, a: Address) bool {
         const x, const y = .{ std.mem.readInt(u128, &r.a.b, .big), std.mem.readInt(u128, &a.b, .big) };
         return r.bits == 0 or (x ^ y) >> @intCast(128 - @as(u16, r.bits)) == 0;
     }

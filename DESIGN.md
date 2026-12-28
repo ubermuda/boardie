@@ -518,6 +518,9 @@ sharp corner on the faces in comments was tried and dropped.
   opens. Its highlight shows on arrival. Moves made with the keyboard or the
   list dropdown glide too. A card that was dragged doesn't, because its move was
   already seen.
+- ★ A list doesn't scroll along with a card that is moved from its right-click menu, so that
+  you can go on where you were.
+- With the keyboard it does, because the focus stays on the card.
 - ★ A collapsed list shows that it takes the card held over it. It gets an outline and
   a stronger background in its own color, and the card in the hand shrinks so that
   it doesn't cover the list. After the drop the number of cards grows for a moment.

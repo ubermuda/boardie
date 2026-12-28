@@ -75,6 +75,9 @@ function keep(row: HTMLElement): () => void {
   }
 }
 
+/** A card, where it was, and the ones before and after it. */
+type Seen = [Element, number, Element | null, Element | null]
+
 const anchors = CSS.supports('overflow-anchor', 'auto')
 
 /**
@@ -84,20 +87,22 @@ const anchors = CSS.supports('overflow-anchor', 'auto')
 export class Cards extends Component<{ children: ComponentChildren }> {
   box: HTMLElement | null = null
 
-  override getSnapshotBeforeUpdate(): [Element, number][] | null {
+  override getSnapshotBeforeUpdate(): Seen[] | null {
     const box = this.box!
     if (anchors || !box.scrollTop || drag.peek()) return null
-    const top = box.getBoundingClientRect().top, seen: [Element, number][] = []
+    const top = box.getBoundingClientRect().top, seen: Seen[] = []
     for (const x of box.children) {
       const r = x.getBoundingClientRect()
-      if (r.bottom > top) seen.push([x, r.top])
-      if (seen.length === 3) break // the first may be the one that goes
+      if (r.bottom > top) seen.push([x, r.top, x.previousElementSibling, x.nextElementSibling])
+      if (seen.length === 3) break // the first may be the one that goes, or moves
     }
     return seen
   }
 
-  override componentDidUpdate(_: unknown, __: unknown, seen: [Element, number][] | null) {
-    const kept = seen?.find(([x]) => x.parentNode === this.box)
+  override componentDidUpdate(_: unknown, __: unknown, seen: Seen[] | null) {
+    const here = seen?.filter(([x]) => x.parentNode === this.box)
+    // A card that moved within the list has other neighbors on both sides. The others keep at least one.
+    const kept = here?.find(([x, , prev, next]) => x.previousElementSibling === prev || x.nextElementSibling === next) ?? here?.[0]
     if (!kept) return
     const hold = () => { if (this.box) this.box.scrollTop += kept[0].getBoundingClientRect().top - kept[1] }
     hold()

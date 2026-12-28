@@ -47,13 +47,14 @@ function Shown({ b, list, m, rename, follow }: { b: ShownBoard; list: string; m:
   const { id } = m, cards = b.seen.get(list)!, i = cards.findIndex((c) => c.id === id)
   const [sub, setSub] = useState<{ what: 'Assign to' | 'Move to'; x: number; y: number; other: number; keys: boolean } | null>(null)
   const parent = useRef<HTMLButtonElement | null>(null), timer = useRef(0)
-  const close = () => { cardMenu.value = null; if (!m.finger) document.querySelector<HTMLElement>(`[data-card="${id}"]`)?.focus({ preventScroll: true }) }
+  const close = (stay = !m.finger) => { cardMenu.value = null; if (stay) document.querySelector<HTMLElement>(`[data-card="${id}"]`)?.focus({ preventScroll: true }) }
   const pick = (act: () => void) => () => { close(); act() }
-  const move = (to: string, index: number) => pick(() => {
-    // The mouse stays where it was, to go on with the next card.
+  const move = (to: string, index: number) => () => {
+    // The mouse stays where it was, to go on with the next card. The browser scrolls along with a card that has the focus.
+    close(m.keys)
     if (m.keys) follow(id)
     moveCard(b.board.id, id, to, index, !!b.lists.find((l) => l.id === to)?.collapsed)
-  })
+  }
   const next = (what: 'Assign to' | 'Move to', el: HTMLButtonElement, keys: boolean) => { clearTimeout(timer.current); parent.current = el; const r = el.getBoundingClientRect(); setSub({ what, x: r.right + 2, y: r.top - 7, other: r.left - 2, keys }) }
   // The pointer may cross other items on its way to the second menu.
   const elsewhere = () => { clearTimeout(timer.current); timer.current = window.setTimeout(() => setSub(null), 220) }

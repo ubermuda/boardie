@@ -20,6 +20,8 @@ does all that the Go server does, for a comparison of two complete servers: see 
   the answer each should get, the same ones cut off early, thousands with random damage, and crowds of
   connections that stop halfway. The server has to go on, also for others, without using too much
   memory. `DATABASE` makes it use a copy of the data in PostgreSQL.
+- `answers.mjs`: broken answers of another server that the server asks, over HTTP and with broken
+  certificates, and hundreds with random damage. The server has to go on.
 - `assets.mjs`: pages that load their files from another address (`BOARDIE_ASSETS_URL`).
 - `bench.mjs` and `report.mjs`: the measurements.
 - `two.mjs`: two servers on one PostgreSQL. Whoever follows one hears what happens on the other.
@@ -39,6 +41,7 @@ Build the web app first (`npm run build` in `web/`). Programs go in `out/bin/<na
     node seed.mjs zig
     node check.mjs zig
     node broken.mjs zig 20000
+    node answers.mjs zig
     node assets.mjs zig
     node bench.mjs 5 go zig && node report.mjs
     POSTGRES=postgres://postgres@127.0.0.1:5432 node hosted.mjs many 2 go@200 zig
@@ -135,6 +138,9 @@ What is not the same:
   everybody wait. They are fixed, and `broken.mjs` tests what came from outside. `shares.mjs` tests that nobody can slow down somebody else. The program is built with safety checks (`safe`): a wrong index or a number that
   gets too large stops it, instead of going on with the wrong memory. That doesn't catch everything. The
   image can't be built from a program without them.
+- Pages behind links, programs known by a web address, sign-in providers, and the like are asked by a
+  small process of its own for each question (`apart.zig`), so the server doesn't depend on what they
+  answer.
 
 The fuzz tests (`just fuzz both`, `fuzz/README.md`) send the same random and broken input to
 both servers and compare the answers. They found about 15 small differences, all fixed but the ones above.

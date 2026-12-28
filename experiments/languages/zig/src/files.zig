@@ -6,6 +6,7 @@ const Sha256 = std.crypto.hash.sha2.Sha256;
 const Hmac = std.crypto.auth.hmac.sha2.HmacSha256;
 const eql = std.mem.eql;
 const rules = @import("rules.zig");
+const Body = @import("body.zig").Body;
 const R = *rules.Request;
 const E = rules.Request.Error;
 
@@ -330,7 +331,7 @@ const S3 = struct {
         var client = try @import("fetch.zig").client(s.gpa, io);
         defer client.deinit();
         var request = try client.request(ask.method, try .parse(address), .{
-            .redirect_behavior = .not_allowed,
+            .redirect_behavior = .unhandled,
             .keep_alive = false,
             .headers = .{
                 .host = .{ .override = s.host },
@@ -361,7 +362,8 @@ const S3 = struct {
         var response = try request.receiveHead(&.{});
         const status = @backingInt(response.head.status);
         var transfer: [4096]u8 = undefined;
-        const answer = response.reader(&transfer);
+        var body: Body = .of(&response, &transfer, std.math.maxInt(u64));
+        const answer = &body.reader;
         if (ask.to) |f| if (status == 200) {
             var out: [32 << 10]u8 = undefined;
             var w = f.writer(io, &out);

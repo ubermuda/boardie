@@ -1,8 +1,11 @@
 //! Requests to other servers: the sign-in provider, and programs that are known by a web address.
 const std = @import("std");
+const builtin = @import("builtin");
 const Io = std.Io;
 const net = Io.net;
 const rules = @import("rules.zig");
+const apart = @import("apart.zig");
+const Body = @import("body.zig").Body;
 const network = @import("network.zig");
 const Address = network.Address;
 
@@ -86,6 +89,8 @@ const most_each = 4;
 pub const Fetch = struct {
     gpa: std.mem.Allocator,
     io: Io,
+    /// Without another process, for a server that is trusted. The program with the tests has no such command.
+    here: bool = builtin.is_test,
     lock: Io.Mutex = .init,
     waiting: u32 = 0,
     /// The sites that strangers wait for. Nobody waits where it is 0.
@@ -123,62 +128,13 @@ pub const Fetch = struct {
         io: Io,
         a: std.mem.Allocator,
         ask: Ask,
+        here: bool,
         done: Io.Event = .unset,
 
         fn run(j: *Job) anyerror!Answer {
             defer j.done.set(j.io);
-            // Nothing is read past the limit.
-            const room = try j.a.alloc(u8, j.ask.limit);
-            var out: Io.Writer = .fixed(room);
-            const uri: std.Uri = try .parse(j.ask.url);
-            var c = try client(j.gpa, j.io);
-            defer c.deinit();
-            const given = if (j.ask.stranger) try public(&c, j.a, uri) else null;
-            const method: std.http.Method = if (j.ask.form != null) .POST else .GET;
-            const headers = [_]std.http.Header{ .{ .name = "accept", .value = j.ask.accept }, .{ .name = "origin", .value = j.ask.origin } };
-            var request = c.request(method, uri, .{
-                .connection = given,
-                .redirect_behavior = if (j.ask.stranger or j.ask.form != null) .not_allowed else if (j.ask.follow) @fromBackingInt(3) else .unhandled,
-                .keep_alive = false,
-                .headers = .{
-                    .accept_encoding = .omit,
-                    .user_agent = .{ .override = "boardie" },
-                    .authorization = if (j.ask.authorization) |x| .{ .override = x } else .omit,
-                    .content_type = if (j.ask.form != null) .{ .override = "application/x-www-form-urlencoded" } else .omit,
-                },
-                .extra_headers = headers[0..if (j.ask.origin.len > 0) 2 else 1],
-            }) catch |e| {
-                if (given) |x| c.connection_pool.release(x, j.io);
-                return e;
-            };
-            defer request.deinit();
-            if (j.ask.form) |form| try request.sendBodyComplete(try j.a.dupe(u8, form)) else try request.sendBodiless();
-            var redirects: [4096]u8 = undefined;
-            var response = try request.receiveHead(&redirects);
-            // What the head holds is gone once the rest is read.
-            var answer: Answer = .{ .status = @backingInt(response.head.status), .body = "" };
-            if (response.head.location) |l| answer.location = try j.a.dupe(u8, l);
-            var lines = std.mem.splitSequence(u8, response.head.bytes, "\r\n");
-            while (lines.next()) |line| {
-                const colon = std.mem.findScalar(u8, line, ':') orelse continue;
-                inline for (.{ .{ "access-control-allow-origin", "allows" }, .{ "content-type", "kind" }, .{ "cache-control", "cache" } }) |x| {
-                    if (std.ascii.eqlIgnoreCase(line[0..colon], x[0])) @field(answer, x[1]) = try j.a.dupe(u8, std.mem.trim(u8, line[colon + 1 ..], " \t"));
-                }
-            }
-            var transfer: [1024]u8 = undefined;
-            _ = response.reader(&transfer).streamRemaining(&out) catch |e| return if (e == error.WriteFailed) error.TooLarge else e;
-            answer.body = out.buffered();
-            return answer;
-        }
-
-        fn public(c: *std.http.Client, a: std.mem.Allocator, uri: std.Uri) !*std.http.Client.Connection {
-            var b: [net.HostName.max_len]u8 = undefined;
-            const host: net.HostName = .{ .bytes = try a.dupe(u8, (try net.HostName.fromUri(uri, &b)).bytes) };
-            return connect(c, a, host, uri.port, std.mem.eql(u8, uri.scheme, "https"), {}, struct {
-                fn open(_: void, x: Address) bool {
-                    return !x.special();
-                }
-            }.open);
+            if (j.here) return direct(j.gpa, j.io, j.a, j.ask);
+            return apart.ask(j.gpa, j.io, j.a, .{ .page = j.ask });
         }
     };
 
@@ -187,13 +143,70 @@ pub const Fetch = struct {
         const site = if (ask.stranger) std.hash.Wyhash.hash(0, network.site(try std.ascii.allocLowerString(r.a, ask.url))) | 1 else 0;
         const place = try f.enter(site);
         defer f.leave(site, place);
-        var job: Job = .{ .gpa = f.gpa, .io = f.io, .a = r.a, .ask = ask };
+        var job: Job = .{ .gpa = f.gpa, .io = f.io, .a = r.a, .ask = ask, .here = f.here };
         var future = try r.io.concurrent(Job.run, .{&job});
         job.done.waitTimeout(r.io, .{ .duration = .{ .raw = .fromSeconds(ask.seconds), .clock = .awake } }) catch {};
         // Stops it when it is still busy.
         return future.cancel(r.io);
     }
 };
+
+/// Asks in this process, however long it takes.
+pub fn direct(gpa: std.mem.Allocator, io: Io, a: std.mem.Allocator, asked: Ask) anyerror!Answer {
+    // Nothing is read past the limit.
+    const room = try a.alloc(u8, asked.limit);
+    var out: Io.Writer = .fixed(room);
+    const uri: std.Uri = try .parse(asked.url);
+    var c = try client(gpa, io);
+    defer c.deinit();
+    const given = if (asked.stranger) try public(&c, a, uri) else null;
+    const method: std.http.Method = if (asked.form != null) .POST else .GET;
+    const headers = [_]std.http.Header{ .{ .name = "accept", .value = asked.accept }, .{ .name = "origin", .value = asked.origin } };
+    var request = c.request(method, uri, .{
+        .connection = given,
+        .redirect_behavior = if (asked.stranger or asked.form != null) .not_allowed else if (asked.follow) @fromBackingInt(3) else .unhandled,
+        .keep_alive = false,
+        .headers = .{
+            .accept_encoding = .omit,
+            .user_agent = .{ .override = "boardie" },
+            .authorization = if (asked.authorization) |x| .{ .override = x } else .omit,
+            .content_type = if (asked.form != null) .{ .override = "application/x-www-form-urlencoded" } else .omit,
+        },
+        .extra_headers = headers[0..if (asked.origin.len > 0) 2 else 1],
+    }) catch |e| {
+        if (given) |x| c.connection_pool.release(x, io);
+        return e;
+    };
+    defer request.deinit();
+    if (asked.form) |form| try request.sendBodyComplete(try a.dupe(u8, form)) else try request.sendBodiless();
+    var redirects: [4096]u8 = undefined;
+    var response = try request.receiveHead(&redirects);
+    // What the head holds is gone once the rest is read.
+    var answer: Answer = .{ .status = @backingInt(response.head.status), .body = "" };
+    if (response.head.location) |l| answer.location = try a.dupe(u8, l);
+    var lines = std.mem.splitSequence(u8, response.head.bytes, "\r\n");
+    while (lines.next()) |line| {
+        const colon = std.mem.findScalar(u8, line, ':') orelse continue;
+        inline for (.{ .{ "access-control-allow-origin", "allows" }, .{ "content-type", "kind" }, .{ "cache-control", "cache" } }) |x| {
+            if (std.ascii.eqlIgnoreCase(line[0..colon], x[0])) @field(answer, x[1]) = try a.dupe(u8, std.mem.trim(u8, line[colon + 1 ..], " \t"));
+        }
+    }
+    var transfer: [1024]u8 = undefined;
+    var body: Body = .of(&response, &transfer, std.math.maxInt(u64));
+    _ = body.reader.streamRemaining(&out) catch |e| return if (e == error.WriteFailed) error.TooLarge else e;
+    answer.body = out.buffered();
+    return answer;
+}
+
+fn public(c: *std.http.Client, a: std.mem.Allocator, uri: std.Uri) !*std.http.Client.Connection {
+    var b: [net.HostName.max_len]u8 = undefined;
+    const host: net.HostName = .{ .bytes = try a.dupe(u8, (try net.HostName.fromUri(uri, &b)).bytes) };
+    return connect(c, a, host, uri.port, std.mem.eql(u8, uri.scheme, "https"), {}, struct {
+        fn open(_: void, x: Address) bool {
+            return !x.special();
+        }
+    }.open);
+}
 
 test "how many wait for other servers" {
     const t = std.testing;

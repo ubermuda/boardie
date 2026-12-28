@@ -1,5 +1,5 @@
 // Everything that must pass for the Zig server before a release: its own tests, the same answers
-// as the Go server, broken input, and Go's tests of the app with both databases. In a container:
+// as the Go server, broken input and answers, and Go's tests of the app with both databases. In a container:
 //   scripts/servers scripts/check-zig.mjs [part ...]
 import { spawn } from 'node:child_process'
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
@@ -36,6 +36,7 @@ const parts = {
   own: () => zigTests(run),
   same: () => seed('check.mjs', 'zig'),
   moment: () => script('moment.mjs', 'zig'),
+  answers: () => script('answers.mjs', 'zig'),
   broken: () => seed('broken.mjs', 'zig', '3000'),
   sqlite: () => goTests({ BOARDIE_TEST_DATABASE: 'sqlite' }, secondServer),
   postgres: async () => { const p = await startPostgres(); return goTests({ BOARDIE_TEST_DATABASE: 'postgres', BOARDIE_TEST_POSTGRES_URL: p.address('postgres') }) },

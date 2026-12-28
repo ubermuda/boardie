@@ -11,6 +11,9 @@ const Request = @import("rules.zig").Request;
 const sqlite = @import("sqlite.zig");
 const copy = @import("copy.zig");
 const beta = @import("beta.zig");
+const apart = @import("apart.zig");
+
+pub const panic = std.debug.FullPanic(apart.crash);
 
 pub const std_options: std.Options = .{
     // Otherwise each thread, so each connection, holds 256 KB for showing where a crash was.
@@ -284,6 +287,7 @@ const Program = struct {
         const at = if (listen.len > 0) listen else ":8080";
         const port = at[(std.mem.findScalarLast(u8, at, ':') orelse return fail("BOARDIE_LISTEN has no port", .{})) + 1 ..];
         var fetch: @import("fetch.zig").Fetch = .init(p.gpa, p.io);
+        fetch.here = true;
         var r: Request = .{ .io = p.io, .a = p.a };
         const answer = fetch.get(&r, .{ .url = try r.print("http://127.0.0.1:{s}/healthz", .{port}), .follow = false, .seconds = 5 }) catch |e| return fail("the server doesn't answer: {t}", .{e});
         if (answer.status != 200) return fail("the server answered {d}", .{answer.status});
@@ -300,6 +304,7 @@ pub fn main(init: std.process.Init) !void {
     var calls: Io.VTable = undefined;
     const p: Program = .{ .io = @import("old.zig").fit(threaded.io(), &calls), .a = a, .gpa = gpa, .env = init.environ_map };
     const args = try init.minimal.args.toSlice(a);
+    if (args.len == 2 and std.mem.eql(u8, args[1], apart.command)) return apart.main(gpa, p.io, a);
     const Command = enum { serve, @"reset-password", @"add-team", @"delete-team", @"pause-team", @"resume-team", seats, copy, backup, restore, assets, health, version };
     const command = if (args.len > 1) std.meta.stringToEnum(Command, args[1]) orelse {
         std.debug.print("{s}", .{usage});

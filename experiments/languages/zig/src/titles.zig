@@ -6,6 +6,8 @@ const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const eql = std.mem.eql;
 const rules = @import("rules.zig");
+const apart = @import("apart.zig");
+const Body = @import("body.zig").Body;
 const fetch = @import("fetch.zig");
 const network = @import("network.zig");
 const page = @import("page.zig");
@@ -56,8 +58,13 @@ const Job = struct {
     done: Io.Event = .unset,
 
     fn run(j: *Job) anyerror![]const u8 {
+        defer j.done.set(j.t.io);
+        if (builtin.is_test) return j.look();
+        return (try apart.ask(j.t.gpa, j.t.io, j.a, .{ .title = .{ .url = j.url, .which = j.t.gate.which, .own = j.t.gate.own } })).body;
+    }
+
+    fn look(j: *Job) anyerror![]const u8 {
         const io = j.t.io;
-        defer j.done.set(io);
         var c = try fetch.client(j.t.gpa, io);
         defer c.deinit();
         c.read_buffer_size = 64 << 10;
@@ -118,9 +125,16 @@ const Job = struct {
         const kind = try a.dupe(u8, response.head.content_type orelse "");
         const about = try page.mediaType(a, kind) orelse return .{ .title = "" };
         if (status >= 400 or !eql(u8, about.type, "text/html") and !eql(u8, about.type, "application/xhtml+xml")) return .{ .title = "" };
-        var decompress: std.http.Decompress = undefined;
-        const body = response.readerDecompressing(try a.alloc(u8, 4096), &decompress, try a.alloc(u8, std.compress.flate.max_window_len));
-        return .{ .title = try page.title(a, body, kind) };
+        var body: Body = .of(&response, try a.alloc(u8, 4096), std.math.maxInt(u64));
+        switch (response.head.content_encoding) {
+            .identity => return .{ .title = try page.title(a, &body.reader, kind) },
+            .gzip => {
+                var plain_text: std.compress.flate.Decompress = .init(&body.reader, .gzip, try a.alloc(u8, std.compress.flate.max_window_len));
+                return .{ .title = try page.title(a, &plain_text.reader, kind) };
+            },
+            // Nothing else was asked for.
+            else => return .{ .title = "" },
+        }
     }
 
     fn pretend(j: *Job, c: *std.http.Client, host: []const u8, port: ?u16, tls: bool) !*std.http.Client.Connection {
@@ -130,6 +144,13 @@ const Job = struct {
         return c.connectTcpOptions(.{ .host = .{ .bytes = "127.0.0.1" }, .port = j.t.internet, .protocol = if (tls) .tls else .plain, .proxied_host = name, .proxied_port = port });
     }
 };
+
+/// Asks in this process, however long it takes.
+pub fn direct(gpa: Allocator, io: Io, a: Allocator, which: Which, own: []const u8, u: Url) anyerror!fetch.Answer {
+    var t: Titles = .init(gpa, io, which, own);
+    var job: Job = .{ .t = &t, .a = a, .url = u };
+    return .{ .status = 200, .body = try job.look() };
+}
 
 /// All that GitHub puts around the title of a pull request or issue goes: "Title by sam · Pull Request #1 ·
 /// a/b · GitHub".

@@ -44,7 +44,7 @@ type decoder struct {
 // the first frame: all frames of an animation could take gigabytes.
 var pictures = map[string]decoder{
 	"image/jpeg": {photoNeeds, photo},
-	"image/png":  {pngNeeds, small(png.Decode)},
+	"image/png":  {pngNeeds, turnedPNG},
 	"image/gif":  {perPixel(gif.DecodeConfig, func(color.Model) int { return 2 }), small(gif.Decode)},
 	"image/webp": {perPixel(webp.DecodeConfig, func(m color.Model) int {
 		switch m {
@@ -103,6 +103,49 @@ func pngNeeds(r io.ReadSeeker) (image.Config, int, error) {
 		n *= 2
 	}
 	return c, n, nil
+}
+
+// turnedPNG also turns a photo that was saved as a PNG with the direction still in
+// it. Browsers turn the original, so the small version has to match.
+func turnedPNG(r io.Reader) (image.Image, error) {
+	var start bytes.Buffer
+	way := pngExif(io.TeeReader(io.LimitReader(r, mostStart), &start))
+	img, err := png.Decode(io.MultiReader(&start, r))
+	if err != nil {
+		return nil, err
+	}
+	return upright(fit(img), way), nil
+}
+
+// mostStart is how much of a PNG is searched for its direction. It is in front of the image.
+const mostStart = 1 << 20
+
+// pngExif returns nil when there is none before the image itself.
+func pngExif(r io.Reader) *exif.Exif {
+	if _, err := io.CopyN(io.Discard, r, 8); err != nil { // the signature
+		return nil
+	}
+	for {
+		var head [8]byte // the length and the name of a chunk
+		if _, err := io.ReadFull(r, head[:]); err != nil {
+			return nil
+		}
+		length := int64(binary.BigEndian.Uint32(head[:4]))
+		switch string(head[4:]) {
+		case "eXIf":
+			data, err := io.ReadAll(io.LimitReader(r, length))
+			if err != nil {
+				return nil
+			}
+			e, _ := exif.Decode(data) // without it, the image stays as it is
+			return e
+		case "IDAT":
+			return nil
+		}
+		if _, err := io.CopyN(io.Discard, r, length+4); err != nil { // with its checksum
+			return nil
+		}
+	}
 }
 
 func photoNeeds(r io.ReadSeeker) (image.Config, int, error) {
@@ -196,11 +239,15 @@ func photo(r io.Reader) (image.Image, error) {
 		return nil, err
 	}
 	img, about := all.SingleFrame(), all.Metadata
+	var way *exif.Exif
+	if about != nil {
+		way, _ = about.Exif() // without it, the photo stays as it is
+	}
 	if _, four := img.(*image.CMYK); four {
 		// Its profile is for four colors, and a small image has three.
-		return upright(fit(standard(img, about)), about), nil
+		return upright(fit(standard(img, about)), way), nil
 	}
-	return upright(standard(fit(img), about), about), nil
+	return upright(standard(fit(img), about), way), nil
 }
 
 // standard brings the colors to what browsers expect.
@@ -219,12 +266,8 @@ func standard(img image.Image, about *meta.Data) image.Image {
 }
 
 // upright turns an image the way that the camera was held.
-func upright(img image.Image, about *meta.Data) image.Image {
-	if about == nil {
-		return img
-	}
-	e, err := about.Exif()
-	if err != nil || e == nil {
+func upright(img image.Image, e *exif.Exif) image.Image {
+	if e == nil {
 		return img
 	}
 	tag, err := e.Get(exif.Orientation)

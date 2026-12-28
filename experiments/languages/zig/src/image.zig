@@ -531,6 +531,9 @@ fn png(a: Allocator, bytes: []const u8) Error!Small {
     const pieces = h[12] == 1;
     // Two rows as they are in the file, and one with all colors. One that comes in pieces is there as a whole.
     if (p.rowBytes(p.width) * 2 + p.width * 4 + (if (pieces) p.width * p.height * 4 else 0) > most_memory) return error.BadImage;
+    // A photo that was saved as a PNG can still have the direction in it. Browsers turn the original, so
+    // the small version has to match. Only the start is searched, as in Go.
+    var way: ?u8 = null;
     while (true) {
         const before = rest;
         const x = Parts.part(&rest) orelse return error.BadImage;
@@ -549,6 +552,8 @@ fn png(a: Allocator, bytes: []const u8) Error!Small {
                 for (p.hidden.?[0..p.samples()], 0..) |*o, i| o.* = std.mem.readInt(u16, x.data[i * 2 ..][0..2], .big);
             },
             else => return error.BadImage,
+        } else if (eql(u8, x.name, "eXIf")) {
+            if (way == null and bytes.len - rest.len <= 1 << 20) way = direction(x.data) orelse 1;
         } else if (eql(u8, x.name, "IDAT")) {
             rest = before;
             break;
@@ -573,7 +578,7 @@ fn png(a: Allocator, bytes: []const u8) Error!Small {
             s.add(wide);
             std.mem.swap([]u8, &row, &above);
         }
-        return s.done(a);
+        return upright(a, try s.done(a), way orelse 1);
     }
     // It comes as seven images, from coarse to fine: where each one starts, and how far apart its pixels are.
     const all = try a.alloc(u8, p.width * p.height * 4);
@@ -593,7 +598,7 @@ fn png(a: Allocator, bytes: []const u8) Error!Small {
         }
     }
     for (0..p.height) |y| s.add(all[y * p.width * 4 ..][0 .. p.width * 4]);
-    return s.done(a);
+    return upright(a, try s.done(a), way orelse 1);
 }
 
 // GIF
@@ -784,6 +789,35 @@ test "broken images" {
         @memcpy(b[0..head.len], head);
         _ = quick(kind, &b);
         if (shrink(t.allocator, t.allocator, kind, &b, i % 8 < 4)) |x| t.allocator.free(x);
+    }
+}
+
+test "PNGs are turned like in a browser" {
+    const t = std.testing;
+    var arena: std.heap.ArenaAllocator = .init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const chunk = struct {
+        fn f(to: Allocator, name: *const [4]u8, data: []const u8) ![]const u8 {
+            var length: [4]u8 = undefined;
+            std.mem.writeInt(u32, &length, @intCast(data.len), .big);
+            // The checksum isn't looked at.
+            return std.mem.concat(to, u8, &.{ &length, name, data, "\x00\x00\x00\x00" });
+        }
+    }.f;
+    // Three gray pixels in two rows, of which the one at the top left is black.
+    const rows = "\x00\x00\xff\xff\x00\xff\xff\xff";
+    var sum: [4]u8 = undefined;
+    std.mem.writeInt(u32, &sum, std.hash.Adler32.hash(rows), .big);
+    const pixels = try chunk(a, "IDAT", try std.mem.concat(a, u8, &.{ "\x78\x01\x01\x08\x00\xf7\xff", rows, &sum }));
+    const head = try chunk(a, "IHDR", "\x00\x00\x00\x03\x00\x00\x00\x02\x08\x00\x00\x00\x00");
+    // Where the black one goes, by direction.
+    for ([_][2]usize{ .{ 0, 0 }, .{ 0, 0 }, .{ 2, 0 }, .{ 2, 1 }, .{ 0, 1 }, .{ 0, 0 }, .{ 1, 0 }, .{ 1, 2 }, .{ 0, 2 }, .{ 0, 0 } }, 0..) |black, way| {
+        const exif = try std.mem.concat(a, u8, &.{ "MM\x00*\x00\x00\x00\x08\x00\x01\x01\x12\x00\x03\x00\x00\x00\x01\x00", &.{@intCast(way)}, "\x00\x00\x00\x00\x00\x00" });
+        const small = try png(a, try std.mem.concat(a, u8, &.{ "\x89PNG\r\n\x1a\n", head, try chunk(a, "eXIf", exif), pixels }));
+        const on_its_side = way >= 5 and way <= 8;
+        try t.expectEqual([2]usize{ if (on_its_side) 2 else 3, if (on_its_side) 3 else 2 }, [2]usize{ small.width, small.height });
+        for (0..6) |i| try t.expectEqual(@as(u8, if (i == black[1] * small.width + black[0]) 0 else 255), small.pixels[i * 3]);
     }
 }
 

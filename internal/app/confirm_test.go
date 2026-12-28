@@ -60,13 +60,13 @@ func TestEmailIsConfirmed(t *testing.T) {
 	nextMail(t, in.mails)
 
 	// The code is for this person and this address.
-	if status, answer := try(second, obj{"emailCode": code}); status != 422 {
+	if status, answer := try(second, obj{"emailCode": code}); status != 403 {
 		t.Fatal(status, answer)
 	}
-	if status, answer := try(first, obj{"emailCode": code, "email": "eve@example.com"}); status != 422 {
+	if status, answer := try(first, obj{"emailCode": code, "email": "eve@example.com"}); status != 403 {
 		t.Fatal(status, answer)
 	}
-	if status, answer := try(first, obj{"emailCode": other(code)}); status != 422 {
+	if status, answer := try(first, obj{"emailCode": other(code)}); status != 403 {
 		t.Fatal(status, answer)
 	}
 	// It may be typed in parts, and the address in capitals.
@@ -101,7 +101,7 @@ func TestGuessingEmailCodes(t *testing.T) {
 	// Somebody else in the same team doesn't start again.
 	_, second := ann.invite("Nora")
 	for i := range 10 {
-		if status := try([]string{first, second}[i%2], obj{"emailCode": other(code)}); status != 422 {
+		if status := try([]string{first, second}[i%2], obj{"emailCode": other(code)}); status != 403 {
 			t.Fatal(i, status)
 		}
 	}

@@ -173,7 +173,7 @@ func (s *Service) AddPassword(ctx context.Context, email, code, password string,
 		return s.SetSignIn(ctx, v, hiddenIsLocal)
 	})
 	if errors.Is(err, errNoCode) {
-		err = s.sendCode(ctx, p, email)
+		err = s.sendCode(ctx, p, email, "/settings")
 	}
 	return p, err
 }

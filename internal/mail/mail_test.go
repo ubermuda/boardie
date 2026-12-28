@@ -106,13 +106,13 @@ func TestEmail(t *testing.T) {
 }
 
 func TestEmailWithACode(t *testing.T) {
-	got := written(t, core.Email{Subject: "A title", Text: "Type this:", Code: "012345", Note: "A note"})
-	want := "Type this:\n\n012345\n\nA note\n\nSent by Boardie at " + home + "\n"
+	got := written(t, core.Email{Subject: "A title", Text: "Some text", Button: "Go on", Link: link, Code: "012345", Note: "A note"})
+	want := "Some text\n\nGo on:\n" + link + "\n\n" + orType + "\n012345\n\nA note\n\nSent by Boardie at " + home + "\n"
 	if plain := strings.ReplaceAll(got["text/plain"], "\r\n", "\n"); strings.TrimSpace(plain) != strings.TrimSpace(want) {
 		t.Errorf("plain text: %q", plain)
 	}
 	html := got["text/html"]
-	if !strings.Contains(html, ">012345</p>") || strings.Contains(html, "the button") || strings.Count(html, "<a ") != 1 {
+	if !strings.Contains(html, ">012345</p>") || strings.Contains(html, "If the button") || strings.Count(html, `href="`+link) != 1 {
 		t.Error(html)
 	}
 }

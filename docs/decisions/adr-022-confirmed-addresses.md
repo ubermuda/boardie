@@ -1,9 +1,9 @@
-# ADR-022: With several teams, an email address is confirmed with a code
+# ADR-022: With several teams, an email address is confirmed with a link or a code
 
 - Status: Accepted
 - Date: 2026-12-28
-- Decided by: chosen while building. The hosted version needs it, see
-  [ADR-019](adr-019-several-teams.md).
+- Decided by: the owner wanted a link in the email. The rest was chosen while building. The
+  hosted version needs it, see [ADR-019](adr-019-several-teams.md).
 
 ## Why it came up
 
@@ -12,14 +12,19 @@ address of somebody else, who then couldn't use it in their own team.
 
 ## Decision
 
-- With `BOARDIE_TEAMS=true`, an address counts once whoever adds it has typed the code that was
-  sent there. That is when somebody comes in with an invite, and when somebody who only signs in
-  with OpenID Connect adds a password. Nothing is saved before that, so the address stays free.
+- With `BOARDIE_TEAMS=true`, an address counts once whoever adds it has opened the link that
+  was sent there, or typed the code under it. That is when somebody comes in with an invite,
+  and when somebody who only signs in with OpenID Connect adds a password. Nothing is saved
+  before that, so the address stays free.
 - The server doesn't start with teams and without a mail server.
 - **Without teams nothing changes.** Many of those installs can't send email, and everybody on
   them was invited by the same owner.
-- **A code, not a link.** Whoever gets an email they didn't ask for may still click on it. A link
-  would then confirm an account whose password somebody else knows.
+- **Opening the link confirms nothing by itself.** Whoever gets an email they didn't ask for may
+  still click on it, and that would confirm an account whose password somebody else knows. So
+  the link opens the page again, with the code after the `#`. The tab where the form was filled
+  in, in the same browser, goes on at once with what was typed there. Without that tab, the
+  person chooses their password again. Either way, it comes from whoever got the email.
+- The typed password never leaves its tab, except to the server when it is used.
 - **The code isn't stored.** It is made from a secret in the database, the person, the address,
   and the time. Every server on the same database knows it, also after a restart, and "Send it
   again" sends the same one. It works for 30 minutes at least, and for an hour at most.
@@ -33,6 +38,9 @@ address of somebody else, who then couldn't use it in their own team.
 
 ## Turned down
 
+- A link that confirms with one click anywhere: see above.
+- Only a code: safe too, but more work in the usual case, where the email is read on the same
+  device.
 - Confirming later, from inside the app: the address would be taken until then.
 - A setting of its own: with several teams it is always needed, and without it never was.
 

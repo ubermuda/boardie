@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"mime/multipart"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -44,7 +45,7 @@ func (in *install) code(to string) string {
 	in.t.Helper()
 	m := nextMail(in.t, in.mails)
 	code := sixDigits.FindStringSubmatch(m)
-	if code == nil || !strings.Contains(m, "To: <"+to+">") {
+	if code == nil || !strings.Contains(m, "To: <"+to+">") || !regexp.MustCompile(regexp.QuoteMeta(in.url)+`/(join/[\w-]+|settings)#code=`+code[1]+`&email=`+regexp.QuoteMeta(url.QueryEscape(to))).MatchString(m) {
 		in.t.Fatalf("no code for %s in %s", to, m)
 	}
 	return code[1]

@@ -338,7 +338,7 @@ func nextMail(t *testing.T, mails <-chan string) string {
 	t.Helper()
 	select {
 	case m := <-mails:
-		return strings.NewReplacer("=\r\n", "", "=3D", "=").Replace(m)
+		return strings.NewReplacer("=\r\n..", ".", "=\r\n", "", "=3D", "=").Replace(m) // two dots at the start of a line are one
 	case <-time.After(5 * time.Second):
 		t.Fatal("no email came")
 	}

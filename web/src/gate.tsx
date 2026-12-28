@@ -7,7 +7,7 @@ import { call, get } from './api'
 import { Drift } from './drift'
 import { fromCli } from './router'
 import { session } from './store'
-import { about, active, Access, Code, codeSent, Email, EmailCode, type Hue, Hues, hues, Networks, Password, shownWhere, Tick, typeCode, useForm, Vouch } from './settings'
+import { about, active, Access, chooseAgain, Code, codeSent, Email, EmailCode, type Hue, Hues, hues, Networks, Password, shownWhere, Tick, typeCode, useForm, useLink, Vouch, wrongCode } from './settings'
 import type { Agent, Asking, Confirming, Invited, Session, SignInSettings } from './types'
 import { Act, bird, focus, icon, Logo, Mug, saving, Wait } from './ui'
 
@@ -230,34 +230,43 @@ function Join() {
   const code = location.pathname.split('/')[2] ?? '', { oidcName } = session.value
   const [ask, setAsk] = useState<Invited | null>(null), [name, setName] = useState(''), [email, setEmail] = useState(''), [password, setPassword] = useState(''), [sent, setSent] = useState(false), [emailCode, setCode] = useState('')
   const { send, busy, setError, alert } = useForm(), { send: start, alert: other } = useForm()
+  const join = async (body: object, emailCode?: string) => {
+    try {
+      if ((await call<Confirming>('POST', `/invites/${encodeURIComponent(code)}/join`, { ...body, emailCode })).data.emailed) { setCode(''); setSent(true); return true }
+    } catch (e) {
+      if (emailCode && wrongCode(e)) { setCode(emailCode); setSent(true) }
+      throw e
+    }
+    next()
+    return true
+  }
+  const submit = (emailCode?: string) => send(() => join({ name: name.trim(), email, password }, emailCode)), link = useLink(sent, email, submit, next)
   useEffect(() => {
+    if (link.email) setEmail(link.email)
     const failed = new URLSearchParams(location.search).get('oidc')
     send(async () => { const { data } = await call<Invited>('GET', '/invites/' + encodeURIComponent(code)); setAsk(data); setName(data.name); return true }).then((ok) => { if (ok && failed) setError(failed === 'taken' ? `This ${oidcName} account is already connected to somebody else here.` : `Signing in with ${oidcName} didn’t work. Try again.`) })
   }, [])
+  if (link.waiting) return <Wait />
   if (!ask) return alert ? <section><Bird /><h1>This link doesn’t work any more</h1><p>An invite works once, for 7 days. Ask for a new one.</p><a class="btn" data-plain href="/">Open Boardie</a></section> : <Wait />
   // The first person of a team joins nobody.
   const title = ask.by ? `Join ${ask.by}’s Boardie` : 'Set up your boards', text = ask.by ? 'You get your own boards, and see the ones that are shared with you.' : 'Choose how you sign in. You can invite others later.'
-  const join = async (body: object) => {
-    if ((await call<Confirming>('POST', `/invites/${encodeURIComponent(code)}/join`, body)).data.emailed) { setCode(''); setSent(true); return true }
-    return next()
-  }
   if (!ask.needsPassword) return <Named title={title} text={text} name={ask.name} color={ask.color} label="Join" save={(name, color) => join({ name, color })} />
-  const all = { name: name.trim(), email, password }, label = ask.by ? 'Join' : 'Continue'
+  const label = ask.by ? 'Join' : 'Continue'
   // Only where several teams share a server.
   if (sent) return (
-    <form onSubmit={(e) => { e.preventDefault(); if (!emailCode.trim()) return setError(typeCode); send(() => join({ ...all, emailCode })) }}>
+    <form onSubmit={(e) => { e.preventDefault(); if (!emailCode.trim()) return setError(typeCode); submit(emailCode) }}>
       <Meet name={name} color={ask.color} /><div><h1>Check your email</h1><p class="hint big">{codeSent(email)}</p></div>
-      <EmailCode value={emailCode} set={setCode} again={() => send(() => join(all))} />
+      <EmailCode value={emailCode} set={setCode} again={() => submit()} />
       {alert}
       <End back={() => { setSent(false); setError('') }}><button class="btn" type="submit" {...saving(busy)}>{label}</button></End>
     </form>
   )
   return (
-    <form onSubmit={(e) => { e.preventDefault(); send(() => join(all)) }}>
-      <Meet name={name} color={ask.color} /><div><h1>{title}</h1><p class="hint big">{text}</p></div>
+    <form onSubmit={(e) => { e.preventDefault(); submit(link.codeFor(email)) }}>
+      <Meet name={name} color={ask.color} /><div><h1>{title}</h1><p class="hint big">{link.code ? chooseAgain : text}</p></div>
       <div><label class="l" for="wn">Name</label><input class="field" id="wn" autocomplete="given-name" maxLength={80} value={name} onInput={(e) => setName(e.currentTarget.value)} /></div>
-      <Email value={email} set={setEmail} first />
-      <Password value={password} set={setPassword} fresh />
+      <Email value={email} set={setEmail} first={!link.code} />
+      <Password value={password} set={setPassword} fresh first={!!link.code} />
       {alert || other}
       <End><button class="btn" type="submit" {...saving(busy)}>{label}</button></End>
       {oidcName && <Provider kind="btn sec" send={start} body={{ invite: code, name: name.trim() }} />}

@@ -363,7 +363,7 @@ func (s *Service) Join(ctx context.Context, code string, j Joining) (Person, err
 		return s.tell(ctx, p.Actor(), "person.changed", core.Set("person", p.ID, p.PersonRef))
 	})
 	if errors.Is(err, errNoCode) {
-		err = s.sendCode(ctx, who, email)
+		err = s.sendCode(ctx, who, email, "/join/"+code)
 	}
 	return p, err
 }

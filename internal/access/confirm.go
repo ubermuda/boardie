@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"strings"
 	"time"
 
@@ -15,7 +16,7 @@ import (
 )
 
 // With several teams, an email address counts only once whoever adds it has typed the code that
-// was sent there. Otherwise anybody could take the address of somebody else, who then couldn't
+// was sent there, or opened the link above it. Otherwise anybody could take the address of somebody else, who then couldn't
 // use it any more. See ADR-022.
 
 // ErrEmailed says that nothing is wrong, but that nothing was saved either: a code was sent to
@@ -57,7 +58,8 @@ func (s *Service) confirmed(ctx context.Context, p Person, email, code string) e
 			return nil
 		}
 	}
-	return core.Invalid("That code isn’t right, or it is too old. Check the last email, or send it again.")
+	// Forbidden, so that the web app can tell it from a problem with the rest.
+	return core.Forbidden("That code isn’t right, or it is too old. Check the last email, or send it again.")
 }
 
 // code is made from who it is for and the time, so there is nothing to keep, and every server on
@@ -73,8 +75,8 @@ func (s *Service) code(ctx context.Context, person core.ID, email string, ago in
 }
 
 // sendCode returns ErrEmailed when it worked. It does so too for an address that somebody already
-// has: only the email there says that.
-func (s *Service) sendCode(ctx context.Context, p Person, email string) error {
+// has: only the email there says that. page is where the link in the email leads.
+func (s *Service) sendCode(ctx context.Context, p Person, email, page string) error {
 	if s.mailer == nil {
 		return core.Invalid("This install can’t send email, which is needed to add an address.")
 	}
@@ -92,9 +94,12 @@ func (s *Service) sendCode(ctx context.Context, p Person, email string) error {
 	// Nothing that somebody typed is in here, or anybody could write to others through this.
 	e := core.Email{
 		Subject: "Confirm your email address",
-		Text:    "Type this code on the page where you asked for it:",
-		Code:    code,
-		Note:    "It works for 30 minutes. Don’t give it to anybody. If you didn’t ask for it, you can ignore this email.",
+		Text:    "Somebody, probably you, wants to sign in to Boardie with this address.",
+		Button:  "Confirm my address",
+		// Opening it saves nothing by itself, see ADR-022. What is after the # stays in the browser.
+		Link: s.baseURL + page + "#" + url.Values{"code": {code}, "email": {email}}.Encode(),
+		Code: code,
+		Note: "Both work for 30 minutes. Don’t give them to anybody. If you didn’t ask for this, you can ignore this email.",
 	}
 	_, err = s.store.PersonByEmail(ctx, email)
 	switch {

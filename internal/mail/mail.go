@@ -27,6 +27,9 @@ var (
 	birdDark []byte
 )
 
+// orType is above a code.
+const orType = "Or type this code where you asked for it:"
+
 type Mailer struct {
 	client *gomail.Client
 	from   string
@@ -75,14 +78,14 @@ func (m *Mailer) message(to string, e core.Email) (*gomail.Msg, error) {
 	msg.Subject(e.Subject)
 	do := e.Button + ":\n" + e.Link
 	if e.Code != "" {
-		do = e.Code
+		do += "\n\n" + orType + "\n" + e.Code
 	}
 	msg.SetBodyString(gomail.TypeTextPlain, e.Text+"\n\n"+do+"\n\n"+e.Note+"\n\nSent by Boardie at "+m.home+"\n")
 
 	look := struct {
 		core.Email
-		Home, Bird, BirdDark string
-	}{e, m.home, "bird@" + domain, "bird-dark@" + domain}
+		Home, OrType, Bird, BirdDark string
+	}{e, m.home, orType, "bird@" + domain, "bird-dark@" + domain}
 	if err := msg.AddAlternativeHTMLTemplate(page, look); err != nil {
 		return nil, err
 	}

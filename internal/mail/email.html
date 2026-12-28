@@ -31,12 +31,13 @@
 <img class="night" src="cid:{{.BirdDark}}" width="52" height="52" alt="" style="display:none;border:0;mso-hide:all">
 <h1 class="ink" style="margin:18px 0 0;color:#14171c;font-size:30px;line-height:1.1;font-weight:800;letter-spacing:-.02em">{{.Subject}}</h1>
 <p style="margin:18px 0 0">{{.Text}}</p>
-{{if .Code}}<p class="ink code" style="margin:20px 0 0;padding:14px 0;border-radius:8px;background:#eceff5;color:#14171c;font-size:32px;line-height:1.1;font-weight:800;letter-spacing:.18em;text-indent:.18em;text-align:center">{{.Code}}</p>
-{{else}}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:20px 0 0">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:20px 0 0">
 <tr><td class="act" align="center" height="44" bgcolor="#5370ac" style="background:#5370ac;border-radius:8px"><a class="act" href="{{.Link}}" style="display:block;padding:0 18px;border-radius:8px;background:#5370ac;color:#ffffff;font-size:16px;font-weight:650;line-height:44px;text-decoration:none">{{.Button}}</a></td></tr>
 </table>
+{{if .Code}}<p style="margin:20px 0 0">{{.OrType}}</p>
+<p class="ink code" style="margin:10px 0 0;padding:14px 0;border-radius:8px;background:#eceff5;color:#14171c;font-size:32px;line-height:1.1;font-weight:800;letter-spacing:.18em;text-indent:.18em;text-align:center">{{.Code}}</p>
 {{end}}<p class="soft" style="margin:20px 0 0;color:#565d69;font-size:14px">{{.Note}}</p>
-{{if .Link}}<p class="soft line" style="margin:20px 0 0;padding:18px 0 0;border-top:1px solid #d9dce2;color:#565d69;font-size:14px">If the button doesn’t work, open this link:<br><a class="soft" href="{{.Link}}" style="color:#565d69;overflow-wrap:anywhere;word-break:break-word">{{.Link}}</a></p>
+{{if not .Code}}<p class="soft line" style="margin:20px 0 0;padding:18px 0 0;border-top:1px solid #d9dce2;color:#565d69;font-size:14px">If the button doesn’t work, open this link:<br><a class="soft" href="{{.Link}}" style="color:#565d69;overflow-wrap:anywhere;word-break:break-word">{{.Link}}</a></p>
 {{end}}</td></tr>
 <tr><td class="soft" align="center" style="padding:18px 12px 0;color:#565d69;font-size:13px;line-height:1.45">Sent by Boardie at <a class="soft" href="{{.Home}}" style="color:#565d69;overflow-wrap:anywhere">{{.Home}}</a></td></tr>
 </table>

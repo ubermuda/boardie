@@ -13,10 +13,10 @@ import (
 // Signs says who is busy on which card right now. It is only kept in memory: a sign is
 // worth nothing a few minutes later.
 type Signs struct {
-	mu      sync.Mutex
-	now     map[SignKey]*sign // replaced on every change, so that readers can keep it
-	changed context.Context   // see Now
-	tell    context.CancelFunc
+	mu sync.Mutex
+	// By board. What is in it is replaced on every change, so that readers can keep it.
+	now  map[core.ID]map[SignKey]*sign
+	tell func(board core.ID) // see Tell
 }
 
 // SignKey is a card, and the person, agent, or script on it. Each has one sign for a card.
@@ -30,16 +30,27 @@ type sign struct {
 }
 
 func NewSigns() *Signs {
-	s := &Signs{now: map[SignKey]*sign{}}
-	s.changed, s.tell = context.WithCancel(context.Background())
-	return s
+	return &Signs{now: map[core.ID]map[SignKey]*sign{}, tell: func(core.ID) {}}
 }
 
-// Now returns all signs, and a context that ends when they are different.
-func (s *Signs) Now() (map[SignKey]*sign, context.Context) {
+// Tell calls fn when signs on a board are different. Call it before anything else.
+func (s *Signs) Tell(fn func(board core.ID)) { s.tell = fn }
+
+// On returns the signs on the boards that sees says yes to.
+func (s *Signs) On(sees func(board core.ID) bool) map[SignKey]*sign {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.now, s.changed
+	var all map[SignKey]*sign
+	for board, on := range s.now {
+		if !sees(board) {
+			continue
+		}
+		if all == nil {
+			all = map[SignKey]*sign{}
+		}
+		maps.Copy(all, on)
+	}
+	return all
 }
 
 // Show puts a sign up for some time, or keeps it up for that long from now.
@@ -48,7 +59,7 @@ func (s *Signs) Show(is core.Sign, d time.Duration) {
 	defer s.mu.Unlock()
 	k := SignKey{is.CardID, is.Who.Key()}
 	at := core.Now()
-	if old := s.now[k]; old != nil {
+	if old := s.now[is.BoardID][k]; old != nil {
 		if old.On == is.On {
 			old.since, old.until = at, at.Add(d)
 			old.timer.Reset(d)
@@ -61,7 +72,7 @@ func (s *Signs) Show(is core.Sign, d time.Duration) {
 		// It may have been shown again just now.
 		s.end(func(o *sign) bool { return o == n && !core.Now().Before(o.until) })
 	})
-	s.replace(func(all map[SignKey]*sign) { all[k] = n })
+	s.replace(is.BoardID, func(all map[SignKey]*sign) { all[k] = n })
 }
 
 // End takes a sign down.
@@ -72,28 +83,35 @@ func (s *Signs) End(card, who core.ID) {
 func (s *Signs) end(which func(*sign) bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	found := false
-	for _, o := range s.now {
-		found = found || which(o)
-	}
-	if !found {
-		return
-	}
-	s.replace(func(all map[SignKey]*sign) {
-		for k, o := range all {
-			if which(o) {
-				o.timer.Stop()
-				delete(all, k)
-			}
+	for board, on := range s.now {
+		found := false
+		for _, o := range on {
+			found = found || which(o)
 		}
-	})
+		if !found {
+			continue
+		}
+		s.replace(board, func(all map[SignKey]*sign) {
+			for k, o := range all {
+				if which(o) {
+					o.timer.Stop()
+					delete(all, k)
+				}
+			}
+		})
+	}
 }
 
-func (s *Signs) replace(fn func(map[SignKey]*sign)) {
-	s.now = maps.Clone(s.now)
-	fn(s.now)
-	s.tell()
-	s.changed, s.tell = context.WithCancel(context.Background())
+func (s *Signs) replace(board core.ID, fn func(map[SignKey]*sign)) {
+	all := maps.Clone(s.now[board])
+	if all == nil {
+		all = map[SignKey]*sign{}
+	}
+	fn(all)
+	if s.now[board] = all; len(all) == 0 {
+		delete(s.now, board)
+	}
+	s.tell(board)
 }
 
 // Handle takes signs down because of what happened: what somebody was busy with is there,

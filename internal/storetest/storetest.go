@@ -977,7 +977,9 @@ func testLive(t *testing.T, f *fixture) {
 	go hub.Run(t.Context())
 
 	// An old reader catches up from the database, then waits for what is next.
-	events, complete, err := hub.Next(f.ctx, f.owner, 0)
+	reader := must(hub.Follow(f.ctx, f.owner, f.owner, "", 0))(t)
+	reader.See(map[core.ID]bool{b.Board.ID: true})
+	events, complete, err := reader.Next(f.ctx)
 	ok(t, err)
 	equal(t, complete, true)
 	equal(t, events[len(events)-1].Seq, b.Seq)
@@ -986,7 +988,7 @@ func testLive(t *testing.T, f *fixture) {
 	defer cancel()
 	got := make(chan core.Event, 1)
 	go func() {
-		events, _, err := hub.Next(ctx, f.owner, b.Seq)
+		events, _, err := reader.Next(ctx)
 		if err == nil {
 			got <- events[0]
 		}

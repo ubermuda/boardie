@@ -39,8 +39,13 @@ func TestLongTextsAreNotAllKeptInMemory(t *testing.T) {
 			t.Fatalf("with %d bytes each, %d events are held", c.size, len(held))
 		}
 		// Whoever is behind still gets every one of them.
+		f, err := h.Follow(t.Context(), owner, "sam", "", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.See(nil)
 		for after := int64(0); after < j.last; {
-			events, ok, err := h.Next(t.Context(), owner, after)
+			events, ok, err := f.Next(t.Context())
 			if err != nil || !ok || len(events) == 0 {
 				t.Fatal(ok, err)
 			}

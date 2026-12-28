@@ -72,6 +72,7 @@ func New(ctx context.Context, c config.Config, version string) (*App, error) {
 	}
 	a.Hub = live.NewHub(d, d)
 	a.Hub.On(signs.Handle)
+	signs.Tell(a.Hub.Nudge)
 	grants, err := oauth.New(ctx, d, d, a.Access, c.URL)
 	if err != nil {
 		d.Close()

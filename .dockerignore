@@ -42,6 +42,9 @@
 **/compose.override.yaml
 benchmark/out
 experiments/languages/out
+**/.zig-cache
+**/zig-out
+**/target
 fuzz/out
 internal/web/dist/*
 !internal/web/dist/.gitkeep

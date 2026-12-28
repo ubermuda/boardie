@@ -118,20 +118,20 @@ func (s *Service) MayLink(ctx context.Context) error {
 
 // asKnownOwner is for what lets somebody in as another person. Somebody who only picked the
 // owner's name can't do it.
-func (s *Service) asKnownOwner(ctx context.Context) error {
+func (s *Service) asKnownOwner(ctx context.Context) (core.Actor, error) {
 	a, err := s.asOwner(ctx)
 	if err != nil {
-		return err
+		return a, err
 	}
 	p, err := s.store.Person(ctx, a.PersonID)
 	if err != nil {
-		return err
+		return a, err
 	}
 	is, err := s.Standing(ctx, p)
 	if err == nil && is != Trusted {
-		return core.Forbidden("This browser only picked your name. Do this in the one where you set up Boardie.")
+		return a, core.Forbidden("This browser only picked your name. Do this in the one where you set up Boardie.")
 	}
-	return err
+	return a, err
 }
 
 func (s *Service) save(ctx context.Context, p core.ID, state BrowserState) error {
@@ -194,8 +194,7 @@ func (s *Service) AskOwner(ctx context.Context) error {
 		if me.Automated() {
 			return core.Forbidden("Only a person can do this.")
 		}
-		a, err := s.lock(ctx)
-		if err != nil {
+		if _, err := s.lock(ctx, me.OwnerID); err != nil {
 			return err
 		}
 		p, err := s.store.Person(ctx, me.PersonID)
@@ -208,29 +207,40 @@ func (s *Service) AskOwner(ctx context.Context) error {
 		if err := s.save(ctx, p.ID, Asking); err != nil {
 			return err
 		}
-		return s.tellOwner(ctx, a, me, "person.asked", p.ID)
+		return s.tellOwner(ctx, me, "person.asked", p.ID)
 	})
 }
 
 // tellOwner makes the owner's open pages look again at who asks.
-func (s *Service) tellOwner(ctx context.Context, a Account, by core.Actor, event string, person core.ID) error {
-	return core.Publish(ctx, s.journal, by, core.Event{Type: event, To: []core.ID{a.OwnerID}, Changes: []core.Change{core.Gone("asking", person)}})
+func (s *Service) tellOwner(ctx context.Context, by core.Actor, event string, person core.ID) error {
+	return core.Publish(ctx, s.journal, by, core.Event{Type: event, To: []core.ID{by.OwnerID}, Changes: []core.Change{core.Gone("asking", person)}})
 }
 
 // Asks are the browsers that wait for an answer. Only a trusted browser of the owner gets them.
 func (s *Service) Asks(ctx context.Context) ([]Browser, error) {
-	if err := s.asKnownOwner(ctx); err != nil {
+	a, err := s.asKnownOwner(ctx)
+	if err != nil {
 		return nil, err
 	}
 	since := core.Now().Add(-askTime)
-	return s.browsers(ctx, func(b Browser) bool { return b.State == Asking && b.At.After(since) })
+	all, err := s.browsers(ctx, func(b Browser) bool { return b.State == Asking && b.At.After(since) })
+	if err != nil || len(all) == 0 {
+		return nil, err
+	}
+	people, err := s.store.People(ctx, a.OwnerID)
+	return slices.DeleteFunc(all, func(b Browser) bool {
+		return !slices.ContainsFunc(people, func(p Person) bool { return p.ID == b.Person })
+	}), err
 }
 
 // Answer lets a browser add the first password of the person it picked, or not.
 func (s *Service) Answer(ctx context.Context, id core.ID, allow bool) error {
+	me, err := core.ActorFrom(ctx)
+	if err != nil {
+		return err
+	}
 	return s.tx.InTx(ctx, func(ctx context.Context) error {
-		a, err := s.lock(ctx)
-		if err != nil {
+		if _, err := s.lock(ctx, me.OwnerID); err != nil {
 			return err
 		}
 		asks, err := s.Asks(ctx)
@@ -249,11 +259,7 @@ func (s *Service) Answer(ctx context.Context, id core.ID, allow bool) error {
 		if err := s.store.SaveBrowser(ctx, b, b.At.Add(-BrowserTime)); err != nil {
 			return err
 		}
-		me, err := core.ActorFrom(ctx)
-		if err != nil {
-			return err
-		}
-		return s.tellOwner(ctx, a, me, "person.answered", b.Person)
+		return s.tellOwner(ctx, me, "person.answered", b.Person)
 	})
 }
 

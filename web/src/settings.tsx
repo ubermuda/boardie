@@ -25,8 +25,8 @@ const parts = [['', 'You', icon(UserRound, 18)], ['people', 'People', icon(Users
 const inView = (tab: HTMLElement | null) => tab?.scrollIntoView({ block: 'nearest', inline: 'center' })
 
 export function SettingsScreen({ tab }: { tab: string }) {
-  // Who else uses this Boardie, and its updates, are only for the owner.
-  const mine = parts.filter(([x]) => session.value.person!.owner || x !== 'people' && x !== 'updates')
+  // Who else uses this Boardie, and its updates, are only for the owner. With several teams, no team updates it.
+  const { person, teams } = session.value, mine = parts.filter(([x]) => (person!.owner || x !== 'people' && x !== 'updates') && !(teams && x === 'updates'))
   const [id, title, Icon] = mine.find(([x]) => x === tab) ?? mine[0]!
   return (
     <Page><div class="wrap set">
@@ -279,7 +279,7 @@ function useSignIn() {
 }
 
 function People() {
-  const all = shownPeople.value, { s, set, load } = useSignIn()
+  const all = shownPeople.value, { s, set, load } = useSignIn(), { teams } = session.value
   const [inviting, setInviting] = useState<Invite | 'form' | null>(null), opener = useRef<HTMLButtonElement>(null), [next, setNext] = useState<Partial<SignInSettings> | null>(null), [asking, setAsking] = useState(false)
   useEffect(() => { loadPeople().catch(() => { problem.value = 'The people couldn’t be loaded. Try again.' }) }, [])
   if (!s || !all) return <Wait />
@@ -305,19 +305,19 @@ function People() {
   const ask = () => { setAsking(false); strict({ localSignIn: 'ask' }, 'networks') }
   const hide = (on: boolean) => { setNext(null); (on ? save : strict)({ hiddenIsLocal: on }, 'hidden-visits') }
   return <>
-    <p class="soft">Everyone who uses this Boardie. They see the boards they make, and the ones that are shared with them.</p>
+    <p class="soft">{teams ? 'Everyone on your team' : 'Everyone who uses this Boardie'}. They see the boards they make, and the ones that are shared with them.</p>
     <div class="acts"><Opener open={inviting === 'form'} icon={Join} button={opener} disabled={!!inviting && inviting !== 'form'} onClick={() => setInviting(inviting ? null : 'form')}>Invite someone</Opener></div>
     {inviting === 'form' && <InviteForm close={close} leave={() => setInviting((i) => i === 'form' ? null : i)} made={setInviting} />}
     {inviting && inviting !== 'form' && <Sent key={inviting.url} invite={inviting} close={close} />}
     <Asks />
     <div class="rows">
       {all.map((p) => <PersonLine key={p.id} p={p} asks={s.localSignIn !== 'skip'} made={setInviting} />)}
-      {s.notLocal === 'proxy' && <div class="row"><p class="alert">Boardie doesn’t know the reverse proxy in front of it, so everyone behind it counts as one visitor and has to sign in. List its address in BOARDIE_TRUSTED_PROXIES, and have it send X-Forwarded-For.</p></div>}
+      {!teams && <>{s.notLocal === 'proxy' && <div class="row"><p class="alert">Boardie doesn’t know the reverse proxy in front of it, so everyone behind it counts as one visitor and has to sign in. List its address in BOARDIE_TRUSTED_PROXIES, and have it send X-Forwarded-For.</p></div>}
       <div class="row"><div class="mid"><h3>On your local network</h3><p class="hint">{fromPublic(s.localSignIn === 'skip' && s.hiddenIsLocal)}{why[s.notLocal!] && <><br />{why[s.notLocal!]}</>}</p>
         <div class="opts"><Networks value={s.localSignIn === 'unset' ? 'ask' : s.localSignIn} pick={pick} /></div>
         {asking && <Before all={all} yes={ask} close={() => setAsking(false)} />}
         {next && <AddPassword first={next} close={() => setNext(null)} leave={() => {}} done={again} />}
-        {s.localSignIn === 'skip' && (s.hiddenIsLocal || s.notLocal === 'hidden') && <HiddenVisits on={s.hiddenIsLocal} set={hide} />}</div></div>
+        {s.localSignIn === 'skip' && (s.hiddenIsLocal || s.notLocal === 'hidden') && <HiddenVisits on={s.hiddenIsLocal} set={hide} />}</div></div></>}
     </div>
   </>
 }

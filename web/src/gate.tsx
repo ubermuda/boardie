@@ -235,7 +235,8 @@ function Join() {
     send(async () => { const { data } = await call<Invited>('GET', '/invites/' + encodeURIComponent(code)); setAsk(data); setName(data.name); return true }).then((ok) => { if (ok && failed) setError(failed === 'taken' ? `This ${oidcName} account is already connected to somebody else here.` : `Signing in with ${oidcName} didn’t work. Try again.`) })
   }, [])
   if (!ask) return alert ? <section><Bird /><h1>This link doesn’t work any more</h1><p>An invite works once, for 7 days. Ask for a new one.</p><a class="btn" data-plain href="/">Open Boardie</a></section> : <Wait />
-  const title = `Join ${ask.by}’s Boardie`, text = 'You get your own boards, and see the ones that are shared with you.'
+  // The first person of a team joins nobody.
+  const title = ask.by ? `Join ${ask.by}’s Boardie` : 'Set up your boards', text = ask.by ? 'You get your own boards, and see the ones that are shared with you.' : 'Choose how you sign in. You can invite others later.'
   const join = (body: object) => call('POST', `/invites/${encodeURIComponent(code)}/join`, body).then(next)
   if (!ask.needsPassword) return <Named title={title} text={text} name={ask.name} color={ask.color} label="Join" save={(name, color) => join({ name, color })} />
   return (
@@ -245,7 +246,7 @@ function Join() {
       <Email value={email} set={setEmail} first />
       <Password value={password} set={setPassword} fresh />
       {alert || other}
-      <End><button class="btn" type="submit" {...saving(busy)}>Join</button></End>
+      <End><button class="btn" type="submit" {...saving(busy)}>{ask.by ? 'Join' : 'Continue'}</button></End>
       {oidcName && <Provider kind="btn sec" send={start} body={{ invite: code, name: name.trim() }} />}
     </form>
   )

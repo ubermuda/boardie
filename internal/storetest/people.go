@@ -231,7 +231,7 @@ func testPeople(t *testing.T, f *fixture) {
 	got.Name, got.Email, got.PasswordHash, got.OIDCIssuer, got.OIDCSubject = "Noor B", "Noor@example.com", "hash", "https://id", "7"
 	ok(t, db.UpdatePerson(ctx, got))
 	ok(t, db.TouchPerson(ctx, noor.ID, now))
-	for _, p := range []access.Person{must(db.PersonByEmail(ctx, "noor@EXAMPLE.com"))(t), must(db.PersonByOIDC(ctx, "https://id", "7"))(t), must(db.Person(ctx, noor.ID))(t), must(db.People(ctx))(t)[1]} {
+	for _, p := range []access.Person{must(db.PersonByEmail(ctx, "noor@EXAMPLE.com"))(t), must(db.PersonByOIDC(ctx, "https://id", "7"))(t), must(db.Person(ctx, noor.ID))(t), must(db.People(ctx, f.owner))(t)[1]} {
 		if p.Name != "Noor B" || p.Email != "Noor@example.com" || !p.CanSignIn() || p.Invited() || p.LastActiveAt == nil || p.Round != 0 {
 			t.Fatalf("%+v", p)
 		}
@@ -262,12 +262,12 @@ func testPeople(t *testing.T, f *fixture) {
 	ok(t, db.SaveBrowser(ctx, b1, now))
 	equal(t, len(must(db.Browsers(ctx, now.Add(-time.Hour)))(t)), 2)
 
-	fails(t, second(db.Picture(ctx, noor.ID)), core.KindNotFound)
+	fails(t, second(db.Picture(ctx, f.owner, noor.ID)), core.KindNotFound)
 	ok(t, db.SetPicture(ctx, noor.ID, []byte("one")))
 	ok(t, db.SetPicture(ctx, noor.ID, []byte("two")))
-	equal(t, string(must(db.Picture(ctx, noor.ID))(t)), "two")
+	equal(t, string(must(db.Picture(ctx, f.owner, noor.ID))(t)), "two")
 	ok(t, db.SetPicture(ctx, noor.ID, nil))
-	fails(t, second(db.Picture(ctx, noor.ID)), core.KindNotFound)
+	fails(t, second(db.Picture(ctx, f.owner, noor.ID)), core.KindNotFound)
 
 	ok(t, db.AddResetLink(ctx, noor.ID, []byte("a"), until, now))
 	ok(t, db.AddResetLink(ctx, f.owner, []byte("b"), until, now))
@@ -297,10 +297,39 @@ func testPeople(t *testing.T, f *fixture) {
 	equal(t, must(db.Person(ctx, f.owner))(t).Round, 0)
 	ok(t, db.RemovePerson(ctx, noor.ID, now))
 	fails(t, second(db.Person(ctx, noor.ID)), core.KindNotFound)
-	equal(t, len(must(db.People(ctx))(t)), 1)
+	equal(t, len(must(db.People(ctx, f.owner))(t)), 1)
 	_, _, err = db.AgentByKey(ctx, []byte("k1"))
 	fails(t, err, core.KindNotFound)
 	// Their email can be used again.
 	sam.Email, sam.OIDCIssuer, sam.OIDCSubject = "noor@example.com", "", ""
 	ok(t, db.UpdatePerson(ctx, sam))
+}
+
+// Two teams in one database: nobody is found through the owner of the other one.
+func testTeams(t *testing.T, f *fixture) {
+	db, ctx := f.db, f.ctx
+	ok(t, db.InsertAccount(ctx, access.Account{OwnerID: f.owner, LocalSignIn: access.Ask, CreatedAt: core.Now()}))
+	mine := f.board(t)
+	_, linda := f.with(t, mine.Board.ID, "Linda", core.Read)
+	equal(t, must(db.HasTeams(ctx))(t), false)
+	two := core.NewID()
+	them := f.person(t, two, two, "Sam") // the same name as ours
+	equal(t, must(db.HasTeams(ctx))(t), true)
+	equal(t, len(must(db.People(ctx, f.owner))(t)), 2)
+	equal(t, len(must(db.People(ctx, two))(t)), 1)
+	equal(t, must(db.PersonOf(ctx, f.owner, linda))(t).ID, linda)
+	equal(t, must(db.PersonRef(ctx, f.owner, linda))(t).ID, linda)
+	ok(t, db.SetPicture(ctx, linda, []byte("face")))
+	equal(t, string(must(db.Picture(ctx, f.owner, linda))(t)), "face")
+	fails(t, second(db.PersonOf(ctx, two, linda)), core.KindNotFound)
+	fails(t, second(db.PersonRef(ctx, two, linda)), core.KindNotFound)
+	fails(t, second(db.Picture(ctx, two, linda)), core.KindNotFound)
+
+	// Nobody can be put on a board of another team, from either side.
+	theirs := must(f.s.CreateBoard(them, boards.NewBoard{Name: "Work"}))(t).ID
+	fails(t, second(f.s.SetPerson(them, theirs, linda, core.Admin)), core.KindNotFound)
+	fails(t, second(f.s.SetPerson(ctx, mine.Board.ID, two, core.Admin)), core.KindNotFound)
+	fails(t, second(f.s.SetPerson(them, mine.Board.ID, two, core.Admin)), core.KindNotFound)
+	fails(t, f.s.Leave(them, linda), core.KindNotFound)
+	equal(t, len(must(f.s.Board(ctx, mine.Board.ID))(t).People), 2)
 }

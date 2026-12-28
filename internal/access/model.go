@@ -9,7 +9,8 @@ import (
 	"github.com/ubermuda/boardie/internal/core"
 )
 
-// Account is what holds for the whole install. It is there once somebody has set it up.
+// Account is what holds for the whole install. It is there once somebody has set it up. With
+// several teams there is none, because the install is nobody's: each team has its own owner.
 type Account struct {
 	// OwnerID is the first person, who decides who else gets in.
 	OwnerID     core.ID
@@ -24,7 +25,7 @@ type Account struct {
 // the local network, by picking who they are.
 type Person struct {
 	core.PersonRef
-	OwnerID      core.ID // of the install
+	OwnerID      core.ID // of the install, or of their team when it has several
 	Named        bool    // false until the owner has said what their name is
 	Email        string
 	PasswordHash string
@@ -46,7 +47,7 @@ func (p Person) CanSignIn() bool { return p.PasswordHash != "" || p.OIDCSubject 
 // Invited says whether they have a link, and never came in yet.
 func (p Person) Invited() bool { return p.InviteUntil != nil && p.LastActiveAt == nil }
 
-// Owner says whether the install is theirs.
+// Owner says whether the install, or the team they are in, is theirs.
 func (p Person) Owner() bool { return p.ID == p.OwnerID }
 
 // Actor is them, for what they change.
@@ -97,10 +98,16 @@ type Store interface {
 	InsertAccount(ctx context.Context, a Account) error
 	UpdateAccount(ctx context.Context, a Account) error
 
-	// People are all but those who were removed, in the order they came. The other ways to
-	// find somebody leave those out too, and return a core not-found error.
-	People(ctx context.Context) ([]Person, error)
+	// HasTeams says whether anybody belongs to another owner than the account's.
+	HasTeams(ctx context.Context) (bool, error)
+
+	// People are all of one owner but those who were removed, in the order they came. The
+	// other ways to find somebody leave those out too, and return a core not-found error.
+	People(ctx context.Context, owner core.ID) ([]Person, error)
+	// Person finds anybody, so it is for an ID that is known to be right, such as from a
+	// session. An ID that somebody sent goes to PersonOf, which only finds this owner's people.
 	Person(ctx context.Context, id core.ID) (Person, error)
+	PersonOf(ctx context.Context, owner, id core.ID) (Person, error)
 	PersonByEmail(ctx context.Context, email string) (Person, error)
 	PersonByOIDC(ctx context.Context, issuer, subject string) (Person, error)
 	PersonByInvite(ctx context.Context, hash []byte) (Person, error)
@@ -114,7 +121,7 @@ type Store interface {
 	// RemovePerson ends their access, and that of their agents. The name next to what they
 	// did stays.
 	RemovePerson(ctx context.Context, id core.ID, at time.Time) error
-	Picture(ctx context.Context, person core.ID) ([]byte, error)
+	Picture(ctx context.Context, owner, person core.ID) ([]byte, error)
 	SetPicture(ctx context.Context, person core.ID, data []byte) error // nil removes it
 	// EndSessions signs out every browser of a person, and forgets how each became them.
 	EndSessions(ctx context.Context, person core.ID) error

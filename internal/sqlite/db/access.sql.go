@@ -303,6 +303,18 @@ func (q *Queries) FindSession(ctx context.Context, arg FindSessionParams) ([]byt
 	return data, err
 }
 
+const hasTeams = `-- name: HasTeams :one
+SELECT EXISTS (SELECT 1 FROM people WHERE owner_id NOT IN (SELECT a.owner_id FROM account a))
+`
+
+// Whether somebody belongs to another owner than the account's.
+func (q *Queries) HasTeams(ctx context.Context) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasTeams)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const insertAccount = `-- name: InsertAccount :exec
 INSERT INTO account (owner_id, local_sign_in, hidden_is_local, created_at) VALUES (?1, ?2, ?3, ?4)
 `
@@ -398,11 +410,11 @@ func (q *Queries) InsertPerson(ctx context.Context, arg InsertPersonParams) erro
 }
 
 const people = `-- name: People :many
-SELECT id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet FROM people WHERE removed_at IS NULL ORDER BY created_at, id
+SELECT id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet FROM people WHERE owner_id = ?1 AND removed_at IS NULL ORDER BY created_at, id
 `
 
-func (q *Queries) People(ctx context.Context) ([]Person, error) {
-	rows, err := q.db.QueryContext(ctx, people)
+func (q *Queries) People(ctx context.Context, ownerID core.ID) ([]Person, error) {
+	rows, err := q.db.QueryContext(ctx, people, ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -563,12 +575,52 @@ func (q *Queries) PersonByOIDC(ctx context.Context, arg PersonByOIDCParams) (Per
 	return i, err
 }
 
-const picture = `-- name: Picture :one
-SELECT data FROM pictures WHERE person_id = ?1
+const personOf = `-- name: PersonOf :one
+SELECT id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet FROM people WHERE id = ?1 AND owner_id = ?2 AND removed_at IS NULL
 `
 
-func (q *Queries) Picture(ctx context.Context, personID core.ID) ([]byte, error) {
-	row := q.db.QueryRowContext(ctx, picture, personID)
+type PersonOfParams struct {
+	ID      core.ID
+	OwnerID core.ID
+}
+
+// Only when they belong to this owner.
+func (q *Queries) PersonOf(ctx context.Context, arg PersonOfParams) (Person, error) {
+	row := q.db.QueryRowContext(ctx, personOf, arg.ID, arg.OwnerID)
+	var i Person
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.Name,
+		&i.Named,
+		&i.Color,
+		&i.Picture,
+		&i.Email,
+		&i.PasswordHash,
+		&i.OidcIssuer,
+		&i.OidcSubject,
+		&i.Round,
+		&i.InviteHash,
+		&i.InviteUntil,
+		&i.CreatedAt,
+		&i.LastActiveAt,
+		&i.RemovedAt,
+		&i.Quiet,
+	)
+	return i, err
+}
+
+const picture = `-- name: Picture :one
+SELECT data FROM pictures WHERE person_id = ?1 AND EXISTS (SELECT 1 FROM people p WHERE p.id = person_id AND p.owner_id = ?2)
+`
+
+type PictureParams struct {
+	PersonID core.ID
+	OwnerID  core.ID
+}
+
+func (q *Queries) Picture(ctx context.Context, arg PictureParams) ([]byte, error) {
+	row := q.db.QueryRowContext(ctx, picture, arg.PersonID, arg.OwnerID)
 	var data []byte
 	err := row.Scan(&data)
 	return data, err

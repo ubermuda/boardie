@@ -41,13 +41,20 @@ func person(r db.Person) access.Person {
 	}
 }
 
-func (d *DB) People(ctx context.Context) ([]access.Person, error) {
-	rows, err := d.q(ctx).People(ctx)
+func (d *DB) HasTeams(ctx context.Context) (bool, error) { return d.q(ctx).HasTeams(ctx) }
+
+func (d *DB) People(ctx context.Context, owner core.ID) ([]access.Person, error) {
+	rows, err := d.q(ctx).People(ctx, owner)
 	return each(rows, err, person)
 }
 
 func (d *DB) Person(ctx context.Context, id core.ID) (access.Person, error) {
 	r, err := d.q(ctx).Person(ctx, id)
+	return person(r), translate(err, "person")
+}
+
+func (d *DB) PersonOf(ctx context.Context, owner, id core.ID) (access.Person, error) {
+	r, err := d.q(ctx).PersonOf(ctx, db.PersonOfParams{ID: id, OwnerID: owner})
 	return person(r), translate(err, "person")
 }
 
@@ -107,8 +114,8 @@ func (d *DB) RemovePerson(ctx context.Context, id core.ID, at time.Time) error {
 	})
 }
 
-func (d *DB) Picture(ctx context.Context, person core.ID) ([]byte, error) {
-	b, err := d.q(ctx).Picture(ctx, person)
+func (d *DB) Picture(ctx context.Context, owner, person core.ID) ([]byte, error) {
+	b, err := d.q(ctx).Picture(ctx, db.PictureParams{PersonID: person, OwnerID: owner})
 	return b, translate(err, "picture")
 }
 

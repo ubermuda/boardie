@@ -60,7 +60,11 @@ func New(ctx context.Context, c config.Config, version string) (*App, error) {
 	signs := live.NewSigns()
 	a.Boards = boards.NewService(d, d, d, signs)
 	a.Access = access.NewService(d, d, d, a.Boards, mailer, c.URL)
-	a.Access.Issuer = c.OIDC.Issuer
+	a.Access.Issuer, a.Access.Teams = c.OIDC.Issuer, c.Teams
+	if err := a.Access.Fits(ctx); err != nil {
+		d.Close()
+		return nil, err
+	}
 	files, err := attachments.OpenFiles(ctx, c.Files)
 	if err != nil {
 		d.Close()

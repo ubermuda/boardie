@@ -120,7 +120,7 @@ function Connect({ asked, close, done, makeKey }: { asked: boolean; close: () =>
 const CodeStep = ({ s }: { s: Step }) => <div><p>{s.say}</p><Code text={s.code} /></div>
 
 /** Something to copy. A command breaks between words, or after a slash when one word is wider than the box. The rest of a long line is indented. */
-function Code({ text, first }: { text: string; first?: boolean }) {
+export function Code({ text, first }: { text: string; first?: boolean }) {
   const [copied, setCopied] = useState(false), code = useRef<HTMLPreElement>(null)
   const blocked = () => { getSelection()?.selectAllChildren(code.current!); toast('Copying was blocked. The text is selected, so you can copy it yourself.', 'problem') }
   const take = () => copy(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000) }, blocked)

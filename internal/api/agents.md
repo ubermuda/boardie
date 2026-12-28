@@ -93,6 +93,22 @@ what should happen. Over MCP that is `create_checklist`, and on the command line
 boardie checklist add HOME-42 "For you to try" --item "Sign in on Safari: your board opens" --item "Use a wrong password: a message says so"
 ```
 
+## Assign a card to your person when it waits for them
+
+When you can't go on with a card until your person answers, decides, tries, or approves
+something, assign it to them, also when you move it to a list such as "Waiting". The list
+alone doesn't tell them that it is theirs. Say in a comment what you need. Over MCP,
+`update_cards` does all of it at once, and `person` in what `list_boards` and `get_board`
+answer is their name. On the command line, `boardie status` prints it:
+
+```sh
+boardie card edit HOME-42 --assign Linda
+boardie card move HOME-42 --list Waiting --comment "Which of the two colors do you want?"
+```
+
+A card has one assignee. If somebody else has it, leave it with them and ask in the comment.
+When you go on with it after the answer, take it back by assigning it to `me`, which is you.
+
 ## Notice what people do soon
 
 With `boardie watch` you can notice within seconds that somebody commented, ticked an item,

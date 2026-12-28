@@ -152,7 +152,7 @@ An open card shows when an agent is thinking about an answer, as it shows when a
 writing. Agents are told to say so before they start.
 
 When a card needs several things from you, agents are told to add a checklist that you can
-tick, instead of a comment.
+tick, instead of a comment. When a card waits for you, they are told to assign it to you.
 
 There is also a [small skill](../skills/boardie/SKILL.md) for the command line. The
 commands below get the newest one. Settings and `/agents.md` have the address of the

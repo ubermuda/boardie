@@ -78,8 +78,11 @@ func (a *app) login() *cobra.Command {
 	return c
 }
 
-// granted is what this sign-in may do.
-type granted struct{ readOnly bool }
+// granted is whose sign-in this is, and what it may do.
+type granted struct {
+	person   string
+	readOnly bool
+}
 
 func (g granted) String() string {
 	if g.readOnly {
@@ -90,9 +93,12 @@ func (g granted) String() string {
 
 func (a *app) access(ctx context.Context) (granted, error) {
 	s, err := call[struct {
+		Person struct {
+			Name string `json:"name"`
+		} `json:"person"`
 		ReadOnly bool `json:"readOnly"`
 	}](ctx, a, "GET", "/session", nil)
-	return granted{s.v.ReadOnly}, err
+	return granted{s.v.Person.Name, s.v.ReadOnly}, err
 }
 
 func (a *app) readKey() (string, error) {
@@ -238,7 +244,7 @@ func (a *app) logout() *cobra.Command {
 }
 
 func (a *app) status() *cobra.Command {
-	return command("status", "Show where you are signed in", "", cobra.NoArgs, func(ctx context.Context, _ []string) error {
+	return command("status", "Show where you are signed in, and for whom", "", cobra.NoArgs, func(ctx context.Context, _ []string) error {
 		all, err := call[[]boards.BoardSummary](ctx, a, "GET", "/boards", nil)
 		if err != nil {
 			return err
@@ -247,6 +253,6 @@ func (a *app) status() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return a.say(obj{"url": a.api.url, "boards": len(all.v), "readOnly": how.readOnly}, "You are signed in to %s, with %s to %s.", a.api.url, how, count(len(all.v), "board"))
+		return a.say(obj{"url": a.api.url, "boards": len(all.v), "person": how.person, "readOnly": how.readOnly}, "You are signed in to %s for %s, with %s to %s.", a.api.url, how.person, how, count(len(all.v), "board"))
 	})
 }

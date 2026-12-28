@@ -25,6 +25,7 @@ type (
 		People   []string `json:"people,omitempty" jsonschema:"everyone on it, when it is shared"`
 	}
 	allBoards struct {
+		Person string  `json:"person" jsonschema:"who connected you. Assign a card to them by this name when it waits for them"`
 		Boards []board `json:"boards"`
 	}
 	wholeBoard struct {
@@ -35,6 +36,7 @@ type (
 		URL      string   `json:"url" jsonschema:"its page. Give people this link as it is"`
 		Archived bool     `json:"archived,omitempty"`
 		ReadOnly bool     `json:"readOnly,omitempty" jsonschema:"you can only look at this one"`
+		Person   string   `json:"person,omitempty" jsonschema:"who connected you. Assign a card to them by this name when it waits for them"`
 		People   []string `json:"people,omitempty" jsonschema:"everyone on it, when it is shared"`
 		Lists    []list   `json:"lists" jsonschema:"in the order shown, from left to right"`
 	}
@@ -173,6 +175,12 @@ func (s *Server) board(b boards.Board) wholeBoard {
 	return wholeBoard{ID: b.ID, Code: b.Code, Name: b.Name, Color: b.Color, URL: s.page(b.Code), Archived: b.ArchivedAt != nil, Lists: []list{}}
 }
 
+// person is the name of whoever connected the agent that asks.
+func person(ctx context.Context) string {
+	a, _ := core.ActorFrom(ctx)
+	return a.Person
+}
+
 // people names everyone on a board that more than one person can see.
 func people(all []boards.Member) (names []string) {
 	if len(all) > 1 {
@@ -242,7 +250,7 @@ func (s *Server) tools(srv *toolbox) {
 	add(srv, reads, "list_boards", "List boards", "Lists all boards that are not archived.",
 		func(ctx context.Context, _ none) (allBoards, error) {
 			all, err := s.boards.Boards(ctx)
-			out := allBoards{Boards: []board{}}
+			out := allBoards{Person: person(ctx), Boards: []board{}}
 			for _, b := range all {
 				n := 0
 				for _, c := range b.CardsPerList {
@@ -264,7 +272,7 @@ func (s *Server) tools(srv *toolbox) {
 				return wholeBoard{}, err
 			}
 			out, at := s.board(v.Board), map[core.ID]int{}
-			out.ReadOnly, out.People = v.Role == core.Read, people(v.People)
+			out.ReadOnly, out.Person, out.People = v.Role == core.Read, person(ctx), people(v.People)
 			for i, l := range v.Lists {
 				at[l.ID] = i
 				out.Lists = append(out.Lists, toList(l))

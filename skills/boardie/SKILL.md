@@ -30,7 +30,7 @@ boardie item check <item-id>
 - Prefer `--replace` to a whole new description. It fails when that text isn't there
   exactly once, so you never undo what someone else changed in the meantime.
 - `--assign` takes a person on the board, one of your user's agents, or `me`, which is you. A card
-  has one assignee, so don't take it from somebody without being asked.
+  has one assignee, so don't take it from somebody else without being asked.
 - Several cards in one `boardie card move` all move, or none do.
 - When you tell people about a board or a card, give them its code and its link. `add` and
   `show` print the link. With `--json` there is none: it is the address of their Boardie, then
@@ -60,6 +60,21 @@ boardie card show WEB-42
 
 `card show` prints the checklist, what is ticked, and the IDs. Leave their items for them to
 tick. If something didn't work, they can say so in a comment.
+
+## Assign a card to the user when it waits for them
+
+When you can't go on with a card until the user answers, decides, tries, or approves something,
+assign it to them, also when you move it to a list such as "Waiting". The list alone doesn't
+tell them that it is theirs. Say in a comment what you need. `boardie status` prints the
+user's name:
+
+```sh
+boardie card edit WEB-42 --assign Linda
+boardie card move WEB-42 --list Waiting --comment "Which of the two colors do you want?"
+```
+
+If somebody else has the card, leave it with them and ask in the comment. When you go on with
+it after the answer, take it back with `--assign me`.
 
 ## Notice what the user does soon
 

@@ -63,9 +63,9 @@ func New(ctx context.Context, c config.Config, version string) (*App, error) {
 	text := limits.New(c.TeamTextMB<<20, core.TooLarge("There is no room for this. All boards together can have %s of text. Archive and delete some cards first.", limits.MB(c.TeamTextMB)),
 		func(ctx context.Context, owner core.ID) (int64, error) { return d.TextSize(ctx, owner, limits.Row) })
 	a.Boards = boards.NewService(d, d, journal, signs)
-	a.Boards.Text = text
+	a.Boards.Text, a.Boards.MostPeople = text, c.BoardPeople
 	a.Access = access.NewService(d, d, journal, a.Boards, mailer, c.URL)
-	a.Access.Issuer, a.Access.Teams, a.Access.TeamPeople, a.Access.Text = c.OIDC.Issuer, c.Teams, c.TeamPeople, text
+	a.Access.Issuer, a.Access.Teams, a.Access.InvitesEach, a.Access.Text = c.OIDC.Issuer, c.Teams, c.InvitesEach, text
 	if err := a.Access.Fits(ctx); err != nil {
 		d.Close()
 		return nil, err

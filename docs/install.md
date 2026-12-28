@@ -184,7 +184,8 @@ why:
 | `BOARDIE_TRUSTED_PROXIES` | | Your reverse proxies, separated by commas |
 | `BOARDIE_ONLY_LOCAL` | `false` | Count visits that Docker hides as local, see above |
 | `BOARDIE_TEAMS` | `false` | Several teams share this server, see below |
-| `BOARDIE_TEAM_PEOPLE` | `0` | How many people a team can have, with its owner and those who are invited. `0` is no limit |
+| `BOARDIE_INVITES_EACH` | `0` | How many people everybody on a team can invite to it. With `0`, only its owner can invite people, as many as they like |
+| `BOARDIE_BOARD_PEOPLE` | `0` | How many people can be on one board, with whoever made it. `0` is no limit. Nobody is taken off when you lower it |
 | `BOARDIE_FILES` | `/data/files` | Folder for attachments, or an S3 bucket |
 | `BOARDIE_MAX_UPLOAD_MB` | `25` | Largest attachment |
 | `BOARDIE_REQUESTS_PER_MINUTE` | `3000` | Limit for each agent, script, or browser, counting everything it asks for. Browsers that never signed in are counted by address, so without an account all browsers behind one proxy share it. One person with all their browsers, agents, and scripts can ask for four times as much |

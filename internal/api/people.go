@@ -25,7 +25,8 @@ type Somebody struct {
 	core.PersonRef
 	Owner        bool       `json:"owner" doc:"This Boardie is theirs"`
 	Invited      bool       `json:"invited,omitempty" doc:"They have a link, and haven't come in yet"`
-	InviteUntil  *time.Time `json:"inviteUntil,omitempty" doc:"How long their link works. Only for the owner"`
+	InvitedByYou bool       `json:"invitedByYou,omitempty" doc:"You invited them"`
+	InviteUntil  *time.Time `json:"inviteUntil,omitempty" doc:"How long their link works. Only for the owner, and whoever invited them"`
 	Email        string     `json:"email,omitempty" doc:"Only for the owner"`
 	CanSignIn    *bool      `json:"canSignIn,omitempty" doc:"False when they only get in on the local network. Only for the owner"`
 	LockedOut    bool       `json:"lockedOut,omitempty" doc:"They have no password, and signed in with an OpenID Connect provider that isn't set up any more. A new link lets them choose a password. Only for the owner"`
@@ -36,7 +37,11 @@ type Somebody struct {
 
 func (s *Server) somebody(ctx context.Context, p access.Person) (v Somebody, err error) {
 	v = Somebody{PersonRef: p.PersonRef, Owner: p.Owner(), Invited: p.Invited()}
+	v.InvitedByYou = p.By(visitor(ctx).Actor.PersonID)
 	if owner(ctx) != nil {
+		if v.InvitedByYou {
+			v.InviteUntil = p.InviteUntil
+		}
 		return v, nil
 	}
 	can := p.CanSignIn()
@@ -275,15 +280,15 @@ func (s *Server) peopleRoutes(api huma.API) {
 			w.Write(b)
 		}}, nil
 	})
-	do(api, operation("DELETE", "/people/{id}", "remove-person", inPeople, "Remove somebody", "Only for the owner. They and their agents and scripts lose access right away. Their comments and changes stay, under the same name. Boards that only they were an admin of go to the owner."),
+	do(api, operation("DELETE", "/people/{id}", "remove-person", inPeople, "Remove somebody", "Only for the owner, or for whoever invited them while they haven't come in yet. They and their agents and scripts lose access right away. Their comments and changes stay, under the same name. Boards that only they were an admin of go to the owner."),
 		func(ctx context.Context, in *ByID) error {
-			if err := owner(ctx); err != nil {
+			if err := person(ctx); err != nil {
 				return err
 			}
 			return s.Access.Remove(ctx, in.ID)
 		})
 
-	add(api, operation("POST", "/invites", "invite", inPeople, "Invite somebody", "Only for the owner. Answers with a link, which Boardie doesn't send by itself."),
+	add(api, operation("POST", "/invites", "invite", inPeople, "Invite somebody", "Only for the owner, unless everybody has invites. Answers with a link, which Boardie doesn't send by itself."),
 		func(ctx context.Context, in *struct {
 			Body struct {
 				Name string `json:"name" maxLength:"200" doc:"They can still change it"`
@@ -292,7 +297,7 @@ func (s *Server) peopleRoutes(api huma.API) {
 			p, link, err := s.Access.Invite(ctx, in.Body.Name)
 			return s.invite(ctx, p, link, err)
 		})
-	add(api, operation("POST", "/people/{id}/invite", "invite-again", inPeople, "Make a new link for somebody", "Only for the owner, and for somebody who can't sign in. The link they had stops working."),
+	add(api, operation("POST", "/people/{id}/invite", "invite-again", inPeople, "Make a new link for somebody", "For somebody who can't sign in. Only for the owner, or for whoever invited them while they haven't come in yet. The link they had stops working."),
 		func(ctx context.Context, in *ByID) (Invite, error) {
 			p, link, err := s.Access.InviteAgain(ctx, in.ID)
 			return s.invite(ctx, p, link, err)

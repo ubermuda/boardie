@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-28
 - Decided by: the owner decided on one exact count that anybody can see live, that no seat is
-  kept for an invite, that each person can invite one other, and that adding seats has to be
+  kept for an invite, that each person can invite one other, that a board has a limit of its own, and that adding seats has to be
   easy. The rest was chosen while building.
 
 ## Why it came up
@@ -22,8 +22,13 @@ The hosted version starts with a limited number of people, see
   events stream that belongs to nobody, so there is no second kind of lock.
 - The number is in the database and not a setting, because `boardie seats +50` then works at
   once, without a restart.
-- `BOARDIE_TEAM_PEOPLE` limits each team. With 2, the owner of a team can invite one person.
-  Those who are invited count here, or an owner could send any number of links.
+- **With `BOARDIE_INVITES_EACH=1`, everybody can invite one person**, also those who were
+  invited themselves. They come to the same team, because a team is its owner. An invite counts
+  from when it is made, or somebody could send any number of links. When the person is removed,
+  it can be used again. Whoever invited somebody can take that back until they come in. After
+  that, only the owner can remove them.
+- **`BOARDIE_BOARD_PEOPLE` limits each board**, also without teams. Somebody on a full board can
+  still invite a person, for their other boards. An invited person who is on the board counts.
 - **The count is public**, with an address that pushes each change. It says nothing about
   anybody. The server counts once for all who watch, and only while somebody does. At most
   1,000 can watch at once, and 20 from one address.
@@ -34,8 +39,8 @@ The hosted version starts with a limited number of people, see
 - Keeping a seat for each invite: the owner decided against it. Unused links would block seats
   for a week.
 - A setting for the number of seats: it needs a restart.
-- Letting everybody invite, also those who were invited: a team would then have no end, and
-  only its owner can invite people today.
+- A number of people for each team: the owner decided that whoever was invited can invite
+  somebody too, so a team can grow until there are no seats left.
 
 ## What follows
 

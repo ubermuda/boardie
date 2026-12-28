@@ -48,7 +48,7 @@ func (in *install) link(name string) string {
 }
 
 func TestSeats(t *testing.T) {
-	in := shared(t, func(c *config.Config) { c.TeamPeople = 2 })
+	in := shared(t, func(c *config.Config) { c.InvitesEach = 1 })
 	stranger := in.from(outside)
 	stranger.fails(404, "GET", "/api/v1/seats", nil)
 	stranger.fails(404, "GET", "/api/v1/seats/live", nil)
@@ -57,7 +57,7 @@ func TestSeats(t *testing.T) {
 	ann := in.newTeam("Ann")
 	same(t, in.left(), seats{3, 2})
 
-	// An invite keeps no seat, but does count for the team.
+	// An invite keeps no seat, but does count for whoever sent it.
 	bo, code := ann.invite("Bo")
 	same(t, in.left(), seats{3, 2})
 	ann.fails(409, "POST", "/api/v1/invites", obj{"name": "Cy"})
@@ -226,6 +226,55 @@ func TestSeatsAreLive(t *testing.T) {
 	}
 	c.fails(429, "GET", "/api/v1/seats/live", nil)
 	in.from(home).ok("GET", "/api/v1/seats", nil, nil)
+}
+
+func TestEverybodyInvitesOne(t *testing.T) {
+	in := shared(t, func(c *config.Config) { c.InvitesEach, c.BoardPeople = 1, 3 })
+	ann := in.newTeam("Ann")
+	boID, code := ann.invite("Bo")
+	bo := in.come(code, "Bo")
+	ann.fails(409, "POST", "/api/v1/invites", obj{"name": "Eve"})
+
+	// Bo was invited, and can invite too. They all are on one team.
+	cyID, _ := bo.invite("Cy")
+	bo.fails(409, "POST", "/api/v1/invites", obj{"name": "Eve"})
+	var again struct{ URL string }
+	bo.ok("POST", "/api/v1/people/"+cyID+"/invite", nil, &again)
+	var all []struct {
+		ID, Email    string
+		InvitedByYou bool
+		InviteUntil  *time.Time
+	}
+	bo.ok("GET", "/api/v1/people", nil, &all)
+	same(t, len(all), 3)
+	for _, p := range all {
+		same(t, p.InvitedByYou, p.ID == cyID)
+		same(t, p.InviteUntil != nil, p.ID == cyID)
+		same(t, p.Email, "")
+	}
+
+	// Until Cy comes in, Bo can take the invite back, and use it again.
+	bo.ok("DELETE", "/api/v1/people/"+cyID, nil, nil)
+	cyID, code = bo.invite("Cy")
+	cy := in.come(code, "Cy")
+	bo.fails(403, "DELETE", "/api/v1/people/"+cyID, nil)
+	bo.fails(403, "POST", "/api/v1/people/"+cyID+"/invite", nil)
+	cy.fails(403, "DELETE", "/api/v1/people/"+boID, nil)
+	dee, _ := cy.invite("Dee")
+	bo.fails(403, "DELETE", "/api/v1/people/"+dee, nil)
+	bo.fails(403, "POST", "/api/v1/people/"+dee+"/invite", nil)
+	bot, _ := in.agent(cy, "bot")
+	bot.fails(403, "DELETE", "/api/v1/people/"+dee, nil)
+	ann.ok("POST", "/api/v1/people/"+dee+"/invite", nil, nil)
+
+	// A board has room for 3. Who is on it can still change what they do there, or leave.
+	b := "/api/v1/boards/" + ann.board("Plans").Board.ID + "/people/"
+	ann.ok("PUT", b+boID, obj{"role": "read"}, nil)
+	ann.ok("PUT", b+cyID, obj{"role": "read"}, nil)
+	ann.fails(409, "PUT", b+dee, obj{"role": "read"})
+	ann.ok("PUT", b+boID, obj{"role": "write"}, nil)
+	cy.ok("DELETE", b+cyID, nil, nil)
+	ann.ok("PUT", b+dee, obj{"role": "read"}, nil)
 }
 
 func TestSeatsNeedTeams(t *testing.T) {

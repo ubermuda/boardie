@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { Menu } from './cardmenu'
 import { Choose } from './choose'
 import { go } from './router'
-import { isFull, loadPeople, problem, run, session, shownBoard, shownPeople } from './store'
+import { canInvite, loadPeople, problem, run, session, shownBoard, shownPeople } from './store'
 import type { Role } from './types'
 import { Act, Close, Dialog, icon, Mug, Opener, question, State, Join, later } from './ui'
 
@@ -28,7 +28,7 @@ export function Share({ id, close }: { id: string; close: () => void }) {
   useEffect(() => setPicked({}), [b?.people])
   useEffect(() => { loadPeople().catch(() => { problem.value = 'The people couldn’t be loaded. Try again.' }) }, [])
   if (!b) return null
-  const canInvite = me.owner && !!all && !isFull(all), admin = b.role === 'admin', path = (person: string) => `/boards/${id}/people/${person}`
+  const invites = !!all && canInvite(all), admin = b.role === 'admin', path = (person: string) => `/boards/${id}/people/${person}`
   const leave = () => { question.value = { title: `Leave ${b.board.name}?`, text: 'You and your agents don’t see it any more. To get back on it, somebody has to share it with you again.', label: 'Leave', wait: true, yes: async () => { if (await run('DELETE', path(me.id))) { close(); go('/') } } } }
   const remove = ({ id: person, name }: { id: string; name: string }) => { question.value = { title: `Remove ${name} from ${b.board.name}?`, text: 'They and their agents don’t see it any more, and their cards on it are no longer assigned. You can add them again.', label: 'Remove', yes: () => { put(person, ''); setTimeout(() => add.current?.focus()) } } }
   const set = async (person: string, role: Role | '') => {
@@ -43,6 +43,7 @@ export function Share({ id, close }: { id: string; close: () => void }) {
   }
   const on = [...b.people, ...(all ?? []).filter((p) => picked[p.id] && !b.people.some((m) => m.id === p.id)).map((p) => ({ ...p, role: picked[p.id] as Role }))].filter((p) => picked[p.id] !== '')
   const more = all?.filter((p) => !on.some((m) => m.id === p.id)) ?? []
+  const { teams, boardPeople: most } = session.value, full = !!most && on.length >= most
   const shut = () => { setAdding(null); add.current?.focus() }
   const r = adding && add.current!.getBoundingClientRect()
   return (
@@ -58,9 +59,9 @@ export function Share({ id, close }: { id: string; close: () => void }) {
           </div>
         )
       })}</div>
-      {admin ? (more.length > 0 || canInvite) && <div><Opener open={!!inviting && !sent} class="sec" button={add} disabled={sent} aria-haspopup={inviting ? undefined : 'menu'} aria-expanded={!!inviting || !!adding} onClick={(e: MouseEvent) => inviting ? setInviting(null) : setAdding({ keys: !e.detail })}>Add someone</Opener></div>
+      {admin ? full && !sent ? <p>At most {most} people can be on a board.</p> : (more.length > 0 || invites) && <div><Opener open={!!inviting && !sent} class="sec" button={add} disabled={sent} aria-haspopup={inviting ? undefined : 'menu'} aria-expanded={!!inviting || !!adding} onClick={(e: MouseEvent) => inviting ? setInviting(null) : setAdding({ keys: !e.detail })}>Add someone</Opener></div>
         : <Act class="btn sec" quiet act={async () => leave()}>Leave this board</Act>}
-      {admin && on.length < 2 && !more.length && !me.owner && <p>Nobody else {session.value.teams ? 'is on your team' : 'uses this Boardie'} yet.</p>}
+      {admin && on.length < 2 && !more.length && !invites && !full && <p>Nobody else {teams ? 'is on your team' : 'uses this Boardie'} yet.</p>}
       {inviting && <Inviting sent={() => setSent(true)} close={() => { setInviting(null); setSent(false); setTimeout(shut) }} leave={() => setInviting(null)} add={(person) => set(person, inviting)}>
         <div><p class="l">Access</p><Choose label="Access" value={inviting} options={roles} pick={(to) => setInviting(to as Role)} /></div>
       </Inviting>}
@@ -68,7 +69,7 @@ export function Share({ id, close }: { id: string; close: () => void }) {
       {r && <div class="veil" onClick={(e) => { if (e.target === e.currentTarget) shut() }}>
         <Menu x={r.left} y={r.bottom + 6} above={r.top - 6} width={250} label="Add someone" take={adding.keys || 'menu'} close={shut}>
           {more.map((p) => <button key={p.id} class="item" role="menuitem" onClick={() => { shut(); set(p.id, 'write') }}><Mug p={p} class="s20" /><span class="cut">{p.name}</span></button>)}
-          {canInvite && <button class="item" role="menuitem" data-apart={more.length > 0} onClick={() => { setAdding(null); setInviting('write') }}><Join />Invite someone new</button>}
+          {invites && <button class="item" role="menuitem" data-apart={more.length > 0} onClick={() => { setAdding(null); setInviting('write') }}><Join />Invite someone new</button>}
         </Menu>
       </div>}
     </Dialog>

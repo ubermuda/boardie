@@ -45,7 +45,7 @@ func (q *Queries) AddResetLink(ctx context.Context, arg AddResetLinkParams) erro
 }
 
 const agent = `-- name: Agent :one
-SELECT agents.id, agents.person_id, agents.name, agents.kind, agents.key_hash, agents.key_ending, agents.created_at, agents.last_active_at, agents.color, agents.icon, agents.read_only, agents.paused, agents.picked, people.id, people.owner_id, people.name, people.named, people.color, people.picture, people.email, people.password_hash, people.oidc_issuer, people.oidc_subject, people.round, people.invite_hash, people.invite_until, people.created_at, people.last_active_at, people.removed_at, people.quiet FROM agents JOIN people ON people.id = agents.person_id WHERE agents.id = ?1
+SELECT agents.id, agents.person_id, agents.name, agents.kind, agents.key_hash, agents.key_ending, agents.created_at, agents.last_active_at, agents.color, agents.icon, agents.read_only, agents.paused, agents.picked, people.id, people.owner_id, people.name, people.named, people.color, people.picture, people.email, people.password_hash, people.oidc_issuer, people.oidc_subject, people.round, people.invite_hash, people.invite_until, people.created_at, people.last_active_at, people.removed_at, people.quiet, people.invited_by FROM agents JOIN people ON people.id = agents.person_id WHERE agents.id = ?1
 `
 
 type AgentRow struct {
@@ -87,12 +87,13 @@ func (q *Queries) Agent(ctx context.Context, id core.ID) (AgentRow, error) {
 		&i.Person.LastActiveAt,
 		&i.Person.RemovedAt,
 		&i.Person.Quiet,
+		&i.Person.InvitedBy,
 	)
 	return i, err
 }
 
 const agentByKey = `-- name: AgentByKey :one
-SELECT agents.id, agents.person_id, agents.name, agents.kind, agents.key_hash, agents.key_ending, agents.created_at, agents.last_active_at, agents.color, agents.icon, agents.read_only, agents.paused, agents.picked, people.id, people.owner_id, people.name, people.named, people.color, people.picture, people.email, people.password_hash, people.oidc_issuer, people.oidc_subject, people.round, people.invite_hash, people.invite_until, people.created_at, people.last_active_at, people.removed_at, people.quiet FROM agents JOIN people ON people.id = agents.person_id WHERE agents.key_hash = ?1
+SELECT agents.id, agents.person_id, agents.name, agents.kind, agents.key_hash, agents.key_ending, agents.created_at, agents.last_active_at, agents.color, agents.icon, agents.read_only, agents.paused, agents.picked, people.id, people.owner_id, people.name, people.named, people.color, people.picture, people.email, people.password_hash, people.oidc_issuer, people.oidc_subject, people.round, people.invite_hash, people.invite_until, people.created_at, people.last_active_at, people.removed_at, people.quiet, people.invited_by FROM agents JOIN people ON people.id = agents.person_id WHERE agents.key_hash = ?1
 `
 
 type AgentByKeyRow struct {
@@ -134,6 +135,7 @@ func (q *Queries) AgentByKey(ctx context.Context, keyHash []byte) (AgentByKeyRow
 		&i.Person.LastActiveAt,
 		&i.Person.RemovedAt,
 		&i.Person.Quiet,
+		&i.Person.InvitedBy,
 	)
 	return i, err
 }
@@ -372,8 +374,8 @@ func (q *Queries) InsertAgent(ctx context.Context, arg InsertAgentParams) error 
 }
 
 const insertPerson = `-- name: InsertPerson :exec
-INSERT INTO people (id, owner_id, name, named, color, email, password_hash, oidc_issuer, oidc_subject, invite_hash, invite_until, created_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+INSERT INTO people (id, owner_id, name, named, color, email, password_hash, oidc_issuer, oidc_subject, invite_hash, invite_until, created_at, invited_by)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
 `
 
 type InsertPersonParams struct {
@@ -389,6 +391,7 @@ type InsertPersonParams struct {
 	InviteHash   []byte
 	InviteUntil  *time.Time
 	CreatedAt    time.Time
+	InvitedBy    *core.ID
 }
 
 func (q *Queries) InsertPerson(ctx context.Context, arg InsertPersonParams) error {
@@ -405,12 +408,13 @@ func (q *Queries) InsertPerson(ctx context.Context, arg InsertPersonParams) erro
 		arg.InviteHash,
 		arg.InviteUntil,
 		arg.CreatedAt,
+		arg.InvitedBy,
 	)
 	return err
 }
 
 const people = `-- name: People :many
-SELECT id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet FROM people WHERE owner_id = ?1 AND removed_at IS NULL ORDER BY created_at, id
+SELECT id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet, invited_by FROM people WHERE owner_id = ?1 AND removed_at IS NULL ORDER BY created_at, id
 `
 
 func (q *Queries) People(ctx context.Context, ownerID core.ID) ([]Person, error) {
@@ -440,6 +444,7 @@ func (q *Queries) People(ctx context.Context, ownerID core.ID) ([]Person, error)
 			&i.LastActiveAt,
 			&i.RemovedAt,
 			&i.Quiet,
+			&i.InvitedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -455,7 +460,7 @@ func (q *Queries) People(ctx context.Context, ownerID core.ID) ([]Person, error)
 }
 
 const person = `-- name: Person :one
-SELECT id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet FROM people WHERE id = ?1 AND removed_at IS NULL
+SELECT id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet, invited_by FROM people WHERE id = ?1 AND removed_at IS NULL
 `
 
 func (q *Queries) Person(ctx context.Context, id core.ID) (Person, error) {
@@ -479,12 +484,13 @@ func (q *Queries) Person(ctx context.Context, id core.ID) (Person, error) {
 		&i.LastActiveAt,
 		&i.RemovedAt,
 		&i.Quiet,
+		&i.InvitedBy,
 	)
 	return i, err
 }
 
 const personByEmail = `-- name: PersonByEmail :one
-SELECT id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet FROM people WHERE lower(email) = lower(?1) AND email <> '' AND removed_at IS NULL
+SELECT id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet, invited_by FROM people WHERE lower(email) = lower(?1) AND email <> '' AND removed_at IS NULL
 `
 
 func (q *Queries) PersonByEmail(ctx context.Context, lower string) (Person, error) {
@@ -508,12 +514,13 @@ func (q *Queries) PersonByEmail(ctx context.Context, lower string) (Person, erro
 		&i.LastActiveAt,
 		&i.RemovedAt,
 		&i.Quiet,
+		&i.InvitedBy,
 	)
 	return i, err
 }
 
 const personByInvite = `-- name: PersonByInvite :one
-SELECT id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet FROM people WHERE invite_hash = ?1 AND removed_at IS NULL
+SELECT id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet, invited_by FROM people WHERE invite_hash = ?1 AND removed_at IS NULL
 `
 
 func (q *Queries) PersonByInvite(ctx context.Context, inviteHash []byte) (Person, error) {
@@ -537,12 +544,13 @@ func (q *Queries) PersonByInvite(ctx context.Context, inviteHash []byte) (Person
 		&i.LastActiveAt,
 		&i.RemovedAt,
 		&i.Quiet,
+		&i.InvitedBy,
 	)
 	return i, err
 }
 
 const personByOIDC = `-- name: PersonByOIDC :one
-SELECT id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet FROM people WHERE oidc_issuer = ?1 AND oidc_subject = ?2 AND oidc_subject <> '' AND removed_at IS NULL
+SELECT id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet, invited_by FROM people WHERE oidc_issuer = ?1 AND oidc_subject = ?2 AND oidc_subject <> '' AND removed_at IS NULL
 `
 
 type PersonByOIDCParams struct {
@@ -571,12 +579,13 @@ func (q *Queries) PersonByOIDC(ctx context.Context, arg PersonByOIDCParams) (Per
 		&i.LastActiveAt,
 		&i.RemovedAt,
 		&i.Quiet,
+		&i.InvitedBy,
 	)
 	return i, err
 }
 
 const personOf = `-- name: PersonOf :one
-SELECT id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet FROM people WHERE id = ?1 AND owner_id = ?2 AND removed_at IS NULL
+SELECT id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet, invited_by FROM people WHERE id = ?1 AND owner_id = ?2 AND removed_at IS NULL
 `
 
 type PersonOfParams struct {
@@ -606,6 +615,7 @@ func (q *Queries) PersonOf(ctx context.Context, arg PersonOfParams) (Person, err
 		&i.LastActiveAt,
 		&i.RemovedAt,
 		&i.Quiet,
+		&i.InvitedBy,
 	)
 	return i, err
 }

@@ -106,10 +106,14 @@ func (s *Service) add(ctx context.Context, owner core.ID, f Face, invite []byte,
 		if err != nil {
 			return err
 		}
-		if err := s.roomInTeam(ctx, owner); err != nil {
-			return err
+		var invitedBy *core.ID
+		if by != nil {
+			if err := s.inviteLeft(ctx, *by); err != nil {
+				return err
+			}
+			invitedBy = &by.PersonID
 		}
-		p = Person{PersonRef: r, OwnerID: owner, Named: true, InviteUntil: until, CreatedAt: core.Now()}
+		p = Person{PersonRef: r, OwnerID: owner, Named: true, InviteUntil: until, InvitedBy: invitedBy, CreatedAt: core.Now()}
 		if err := s.store.InsertPerson(ctx, p, invite); err != nil {
 			return err
 		}
@@ -237,7 +241,7 @@ func (s *Service) inviteLink(code string) string { return s.baseURL + "/join/" +
 // Invite adds somebody who can come in with the link, once, for a week. Boards can be shared
 // with them before that.
 func (s *Service) Invite(ctx context.Context, name string) (p Person, link string, err error) {
-	a, err := s.asOwner(ctx)
+	a, err := s.asInviter(ctx, s.asOwner)
 	if err != nil {
 		return p, "", err
 	}
@@ -274,9 +278,10 @@ func (s *Service) LockedOut(p Person) bool {
 }
 
 // InviteAgain makes a new link for somebody who can't sign in: they haven't come in yet, or
-// only on the local network, or are locked out. The one before stops working.
+// only on the local network, or are locked out. The one before stops working. Whoever invited
+// them can do it until they come in, and the owner always.
 func (s *Service) InviteAgain(ctx context.Context, id core.ID) (p Person, link string, err error) {
-	a, err := s.asKnownOwner(ctx)
+	a, err := s.asInviter(ctx, s.asKnownOwner)
 	if err != nil {
 		return p, "", err
 	}
@@ -286,6 +291,9 @@ func (s *Service) InviteAgain(ctx context.Context, id core.ID) (p Person, link s
 			return err
 		}
 		if p, err = s.store.PersonOf(ctx, a.OwnerID, id); err != nil {
+			return err
+		}
+		if err := mayManage(a, p); err != nil {
 			return err
 		}
 		if p.Owner() || p.CanSignIn() && !s.LockedOut(p) {
@@ -394,9 +402,10 @@ func (s *Service) Join(ctx context.Context, code string, j Joining) (Person, err
 }
 
 // Remove ends somebody's access at once, and that of their agents. What they wrote stays, and
-// the boards that only they managed go to the owner.
+// the boards that only they managed go to the owner. Whoever invited them can take that back
+// until they come in.
 func (s *Service) Remove(ctx context.Context, id core.ID) error {
-	a, err := s.asOwner(ctx)
+	a, err := s.asInviter(ctx, s.asOwner)
 	if err != nil {
 		return err
 	}
@@ -406,6 +415,9 @@ func (s *Service) Remove(ctx context.Context, id core.ID) error {
 		}
 		p, err := s.store.PersonOf(ctx, a.OwnerID, id)
 		if err != nil {
+			return err
+		}
+		if err := mayManage(a, p); err != nil {
 			return err
 		}
 		if p.Owner() {

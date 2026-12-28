@@ -92,17 +92,47 @@ func (s *Service) takeSeat(ctx context.Context) error {
 	return s.seatLeft(ctx)
 }
 
-// roomInTeam returns an error when the team has as many people as it can, with those who are
-// invited. The caller has locked the team.
-func (s *Service) roomInTeam(ctx context.Context, owner core.ID) error {
-	if s.TeamPeople == 0 {
+// asInviter returns the actor, when they can invite people: everybody on a team where each has
+// invites, and otherwise only the owner.
+func (s *Service) asInviter(ctx context.Context, asOwner func(context.Context) (core.Actor, error)) (core.Actor, error) {
+	a, err := core.ActorFrom(ctx)
+	if err != nil || s.InvitesEach == 0 || a.Automated() || a.PersonID == a.OwnerID {
+		return asOwner(ctx)
+	}
+	return a, nil
+}
+
+// mayManage returns an error when somebody isn't theirs to remove, or to make a new link for.
+func mayManage(a core.Actor, p Person) error {
+	if a.PersonID == a.OwnerID || p.By(a.PersonID) && p.Invited() {
 		return nil
 	}
-	all, err := s.store.People(ctx, owner)
-	if err == nil && len(all) >= s.TeamPeople {
-		err = core.Conflict("A team can have %d people here, and yours already does.", s.TeamPeople)
+	return core.Forbidden("Only the owner of this Boardie can do that.")
+}
+
+// inviteLeft returns an error when somebody has invited as many people as they can. Whoever was
+// removed doesn't count. The caller has locked the team.
+func (s *Service) inviteLeft(ctx context.Context, a core.Actor) error {
+	if s.InvitesEach == 0 {
+		return nil
 	}
-	return err
+	all, err := s.store.People(ctx, a.OwnerID)
+	if err != nil {
+		return err
+	}
+	n := 0
+	for _, p := range all {
+		if p.By(a.PersonID) {
+			n++
+		}
+	}
+	switch {
+	case n < s.InvitesEach:
+		return nil
+	case s.InvitesEach == 1:
+		return core.Conflict("You can invite one person, and you already did.")
+	}
+	return core.Conflict("You can invite %d people, and you already did.", s.InvitesEach)
 }
 
 // Full says whether somebody with an invite can't come in now.

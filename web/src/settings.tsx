@@ -10,7 +10,7 @@ import { letters, setLetters } from './keyboard'
 import { leave, Out, Switch } from './me'
 import { About, apple, install, offer, title } from './install'
 import { go } from './router'
-import { canEdit, isFull, loadAgents, loadPeople, online, problem, repo, run, session, setMe, shownAgents, shownPeople, track } from './store'
+import { canEdit, canInvite, loadAgents, loadPeople, online, problem, repo, run, session, setMe, shownAgents, shownPeople, track } from './store'
 import { seasonal, setSeasonal } from './seasons'
 import { setTheme, theme, type Theme } from './theme'
 import { copy, toast } from './toast'
@@ -25,8 +25,8 @@ const parts = [['', 'You', icon(UserRound, 18)], ['people', 'People', icon(Users
 const inView = (tab: HTMLElement | null) => tab?.scrollIntoView({ block: 'nearest', inline: 'center' })
 
 export function SettingsScreen({ tab }: { tab: string }) {
-  // Who else uses this Boardie, and its updates, are only for the owner. With several teams, no team updates it.
-  const { person, teams } = session.value, mine = parts.filter(([x]) => (person!.owner || x !== 'people' && x !== 'updates') && !(teams && x === 'updates'))
+  // Who else uses this Boardie, and its updates, are only for the owner, unless everybody can invite people. With several teams, no team updates it.
+  const { person, teams, invitesEach } = session.value, mine = parts.filter(([x]) => (person!.owner || x !== 'people' && x !== 'updates' || x === 'people' && invitesEach) && !(teams && x === 'updates'))
   const [id, title, Icon] = mine.find(([x]) => x === tab) ?? mine[0]!
   return (
     <Page><div class="wrap set">
@@ -317,7 +317,7 @@ function useSignIn() {
 }
 
 function People() {
-  const all = shownPeople.value, { s, set, load } = useSignIn(), { teams, teamPeople } = session.value
+  const all = shownPeople.value, { s, set, load } = useSignIn(), { teams, invitesEach } = session.value
   const [inviting, setInviting] = useState<Invite | 'form' | null>(null), opener = useRef<HTMLButtonElement>(null), [next, setNext] = useState<Partial<SignInSettings> | null>(null), [asking, setAsking] = useState(false)
   useEffect(() => { loadPeople().catch(() => { problem.value = 'The people couldn’t be loaded. Try again.' }) }, [])
   if (!s || !all) return <Wait />
@@ -343,8 +343,8 @@ function People() {
   const ask = () => { setAsking(false); strict({ localSignIn: 'ask' }, 'networks') }
   const hide = (on: boolean) => { setNext(null); (on ? save : strict)({ hiddenIsLocal: on }, 'hidden-visits') }
   return <>
-    <p class="soft">{teams ? 'Everyone on your team' : 'Everyone who uses this Boardie'}. They see the boards they make, and the ones that are shared with them.{teamPeople && ` There is room for ${teamPeople} on your team, you included.`}</p>
-    {!isFull(all) && <div class="acts"><Opener open={inviting === 'form'} icon={Join} button={opener} disabled={!!inviting && inviting !== 'form'} onClick={() => setInviting(inviting ? null : 'form')}>Invite someone</Opener></div>}
+    <p class="soft">{teams ? 'Everyone on your team' : 'Everyone who uses this Boardie'}. They see the boards they make, and the ones that are shared with them.{invitesEach && ` Each of you can invite ${invitesEach === 1 ? 'one person' : invitesEach + ' people'}.`}</p>
+    {canInvite(all) && <div class="acts"><Opener open={inviting === 'form'} icon={Join} button={opener} disabled={!!inviting && inviting !== 'form'} onClick={() => setInviting(inviting ? null : 'form')}>Invite someone</Opener></div>}
     {inviting === 'form' && <InviteForm close={close} leave={() => setInviting((i) => i === 'form' ? null : i)} made={setInviting} />}
     {inviting && inviting !== 'form' && <Sent key={inviting.url} invite={inviting} close={close} />}
     <Asks />
@@ -401,15 +401,15 @@ const Tag = ({ children }: { children: ComponentChildren }) => <span class="tag"
 
 /** With `asks`, everyone has to sign in, so somebody without a password needs a link to get in again. */
 function PersonLine({ p, asks, made }: { p: Somebody; asks: boolean; made: (i: Invite) => void }) {
-  const me = p.id === session.value.person!.id
+  const mine = session.value.person!, me = p.id === mine.id, manage = mine.owner || p.invitedByYou && p.invited
   const boards = p.onlyAdminOf ? ` ${plural(p.onlyAdminOf, 'board')} that only ${p.name} manages ${p.onlyAdminOf === 1 ? 'becomes' : 'become'} yours.` : ''
   const remove = () => { question.value = { title: `Remove ${p.name}?`, text: p.invited ? 'Their link stops working.' : `${p.name} and their agents lose access right away. Their comments and changes stay, under the same name.${boards}`, label: 'Remove', wait: true, yes: async () => { if (await run('DELETE', '/people/' + p.id)) { toast(`${p.name} is removed`, 'deleted'); loadPeople().catch(() => {}) } } } }
   const until = p.inviteUntil && new Date(p.inviteUntil)
-  const about = p.invited ? until && +until > Date.now() ? `The link works until ${until.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}` : 'The link doesn’t work any more'
+  const about = !manage ? me && 'This is you' : p.invited ? until && +until > Date.now() ? `The link works until ${until.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}` : 'The link doesn’t work any more'
     : <>{p.email || !p.canSignIn && (asks ? p.trusted ? 'Adds a password at their next visit' : 'No password, so they can’t sign in' : 'No password, so only on your local network') || p.lockedOut && 'Can’t sign in: their provider isn’t set up any more'}{(p.email || !p.canSignIn || p.lockedOut) && <br />}{me ? 'This is you' : active(p)}</>
   return (
     <div class="row agent"><Mug p={p} class="s40" /><div class="mid"><div class="strong">{p.name}{p.owner && <Tag>Owner</Tag>}{p.invited && <Tag>Invited</Tag>}</div><p class="hint">{about}</p></div>
-      {!me && <div class="acts">{(p.invited || asks && !p.canSignIn || p.lockedOut) && <LinkFor p={p} made={made} />}<button class="btn sm sec" aria-label={`Remove ${p.name}`} onClick={remove}>Remove</button></div>}</div>
+      {!me && manage && <div class="acts">{(p.invited || asks && !p.canSignIn || p.lockedOut) && <LinkFor p={p} made={made} />}<button class="btn sm sec" aria-label={`Remove ${p.name}`} onClick={remove}>Remove</button></div>}</div>
   )
 }
 

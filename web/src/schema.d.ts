@@ -640,7 +640,7 @@ export interface paths {
         put?: never;
         /**
          * Invite somebody
-         * @description Only for the owner. Answers with a link, which Boardie doesn't send by itself.
+         * @description Only for the owner, unless everybody has invites. Answers with a link, which Boardie doesn't send by itself.
          */
         post: operations["invite"];
         delete?: never;
@@ -1021,7 +1021,7 @@ export interface paths {
         post?: never;
         /**
          * Remove somebody
-         * @description Only for the owner. They and their agents and scripts lose access right away. Their comments and changes stay, under the same name. Boards that only they were an admin of go to the owner.
+         * @description Only for the owner, or for whoever invited them while they haven't come in yet. They and their agents and scripts lose access right away. Their comments and changes stay, under the same name. Boards that only they were an admin of go to the owner.
          */
         delete: operations["remove-person"];
         options?: never;
@@ -1040,7 +1040,7 @@ export interface paths {
         put?: never;
         /**
          * Make a new link for somebody
-         * @description Only for the owner, and for somebody who can't sign in. The link they had stops working.
+         * @description For somebody who can't sign in. Only for the owner, or for whoever invited them while they haven't come in yet. The link they had stops working.
          */
         post: operations["invite-again"];
         delete?: never;
@@ -2086,6 +2086,11 @@ export interface components {
             askLocal?: boolean;
             /** @description Names of those who ask the owner to be trusted. Only in a trusted browser of the owner */
             asks?: string[];
+            /**
+             * Format: int64
+             * @description How many people can be on one board. Left out when there is no limit
+             */
+            boardPeople?: number;
             /** @description Password resets can be sent by email */
             canEmail: boolean;
             /** @description Setup can go without an account from here, because this visit counts as local */
@@ -2094,6 +2099,11 @@ export interface components {
             commit?: string;
             /** @description The owner hasn’t said their name yet, and has boards from before that was asked */
             hadBoards?: boolean;
+            /**
+             * Format: int64
+             * @description How many people everybody on a team can invite to it. Left out when only the owner can, without a limit
+             */
+            invitesEach?: number;
             /** @description Who this browser remembers, when they have to add an email and password to get in */
             known?: components["schemas"]["Me"];
             /** Format: int64 */
@@ -2124,11 +2134,6 @@ export interface components {
              * @enum {string}
              */
             state: "setup" | "signed-out" | "who" | "open";
-            /**
-             * Format: int64
-             * @description How many people a team can have, with its owner and those who are invited. Left out when there is no limit
-             */
-            teamPeople?: number;
             /** @description Several teams use this server, and nobody sees anything of another one. Its own settings can't be changed here */
             teams?: boolean;
             /** @description A new version to tell the owner about */
@@ -2190,9 +2195,11 @@ export interface components {
             id: string;
             /** @description They have a link, and haven't come in yet */
             invited?: boolean;
+            /** @description You invited them */
+            invitedByYou?: boolean;
             /**
              * Format: date-time
-             * @description How long their link works. Only for the owner
+             * @description How long their link works. Only for the owner, and whoever invited them
              */
             inviteUntil?: string;
             /**

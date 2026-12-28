@@ -3,7 +3,11 @@ package database_test
 import (
 	"bytes"
 	"database/sql"
+	"errors"
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -234,7 +238,7 @@ func TestBackup(t *testing.T) {
 	fill(t, d)
 	want, _ := everything(t, d)
 	var saved bytes.Buffer
-	if err := d.Backup(t.Context(), &saved); err != nil {
+	if err := sqlite.Backup(t.Context(), address, &saved); err != nil {
 		t.Fatal(err)
 	}
 	d.Close()
@@ -262,5 +266,46 @@ func TestBackup(t *testing.T) {
 	}
 	if got, _ := everything(t, dbtest.Open(t, other)); !slices.Equal(got, want) {
 		t.Fatalf("restored:\n%s\n\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// An older version doesn't know what a newer one changed.
+func TestNewerDatabase(t *testing.T) {
+	for name, address := range map[string]string{"sqlite": dbtest.SQLite(t), "postgres": pgtest.URL(t)} {
+		t.Run(name, func(t *testing.T) {
+			d := dbtest.Open(t, address)
+			tx, err := d.Load(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tx.ExecContext(t.Context(), "INSERT INTO goose_db_version (version_id, is_applied) VALUES (9999, true)"); err != nil {
+				t.Fatal(err)
+			}
+			if err := tx.Commit(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := database.Open(t.Context(), address); !errors.Is(err, core.ErrNewer) {
+				t.Fatal(err)
+			}
+			// A backup changes nothing, so it works with every version.
+			if name == "sqlite" {
+				if err := sqlite.Backup(t.Context(), address, io.Discard); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+func TestNoDatabaseThere(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "typo.db")
+	if err := sqlite.Backup(t.Context(), sqlite.Scheme+path, io.Discard); err == nil {
+		t.Fatal("made a backup of nothing")
+	}
+	if _, err := database.OpenExisting(t.Context(), sqlite.Scheme+path); err == nil {
+		t.Fatal("copies from nothing")
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("it was made")
 	}
 }

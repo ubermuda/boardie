@@ -24,7 +24,7 @@ export function Farewell() {
   </>
 }
 
-function Delete({ close }: { close: () => void }) {
+export function Delete({ close }: { close: () => void }) {
   const { hasPassword, trusted } = session.value.person!, [is, set] = useState<Leaving | null>(null), [password, setPassword] = useState(''), [forgetName, setForget] = useState(false), [admins, setAdmins] = useState<Record<string, string>>({})
   const { send, busy, setError, alert } = useForm()
   useEffect(() => { get<Leaving>('/me/leaving').then(set, () => setError('This couldn’t be loaded. Close it and try again.')) }, [])

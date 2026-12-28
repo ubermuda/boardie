@@ -791,6 +791,7 @@ sharp corner on the faces in comments was tried and dropped.
 - The page of an invite has the address it was sent to filled in already.
 - Terms of use are one checkbox above the button, which starts empty. The button always works,
   and says what is missing. When the terms change, a page before the boards asks again.
+  Whoever doesn't agree can download their data and delete their account there.
 - Links in emails that end something, such as saying no to an invite, open a page with a button.
   Mail programs open links by themselves, so opening one ends nothing.
 - In a hosted beta (ADR-023), where the number of people is limited, the pages call a place a

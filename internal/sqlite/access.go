@@ -114,6 +114,21 @@ func (d *DB) RemovePerson(ctx context.Context, id core.ID, at time.Time) error {
 	})
 }
 
+func (d *DB) RenameRemoved(ctx context.Context, id core.ID, name string) error {
+	return d.q(ctx).RenameRemoved(ctx, db.RenameRemovedParams{ID: id, Name: name})
+}
+
+func (d *DB) DeleteTeam(ctx context.Context, owner core.ID) error {
+	return d.ending(ctx, func(q *db.Queries) (int64, error) {
+		for _, fn := range []func(context.Context, core.ID) error{q.DeleteTeamBoards, q.DeleteTeamEvents, q.DeleteTeamStream, q.DeleteTeamAgents, q.DeleteTeamPeople} {
+			if err := fn(ctx, owner); err != nil {
+				return 0, err
+			}
+		}
+		return 1, nil
+	})
+}
+
 func (d *DB) Picture(ctx context.Context, owner, person core.ID) ([]byte, error) {
 	b, err := d.q(ctx).Picture(ctx, db.PictureParams{PersonID: person, OwnerID: owner})
 	return b, translate(err, "picture")

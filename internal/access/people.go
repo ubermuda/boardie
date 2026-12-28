@@ -320,6 +320,10 @@ func (s *Service) Invited(ctx context.Context, code string) (p, by Person, err e
 		return p, by, err
 	}
 	by, err = s.store.Person(ctx, p.OwnerID)
+	if core.KindOf(err) == core.KindNotFound && p.InvitedBy != nil {
+		// The owner deleted their account, and the team went on.
+		by, err = s.store.Person(ctx, *p.InvitedBy)
+	}
 	return p, by, err
 }
 
@@ -423,12 +427,16 @@ func (s *Service) Remove(ctx context.Context, id core.ID) error {
 		if p.Owner() {
 			return core.Conflict("This Boardie is yours, so you can’t be removed.")
 		}
-		if err := s.boards.Leave(ctx, p.ID); err != nil {
-			return err
-		}
-		if err := s.store.RemovePerson(ctx, p.ID, core.Now()); err != nil {
-			return err
-		}
-		return s.tell(ctx, a, "person.removed", core.Gone("person", p.ID))
+		return s.remove(ctx, a, p)
 	})
+}
+
+func (s *Service) remove(ctx context.Context, a core.Actor, p Person) error {
+	if err := s.boards.Leave(ctx, p.ID); err != nil {
+		return err
+	}
+	if err := s.store.RemovePerson(ctx, p.ID, core.Now()); err != nil {
+		return err
+	}
+	return s.tell(ctx, a, "person.removed", core.Gone("person", p.ID))
 }

@@ -95,6 +95,14 @@ func (s *Service) SetSeats(ctx context.Context, fn func(was *int) (*int, error))
 	})
 }
 
+// Left tells those who watch the seats that a team is gone, whose own events are gone too.
+func (s *Service) Left(ctx context.Context) error {
+	if !s.teams {
+		return nil
+	}
+	return core.Publish(ctx, s.journal, core.Actor{OwnerID: everyone}, core.Event{Type: seatsChanged})
+}
+
 // Room returns an error when nobody else can come in now. No seat is kept for whoever asks.
 func (s *Service) Room(ctx context.Context) error {
 	v, err := s.Seats(ctx)

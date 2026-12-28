@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -29,6 +30,9 @@ const usage = `Usage: boardie [command]
   reset-password [email]
                    print a link to choose a new password, for the owner or whoever has that email
   add-team <name>  print a link for the owner of a new team, with BOARDIE_TEAMS=true
+  delete-team <email or ID>
+                   see who is on a team, with BOARDIE_TEAMS=true. With --yes, delete it for good,
+                   with all of its people, boards, and files
   seats [number]   for a hosted beta with BOARDIE_TEAMS=true: see how many people can be on the
                    server, or change that: 150, +50 for that many more, or none for no limit
   copy <address>   fill an empty database with everything from another one
@@ -57,6 +61,8 @@ func main() {
 		err = resetPassword(ctx, os.Args[2:])
 	case "add-team":
 		err = addTeam(ctx, os.Args[2:])
+	case "delete-team":
+		err = deleteTeam(ctx, os.Args[2:])
 	case "seats":
 		err = seats(ctx, os.Args[2:])
 	case "copy":
@@ -159,6 +165,49 @@ func addTeam(ctx context.Context, args []string) error {
 		return err
 	}
 	fmt.Printf("Send this link to %s. It works once, for 7 days, and makes them the owner of a new team.\n\n%s\n", p.Name, link)
+	return nil
+}
+
+func deleteTeam(ctx context.Context, args []string) error {
+	rest := slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--yes" })
+	if len(rest) != 1 || len(args)-len(rest) > 1 {
+		return errors.New("give the email address of somebody on the team, or the ID of the team, such as: boardie delete-team linda@example.com")
+	}
+	c, err := config.Load()
+	if err != nil {
+		return err
+	}
+	a, err := app.New(ctx, c, build.Version)
+	if err != nil {
+		return err
+	}
+	defer a.Close()
+	id, people, err := a.Access.Team(ctx, rest[0])
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Team %s\n\n", id)
+	for _, p := range people {
+		line := p.Name
+		if p.Email != "" {
+			line += " <" + p.Email + ">"
+		}
+		if p.Owner() {
+			line += ", the owner"
+		}
+		if p.Invited() {
+			line += ", hasn’t come in yet"
+		}
+		fmt.Println("  " + line)
+	}
+	if len(rest) == len(args) {
+		fmt.Println("\nNothing was deleted. Add --yes to delete these people and all of their boards and files. There is no way back, except a backup.")
+		return nil
+	}
+	if err := a.Access.DeleteTeam(ctx, id); err != nil {
+		return err
+	}
+	fmt.Println("\nThe team is deleted, with all of its boards and files.")
 	return nil
 }
 

@@ -83,6 +83,7 @@ func New(ctx context.Context, c config.Config, version string) (*App, error) {
 		d.Close()
 		return nil, err
 	}
+	a.Access.Files = a.Files
 	a.Hub = live.NewHub(d, d)
 	a.Hub.On(signs.Handle)
 	signs.Tell(a.Hub.Nudge)

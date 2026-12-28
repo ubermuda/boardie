@@ -8,6 +8,7 @@ import { Menu } from './cardmenu'
 import { Choose } from './choose'
 import { harnesses, skill, skillRef, type Step } from './harnesses'
 import { letters, setLetters } from './keyboard'
+import { Farewell } from './leaving'
 import { leave, Out, Switch } from './me'
 import { About, apple, install, offer, title } from './install'
 import { go } from './router'
@@ -49,7 +50,7 @@ function Version() {
 }
 
 /** A form or steps that open in place. When asked for, it scrolls into view once it has slid out. Escape closes it, and so does leaving it empty when `leave` is given. */
-function Box({ asked = true, close, leave, children }: { asked?: boolean; close?: () => void; leave?: () => void; children: ComponentChildren }) {
+export function Box({ asked = true, close, leave, children }: { asked?: boolean; close?: () => void; leave?: () => void; children: ComponentChildren }) {
   const ref = useLeave<HTMLDivElement>(leave ?? (() => {}))
   useEffect(() => {
     const el = ref.current!, slides = el.getAnimations()
@@ -491,6 +492,7 @@ function You() {
         {s.oidcLinked ? <button class="btn sm sec" onClick={unlink}>Disconnect</button> : <Act class="btn sm sec" act={link}>Connect</Act>}</div>}
       <Toggle id="recap" label="Tell me what changed while I was away" hint="A message on each board, on all of your devices. Without it, “Recent changes” in the menu of a board still shows everything." on={me.recap} set={(recap) => change({ recap }, 'recap')} />
       <div class="row"><div class="mid"><h3>This device</h3><p class="hint">{picks ? `It remembers that you are ${me.name}.` : 'You’re signed in.'}</p></div><Act class="btn sm sec" quiet act={leave}>{picks ? <><Switch />Switch person</> : <><Out />Sign out</>}</Act></div>
+      <Farewell />
     </div>
   </>
 }

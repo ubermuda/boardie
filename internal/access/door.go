@@ -17,6 +17,8 @@ type Door interface {
 	Invites() bool
 	// InviteLeft returns an error when somebody who invited this many can't invite another.
 	InviteLeft(invited int) error
+	// Left is for after a whole team is gone, with the rest of the transaction.
+	Left(ctx context.Context) error
 }
 
 type open struct{}
@@ -25,6 +27,7 @@ func (open) Room(context.Context) error  { return nil }
 func (open) Enter(context.Context) error { return nil }
 func (open) Invites() bool               { return false }
 func (open) InviteLeft(int) error        { return nil }
+func (open) Left(context.Context) error  { return nil }
 
 // asInviter returns the actor, when they can invite people.
 func (s *Service) asInviter(ctx context.Context, asOwner func(context.Context) (core.Actor, error)) (core.Actor, error) {

@@ -1,0 +1,15 @@
+# https://github.com/usekaneo/kaneo/blob/v2.53.0/compose.yml
+services:
+  app:
+    image: ghcr.io/usekaneo/kaneo:2.53.0
+    cpuset: "0,1"
+    mem_limit: 1g
+    environment: { KANEO_CLIENT_URL: "http://localhost:8099", AUTH_SECRET: only-for-this-benchmark-0123456789, POSTGRES_HOST: db, POSTGRES_DB: kaneo, POSTGRES_USER: kaneo, POSTGRES_PASSWORD: kaneo }
+    ports: ["127.0.0.1:8099:5173"]
+  db:
+    image: postgres:16-alpine
+    cpuset: "0,1"
+    mem_limit: 1g
+    environment: { POSTGRES_USER: kaneo, POSTGRES_PASSWORD: kaneo, POSTGRES_DB: kaneo }
+    volumes: ["db:/var/lib/postgresql/data"]
+volumes: { db: }

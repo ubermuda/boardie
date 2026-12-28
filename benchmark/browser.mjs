@@ -36,7 +36,7 @@ export function watcher({ list, card }) {
 class Writes {
   open = new Map(); done = []; offset = 0; last = 0
   constructor(cdp) {
-    cdp.on('Network.requestWillBeSent', (e) => { this.offset = e.wallTime - e.timestamp; if (!/^(GET|HEAD|OPTIONS)$/.test(e.request.method) && !e.request.url.includes('/sockjs/')) this.begin(e.requestId) })
+    cdp.on('Network.requestWillBeSent', (e) => { this.offset = e.wallTime - e.timestamp; if (!/^(GET|HEAD|OPTIONS)$/.test(e.request.method) && !/sockjs|heartbeat/.test(e.request.url)) this.begin(e.requestId) })
     cdp.on('Network.loadingFinished', (e) => this.end(e.requestId, e.timestamp))
     cdp.on('Network.loadingFailed', (e) => this.end(e.requestId, e.timestamp))
     cdp.on('Network.webSocketFrameSent', ({ response: { payloadData: p } }) => {
@@ -104,7 +104,7 @@ export class Browser {
   session() { return this.page.context().storageState() }
   close() { return this.chrome.close() }
   async heard(what) {
-    for (const from = performance.now(); performance.now() - from < 60_000; await sleep(20)) if (this.told[what]) return this.told[what]
+    for (const from = performance.now(); performance.now() - from < 30_000; await sleep(20)) if (this.told[what]) return this.told[what]
     throw new Error(`the ${what} didn't show`)
   }
 
@@ -137,9 +137,9 @@ export class Browser {
     await mouse.down()
     await mouse.move(a.x + 12, a.y + 4, { steps: 4 })
     await mouse.move(b.x, b.top + 8, { steps: 15 })
-    await sleep(250)
+    await sleep(600)
     await mouse.move(b.x + 1, b.top + 6, { steps: 2 })
-    await sleep(100)
+    await sleep(200)
     await mouse.up()
     const saved = await this.writes.saved()
     await sleep(200)
@@ -149,15 +149,17 @@ export class Browser {
 
   /** Types a title in the app's own form. Gives back the ms from Enter to shown, and to saved. */
   async add(title) {
+    await this.app.ui.before?.(this.page, 1)
     const field = this.page.locator(this.app.ui.field).first()
     if (!await field.isVisible()) await this.app.ui.open(this.page, 1)
     await field.fill(title)
     this.writes.reset()
     delete this.told.card
     await this.page.evaluate((t) => { sessionStorage.setItem('want', t); window.startWatching(t) }, title)
-    await this.page.keyboard.press(this.app.ui.submit ?? 'Enter')
+    if (this.app.ui.button) await this.page.locator(this.app.ui.button).first().click() // Enter doesn't add a card in every app
+    else await this.page.keyboard.press(this.app.ui.submit ?? 'Enter')
     const shown = await this.heard('card')
-    const saved = await this.writes.saved(), at = await this.at('enter')
+    const saved = await this.writes.saved(), at = await this.at(this.app.ui.button ? 'let go' : 'enter')
     return { shown: shown - at, saved: saved - at }
   }
 }

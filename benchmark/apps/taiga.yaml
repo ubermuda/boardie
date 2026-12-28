@@ -1,0 +1,61 @@
+# https://github.com/taigaio/taiga-docker/blob/main/docker-compose.yml
+services:
+  app:
+    image: nginx:1.19-alpine
+    cpuset: "0,1"
+    mem_limit: 1g
+    ports: ["127.0.0.1:8099:80"]
+    volumes: ["./files/taiga.conf:/etc/nginx/conf.d/default.conf:ro", "static:/taiga/static", "media:/taiga/media"]
+  back:
+    image: taigaio/taiga-back:latest
+    cpuset: "0,1"
+    mem_limit: 1g
+    environment: { POSTGRES_DB: taiga, POSTGRES_USER: taiga, POSTGRES_PASSWORD: taiga, POSTGRES_HOST: db, TAIGA_SECRET_KEY: only-for-this-benchmark, TAIGA_SITES_SCHEME: http, TAIGA_SITES_DOMAIN: "localhost:8099", TAIGA_SUBPATH: "", EMAIL_BACKEND: django.core.mail.backends.console.EmailBackend, RABBITMQ_USER: taiga, RABBITMQ_PASS: taiga, ENABLE_TELEMETRY: "False" }
+    volumes: ["static:/taiga-back/static", "media:/taiga-back/media"]
+    networks: { default: { aliases: [taiga-back] } }
+  async:
+    image: taigaio/taiga-back:latest
+    cpuset: "0,1"
+    mem_limit: 1g
+    entrypoint: ["/taiga-back/docker/async_entrypoint.sh"]
+    environment: { POSTGRES_DB: taiga, POSTGRES_USER: taiga, POSTGRES_PASSWORD: taiga, POSTGRES_HOST: db, TAIGA_SECRET_KEY: only-for-this-benchmark, TAIGA_SITES_SCHEME: http, TAIGA_SITES_DOMAIN: "localhost:8099", TAIGA_SUBPATH: "", EMAIL_BACKEND: django.core.mail.backends.console.EmailBackend, RABBITMQ_USER: taiga, RABBITMQ_PASS: taiga, ENABLE_TELEMETRY: "False" }
+    volumes: ["static:/taiga-back/static", "media:/taiga-back/media"]
+  front:
+    image: taigaio/taiga-front:latest
+    cpuset: "0,1"
+    mem_limit: 1g
+    environment: { TAIGA_URL: "http://localhost:8099", TAIGA_WEBSOCKETS_URL: "ws://localhost:8099", TAIGA_SUBPATH: "" }
+    networks: { default: { aliases: [taiga-front] } }
+  events:
+    image: taigaio/taiga-events:latest
+    cpuset: "0,1"
+    mem_limit: 1g
+    environment: { RABBITMQ_USER: taiga, RABBITMQ_PASS: taiga, TAIGA_SECRET_KEY: only-for-this-benchmark }
+    networks: { default: { aliases: [taiga-events] } }
+  protected:
+    image: taigaio/taiga-protected:latest
+    cpuset: "0,1"
+    mem_limit: 1g
+    environment: { MAX_AGE: 360, SECRET_KEY: only-for-this-benchmark }
+    networks: { default: { aliases: [taiga-protected] } }
+  queue-events:
+    image: rabbitmq:3.8-management-alpine
+    cpuset: "0,1"
+    mem_limit: 1g
+    environment: { RABBITMQ_ERLANG_COOKIE: secret-erlang-cookie, RABBITMQ_DEFAULT_USER: taiga, RABBITMQ_DEFAULT_PASS: taiga, RABBITMQ_DEFAULT_VHOST: taiga }
+    hostname: taiga-events-rabbitmq
+    volumes: ["queueevents:/var/lib/rabbitmq"]
+  queue-async:
+    image: rabbitmq:3.8-management-alpine
+    cpuset: "0,1"
+    mem_limit: 1g
+    environment: { RABBITMQ_ERLANG_COOKIE: secret-erlang-cookie, RABBITMQ_DEFAULT_USER: taiga, RABBITMQ_DEFAULT_PASS: taiga, RABBITMQ_DEFAULT_VHOST: taiga }
+    hostname: taiga-async-rabbitmq
+    volumes: ["queueasync:/var/lib/rabbitmq"]
+  db:
+    image: postgres:12.3
+    cpuset: "0,1"
+    mem_limit: 1g
+    environment: { POSTGRES_USER: taiga, POSTGRES_PASSWORD: taiga, POSTGRES_DB: taiga }
+    volumes: ["db:/var/lib/postgresql/data"]
+volumes: { static: , media: , queueevents: , queueasync: , db: }

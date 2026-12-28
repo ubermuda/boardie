@@ -12,7 +12,7 @@
    reach the app can. You can create an account, or go
    [without sign-in on your local network](#no-sign-in-on-your-local-network).
 
-A new install uses 71 MB of memory with PostgreSQL, or 39 MB with SQLite, and
+A new install uses 73 MB of memory with PostgreSQL, or 38 MB with SQLite, and
 runs fine on one core.
 
 ### PostgreSQL or SQLite

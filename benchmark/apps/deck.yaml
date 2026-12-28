@@ -1,0 +1,27 @@
+# https://github.com/nextcloud/docker/tree/master/.examples/docker-compose/insecure/mariadb/apache with Deck 1.19.4
+services:
+  app:
+    image: nextcloud:35.0.4-apache
+    cpuset: "0,1"
+    mem_limit: 1g
+    environment: &e { MYSQL_HOST: db, REDIS_HOST: cache, MYSQL_DATABASE: nextcloud, MYSQL_USER: nextcloud, MYSQL_PASSWORD: nextcloud, NEXTCLOUD_ADMIN_USER: sam, NEXTCLOUD_ADMIN_PASSWORD: correct horse battery, NEXTCLOUD_TRUSTED_DOMAINS: "localhost:8099" }
+    ports: ["127.0.0.1:8099:80"]
+    volumes: ["files:/var/www/html", "./out/deck/deck:/var/www/html/custom_apps/deck:ro", "./files/hooks:/docker-entrypoint-hooks.d/post-installation:ro"]
+  cron:
+    image: nextcloud:35.0.4-apache
+    cpuset: "0,1"
+    mem_limit: 1g
+    entrypoint: /cron.sh
+    volumes: ["files:/var/www/html", "./out/deck/deck:/var/www/html/custom_apps/deck:ro"]
+  cache:
+    image: redis:alpine
+    cpuset: "0,1"
+    mem_limit: 1g
+  db:
+    image: mariadb:11.8
+    cpuset: "0,1"
+    mem_limit: 1g
+    command: --transaction-isolation=READ-COMMITTED
+    environment: { MARIADB_ROOT_PASSWORD: root, MARIADB_DATABASE: nextcloud, MARIADB_USER: nextcloud, MARIADB_PASSWORD: nextcloud }
+    volumes: ["db:/var/lib/mysql"]
+volumes: { files: , db: }

@@ -20,6 +20,7 @@ export const ui = {
     await page.locator('input[type=password]').fill(user.password)
     await page.keyboard.press('Enter')
     // Asked once, on a new install.
+    await page.locator('#wn').fill('Sam', { timeout: 4000 }).then(() => page.keyboard.press('Enter')).catch(() => {})
     await page.getByRole('button', { name: 'Open your boards' }).click({ timeout: 3000 }).catch(() => {})
   },
   open: (page, list) => page.locator('[data-list]').nth(list).locator('.add').click(),

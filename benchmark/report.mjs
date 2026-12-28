@@ -4,7 +4,7 @@ import { graph } from './graphs.mjs'
 import { images } from './images.mjs'
 
 const all = readFileSync('out/results.jsonl', 'utf8').trim().split('\n').map((l) => JSON.parse(l))
-const labels = { boardie: 'Boardie, PostgreSQL', 'boardie-sqlite': 'Boardie, SQLite', planka: 'Planka, PostgreSQL', wekan: 'WeKan, FerretDB', 'kanboard-sqlite': 'Kanboard, SQLite', 'kanboard-postgres': 'Kanboard, PostgreSQL', 'vikunja-sqlite': 'Vikunja, SQLite', 'vikunja-postgres': 'Vikunja, PostgreSQL' }
+const labels = { boardie: 'Boardie, PostgreSQL', 'boardie-sqlite': 'Boardie, SQLite', planka: 'Planka, PostgreSQL', wekan: 'WeKan, FerretDB', 'kanboard-sqlite': 'Kanboard, SQLite', 'kanboard-postgres': 'Kanboard, PostgreSQL', 'vikunja-sqlite': 'Vikunja, SQLite', 'vikunja-postgres': 'Vikunja, PostgreSQL', kaneo: 'Kaneo, PostgreSQL', kanbn: 'Kan.bn, PostgreSQL', taiga: 'Taiga, PostgreSQL', deck: 'Nextcloud Deck, MariaDB', openproject: 'OpenProject, PostgreSQL' }
 const names = Object.keys(labels).filter((n) => all.some((r) => r.name === n))
 const at = (list, p) => { const s = [...list].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.ceil(p * s.length) - 1)] }
 const mid = (list) => at(list, 0.5)
@@ -15,7 +15,7 @@ const table = (title, columns, cell) => {
   for (const n of names) { const runs = all.filter((r) => r.name === n); console.log(`| ${labels[n]} | ${columns.map((c) => cell(runs, c, n)).join(' | ')} |`) }
 }
 const plain = (runs, c, n) => c[1](runs, n)
-const mb = (n) => `${n < 10 ? n.toFixed(1) : n.toFixed()} MB`
+const mb = (n) => `${n < 10 ? n.toFixed(1) : Math.round(n).toLocaleString('en-US')} MB`
 const kb = (n) => n > 995e3 ? `${(n / 1e6).toFixed(1)} MB` : `${(n / 1e3).toFixed()} KB`
 const size = images()
 

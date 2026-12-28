@@ -32,24 +32,31 @@ export class Stack {
   clean() { this.compose('down', '-v', '--remove-orphans', '-t', '30') }
   down() { this.compose('down', '-t', '30') }
 
-  /** Starts the database, then the app. Gives back how many ms the app took to answer. */
+  /** Starts what the app needs (database, cache, queues), then the app. Gives back how many ms the app took to answer. */
   async start(ready) {
     this.compose('create')
-    if (this.services().includes('db')) {
-      this.compose('start', 'db')
-      const test = { planka: 'pg_isready -h localhost', wekan: "bash -c '</dev/tcp/127.0.0.1/27017'" }[this.name] ?? 'pg_isready -h localhost'
-      for (let good = 0; good < 3;) {
-        try { this.compose('exec', '-T', 'db', 'sh', '-c', test); good++ } catch { good = 0 }
-        await sleep(300)
+    const all = this.services(), needs = all.filter((s) => /^(db|cache|queue)/.test(s)), own = all.filter((s) => !needs.includes(s) && s !== 'migrate').sort((a, b) => (a === 'app') - (b === 'app')) // a gateway needs to find what is behind it
+    if (needs.length) {
+      this.compose('start', ...needs)
+      const image = JSON.parse(this.compose('config', '--format', 'json')).services
+      for (const s of needs) {
+        const test = /mariadb/.test(image[s].image) ? 'mariadb-admin ping -h 127.0.0.1 -unextcloud -pnextcloud' : /rabbit/.test(image[s].image) ? 'rabbitmq-diagnostics -q check_port_connectivity'
+          : this.name === 'wekan' ? "bash -c '</dev/tcp/127.0.0.1/27017'" : s === 'db' ? 'pg_isready -h localhost' : 'true'
+        for (let good = 0; good < 3;) {
+          try { this.compose('exec', '-T', s, 'sh', '-c', test); good++ } catch { good = 0 }
+          await sleep(300)
+        }
       }
       await sleep(2000)
     }
-    const id = this.compose('ps', '-aq', 'app').trim()
+    const id = (s) => this.compose('ps', '-aq', s).trim()
+    const migrate = all.includes('migrate') && id('migrate'), ids = own.map(id)
     const at = performance.now()
-    sh('docker', 'start', id)
+    if (migrate) sh('docker', 'start', '-a', migrate)
+    sh('docker', 'start', ...ids)
     for (;;) {
       try { if ((await fetch(base + ready, { signal: AbortSignal.timeout(5000) })).ok) return performance.now() - at } catch {}
-      if (performance.now() - at > 180_000) throw new Error(`${this.name} didn't start\n${this.compose('logs', '--tail', '40')}`)
+      if (performance.now() - at > 600_000) throw new Error(`${this.name} didn't start\n${this.compose('logs', '--tail', '40')}`)
       await sleep(10)
     }
   }
@@ -58,9 +65,10 @@ export class Stack {
   memory() {
     const out = { app: 0, db: 0, docker: 0 }
     for (const service of this.services()) {
-      const id = this.compose('ps', '-q', service).trim()
+      const id = this.compose('ps', '-q', service).trim(), part = service === 'db' ? 'db' : 'app'
+      if (!id) continue // a step that is done, such as migrations
       for (const pid of sh('docker', 'top', id, '-eo', 'pid').trim().split('\n').slice(1)) {
-        try { out[service] += Number(/^Pss:\s+(\d+)/m.exec(readFileSync(`/proc/${pid.trim()}/smaps_rollup`, 'utf8'))?.[1] ?? 0) / 1024 } catch {}
+        try { out[part] += Number(/^Pss:\s+(\d+)/m.exec(readFileSync(`/proc/${pid.trim()}/smaps_rollup`, 'utf8'))?.[1] ?? 0) / 1024 } catch {}
       }
       const [, n, unit] = /^([\d.]+)(\w+)/.exec(sh('docker', 'stats', '--no-stream', '--format', '{{.MemUsage}}', id))
       out.docker += Number(n) * ({ KiB: 1 / 1024, MiB: 1, GiB: 1024 }[unit] ?? 0)

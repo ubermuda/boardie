@@ -3,14 +3,17 @@ package attachments
 import (
 	"bytes"
 	"encoding/binary"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/color/palette"
+	"image/draw"
 	"image/gif"
 	"image/jpeg"
 	"image/png"
 	"io"
 	"runtime"
+	"slices"
 	"testing"
 )
 
@@ -57,6 +60,48 @@ func TestPhotosAreTurnedTheRightWayUp(t *testing.T) {
 	turned := append(append(head, exif...), b.Bytes()[2:]...)
 	if s := size(t, shrink(bytes.NewReader(turned), pictures["image/jpeg"], nil)); s != image.Pt(320, 480) {
 		t.Fatal(s)
+	}
+}
+
+func TestPNGsAreTurnedLikeInABrowser(t *testing.T) {
+	img := image.NewNRGBA(image.Rect(0, 0, 900, 600))
+	draw.Draw(img, img.Rect, image.White, image.Point{}, draw.Src)
+	draw.Draw(img, image.Rect(0, 0, 450, 300), image.Black, image.Point{}, draw.Src) // the top left
+	var b bytes.Buffer
+	if err := png.Encode(&b, img); err != nil {
+		t.Fatal(err)
+	}
+	const header = 8 + 25 // the signature and the first chunk
+	with := func(direction byte) []byte {
+		body := append([]byte("eXIfMM\x00*\x00\x00\x00\x08\x00\x01"), 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, direction, 0, 0, 0, 0, 0, 0)
+		chunk := binary.BigEndian.AppendUint32(nil, uint32(len(body)-4))
+		chunk = binary.BigEndian.AppendUint32(append(chunk, body...), crc32.ChecksumIEEE(body))
+		return slices.Concat(b.Bytes()[:header], chunk, b.Bytes()[header:])
+	}
+	upright, onItsSide := image.Pt(480, 320), image.Pt(320, 480)
+	for _, c := range []struct {
+		direction byte
+		size      image.Point
+		x, y      int // where the black corner goes: 0 is left or top
+	}{
+		{1, upright, 0, 0}, {2, upright, 1, 0}, {3, upright, 1, 1}, {4, upright, 0, 1},
+		{5, onItsSide, 0, 0}, {6, onItsSide, 1, 0}, {7, onItsSide, 1, 1}, {8, onItsSide, 0, 1},
+	} {
+		small, err := jpeg.Decode(bytes.NewReader(shrink(bytes.NewReader(with(c.direction)), pictures["image/png"], nil)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if small.Bounds().Size() != c.size {
+			t.Errorf("direction %d: %v", c.direction, small.Bounds())
+		}
+		for x := range 2 {
+			for y := range 2 {
+				r, _, _, _ := small.At(c.size.X/4+x*c.size.X/2, c.size.Y/4+y*c.size.Y/2).RGBA()
+				if black := r < 0x8000; black != (x == c.x && y == c.y) {
+					t.Errorf("direction %d: the corner %d, %d is wrong", c.direction, x, y)
+				}
+			}
+		}
 	}
 }
 

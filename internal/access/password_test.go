@@ -21,7 +21,7 @@ func TestStrangersDontKeepOthersOut(t *testing.T) {
 	if err := <-answers; core.KindOf(err) != core.KindTooMany { // the only one that doesn't wait
 		t.Fatal(err)
 	}
-	known, err := hashSlot(WithFamiliar(t.Context()))
+	known, err := hashSlot(WithFamiliar(t.Context(), "somebody"))
 	if err != nil {
 		t.Fatal(err)
 	}

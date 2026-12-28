@@ -15,6 +15,7 @@ import (
 
 	"github.com/ubermuda/boardie/internal/attachments"
 	"github.com/ubermuda/boardie/internal/core"
+	"github.com/ubermuda/boardie/internal/room"
 )
 
 const inFiles = "Attachments"
@@ -34,7 +35,7 @@ func (s *Server) attachmentRoutes(api huma.API) {
 		parts, _ := r.MultipartReader()
 		next(huma.WithValue(ctx, formKey{}, uploadForm{parts, r.Body, w}))
 	}}
-	uploads := &lanes{most: 8, wait: 30 * time.Second}
+	uploads := &room.Lanes{Most: 8, Wait: 30 * time.Second, Full: core.Busy("You’re sending 8 files already. Try again when one of them is done.")}
 	add(api, upload, func(ctx context.Context, in *ByCard) (a attachments.Attachment, err error) {
 		form := ctx.Value(formKey{}).(uploadForm)
 		// The answer would wait for the rest of the file if the connection was used again.
@@ -43,7 +44,7 @@ func (s *Server) attachmentRoutes(api huma.API) {
 		if _, err := s.Boards.CheckCard(ctx, in.ID); err != nil {
 			return a, err
 		}
-		leave, err := uploads.enter(ctx, visitor(ctx).Actor.PersonID)
+		leave, err := uploads.Enter(ctx, string(visitor(ctx).Actor.PersonID), 1)
 		if err != nil {
 			return a, err
 		}

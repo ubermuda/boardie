@@ -36,6 +36,7 @@ type Service struct {
 	// Teams is for an install that several teams share, each with its own owner. See ADR-019.
 	Teams bool
 
+	guesses  guesses
 	mu       sync.Mutex
 	mailedAt map[core.ID]time.Time // the last reset link of each person
 }
@@ -178,6 +179,9 @@ func (s *Service) addPassword(ctx context.Context, email, hash string) (Person, 
 			return err
 		}
 		p.Email, p.PasswordHash = email, hash
+		if err := s.store.DeleteResetLinks(ctx, p.ID); err != nil {
+			return err
+		}
 		// Elsewhere it may be somebody who only picked this name.
 		return s.store.EndSessions(ctx, p.ID)
 	})
@@ -185,11 +189,23 @@ func (s *Service) addPassword(ctx context.Context, email, hash string) (Person, 
 
 // CheckPassword returns the person that the email and password are from.
 func (s *Service) CheckPassword(ctx context.Context, email, password string) (Person, error) {
-	p, err := s.store.PersonByEmail(ctx, strings.TrimSpace(email))
+	email = strings.TrimSpace(email)
+	p, err := s.store.PersonByEmail(ctx, email)
 	if err != nil && core.KindOf(err) != core.KindNotFound {
 		return Person{}, err
 	}
-	return s.checkPassword(ctx, p, password, "That email and password don’t match.")
+	// A browser where this person signed in before can always try, so that nobody can lock
+	// them out. The answer is the same for an address that nobody has.
+	if by, _ := ctx.Value(familiarKey{}).(core.ID); by == "" || by != p.ID {
+		if s.guesses.count(email, 0) >= mostGuesses {
+			return Person{}, core.TooMany("Too many wrong passwords for this address. Try again in an hour, choose a new password, or use a browser where you signed in before.")
+		}
+	}
+	p, err = s.checkPassword(ctx, p, password, "That email and password don’t match.")
+	if core.KindOf(err) == core.KindUnauthorized {
+		s.guesses.count(email, 1)
+	}
+	return p, err
 }
 
 func (s *Service) checkPassword(ctx context.Context, p Person, password, wrong string) (Person, error) {
@@ -481,7 +497,7 @@ func (s *Service) ResetPassword(ctx context.Context, token, email, password stri
 	if err != nil {
 		return err
 	}
-	_, err = s.setPassword(ctx, id, password, func(ctx context.Context, p *Person) error {
+	p, err := s.setPassword(ctx, id, password, func(ctx context.Context, p *Person) error {
 		// Again, now that nobody else can use it.
 		if _, err := s.store.ResetLink(ctx, hash(token), core.Now()); core.KindOf(err) == core.KindNotFound {
 			return used
@@ -498,6 +514,9 @@ func (s *Service) ResetPassword(ctx context.Context, token, email, password stri
 		}
 		return s.pause(ctx, *p, func(all []Agent) ([]Agent, error) { return all, nil })
 	})
+	if err == nil {
+		s.guesses.forget(p.Email) // those were for the old one
+	}
 	return err
 }
 

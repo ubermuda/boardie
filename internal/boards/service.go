@@ -17,10 +17,14 @@ type Service struct {
 	tx      core.Transactor
 	journal core.Journal
 	signs   Signs
+	// Finding cards reads all text on the boards of a person.
+	searches *room.Lanes
 }
 
 func NewService(store Store, tx core.Transactor, journal core.Journal, signs Signs) *Service {
-	return &Service{store: store, tx: tx, journal: journal, signs: signs}
+	return &Service{store: store, tx: tx, journal: journal, signs: signs, searches: &room.Lanes{
+		Most: 2, Wait: 15 * time.Second, Full: core.Busy("You’re searching for too much at the same time. Wait a moment and try again."),
+	}}
 }
 
 // write is one change being made: who makes it, and what it does.

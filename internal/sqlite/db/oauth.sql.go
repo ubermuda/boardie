@@ -253,7 +253,7 @@ func (q *Queries) PruneOAuthChallenges(ctx context.Context, now time.Time) error
 const pruneOAuthClients = `-- name: PruneOAuthClients :exec
 DELETE FROM oauth_clients WHERE NOT approved AND (
     oauth_clients.created_at < ?1
-    OR id NOT IN (SELECT c.id FROM oauth_clients c WHERE NOT c.approved ORDER BY c.created_at DESC LIMIT 1000))
+    OR id NOT IN (SELECT c.id FROM oauth_clients c WHERE NOT c.approved ORDER BY c.created_at DESC LIMIT 5000))
 `
 
 // Anyone can register, so those never approved don't stay forever.
@@ -282,7 +282,7 @@ func (q *Queries) PruneOAuthGrants(ctx context.Context, now time.Time) error {
 
 const pruneOAuthRequests = `-- name: PruneOAuthRequests :exec
 DELETE FROM oauth_requests WHERE oauth_requests.expires_at < ?1
-    OR id NOT IN (SELECT r.id FROM oauth_requests r ORDER BY r.expires_at DESC LIMIT 1000)
+    OR id NOT IN (SELECT r.id FROM oauth_requests r ORDER BY r.expires_at DESC LIMIT 5000)
 `
 
 // Only the newest are kept.

@@ -1,6 +1,6 @@
 # ADR-017: Large answers share a fixed part of the memory
 
-- Status: Accepted
+- Status: Replaced by [ADR-020](../adr-020-a-share-for-each-person.md)
 - Date: 2026-12-26
 - Decided by: chosen while building
 

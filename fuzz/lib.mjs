@@ -114,6 +114,8 @@ export class Servers {
     const refused = [a, b].every((x) => x.status >= 400 && x.status < 500)
     const signedIn = [a, b].every((x) => x.status !== 401)
     if (refused && (loose || signedIn)) return
+    // Zig reads at most 64 KB from whoever isn't signed in.
+    if (a.status === 401 && b.status === 413) return
     // Zig's JSON library takes a few things that the description of the API doesn't.
     if (a.json?.errors && b.status < 300) throw new Looser(`${other.server} takes what ${this.first.server} refuses: ${a.text.slice(0, 200)}`)
     if (a.status !== b.status) throw new Wrong(`${names}: ${a.status} ${a.text?.slice(0, 200) ?? ''}\n  and ${b.status} ${b.text?.slice(0, 200) ?? ''}`)

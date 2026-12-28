@@ -25,6 +25,7 @@ does all that the Go server does, for a comparison of two complete servers: see 
 - `two.mjs`: two servers on one PostgreSQL. Whoever follows one hears what happens on the other.
 - `churn.mjs`: whether everybody gets each event once while thousands come and go, and while people are
   put on a board and taken off it.
+- `update.mjs`: an update from a release with the Go server, with its compose files, and going back to a backup.
 - `hosted.mjs`: what it takes to run Boardie for many others: 1,000 people on one server with
   PostgreSQL, or a small server for each.
 
@@ -96,8 +97,9 @@ one, so what a library does in Go had to be written here:
 
 What is not the same:
 
-- People sign in once more, and agents that were approved in the browser are approved once more: Go
-  libraries keep sessions and those tokens in their own way. Keys go on working.
+- It takes over the sessions of people and the access of approved agents from Go, but Go doesn't take them back:
+  after going back without a backup, people sign in and approve agents once more. An agent that was
+  just being approved during the update has to ask again.
 - The program for the command line (`boardie list` and so on), and `boardie openapi`, only exist in Go.
 - It only takes keys written as in the description of the API. Go also takes `Name` for `name`.
 - Codes for boards from names in other than Western and Central European letters.

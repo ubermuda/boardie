@@ -10,6 +10,7 @@ const eql = std.mem.eql;
 const m = @import("model.zig");
 const rules = @import("rules.zig");
 const store = @import("store.zig");
+const gob = @import("gob.zig");
 const boards = @import("boards.zig");
 const browsers = @import("browsers.zig");
 const mail = @import("mail.zig");
@@ -1199,7 +1200,11 @@ pub const Access = struct {
     fn keptSession(c: *store.Connection, r: R, token: []const u8) E!?Session {
         var b: [43]u8 = undefined;
         const data = try store.session(c, r, sessionKey(&b, token)) orelse return null;
-        // Sessions of the Go server have another form. People sign in once more after switching.
+        // One of the Go server has another form, which never starts like this.
+        if (data.bytes.len > 0 and data.bytes[0] != '{') {
+            const s = gob.session(data.bytes) catch return null;
+            return .{ .person = s.person, .round = s.round, .browser = s.browser };
+        }
         return std.json.parseFromSliceLeaky(Session, r.a, data.bytes, .{ .ignore_unknown_fields = true }) catch null;
     }
 

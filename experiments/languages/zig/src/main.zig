@@ -724,6 +724,8 @@ pub const App = struct {
     /// Those who delete their account.
     leavers: Limit,
     exports: exporting.Exports = .{},
+    /// What the Go server signed the tokens of approved agents with.
+    oauth_secret: [32]u8 = undefined,
     attachments: Attachments,
     fetch: Fetch,
     updates: updates.Updates,
@@ -813,6 +815,7 @@ pub const App = struct {
         app.boards.events = .init(gpa, config.team_text_mb);
         app.boards.titles = .init(gpa, io, config.link_titles, config.hostname);
         app.boards.signs = .{ .gpa = gpa, .hub = &app.boards.hub };
+        app.oauth_secret = try access.Access.secret(&app.boards, &r, "oauth");
         app.access = .{ .b = &app.boards, .cookies = try access.Access.secret(&app.boards, &r, "browsers"), .issuer = if (config.oidc) |o| o.issuer else "", .teams = config.teams, .door = app.beta.door(), .terms = config.terms };
         if (app.mailer) |*x| app.access.mailer, app.beta.mailer = .{ x, x };
         if (config.teams) {

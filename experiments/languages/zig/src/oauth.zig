@@ -526,7 +526,20 @@ fn endRequest(t: *Tx, id: []const u8) E!void {
 }
 
 /// What is kept with a code and with tokens.
-const Kept = struct { redirect: []const u8 = "", challenge: []const u8 = "", resources: []const []const u8 = &.{} };
+const Kept = struct {
+    redirect: []const u8 = "",
+    challenge: []const u8 = "",
+    resources: []const []const u8 = &.{},
+    /// What the Go server calls them.
+    grantedResource: ?[]const []const u8 = null,
+
+    fn read(r: R, g: store.Grant) ?Kept {
+        var k = std.json.parseFromSliceLeaky(Kept, r.a, g.data, .{ .ignore_unknown_fields = true }) catch return null;
+        if (k.grantedResource) |x| k.resources = x;
+        k.grantedResource = null;
+        return k;
+    }
+};
 
 fn approve(t: *Tx, x: Request, id: []const u8, name: []const u8, reads: bool, code: []const u8) E!void {
     const g = try access.Access.approveAgent(t, name, x.client.client_name, reads);
@@ -544,6 +557,44 @@ fn put(t: *Tx, kind: []const u8, secret: []const u8, g: store.Grant, lasts: i64)
 
 fn signature(r: R, secret: []const u8) E![]const u8 {
     return access.encoded(r, &access.hash(secret));
+}
+
+/// The same for an access or refresh token, which can also be from the Go server.
+fn tokenSignature(app: *App, r: R, secret: []const u8) E![]const u8 {
+    if (signedByGo(&app.oauth_secret, secret)) |s| return access.encoded(r, &s);
+    return signature(r, secret);
+}
+
+/// Tokens of the Go server are 32 random bytes, a dot, and what the secret of this install makes of them, which is
+/// also what it kept. So that alone, from a copy of the database, is no token. Null for any other.
+fn signedByGo(key: *const [32]u8, token_text: []const u8) ?[32]u8 {
+    const Hmac = std.crypto.auth.hmac.Hmac(std.crypto.hash.sha2.Sha512_256);
+    const decoder = std.base64.url_safe_no_pad.Decoder;
+    // Both parts have 43 characters.
+    if (token_text.len != 87 or token_text[43] != '.') return null;
+    var random: [32]u8 = undefined;
+    var given: [32]u8 = undefined;
+    decoder.decode(&random, token_text[0..43]) catch return null;
+    decoder.decode(&given, token_text[44..]) catch return null;
+    var right: [32]u8 = undefined;
+    Hmac.create(&right, &random, key);
+    return if (std.crypto.timing_safe.eql([32]u8, right, given)) right else null;
+}
+
+test signedByGo {
+    const t = std.testing;
+    var key: [32]u8 = undefined;
+    for (&key, 0..) |*b, i| b.* = @intCast(i);
+    const good = "dGhlIGtleSBvZiBhIHRva2VuLCAzMiBieXRlcy4uLi4.Tp5KOr5TXD05r0Gy310qSZbs3HldhM6yiNmZaWIucXo";
+    try t.expect(signedByGo(&key, good) != null);
+    try t.expectEqual(null, signedByGo(&@splat(0), good));
+    for (0..good.len) |i| {
+        var bad = good.*;
+        bad[i] = if (bad[i] == 'A') 'B' else 'A';
+        try t.expectEqual(null, signedByGo(&key, &bad));
+        try t.expectEqual(null, signedByGo(&key, good[0..i]));
+    }
+    try t.expectEqual(null, signedByGo(&key, good ++ "="));
 }
 
 // Tokens
@@ -570,7 +621,7 @@ fn stillThere(app: *App, r: R, q: Query) E!?Reply {
     const id = try q.get(r.a, "client_id");
     if (!startsWith(u8, id, "https://")) return null;
     const refresh = eql(u8, try q.get(r.a, "grant_type"), "refresh_token");
-    const sign = try signature(r, try q.get(r.a, if (refresh) "refresh_token" else "code"));
+    const sign = if (refresh) try tokenSignature(app, r, try q.get(r.a, "refresh_token")) else try signature(r, try q.get(r.a, "code"));
     const g = found: {
         const c = try app.boards.db.read(r);
         defer app.boards.db.done(r, c);
@@ -592,7 +643,7 @@ fn trade(t: *Tx, app: *App, q: Query) E!Outcome {
     if (!refresh and !eql(u8, kind, "authorization_code")) return no("unsupported_grant_type", "Only a code or a refresh token can be traded here.");
     const wrong = no("invalid_grant", "This code or token doesn’t work, or not any more. Connect again.");
     const from = if (refresh) "refresh" else "code";
-    const sign = try signature(r, try q.get(r.a, if (refresh) "refresh_token" else "code"));
+    const sign = if (refresh) try tokenSignature(app, r, try q.get(r.a, "refresh_token")) else try signature(r, try q.get(r.a, "code"));
     const g = try store.grant(t.c, r, from, sign) orelse return wrong;
     if (!eql(u8, g.client, try q.get(r.a, "client_id"))) return wrong;
     if (!g.active) {
@@ -601,7 +652,7 @@ fn trade(t: *Tx, app: *App, q: Query) E!Outcome {
         return wrong;
     }
     if (g.expires.us <= r.now().us) return wrong;
-    const kept = std.json.parseFromSliceLeaky(Kept, r.a, g.data, .{ .ignore_unknown_fields = true }) catch return wrong;
+    const kept = Kept.read(r, g) orelse return wrong;
     if (!refresh) {
         const redirect = try q.get(r.a, "redirect_uri");
         if (redirect.len > 0 and !eql(u8, redirect, kept.redirect)) return wrong;
@@ -636,13 +687,13 @@ fn end(t: *Tx, request: []const u8) E!void {
 }
 
 fn revoke(app: *App, r: R, q: Query) E!Reply {
-    try app.boards.write(r, giveUp, .{q});
+    try app.boards.write(r, giveUp, .{ app, q });
     // It says the same for a token that isn't there.
     return .{};
 }
 
-fn giveUp(t: *Tx, q: Query) E!void {
-    const sign = try signature(t.r, try q.get(t.r.a, "token"));
+fn giveUp(t: *Tx, app: *App, q: Query) E!void {
+    const sign = try tokenSignature(app, t.r, try q.get(t.r.a, "token"));
     for ([_][]const u8{ "access", "refresh" }) |kind| {
         const g = try store.grant(t.c, t.r, kind, sign) orelse continue;
         if (eql(u8, g.client, try q.get(t.r.a, "client_id"))) try end(t, g.request);
@@ -651,7 +702,7 @@ fn giveUp(t: *Tx, q: Query) E!void {
 
 /// Who an access token belongs to. One that is only for MCP doesn't work for the rest of the API.
 pub fn check(app: *App, r: R, secret: []const u8, whole_app: bool) E!boards.Actor {
-    const sign = try signature(r, secret);
+    const sign = try tokenSignature(app, r, secret);
     const g = found: {
         const c = try app.boards.db.read(r);
         defer app.boards.db.done(r, c);
@@ -659,7 +710,7 @@ pub fn check(app: *App, r: R, secret: []const u8, whole_app: bool) E!boards.Acto
     };
     if (g == null or !g.?.active or g.?.expires.us <= r.now().us) return r.fail(401, "This access has ended. Connect again.", .{});
     if (whole_app) {
-        const kept = std.json.parseFromSliceLeaky(Kept, r.a, g.?.data, .{ .ignore_unknown_fields = true }) catch Kept{};
+        const kept = Kept.read(r, g.?) orelse Kept{};
         for (kept.resources) |x| {
             if (eql(u8, std.mem.trimEnd(u8, x, "/"), app.config.url)) break;
         } else return r.fail(401, "This access is only for MCP.", .{});

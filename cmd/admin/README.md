@@ -20,5 +20,8 @@ ssh -L 8099:localhost:8099 you@your-server
 
 | Setting | Default | |
 | --- | --- | --- |
-| `BOARDIE_ADMIN_LISTEN` | `127.0.0.1:8099` | Another address to listen on, such as one in a private network |
+| `BOARDIE_ADMIN_LISTEN` | `127.0.0.1:8099` | Another IP address to listen on, in a private network. Everybody in that network can then use the page |
 | `BOARDIE_ADMIN_HOSTS` | | Other names it can be opened with, separated by commas |
+
+To update, start the new version of Boardie first, and then the new version of this page. The
+other way around, the older Boardie doesn't start again.

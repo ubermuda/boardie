@@ -204,3 +204,34 @@ func TestDays(t *testing.T) {
 		t.Error("wrong")
 	}
 }
+
+func TestOthersCantMeasure(t *testing.T) {
+	p := open(t)
+	for _, x := range []struct {
+		site, mode, path string
+		want             int
+	}{
+		{"cross-site", "no-cors", "/teams", 403}, {"same-site", "cors", "/teams", 403}, {"cross-site", "navigate", "/teams?find=linda", 403},
+		{"cross-site", "navigate", "/teams", 200}, {"same-origin", "navigate", "/teams?find=linda", 200}, {"none", "navigate", "/teams?find=linda", 200},
+	} {
+		if status, _ := p.send("GET", x.path, nil, func(r *http.Request) {
+			r.Header.Set("Sec-Fetch-Site", x.site)
+			r.Header.Set("Sec-Fetch-Mode", x.mode)
+		}); status != x.want {
+			t.Errorf("%+v: %d", x, status)
+		}
+	}
+}
+
+func TestPrivate(t *testing.T) {
+	for _, a := range []string{"127.0.0.1:8099", "localhost:1", "[::1]:1", "10.0.0.5:1", "192.168.1.2:1", "100.101.1.2:1", "[fd00::1]:1"} {
+		if err := Private(a); err != nil {
+			t.Error(a, err)
+		}
+	}
+	for _, a := range []string{":8099", "0.0.0.0:8099", "[::]:8099", "[::ffff:0.0.0.0]:1", "203.0.113.5:1", "[2001:db8::1]:1", "example.com:1", "8099"} {
+		if Private(a) == nil {
+			t.Error(a)
+		}
+	}
+}

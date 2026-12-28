@@ -47,6 +47,9 @@ func run() error {
 	if listen == "" {
 		listen = "127.0.0.1:8099"
 	}
+	if err := admin.Private(listen); err != nil {
+		return err
+	}
 	srv := &http.Server{Addr: listen, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 20 * time.Second, IdleTimeout: time.Minute}
 	failed := make(chan error, 1)
 	go func() { failed <- srv.ListenAndServe() }()

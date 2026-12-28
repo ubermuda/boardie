@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"path"
 	"slices"
 	"strconv"
@@ -82,6 +83,12 @@ func (s *Server) Handler() http.Handler {
 			http.Error(w, "This page doesn’t open with this name. List it in BOARDIE_ADMIN_HOSTS.", http.StatusMisdirectedRequest)
 			return
 		}
+		// Nor can it measure how long an answer takes, which says whether a name was found. A link
+		// to a page still works.
+		if from := r.Header.Get("Sec-Fetch-Site"); (from == "cross-site" || from == "same-site") && (r.Header.Get("Sec-Fetch-Mode") != "navigate" || r.URL.RawQuery != "") {
+			http.Error(w, "This request came from another website.", http.StatusForbidden)
+			return
+		}
 		h := w.Header()
 		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
@@ -89,6 +96,27 @@ func (s *Server) Handler() http.Handler {
 		h.Set("Cache-Control", "no-store")
 		same.ServeHTTP(w, r)
 	})
+}
+
+// tailnet is where Tailscale and some others have their private addresses.
+var tailnet = netip.MustParsePrefix("100.64.0.0/10")
+
+// Private returns an error for an address to listen on that others could reach. Anything but a
+// browser can say that it opened the page with the right name.
+func Private(listen string) error {
+	host, _, err := net.SplitHostPort(listen)
+	if err != nil {
+		return err
+	}
+	if host == "localhost" {
+		return nil
+	}
+	a, err := netip.ParseAddr(host)
+	a = a.Unmap()
+	if err != nil || !a.IsLoopback() && !a.IsPrivate() && !tailnet.Contains(a) {
+		return fmt.Errorf("BOARDIE_ADMIN_LISTEN can’t be %s: this page has no sign-in, so it only listens on this computer, or on an IP address in a private network", listen)
+	}
+	return nil
 }
 
 func name(host string) string {

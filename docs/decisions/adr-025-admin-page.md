@@ -32,7 +32,9 @@ whether everything works, and to pause a team ([ADR-024](adr-024-paused-teams.md
 
 ## What follows
 
-- It has to be the same version as the server, because it brings the database up to date when it
-  starts.
+- It has to be the same version as the server, and the server is updated first. A newer one
+  brings the database up to date, and an older server then refuses to start.
+- On an address in a private network, everybody in that network gets in. It doesn't start on a
+  public address, or on all of them.
 - With SQLite, the server doesn't hear at once about what is changed here, because this is
   another program. It takes 30 seconds at most.

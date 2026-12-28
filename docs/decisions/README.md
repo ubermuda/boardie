@@ -39,6 +39,7 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [ADR-024](adr-024-paused-teams.md) | A paused team is nobody, until it is resumed |
 | [ADR-025](adr-025-emailed-invites.md) | Boardie can email invites, ask people to agree to terms, and keep a waiting list |
 | [ADR-026](adr-026-admin-page.md) | The admin page for the hosted beta is a separate program |
+| [ADR-027](adr-027-first-download.md) | The first download has only what the first screen needs |
 
 ## Product
 

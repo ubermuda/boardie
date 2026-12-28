@@ -171,31 +171,41 @@ func (s *Service) Leave(ctx context.Context, person core.ID) error {
 			return err
 		}
 		for _, board := range slices.Sorted(maps.Keys(all)) {
-			w := s.newWrite(a, core.Admin)
-			w.board = board
-			w.gone("member", person)
-			if err := w.takeBack(ctx, person, p.Ref()); err != nil {
-				return err
-			}
-			e := core.Event{Type: "board.shared", BoardID: board, Did: []string{"removed " + p.Name + " from this board"}, Changes: w.changes}
-			if err := s.store.RemoveBoardPerson(ctx, board, person); err != nil {
-				return err
-			}
+			var next core.ID
 			if all[board] {
-				if err := s.store.SetBoardPerson(ctx, board, a.OwnerID, core.Admin); err != nil {
-					return err
-				}
-				people, err := s.store.BoardPeople(ctx, board)
-				if err != nil {
-					return err
-				}
-				i := slices.IndexFunc(people, func(m Member) bool { return m.ID == a.OwnerID })
-				e.Changes = append(e.Changes, core.Set("member", a.OwnerID, people[i]))
+				next = a.OwnerID
 			}
-			if err := core.Publish(ctx, s.journal, a, e); err != nil {
+			if err := s.leave(ctx, a, board, p, next, "removed "+p.Name+" from this board"); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+}
+
+// leave takes somebody off a board, archived or not. next is who becomes an admin of it
+// instead, if anybody. The caller has locked the journal.
+func (s *Service) leave(ctx context.Context, a core.Actor, board core.ID, p core.PersonRef, next core.ID, did string) error {
+	w := s.newWrite(a, core.Admin)
+	w.board = board
+	w.gone("member", p.ID)
+	if err := w.takeBack(ctx, p.ID, p.Ref()); err != nil {
+		return err
+	}
+	e := core.Event{Type: "board.shared", BoardID: board, Did: []string{did}, Changes: w.changes}
+	if err := s.store.RemoveBoardPerson(ctx, board, p.ID); err != nil {
+		return err
+	}
+	if next != "" {
+		if err := s.store.SetBoardPerson(ctx, board, next, core.Admin); err != nil {
+			return err
+		}
+		people, err := s.store.BoardPeople(ctx, board)
+		if err != nil {
+			return err
+		}
+		i := slices.IndexFunc(people, func(m Member) bool { return m.ID == next })
+		e.Changes = append(e.Changes, core.Set("member", next, people[i]))
+	}
+	return core.Publish(ctx, s.journal, a, e)
 }

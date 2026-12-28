@@ -109,6 +109,12 @@ func (s *Service) add(ctx context.Context, owner core.ID, f Face, invite []byte,
 		}
 		var invitedBy *core.ID
 		if by != nil {
+			// They may have left while this waited.
+			if _, err := s.store.PersonOf(ctx, owner, by.PersonID); core.KindOf(err) == core.KindNotFound {
+				return core.Unauthorized("Sign in first.")
+			} else if err != nil {
+				return err
+			}
 			if err := s.inviteLeft(ctx, *by); err != nil {
 				return err
 			}
@@ -352,6 +358,10 @@ func (s *Service) Invited(ctx context.Context, code string) (p, by Person, err e
 		return p, by, err
 	}
 	by, err = s.store.Person(ctx, p.OwnerID)
+	if core.KindOf(err) == core.KindNotFound && p.InvitedBy != nil {
+		// The owner deleted their account, and the team went on.
+		by, err = s.store.Person(ctx, *p.InvitedBy)
+	}
 	return p, by, err
 }
 

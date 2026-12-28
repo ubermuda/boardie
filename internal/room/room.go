@@ -68,6 +68,17 @@ func (s *share) end() {
 	}
 }
 
+// Part gives a part of a long answer a share of its own, which ends before the answer does.
+// So each part can use Take, and only takes room while it is made.
+func Part(ctx context.Context) (part context.Context, end func()) {
+	s, ok := ctx.Value(shareKey{}).(*share)
+	if !ok {
+		return ctx, func() {}
+	}
+	own := &share{room: s.room, out: s.out}
+	return context.WithValue(ctx, shareKey{}, own), own.end
+}
+
 // Take waits until there is room to answer with this many bytes from the database or a
 // file. Call it before a transaction starts, which would keep others waiting too, and once
 // for each request, because two that wait for each other's second part never end. One that

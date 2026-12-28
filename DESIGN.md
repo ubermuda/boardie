@@ -780,6 +780,10 @@ sharp corner on the faces in comments was tried and dropped.
 - ★ Nothing cuts an uploaded picture on its own. In a box under the face, the person drags it
   under a circle and zooms with a slider, the wheel, or two fingers. What is outside the
   circle is darker, and the arrow keys move it too.
+- *Your data* and *Delete your account* are the last rows of *You*. The form to delete lists what
+  happens to each board before it asks for the password, and only the lines that are true for
+  that person. The download is next to the red button. ★ Where several people
+  could become the admin of a board, their line has a menu, with one already chosen.
 - An invite is a plain address to send to somebody, and is only shown once. Where the server can
   send email, the form has a second field for an address, which can stay empty. The button says
   what happens: *Make a link* or *Send invitation*. When the email can't be sent, the box

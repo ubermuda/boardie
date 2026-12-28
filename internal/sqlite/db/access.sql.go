@@ -346,6 +346,52 @@ func (q *Queries) DeleteSession(ctx context.Context, token string) (int64, error
 	return result.RowsAffected()
 }
 
+const deleteTeamAgents = `-- name: DeleteTeamAgents :exec
+DELETE FROM agents WHERE person_id IN (SELECT p.id FROM people p WHERE p.owner_id = ?1)
+`
+
+func (q *Queries) DeleteTeamAgents(ctx context.Context, ownerID core.ID) error {
+	_, err := q.db.ExecContext(ctx, deleteTeamAgents, ownerID)
+	return err
+}
+
+const deleteTeamBoards = `-- name: DeleteTeamBoards :exec
+DELETE FROM boards WHERE owner_id = ?1
+`
+
+func (q *Queries) DeleteTeamBoards(ctx context.Context, ownerID core.ID) error {
+	_, err := q.db.ExecContext(ctx, deleteTeamBoards, ownerID)
+	return err
+}
+
+const deleteTeamEvents = `-- name: DeleteTeamEvents :exec
+DELETE FROM events WHERE owner_id = ?1
+`
+
+func (q *Queries) DeleteTeamEvents(ctx context.Context, ownerID core.ID) error {
+	_, err := q.db.ExecContext(ctx, deleteTeamEvents, ownerID)
+	return err
+}
+
+const deleteTeamPeople = `-- name: DeleteTeamPeople :exec
+DELETE FROM people WHERE owner_id = ?1
+`
+
+// Also those who were removed. Their pictures, links, and browsers go with them.
+func (q *Queries) DeleteTeamPeople(ctx context.Context, ownerID core.ID) error {
+	_, err := q.db.ExecContext(ctx, deleteTeamPeople, ownerID)
+	return err
+}
+
+const deleteTeamStream = `-- name: DeleteTeamStream :exec
+DELETE FROM streams WHERE owner_id = ?1
+`
+
+func (q *Queries) DeleteTeamStream(ctx context.Context, ownerID core.ID) error {
+	_, err := q.db.ExecContext(ctx, deleteTeamStream, ownerID)
+	return err
+}
+
 const endSessions = `-- name: EndSessions :exec
 UPDATE people SET round = round + 1 WHERE id = ?1
 `
@@ -903,7 +949,7 @@ func (q *Queries) PruneSessions(ctx context.Context, now time.Time) error {
 }
 
 const removePerson = `-- name: RemovePerson :exec
-UPDATE people SET removed_at = ?2, round = round + 1, email = '', password_hash = '', oidc_issuer = '', oidc_subject = '', invite_hash = NULL, invite_until = NULL, invite_email = '' WHERE id = ?1
+UPDATE people SET removed_at = ?2, round = round + 1, picture = '', last_active_at = NULL, email = '', password_hash = '', oidc_issuer = '', oidc_subject = '', invite_hash = NULL, invite_until = NULL, invite_email = '' WHERE id = ?1
 `
 
 type RemovePersonParams struct {
@@ -927,6 +973,20 @@ type RenameAgentParams struct {
 
 func (q *Queries) RenameAgent(ctx context.Context, arg RenameAgentParams) error {
 	_, err := q.db.ExecContext(ctx, renameAgent, arg.ID, arg.Name)
+	return err
+}
+
+const renameRemoved = `-- name: RenameRemoved :exec
+UPDATE people SET name = ?2 WHERE id = ?1
+`
+
+type RenameRemovedParams struct {
+	ID   core.ID
+	Name string
+}
+
+func (q *Queries) RenameRemoved(ctx context.Context, arg RenameRemovedParams) error {
+	_, err := q.db.ExecContext(ctx, renameRemoved, arg.ID, arg.Name)
 	return err
 }
 
@@ -1115,6 +1175,33 @@ func (q *Queries) TeamPause(ctx context.Context, ownerID core.ID) (PausedTeam, e
 	var i PausedTeam
 	err := row.Scan(&i.OwnerID, &i.Message, &i.PausedAt)
 	return i, err
+}
+
+const termsOf = `-- name: TermsOf :many
+SELECT person_id, version, at FROM accepted_terms WHERE person_id = ?1 ORDER BY at
+`
+
+func (q *Queries) TermsOf(ctx context.Context, personID core.ID) ([]AcceptedTerm, error) {
+	rows, err := q.db.QueryContext(ctx, termsOf, personID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AcceptedTerm
+	for rows.Next() {
+		var i AcceptedTerm
+		if err := rows.Scan(&i.PersonID, &i.Version, &i.At); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const touchAgent = `-- name: TouchAgent :exec

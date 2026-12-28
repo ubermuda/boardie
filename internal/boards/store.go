@@ -23,6 +23,9 @@ type Store interface {
 	BoardsOf(ctx context.Context, person core.ID) (map[core.ID]bool, error)
 	SetBoardPerson(ctx context.Context, board, person core.ID, role core.Role) error
 	RemoveBoardPerson(ctx context.Context, board, person core.ID) error
+	// RenameEverywhere changes the name next to what a person did, and the lines of the
+	// history that name them.
+	RenameEverywhere(ctx context.Context, owner, person core.ID, name string, lines []Line) error
 	// PersonRef only finds people who belong to this owner.
 	PersonRef(ctx context.Context, owner, id core.ID) (core.PersonRef, error)
 	// BoardByCode takes the code a board has, and those it had before.
@@ -40,11 +43,13 @@ type Store interface {
 	DeleteBoard(ctx context.Context, id core.ID) error
 
 	Lists(ctx context.Context, board core.ID) ([]List, error)
+	// AllLists has the archived ones too, after the others.
+	AllLists(ctx context.Context, board core.ID) ([]List, error)
 	List(ctx context.Context, person, id core.ID) (List, error)
 	InsertList(ctx context.Context, l List) error
 	UpdateList(ctx context.Context, l List) error
 	DeleteList(ctx context.Context, id core.ID) error
-	// CardsIn returns the IDs of all cards in a list, archived ones too.
+	// CardsIn returns the IDs of all cards in a list, in their order, and then the archived ones.
 	CardsIn(ctx context.Context, list core.ID) ([]core.ID, error)
 
 	// Cards returns the cards of a board that are not archived, nor in an archived list.

@@ -1,6 +1,6 @@
 import type { ActorRef, components, Member, Session as S } from './schema'
 
-export type { ActorRef, Agent, ArchivedItem, Ask, Asking, Assigned, AssignedCard, Board, BoardSummary, BoardView, Card, CardView, Checklist, Comment, Confirming, Event, HistoryEntry, Invite, Invited, Item, LatestCards, Link, List, Me, Member, Older, PersonRef, SignInSettings, Somebody, Updates } from './schema'
+export type { ActorRef, Agent, ArchivedItem, Ask, Asking, Assigned, AssignedCard, Board, BoardSummary, BoardView, Card, CardView, Checklist, Comment, Confirming, Event, HistoryEntry, Invite, Invited, Item, LatestCards, Leaving, Link, List, Me, Member, Older, PersonRef, SignInSettings, Somebody, Updates } from './schema'
 export type Session = S
 export type Role = Member['role']
 /** Who is busy on a card right now. Without `on` they stopped. */

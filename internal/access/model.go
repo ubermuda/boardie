@@ -133,6 +133,10 @@ type Store interface {
 	// RemovePerson ends their access, and that of their agents. The name next to what they
 	// did stays.
 	RemovePerson(ctx context.Context, id core.ID, at time.Time) error
+	// RenameRemoved changes the name that stays.
+	RenameRemoved(ctx context.Context, id core.ID, name string) error
+	// DeleteTeam removes an owner's people and everything that is theirs, except files.
+	DeleteTeam(ctx context.Context, owner core.ID) error
 	// PauseTeam replaces the pause of a team that has one. TeamPause returns a core not-found
 	// error without one.
 	PauseTeam(ctx context.Context, owner core.ID, p Pause) error
@@ -164,6 +168,7 @@ type Store interface {
 	AcceptTerms(ctx context.Context, a Accepted) error
 	HasAccepted(ctx context.Context, person core.ID, version string) (bool, error)
 	AcceptedTerms(ctx context.Context) ([]Accepted, error)
+	TermsOf(ctx context.Context, person core.ID) ([]Accepted, error)
 
 	Agents(ctx context.Context, person core.ID) ([]Agent, error)
 	Agent(ctx context.Context, id core.ID) (whose Person, a Agent, err error)

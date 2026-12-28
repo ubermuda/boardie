@@ -106,47 +106,10 @@ func (s *Server) mayPick(ctx context.Context) error {
 }
 
 func (s *Server) peopleRoutes(api huma.API) {
-	open := func(op huma.Operation) huma.Operation {
-		op.Metadata = public
-		op.Security = []map[string][]string{}
-		return op
-	}
 	tries := httprate.NewRateLimiter(10, time.Minute, httprate.WithLimitHandler(func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusTooManyRequests, "Too many attempts. Wait a minute and try again.")
 	}))
 	slow := func(op huma.Operation) huma.Operation { return s.slow(op, tries) }
-
-	do(api, slow(open(operation("POST", "/people/{id}/pick", "pick-person", inSession, "Say who you are", "On the local network, when people don't have to sign in there. Starts a browser session. Whoever has a password has to enter it."))),
-		func(ctx context.Context, in *struct {
-			ByID
-			Body *struct {
-				Password string `json:"password,omitempty" maxLength:"1000"`
-			}
-		}) error {
-			if err := s.mayPick(ctx); err != nil {
-				return err
-			}
-			password := ""
-			if in.Body != nil {
-				password = in.Body.Password
-			}
-			p, err := s.Access.Pick(ctx, in.ID, password)
-			if err != nil {
-				return err
-			}
-			return s.begin(ctx, p, s.Access.Picked)
-		})
-	do(api, slow(open(operation("POST", "/people", "add-yourself", inSession, "Add yourself", "On the local network, when people don't have to sign in there. Starts a browser session."))),
-		func(ctx context.Context, in *struct{ Body access.Face }) error {
-			if err := s.mayPick(ctx); err != nil {
-				return err
-			}
-			p, err := s.Access.AddMyself(ctx, in.Body)
-			if err != nil {
-				return err
-			}
-			return s.startSession(ctx, p)
-		})
 
 	add(api, operation("GET", "/people", "list-people", inPeople, "List everyone who uses this Boardie", "The owner first. Boards can be shared with any of them, also before they come in with their invite."),
 		func(ctx context.Context, _ *none) ([]Somebody, error) {
@@ -163,25 +126,6 @@ func (s *Server) peopleRoutes(api huma.API) {
 				}
 			}
 			return out, err
-		})
-	add(api, operation("GET", "/people/asks", "list-asks", inPeople, "List who asks to be trusted", "Browsers that only picked a name, and want to add an email and password as that person. Only for the owner, in a browser that is trusted itself."),
-		func(ctx context.Context, _ *none) ([]Ask, error) {
-			if err := owner(ctx); err != nil {
-				return nil, err
-			}
-			return s.asks(ctx)
-		})
-	do(api, operation("POST", "/people/asks/{id}", "answer-ask", inPeople, "Trust a browser, or not", "Whoever uses it can then add an email and password as the person they picked. Only for the owner, in a browser that is trusted itself."),
-		func(ctx context.Context, in *struct {
-			ByID
-			Body struct {
-				Allow bool `json:"allow"`
-			}
-		}) error {
-			if err := owner(ctx); err != nil {
-				return err
-			}
-			return s.Access.Answer(ctx, in.ID, in.Body.Allow)
 		})
 	add(api, operation("PATCH", "/me", "update-me", inPeople, "Change your name, color, or messages", "What is left out stays as it is. Your past changes and comments get the new name too."),
 		func(ctx context.Context, in *struct {
@@ -239,6 +183,9 @@ func (s *Server) peopleRoutes(api huma.API) {
 				return core.PersonRef{}, err
 			}
 			f, err := s.Gravatar.Picture(ctx, email)
+			if s.Config.Teams && core.KindOf(err) == core.KindUnavailable {
+				err = core.Unavailable("Gravatar can’t be reached. Try again later.") // the server isn't theirs to check
+			}
 			if err != nil {
 				return core.PersonRef{}, err
 			}

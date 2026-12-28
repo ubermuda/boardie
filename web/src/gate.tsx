@@ -289,7 +289,7 @@ function Join() {
   if (link.waiting) return <Wait />
   if (!ask) return alert ? <Gone /> : <Wait />
   // The first person of a team joins nobody.
-  const title = ask.by ? `Join ${ask.by}’s Boardie` : 'Set up your boards', text = ask.by ? 'You get your own boards, and see the ones that are shared with you.' : 'Choose how you sign in. You can invite others later.'
+  const title = ask.by ? `Join ${ask.by}’s ${session.value.teams ? 'team' : 'Boardie'}` : 'Set up your boards', text = ask.by ? 'You get your own boards, and see the ones that are shared with you.' : 'Choose how you sign in. You can invite others later.'
   if (!ask.needsPassword) return <Named title={title} text={text} name={ask.name} color={ask.color} label="Join" save={(name, color) => join({ name, color })} />
   const label = ask.by ? 'Join' : 'Continue'
   // Only where several teams share a server.

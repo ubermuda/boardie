@@ -63,6 +63,16 @@ func Claim(ctx context.Context, address string) (release func() error, err error
 	return sqlite.Claim(ctx, address, 20*time.Second)
 }
 
+// OpenExisting is Open for a database that has to be there already.
+func OpenExisting(ctx context.Context, address string) (DB, error) {
+	if strings.HasPrefix(address, sqlite.Scheme) {
+		if err := sqlite.Exists(address); err != nil {
+			return nil, err
+		}
+	}
+	return Open(ctx, address)
+}
+
 // Open connects to the database at an address, and brings it up to date.
 func Open(ctx context.Context, address string) (DB, error) {
 	// An error can't come with d: a DB that holds a nil pointer isn't nil.

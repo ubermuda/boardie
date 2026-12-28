@@ -48,7 +48,7 @@ func (s *Service) trimTrash(ctx context.Context, owner core.ID, most int64) (lef
 	var all []*blob.ListObject
 	list := s.files.List(&blob.ListOptions{Prefix: s.bin + s.ofTeam(owner)})
 	for {
-		o, err := list.Next(ctx)
+		o, err := s.next(ctx, list)
 		if errors.Is(err, io.EOF) {
 			break
 		}

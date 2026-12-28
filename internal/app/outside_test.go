@@ -112,6 +112,45 @@ func (p *provider) back(c *client, state string) string {
 	return h.Get("Location")
 }
 
+// Anybody can start signing in, so what is kept for that doesn't stay as long as a session.
+func TestUnfinishedOpenIDConnect(t *testing.T) {
+	p := startProvider(t)
+	in := start(t, p.set)
+	owner := in.setUp()
+	left := func() (d []time.Duration) {
+		tx, err := in.app.DB.Dump(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		rows, err := tx.QueryContext(t.Context(), "SELECT expires FROM sessions ORDER BY expires")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var at time.Time
+			if err := rows.Scan(&at); err != nil {
+				t.Fatal(err)
+			}
+			d = append(d, time.Until(at))
+		}
+		return d
+	}
+	p.start(in.from(outside), false, "")
+	if d := left(); len(d) != 2 || d[0] > time.Hour || d[1] < 100*24*time.Hour {
+		t.Fatal(d)
+	}
+	// Whoever is signed in stays signed in, also after coming back.
+	p.visit(owner, true)
+	c := in.from(outside)
+	p.visit(c, false)
+	c.want("open")
+	if d := left(); len(d) != 3 || d[1] < 100*24*time.Hour {
+		t.Fatal(d)
+	}
+}
+
 const connected = "/settings/you?oidc=connected"
 
 func TestOpenIDConnect(t *testing.T) {

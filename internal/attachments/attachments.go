@@ -17,6 +17,7 @@ import (
 
 	"github.com/ubermuda/boardie/internal/core"
 	"github.com/ubermuda/boardie/internal/limits"
+	"github.com/ubermuda/boardie/internal/room"
 )
 
 // Attachment is a file on a card.
@@ -71,6 +72,7 @@ type Service struct {
 	bin   string // where they go when nothing uses them any more
 	most  int64  // bytes
 	turn  chan struct{}
+	mine  room.Lanes    // so that nobody has more than one picture waiting for a turn
 	team  *limits.Limit // for all files of a team
 	trash *limits.Kept  // and for what they removed
 }
@@ -82,7 +84,7 @@ func NewService(ctx context.Context, store Store, tx core.Transactor, cards Card
 		return nil, err
 	}
 	s := &Service{
-		store: store, tx: tx, cards: cards, files: files, most: mostMB << 20, turn: make(chan struct{}, 1),
+		store: store, tx: tx, cards: cards, files: files, most: mostMB << 20, turn: make(chan struct{}, 1), mine: room.Lanes{Most: 1, Wait: 10 * time.Minute, Full: core.Busy("The server is busy with other pictures. Try again in a moment.")},
 		own: under + string(id) + "/", bin: trash + string(id) + "/",
 	}
 	full := core.TooLarge("There is no room for this file. All files together can take %s. Remove some first.", limits.MB(teamMB))
@@ -313,12 +315,16 @@ func (s *Service) Sweep(ctx context.Context) error {
 			return nil
 		}
 		slog.Info("nothing uses a file, so it goes in the trash", "file", o.Key)
+		ctx, cancel := context.WithTimeout(ctx, patience)
+		defer cancel()
 		return s.move(ctx, o.Key, s.bin+o.Key)
 	})
 	if err != nil {
 		return err
 	}
 	return s.eachFile(ctx, trash, func(o *blob.ListObject, used bool) error {
+		ctx, cancel := context.WithTimeout(ctx, patience)
+		defer cancel()
 		switch {
 		case used:
 			slog.Info("a file is used again, so it comes back from the trash", "file", o.Key)
@@ -376,6 +382,17 @@ func original(key string) string {
 	return key
 }
 
+// next is the next file of a list, unless the storage takes too long.
+func (s *Service) next(ctx context.Context, list *blob.ListIterator) (*blob.ListObject, error) {
+	ctx, cancel := context.WithTimeout(ctx, patience)
+	defer cancel()
+	return list.Next(ctx)
+}
+
+// patience is how long cleaning up waits for the storage to do one thing. One that never
+// answers would stop it until a restart.
+const patience = 5 * time.Minute
+
 // eachFile goes through the files whose key starts with prefix, and says whether an
 // attachment uses each of them.
 func (s *Service) eachFile(ctx context.Context, prefix string, do func(o *blob.ListObject, used bool) error) error {
@@ -384,7 +401,7 @@ func (s *Service) eachFile(ctx context.Context, prefix string, do func(o *blob.L
 		var batch []*blob.ListObject
 		var keys []string
 		for len(batch) < 200 {
-			o, err := list.Next(ctx)
+			o, err := s.next(ctx, list)
 			if errors.Is(err, io.EOF) {
 				break
 			}

@@ -60,17 +60,39 @@ func (d *DB) Dump(ctx context.Context) (*sql.Tx, error) { return d.read.BeginTx(
 
 func (d *DB) Load(ctx context.Context) (*sql.Tx, error) { return d.write.BeginTx(ctx, nil) }
 
-// Backup writes a copy of the database as it is at one moment. The server can
-// keep running.
-func (d *DB) Backup(ctx context.Context, w io.Writer) error {
-	f, err := os.CreateTemp(filepath.Dir(d.path), "backup-*.tmp")
+// Exists returns an error when there is no database at an address. Open would make one.
+func Exists(address string) error {
+	path := strings.TrimPrefix(address, Scheme)
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) || err == nil && (info.IsDir() || info.Size() == 0) {
+		return fmt.Errorf("there is no database at %s", path)
+	}
+	return err
+}
+
+// Backup writes a copy of a database as it is at one moment. The server can keep running,
+// also one of another version, because nothing is brought up to date.
+func Backup(ctx context.Context, address string, w io.Writer) error {
+	if err := Exists(address); err != nil {
+		return err
+	}
+	path, err := prepare(address)
+	if err != nil {
+		return err
+	}
+	d, err := connect(path, true)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	f, err := os.CreateTemp(filepath.Dir(path), "backup-*.tmp")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(f.Name())
 	defer f.Close()
 	// It accepts a file that exists as long as it is empty.
-	if _, err := d.write.ExecContext(ctx, "VACUUM INTO ?", f.Name()); err != nil {
+	if _, err := d.ExecContext(ctx, "VACUUM INTO ?", f.Name()); err != nil {
 		return fmt.Errorf("copying the database: %w", err)
 	}
 	_, err = io.Copy(w, f)

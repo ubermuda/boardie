@@ -58,7 +58,7 @@ func (s *Server) oidcLinked(p access.Person) bool {
 	return p.OIDCSubject != "" && p.OIDCIssuer == s.Config.OIDC.Issuer
 }
 
-func (s *Server) oidcRoutes(api huma.API, open func(huma.Operation) huma.Operation) {
+func (s *Server) oidcRoutes(api huma.API) {
 	type start struct {
 		URL string `json:"url" doc:"Send the browser here"`
 	}
@@ -91,11 +91,19 @@ func (s *Server) oidcRoutes(api huma.API, open func(huma.Operation) huma.Operati
 			p, err := s.oidc.find(ctx, s.Config.OIDC)
 			if wrong := (*oidc.IssuerMismatchError)(nil); errors.As(err, &wrong) {
 				warn("BOARDIE_OIDC_ISSUER has to be exactly what the provider calls itself", err)
+				if s.Config.Teams {
+					// Whoever reads this can't change it.
+					return v, core.Invalid("Signing in with %s doesn’t work right now. Try again later.", s.Config.OIDC.Name)
+				}
 				return v, core.Invalid("The address set for %s isn’t exactly the one it gives for itself, so signing in with it can’t work. The server’s log shows both.", s.Config.OIDC.Name)
 			}
 			if err != nil {
 				warn("the OpenID Connect provider doesn't answer", err)
 				return v, core.Invalid("%s doesn’t answer. Try again later.", s.Config.OIDC.Name)
+			}
+			// Anybody can start this, so it isn't kept as long as a session. Signing in starts a new one.
+			if len(s.sessions.Keys(ctx)) == 0 {
+				s.sessions.SetDeadline(ctx, time.Now().Add(oidcTime).UTC())
 			}
 			state, nonce, verifier := rand.Text(), rand.Text(), oauth2.GenerateVerifier()
 			s.sessions.Put(ctx, "oidc.state", state)
@@ -122,6 +130,9 @@ func (s *Server) oidcRoutes(api huma.API, open func(huma.Operation) huma.Operati
 			return s.startSession(ctx, p)
 		})
 }
+
+// oidcTime is how long somebody has to sign in at the provider.
+const oidcTime = time.Hour
 
 // MountOIDC adds the address the provider sends the browser back to.
 func (s *Server) MountOIDC(r chi.Router) {

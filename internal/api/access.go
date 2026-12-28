@@ -243,15 +243,6 @@ func (s *Server) slow(op huma.Operation, l *httprate.RateLimiter) huma.Operation
 }
 
 func (s *Server) accessRoutes(api huma.API) {
-	open := func(op huma.Operation) huma.Operation {
-		op.Metadata = public
-		op.Security = []map[string][]string{}
-		return op
-	}
-	remembered := func(op huma.Operation) huma.Operation {
-		op.Metadata = known
-		return op
-	}
 	// Guessing passwords is slowed down.
 	guesses := httprate.NewRateLimiter(10, time.Minute, httprate.WithLimitHandler(func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusTooManyRequests, "Too many attempts. Wait a minute and try again.")
@@ -260,30 +251,6 @@ func (s *Server) accessRoutes(api huma.API) {
 
 	add(api, open(operation("GET", "/session", "get-session", inSession, "See whether you are signed in", "")),
 		func(ctx context.Context, _ *none) (Session, error) { return s.Session(ctx) })
-	do(api, slow(open(operation("POST", "/setup", "create-account", inSession, "Set up an install where everyone signs in", "Works once, on a new install. Whoever does it is the owner."))),
-		func(ctx context.Context, in *credentials) error {
-			p, err := s.Access.CreateAccount(ctx, in.Body.Email, in.Body.Password)
-			if err != nil {
-				return err
-			}
-			return s.startSession(ctx, p)
-		})
-	do(api, open(operation("POST", "/setup/skip", "skip-account", inSession, "Go without an account", "Works once, on a new install, from the local network. Turns sign-in off there: people on that network pick who they are, or add themselves. Starts a browser session. Nobody gets in from a public network. When Docker hides where this visit comes from, it only works with hiddenIsLocal.")),
-		func(ctx context.Context, in *struct {
-			Body *struct {
-				HiddenIsLocal bool `json:"hiddenIsLocal,omitempty" doc:"Count every visit as local when Docker hides where it comes from. If the app can be reached from a public network, those visitors can get in too"`
-			}
-		}) error {
-			v, hidden := visitor(ctx), in.Body != nil && in.Body.HiddenIsLocal
-			if !v.Local && !(hidden && v.NotLocal == access.HiddenAddress) {
-				return core.Forbidden("This only works from the local network. Create an account instead.")
-			}
-			p, err := s.Access.SkipAccount(ctx, hidden)
-			if err != nil {
-				return err
-			}
-			return s.startSession(ctx, p)
-		})
 	add(api, slow(remembered(operation("PUT", "/password", "add-password", inSession, "Add an email and password", "For somebody who had no password until now, also where they don't get in without one. Signs out every other browser. A browser that only picked the name has to be allowed by the owner first."))),
 		func(ctx context.Context, in *struct {
 			Body struct {
@@ -300,14 +267,6 @@ func (s *Server) accessRoutes(api huma.API) {
 			}
 			p, err := s.Access.AddPassword(ctx, in.Body.Email, in.Body.Code, in.Body.Password, in.Body.LocalSignIn, in.Body.HiddenIsLocal)
 			return s.startConfirmed(ctx, p, err)
-		})
-	do(api, slow(remembered(operation("POST", "/me/ask", "ask-owner", inSession, "Ask the owner to trust this browser", "For a browser that only picked a name, before it can add that person's email and password. The answer shows in the session."))),
-		func(ctx context.Context, _ *none) error {
-			ctx, err := asKnown(ctx)
-			if err != nil {
-				return err
-			}
-			return s.Access.AskOwner(s.withBrowser(ctx))
 		})
 	do(api, slow(open(operation("POST", "/session", "sign-in", inSession, "Sign in", "Starts a browser session. Agents and scripts use a key instead."))),
 		func(ctx context.Context, in *credentials) error {
@@ -366,21 +325,12 @@ func (s *Server) accessRoutes(api huma.API) {
 			if why == access.HiddenAddress && a.HiddenIsLocal {
 				local, why = true, ""
 			}
+			if s.Config.Teams {
+				local, why = false, "" // it makes no difference there
+			}
 			return SignInSettings{Email: me.Email, LocalSignIn: a.LocalSignIn, HiddenIsLocal: a.HiddenIsLocal, Local: local, NotLocal: why, OIDCLinked: s.oidcLinked(me)}, err
 		})
-	do(api, operation("PATCH", "/settings/sign-in", "update-sign-in-settings", inSession, "Turn sign-in on the local network on or off", "Visits from a public network always need sign-in, unless hiddenIsLocal is on and Docker hides them. Only for the owner, and only once they can sign in themselves. What is left out stays as it is."),
-		func(ctx context.Context, in *struct {
-			Body struct {
-				LocalSignIn   *access.LocalSignIn `json:"localSignIn,omitempty" enum:"ask,skip"`
-				HiddenIsLocal *bool               `json:"hiddenIsLocal,omitempty" doc:"Count every visit as local when Docker hides where it comes from. If the app can be reached from a public network, those visitors count as local too"`
-			}
-		}) error {
-			if err := owner(ctx); err != nil {
-				return err
-			}
-			return s.Access.SetSignIn(ctx, in.Body.LocalSignIn, in.Body.HiddenIsLocal)
-		})
-	s.oidcRoutes(api, open)
+	s.oidcRoutes(api)
 }
 
 // requestIn gives a handler the request itself.

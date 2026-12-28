@@ -242,7 +242,7 @@ func (q *Queries) BoardByCode(ctx context.Context, arg BoardByCodeParams) (core.
 }
 
 const boardLeftovers = `-- name: BoardLeftovers :one
-SELECT CAST(EXISTS (SELECT 1 FROM events WHERE owner_id = ?1 AND payload ->> 'boardId' = CAST(?2 AS text)) AS boolean) AS used
+SELECT CAST(EXISTS (SELECT 1 FROM events WHERE owner_id = ?1 AND payload ->> 'boardId' = ?2) AS boolean) AS used
 `
 
 type BoardLeftoversParams struct {
@@ -250,6 +250,7 @@ type BoardLeftoversParams struct {
 	Board   string
 }
 
+// With a CAST around the board, SQLite doesn't use the index.
 func (q *Queries) BoardLeftovers(ctx context.Context, arg BoardLeftoversParams) (bool, error) {
 	row := q.db.QueryRowContext(ctx, boardLeftovers, arg.OwnerID, arg.Board)
 	var used bool

@@ -211,6 +211,8 @@ boards, and codes, and sees nothing of the others.
   ```sh
   docker compose exec app boardie add-team Linda
   ```
+- Everybody signs in, on every network. Teams don't see what is about the server: the setup, the
+  choice for the local network, and new versions. To hear of those, watch the releases on GitHub.
 - It needs a mail server, see `BOARDIE_SMTP_HOST` above. Whoever adds an email address gets a
   link and a code there to confirm it, so nobody can take the address of somebody else.
 - Everybody signs in, also on a local network. The sign-in settings and updates aren't in
@@ -371,8 +373,8 @@ It fails when there is no valid signature. This is optional, and Boardie runs wi
 
 ### Go back
 
-The database is brought up to date when the app starts. To go back to an older
-version, restore the backup you made before updating.
+The database is brought up to date when the app starts, and an older version refuses to
+start on it. To go back to that version, restore the backup you made before updating.
 
 A new major version of PostgreSQL can't read the old one's files. Make a
 backup, change the version in `compose.yaml`, remove the old database volume,

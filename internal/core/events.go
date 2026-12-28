@@ -88,6 +88,28 @@ func (e Event) For(person ID, sees func(board ID) bool) bool {
 	return true
 }
 
+// Moved returns the people who may see another board from then on, or one less.
+func (e Event) Moved() []ID {
+	switch e.Type {
+	case "board.created":
+		return []ID{e.Actor.PersonID}
+	case "board.removed":
+		return e.To
+	case "board.shared":
+		var people []ID
+		for _, c := range e.Changes {
+			if c.Kind == "member" {
+				people = append(people, c.ID)
+			}
+		}
+		return people
+	}
+	return nil
+}
+
+// Moves says whether a person is one of them.
+func (e Event) Moves(person ID) bool { return slices.Contains(e.Moved(), person) }
+
 // Change is the new value of one thing, or its removal.
 type Change struct {
 	Kind  string          `json:"kind" enum:"board,list,card,description,checklist,item,comment,history,attachment,agent,update,person,member,asking"`

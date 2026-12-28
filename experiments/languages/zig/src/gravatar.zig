@@ -8,7 +8,7 @@ const E = rules.Request.Error;
 
 /// The file for an email address, which leaves the server only as a hash. The caller checks that it is a
 /// picture. `at` has no slash at its end.
-pub fn picture(fetch: *Fetch, r: R, at: []const u8, email: []const u8) E![]const u8 {
+pub fn picture(fetch: *Fetch, r: R, at: []const u8, email: []const u8, teams: bool) E![]const u8 {
     var hash: [32]u8 = undefined;
     std.crypto.hash.sha2.Sha256.hash(try std.ascii.allocLowerString(r.a, email), &hash, .{});
     // Without d=404 it makes up a picture. Any rating will do, since it is their own.
@@ -19,19 +19,21 @@ pub fn picture(fetch: *Fetch, r: R, at: []const u8, email: []const u8) E![]const
         const left = std.Io.Clock.awake.now(r.io).durationTo(until).toSeconds();
         const answer = fetch.get(r, .{ .url = url, .accept = "image/*", .follow = false, .limit = 5 << 20, .seconds = @max(left, 1) }) catch |e| switch (e) {
             error.TooLarge => return r.fail(422, "That Gravatar is too large.", .{}),
-            else => return silent(r),
+            else => return silent(r, teams),
         };
         switch (answer.status) {
             200 => return answer.body,
-            301, 302, 303, 307, 308 => url = try near(r.a, first, url, answer.location) orelse return silent(r),
+            301, 302, 303, 307, 308 => url = try near(r.a, first, url, answer.location) orelse return silent(r, teams),
             404 => return r.fail(422, "Gravatar has no picture for {s}.", .{email}),
             else => return r.fail(424, "Gravatar gave no useful answer. Try again later.", .{}),
         }
     }
-    return silent(r);
+    return silent(r, teams);
 }
 
-fn silent(r: R) E {
+fn silent(r: R, teams: bool) E {
+    // The server isn't theirs to check then.
+    if (teams) return r.fail(424, "Gravatar can’t be reached. Try again later.", .{});
     return r.fail(424, "Gravatar can’t be reached. Check the server’s internet connection, or try again later.", .{});
 }
 

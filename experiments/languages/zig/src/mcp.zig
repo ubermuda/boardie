@@ -25,7 +25,7 @@ const latest = "2026-07-28";
 const older = "2025-11-25";
 
 const instructions =
-    \\Boardie is a kanban board app. A board has lists, a list has cards, and a card can have a Markdown description, checklists, comments and attachments.
+    \\Boardie is a kanban board app. A board has lists, a list has cards, and a card can have a Markdown description, links, checklists, comments and attachments.
     \\
     \\Start with list_boards, then get_board, which can read a single list, or find_cards. Give boards and cards by code, such as HOME-42, and lists by ID or name. To change several cards, or to comment on a card and move it, use update_cards once.
     \\
@@ -37,7 +37,9 @@ const instructions =
     \\
     \\When a card needs the person to try, decide, or do more than one thing, add a checklist with create_checklist, not a list in a comment: one thing per item, with what should happen. They tick the items.
     \\
-    \\When a card waits for the person, assign it to them, in the same update_cards that comments on it or moves it. A list such as "Waiting" doesn't tell them that it is theirs. Their name is the person in what list_boards and get_board answer. If somebody else has the card, leave it with them. When you go on with it after the answer, assign it to "me", which is you.
+    \\When you work on a card, leave a link to this discussion on it with add_link, so that the person can open it from there. Name it after what you do in it. Only if you know its address: https://claude.ai/code/ID with the ID that starts with session_, in Claude Code on the web or with Remote Control, and codex://threads/ID with CODEX_THREAD_ID from your shell in Codex. {[url]s}/agents.md says more. Add the pull request in the same way when there is one.
+    \\
+    \\When a card waits for the person, assign it to them, in the same update_cards that comments on it or moves it. A list such as "Waiting" doesn't tell them that it is theirs. Their name is the person in what list_boards and get_board answer. If somebody else has the card, leave it with them. When you go on with it after the answer, assign it to "me", which is you. assigned_cards has the cards you have on all boards. A list with done is one where the cards are done, whatever its name is.
     \\
     \\Prefer archiving to deleting: the archive can be undone, deleting can't. Only things in the archive can be deleted.
     \\
@@ -378,7 +380,8 @@ const tools = .{
     .{ .name = "list_boards", .kind = Kind.reads, .title = "List boards", .run = listBoards, .description = "Lists all boards that are not archived." },
     .{ .name = "get_board", .kind = Kind.reads, .title = "Get a board", .run = getBoard, .description = "Shows a board, or only some of its lists, with the cards in them. A list can leave out its older cards, unless you ask for it in lists. get_card shows everything on one card." },
     .{ .name = "find_cards", .kind = Kind.reads, .title = "Find cards", .run = findCards, .description = "Finds cards by words in their title, description, comments or checklists. At most 25, not from the archive." },
-    .{ .name = "get_card", .kind = Kind.reads, .title = "Get a card", .run = getCard, .description = "Shows everything on a card: description, checklists, comments and attachments. get_card_history has who changed it." },
+    .{ .name = "assigned_cards", .kind = Kind.reads, .title = "Get assigned cards", .run = assignedCards, .description = "Lists the cards that are assigned to you, from all boards, or with person those assigned to whoever connected you. Cards in lists that mean done are only counted." },
+    .{ .name = "get_card", .kind = Kind.reads, .title = "Get a card", .run = getCard, .description = "Shows everything on a card: description, links, checklists, comments and attachments. get_card_history has who changed it." },
     .{ .name = "get_card_history", .kind = Kind.reads, .title = "Get a card's history", .run = getHistory, .description = "Shows who changed a card and when, newest first, 50 at a time." },
     .{ .name = "get_earlier_description", .kind = Kind.reads, .title = "Get an earlier description", .run = getEarlier, .description = "Shows a card's description from before the change in a history entry." },
     .{ .name = "list_archive", .kind = Kind.reads, .title = "List the archive", .run = listArchive, .description = "Lists archived cards, lists and boards of all boards, latest first." },
@@ -386,7 +389,7 @@ const tools = .{
     .{ .name = "create_board", .kind = Kind.changes, .title = "Create a board", .run = createBoard, .description = "Creates a board. It starts with the lists To do, Doing and Done, unless you name others." },
     .{ .name = "update_board", .kind = Kind.repeats, .title = "Change a board", .run = updateBoard, .description = "Changes a board's name, color or code. Links with the old code keep working." },
     .{ .name = "create_list", .kind = Kind.changes, .title = "Add a list", .run = createList, .description = "Adds a list to a board." },
-    .{ .name = "update_list", .kind = Kind.repeats, .title = "Change a list", .run = updateList, .description = "Changes a list's name, color, card limit, how many cards show, or whether it starts collapsed." },
+    .{ .name = "update_list", .kind = Kind.repeats, .title = "Change a list", .run = updateList, .description = "Changes a list's name, color, card limit, how many cards show, whether those in it are done, or whether it starts collapsed." },
     .{ .name = "move_list", .kind = Kind.repeats, .title = "Move a list", .run = moveList, .description = "Moves a list to another place on its board." },
     // Cards
     .{ .name = "create_card", .kind = Kind.changes, .title = "Add a card", .run = createCard, .description = "Adds a card to a list." },
@@ -403,6 +406,8 @@ const tools = .{
     .{ .name = "update_checklist_item", .kind = Kind.repeats, .title = "Tick or change a checklist item", .run = updateItem, .description = "Ticks, unticks or rewrites a checklist item." },
     .{ .name = "delete_checklist_item", .kind = Kind.destroys, .title = "Delete a checklist item", .run = deleteItem, .description = "Deletes a checklist item, for good." },
     // Comments
+    .{ .name = "add_link", .kind = Kind.changes, .title = "Add a link", .run = addLink, .description = "Adds a link to a card, for a pull request, a page, or this discussion. The instructions of this server say where to find the address of a discussion. A card has each link once." },
+    .{ .name = "delete_link", .kind = Kind.destroys, .title = "Remove a link", .run = deleteLink, .description = "Removes a link from a card, for good." },
     .{ .name = "add_comment", .kind = Kind.changes, .title = "Add a comment", .run = addComment, .description = "Adds a comment to a card. To also move the card, use update_cards." },
     .{ .name = "get_attachment", .kind = Kind.reads, .title = "Get an attachment", .run = getAttachment, .description = "Shows what is in an attachment: an image, text, or the file itself. At most " ++ max_text ++ " MB; for a larger one it says how to download it." },
     .{ .name = "attach_file", .kind = Kind.changes, .title = "Attach a file", .run = attachFile, .description = "Attaches a file to a card, of at most " ++ max_text ++ " MB. Give what is in it as text, or as base64 for anything else." },
@@ -473,14 +478,15 @@ const List = struct {
     cardLimit: ?i64,
     showLast: ?i64,
     showDays: ?bool,
+    done: ?bool,
     collapsed: ?bool,
     cards: ?[]const Front = null,
     olderCards: ?i64 = null,
 
-    pub const about = .{ .showLast = "only this many cards show, the last that came in, or those of this many days with showDays", .olderCards = "how many older cards are left out here. Ask for this list in lists to get them too", .cards = "in the order shown, from top to bottom" };
+    pub const about = .{ .showLast = "only this many cards show, the last that came in, or those of this many days with showDays", .done = "the cards in it are done", .olderCards = "how many older cards are left out here. Ask for this list in lists to get them too", .cards = "in the order shown, from top to bottom" };
 
     fn of(l: m.List) List {
-        return .{ .id = l.id, .name = l.name, .color = l.color, .cardLimit = number(l.cardLimit), .showLast = number(l.showLast), .showDays = truth(l.showDays), .collapsed = truth(l.collapsed) };
+        return .{ .id = l.id, .name = l.name, .color = l.color, .cardLimit = number(l.cardLimit), .showLast = number(l.showLast), .showDays = truth(l.showDays), .done = truth(l.done), .collapsed = truth(l.collapsed) };
     }
 };
 const Front = struct {
@@ -525,6 +531,15 @@ const Item = struct {
 
     fn of(i: m.Item) Item {
         return .{ .id = i.id, .text = i.text, .done = i.done };
+    }
+};
+const Link = struct {
+    id: Id,
+    url: []const u8,
+    name: []const u8,
+
+    fn of(l: m.Link) Link {
+        return .{ .id = l.id, .url = l.url, .name = l.name };
     }
 };
 const Checklist = struct { id: Id, name: []const u8, items: ?[]const Item };
@@ -673,6 +688,41 @@ fn findCards(x: Agent, in: struct {
     return .{ .cards = out, .more = truth(f.more) };
 }
 
+const Assigned = struct {
+    cards: []const struct {
+        code: []const u8,
+        title: []const u8,
+        url: []const u8,
+        list: []const u8,
+        board: []const u8,
+        assignedAt: m.Time,
+        lastComment: ?struct { author: []const u8, text: []const u8, at: m.Time },
+
+        pub const about = .{ .url = its_page, .lastComment = "the start of the last comment, unless whoever has the card wrote it" };
+    },
+    done: ?[]const struct { board: []const u8, list: []const u8, count: i64 },
+    more: ?bool,
+
+    pub const about = .{ .cards = "what was assigned or commented on last comes first", .done = "how many more are in lists for cards that are done", .more = "there are others, older than these" };
+};
+
+fn assignedCards(x: Agent, in: struct {
+    person: bool = false,
+
+    pub const about = .{ .person = "what is assigned to the person who connected you, instead of to you" };
+}) E!Assigned {
+    const r = x.r;
+    const all = try x.app.boards.assigned(r, x.actor, in.person, "");
+    const cards = try r.a.alloc(std.meta.Child(@FieldType(Assigned, "cards")), all.cards.len);
+    for (all.cards, cards) |c, *o| {
+        o.* = .{ .code = c.code, .title = c.title, .url = try x.url(c.code), .list = c.listName, .board = c.boardName, .assignedAt = c.assignedAt orelse c.createdAt, .lastComment = null };
+        if (c.lastComment) |s| o.lastComment = .{ .author = try s.author.to(r.a, x.actor.person), .text = s.text, .at = s.createdAt };
+    }
+    const done = try r.a.alloc(std.meta.Elem(std.meta.Child(@FieldType(Assigned, "done"))), all.done.len);
+    for (all.done, done) |d, *o| o.* = .{ .board = d.boardName, .list = d.listName, .count = d.count };
+    return .{ .cards = cards, .done = if (done.len > 0) done else null, .more = all.more };
+}
+
 const File = struct {
     id: Id,
     name: []const u8,
@@ -697,10 +747,11 @@ const Card = struct {
     assignee: ?[]const u8,
     description: ?[]const u8,
     checklists: ?[]const Checklist,
+    links: ?[]const Link,
     comments: ?[]const Comment,
     attachments: ?[]const File,
 
-    pub const about = .{ .code = as_id, .url = its_page, .list = "name of its list", .description = "Markdown", .comments = "oldest first", .attachments = "get_attachment shows what is in them" };
+    pub const about = .{ .code = as_id, .url = its_page, .list = "name of its list", .description = "Markdown", .links = "to discussions, pull requests, and other pages, newest first", .comments = "oldest first", .attachments = "get_attachment shows what is in them" };
 };
 
 fn getCard(x: Agent, in: struct { cardId: Id }) E!Card {
@@ -725,6 +776,7 @@ fn getCard(x: Agent, in: struct { cardId: Id }) E!Card {
         .assignee = try x.assignee(c.assignee),
         .description = some(u8, v.description),
         .checklists = some(Checklist, checklists),
+        .links = some(Link, try each(r, Link, v.links)),
         .comments = some(Comment, try eachFor(x, Comment, v.comments)),
         .attachments = some(File, try each(r, File, v.attachments)),
     };
@@ -817,6 +869,7 @@ fn updateBoard(x: Agent, in: struct {
 
 const show_last = "show only the last cards, for a list such as Done. The older ones are hidden, not archived";
 const show_days = "showLast counts days instead of cards";
+const are_done = "the cards in it are done, so nobody still has to do them";
 
 fn createList(x: Agent, in: struct {
     after: ?Id = null,
@@ -827,10 +880,11 @@ fn createList(x: Agent, in: struct {
     cardLimit: i64 = 0,
     showLast: i64 = 0,
     showDays: bool = false,
+    done: bool = false,
 
-    pub const about = .{ .showLast = show_last, .showDays = show_days, .boardId = "ID or code, such as HOME", .color = list_colors, .cardLimit = "the list is highlighted when it has more cards than this" };
+    pub const about = .{ .showLast = show_last, .showDays = show_days, .done = are_done, .boardId = "ID or code, such as HOME", .color = list_colors, .cardLimit = "the list is highlighted when it has more cards than this" };
 }) E!List {
-    return .of(try x.save(Tx.createList, .{ in.boardId, m.NewList{ .after = in.after, .first = in.first, .name = in.name, .cardLimit = in.cardLimit, .showLast = in.showLast, .showDays = in.showDays, .color = if (in.color.len > 0) try x.color(m.ListColor, in.color) else .none } }));
+    return .of(try x.save(Tx.createList, .{ in.boardId, m.NewList{ .after = in.after, .first = in.first, .name = in.name, .cardLimit = in.cardLimit, .showLast = in.showLast, .showDays = in.showDays, .done = in.done, .color = if (in.color.len > 0) try x.color(m.ListColor, in.color) else .none } }));
 }
 
 fn updateList(x: Agent, in: struct {
@@ -840,11 +894,12 @@ fn updateList(x: Agent, in: struct {
     cardLimit: ?i64 = null,
     showLast: ?i64 = null,
     showDays: ?bool = null,
+    done: ?bool = null,
     collapsed: ?bool = null,
 
-    pub const about = .{ .showLast = show_last ++ ". 0 shows all", .showDays = show_days, .color = list_colors, .cardLimit = "0 removes the limit", .collapsed = "for browsers that have not shown the list yet, the others remember their own" };
+    pub const about = .{ .showLast = show_last ++ ". 0 shows all", .showDays = show_days, .done = are_done, .color = list_colors, .cardLimit = "0 removes the limit", .collapsed = "for browsers that have not shown the list yet, the others remember their own" };
 }) E!List {
-    return .of(try x.save(Tx.updateList, .{ in.listId, m.ListPatch{ .name = in.name, .color = if (in.color) |c| try x.color(m.ListColor, c) else null, .cardLimit = in.cardLimit, .showLast = in.showLast, .showDays = in.showDays, .collapsed = in.collapsed } }));
+    return .of(try x.save(Tx.updateList, .{ in.listId, m.ListPatch{ .name = in.name, .color = if (in.color) |c| try x.color(m.ListColor, c) else null, .cardLimit = in.cardLimit, .showLast = in.showLast, .showDays = in.showDays, .done = in.done, .collapsed = in.collapsed } }));
 }
 
 fn moveList(x: Agent, in: struct { after: ?Id = null, first: bool = false, listId: Id }) E!Done {
@@ -1052,6 +1107,21 @@ fn attachFile(x: Agent, in: struct {
 
 fn deleteAttachment(x: Agent, in: FileId) E!Done {
     try x.app.attachments.delete(x.r, x.actor, "", in.attachmentId);
+    return .{};
+}
+
+fn addLink(x: Agent, in: struct {
+    cardId: Id,
+    url: []const u8,
+    name: []const u8 = "",
+
+    pub const about = .{ .url = "starts with https:// or http://, or is a ChatGPT discussion such as codex://threads/ID", .name = "what people read. Left out, it is the title of the page. Give one for a discussion, because its page needs a sign-in" };
+}) E!Link {
+    return .of(try x.app.boards.createLink(x.r, x.actor, "", in.cardId, .{ .url = in.url, .name = in.name }));
+}
+
+fn deleteLink(x: Agent, in: struct { linkId: Id }) E!Done {
+    try x.save(Tx.deleteLink, .{in.linkId});
     return .{};
 }
 

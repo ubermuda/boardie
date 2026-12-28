@@ -8,12 +8,13 @@ const E = db.Error;
 
 /// Tables that others refer to come first. The one called install isn't here: each database has its own.
 const tables = [_][]const u8{
-    "account",          "people",       "pictures",      "reset_links",     "browsers",
-    "secrets",          "sessions",     "agents",        "boards",          "board_codes",
-    "board_people",     "lists",        "cards",         "checklists",      "checklist_items",
-    "comments",         "card_history", "attachments",   "streams",         "events",
-    "event_things",     "unseen",       "oauth_clients", "oauth_documents", "oauth_requests",
-    "oauth_challenges", "oauth_grants", "updates",       "seats",
+    "account",         "people",         "pictures",         "reset_links",  "browsers",
+    "secrets",         "sessions",       "agents",           "paused_teams", "boards",
+    "board_codes",     "board_people",   "lists",            "cards",        "checklists",
+    "checklist_items", "links",          "comments",         "card_history", "attachments",
+    "streams",         "events",         "event_things",     "unseen",       "oauth_clients",
+    "oauth_documents", "oauth_requests", "oauth_challenges", "oauth_grants", "updates",
+    "seats",
 };
 
 const Kind = enum { text, json, number, truth, time, bytes };

@@ -12,7 +12,7 @@ does all that the Go server does, for a comparison of two complete servers: see 
   translated to Go. `go-tuned` keeps prepared statements, and makes the text of an event once instead
   of once for everybody who follows.
 - `load/`: asks for things and measures.
-- `check.mjs`: makes the same 361 calls to the Go server and another one, and compares every answer, the
+- `check.mjs`: makes the same 407 calls to the Go server and another one, and compares every answer, the
   live stream, and what is in the database afterwards.
 - `moment.mjs`: connects agents under a picked name while that person adds their first password,
   and changes a password twice at once.
@@ -58,7 +58,7 @@ tests that reach into the Go app itself (its clock, its log, or its network) fai
 
 ## How far the Zig version goes
 
-It does what the Go server does, several people and several teams (`BOARDIE_TEAMS`) with their limits and confirmed email addresses (ADR-022), and the seats and invites of a hosted beta (ADR-023) included: signing in, OpenID Connect, agents that are
+It does what the Go server does, several people and several teams (`BOARDIE_TEAMS`) with their limits and confirmed email addresses (ADR-022), and the seats and invites of a hosted beta (ADR-023), links, "For you", and pausing a team included: signing in, OpenID Connect, agents that are
 approved in the browser, MCP, attachments in a folder or S3 with previews, email, the check for
 updates, pictures from Gravatar, the reference at `/api`, `/agents.md`, both databases with their migrations, and the server's
 own commands. It takes over a database that the Go server made. It uses no Zig library but the standard
@@ -83,6 +83,9 @@ one, so what a library does in Go had to be written here:
 - `mcp.zig`: the protocol, and the descriptions of the tools, made from the types of their functions.
 - `fetch.zig`: requests to other servers, with a time limit and no way into the private network. Only a few
   wait for one at a time. `description.zig`: what a program says about itself at its web address.
+- `titles.zig`: asks a page that a card links to for its title, with the same rules as Go. `url.zig` reads
+  addresses the way Go does, and `page.zig` finds the title in a page, whatever letters it is written in.
+  `entities.txt` has the names of characters in HTML, from Go's library.
 - `files.zig`: attachments in a folder or S3. `image.zig`: previews.
 - `storage.zig`: how much a team may store, added up in memory.
 - `beta.zig`: everything that only a hosted beta needs. The rest only knows it as a `Door`, as in Go.
@@ -101,6 +104,10 @@ What is not the same:
 - With several servers on one PostgreSQL, a comment that comes in through another server doesn't end the sign
   that its author is writing. It goes away by itself.
 - A file under 64 KB is read before it is checked whether somebody may add it.
+- Titles of pages: none for an address with letters outside ASCII in its host, for a page that only speaks
+  HTTP/2, or for one in UTF-16 or ISO-2022-JP. The link is then named after its site. When the address
+  of this install has such letters, no page with an `xn--` address is asked. Broken text in Chinese,
+  Japanese, or Korean encodings can look different. At most 4 pages are asked at a time for each person, and 32 for everybody.
 - Email: only the usual ways to sign in to a mail server.
 - `licenses.txt` lists what is in the Go server, followed by what is only in this one.
 - It has limits that Go doesn't have, to keep its memory small: 10,000 connections that wait, 10,000 that

@@ -240,7 +240,7 @@ pub fn four(s: []const u8) ?[4]u8 {
 
 /// A path without its dots, from where another one is.
 fn steps(a: Allocator, base: []const u8, to: []const u8) Allocator.Error![]const u8 {
-    const full = if (to.len == 0) base else if (to[0] == '/') to else try std.mem.concat(a, u8, &.{ base[0 .. if (std.mem.findScalarLast(u8, base, '/')) |i| i + 1 else 0], to });
+    const full = if (to.len == 0) base else if (to[0] == '/') to else try std.mem.concat(a, u8, &.{ base[0..if (std.mem.findScalarLast(u8, base, '/')) |i| i + 1 else 0], to });
     if (full.len == 0) return "";
     var out: std.ArrayList(u8) = try .initCapacity(a, full.len + 2);
     out.appendAssumeCapacity('/');

@@ -202,9 +202,9 @@ const near = ranges(&.{ "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64
 
 /// Addresses that look public and aren't: they are for one network, for tests, or have another address in them.
 const closed = ranges(&.{
-    "0.0.0.0/8",    "10.0.0.0/8",     "100.64.0.0/10",  "127.0.0.0/8",   "169.254.0.0/16",  "172.16.0.0/12",  "192.0.0.0/24", "192.0.2.0/24",
-    "192.88.99.0/24", "192.168.0.0/16", "198.18.0.0/15",  "198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/3",
-    "2001::/23",    "2001:db8::/32",  "2002::/16",      "3fff::/20",
+    "0.0.0.0/8",      "10.0.0.0/8",     "100.64.0.0/10", "127.0.0.0/8",     "169.254.0.0/16", "172.16.0.0/12", "192.0.0.0/24", "192.0.2.0/24",
+    "192.88.99.0/24", "192.168.0.0/16", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/3",   "2001::/23",    "2001:db8::/32",
+    "2002::/16",      "3fff::/20",
 });
 
 /// Every address of IPv6 that is given out. The rest is for something else.
@@ -293,21 +293,21 @@ const testing = std.testing;
 test "addresses that a name may have" {
     const mine = [_]Range{ Range.parse("8.8.4.4/24").?, Range.parse("2a02:1234:5:6::10/64").? };
     for ([_]struct { []const u8, bool, bool }{
-        .{ "93.184.215.14", true, true },    .{ "2606:4700::1111", true, true }, .{ "::ffff:93.184.215.14", true, true },
-        .{ "10.0.0.1", false, true },        .{ "172.20.0.2", false, true },     .{ "192.168.1.1", false, true },
-        .{ "100.101.1.2", false, true },     .{ "fd12::1", false, true },        .{ "::ffff:192.168.1.1", false, true },
-        .{ "127.0.0.1", false, false },      .{ "127.1.2.3", false, false },     .{ "::1", false, false },
-        .{ "::ffff:127.0.0.1", false, false }, .{ "0.0.0.0", false, false },     .{ "::", false, false },
-        .{ "169.254.169.254", false, false }, .{ "100.100.100.200", false, false }, .{ "fd00:ec2::254", false, false },
-        .{ "fe80::1", false, false },        .{ "fe80::1%eth0", false, false },  .{ "224.0.0.1", false, false },
-        .{ "255.255.255.255", false, false }, .{ "ff02::1", false, false },      .{ "198.18.0.1", false, false },
-        .{ "192.0.2.1", false, false },      .{ "64:ff9b::a00:1", false, false }, .{ "2002:a00:1::", false, false },
-        .{ "2001::1", false, false },        .{ "::a00:1", false, false },       .{ "fec0::1", false, false },
-        .{ "8.8.4.4", false, false },        .{ "::ffff:8.8.4.4", false, false }, .{ "2a02:1234:5:6::10", false, false },
+        .{ "93.184.215.14", true, true },      .{ "2606:4700::1111", true, true },   .{ "::ffff:93.184.215.14", true, true },
+        .{ "10.0.0.1", false, true },          .{ "172.20.0.2", false, true },       .{ "192.168.1.1", false, true },
+        .{ "100.101.1.2", false, true },       .{ "fd12::1", false, true },          .{ "::ffff:192.168.1.1", false, true },
+        .{ "127.0.0.1", false, false },        .{ "127.1.2.3", false, false },       .{ "::1", false, false },
+        .{ "::ffff:127.0.0.1", false, false }, .{ "0.0.0.0", false, false },         .{ "::", false, false },
+        .{ "169.254.169.254", false, false },  .{ "100.100.100.200", false, false }, .{ "fd00:ec2::254", false, false },
+        .{ "fe80::1", false, false },          .{ "fe80::1%eth0", false, false },    .{ "224.0.0.1", false, false },
+        .{ "255.255.255.255", false, false },  .{ "ff02::1", false, false },         .{ "198.18.0.1", false, false },
+        .{ "192.0.2.1", false, false },        .{ "64:ff9b::a00:1", false, false },  .{ "2002:a00:1::", false, false },
+        .{ "2001::1", false, false },          .{ "::a00:1", false, false },         .{ "fec0::1", false, false },
+        .{ "8.8.4.4", false, false },          .{ "::ffff:8.8.4.4", false, false },  .{ "2a02:1234:5:6::10", false, false },
         .{ "168.63.129.16", false, false },
         // Next to this server, and further away.
-        .{ "2a02:1234:5:6::1", false, true }, .{ "8.8.4.1", false, true },
-        .{ "2a02:1234:5:7::1", true, true }, .{ "8.8.8.8", true, true },
+           .{ "2a02:1234:5:6::1", false, true }, .{ "8.8.4.1", false, true },
+        .{ "2a02:1234:5:7::1", true, true },   .{ "8.8.8.8", true, true },
     }) |x| {
         errdefer std.debug.print("{s}\n", .{x[0]});
         const a = Address.parse(x[0]).?;
@@ -326,13 +326,15 @@ test "pages that may be asked" {
     defer arena.deinit();
     const g: Gate = .{ .which = .public, .own = "boardie.example.org" };
     for ([_]struct { []const u8, bool }{
-        .{ "https://example.com/a?b", true },              .{ "http://example.com:80", true },
-        .{ "https://example.com:443/", true },             .{ "https://example.com:8443/", false },
-        .{ "http://example.com:22/", false },              .{ "ftp://example.com/", false },
-        .{ "https://a:b@example.com/", false },            .{ "https://boardie.example.org/b/HOME", false },
-        .{ "https://BOARDIE.example.org./", false },       .{ "https://boardie。example。org/", false },
-        .{ "https://ｂｏａｒｄｉｅ.example.org。/", false }, .{ "https://boar%C2%ADdie.example.org/", false },
-        .{ "https://a_b.example.org/", true },             .{ "https://xn--gre-6ka8i.example.org/", true },
+        .{ "https://example.com/a?b", true },             .{ "http://example.com:80", true },
+        .{ "https://example.com:443/", true },            .{ "https://example.com:8443/", false },
+        .{ "http://example.com:22/", false },             .{ "ftp://example.com/", false },
+        .{ "https://a:b@example.com/", false },           .{ "https://boardie.example.org/b/HOME", false },
+        .{ "https://BOARDIE.example.org./", false },
+        .{ "https://boardie。example。org/", false },
+        .{ "https://ｂｏａｒｄｉｅ.example.org。/", false },
+        .{ "https://boar%C2%ADdie.example.org/", false }, .{ "https://a_b.example.org/", true },
+        .{ "https://xn--gre-6ka8i.example.org/", true },
     }) |x| {
         errdefer std.debug.print("{s}\n", .{x[0]});
         try testing.expectEqual(x[1], g.page(try .parse(arena.allocator(), x[0])));
@@ -397,7 +399,7 @@ test "titles of pages" {
         }
 
         fn answer(_: *Pages, head: []const u8, w: *Io.Writer) !void {
-            const at = head[4 .. std.mem.findScalarPos(u8, head, 4, ' ').?];
+            const at = head[4..std.mem.findScalarPos(u8, head, 4, ' ').?];
             const mark = std.mem.findScalar(u8, at, '?') orelse at.len;
             const path = at[0..mark];
             const is = struct {

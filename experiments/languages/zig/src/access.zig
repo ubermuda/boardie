@@ -266,8 +266,10 @@ pub const Access = struct {
         if (!p.canSignIn() and !p.invited() and !a.skips()) return r.fail(422, "You couldn’t get in any more. Add an email and password first.", .{});
     }
 
+    const everybody_signs_in = "Everybody signs in here, on every network.";
+
     pub fn setSignIn(t: *Tx, p: SignInPatch) E!void {
-        var a = try store.account(t.c, t.r) orelse return t.r.fail(403, "Everybody signs in here, on every network.", .{});
+        var a = try store.account(t.c, t.r) orelse return t.r.fail(403, everybody_signs_in, .{});
         const owner = try store.thePerson(t.c, t.r, a.owner);
         if (p.localSignIn) |v| a.local_sign_in = @tagName(v);
         if (p.hiddenIsLocal) |v| {
@@ -334,7 +336,7 @@ pub const Access = struct {
         const r = t.r;
         const name = try rules.joined(r.a, f.name);
         if (name.len == 0) return r.fail(422, "Enter a name.", .{});
-        try r.length("The name", name, 40);
+        try nameFits(r, name, 40);
         const small = try rules.lower(r.a, name);
         var others: std.ArrayList([]const u8) = .empty;
         for (try store.people(t.c, r, owner)) |p| {
@@ -439,19 +441,19 @@ pub const Access = struct {
         return !a.automated() and eql(u8, a.person, a.owner);
     }
 
-    fn onlyOwner(r: R) E {
-        return r.fail(403, "Only the owner of this Boardie can do that.", .{});
+    fn onlyOwner(x: *const Access, r: R) E {
+        return r.fail(403, "Only the owner of {s} can do that.", .{if (x.teams) "your team" else "this Boardie"});
     }
 
     /// Refuses whoever can't invite people at all.
     fn mayInvite(x: *const Access, t: *Tx) E!void {
         const everybody = if (x.door) |d| d.invites else false;
-        if (t.actor.automated() or !(everybody or isOwner(t.actor))) return onlyOwner(t.r);
+        if (t.actor.automated() or !(everybody or isOwner(t.actor))) return x.onlyOwner(t.r);
     }
 
     /// Refuses when somebody isn't the actor's to remove, or to make a new link for.
-    fn mayManage(t: *Tx, p: store.Person) E!void {
-        if (!isOwner(t.actor) and !(p.by(t.actor.person) and p.invited())) return onlyOwner(t.r);
+    fn mayManage(x: *const Access, t: *Tx, p: store.Person) E!void {
+        if (!isOwner(t.actor) and !(p.by(t.actor.person) and p.invited())) return x.onlyOwner(t.r);
     }
 
     /// Refuses when the actor can't invite anybody else. Whoever was removed doesn't count.
@@ -476,6 +478,47 @@ pub const Access = struct {
         try store.insertPerson(t.c, r, p, &hash(code));
         try tellOf(t, "person.added", p.ref);
         return .{ .person = p, .code = code };
+    }
+
+    /// The ID of the owner of the team that somebody is on. It is for whoever runs the server, because it finds
+    /// people in every team.
+    pub fn teamOf(x: *Access, r: R, email: []const u8) E!m.Id {
+        const c = try x.b.db.read(r);
+        defer x.b.db.done(r, c);
+        const p = try store.personByEmail(c, r, rules.trim(email)) orelse return r.fail(404, "Nobody here has the email address {s}.", .{email});
+        return p.owner;
+    }
+
+    /// Keeps a team out until it is resumed. Its people can sign in, and see only that it is paused, and its
+    /// agents and scripts are refused. Nothing is deleted. Pausing it again replaces the message.
+    pub fn pauseTeam(x: *Access, r: R, owner: m.Id, message: []const u8) E!void {
+        if (!x.teams) return r.fail(422, "Only a team can be paused, and this Boardie is for one team. BOARDIE_TEAMS=true is for several.", .{});
+        const clean = rules.trim(message);
+        if (rules.nth(clean, 500) != null) return r.fail(422, "The message can’t be longer than 500 characters.", .{});
+        if (!rules.savable(clean)) return r.fail(422, not_savable, .{});
+        return x.b.write(r, putPause, .{ owner, store.Pause{ .message = if (clean.len > 0) clean else null, .at = r.now() } });
+    }
+
+    fn putPause(t: *Tx, owner: m.Id, p: store.Pause) E!void {
+        try store.pauseTeam(t.c, t.r, owner, p);
+        t.recheck = true;
+    }
+
+    /// Does nothing when the team isn't paused.
+    pub fn resumeTeam(x: *Access, r: R, owner: m.Id) E!void {
+        return x.b.write(r, endPause, .{owner});
+    }
+
+    fn endPause(t: *Tx, owner: m.Id) E!void {
+        try store.resumeTeam(t.c, t.r, owner);
+    }
+
+    /// Why a team can't use its boards now, or null. Without several teams, this asks nobody.
+    pub fn paused(x: *Access, r: R, owner: m.Id) E!?store.Pause {
+        if (!x.teams) return null;
+        const c = try x.b.db.read(r);
+        defer x.b.db.done(r, c);
+        return store.teamPause(c, r, owner);
     }
 
     /// Makes a new team, whose owner can come in with the link, once, for a week. It is for whoever runs an
@@ -509,7 +552,7 @@ pub const Access = struct {
         try x.mayInvite(t);
         if (isOwner(t.actor)) try browsers.mustKnowOwner(t.c, r, owner);
         var p = try store.personOf(t.c, r, owner, try rules.clean(r.a, id));
-        try mayManage(t, p);
+        try x.mayManage(t, p);
         if (p.owns() or (p.canSignIn() and !lockedOut(p, x.issuer))) return r.fail(409, "{s} can already sign in.", .{p.ref.name});
         if (!p.canSignIn() and (p.invite_until == null or p.invite_until.?.us < r.now().us)) if (x.door) |d| try d.take(t);
         const code = try newInvite(r);
@@ -675,8 +718,8 @@ pub const Access = struct {
         try x.mayInvite(t);
         if (x.door != null) try store.lockTeam(t.c, t.r, t.actor.owner);
         const p = try store.personOf(t.c, t.r, t.actor.owner, try rules.clean(t.r.a, id));
-        try mayManage(t, p);
-        if (p.owns()) return t.r.fail(409, "This Boardie is yours, so you can’t be removed.", .{});
+        try x.mayManage(t, p);
+        if (p.owns()) return t.r.fail(409, "This {s} is yours, so you can’t be removed.", .{if (x.teams) "team" else "Boardie"});
         try t.leaveAll(p.ref);
         try store.removePerson(t.c, t.r, p.ref.id, t.r.now());
         var w = t.begin("person.removed");
@@ -691,6 +734,7 @@ pub const Access = struct {
     /// The owner can change how people sign in with it: it is both or neither.
     /// Nobody, when the address has to be confirmed first.
     pub fn addPassword(x: *Access, r: R, a: boards.Actor, email: []const u8, email_code: []const u8, password: []const u8, sign_in: SignInPatch) E!?store.Person {
+        if (x.teams and (sign_in.localSignIn != null or sign_in.hiddenIsLocal != null)) return r.fail(403, everybody_signs_in, .{});
         const clean = try cleanEmail(r, email);
         var missing = false;
         const proof: Proof = .{ .x = x, .code = email_code, .missing = &missing };
@@ -1008,8 +1052,15 @@ pub const Access = struct {
     fn cleanName(r: R, name: []const u8) E![]const u8 {
         const out = try rules.joined(r.a, name);
         if (out.len == 0) return r.fail(422, "Give the agent or script a name.", .{});
-        try r.length("The name", out, 80);
+        try nameFits(r, out, 80);
         return out;
+    }
+
+    const not_savable = "This contains characters that can’t be saved.";
+
+    fn nameFits(r: R, name: []const u8, max: usize) E!void {
+        if (rules.nth(name, max) != null) return r.fail(422, "The name can’t be longer than {d} characters.", .{max});
+        if (!rules.savable(name)) return r.fail(422, not_savable, .{});
     }
 
     fn free(r: R, all: []const m.Agent, name: []const u8, except: ?usize) E!void {
@@ -1175,6 +1226,7 @@ pub const Access = struct {
         const g = k.agent;
         // Not a sign-in problem: one that is told to sign in again would lose what it has.
         if (g.paused) return r.fail(403, "Your access is paused. Only {s} can resume it, in Settings, under “Agents and scripts”.", .{k.whose.ref.name});
+        if (try x.paused(r, k.whose.owner) != null) return r.fail(403, "Your access is paused, because the whole team’s is. Its people see why when they open Boardie.", .{});
         const now = r.now();
         if (g.lastActiveAt == null or now.us - g.lastActiveAt.?.us > 60_000_000) try x.b.write(r, touch, .{ g.id, now });
         return .{ .owner = k.whose.owner, .person = k.whose.ref.id, .person_name = k.whose.ref.name, .agent = g.id, .name = g.name, .color = g.color, .icon = g.icon, .read_only = g.readOnly };

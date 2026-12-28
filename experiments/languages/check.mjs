@@ -69,6 +69,16 @@ const calls = [
   // Comments
   ['POST', `/api/v1/cards/${id(200)}/comments`, { id: id(500), text: ' Some `code`\n\n> quoted\n\n```\nfence\n```\n' + 'long text here '.repeat(20) }], ['PATCH', '/api/v1/comments/' + id(500), { text: 'Shorter' }], ['PATCH', '/api/v1/comments/' + id(500), { text: 'Shorter' }], ['POST', `/api/v1/cards/${id(200)}/comments`, { id: id(501), text: 'Second' }], ['DELETE', '/api/v1/comments/' + id(501)], ['POST', `/api/v1/cards/${id(200)}/comments`, { text: '  ' }],
   ['GET', '/api/v1/cards/' + id(200)],
+  // Links. Nothing is asked for a title: BOARDIE_LINK_TITLES is off here.
+  ...[{ id: id(700), url: 'https://github.com/ubermuda/boardie/pull/1' }, { id: id(701), url: ' https://example.com/a?b=c#d ', name: '  A   name ' }, { url: 'https://github.com/ubermuda/boardie/pull/1', name: 'Again' }, { id: id(700), url: 'https://example.com/other' }, { id: id(702), url: 'codex://threads/0190a000-0000-7000-8000-000000000001' }, { id: id(703), url: 'https://claude.ai/chat/x' }, { id: id(704), url: 'http://EXAMPLE.com:80/É ü' },
+    { url: 'javascript:alert(1)' }, { url: 'ftp://example.com' }, { url: '' }, { url: 'https://' }, { url: 'https://example.com/' + 'x'.repeat(3000) }, { url: 'https://example.com/n', name: 'x'.repeat(600) }, {}].map((body) => ['POST', `/api/v1/cards/${id(200)}/links`, body]),
+  ['POST', `/api/v1/cards/${B.codes[1]}/links`, { id: id(705), url: 'https://example.com' }], ['POST', `/api/v1/cards/${id(9)}/links`, { url: 'https://example.com' }], ['POST', `/api/v1/cards/${id(200)}/links/title`, { url: 'https://example.com/x' }], ['POST', `/api/v1/cards/${id(200)}/links/title`, { url: 'x' }],
+  ['GET', '/api/v1/cards/' + id(200)], ['DELETE', '/api/v1/links/' + id(701)], ['DELETE', '/api/v1/links/' + id(701)], ['DELETE', '/api/v1/links/x'], ['GET', '/api/v1/cards/' + id(200)], ['GET', `/api/v1/cards/${id(200)}/history`],
+  // What is assigned to you, and lists that mean done
+  ...['', '?person=true', `?list=${B.lists[0]}`, `?person=true&list=${id(9)}`, '?list=x', '?person=maybe'].map((x) => ['GET', '/api/v1/cards/assigned' + x]),
+  ['PATCH', '/api/v1/cards', { cards: [{ cardId: big.cards[5], assignee: 'Sam' }, { cardId: big.cards[6], assignee: 'Sam' }, { cardId: B.cards[2], assignee: 'Sam' }, { cardId: big.cards[7], assignee: 'me' }] }], ['POST', `/api/v1/cards/${big.cards[5]}/comments`, { text: 'For you, **Sam**\n\n- one' }],
+  ['PATCH', '/api/v1/lists/' + B.lists[2], { done: true }], ['PATCH', '/api/v1/lists/' + B.lists[2], { done: true }], ['PATCH', '/api/v1/lists/' + big.lists[0], { done: true }], ['PATCH', '/api/v1/lists/' + big.lists[0], { done: 'yes' }], ['POST', `/api/v1/boards/${B.id}/lists`, { id: id(120), name: 'Finished', done: true }],
+  ...['', '?person=true', `?person=true&list=${big.lists[0]}`, `?person=true&list=${B.lists[2]}`].map((x) => ['GET', '/api/v1/cards/assigned' + x]), ['GET', '/api/v1/cards/assigned', undefined, person], ['GET', '/for-you', undefined, person], ['GET', '/for-you', undefined, { Authorization: '' }], ['PATCH', '/api/v1/lists/' + big.lists[0], { done: false }], ['GET', '/api/v1/boards/' + B.id],
   // Finding, archive, activity
   ['GET', '/api/v1/cards?text=uno'], ['GET', '/api/v1/cards?text=dos+NEW'], ['GET', '/api/v1/cards?text=normal+card&board=' + big.code], ['GET', '/api/v1/cards?text=%C3%89'], ['GET', '/api/v1/cards?text='], ['GET', '/api/v1/cards'],
   ['POST', `/api/v1/cards/${id(202)}/archive`], ['POST', `/api/v1/cards/${id(202)}/archive`], ['PATCH', '/api/v1/cards/' + id(202), { title: 'x' }], ['POST', `/api/v1/cards/${id(202)}/restore`], ['POST', `/api/v1/cards/${id(202)}/restore`],
@@ -134,7 +144,7 @@ function plain(seen, text) {
 k.edge = new Date().getTime().toString(16).padStart(12, '0').replace(/^(.{8})(.{4})$/, '$1-$2')
 
 async function run(name, port) {
-  const s = await start(name, port, { env: { BOARDIE_GRAVATAR_URL: `http://127.0.0.1:${gravatar.address().port}/avatar/` } }), seen = new Map(), log = [], told = [], some = [], reset = []
+  const s = await start(name, port, { env: { BOARDIE_LINK_TITLES: 'off', BOARDIE_GRAVATAR_URL: `http://127.0.0.1:${gravatar.address().port}/avatar/` } }), seen = new Map(), log = [], told = [], some = [], reset = []
   s.key = k.key
   const seq = (await s.send('GET', '/api/v1/boards/' + B.id)).json.seq
   const ends = [follow(s, '?after=' + seq, (e) => told.push(e)), follow(s, `?after=${seq - 60}&board=${big.code}`, (e) => some.push(e)), follow(s, '?after=99999999', (e) => reset.push(e))]
@@ -170,9 +180,9 @@ async function run(name, port) {
   const events = [...told, ...some, ...reset].map((e) => plain(seen, JSON.stringify({ ...e, data: e.data && sorted(JSON.parse(e.data))})))
   await s.stop()
   const db = new DatabaseSync(s.data + '/boardie.db'), rows = []
-  for (const t of ['boards', 'board_codes', 'lists', 'cards', 'checklists', 'checklist_items', 'comments', 'card_history', 'streams', 'events', 'people', 'board_people', 'unseen', 'agents', 'browsers']) for (const r of db.prepare(`SELECT * FROM ${t} ORDER BY ${t === 'events' ? 'seq' : 'rowid'}`.replace(/(streams|board_people|unseen) ORDER BY rowid/, '$1')).all()) {
+  for (const t of ['boards', 'board_codes', 'lists', 'cards', 'checklists', 'checklist_items', 'comments', 'links', 'card_history', 'streams', 'events', 'people', 'board_people', 'unseen', 'agents', 'browsers']) for (const r of db.prepare(`SELECT * FROM ${t} ORDER BY ${t === 'events' ? 'seq' : 'rowid'}`.replace(/(streams|board_people|unseen) ORDER BY rowid/, '$1')).all()) {
     if (r.payload) r.payload = sorted(JSON.parse(r.payload))
-    for (const c of ['created_at', 'at', 'archived_at', 'in_list_since', 'edited_at', 'last_active_at', 'invite_until', 'removed_at']) if (typeof r[c] === 'number' && r[c] / 1000 > Date.parse(began)) r[c] = 'NOW'
+    for (const c of ['created_at', 'at', 'archived_at', 'in_list_since', 'assigned_at', 'edited_at', 'last_active_at', 'invite_until', 'removed_at']) if (typeof r[c] === 'number' && r[c] / 1000 > Date.parse(began)) r[c] = 'NOW'
     for (const c of ['password_hash', 'invite_hash', 'key_hash', 'key_ending', 'browser']) if (r[c]) r[c] = 'SECRET'
     if (r.picture) r.picture = 'KEY'
     rows.push(plain(seen, t + ' ' + JSON.stringify(r)))

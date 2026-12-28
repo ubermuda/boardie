@@ -59,7 +59,7 @@ pub fn start(c: *Call) E!Reply {
     if (in.next.len > 1000 or in.invite.len > 100 or in.name.len > 1000 or in.color.len > 20) return r.unfit(422, "expected length <= 1000");
     if (in.link) try c.app.access.mayLink(r, (try signin.known(c)).person);
     const found = find(&c.app.fetch, r, p) catch |e| switch (e) {
-        error.OtherIssuer => return r.fail(422, "The address set for {s} isn’t exactly the one it gives for itself, so signing in with it can’t work. The server’s log shows both.", .{p.name}),
+        error.OtherIssuer => return if (c.app.config.teams) r.fail(422, "Signing in with {s} doesn’t work right now. Try again later.", .{p.name}) else r.fail(422, "The address set for {s} isn’t exactly the one it gives for itself, so signing in with it can’t work. The server’s log shows both.", .{p.name}),
         else => {
             std.log.warn("the OpenID Connect provider doesn't answer: {t}", .{e});
             return r.fail(422, "{s} doesn’t answer. Try again later.", .{p.name});

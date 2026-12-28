@@ -14,6 +14,8 @@ pub const What = enum {
     streams,
     /// Each reads all cards that somebody can see.
     searches,
+    /// Pages of others that are asked for their title, which can take them long.
+    titles,
     /// Files that are arriving.
     uploads,
     /// Bytes of files that agents read, until the answer was taken.
@@ -27,6 +29,7 @@ pub const What = enum {
             .sending => 32,
             .streams => 200,
             .searches => 2,
+            .titles => 4,
             .uploads => 8,
             .files => 12 << 20,
             .large => 1,

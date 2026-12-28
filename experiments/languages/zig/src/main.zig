@@ -91,6 +91,9 @@ pub const Visitor = struct {
     /// A key was refused, for the reason that is in the request.
     failed: bool = false,
     how: enum { nobody, key, session } = .nobody,
+    /// Set for somebody whose team is paused. Then there is no actor and no person, so that nothing works for
+    /// them but what works for everybody.
+    paused: ?store.Pause = null,
 
     /// Whether the same access still holds.
     pub fn holds(v: Visitor, now: Visitor) bool {
@@ -104,7 +107,8 @@ const Session = struct {
     /// How many people everybody on a team can invite, and how many can be on a board, if there is a limit.
     invitesEach: ?u32 = null,
     boardPeople: ?u32 = null,
-    state: enum { setup, @"signed-out", who, open } = .@"signed-out",
+    state: enum { setup, @"signed-out", who, paused, open } = .@"signed-out",
+    paused: ?store.Pause = null,
     person: ?Me = null,
     people: ?[]const Who = null,
     picks: ?bool = null,
@@ -401,7 +405,7 @@ const Zip = struct {
 /// A file to send, which is closed after that.
 const File = struct { from: Io.File, about: m.Attachment, small: bool };
 
-const Route = enum {
+pub const Route = enum {
     @"GET /session",
     @"POST /session",
     @"DELETE /session",
@@ -446,6 +450,7 @@ const Route = enum {
     @"GET /boards/*",
     @"GET /boards/*/activity",
     @"GET /cards",
+    @"GET /cards/assigned",
     @"GET /cards/*",
     @"GET /cards/*/history",
     @"PATCH /boards/*",
@@ -475,6 +480,9 @@ const Route = enum {
     @"POST /checklists/*/items",
     @"PATCH /items/*",
     @"DELETE /items/*",
+    @"POST /cards/*/links",
+    @"POST /cards/*/links/title",
+    @"DELETE /links/*",
     @"POST /cards/*/comments",
     @"GET /seats",
     @"GET /updates",
@@ -509,6 +517,27 @@ const Route = enum {
         };
     }
 
+    /// Is about the install itself: setting it up, the local network, and new versions. With several teams it
+    /// is nobody's who signs in, so none of these are there then.
+    pub fn ofInstall(route: Route) bool {
+        return switch (route) {
+            .@"POST /setup",
+            .@"POST /setup/skip",
+            .@"POST /people",
+            .@"POST /people/*/pick",
+            .@"POST /me/ask",
+            .@"GET /people/asks",
+            .@"POST /people/asks/*",
+            .@"PATCH /settings/sign-in",
+            .@"GET /updates",
+            .@"PATCH /updates",
+            .@"POST /updates/check",
+            .@"POST /updates/dismiss",
+            => true,
+            else => false,
+        };
+    }
+
     /// Also works for somebody the browser remembers, who has no way to sign in.
     fn forKnown(route: Route) bool {
         return route == .@"PUT /password" or route == .@"POST /me/ask";
@@ -523,6 +552,18 @@ const Route = enum {
             if (std.mem.startsWith(u8, name[from..], x)) break false;
         } else true;
         return .{ first, std.mem.endsWith(u8, name, "/people/*") and std.mem.count(u8, name, "*") == 2 };
+    }
+
+    /// The route of a call in the description of the API, such as get and /api/v1/boards/{id}.
+    pub fn described(a: Allocator, method: []const u8, path: []const u8) Allocator.Error!?Route {
+        var name: std.ArrayList(u8) = .empty;
+        try name.print(a, "{s} ", .{try std.ascii.allocUpperString(a, method)});
+        var in = false;
+        for (std.mem.cutPrefix(u8, path, "/api/v1") orelse path) |c| {
+            if (c == '{') try name.append(a, '*');
+            if (c == '{' or c == '}') in = c == '{' else if (!in) try name.append(a, c);
+        }
+        return std.meta.stringToEnum(Route, name.items);
     }
 
     const Found = struct { route: ?Route = null, id: []const u8 = "", second: []const u8 = "" };
@@ -741,6 +782,7 @@ pub const App = struct {
         app.boards.db = try openDatabase(&r, gpa, config.database);
         app.boards.text = .init(gpa, config.team_text_mb, try r.print("There is no room for this. All boards together can have {s} of text. Archive and delete some cards first.", .{try storage.size(a, config.team_text_mb)}));
         app.boards.events = .init(gpa, config.team_text_mb);
+        app.boards.titles = .init(gpa, io, config.link_titles, config.hostname);
         app.boards.signs = .{ .gpa = gpa, .hub = &app.boards.hub };
         app.access = .{ .b = &app.boards, .cookies = try access.Access.secret(&app.boards, &r, "browsers"), .issuer = if (config.oidc) |o| o.issuer else "", .teams = config.teams, .door = app.beta.door() };
         if (app.mailer) |*x| app.access.mailer = x;
@@ -1474,11 +1516,11 @@ pub const App = struct {
         try request.respond(r.status, body, r.headers.items);
     }
 
-    fn prepared(app: *App, r: *Request, k: *Kept, make: *const fn (Allocator) anyerror![]const u8) E!*const Kept {
+    fn prepared(app: *App, r: *Request, k: *Kept, make: *const fn (Allocator, bool) anyerror![]const u8) E!*const Kept {
         app.reference_lock.lockUncancelable(app.io);
         defer app.reference_lock.unlock(app.io);
         if (k.plain.len == 0) {
-            const made = make(r.a) catch |e| return if (e == error.OutOfMemory) error.OutOfMemory else r.internal("the API reference: {t}", .{e});
+            const made = make(r.a, app.config.teams) catch |e| return if (e == error.OutOfMemory) error.OutOfMemory else r.internal("the API reference: {t}", .{e});
             const compressed = try app.gpa.dupe(u8, app.gzip(r.a, made) catch return error.OutOfMemory);
             errdefer app.gpa.free(compressed);
             k.* = .{ .plain = try app.gpa.dupe(u8, made), .compressed = compressed };
@@ -1588,6 +1630,12 @@ pub const App = struct {
             v.known = p;
             return v;
         }
+        v.paused = try app.access.paused(r, p.owner);
+        if (v.paused != null) {
+            // This is the reason wherever somebody has to be known.
+            r.fail(403, "Your team is paused. Open Boardie again to see why.", .{}) catch {};
+            return v;
+        }
         v.person, v.actor, v.how = .{ p, .of(p), .session };
         return v;
     }
@@ -1695,7 +1743,7 @@ pub const App = struct {
             // Open to everyone, because an agent reads the guide before it has access.
             if (eql(u8, path, "/agents.md")) {
                 try r.header("cache-control", "no-cache");
-                return .{ .kind = "text/markdown; charset=utf-8", .body = try reference.guide(r.a, app.config.url, version, build.commit) };
+                return .{ .kind = "text/markdown; charset=utf-8", .body = try reference.guide(r.a, app.config.url, version, build.commit, app.config.teams) };
             }
             if (eql(u8, path, "/api") or eql(u8, path, "/api/")) {
                 try r.header("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'");
@@ -1713,7 +1761,10 @@ pub const App = struct {
         }
         const back = eql(u8, path, oidc.callback) and eql(u8, method, "GET");
         if (rest == null and !isPage(path) and !back) return nothing(r);
-        if (rest) |x| if (Route.find(method, x).route == null) return nothing(r);
+        if (rest) |x| {
+            const route = Route.find(method, x).route orelse return nothing(r);
+            if (app.config.teams and route.ofInstall()) return nothing(r);
+        }
         var c = try app.enter(r, method, query, h, body, peer);
         // Files take as long as they need, and what is large was counted before it was read.
         if (!std.mem.startsWith(u8, path, "/api/v1/attachments/") and body.len <= max_unknown_body) try r.enter(if (body.len > 0) .sending else .reading, too_much);
@@ -1881,6 +1932,12 @@ pub const App = struct {
                 if (text.len == 0) return r.unfit(422, "required query parameter is missing");
                 return json(r, try b.findCards(r, actor, try q.get(r.a, "board"), text));
             },
+            .@"GET /cards/assigned" => {
+                const person = try q.truth(r, "person");
+                const list = try q.get(r.a, "list");
+                if (list.len > 0) _ = try r.orNew(list);
+                return json(r, try b.assigned(r, actor, person, list));
+            },
             .@"GET /cards/*" => return json(r, try b.card(r, actor, id)),
             .@"GET /cards/*/history" => {
                 const before = try q.get(r.a, "before");
@@ -1943,7 +2000,6 @@ pub const App = struct {
             .@"DELETE /items/*" => return change.save(Tx.deleteItem, .{id}),
             .@"GET /updates", .@"PATCH /updates", .@"POST /updates/check", .@"POST /updates/dismiss" => {
                 try signin.owner(c);
-                if (c.app.config.teams) return r.fail(403, "Only whoever runs this server can do this.", .{});
                 const u = &c.app.updates;
                 return switch (found.?) {
                     .@"GET /updates" => json(r, try u.get(r)),
@@ -1967,6 +2023,9 @@ pub const App = struct {
                 return .{ .status = 204 };
             },
             .@"GET /seats" => return beta.get(c),
+            .@"POST /cards/*/links" => return json(r, try b.createLink(r, actor, c.client(), id, try take(m.NewLink, r, body))),
+            .@"POST /cards/*/links/title" => return json(r, .{ .title = try b.linkTitle(r, actor, id, (try take(m.Address, r, body)).url) }),
+            .@"DELETE /links/*" => return change.save(Tx.deleteLink, .{id}),
             .@"POST /cards/*/comments" => return change.save(Tx.createComment, .{ id, try take(m.NewText, r, body) }),
             .@"PATCH /comments/*" => return change.save(Tx.updateComment, .{ id, try take(m.Text, r, body) }),
             .@"DELETE /comments/*" => return change.save(Tx.deleteComment, .{id}),
@@ -2007,6 +2066,10 @@ pub const App = struct {
                 if (s.person.?.trusted) s.asks = try asking(app, r, p);
                 if (!teams) s.update = try app.updates.notice(r);
             }
+            return s;
+        }
+        if (v.paused) |p| {
+            s.state, s.paused = .{ .paused, p };
             return s;
         }
         if (teams) {
@@ -2066,7 +2129,7 @@ pub const App = struct {
         var scripts: []const []const u8 = &.{};
         if (!open or boot.session.askLocal != null or !boot.session.person.?.named or eql(u8, path, "/reset") or eql(u8, path, "/approve") or std.mem.startsWith(u8, path, "/join/")) {
             scripts = &.{"pages.js"};
-        } else if (eql(u8, path, "/archive")) {
+        } else if (eql(u8, path, "/archive") or eql(u8, path, "/for-you")) {
             scripts = &.{"rest.js"};
         } else if (std.mem.startsWith(u8, path, "/settings")) {
             scripts = &.{"pages.js"};
@@ -2144,7 +2207,7 @@ fn forAgents(p: []const u8) bool {
 }
 
 fn isPage(p: []const u8) bool {
-    const names: std.StaticStringMap(void) = comptime .initComptime(.{ .{"/"}, .{"/archive"}, .{"/settings"}, .{"/setup"}, .{"/sign-in"}, .{"/reset"}, .{"/approve"} });
+    const names: std.StaticStringMap(void) = comptime .initComptime(.{ .{"/"}, .{"/for-you"}, .{"/archive"}, .{"/settings"}, .{"/setup"}, .{"/sign-in"}, .{"/reset"}, .{"/approve"} });
     return names.has(p) or std.mem.startsWith(u8, p, "/b/") or std.mem.startsWith(u8, p, "/settings/") or std.mem.startsWith(u8, p, "/join/");
 }
 
@@ -2179,6 +2242,9 @@ test {
     _ = @import("gravatar.zig");
     _ = @import("description.zig");
     _ = @import("fetch.zig");
+    _ = @import("url.zig");
+    _ = @import("page.zig");
+    _ = @import("titles.zig");
     _ = updates;
     _ = beta;
     _ = beta.Change;

@@ -12,6 +12,9 @@ pub const max_item = 1000;
 pub const max_comment = 50_000;
 pub const max_description = 200_000;
 pub const max_card_limit = 9999;
+pub const max_url = 2000;
+/// On one card.
+pub const max_links = 100;
 
 pub const too_busy = "The server is busy. Wait a moment and try again.";
 
@@ -275,7 +278,7 @@ pub fn atMost(s: []const u8, n: usize) []const u8 {
 }
 
 /// Where a character starts, or null when the text has no more than that many.
-fn nth(s: []const u8, n: usize) ?usize {
+pub fn nth(s: []const u8, n: usize) ?usize {
     var seen: usize = 0;
     for (s, 0..) |c, i| {
         if (c & 0xc0 == 0x80) continue;
@@ -283,6 +286,11 @@ fn nth(s: []const u8, n: usize) ?usize {
         seen += 1;
     }
     return null;
+}
+
+/// Whether PostgreSQL can keep it in a text.
+pub fn savable(s: []const u8) bool {
+    return std.unicode.utf8ValidateSlice(s) and std.mem.findScalar(u8, s, 0) == null;
 }
 
 /// The JSON of a value. What isn't there is left out.
@@ -528,7 +536,7 @@ test "half of a character" {
     for ([_][]const u8{ "a\xe2", "a\xe2\x80", "\xf0\x9f\x90", "\xc3", "\x80a", "\xff" }) |s| {
         try std.testing.expectEqualStrings(s, try lower(arena.allocator(), s));
         _ = try freeCode(arena.allocator(), s, &.{});
-        _ = try excerpt(arena.allocator(), s);
+        _ = try excerpt(arena.allocator(), s, max_excerpt);
         _ = trim(s);
     }
 }
@@ -646,7 +654,7 @@ pub fn cardCode(s: []const u8) ?struct { []const u8, i64 } {
 
 // Excerpts. Each step does what a regular expression does in the Go server.
 
-const max_excerpt = 140;
+pub const max_excerpt = 140;
 const max_read = 2000;
 
 fn blank(c: u8) bool {
@@ -734,7 +742,7 @@ fn italics(s: []const u8) ?[]const u8 {
 }
 
 /// The start of a text on one line, without its Markdown.
-pub fn excerpt(a: Allocator, whole: []const u8) Allocator.Error![]const u8 {
+pub fn excerpt(a: Allocator, whole: []const u8, most: usize) Allocator.Error![]const u8 {
     var cut = whole.len > max_read;
     var end = @min(whole.len, max_read);
     while (end < whole.len and whole[end] & 0xc0 == 0x80) end -= 1;
@@ -813,7 +821,7 @@ pub fn excerpt(a: Allocator, whole: []const u8) Allocator.Error![]const u8 {
         i += 1;
     }
     var out = try joined(a, soft.items);
-    if (nth(out, max_excerpt)) |at| {
+    if (nth(out, most)) |at| {
         out = out[0..at];
         cut = true;
     }
@@ -829,10 +837,10 @@ pub fn changedPart(a: Allocator, was: []const u8, now: []const u8) Allocator.Err
     if (trim(now[start .. now.len - end]).len == 0) return "";
     while (start < now.len and (now[start] == '\n' or now[start] == '\r')) start += 1;
     const begin = if (std.mem.findScalarLast(u8, now[0..start], '\n')) |i| i + 1 else 0;
-    if (start - begin <= 40) return excerpt(a, now[begin..]);
+    if (start - begin <= 40) return excerpt(a, now[begin..], max_excerpt);
     while (start > begin and start < now.len and now[start] & 0xc0 == 0x80) start -= 1;
     if (std.mem.findLastAny(u8, now[begin..start], " \t")) |i| start = begin + i + 1;
-    return std.mem.concat(a, u8, &.{ "…", try excerpt(a, now[start..]) });
+    return std.mem.concat(a, u8, &.{ "…", try excerpt(a, now[start..], max_excerpt) });
 }
 
 // Places in a list: the same as roci.dev/fracdex, for the positions that the app makes.
@@ -950,5 +958,5 @@ test excerpt {
         .{ "Snake_case and 2 * 3 keep “_theirs_”.", "Snake_case and 2 * 3 keep “theirs”." },
         .{ "#no title, ![img](a) [not](a link)", "#no title, img [not](a link)" },
     };
-    for (cases) |c| try std.testing.expectEqualStrings(c[1], try excerpt(a, c[0]));
+    for (cases) |c| try std.testing.expectEqualStrings(c[1], try excerpt(a, c[0], max_excerpt));
 }

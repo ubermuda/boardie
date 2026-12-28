@@ -33,7 +33,7 @@ for (let i = 1; i <= 40; i++) {
     }
   }))
   const r = await own('PUT', '/password', { email: `person${i}@example.com`, password: 'long enough for this' })
-  if (r.status !== 204) throw new Error(r.text)
+  if (r.status >= 300) throw new Error(r.text)
   await sleep(10)
   on = false
   await agents

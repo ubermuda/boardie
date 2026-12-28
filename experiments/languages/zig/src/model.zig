@@ -113,7 +113,7 @@ pub const Member = struct { id: Id, name: []const u8, color: []const u8, picture
 
 pub const BoardSummary = struct { id: Id, code: []const u8, name: []const u8, color: []const u8, createdAt: Time, role: Role, people: []const Member, cardsPerList: Raw };
 
-pub const List = struct { id: Id, boardId: Id, name: []const u8, color: []const u8, cardLimit: i64, showLast: i64 = 0, showDays: bool = false, collapsed: bool, position: []const u8, archivedAt: ?Time = null };
+pub const List = struct { id: Id, boardId: Id, name: []const u8, color: []const u8, cardLimit: i64, showLast: i64 = 0, showDays: bool = false, done: bool = false, collapsed: bool, position: []const u8, archivedAt: ?Time = null };
 
 pub const Card = struct {
     id: Id,
@@ -132,12 +132,16 @@ pub const Card = struct {
     createdAt: Time,
     /// When it came into its list.
     inListSince: Time,
+    /// When it came to whoever has it.
+    assignedAt: ?Time = null,
     archivedAt: ?Time = null,
 };
 
 pub const Description = struct { cardId: Id, text: []const u8 };
 pub const Checklist = struct { id: Id, cardId: Id, name: []const u8, position: []const u8 };
 pub const Item = struct { id: Id, checklistId: Id, cardId: Id, text: []const u8, done: bool, position: []const u8 };
+/// Where to read more, such as a discussion or a pull request.
+pub const Link = struct { id: Id, cardId: Id, url: []const u8, name: []const u8, createdAt: Time };
 pub const ActorRef = struct {
     name: []const u8,
     automated: bool,
@@ -219,6 +223,7 @@ pub const CardView = struct {
     description: []const u8,
     checklists: []const Checklist,
     items: []const Item,
+    links: []const Link,
     comments: []const Comment,
     history: []const HistoryEntry,
     attachments: []const Attachment,
@@ -239,10 +244,41 @@ pub const FoundCard = struct {
     assignee: ?ActorRef,
     createdAt: Time,
     inListSince: Time,
+    assignedAt: ?Time,
     archivedAt: ?Time,
     listName: []const u8,
     boardName: []const u8,
 };
+
+/// A card that somebody has, with where it is.
+pub const AssignedCard = struct {
+    id: Id,
+    code: []const u8,
+    boardId: Id,
+    listId: Id,
+    title: []const u8,
+    position: []const u8,
+    hasDescription: bool,
+    itemsDone: i64,
+    itemsTotal: i64,
+    comments: i64,
+    attachments: i64,
+    assignee: ?ActorRef,
+    createdAt: Time,
+    inListSince: Time,
+    assignedAt: ?Time,
+    archivedAt: ?Time,
+    listName: []const u8,
+    listColor: []const u8,
+    boardName: []const u8,
+    /// Only the start of the text, and not when whoever has the card wrote it.
+    lastComment: ?Comment = null,
+};
+
+/// How many cards somebody has in a list for cards that are done.
+pub const DoneCards = struct { boardId: Id, boardName: []const u8, listId: Id, listName: []const u8, listColor: []const u8, count: i64 };
+/// more is true or left out.
+pub const Assigned = struct { seq: i64, cards: []const AssignedCard, done: []const DoneCards, more: ?bool = null };
 
 pub const Found = struct { cards: []const FoundCard, more: bool };
 pub const Activity = struct { seq: i64, events: []const Raw };
@@ -259,12 +295,12 @@ pub const Change = struct {
 
     /// Whether it is the end of something that earlier events can have texts of.
     pub fn gone(x: Change) bool {
-        return x.value == null and among(x.kind, &.{ "card", "checklist", "item", "comment", "attachment" });
+        return x.value == null and among(x.kind, &.{ "card", "checklist", "item", "link", "comment", "attachment" });
     }
 
     /// Whether it has texts that go when the thing is deleted.
     pub fn holds(x: Change) bool {
-        return x.value != null and among(x.kind, &.{ "card", "description", "checklist", "item", "comment", "attachment" });
+        return x.value != null and among(x.kind, &.{ "card", "description", "checklist", "item", "link", "comment", "attachment" });
     }
 };
 
@@ -367,7 +403,7 @@ fn ordered(comptime T: type, w: *std.Io.Writer, v: std.json.Value) !void {
 }
 
 /// What a change is about, by its kind.
-const Kinds = struct { board: Board, list: List, card: Card, description: Description, checklist: Checklist, item: Item, comment: Comment, attachment: Attachment, history: HistoryEntry, agent: Agent, person: PersonRef, member: Member };
+const Kinds = struct { board: Board, list: List, card: Card, description: Description, checklist: Checklist, item: Item, link: Link, comment: Comment, attachment: Attachment, history: HistoryEntry, agent: Agent, person: PersonRef, member: Member };
 
 fn orderedValue(w: *std.Io.Writer, kind: []const u8, v: std.json.Value) !void {
     inline for (@typeInfo(Kinds).@"struct".field_names, @typeInfo(Kinds).@"struct".field_types) |name, T| {
@@ -408,8 +444,8 @@ pub const BoardColor = enum { blue, plum, forest, coral, yellow, teal, lime, ros
 pub const ListColor = enum { none, sky, lime, amber, rose, lilac };
 pub const NewBoard = struct { id: ?Id = null, name: []const u8, code: []const u8 = "", color: ?BoardColor = null, lists: ?[]const []const u8 = null, listIds: []const Id = &.{} };
 pub const BoardPatch = struct { name: ?[]const u8 = null, code: ?[]const u8 = null, color: ?BoardColor = null };
-pub const NewList = struct { id: ?Id = null, after: ?Id = null, first: bool = false, name: []const u8, color: ListColor = .none, cardLimit: i64 = 0, showLast: i64 = 0, showDays: bool = false };
-pub const ListPatch = struct { name: ?[]const u8 = null, color: ?ListColor = null, cardLimit: ?i64 = null, showLast: ?i64 = null, showDays: ?bool = null, collapsed: ?bool = null };
+pub const NewList = struct { id: ?Id = null, after: ?Id = null, first: bool = false, name: []const u8, color: ListColor = .none, cardLimit: i64 = 0, showLast: i64 = 0, showDays: bool = false, done: bool = false };
+pub const ListPatch = struct { name: ?[]const u8 = null, color: ?ListColor = null, cardLimit: ?i64 = null, showLast: ?i64 = null, showDays: ?bool = null, done: ?bool = null, collapsed: ?bool = null };
 pub const NewCard = struct { id: ?Id = null, after: ?Id = null, first: bool = false, title: []const u8, description: []const u8 = "", assignee: []const u8 = "" };
 pub const Replacement = struct { old: []const u8, new: []const u8 };
 pub const CardPatch = struct { title: ?[]const u8 = null, description: ?[]const u8 = null, replace: []const Replacement = &.{}, assignee: ?[]const u8 = null };
@@ -431,6 +467,8 @@ pub const NewChecklist = struct { id: ?Id = null, name: []const u8 };
 pub const Name = struct { name: []const u8 };
 pub const NewText = struct { id: ?Id = null, text: []const u8 };
 pub const Text = struct { text: []const u8 };
+pub const NewLink = struct { id: ?Id = null, url: []const u8, name: []const u8 = "" };
+pub const Address = struct { url: []const u8 };
 pub const ItemPatch = struct { text: ?[]const u8 = null, done: ?bool = null };
 
 test "times" {

@@ -175,7 +175,10 @@ pub fn settings(c: *Call) E!Reply {
     const me = c.v.person.?;
     var why = c.app.network.notLocal(c.visit);
     if (why == .hidden and a.hidden_is_local) why = null;
-    return main.json(c.r, Settings{ .email = me.email, .localSignIn = a.local_sign_in, .local = why == null, .notLocal = why, .hiddenIsLocal = a.hidden_is_local, .oidcLinked = c.app.linked(me) });
+    // With several teams, it makes no difference.
+    const local = why == null and !c.app.config.teams;
+    if (c.app.config.teams) why = null;
+    return main.json(c.r, Settings{ .email = me.email, .localSignIn = a.local_sign_in, .local = local, .notLocal = why, .hiddenIsLocal = a.hidden_is_local, .oidcLinked = c.app.linked(me) });
 }
 
 pub fn changeSettings(c: *Call) E!Reply {

@@ -119,6 +119,7 @@ pub fn teamText(c: C, r: R, owner: Id, more: i64) E!i64 {
         .{ "octet_length(x.title) + octet_length(x.description)", "cards x JOIN boards b ON b.id = x.board_id WHERE b.owner_id = ?1" },
         .{ "octet_length(x.name)", "checklists x" ++ on_card },
         .{ "octet_length(x.text)", "checklist_items x" ++ on_card },
+        .{ "octet_length(x.url) + octet_length(x.name)", "links x" ++ on_card },
         .{ "octet_length(x.text)", "comments x" ++ on_card },
         .{ "octet_length(x.text) + coalesce(octet_length(x.previous_description), 0)", "card_history x" ++ on_card },
         .{ "octet_length(x.name)", "people x WHERE x.owner_id = ?1" },
@@ -341,26 +342,26 @@ pub fn updateBoard(c: C, r: R, b: m.Board) E!void {
 // Lists
 
 pub fn lists(c: C, r: R, on: Id) E![]m.List {
-    return c.all(r, m.List, "SELECT id, board_id, name, color, card_limit, show_last, show_days, collapsed, position, archived_at FROM lists WHERE board_id = ?1 AND archived_at IS NULL ORDER BY position, id", .{on});
+    return c.all(r, m.List, "SELECT id, board_id, name, color, card_limit, show_last, show_days, done, collapsed, position, archived_at FROM lists WHERE board_id = ?1 AND archived_at IS NULL ORDER BY position, id", .{on});
 }
 
 pub fn list(c: C, r: R, person: Id, id: Id) E!m.List {
-    return c.one(r, "list", m.List, "SELECT l.id, l.board_id, l.name, l.color, l.card_limit, l.show_last, l.show_days, l.collapsed, l.position, l.archived_at FROM lists l JOIN board_people m ON m.board_id = l.board_id WHERE m.person_id = ?1 AND l.id = ?2", .{ person, id });
+    return c.one(r, "list", m.List, "SELECT l.id, l.board_id, l.name, l.color, l.card_limit, l.show_last, l.show_days, l.done, l.collapsed, l.position, l.archived_at FROM lists l JOIN board_people m ON m.board_id = l.board_id WHERE m.person_id = ?1 AND l.id = ?2", .{ person, id });
 }
 
 pub fn insertList(c: C, r: R, l: m.List) E!void {
-    return c.insert(r, "list", "INSERT INTO lists (id, board_id, name, color, card_limit, collapsed, position, show_last, show_days) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)", .{ l.id, l.boardId, l.name, l.color, l.cardLimit, l.collapsed, l.position, l.showLast, l.showDays });
+    return c.insert(r, "list", "INSERT INTO lists (id, board_id, name, color, card_limit, collapsed, position, show_last, show_days, done) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)", .{ l.id, l.boardId, l.name, l.color, l.cardLimit, l.collapsed, l.position, l.showLast, l.showDays, l.done });
 }
 
 pub fn updateList(c: C, r: R, l: m.List) E!void {
-    _ = try c.run(r, "UPDATE lists SET name = ?2, color = ?3, card_limit = ?4, collapsed = ?5, position = ?6, archived_at = ?7, show_last = ?8, show_days = ?9 WHERE id = ?1", .{ l.id, l.name, l.color, l.cardLimit, l.collapsed, l.position, l.archivedAt, l.showLast, l.showDays });
+    _ = try c.run(r, "UPDATE lists SET name = ?2, color = ?3, card_limit = ?4, collapsed = ?5, position = ?6, archived_at = ?7, show_last = ?8, show_days = ?9, done = ?10 WHERE id = ?1", .{ l.id, l.name, l.color, l.cardLimit, l.collapsed, l.position, l.archivedAt, l.showLast, l.showDays, l.done });
 }
 
 // Cards
 
 const card_columns = "c.id, b.code || '-' || c.number, c.board_id, c.list_id, c.title, c.position, c.description <> '', c.items_done, c.items_total, c.comment_count, c.attachment_count, " ++
     "CASE WHEN g.id IS NULL THEN a.name ELSE g.name END, g.id IS NOT NULL, a.id, CASE WHEN g.id IS NOT NULL THEN a.name END, g.id, CASE WHEN g.id IS NULL THEN a.color ELSE g.color END, g.icon, " ++
-    "CASE WHEN g.id IS NULL THEN a.picture END, c.created_at, c.in_list_since, c.archived_at";
+    "CASE WHEN g.id IS NULL THEN a.picture END, c.created_at, c.in_list_since, c.assigned_at, c.archived_at";
 /// Who has the card: an agent or script and whose it is, or a person.
 const card_assignee = " LEFT JOIN agents g ON g.id = c.assignee_agent LEFT JOIN people a ON a.id = coalesce(g.person_id, c.assignee_person) ";
 
@@ -417,12 +418,12 @@ pub fn deleteList(c: C, r: R, id: Id) E!void {
 pub fn insertCard(c: C, r: R, x: m.Card, text: []const u8) E![]const u8 {
     const Next = struct { code: []const u8, number: i64 };
     const n = try c.one(r, "board", Next, "UPDATE boards SET last_card = last_card + 1 WHERE id = ?1 RETURNING code, last_card", .{x.boardId});
-    try c.insert(r, "card", "INSERT INTO cards (id, board_id, list_id, title, description, position, created_at, in_list_since, number, assignee_person, assignee_agent) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)", .{ x.id, x.boardId, x.listId, x.title, text, x.position, x.createdAt, x.inListSince, n.number } ++ assigned(x.assignee));
+    try c.insert(r, "card", "INSERT INTO cards (id, board_id, list_id, title, description, position, created_at, in_list_since, number, assigned_at, assignee_person, assignee_agent) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)", .{ x.id, x.boardId, x.listId, x.title, text, x.position, x.createdAt, x.inListSince, n.number, x.assignedAt } ++ assigned(x.assignee));
     return r.print("{s}-{d}", .{ n.code, n.number });
 }
 
 pub fn updateCard(c: C, r: R, x: m.Card) E!void {
-    _ = try c.run(r, "UPDATE cards SET list_id = ?2, title = ?3, position = ?4, items_done = ?5, items_total = ?6, comment_count = ?7, attachment_count = ?8, archived_at = ?9, in_list_since = ?10, assignee_person = ?11, assignee_agent = ?12 WHERE id = ?1", .{ x.id, x.listId, x.title, x.position, x.itemsDone, x.itemsTotal, x.comments, x.attachments, x.archivedAt, x.inListSince } ++ assigned(x.assignee));
+    _ = try c.run(r, "UPDATE cards SET list_id = ?2, title = ?3, position = ?4, items_done = ?5, items_total = ?6, comment_count = ?7, attachment_count = ?8, archived_at = ?9, in_list_since = ?10, assigned_at = ?11, assignee_person = ?12, assignee_agent = ?13 WHERE id = ?1", .{ x.id, x.listId, x.title, x.position, x.itemsDone, x.itemsTotal, x.comments, x.attachments, x.archivedAt, x.inListSince, x.assignedAt } ++ assigned(x.assignee));
 }
 
 /// What a card keeps of who has it: the person, or the agent or script.
@@ -480,6 +481,73 @@ pub fn findCards(c: C, r: R, person: Id, on: ?Id, words: []const u8, limit: i64)
     }, .{ person, on, words, limit });
 }
 
+/// What a person, or an agent or script, has on the boards that somebody sees, with the last comment. In a
+/// list for cards that are done, only when it is asked for.
+pub fn assignedTo(c: C, r: R, viewer: Id, a: m.ActorRef, in: ?Id, limit: i64) E![]m.AssignedCard {
+    const Row = struct {
+        id: Id,
+        code: []const u8,
+        boardId: Id,
+        listId: Id,
+        title: []const u8,
+        position: []const u8,
+        hasDescription: bool,
+        itemsDone: i64,
+        itemsTotal: i64,
+        comments: i64,
+        attachments: i64,
+        assignee: ?m.ActorRef,
+        createdAt: m.Time,
+        inListSince: m.Time,
+        assignedAt: ?m.Time,
+        archivedAt: ?m.Time,
+        listName: []const u8,
+        listColor: []const u8,
+        boardName: []const u8,
+        comment: ?Id,
+        author: ?m.ActorRef,
+        text: ?[]const u8,
+        said: ?m.Time,
+        edited: ?m.Time,
+    };
+    const all = "SELECT " ++ card_columns ++ ", l.name, l.color, b.name, m.id, " ++ author_columns ++
+        \\, substr(m.text, 1, 2001), m.created_at, m.edited_at
+        \\FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id JOIN board_people s ON s.board_id = c.board_id
+    ++ card_assignee ++
+        \\LEFT JOIN comments m ON m.id = (SELECT x.id FROM comments x WHERE x.card_id = c.id ORDER BY x.created_at DESC, x.id DESC LIMIT 1)
+        \\LEFT JOIN people p ON p.id = m.author_person
+        \\WHERE s.person_id = ?1 AND (c.assignee_person = ?2 OR c.assignee_agent = ?3)
+        \\  AND c.archived_at IS NULL AND l.archived_at IS NULL AND b.archived_at IS NULL
+    ;
+    const end = " DESC, c.id DESC LIMIT ?5";
+    const person, const by = assigned(a);
+    const rows = try c.all(r, Row, comptime .{
+        // Nothing is the greatest of all for SQLite.
+        .sqlite = all ++ " AND ((?4 IS NULL AND NOT l.done) OR c.list_id = ?4) ORDER BY max(coalesce(c.assigned_at, c.created_at), coalesce(m.created_at, c.assigned_at, c.created_at))" ++ end,
+        .postgres = db.post(all ++ " AND ((CAST(?4 AS uuid) IS NULL AND NOT l.done) OR c.list_id = ?4) ORDER BY greatest(c.assigned_at, m.created_at)" ++ end),
+    }, .{ viewer, person, by, in, limit });
+    const out = try r.a.alloc(m.AssignedCard, rows.len);
+    for (rows, out) |x, *o| {
+        inline for (comptime std.meta.fieldNames(m.AssignedCard)) |name| {
+            if (@hasField(Row, name)) @field(o, name) = @field(x, name);
+        }
+        o.lastComment = if (x.comment) |id| .{ .id = id, .cardId = x.id, .author = x.author.?, .text = x.text.?, .createdAt = x.said.?, .editedAt = x.edited } else null;
+    }
+    return out;
+}
+
+/// How many of them are in the lists for cards that are done.
+pub fn assignedDone(c: C, r: R, viewer: Id, a: m.ActorRef) E![]m.DoneCards {
+    const person, const by = assigned(a);
+    return c.all(r, m.DoneCards,
+        \\SELECT b.id, b.name, l.id, l.name, l.color, count(*)
+        \\FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id JOIN board_people s ON s.board_id = c.board_id
+        \\WHERE s.person_id = ?1 AND (c.assignee_person = ?2 OR c.assignee_agent = ?3)
+        \\  AND c.archived_at IS NULL AND l.archived_at IS NULL AND b.archived_at IS NULL AND l.done
+        \\GROUP BY b.id, l.id ORDER BY b.created_at, b.id, l.position, l.id
+    , .{ viewer, person, by });
+}
+
 // What is on a card
 
 pub fn checklists(c: C, r: R, on: Id) E![]m.Checklist {
@@ -522,10 +590,27 @@ pub fn deleteItem(c: C, r: R, id: Id) E!void {
     _ = try c.run(r, "DELETE FROM checklist_items WHERE id = ?1", .{id});
 }
 
+pub fn links(c: C, r: R, on: Id) E![]m.Link {
+    return c.all(r, m.Link, "SELECT id, card_id, url, name, created_at FROM links WHERE card_id = ?1 ORDER BY created_at DESC, id DESC", .{on});
+}
+
+pub fn link(c: C, r: R, person: Id, id: Id) E!m.Link {
+    return c.one(r, "link", m.Link, "SELECT l.id, l.card_id, l.url, l.name, l.created_at FROM links l JOIN cards c ON c.id = l.card_id JOIN board_people m ON m.board_id = c.board_id WHERE m.person_id = ?1 AND l.id = ?2", .{ person, id });
+}
+
+pub fn insertLink(c: C, r: R, l: m.Link) E!void {
+    return c.insert(r, "link", "INSERT INTO links (id, card_id, url, name, created_at) VALUES (?1, ?2, ?3, ?4, ?5)", .{ l.id, l.cardId, l.url, l.name, l.createdAt });
+}
+
+pub fn deleteLink(c: C, r: R, id: Id) E!void {
+    _ = try c.run(r, "DELETE FROM links WHERE id = ?1", .{id});
+}
+
 // A person has the name they have now, and an agent or script the one it had.
-const comment_columns = "m.id, m.card_id, CASE WHEN m.author_automated OR p.id IS NULL THEN m.author_name ELSE p.name END, m.author_automated, m.author_person, " ++
+const author_columns = "CASE WHEN m.author_automated OR p.id IS NULL THEN m.author_name ELSE p.name END, m.author_automated, m.author_person, " ++
     "CASE WHEN m.author_automated THEN p.name END, m.author_agent, CASE WHEN m.author_automated OR p.id IS NULL THEN m.author_color ELSE p.color END, m.author_icon, " ++
-    "CASE WHEN NOT m.author_automated THEN p.picture END, m.text, m.created_at, m.edited_at FROM comments m LEFT JOIN people p ON p.id = m.author_person";
+    "CASE WHEN NOT m.author_automated THEN p.picture END";
+const comment_columns = "m.id, m.card_id, " ++ author_columns ++ ", m.text, m.created_at, m.edited_at FROM comments m LEFT JOIN people p ON p.id = m.author_person";
 
 pub fn comments(c: C, r: R, on: Id) E![]m.Comment {
     return c.all(r, m.Comment, "SELECT " ++ comment_columns ++ " WHERE m.card_id = ?1 ORDER BY m.created_at, m.id", .{on});
@@ -700,6 +785,13 @@ pub fn updateAccount(c: C, r: R, a: Account) E!void {
 
 // People
 
+/// Why a team can't use its boards for now.
+pub const Pause = struct {
+    /// What whoever runs the server wrote to the people on the team.
+    message: ?[]const u8 = null,
+    at: m.Time,
+};
+
 pub const Person = struct {
     ref: m.PersonRef,
     /// Of the install, or of their team when it has several.
@@ -805,6 +897,18 @@ pub fn touchPerson(c: C, r: R, id: Id, now: m.Time) E!void {
 pub fn endSessions(c: C, r: R, id: Id) E!void {
     _ = try c.run(r, "DELETE FROM browsers WHERE person_id = ?1", .{id});
     _ = try c.run(r, "UPDATE people SET round = round + 1 WHERE id = ?1", .{id});
+}
+
+pub fn pauseTeam(c: C, r: R, owner: Id, p: Pause) E!void {
+    _ = try c.run(r, "INSERT INTO paused_teams (owner_id, message, paused_at) VALUES (?1, ?2, ?3) ON CONFLICT (owner_id) DO UPDATE SET message = excluded.message, paused_at = excluded.paused_at", .{ owner, @as([]const u8, p.message orelse ""), p.at });
+}
+
+pub fn resumeTeam(c: C, r: R, owner: Id) E!void {
+    _ = try c.run(r, "DELETE FROM paused_teams WHERE owner_id = ?1", .{owner});
+}
+
+pub fn teamPause(c: C, r: R, owner: Id) E!?Pause {
+    return c.maybe(r, Pause, "SELECT nullif(message, ''), paused_at FROM paused_teams WHERE owner_id = ?1", .{owner});
 }
 
 /// Ends somebody's access, and that of their agents. The name next to what they did stays.

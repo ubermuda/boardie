@@ -2,6 +2,7 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const network = @import("network.zig");
+const Titles = @import("titles.zig").Which;
 
 pub const Config = struct {
     /// The address people open, without a slash at the end.
@@ -22,6 +23,8 @@ pub const Config = struct {
     /// Only for a hosted beta: how many people everybody on a team can invite. With 0, only its owner can,
     /// without a limit.
     beta_invites_each: u32,
+    /// Which pages the server asks for their title when somebody adds a link.
+    link_titles: Titles,
     /// A folder, or s3://bucket with its settings.
     files: []const u8,
     max_upload_mb: u32,
@@ -75,6 +78,8 @@ pub const Config = struct {
         if (invites > 0 and !teams) return wrong("BOARDIE_BETA_INVITES_EACH is for BOARDIE_TEAMS, and can't be below 0", .{});
         const mail = env.get("BOARDIE_SMTP_HOST") orelse "";
         if (teams and mail.len == 0) return wrong("BOARDIE_SMTP_HOST is needed with BOARDIE_TEAMS, to check that an email address belongs to whoever adds it", .{});
+        const link_titles = std.meta.stringToEnum(Titles, given(env, "BOARDIE_LINK_TITLES", "public")) orelse return wrong("BOARDIE_LINK_TITLES must be public, all, or off", .{});
+        if (teams and link_titles == .all) return wrong("BOARDIE_LINK_TITLES can't be all with BOARDIE_TEAMS, or everybody could read titles from the network of the server", .{});
         const from = env.get("BOARDIE_SMTP_FROM") orelse "";
         if (mail.len > 0 and from.len == 0) return wrong("BOARDIE_SMTP_FROM is needed to send email", .{});
         return .{
@@ -89,6 +94,7 @@ pub const Config = struct {
             .teams = teams,
             .board_people = try limit(env, "BOARDIE_BOARD_PEOPLE"),
             .beta_invites_each = invites,
+            .link_titles = link_titles,
             .files = given(env, "BOARDIE_FILES", "/data/files"),
             .releases = given(env, "BOARDIE_RELEASES_URL", "https://api.github.com/repos/ubermuda/boardie/releases/latest"),
             .gravatar = std.mem.trimEnd(u8, given(env, "BOARDIE_GRAVATAR_URL", "https://gravatar.com/avatar/"), "/"),

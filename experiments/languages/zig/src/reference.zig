@@ -6,6 +6,7 @@ const Value = std.json.Value;
 const Object = std.json.ObjectMap;
 const eql = std.mem.eql;
 const build = @import("build_options");
+const Route = @import("main.zig").Route;
 
 const described = @embedFile("openapi.json");
 const look = look: {
@@ -14,9 +15,59 @@ const look = look: {
     break :look page[std.mem.find(u8, page, "<style>").? .. std.mem.find(u8, page, "</style>").? + "</style>".len];
 };
 
-/// The description, for this version.
-pub fn openapi(a: Allocator) ![]const u8 {
-    return std.mem.replaceOwned(u8, a, described, "\"version\":\"dev\"", "\"version\":\"" ++ build.version ++ "\"");
+/// The description, for this version. With several teams, it has nothing about the install itself.
+pub fn openapi(a: Allocator, teams: bool) ![]const u8 {
+    const all = if (teams) try std.json.Stringify.valueAlloc(a, try forTeams(a), .{}) else described;
+    return std.mem.replaceOwned(u8, a, all, "\"version\":\"dev\"", "\"version\":\"" ++ build.version ++ "\"");
+}
+
+/// The description without the calls that aren't there with several teams, and without what only those use.
+fn forTeams(a: Allocator) !Value {
+    const v = try std.json.parseFromSliceLeaky(Value, a, described, .{});
+    const paths = v.object.getPtr("paths").?;
+    var i = paths.object.count();
+    while (i > 0) {
+        i -= 1;
+        const calls = &paths.object.values()[i].object;
+        var n = calls.count();
+        while (n > 0) {
+            n -= 1;
+            const route = Route.described(a, calls.keys()[n], paths.object.keys()[i]) catch return error.OutOfMemory;
+            if (route != null and route.?.ofInstall()) calls.orderedRemoveAt(n);
+        }
+        if (calls.count() == 0) paths.object.orderedRemoveAt(i);
+    }
+    const tags = &v.object.getPtr("tags").?.array;
+    for (tags.items, 0..) |t, n| if (eql(u8, string(t.object, "name"), "New versions")) {
+        _ = tags.orderedRemove(n);
+        break;
+    };
+    var used: std.StringHashMapUnmanaged(void) = .empty;
+    const schemas = &v.object.getPtr("components").?.object.getPtr("schemas").?.object;
+    try follow(a, paths.*, schemas.*, &used);
+    i = schemas.count();
+    while (i > 0) {
+        i -= 1;
+        if (!used.contains(schemas.keys()[i])) schemas.orderedRemoveAt(i);
+    }
+    return v;
+}
+
+/// Finds the types that something uses, and those that they use.
+fn follow(a: Allocator, v: Value, schemas: Object, used: *std.StringHashMapUnmanaged(void)) Allocator.Error!void {
+    switch (v) {
+        .array => |all| for (all.items) |x| try follow(a, x, schemas, used),
+        .object => |o| for (o.keys(), o.values()) |name, x| {
+            if (!eql(u8, name, "$ref") or x != .string) {
+                try follow(a, x, schemas, used);
+                continue;
+            }
+            const kind = x.string[std.mem.findScalarLast(u8, x.string, '/').? + 1 ..];
+            if ((try used.getOrPut(a, kind)).found_existing) continue;
+            if (schemas.get(kind)) |s| try follow(a, s, schemas, used);
+        },
+        else => {},
+    }
 }
 
 const Page = struct {
@@ -68,10 +119,31 @@ const Page = struct {
         var parts = std.mem.splitScalar(u8, s, '`');
         var code = false;
         while (parts.next()) |part| : (code = !code) {
-            if (code) try p.add("<code>", .{});
+            if (!code) {
+                try p.linked(part);
+                continue;
+            }
+            try p.add("<code>", .{});
             try p.text(part);
-            if (code) try p.add("</code>", .{});
+            try p.add("</code>", .{});
         }
+    }
+
+    /// Text with links in it, written as [words](https://address).
+    fn linked(p: *Page, s: []const u8) Allocator.Error!void {
+        var rest = s;
+        while (std.mem.indexOf(u8, rest, "](http")) |middle| {
+            const start = std.mem.lastIndexOfScalar(u8, rest[0..middle], '[') orelse break;
+            const end = std.mem.indexOfScalarPos(u8, rest, middle, ')') orelse break;
+            try p.text(rest[0..start]);
+            try p.add("<a href=\"", .{});
+            try p.text(rest[middle + 2 .. end]);
+            try p.add("\">", .{});
+            try p.text(rest[start + 1 .. middle]);
+            try p.add("</a>", .{});
+            rest = rest[end + 1 ..];
+        }
+        try p.text(rest);
     }
 
     fn row(p: *Page, name: []const u8, optional: bool, kind: Kind, doc: []const u8) Allocator.Error!void {
@@ -189,8 +261,8 @@ fn slug(a: Allocator, name: []const u8) Allocator.Error![]const u8 {
 }
 
 /// The reference as a page.
-pub fn html(a: Allocator) ![]const u8 {
-    const all = (try std.json.parseFromSliceLeaky(Value, a, described, .{})).object;
+pub fn html(a: Allocator, teams: bool) ![]const u8 {
+    const all = (if (teams) try forTeams(a) else try std.json.parseFromSliceLeaky(Value, a, described, .{})).object;
     const info = all.get("info").?.object;
     const paths = all.get("paths").?.object;
     const schemas = all.get("components").?.object.get("schemas").?.object;
@@ -229,11 +301,16 @@ pub fn html(a: Allocator) ![]const u8 {
 
 /// The guide that agents read before they have access. It holds nothing but this install's address
 /// and version.
-pub fn guide(a: Allocator, url: []const u8, version: []const u8, commit: []const u8) Allocator.Error![]const u8 {
+pub fn guide(a: Allocator, url: []const u8, version: []const u8, commit: []const u8, teams: bool) Allocator.Error![]const u8 {
     const v: ?std.SemanticVersion = std.SemanticVersion.parse(version) catch null;
     const released = v != null and v.?.build == null;
     const skill = try std.mem.concat(a, u8, &.{ "https://raw.githubusercontent.com/ubermuda/boardie/", if (released) "v" else "", if (released) version else if (commit.len > 0) commit else "main", "/skills/boardie/SKILL.md" });
-    return std.mem.replaceOwned(u8, a, try std.mem.replaceOwned(u8, a, @embedFile("agents.md"), "{{.URL}}", url), "{{.Skill}}", skill);
+    const text = @embedFile("agents.md");
+    // What isn't so with several teams.
+    const start = std.mem.find(u8, text, "{{if not .Teams}}").?;
+    const end = std.mem.find(u8, text, "{{end}}").?;
+    const whole = try std.mem.concat(a, u8, &.{ text[0..start], if (teams) "" else text[start + "{{if not .Teams}}".len .. end], text[end + "{{end}}".len ..] });
+    return std.mem.replaceOwned(u8, a, try std.mem.replaceOwned(u8, a, whole, "{{.URL}}", url), "{{.Skill}}", skill);
 }
 
 test html {
@@ -241,11 +318,17 @@ test html {
     var arena: std.heap.ArenaAllocator = .init(t.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const page = try html(a);
+    const page = try html(a, false);
     for ([_][]const u8{ "<h3>Card</h3>", "id=\"archive\"", ">list of ", "One of: " }) |s| try t.expect(std.mem.find(u8, page, s) != null);
-    const text = try openapi(a);
+    const text = try openapi(a, false);
     const v = try std.json.parseFromSliceLeaky(Value, a, text, .{});
     try t.expectEqualStrings(build.version, v.object.get("info").?.object.get("version").?.string);
-    const g = try guide(a, "https://b.example.com", "0.1.2", "abc");
+    const g = try guide(a, "https://b.example.com", "0.1.2", "abc", false);
     try t.expect(std.mem.find(u8, g, "{{") == null and std.mem.find(u8, g, "/v0.1.2/skills") != null);
+    // With several teams, nobody who signs in runs the server.
+    const theirs = try openapi(a, true);
+    const w = try std.json.parseFromSliceLeaky(Value, a, theirs, .{});
+    try t.expectEqual(@as(usize, 9), v.object.get("paths").?.object.count() - w.object.get("paths").?.object.count());
+    for ([_][]const u8{ "New versions", "/setup", "/asks", "/pick", "\"Updates\"" }) |s| try t.expect(std.mem.find(u8, theirs, s) == null);
+    try t.expect(std.mem.find(u8, theirs, "\"Session\"") != null and std.mem.find(u8, try html(a, true), "New versions") == null);
 }

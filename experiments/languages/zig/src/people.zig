@@ -127,7 +127,7 @@ pub fn useGravatar(c: *Call) E!Reply {
     if (given.len > 254) return r.unfit(422, "expected length <= 254");
     try signin.person(c);
     const email = try access.cleanEmail(r, if (given.len > 0) given else (try c.app.access.person(r, c.v.actor.?.person)).email);
-    const small = try c.app.attachments.squareOf(r, c.v.actor.?, try gravatar.picture(&c.app.fetch, r, c.app.config.gravatar, email));
+    const small = try c.app.attachments.squareOf(r, c.v.actor.?, try gravatar.picture(&c.app.fetch, r, c.app.config.gravatar, email, c.app.config.teams));
     return c.save(Access.setPicture, .{@as(?[]const u8, small)});
 }
 

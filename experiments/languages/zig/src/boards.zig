@@ -7,6 +7,8 @@ const store = @import("store.zig");
 const live = @import("live.zig");
 const signs = @import("signs.zig");
 const storage = @import("storage.zig");
+const titles = @import("titles.zig");
+const url = @import("url.zig");
 const R = *rules.Request;
 const C = *store.Connection;
 const E = rules.Request.Error;
@@ -201,7 +203,7 @@ pub const Write = struct {
         for (try store.assignedCards(t.c, t.r, w.board, a)) |id| {
             var x = try store.card(t.c, t.r, as, id);
             const h: m.HistoryEntry = .{ .id = try t.r.newId(), .cardId = x.id, .actor = t.actor.ref(), .text = try t.assigned(x.assignee, null), .at = t.r.now() };
-            x.assignee = null;
+            x.assignee, x.assignedAt = .{ null, null };
             try store.updateCard(t.c, t.r, x);
             try store.insertHistory(t.c, t.r, h, null);
             try w.set("card", x.id, x);
@@ -440,6 +442,7 @@ pub const Tx = struct {
         try w.set("board", b.id, b);
         var position: []const u8 = "";
         for (lists, 0..) |list, i| {
+            const done = n.lists == null and i == lists.len - 1;
             position = try between(r, position, "");
             const l: m.List = .{
                 .id = try r.orNew(if (n.listIds.len > 0) n.listIds[i] else null),
@@ -448,7 +451,8 @@ pub const Tx = struct {
                 .color = "none",
                 .cardLimit = 0,
                 // Done only gets longer.
-                .showLast = if (n.lists == null and i == lists.len - 1) 20 else 0,
+                .showLast = if (done) 20 else 0,
+                .done = done,
                 .collapsed = false,
                 .position = position,
             };
@@ -555,6 +559,7 @@ pub const Tx = struct {
             l.showLast = last;
         }
         if (p.showDays) |days| l.showDays = days;
+        if (p.done) |done| l.done = done;
         if (p.collapsed) |collapsed| l.collapsed = collapsed;
     }
 
@@ -564,7 +569,7 @@ pub const Tx = struct {
         var w = t.begin("list.created");
         const b = try w.activeBoard(board);
         var l: m.List = .{ .id = id, .boardId = b.id, .name = "", .color = "", .cardLimit = 0, .collapsed = false, .position = "" };
-        try t.apply(&l, .{ .name = n.name, .color = n.color, .cardLimit = n.cardLimit, .showLast = n.showLast, .showDays = n.showDays });
+        try t.apply(&l, .{ .name = n.name, .color = n.color, .cardLimit = n.cardLimit, .showLast = n.showLast, .showDays = n.showDays, .done = n.done });
         l.position = try place(r, try store.lists(t.c, r, b.id), .{ .after = n.after, .first = n.first });
         try w.setList(l);
         try w.tell("added the list {s}", .{try rules.short(r.a, l.name)});
@@ -585,6 +590,8 @@ pub const Tx = struct {
         if (!eql(u8, l.color, was.color)) try w.tell("changed the color of the list {s}", .{name});
         if (l.cardLimit != was.cardLimit) try w.tell("changed the card limit of the list {s}", .{name});
         if (l.showLast != was.showLast or l.showDays != was.showDays) try w.tell("changed which cards the list {s} shows", .{name});
+        if (l.done and !was.done) try w.tell("marked the cards in the list {s} as done", .{name});
+        if (was.done and !l.done) try w.tell("stopped counting the cards in the list {s} as done", .{name});
         try w.setList(l);
         try store.updateList(t.c, r, l);
         try w.save();
@@ -678,6 +685,7 @@ pub const Tx = struct {
             .inListSince = now,
         };
         x.assignee = try t.somebody(l.boardId, n.assignee);
+        if (x.assignee != null) x.assignedAt = now;
         x.code = try store.insertCard(t.c, r, x, n.description);
         if (n.id != null) try unused(r, try store.cardLeftovers(t.c, r, id));
         w.unsaid = n.description.len; // the event only tells that there is one
@@ -783,6 +791,7 @@ pub const Tx = struct {
         x.assignee = try t.somebody(x.boardId, name);
         if (was == null and x.assignee == null) return x;
         if (was != null and x.assignee != null and was.?.same(x.assignee.?)) return x;
+        x.assignedAt = if (x.assignee != null) t.r.now() else null;
         w.assignee = x.assignee;
         try store.updateCard(t.c, t.r, x);
         try w.setCard(x);
@@ -1069,6 +1078,35 @@ pub const Tx = struct {
         try w.save();
     }
 
+    // Links
+
+    /// Adds a link whose address was checked, and which has a name.
+    fn addLink(t: *Tx, card: []const u8, id: Id, address: []const u8, name: []const u8) E!m.Link {
+        const r = t.r;
+        var w = t.begin("link.created");
+        const x = try w.activeCard(card);
+        const l: m.Link = .{ .id = id, .cardId = x.id, .url = address, .name = name, .createdAt = r.now() };
+        const all = try store.links(t.c, r, x.id);
+        for (all) |o| if (eql(u8, o.url, l.url)) return r.fail(409, "That link is already on this card.", .{});
+        if (all.len >= rules.max_links) return r.fail(422, "A card can’t have more than {d} links.", .{rules.max_links});
+        try store.insertLink(t.c, r, l);
+        try w.set("link", l.id, l);
+        try w.history(x.id, null, "added the link “{s}”", .{try rules.short(r.a, l.name)});
+        try w.save();
+        return l;
+    }
+
+    pub fn deleteLink(t: *Tx, id: Id) E!void {
+        const r = t.r;
+        var w = t.begin("link.deleted");
+        const l = try store.link(t.c, r, t.actor.person, id);
+        const x = try w.activeCard(l.cardId);
+        try store.deleteLink(t.c, r, l.id);
+        try w.gone("link", l.id);
+        try w.history(x.id, null, "removed the link “{s}”", .{try rules.short(r.a, l.name)});
+        try w.save();
+    }
+
     // Comments
 
     pub fn createComment(t: *Tx, card: []const u8, n: m.NewText) E!m.Comment {
@@ -1081,7 +1119,7 @@ pub const Tx = struct {
         try store.insertComment(t.c, r, said);
         x.comments += 1;
         w.comment = said.id;
-        w.excerpt = try rules.excerpt(r.a, said.text);
+        w.excerpt = try rules.excerpt(r.a, said.text, rules.max_excerpt);
         try w.set("comment", said.id, said);
         try w.setCard(x);
         try store.updateCard(t.c, r, x);
@@ -1107,7 +1145,7 @@ pub const Tx = struct {
         said.text = text;
         said.editedAt = r.now();
         w.comment = said.id;
-        w.excerpt = try rules.excerpt(r.a, said.text);
+        w.excerpt = try rules.excerpt(r.a, said.text, rules.max_excerpt);
         try w.set("comment", said.id, said);
         try store.updateComment(t.c, r, said);
         try w.history(said.cardId, null, "edited a comment{s}", .{try t.by(said.author)});
@@ -1351,6 +1389,7 @@ fn readCard(c: C, r: R, a: Actor, id: []const u8) E!m.CardView {
         .description = try store.description(c, r, x.id),
         .checklists = try store.checklists(c, r, x.id),
         .items = try store.items(c, r, x.id),
+        .links = try store.links(c, r, x.id),
         .comments = try store.comments(c, r, x.id),
         .history = try store.history(c, r, x.id, null),
         .attachments = try store.attachments(c, r, x.id),
@@ -1369,6 +1408,34 @@ fn Result(comptime f: anytype) type {
     return @typeInfo(@typeInfo(@TypeOf(f)).@"fn".return_type.?).error_union.payload;
 }
 
+const max_assigned = 500;
+/// Enough of a comment for the three lines that show on a phone.
+const max_said = 240;
+
+/// Checks where a link leads. Other schemes can run something or fill in a prompt, so only pages work, and
+/// the discussions of the ChatGPT app.
+fn linkAddress(r: R, given: []const u8) E!url.Url {
+    const s = rules.trim(given);
+    if (s.len == 0) return r.fail(422, "The link can’t be empty.", .{});
+    try r.length("The link", s, rules.max_url);
+    const u = url.Url.parse(r.a, s) catch |e| return if (e == error.OutOfMemory) error.OutOfMemory else r.fail(422, "That isn’t a full link, such as https://example.com/page.", .{});
+    if (eql(u8, u.scheme, "http") or eql(u8, u.scheme, "https")) {
+        if (u.at()[0].len > 0) return if (u.user) r.fail(422, "A link can’t have a username or password in it.", .{}) else u;
+    } else if (eql(u8, u.scheme, "codex")) {
+        if (eql(u8, u.host, "threads") and !u.user and u.query.len == 0 and u.fragment.len == 0 and isDiscussion(u.path)) return u;
+    }
+    return r.fail(422, "A link has to start with https:// or http://, or be a ChatGPT discussion such as codex://threads/ID.", .{});
+}
+
+/// Whether it is the ID of a discussion in the ChatGPT app. With new instead, the app starts one.
+fn isDiscussion(path: []const u8) bool {
+    if (path.len != 37 or path[0] != '/') return false;
+    return for (path[1..], 0..) |c, i| {
+        const dash = i == 8 or i == 13 or i == 18 or i == 23;
+        if (if (dash) c != '-' else !std.ascii.isHex(c)) break false;
+    } else true;
+}
+
 pub const Boards = struct {
     db: store.Db,
     hub: live.Hub,
@@ -1378,6 +1445,8 @@ pub const Boards = struct {
     events: storage.Passing = undefined,
     /// The most people on one board. 0 is no limit.
     most_people: u32 = 0,
+    /// Names links after their pages.
+    titles: titles.Titles = undefined,
 
     /// Runs one of the changes above in a transaction, and tells who follows.
     pub fn change(b: *Boards, r: R, actor: Actor, client: []const u8, comptime f: anytype, args: anytype) E!Result(f) {
@@ -1534,6 +1603,55 @@ pub const Boards = struct {
         const id: ?Id = if (on.len > 0) (try findBoard(c, r, a, on)).board.id else null;
         const cards = try store.findCards(c, r, a.person, id, try rules.json(r.a, words.items), 26);
         return .{ .cards = cards[0..@min(cards.len, 25)], .more = cards.len > 25 };
+    }
+
+    /// Adds a link to a card. Without a name, it gets the title of its page.
+    pub fn createLink(b: *Boards, r: R, a: Actor, client: []const u8, card_name: []const u8, n: m.NewLink) E!m.Link {
+        const id = try r.orNew(n.id);
+        const u = try linkAddress(r, n.url);
+        var name = rules.trim(n.name);
+        if (name.len == 0) {
+            // Before the change starts, because others wait for that.
+            name = try b.linkTitle(r, a, card_name, n.url);
+            if (name.len == 0) {
+                const host = u.at()[0];
+                name = std.mem.cutPrefix(u8, host, "www.") orelse host;
+            }
+            if (eql(u8, u.scheme, "codex")) name = "Discussion in ChatGPT";
+        }
+        name = try r.line("The name", name, rules.max_name);
+        return b.change(r, a, client, Tx.addLink, .{ card_name, id, try u.text(r.a), name });
+    }
+
+    /// The title of the page that a link leads to, or nothing when it gives none. It is for whoever can
+    /// change the card.
+    pub fn linkTitle(b: *Boards, r: R, a: Actor, card_name: []const u8, link: []const u8) E![]const u8 {
+        _ = try b.checkCard(r, a, card_name);
+        const u = try linkAddress(r, link);
+        if (b.titles.gate.which == .off or eql(u8, u.scheme, "codex")) return "";
+        try r.enter(.titles, "You’re adding too many links at the same time. Wait a moment and try again.");
+        defer if (r.part) |p| p.give(.titles);
+        var name = try rules.joined(r.a, try b.titles.title(r, u));
+        if (rules.nth(name, rules.max_name) != null) name = try r.print("{s}…", .{rules.trim(name[0..rules.nth(name, rules.max_name - 1).?])});
+        return if (rules.savable(name)) name else "";
+    }
+
+    /// The cards that somebody has, from all boards they see: the actor, or with person whoever the actor
+    /// belongs to. Those in lists for cards that are done are only counted, unless list is one of them.
+    pub fn assigned(b: *Boards, r: R, a: Actor, person: bool, list: []const u8) E!m.Assigned {
+        const who: m.ActorRef = if (person) .{ .name = "", .automated = false, .personId = a.person } else a.ref();
+        const c = try b.db.read(r);
+        defer b.db.done(r, c);
+        var all: m.Assigned = .{ .seq = try store.lastSeq(c, r, a.owner), .cards = &.{}, .done = &.{} };
+        const in: ?Id = if (list.len > 0) (try store.list(c, r, a.person, try rules.clean(r.a, list))).id else null;
+        if (in == null) all.done = try store.assignedDone(c, r, a.person, who);
+        const cards = try store.assignedTo(c, r, a.person, who, in, max_assigned + 1);
+        for (cards) |*x| if (x.lastComment) |*said| {
+            if (said.author.same(who)) x.lastComment = null else said.text = try rules.excerpt(r.a, said.text, max_said);
+        };
+        all.cards = cards[0..@min(cards.len, max_assigned)];
+        if (cards.len > max_assigned) all.more = true;
+        return all;
     }
 
     /// What a page shows: the start, a board or a card, by the code in its address.

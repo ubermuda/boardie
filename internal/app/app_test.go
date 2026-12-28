@@ -104,7 +104,7 @@ func environment(address string, c config.Config) []string {
 		"BOARDIE_TRUSTED_PROXIES="+strings.Join(c.TrustedProxies, ","), fmt.Sprintf("BOARDIE_TEAMS=%t", c.Teams),
 		fmt.Sprintf("BOARDIE_TEAM_FILES_MB=%d", c.TeamFilesMB), fmt.Sprintf("BOARDIE_TEAM_TEXT_MB=%d", c.TeamTextMB),
 		fmt.Sprintf("BOARDIE_BOARD_PEOPLE=%d", c.BoardPeople), fmt.Sprintf("BOARDIE_BETA_INVITES_EACH=%d", c.BetaInvitesEach),
-		"BOARDIE_OIDC_ISSUER="+c.OIDC.Issuer, "BOARDIE_OIDC_CLIENT_ID="+c.OIDC.ClientID, "BOARDIE_OIDC_CLIENT_SECRET="+c.OIDC.ClientSecret,
+		"BOARDIE_LINK_TITLES="+c.LinkTitles, "BOARDIE_OIDC_ISSUER="+c.OIDC.Issuer, "BOARDIE_OIDC_CLIENT_ID="+c.OIDC.ClientID, "BOARDIE_OIDC_CLIENT_SECRET="+c.OIDC.ClientSecret,
 	)
 	if c.OIDC.Name != "" {
 		env = append(env, "BOARDIE_OIDC_NAME="+c.OIDC.Name)

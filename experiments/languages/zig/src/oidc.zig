@@ -49,14 +49,14 @@ pub fn escaped(r: R, s: []const u8) E![]const u8 {
     return r.print("{f}", .{std.fmt.alt(std.Uri.Component{ .raw = s }, .formatEscaped)});
 }
 
-const Start = struct { link: bool = false, invite: []const u8 = "", name: []const u8 = "", color: []const u8 = "", next: []const u8 = "" };
+const Start = struct { link: bool = false, invite: []const u8 = "", name: []const u8 = "", color: []const u8 = "", terms: []const u8 = "", next: []const u8 = "" };
 
 pub fn start(c: *Call) E!Reply {
     const r = c.r;
     try c.app.trips.check(r, try c.attempts(), "Too many attempts. Wait a minute and try again.");
     const in = try c.take(Start);
     const p = c.app.config.oidc orelse return r.fail(404, "OpenID Connect isn’t set up.", .{});
-    if (in.next.len > 1000 or in.invite.len > 100 or in.name.len > 1000 or in.color.len > 20) return r.unfit(422, "expected length <= 1000");
+    if (in.next.len > 1000 or in.invite.len > 100 or in.name.len > 1000 or in.color.len > 20 or in.terms.len > 100) return r.unfit(422, "expected length <= 1000");
     if (in.link) try c.app.access.mayLink(r, (try signin.known(c)).person);
     const found = find(&c.app.fetch, r, p) catch |e| switch (e) {
         error.OtherIssuer => return if (c.app.config.teams) r.fail(422, "Signing in with {s} doesn’t work right now. Try again later.", .{p.name}) else r.fail(422, "The address set for {s} isn’t exactly the one it gives for itself, so signing in with it can’t work. The server’s log shows both.", .{p.name}),
@@ -65,7 +65,7 @@ pub fn start(c: *Call) E!Reply {
             return r.fail(422, "{s} doesn’t answer. Try again later.", .{p.name});
         },
     };
-    const trip: access.Session.Trip = .{ .state = try access.secretText(r), .nonce = try access.secretText(r), .verifier = try access.secretText(r), .link = in.link, .next = in.next, .invite = in.invite, .name = in.name, .color = in.color };
+    const trip: access.Session.Trip = .{ .state = try access.secretText(r), .nonce = try access.secretText(r), .verifier = try access.secretText(r), .link = in.link, .next = in.next, .invite = in.invite, .name = in.name, .color = in.color, .terms = in.terms };
     // Whoever is signed in stays so.
     if (c.session().len > 0 and try c.app.access.session(r, c.session()) != null) {
         try c.app.boards.write(r, access.Access.keepTrip, .{ c.session(), trip });
@@ -164,7 +164,7 @@ fn check(c: *Call, maybe: ?access.Session.Trip) !void {
     const Access = access.Access;
     const who = if (trip.invite.len > 0) joined: {
         const color = if (trip.color.len == 0) null else std.meta.stringToEnum(Access.PersonColor, trip.color) orelse return error.NoSuchColor;
-        break :joined try c.app.boards.write(r, Access.join, .{ &c.app.access, p.issuer, trip.invite, Access.Joining{ .name = trip.name, .color = color, .issuer = p.issuer, .subject = claims.sub } });
+        break :joined try c.app.boards.write(r, Access.join, .{ &c.app.access, p.issuer, trip.invite, Access.Joining{ .name = trip.name, .color = color, .terms = trip.terms, .issuer = p.issuer, .subject = claims.sub } });
     } else if (trip.link) linked: {
         const me = try signin.known(c);
         // Without a password, this is what makes signing in needed from now on.

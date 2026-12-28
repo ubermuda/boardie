@@ -37,11 +37,14 @@ const Somebody = struct {
         var s: Somebody = .{ .id = p.ref.id, .name = p.ref.name, .color = p.ref.color, .picture = p.ref.picture, .owner = p.owns(), .invited = if (p.invited()) true else null };
         if (c.app.config.beta_invites_each > 0 and p.by(c.v.actor.?.person)) s.invitedByYou = true;
         if (c.v.person == null or !c.v.person.?.owns()) {
-            if (s.invitedByYou != null) s.inviteUntil = p.invite_until;
+            if (s.invitedByYou != null) {
+                s.inviteUntil = p.invite_until;
+                s.email = some(p.invite_email);
+            }
             return s;
         }
         s.inviteUntil = p.invite_until;
-        s.email = if (p.email.len > 0) p.email else null;
+        s.email = some(if (p.invited()) p.invite_email else p.email);
         s.canSignIn = p.canSignIn();
         if (Access.lockedOut(p, c.app.access.issuer)) s.lockedOut = true;
         s.lastActiveAt = p.last_active_at;
@@ -53,6 +56,10 @@ const Somebody = struct {
         return s;
     }
 };
+
+fn some(text: []const u8) ?[]const u8 {
+    return if (text.len > 0) text else null;
+}
 
 pub fn all(c: *Call) E!Reply {
     const db = try c.app.boards.db.read(c.r);
@@ -136,20 +143,25 @@ pub fn remove(c: *Call, id: []const u8) E!Reply {
     return c.save(Access.remove, .{ &c.app.access, id });
 }
 
-/// The link of an invite. It is only shown once, and Boardie doesn't send it.
+/// An invite, with its link when it wasn't emailed. That is only shown once.
 fn link(c: *Call, comptime f: anytype, args: anytype) E!Reply {
-    const made = try c.app.boards.change(c.r, c.v.actor.?, "", f, args);
+    const made = try c.app.access.deliver(c.r, c.v.actor.?, try c.app.boards.change(c.r, c.v.actor.?, "", f, args));
     const db = try c.app.boards.db.read(c.r);
     defer c.app.boards.db.done(c.r, db);
-    return main.json(c.r, .{ .person = try Somebody.of(c, db, made.person), .url = try c.r.print("{s}/join/{s}", .{ c.app.config.url, made.code }) });
+    return main.json(c.r, .{ .person = try Somebody.of(c, db, made.person), .url = if (made.code) |code| @as(?[]const u8, try c.r.print("{s}/join/{s}", .{ c.app.config.url, code })) else null });
 }
 
 pub fn invite(c: *Call) E!Reply {
-    return link(c, Access.invite, .{ &c.app.access, (try c.take(struct { name: []const u8 })).name });
+    const in = try c.take(struct { name: []const u8, email: []const u8 = "" });
+    try signin.short(c, in.email, 254);
+    return link(c, Access.invite, .{ &c.app.access, in.name, in.email });
 }
 
 pub fn inviteAgain(c: *Call, id: []const u8) E!Reply {
-    return link(c, Access.inviteAgain, .{ &c.app.access, id });
+    const To = struct { email: []const u8 = "" };
+    const in: To = if (c.body.len > 0) try c.take(To) else .{};
+    try signin.short(c, in.email, 254);
+    return link(c, Access.inviteAgain, .{ &c.app.access, id, in.email });
 }
 
 pub fn whoseInvite(c: *Call, code: []const u8) E!Reply {
@@ -157,13 +169,71 @@ pub fn whoseInvite(c: *Call, code: []const u8) E!Reply {
     const p, const by = try c.app.access.whoseInvite(c.r, code);
     // The first person of a team joins nobody.
     const whose: ?[]const u8 = if (p.owns()) null else by.ref.name;
-    return main.json(c.r, .{ .name = p.ref.name, .color = p.ref.color, .by = whose, .needsPassword = Access.needsPassword(p, try c.app.trusts(c.r, c.v)) });
+    return main.json(c.r, .{ .name = p.ref.name, .color = p.ref.color, .email = some(p.invite_email), .by = whose, .needsPassword = Access.needsPassword(p, try c.app.trusts(c.r, c.v)) });
 }
 
 pub fn join(c: *Call, code: []const u8) E!Reply {
     try slow(c);
-    const in = try c.take(struct { name: []const u8 = "", color: ?Access.PersonColor = null, email: []const u8 = "", password: []const u8 = "", emailCode: []const u8 = "" });
-    try signin.shortCode(c, in.emailCode);
+    const in = try c.take(struct { name: []const u8 = "", color: ?Access.PersonColor = null, email: []const u8 = "", password: []const u8 = "", emailCode: []const u8 = "", terms: []const u8 = "" });
+    try signin.short(c, in.emailCode, 20);
+    try signin.short(c, in.terms, 100);
     const trusted = try c.app.trusts(c.r, c.v);
-    return signin.enterConfirmed(c, try c.app.access.joinWithPassword(c.r, code, .{ .name = in.name, .color = in.color, .email = in.email }, in.password, in.emailCode, trusted));
+    return signin.enterConfirmed(c, try c.app.access.joinWithPassword(c.r, code, .{ .name = in.name, .color = in.color, .email = in.email, .terms = in.terms }, in.password, in.emailCode, trusted));
+}
+
+/// Says no to an invite.
+pub fn decline(c: *Call, code: []const u8) E!Reply {
+    try slow(c);
+    try c.app.boards.write(c.r, Access.decline, .{ &c.app.access, code });
+    return .{ .status = 204 };
+}
+
+/// Agrees to terms that changed after somebody came in.
+pub fn agree(c: *Call) E!Reply {
+    const in = try c.take(struct { version: []const u8 });
+    try signin.short(c, in.version, 100);
+    try signin.person(c);
+    return c.save(Access.acceptTerms, .{ &c.app.access, in.version });
+}
+
+// Leaving
+
+const Passed = struct { id: m.Id, board: []const u8, to: []const struct { id: m.Id, name: []const u8 } };
+
+/// What deleting an account does.
+pub fn leaving(c: *Call) E!Reply {
+    const r = c.r;
+    const v = try c.app.access.leaving(r, c.v.actor.?);
+    var deleted: std.ArrayList([]const u8) = .empty;
+    var passed: std.ArrayList(Passed) = .empty;
+    var stay: usize = 0;
+    for (v.fates) |f| {
+        if (f.deleted) {
+            try deleted.append(r.a, f.board.name);
+        } else if (f.next.len > 0) {
+            const to = try r.a.alloc(@typeInfo(@FieldType(Passed, "to")).pointer.child, f.next.len);
+            for (f.next, to) |p, *o| o.* = .{ .id = p.id, .name = p.name };
+            try passed.append(r.a, .{ .id = f.board.id, .board = f.board.name, .to = to });
+        } else stay += 1;
+    }
+    const invited = try r.a.alloc([]const u8, v.invited.len);
+    for (v.invited, invited) |p, *o| o.* = p.ref.name;
+    return main.json(r, .{ .deleted = deleted.items, .passed = passed.items, .stay = stay, .invited = invited });
+}
+
+pub fn deleteMe(c: *Call) E!Reply {
+    const app, const r = .{ c.app, c.r };
+    try app.leavers.check(r, try c.attempts(), "Too many attempts. Wait a minute and try again.");
+    // An object, by the ID of the board.
+    const in = try c.take(struct { password: []const u8 = "", forgetName: bool = false, admins: std.json.Value = .null });
+    try signin.short(c, in.password, 1000);
+    const admins: std.json.ObjectMap = switch (in.admins) {
+        .object => |o| o,
+        .null => .empty,
+        else => return r.unfit(422, "expected object"),
+    };
+    for (admins.values()) |x| if (x != .string) return r.unfit(422, "expected string");
+    const who = c.v.actor.?;
+    if (try app.access.deleteMe(r, who, in.password, in.forgetName, &admins)) app.deleteFiles(who.owner);
+    return signin.signOut(c);
 }

@@ -26,6 +26,7 @@ const browsers = @import("browsers.zig");
 const signs = @import("signs.zig");
 const signin = @import("signin.zig");
 const people = @import("people.zig");
+const exporting = @import("export.zig");
 const oidc = @import("oidc.zig");
 const oauth = @import("oauth.zig");
 const mcp = @import("mcp.zig");
@@ -95,8 +96,15 @@ pub const Visitor = struct {
     /// them but what works for everybody.
     paused: ?store.Pause = null,
 
+    /// That person. They can still get their data.
+    held: ?store.Person = null,
+
     /// Whether the same access still holds.
     pub fn holds(v: Visitor, now: Visitor) bool {
+        if (v.held) |p| {
+            const same = if (now.person) |x| x else if (now.held) |x| x else return false;
+            return eql(u8, p.ref.id, same.ref.id);
+        }
         return now.actor != null and v.how == now.how and eql(u8, v.actor.?.person, now.actor.?.person);
     }
 };
@@ -130,6 +138,8 @@ const Session = struct {
     known: ?Me = null,
     /// Names of those who ask the owner to be trusted.
     asks: ?[]const []const u8 = null,
+    /// What people agree to before they come in, and whether they haven't agreed to this version yet.
+    terms: ?struct { version: []const u8, url: []const u8, privacy: []const u8, changed: ?bool = null } = null,
     update: ?updates.Notice = null,
 
     /// What somebody knows about themselves.
@@ -196,7 +206,7 @@ pub const Headers = struct {
         return std.mem.trim(u8, line[name.len + 1 ..], " \t");
     }
 
-    fn copy(h: Headers, a: Allocator) Allocator.Error!Headers {
+    pub fn copy(h: Headers, a: Allocator) Allocator.Error!Headers {
         var out: Headers = undefined;
         inline for (@typeInfo(Headers).@"struct".field_names) |name| @field(out, name) = try a.dupe(u8, @field(h, name));
         return out;
@@ -485,6 +495,14 @@ pub const Route = enum {
     @"DELETE /links/*",
     @"POST /cards/*/comments",
     @"GET /seats",
+    @"POST /waiting",
+    @"POST /waiting/confirm",
+    @"POST /waiting/leave",
+    @"DELETE /invites/*",
+    @"POST /me/terms",
+    @"GET /me/export",
+    @"GET /me/leaving",
+    @"POST /me/delete",
     @"GET /updates",
     @"PATCH /updates",
     @"POST /updates/check",
@@ -508,6 +526,10 @@ pub const Route = enum {
             .@"GET /people/*/picture/*",
             .@"GET /invites/*",
             .@"GET /seats",
+            .@"POST /waiting",
+            .@"POST /waiting/confirm",
+            .@"POST /waiting/leave",
+            .@"DELETE /invites/*",
             .@"POST /invites/*/join",
             .@"POST /oidc/start",
             .@"POST /password/forgot",
@@ -697,6 +719,11 @@ pub const App = struct {
     persons: Limit,
     /// Agents that ask to connect. Anyone can, and only so many of those are kept until a person answers.
     askers: Limit,
+    /// For the waiting list.
+    sign_ups: Limit,
+    /// Those who delete their account.
+    leavers: Limit,
+    exports: exporting.Exports = .{},
     attachments: Attachments,
     fetch: Fetch,
     updates: updates.Updates,
@@ -774,6 +801,8 @@ pub const App = struct {
             .trips = .{ .start = started, .gpa = gpa, .most = 30 },
             .persons = .{ .start = started, .gpa = gpa, .most = 4 *| config.requests },
             .askers = .{ .start = started, .gpa = gpa, .most = 30 },
+            .leavers = .{ .start = started, .gpa = gpa, .most = 10 },
+            .sign_ups = .{ .start = started, .gpa = gpa, .most = 10, .every = 60 * 60 },
             .lanes = .{ .gpa = gpa, .io = io },
             .fetch = .init(gpa, io),
             .web = try .init(a, config.url, config.assets),
@@ -784,9 +813,12 @@ pub const App = struct {
         app.boards.events = .init(gpa, config.team_text_mb);
         app.boards.titles = .init(gpa, io, config.link_titles, config.hostname);
         app.boards.signs = .{ .gpa = gpa, .hub = &app.boards.hub };
-        app.access = .{ .b = &app.boards, .cookies = try access.Access.secret(&app.boards, &r, "browsers"), .issuer = if (config.oidc) |o| o.issuer else "", .teams = config.teams, .door = app.beta.door() };
-        if (app.mailer) |*x| app.access.mailer = x;
-        if (config.teams) app.access.codes = try access.Access.secret(&app.boards, &r, "email-codes");
+        app.access = .{ .b = &app.boards, .cookies = try access.Access.secret(&app.boards, &r, "browsers"), .issuer = if (config.oidc) |o| o.issuer else "", .teams = config.teams, .door = app.beta.door(), .terms = config.terms };
+        if (app.mailer) |*x| app.access.mailer, app.beta.mailer = .{ x, x };
+        if (config.teams) {
+            app.access.codes = try access.Access.secret(&app.boards, &r, "email-codes");
+            app.beta.list = try access.Access.secret(&app.boards, &r, "waiting-list");
+        }
         if (try app.access.misfit(&r)) |why| {
             std.log.err("{s}", .{why});
             return error.WrongSetting;
@@ -868,6 +900,21 @@ pub const App = struct {
 
     fn prune(t: *Tx) E!void {
         try store.prune(t.c, t.r, t.r.now());
+        try access.Access.tidy(t);
+        try beta.Beta.tidy(t);
+    }
+
+    /// Deletes the files of a team that is gone, which nobody waits for because there can be thousands. What is
+    /// left after an error belongs to nobody, so it goes in the trash later, and is deleted from there.
+    pub fn deleteFiles(app: *App, owner: m.Id) void {
+        app.behind.concurrent(app.io, deleteFilesOf, .{ app, owner[0..36].* }) catch std.log.err("the files of a deleted team go in the trash first", .{});
+    }
+
+    fn deleteFilesOf(app: *App, owner: [36]u8) void {
+        var arena: std.heap.ArenaAllocator = .init(app.gpa);
+        defer arena.deinit();
+        var r: Request = .{ .io = app.io, .a = arena.allocator() };
+        app.attachments.deleteTeam(&r, &owner) catch std.log.err("deleting the files of team {s} failed, so they go in the trash first", .{owner});
     }
 
     /// Other servers can use the same PostgreSQL database.
@@ -1134,7 +1181,7 @@ pub const App = struct {
             return http.respond("Bad Request\n", .{ .status = .bad_request, .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }} });
         }
         const query: Query = .{ .text = target[@min(mark + 1, target.len)..] };
-        const h: Headers = try .read(a, http);
+        var h: Headers = try .read(a, http);
         const method = http.head.method;
         var request: Incoming = .{ .http = http, .safe = try app.safeHeaders(a, path, h.host), .from = from, .out = out };
 
@@ -1151,13 +1198,35 @@ pub const App = struct {
             try app.testing(&r, query);
             return request.respond(204, "", &.{});
         }
-        // A page on another site can read the seats too. They say nothing about anybody.
-        if (beta.tells(path)) try r.header("access-control-allow-origin", "*");
+        // A page on another site, such as the one people sign up on, can read the seats, and send the address of
+        // somebody who wants one. They say nothing about anybody.
+        const signs_up = eql(u8, path, beta.waiting_list);
+        if (beta.tells(path) or signs_up) try r.header("access-control-allow-origin", "*");
+        if (signs_up) {
+            try r.header("access-control-allow-headers", "Content-Type");
+            if (method == .OPTIONS) {
+                try r.header("access-control-max-age", "86400");
+                try r.header("cache-control", "no-store");
+                return app.send(&r, &request, .{ .status = 204 }, h);
+            }
+            // It counts as a visit from nobody, whatever the browser sent.
+            h.cookie, h.origin, h.@"sec-fetch-site" = .{ "", "", "" };
+        }
         if (method == .GET and beta.follows(path)) {
             var c = app.enter(&r, "GET", query, h, "", peer) catch |e| return failure(&r, &request, e);
             const f = app.beta.watch.follow(&c) catch |e| return failure(&r, &request, e);
             request.leaveUnread();
             try app.beta.watch.greet(f, &r, http, request.safe, out.c);
+            return error.Taken;
+        }
+        if (method == .GET and eql(u8, path, exporting.path)) {
+            const d = exporting.Download.begin(app, &r, h, query, peer) catch |e| return failure(&r, &request, e);
+            {
+                errdefer d.leave();
+                request.leaveUnread();
+                try d.greet(&r, http, request.safe, out.c);
+                try app.behind.concurrent(app.io, exporting.Download.run, .{d});
+            }
             return error.Taken;
         }
         if (method == .GET and eql(u8, path, "/api/v1/events")) {
@@ -1329,6 +1398,10 @@ pub const App = struct {
             if (eql(u8, p[0], "heartbeat")) app.heartbeat = .fromMilliseconds(try std.fmt.parseInt(i64, p[1], 10));
             if (eql(u8, p[0], "issuer")) app.access.issuer = try app.gpa.dupe(u8, p[1]);
             if (eql(u8, p[0], "sweep")) try app.attachments.sweep(r);
+            if (eql(u8, p[0], "terms")) {
+                if (app.access.terms == null) app.access.terms = .{ .version = "", .url = "", .privacy = "" };
+                app.access.terms.?.version = try app.gpa.dupe(u8, p[1]);
+            }
             if (eql(u8, p[0], "gateways")) {
                 var all: std.ArrayList(network.Address) = .empty;
                 var it = std.mem.tokenizeScalar(u8, try app.gpa.dupe(u8, p[1]), ',');
@@ -1632,6 +1705,7 @@ pub const App = struct {
         }
         v.paused = try app.access.paused(r, p.owner);
         if (v.paused != null) {
+            v.held = p;
             // This is the reason wherever somebody has to be known.
             r.fail(403, "Your team is paused. Open Boardie again to see why.", .{}) catch {};
             return v;
@@ -1700,7 +1774,7 @@ pub const App = struct {
     }
 
     /// Everything that comes before the answer to a request: who it is, and whether they may.
-    fn enter(app: *App, r: *Request, method: []const u8, q: Query, h: Headers, body: []const u8, peer: network.Address) E!Call {
+    pub fn enter(app: *App, r: *Request, method: []const u8, q: Query, h: Headers, body: []const u8, peer: network.Address) E!Call {
         const visit = h.visit(peer);
         const v = try app.identify(r, h, visit);
         if (h.authorization.len == 0) {
@@ -1892,6 +1966,12 @@ pub const App = struct {
             .@"POST /invites" => return people.invite(c),
             .@"GET /invites/*" => return people.whoseInvite(c, id),
             .@"POST /invites/*/join" => return people.join(c, id),
+            .@"DELETE /invites/*" => return people.decline(c, id),
+            .@"POST /me/terms" => return people.agree(c),
+            // It is answered before it gets here.
+            .@"GET /me/export" => return nothing(r),
+            .@"GET /me/leaving" => return people.leaving(c),
+            .@"POST /me/delete" => return people.deleteMe(c),
             .@"PUT /boards/*/people/*" => return change.save(Tx.share, .{ id, second, (try c.take(struct { role: m.Role })).role }),
             .@"DELETE /boards/*/people/*" => return change.save(Tx.unshare, .{ id, at.second }),
             .@"POST /oidc/start" => return oidc.start(c),
@@ -2023,6 +2103,9 @@ pub const App = struct {
                 return .{ .status = 204 };
             },
             .@"GET /seats" => return beta.get(c),
+            .@"POST /waiting" => return beta.askForSeat(c),
+            .@"POST /waiting/confirm" => return beta.joinList(c),
+            .@"POST /waiting/leave" => return beta.leaveList(c),
             .@"POST /cards/*/links" => return json(r, try b.createLink(r, actor, c.client(), id, try take(m.NewLink, r, body))),
             .@"POST /cards/*/links/title" => return json(r, .{ .title = try b.linkTitle(r, actor, id, (try take(m.Address, r, body)).url) }),
             .@"DELETE /links/*" => return change.save(Tx.deleteLink, .{id}),
@@ -2045,6 +2128,7 @@ pub const App = struct {
             .oidcName = if (app.config.oidc) |p| p.name else null,
             .canEmail = app.mailer != null,
             .maxUploadMb = app.config.max_upload_mb,
+            .terms = if (app.access.terms) |x| .{ .version = x.version, .url = x.url, .privacy = x.privacy } else null,
         };
         const account = try app.access.account(r) orelse {
             s.state = .setup;
@@ -2057,6 +2141,7 @@ pub const App = struct {
             const p = v.person orelse try app.access.person(r, a.person);
             s.state = .open;
             s.person = try me(app, r, p);
+            if (s.terms) |*x| x.changed = truth(try app.access.mustAgree(r, p.ref.id));
             s.readOnly = truth(a.read_only);
             s.commit = if (build.commit.len > 0) build.commit else null;
             s.oidcLinked = truth(app.linked(p));
@@ -2127,7 +2212,7 @@ pub const App = struct {
         var status: u16 = 200;
         var name: []const u8 = "";
         var scripts: []const []const u8 = &.{};
-        if (!open or boot.session.askLocal != null or !boot.session.person.?.named or eql(u8, path, "/reset") or eql(u8, path, "/approve") or std.mem.startsWith(u8, path, "/join/")) {
+        if (!open or boot.session.askLocal != null or !boot.session.person.?.named or eql(u8, path, "/reset") or eql(u8, path, "/approve") or std.mem.startsWith(u8, path, "/join/") or std.mem.startsWith(u8, path, "/waiting")) {
             scripts = &.{"pages.js"};
         } else if (eql(u8, path, "/archive") or eql(u8, path, "/for-you")) {
             scripts = &.{"rest.js"};
@@ -2207,7 +2292,7 @@ fn forAgents(p: []const u8) bool {
 }
 
 fn isPage(p: []const u8) bool {
-    const names: std.StaticStringMap(void) = comptime .initComptime(.{ .{"/"}, .{"/for-you"}, .{"/archive"}, .{"/settings"}, .{"/setup"}, .{"/sign-in"}, .{"/reset"}, .{"/approve"} });
+    const names: std.StaticStringMap(void) = comptime .initComptime(.{ .{"/"}, .{"/for-you"}, .{"/archive"}, .{"/settings"}, .{"/setup"}, .{"/sign-in"}, .{"/reset"}, .{"/approve"}, .{"/waiting"}, .{"/waiting/leave"} });
     return names.has(p) or std.mem.startsWith(u8, p, "/b/") or std.mem.startsWith(u8, p, "/settings/") or std.mem.startsWith(u8, p, "/join/");
 }
 

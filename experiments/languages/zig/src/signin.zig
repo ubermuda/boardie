@@ -53,8 +53,9 @@ pub fn enter(c: *Call, p: store.Person) E!Reply {
     return enterAs(c, p, browsers.trust);
 }
 
-pub fn shortCode(c: *Call, code: []const u8) E!void {
-    if ((std.unicode.utf8CountCodepoints(code) catch 21) > 20) return c.r.unfit(422, "expected length <= 20");
+/// Refuses a text of more characters than the description of the API says.
+pub fn short(c: *Call, text: []const u8, comptime most: usize) E!void {
+    if ((std.unicode.utf8CountCodepoints(text) catch most + 1) > most) return c.r.unfit(422, std.fmt.comptimePrint("expected length <= {d}", .{most}));
 }
 
 /// Lets somebody in, unless their email address has to be confirmed first.
@@ -128,7 +129,7 @@ pub fn addPassword(c: *Call) E!Reply {
     try slow(c);
     const me = try known(c);
     const in = try c.take(First);
-    try shortCode(c, in.emailCode);
+    try short(c, in.emailCode, 20);
     return enterConfirmed(c, try c.app.access.addPassword(c.r, me, in.email, in.emailCode, in.password, .{ .localSignIn = in.localSignIn, .hiddenIsLocal = in.hiddenIsLocal }));
 }
 

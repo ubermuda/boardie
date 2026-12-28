@@ -306,7 +306,7 @@ func gone(t *testing.T) (in *install, us *team, check func()) {
 	before, files, left := in.rows(), stored(in.app.Config.Files), in.left().Left
 	theirs := them.all()
 	us = in.team(secret)
-	in.app.Access.Terms.Version = "1"
+	in.newTerms("1")
 	for _, c := range []*client{us.owner, us.other} {
 		c.ok("POST", "/api/v1/me/terms", obj{"version": "1"}, nil)
 	}

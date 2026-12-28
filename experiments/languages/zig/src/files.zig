@@ -64,14 +64,22 @@ pub const Files = union(enum) {
 
     /// Opens a file, which the caller closes.
     pub fn open(f: *Files, r: R, key: []const u8) E!Io.File {
+        return try f.find(r, key) orelse r.internal("{s} isn't there", .{key});
+    }
+
+    /// The same, or null when it isn't there.
+    pub fn find(f: *Files, r: R, key: []const u8) E!?Io.File {
         switch (f.*) {
-            .folder => |x| return x.dir.openFile(r.io, key, .{}) catch |e| r.internal("opening {s}: {t}", .{ key, e }),
+            .folder => |x| return x.dir.openFile(r.io, key, .{}) catch |e| if (e == error.FileNotFound) null else r.internal("opening {s}: {t}", .{ key, e }),
             .s3 => |*x| {
                 // It is read here first, so what is sent on can start anywhere in it.
                 var d = try f.draft(r);
                 errdefer d.file.close(r.io);
                 d.dir.deleteFile(r.io, d.name) catch {}; // it stays there as long as it is open
-                _ = try x.send(r, .{ .key = key, .to = d.file });
+                if (try x.send(r, .{ .key = key, .to = d.file, .may_miss = true }) == null) {
+                    d.file.close(r.io);
+                    return null;
+                }
                 return d.file;
             },
         }

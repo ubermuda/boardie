@@ -5,7 +5,18 @@ const Allocator = std.mem.Allocator;
 const eql = std.mem.eql;
 const Smtp = @import("config.zig").Config.Smtp;
 
-pub const Email = struct { subject: []const u8, text: []const u8, button: []const u8, link: []const u8, code: []const u8 = "", note: []const u8 };
+pub const Email = struct {
+    subject: []const u8,
+    text: []const u8,
+    /// Nothing for an email that only says something.
+    button: []const u8 = "",
+    link: []const u8 = "",
+    code: []const u8 = "",
+    note: []const u8,
+    /// Something else they can do, as a small link under the note.
+    other: []const u8 = "",
+    other_link: []const u8 = "",
+};
 
 /// What is above a code, to type instead of using the button.
 const or_type = "Or type this code where you asked for it:";
@@ -103,7 +114,14 @@ pub const Mailer = struct {
         try out.print(a, "Content-Type: multipart/alternative;\r\n boundary=\"a{x}\"\r\n\r\n--a{x}\r\n", .{ random, random });
         const text = "Content-Type: text/{s}; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n";
         try out.print(a, text, .{"plain"});
-        try quoted(a, &out, try std.fmt.allocPrint(a, "{s}\n\n{s}:\n{s}{s}\n\n{s}\n\nSent by Boardie at {s}\n", .{ e.text, e.button, e.link, if (e.code.len > 0) try std.mem.concat(a, u8, &.{ "\n\n" ++ or_type ++ "\n", e.code }) else "", e.note, x.home }));
+        var plain: std.ArrayList(u8) = .empty;
+        try plain.print(a, "{s}\n\n", .{e.text});
+        if (e.link.len > 0) try plain.print(a, "{s}:\n{s}\n\n", .{ e.button, e.link });
+        if (e.code.len > 0) try plain.print(a, or_type ++ "\n{s}\n\n", .{e.code});
+        try plain.print(a, "{s}\n\n", .{e.note});
+        if (e.other.len > 0) try plain.print(a, "{s}:\n{s}\n\n", .{ e.other, e.other_link });
+        try plain.print(a, "Sent by Boardie at {s}\n", .{x.home});
+        try quoted(a, &out, plain.items);
         try out.print(a, "\r\n--a{x}\r\n" ++ text, .{ random, "html" });
         try quoted(a, &out, try page(a, .{
             .Subject = e.subject,
@@ -112,6 +130,8 @@ pub const Mailer = struct {
             .Link = e.link,
             .Note = e.note,
             .Code = e.code,
+            .Other = e.other,
+            .OtherLink = e.other_link,
             .OrType = @as([]const u8, or_type),
             .Home = x.home,
             .Bird = try std.mem.concat(a, u8, &.{ "bird@", domain }),
@@ -224,14 +244,20 @@ fn page(a: Allocator, values: anytype) ![]const u8 {
         try out.appendSlice(a, rest[0..at]);
         const end = std.mem.findPos(u8, rest, at, "}}").?;
         const what = rest[at + 2 .. end];
-        // The one question that the page asks is whether there is a code.
         if (eql(u8, what, "end")) {
             rest = rest[end + 2 ..];
             continue;
         }
-        if (eql(u8, what, "if .Code") or eql(u8, what, "if not .Code")) {
-            const wanted = eql(u8, what, "if .Code") == (values.Code.len > 0);
-            rest = rest[if (wanted) end + 2 else std.mem.findPos(u8, rest, end, "{{end}}").?..];
+        // These are all the questions that the page asks, and none is inside another.
+        const wanted: ?bool = if (eql(u8, what, "if .Link"))
+            values.Link.len > 0
+        else if (eql(u8, what, "if .Code"))
+            values.Code.len > 0
+        else if (eql(u8, what, "if .Other"))
+            values.Other.len > 0
+        else if (eql(u8, what, "if and .Link (not .Code)")) values.Link.len > 0 and values.Code.len == 0 else null;
+        if (wanted) |yes| {
+            rest = rest[if (yes) end + 2 else std.mem.findPos(u8, rest, end, "{{end}}").?..];
             continue;
         }
         const name = what[1..];
@@ -311,5 +337,9 @@ test "an email" {
     const coded = try std.mem.replaceOwned(u8, a, try x.message(a, t.io, "sam@example.com", with), "=\r\n", "");
     for ([_][]const u8{ link ++ "\r\n\r\n" ++ or_type ++ "\r\n012345\r\n\r\nIt", ">012345</p>" }) |s| try t.expect(std.mem.find(u8, coded, s) != null);
     try t.expect(std.mem.find(u8, coded, "If the button") == null and std.mem.find(u8, coded, "{{") == null);
+    const says: Email = .{ .subject = "A title", .text = "Some text", .note = "A note", .other = "No thanks", .other_link = "https://b.example.com/no?a=1&b=2" };
+    const said = try std.mem.replaceOwned(u8, a, try x.message(a, t.io, "sam@example.com", says), "=\r\n", "");
+    for ([_][]const u8{ "Some text\r\n\r\nA note\r\n\r\nNo thanks:\r\nhttps://b.example.com/no?a=3D1&b=3D2\r\n\r\nSent", "href=3D\"https://b.example.com/no?a=3D1&amp;b=3D2\"", ">No thanks</a>" }) |s| try t.expect(std.mem.find(u8, said, s) != null);
+    try t.expect(std.mem.find(u8, said, "If the button") == null and std.mem.find(u8, said, "bgcolor=3D\"#5370ac\"") == null and std.mem.find(u8, said, "{{") == null);
     try t.expectError(error.WrongAddress, x.message(a, t.io, "sam@example.com>\r\nBcc: <x@y.z", e));
 }

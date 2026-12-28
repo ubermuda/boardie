@@ -229,6 +229,33 @@ pub fn seeEvents(c: C, r: R, person: Id, on: Id, s: m.Seen) E!usize {
     return c.run(r, "DELETE FROM unseen WHERE person_id = ?1 AND board_id = ?2 AND seq > ?3 AND seq <= ?4", .{ person, on, s.after, s.through });
 }
 
+/// Changes the name next to what a person did, and the lines of the history that name them.
+pub fn renameEverywhere(c: C, r: R, owner: Id, person: Id, name: []const u8, lines: []const m.Line) E!void {
+    _ = try c.run(r, "UPDATE comments SET author_name = ?2 WHERE author_person = ?1 AND NOT author_automated", .{ person, name });
+    _ = try c.run(r, "UPDATE card_history SET actor_name = ?2 WHERE actor_person = ?1 AND NOT actor_automated", .{ person, name });
+    const of_team = " AND card_id IN (SELECT c.id FROM cards c JOIN boards b ON b.id = c.board_id WHERE b.owner_id = ?1)";
+    for (lines) |l| _ = try c.run(r, comptime .{
+        .sqlite = "UPDATE card_history SET text = substr(text, 1, length(text) - length(?3)) || ?4 WHERE substr(text, 1, length(?2)) = ?2 AND substr(text, -length(?3)) = ?3" ++ of_team,
+        .postgres = db.post("UPDATE card_history SET text = substr(text, 1, length(text) - length(?3::text)) || ?4::text WHERE substr(text, 1, length(?2::text)) = ?2::text AND right(text, length(?3::text)) = ?3::text" ++ of_team),
+    }, .{ owner, l.head, l.tail, l.now });
+    // Also in the events of the last days, a few at a time because some can be large.
+    var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+    defer arena.deinit();
+    var last: i64 = 0;
+    while (true) {
+        _ = arena.reset(.{ .retain_with_limit = 1 << 20 });
+        var part: rules.Request = .{ .io = r.io, .a = arena.allocator() };
+        const wrong = "events still have a name that should go";
+        const some = eventsSince(c, &part, owner, last, 500, 1 << 20) catch |e| return if (e == error.OutOfMemory) e else r.internal(wrong, .{});
+        if (some.len == 0) return;
+        for (some) |e| {
+            last = e.seq;
+            const now = m.eventRenamed(part.a, e.payload, person, name, lines) catch |x| return if (x == error.OutOfMemory) error.OutOfMemory else r.internal(wrong, .{});
+            _ = try c.run(r, "UPDATE events SET payload = ?3 WHERE owner_id = ?1 AND seq = ?2", .{ owner, e.seq, now orelse continue });
+        }
+    }
+}
+
 // Who is on a board
 
 const member_columns = "p.id, p.name, p.color, p.picture, m.role, CASE WHEN p.invite_hash IS NOT NULL AND p.last_active_at IS NULL THEN true END";
@@ -345,6 +372,11 @@ pub fn lists(c: C, r: R, on: Id) E![]m.List {
     return c.all(r, m.List, "SELECT id, board_id, name, color, card_limit, show_last, show_days, done, collapsed, position, archived_at FROM lists WHERE board_id = ?1 AND archived_at IS NULL ORDER BY position, id", .{on});
 }
 
+/// Archived ones too, after the others.
+pub fn allLists(c: C, r: R, on: Id) E![]m.List {
+    return c.all(r, m.List, "SELECT id, board_id, name, color, card_limit, show_last, show_days, done, collapsed, position, archived_at FROM lists WHERE board_id = ?1 ORDER BY archived_at IS NOT NULL, position, id", .{on});
+}
+
 pub fn list(c: C, r: R, person: Id, id: Id) E!m.List {
     return c.one(r, "list", m.List, "SELECT l.id, l.board_id, l.name, l.color, l.card_limit, l.show_last, l.show_days, l.done, l.collapsed, l.position, l.archived_at FROM lists l JOIN board_people m ON m.board_id = l.board_id WHERE m.person_id = ?1 AND l.id = ?2", .{ person, id });
 }
@@ -406,9 +438,9 @@ pub fn deleteCard(c: C, r: R, id: Id) E!void {
     _ = try c.run(r, "DELETE FROM cards WHERE id = ?1", .{id});
 }
 
-/// The IDs of all cards in a list, archived ones too.
+/// The IDs of all cards in a list, in their order, and then the archived ones.
 pub fn cardsIn(c: C, r: R, list_id: Id) E![]Id {
-    return c.all(r, Id, "SELECT id FROM cards WHERE list_id = ?1 ORDER BY id", .{list_id});
+    return c.all(r, Id, "SELECT id FROM cards WHERE list_id = ?1 ORDER BY archived_at IS NOT NULL, position, id", .{list_id});
 }
 
 pub fn deleteList(c: C, r: R, id: Id) E!void {
@@ -651,6 +683,9 @@ pub fn deleteComment(c: C, r: R, id: Id) E!void {
     _ = try c.run(r, "DELETE FROM comments WHERE id = ?1", .{id});
 }
 
+/// How many entries come at a time.
+pub const history_page = 50;
+
 pub fn history(c: C, r: R, of: Id, before: ?Id) E![]m.HistoryEntry {
     const columns = "SELECT h.id, h.card_id, CASE WHEN h.actor_automated OR p.id IS NULL THEN h.actor_name ELSE p.name END, h.actor_automated, h.actor_person, " ++
         "CASE WHEN h.actor_automated THEN p.name END, NULL, CASE WHEN NOT h.actor_automated THEN p.color END, NULL, CASE WHEN NOT h.actor_automated THEN p.picture END, " ++
@@ -812,6 +847,8 @@ pub const Person = struct {
     quiet: bool = false,
     /// Nobody for the owner, and for those from before it was kept.
     invited_by: ?Id = null,
+    /// Where Boardie sent that link, if it did.
+    invite_email: []const u8 = "",
 
     /// Without a way to sign in, they only get in on the local network, by picking who they are.
     pub fn canSignIn(p: Person) bool {
@@ -830,7 +867,7 @@ pub const Person = struct {
     }
 };
 
-const person_columns = "p.id, p.name, p.color, p.picture, p.owner_id, p.named, p.email, p.password_hash, p.oidc_issuer, p.oidc_subject, p.round, p.invite_until, p.created_at, p.last_active_at, p.quiet, p.invited_by";
+const person_columns = "p.id, p.name, p.color, p.picture, p.owner_id, p.named, p.email, p.password_hash, p.oidc_issuer, p.oidc_subject, p.round, p.invite_until, p.created_at, p.last_active_at, p.quiet, p.invited_by, p.invite_email";
 const one_person = "SELECT " ++ person_columns ++ " FROM people p WHERE p.removed_at IS NULL AND ";
 
 /// Whether anybody belongs to another owner than the account's.
@@ -873,8 +910,8 @@ pub fn personByInvite(c: C, r: R, hash: []const u8) E!?Person {
 }
 
 pub fn insertPerson(c: C, r: R, p: Person, invite: ?[]const u8) E!void {
-    return c.insert(r, "person", "INSERT INTO people (id, owner_id, name, named, color, email, password_hash, oidc_issuer, oidc_subject, invite_hash, invite_until, created_at, invited_by) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)", .{
-        p.ref.id, p.owner, p.ref.name, p.named, p.ref.color, p.email, p.password_hash, p.oidc_issuer, p.oidc_subject, if (invite) |h| Blob{ .bytes = h } else @as(?Blob, null), p.invite_until, p.created_at, p.invited_by,
+    return c.insert(r, "person", "INSERT INTO people (id, owner_id, name, named, color, email, password_hash, oidc_issuer, oidc_subject, invite_hash, invite_until, created_at, invited_by, invite_email) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)", .{
+        p.ref.id, p.owner, p.ref.name, p.named, p.ref.color, p.email, p.password_hash, p.oidc_issuer, p.oidc_subject, if (invite) |h| Blob{ .bytes = h } else @as(?Blob, null), p.invite_until, p.created_at, p.invited_by, p.invite_email,
     });
 }
 
@@ -885,8 +922,43 @@ pub fn updatePerson(c: C, r: R, p: Person) E!void {
     });
 }
 
-pub fn setInvite(c: C, r: R, id: Id, hash: ?[]const u8, until: ?m.Time) E!void {
-    _ = try c.run(r, "UPDATE people SET invite_hash = ?2, invite_until = ?3 WHERE id = ?1", .{ id, if (hash) |h| Blob{ .bytes = h } else @as(?Blob, null), until });
+/// email is where the link is sent, or empty.
+pub fn setInvite(c: C, r: R, id: Id, hash: ?[]const u8, until: ?m.Time, email: []const u8) E!void {
+    _ = try c.run(r, "UPDATE people SET invite_hash = ?2, invite_until = ?3, invite_email = ?4 WHERE id = ?1", .{ id, if (hash) |h| Blob{ .bytes = h } else @as(?Blob, null), until, email });
+}
+
+/// For a link that wasn't sent after all.
+pub fn forgetInviteEmail(c: C, r: R, id: Id, hash: []const u8) E!void {
+    _ = try c.run(r, "UPDATE people SET invite_email = '' WHERE id = ?1 AND invite_hash = ?2", .{ id, Blob{ .bytes = hash } });
+}
+
+/// Removes the owner of a team that nobody came into yet, so there is nothing else to delete. It doesn't exist
+/// for everybody else.
+pub fn deleteInvited(c: C, r: R, id: Id) E!void {
+    if (try c.run(r, "DELETE FROM people WHERE id = ?1 AND owner_id = ?1 AND last_active_at IS NULL AND password_hash = '' AND oidc_subject = '' AND invite_hash IS NOT NULL", .{id}) == 0) return r.fail(404, "That invite doesn’t exist.", .{});
+}
+
+/// Does that for all whose link ran out before then, and forgets where the other ones were sent.
+pub fn forgetInvites(c: C, r: R, before: m.Time) E!void {
+    _ = try c.run(r, "DELETE FROM people WHERE id = owner_id AND last_active_at IS NULL AND password_hash = '' AND oidc_subject = '' AND invite_until < ?1", .{before});
+    _ = try c.run(r, "UPDATE people SET invite_email = '' WHERE invite_email <> '' AND invite_until < ?1", .{before});
+}
+
+/// A version of the terms that somebody agreed to.
+pub const Agreed = struct { version: []const u8, at: m.Time };
+
+/// Keeps the first time somebody agreed to a version.
+pub fn acceptTerms(c: C, r: R, person: Id, a: Agreed) E!void {
+    _ = try c.run(r, "INSERT INTO accepted_terms (person_id, version, at) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING", .{ person, a.version, a.at });
+}
+
+pub fn hasAccepted(c: C, r: R, person: Id, version: []const u8) E!bool {
+    return (try c.maybe(r, bool, "SELECT EXISTS (SELECT 1 FROM accepted_terms WHERE person_id = ?1 AND version = ?2)", .{ person, version })).?;
+}
+
+/// What one person agreed to, the oldest first.
+pub fn termsOf(c: C, r: R, person: Id) E![]Agreed {
+    return c.all(r, Agreed, "SELECT version, at FROM accepted_terms WHERE person_id = ?1 ORDER BY at", .{person});
 }
 
 pub fn touchPerson(c: C, r: R, id: Id, now: m.Time) E!void {
@@ -916,8 +988,26 @@ pub fn removePerson(c: C, r: R, id: Id, now: m.Time) E!void {
     _ = try c.run(r, "DELETE FROM agents WHERE person_id = ?1", .{id});
     try deleteResetLinks(c, r, id);
     _ = try c.run(r, "DELETE FROM browsers WHERE person_id = ?1", .{id});
+    _ = try c.run(r, "DELETE FROM accepted_terms WHERE person_id = ?1", .{id});
     try setPicture(c, r, id, null);
-    _ = try c.run(r, "UPDATE people SET removed_at = ?2, round = round + 1, email = '', password_hash = '', oidc_issuer = '', oidc_subject = '', invite_hash = NULL, invite_until = NULL WHERE id = ?1", .{ id, now });
+    _ = try c.run(r, "UPDATE people SET removed_at = ?2, round = round + 1, picture = '', email = '', password_hash = '', oidc_issuer = '', oidc_subject = '', last_active_at = NULL, invite_hash = NULL, invite_until = NULL, invite_email = '' WHERE id = ?1", .{ id, now });
+}
+
+pub fn renameRemoved(c: C, r: R, id: Id, name: []const u8) E!void {
+    _ = try c.run(r, "UPDATE people SET name = ?2 WHERE id = ?1", .{ id, name });
+}
+
+/// Deletes a team with everything it has in the database, but for the attachments: their files have to go too.
+/// The people are also those who were removed. Their pictures, links, and browsers go with them.
+pub fn deleteTeam(c: C, r: R, owner: Id) E!void {
+    inline for (.{
+        "DELETE FROM boards WHERE owner_id = ?1",
+        "DELETE FROM events WHERE owner_id = ?1",
+        "DELETE FROM streams WHERE owner_id = ?1",
+        "DELETE FROM agents WHERE person_id IN (SELECT p.id FROM people p WHERE p.owner_id = ?1)",
+        "DELETE FROM people WHERE owner_id = ?1",
+        "DELETE FROM paused_teams WHERE owner_id = ?1",
+    }) |sql| _ = try c.run(r, sql, .{owner});
 }
 
 /// What one of an owner's people looks like.

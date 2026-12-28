@@ -1,6 +1,7 @@
-//! What only a hosted Boardie in beta needs: a number of seats for the whole server, and a number of
-//! invites for each person. Everything of it is here, also its SQL, and the rest only knows it as an
-//! access.Door. Nothing here applies without several teams. See ADR-023.
+//! What only a hosted Boardie in beta needs: a number of seats for the whole server, a number of invites for
+//! each person, and a waiting list. Everything of it is here, also its SQL, and the rest only knows it as an
+//! access.Door. Nothing here applies without several teams. See ADR-023 and
+//! ADR-025. Whoever runs the beta invites those on the list with the admin program, which is only there in Go.
 const std = @import("std");
 const linux = std.os.linux;
 const Io = std.Io;
@@ -13,6 +14,10 @@ const boards = @import("boards.zig");
 const stream = @import("stream.zig");
 const live = @import("live.zig");
 const lobby = @import("lobby.zig");
+const mail = @import("mail.zig");
+const oidc = @import("oidc.zig");
+const signin = @import("signin.zig");
+const Hmac = std.crypto.auth.hmac.sha2.HmacSha256;
 const eql = std.mem.eql;
 const R = *rules.Request;
 const C = *store.Connection;
@@ -91,10 +96,15 @@ pub const Beta = struct {
     /// How many people each person on a team can invite. With 0, only its owner can, and as many as they like.
     each: u32,
     watch: Watch = .{},
+    /// Makes what only an email about the waiting list has.
+    list: [32]u8 = undefined,
+    /// The emails about it, for each address and for all.
+    mails: access.Tally = .{ .every = 24 * 60 * 60 },
+    mailer: ?*const mail.Mailer = null,
 
     pub fn door(x: *const Beta) ?access.Door {
         if (!x.teams) return null;
-        return .{ .of = x, .take = take, .invites = x.each > 0, .left = left };
+        return .{ .of = x, .take = take, .invites = x.each > 0, .left = left, .came = came, .team_left = moved };
     }
 
     /// Gives a seat to somebody who is invited with the rest of the transaction. Until that ends, whoever
@@ -151,6 +161,123 @@ pub const Beta = struct {
         try moved(t);
     }
 
+    // The waiting list. Anybody can leave an email address to get a spot later. It isn't kept before somebody has
+    // opened the link that is sent there, so nobody can put others on the list. Being on it takes no seat.
+
+    const no_list = "This Boardie has no waiting list.";
+    const day = 86_400;
+    const confirm_time = 7 * day;
+    /// As the privacy policy says.
+    const keep_waiting = 365 * day;
+    /// Emails a day.
+    const most_to_address = 3;
+    const most_to_all = 2000;
+
+    /// Counts an email to an address, unless that is too many today.
+    fn may(x: *Beta, r: R, email: []const u8) E!void {
+        const gpa = x.b.db.gpa;
+        const crowd = "Too many people are signing up today. Try again tomorrow.";
+        if (try x.mails.count(gpa, r, "", 0) >= most_to_all) return r.fail(429, crowd, .{});
+        if (try x.mails.count(gpa, r, try access.Access.mailbox(r, email), 1) > most_to_address) return r.fail(429, "Too many emails were sent to this address. Try again tomorrow.", .{});
+        if (try x.mails.count(gpa, r, "", 1) > most_to_all) return r.fail(429, crowd, .{});
+    }
+
+    /// What only an email to this address has. It is made from what it is for, so there is nothing to keep.
+    fn sign(x: *const Beta, r: R, what: []const u8, email: []const u8) E![]const u8 {
+        var made: [Hmac.mac_length]u8 = undefined;
+        Hmac.create(&made, try r.print("{s}\n{s}", .{ what, email }), &x.list);
+        return access.encoded(r, made[0..18]);
+    }
+
+    fn check(x: *const Beta, r: R, what: []const u8, email: []const u8, code: []const u8) E!void {
+        const right = try x.sign(r, what, email);
+        if (code.len != 24 or !std.crypto.timing_safe.eql([24]u8, right[0..24].*, code[0..24].*)) return r.fail(422, "This link is incomplete. Open the whole link from the email.", .{});
+    }
+
+    /// Leads to a page with what the email proves after the #, which stays in the browser.
+    fn link(r: R, home: []const u8, path: []const u8, email: []const u8, code: []const u8) E![]const u8 {
+        return r.print("{s}{s}#code={s}&email={s}", .{ home, path, code, try oidc.escaped(r, email) });
+    }
+
+    const Waiting = struct { id: m.Id };
+
+    fn waiting(c: C, r: R, email: []const u8) E!?Waiting {
+        return c.maybe(r, Waiting, "SELECT id FROM waiting WHERE lower(email) = lower(?1)", .{email});
+    }
+
+    /// Sends a link to put an address on the list. It says the same for every address: only the email tells
+    /// whether somebody is on the list or uses Boardie already.
+    fn ask(x: *Beta, r: R, given: []const u8) E!void {
+        // There is a list as long as the number of seats is limited.
+        if (try x.seats(r) == null) return r.fail(404, no_list, .{});
+        const email = try access.cleanEmail(r, given);
+        try x.may(r, email);
+        const mailer = x.mailer.?; // teams need one
+        const uses, const on_it = found: {
+            const c = try x.b.db.read(r);
+            defer x.b.db.done(r, c);
+            break :found .{ try access.Access.uses(c, r, email), try waiting(c, r, email) != null };
+        };
+        const other = "Take me off the list";
+        const leave = try link(r, mailer.home, "/waiting/leave", email, try x.sign(r, "leave", email));
+        const until = Io.Clock.real.now(r.io).toSeconds() + confirm_time;
+        const e: mail.Email = if (uses) .{
+            .subject = "You already use this address",
+            .text = "Somebody asked for a spot on Boardie with this email address, but you already sign in with it.",
+            .button = "Sign in",
+            .link = try r.print("{s}/sign-in", .{mailer.home}),
+            .note = "If this wasn’t you, you can ignore this email.",
+        } else if (on_it) .{
+            .subject = "You’re already on the waiting list",
+            .text = "You don’t need to do anything. We’ll email you when there is a spot for you on Boardie.",
+            .note = "If you don’t want one any more, use the link below.",
+            .other = other,
+            .other_link = leave,
+        } else .{
+            .subject = "Confirm your email address",
+            .text = "You asked for a spot on Boardie. Confirm that this address is yours, and we’ll email you when there is one.",
+            .button = "Put me on the list",
+            .link = try link(r, mailer.home, "/waiting", email, try r.print("{d}.{s}", .{ until, try x.sign(r, try r.print("join {d}", .{until}), email) })),
+            .note = "The button works for 7 days. If you didn’t ask for this, you can ignore this email. We don’t keep your address then.",
+            .other = other,
+            .other_link = leave,
+        };
+        mailer.send(x.b.db.gpa, r.io, email, e, 20) catch |why| {
+            std.log.err("sending an email for the waiting list failed: {t}", .{why});
+            return r.fail(424, access.Access.not_sent, .{});
+        };
+    }
+
+    /// Puts an address on the list with the code from the email.
+    fn confirm(t: *boards.Tx, x: *const Beta, email: []const u8, given: []const u8) E!void {
+        const c, const r = .{ t.c, t.r };
+        const dot = std.mem.findScalar(u8, given, '.') orelse given.len;
+        const until = given[0..dot];
+        try x.check(r, try r.print("join {s}", .{until}), email, given[@min(dot + 1, given.len)..]);
+        const at = std.fmt.parseInt(i64, until, 10) catch 0;
+        if (Io.Clock.real.now(r.io).toSeconds() > at) return r.fail(422, "This link has expired. Ask for a spot again to get a new one.", .{});
+        if (try access.Access.uses(c, r, email)) return; // they came in since
+        _ = try c.run(r, "INSERT INTO waiting (id, email, at) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING", .{ try r.newId(), email, r.now() });
+    }
+
+    /// Takes an address off the list, with the code that every email about the list has. It is fine when it isn't
+    /// there any more.
+    fn leaveList(t: *boards.Tx, x: *const Beta, email: []const u8, code: []const u8) E!void {
+        try x.check(t.r, "leave", email, code);
+        try came(t, email);
+    }
+
+    /// Takes somebody off the list who doesn't need it any more, also when somebody else invited them.
+    fn came(t: *boards.Tx, email: []const u8) E!void {
+        const w = try waiting(t.c, t.r, email) orelse return;
+        _ = try t.c.run(t.r, "DELETE FROM waiting WHERE id = ?1", .{w.id});
+    }
+
+    /// Forgets addresses that were on the list for a year.
+    pub fn tidy(t: *boards.Tx) E!void {
+        _ = try t.c.run(t.r, "DELETE FROM waiting WHERE at < ?1", .{m.Time{ .us = t.r.now().us - keep_waiting * std.time.us_per_s }});
+    }
+
     /// Begins to tell those who follow the seats. most is how many connections there can be.
     pub fn start(x: *Beta, app: *main.App, all: *Io.Group, most: usize) !void {
         const w = &x.watch;
@@ -174,6 +301,38 @@ fn told(s: Seats) struct { seats: i64, left: i64 } {
 
 pub fn get(c: *main.Call) E!main.Reply {
     return main.json(c.r, told(try c.app.beta.seats(c.r) orelse return c.r.fail(404, no_limit, .{})));
+}
+
+/// Where a page on another site can ask for a spot.
+pub const waiting_list = "/api/v1/waiting";
+
+const done: main.Reply = .{ .status = 204 };
+
+pub fn askForSeat(c: *main.Call) E!main.Reply {
+    try c.app.sign_ups.check(c.r, try c.attempts(), "Too many attempts. Try again in an hour.");
+    const in = try c.take(struct { email: []const u8 });
+    try signin.short(c, in.email, 254);
+    try c.app.beta.ask(c.r, in.email);
+    return done;
+}
+
+const FromEmail = struct { email: []const u8, code: []const u8 };
+
+pub fn joinList(c: *main.Call) E!main.Reply {
+    return fromEmail(c, Beta.confirm);
+}
+
+pub fn leaveList(c: *main.Call) E!main.Reply {
+    return fromEmail(c, Beta.leaveList);
+}
+
+fn fromEmail(c: *main.Call, comptime f: fn (*boards.Tx, *const Beta, []const u8, []const u8) E!void) E!main.Reply {
+    const in = try c.take(FromEmail);
+    try signin.short(c, in.email, 254);
+    try signin.short(c, in.code, 100);
+    if (!c.app.config.teams) return c.r.fail(404, Beta.no_list, .{});
+    try c.app.boards.write(c.r, f, .{ &c.app.beta, in.email, in.code });
+    return done;
 }
 
 /// Those who follow the seats. One thread tells all of them, and counts once for all, only while somebody

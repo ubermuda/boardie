@@ -371,6 +371,76 @@ pub fn eventWithout(a: std.mem.Allocator, payload: []const u8, ids: []const Id) 
     return if (changed) try written(a, v) else null;
 }
 
+/// An end of some lines of the history, and what comes in its place. head is how those lines start.
+pub const Line = struct { head: []const u8, tail: []const u8, now: []const u8 };
+
+/// An event with another name for a person, and without their picture. Null when they aren't in it.
+pub fn eventRenamed(a: std.mem.Allocator, payload: []const u8, person: Id, name: []const u8, lines: []const Line) !?[]const u8 {
+    var v = try std.json.parseFromSliceLeaky(std.json.Value, a, payload, .{});
+    var r: Renaming = .{ .a = a, .person = person, .name = name, .lines = lines };
+    if (v.object.getPtr("did")) |did| if (did.* == .array) for (did.array.items) |*x| try r.line(x);
+    try r.walk(&v);
+    return if (r.changed) try written(a, v) else null;
+}
+
+const Renaming = struct {
+    a: std.mem.Allocator,
+    person: Id,
+    name: []const u8,
+    lines: []const Line,
+    changed: bool = false,
+
+    /// Finds people as an actor, with a personId, and as somebody on a board or a team.
+    fn walk(r: *Renaming, v: *std.json.Value) !void {
+        switch (v.*) {
+            .array => |*l| for (l.items) |*x| try r.walk(x),
+            .object => |*o| {
+                const automated = if (o.get("automated")) |x| x == .bool and x.bool else false;
+                if (r.is(o.get("personId")) and automated) {
+                    try o.put(r.a, "for", .{ .string = r.name });
+                    r.changed = true;
+                } else if (o.contains("name") and (r.is(o.get("personId")) or r.is(o.get("id")))) {
+                    try o.put(r.a, "name", .{ .string = r.name });
+                    _ = o.orderedRemove("picture");
+                    r.changed = true;
+                }
+                // A line of the history. Comments have a text too, which is theirs.
+                if (o.contains("actor")) if (o.getPtr("text")) |x| try r.line(x);
+                for (o.values()) |*x| try r.walk(x);
+            },
+            else => {},
+        }
+    }
+
+    fn is(r: *const Renaming, v: ?std.json.Value) bool {
+        const x = v orelse return false;
+        return x == .string and std.mem.eql(u8, x.string, r.person);
+    }
+
+    fn line(r: *Renaming, v: *std.json.Value) !void {
+        if (v.* != .string) return;
+        for (r.lines) |l| if (std.mem.startsWith(u8, v.string, l.head) and std.mem.endsWith(u8, v.string, l.tail)) {
+            v.* = .{ .string = try std.mem.concat(r.a, u8, &.{ v.string[0 .. v.string.len - l.tail.len], l.now }) };
+            r.changed = true;
+            return;
+        };
+    }
+};
+
+test eventRenamed {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const said =
+        \\{"seq":4,"type":"card.assigned","actor":{"name":"Codex","automated":true,"personId":"l","for":"Linda"},"did":["assigned this card to Linda"],"changes":[{"kind":"history","id":"h","value":{"id":"h","cardId":"a","actor":{"name":"Linda","automated":false,"personId":"l","picture":"p"},"text":"assigned this card to Linda"}},{"kind":"comment","id":"c","value":{"id":"c","cardId":"a","text":"assigned this card to Linda"}}]}
+    ;
+    const lines = [_]Line{.{ .head = "assigned this card to Linda", .tail = "assigned this card to Linda", .now = "assigned this card to Nobody" }};
+    try std.testing.expectEqual(null, try eventRenamed(a, said, "x", "Nobody", &.{}));
+    try std.testing.expectEqualStrings(
+        \\{"seq":4,"type":"card.assigned","actor":{"name":"Codex","automated":true,"personId":"l","for":"Nobody"},"did":["assigned this card to Nobody"],"changes":[{"kind":"history","id":"h","value":{"id":"h","cardId":"a","actor":{"name":"Nobody","automated":false,"personId":"l"},"text":"assigned this card to Nobody"}},{"kind":"comment","id":"c","value":{"id":"c","cardId":"a","text":"assigned this card to Linda"}}]}
+    , (try eventRenamed(a, said, "l", "Nobody", &lines)).?);
+}
+
 fn written(a: std.mem.Allocator, v: std.json.Value) ![]const u8 {
     var out: std.Io.Writer.Allocating = .init(a);
     try ordered(Event, &out.writer, v);

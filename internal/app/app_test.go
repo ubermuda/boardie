@@ -105,6 +105,7 @@ func environment(address string, c config.Config) []string {
 		fmt.Sprintf("BOARDIE_TEAM_FILES_MB=%d", c.TeamFilesMB), fmt.Sprintf("BOARDIE_TEAM_TEXT_MB=%d", c.TeamTextMB),
 		fmt.Sprintf("BOARDIE_BOARD_PEOPLE=%d", c.BoardPeople), fmt.Sprintf("BOARDIE_BETA_INVITES_EACH=%d", c.BetaInvitesEach),
 		"BOARDIE_LINK_TITLES="+c.LinkTitles, "BOARDIE_OIDC_ISSUER="+c.OIDC.Issuer, "BOARDIE_OIDC_CLIENT_ID="+c.OIDC.ClientID, "BOARDIE_OIDC_CLIENT_SECRET="+c.OIDC.ClientSecret,
+		"BOARDIE_TERMS_URL="+c.Terms.URL, "BOARDIE_TERMS_PRIVACY_URL="+c.Terms.PrivacyURL, "BOARDIE_TERMS_VERSION="+c.Terms.Version,
 	)
 	if c.OIDC.Name != "" {
 		env = append(env, "BOARDIE_OIDC_NAME="+c.OIDC.Name)
@@ -160,6 +161,12 @@ func (in *install) gateways(all ...string) {
 func (in *install) issuer(is string) {
 	in.app.Access.Issuer = is
 	in.inside("issuer=" + url.QueryEscape(is))
+}
+
+// newTerms replaces the version of the terms.
+func (in *install) newTerms(version string) {
+	in.app.Access.Terms.Version = version
+	in.inside("terms=" + url.QueryEscape(version))
 }
 
 func (in *install) heartbeat(d time.Duration) {

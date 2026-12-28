@@ -266,7 +266,7 @@ func TestTerms(t *testing.T) {
 	bot, _ := in.agent(ann, "Bot")
 
 	// They change, so everybody is asked again. Agents work on.
-	in.app.Access.Terms.Version = "2027-06-01"
+	in.newTerms("2027-06-01")
 	same(t, at(ann).Terms.Changed, true)
 	bot.ok("GET", "/api/v1/boards", nil, nil)
 	bot.fails(403, "POST", "/api/v1/me/terms", obj{"version": "2027-06-01"})

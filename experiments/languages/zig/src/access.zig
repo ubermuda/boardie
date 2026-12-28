@@ -14,6 +14,7 @@ const boards = @import("boards.zig");
 const browsers = @import("browsers.zig");
 const mail = @import("mail.zig");
 const oidc = @import("oidc.zig");
+const Config = @import("config.zig").Config;
 const R = *rules.Request;
 const E = rules.Request.Error;
 const Tx = boards.Tx;
@@ -44,7 +45,7 @@ pub const Session = struct {
         return if (s.person.len > 0 or s.browser.len > 0) session_time else 3600;
     }
 
-    pub const Trip = struct { state: []const u8, nonce: []const u8, verifier: []const u8, link: bool, next: []const u8, invite: []const u8 = "", name: []const u8 = "", color: []const u8 = "" };
+    pub const Trip = struct { state: []const u8, nonce: []const u8, verifier: []const u8, link: bool, next: []const u8, invite: []const u8 = "", name: []const u8 = "", color: []const u8 = "", terms: []const u8 = "" };
 };
 
 pub fn hash(secret: []const u8) [32]u8 {
@@ -79,7 +80,7 @@ const most_wrong = 100;
 
 /// Counts something for each email address, such as wrong passwords, wherever they come from. Many
 /// computers together could try far more than each of them alone.
-const Tally = struct {
+pub const Tally = struct {
     /// After how many seconds it starts again.
     every: i64,
     since: i64 = 0,
@@ -91,7 +92,7 @@ const Tally = struct {
     }
 
     /// Adds some, and returns how many there are.
-    fn count(w: *Tally, gpa: std.mem.Allocator, r: R, email: []const u8, by: i32) E!i32 {
+    pub fn count(w: *Tally, gpa: std.mem.Allocator, r: R, email: []const u8, by: i32) E!i32 {
         const k = try key(r, email);
         const now = Io.Clock.awake.now(r.io).toSeconds();
         w.lock.lockUncancelable(r.io);
@@ -125,6 +126,10 @@ pub const Door = struct {
     invites: bool,
     /// Refuses somebody who invited this many and can't invite another.
     left: *const fn (*const anyopaque, R, usize) E!void,
+    /// Hears that somebody signs in with an address from now on.
+    came: *const fn (*Tx, []const u8) E!void,
+    /// For after a whole team is gone, with the rest of the transaction.
+    team_left: *const fn (*Tx) E!void,
 };
 
 pub const Access = struct {
@@ -136,6 +141,8 @@ pub const Access = struct {
     /// Whether several teams share the install, each with its own owner. See ADR-019.
     teams: bool,
     door: ?Door = null,
+    /// What people agree to before they come in, if there is anything.
+    terms: ?Config.Terms = null,
     /// Wrong passwords for each email address.
     wrong: Tally = .{ .every = 60 * 60 },
     /// Wrong codes and emails to confirm an address, for each team, so that nobody can stop another team from
@@ -309,7 +316,7 @@ pub const Access = struct {
         if (p.canSignIn() and !(try store.thePerson(t.c, t.r, p.ref.id)).canSignIn()) {
             try pause(t, try store.pickedAgents(t.c, t.r, p.ref.id));
             // A link they didn't use would replace how they sign in now.
-            try store.setInvite(t.c, t.r, p.ref.id, null, null);
+            try store.setInvite(t.c, t.r, p.ref.id, null, null, "");
         }
         try canGetIn(t.r, a, p);
         store.updatePerson(t.c, t.r, p) catch |e| {
@@ -421,8 +428,11 @@ pub const Access = struct {
 
     // Invites
 
-    pub const Invited = struct { person: store.Person, code: []const u8 };
+    /// No code when it was sent to them.
+    pub const Invited = struct { person: store.Person, code: ?[]const u8 };
     const invite_time = 7 * 86_400;
+    /// How long the address of an invite stays after it ran out.
+    const keep_invites = 30 * 86_400;
 
     /// A code such as h7Qw-2mXv-9Rk4-tB81, without the letters and digits that are easy to mix up.
     fn newInvite(r: R) E![]const u8 {
@@ -466,13 +476,16 @@ pub const Access = struct {
 
     /// Adds somebody who can come in with a link, once, for a week. Boards can be shared with them
     /// before that.
-    pub fn invite(t: *Tx, x: *Access, name: []const u8) E!Invited {
+    pub fn invite(t: *Tx, x: *Access, name: []const u8, email: []const u8) E!Invited {
         const r = t.r;
         try x.mayInvite(t);
+        const to = try x.inviteAddress(r, email);
         if (x.door != null) try store.lockTeam(t.c, r, t.actor.owner);
         const owner = t.actor.owner;
         const code = try newInvite(r);
-        const p: store.Person = .{ .ref = try cleanFace(t, owner, .{ .name = name }, try r.newId()), .owner = owner, .invite_until = .{ .us = r.now().us + invite_time * 1_000_000 }, .invited_by = t.actor.person, .created_at = r.now() };
+        const p: store.Person = .{ .ref = try cleanFace(t, owner, .{ .name = name }, try r.newId()), .owner = owner, .invite_until = .{ .us = r.now().us + invite_time * 1_000_000 }, .invite_email = to, .invited_by = t.actor.person, .created_at = r.now() };
+        // They may have left while this waited.
+        if (try store.findPerson(t.c, r, t.actor.person) == null) return r.fail(401, "Sign in first.", .{});
         try x.inviteLeft(t);
         if (x.door) |d| try d.take(t);
         try store.insertPerson(t.c, r, p, &hash(code));
@@ -546,19 +559,163 @@ pub const Access = struct {
     /// Makes a new link for somebody who can't sign in: they haven't come in yet, or only on the local
     /// network, or are locked out. The one before stops working. Whoever invited them can do
     /// it until they come in, and the owner always.
-    pub fn inviteAgain(t: *Tx, x: *Access, id: m.Id) E!Invited {
+    pub fn inviteAgain(t: *Tx, x: *Access, id: m.Id, email: []const u8) E!Invited {
         const r = t.r;
         const owner = t.actor.owner;
         try x.mayInvite(t);
         if (isOwner(t.actor)) try browsers.mustKnowOwner(t.c, r, owner);
+        const to = try x.inviteAddress(r, email);
+        if (x.door != null) try store.lockTeam(t.c, r, owner);
         var p = try store.personOf(t.c, r, owner, try rules.clean(r.a, id));
         try x.mayManage(t, p);
         if (p.owns() or (p.canSignIn() and !lockedOut(p, x.issuer))) return r.fail(409, "{s} can already sign in.", .{p.ref.name});
         if (!p.canSignIn() and (p.invite_until == null or p.invite_until.?.us < r.now().us)) if (x.door) |d| try d.take(t);
         const code = try newInvite(r);
         p.invite_until = .{ .us = r.now().us + invite_time * 1_000_000 };
-        try store.setInvite(t.c, r, p.ref.id, &hash(code), p.invite_until);
+        p.invite_email = to;
+        try store.setInvite(t.c, r, p.ref.id, &hash(code), p.invite_until, to);
         return .{ .person = p, .code = code };
+    }
+
+    /// The address to send an invite to, or nothing without one.
+    fn inviteAddress(x: *const Access, r: R, email: []const u8) E![]const u8 {
+        if (email.len == 0) return "";
+        if (x.mailer == null) return r.fail(422, "This install can’t send email. Make a link, and send it yourself.", .{});
+        return cleanEmail(r, email);
+    }
+
+    /// Emails an invite that has an address. Whoever invites then never sees the link, so opening it shows that
+    /// the address is theirs, and it needs no code. See ADR-025. When it can't be sent, they do get the link,
+    /// and the address has to be confirmed after all.
+    pub fn deliver(x: *Access, r: R, a: boards.Actor, i: Invited) E!Invited {
+        const p, const code = .{ i.person, i.code.? };
+        if (p.invite_email.len == 0) return i;
+        const mailer = x.mailer.?;
+        const by, const taken = found: {
+            const c = try x.b.db.read(r);
+            defer x.b.db.done(r, c);
+            break :found .{ try store.thePerson(c, r, a.person), x.teams and try store.personByEmail(c, r, p.invite_email) != null };
+        };
+        // Anybody can call themselves anything, so strangers are told their confirmed address instead.
+        const who = if (!x.teams) by.ref.name else if (by.email.len > 0) by.email else "Somebody";
+        const at = try r.print("{s}/join/{s}", .{ mailer.home, code });
+        x.send(r, p.owner, p.invite_email, .{
+            .subject = "You’re invited to Boardie",
+            .text = try r.print("{s} wants to share boards with you on Boardie, a small and fast kanban board.", .{who}),
+            .button = "See the invitation",
+            .link = at,
+            // Only they are told that the address is used. Whoever invites them isn't.
+            .note = if (taken)
+                "You already sign in to Boardie with this address, and an address can be in one team only. To join this team too, use a different address there. The link works once, for 7 days."
+            else
+                "The link works once, for 7 days. If you don’t know who this is, you can ignore this email.",
+            .other = if (x.teams) "I don’t want to join" else "",
+            .other_link = try r.print("{s}?no", .{at}),
+        }) catch {
+            try x.b.write(r, notSent, .{ p.ref.id, @as([]const u8, &hash(code)) });
+            var known = i;
+            known.person.invite_email = "";
+            return known;
+        };
+        return .{ .person = p, .code = null };
+    }
+
+    fn notSent(t: *Tx, id: m.Id, hashed: []const u8) E!void {
+        try store.forgetInviteEmail(t.c, t.r, id, hashed);
+    }
+
+    /// For counting emails: most mail servers deliver noor+boards@ to noor@, so any number of addresses can be
+    /// one person.
+    pub fn mailbox(r: R, email: []const u8) E![]const u8 {
+        const at = std.mem.findScalarLast(u8, email, '@') orelse email.len;
+        const plus = std.mem.findScalar(u8, email[0..at], '+') orelse at;
+        // Only A to Z have capitals here: others can make a different address the same.
+        return std.ascii.allocLowerString(r.a, try std.mem.concat(r.a, u8, &.{ email[0..plus], email[at..] }));
+    }
+
+    /// Sends an email that a team asked for, unless that was too many.
+    fn send(x: *Access, r: R, team: m.Id, email: []const u8, e: mail.Email) E!void {
+        const gpa = x.b.db.gpa;
+        const key = try r.print("{s} {s}", .{ team, try mailbox(r, email) });
+        if (try x.mails.count(gpa, r, key, 1) > 5) return r.fail(429, "Too many emails were sent to this address. Try again tomorrow.", .{});
+        if (try x.mails.count(gpa, r, team, 1) > 50) return r.fail(429, "Your team asked for too many emails. Try again tomorrow.", .{});
+        x.mailer.?.send(gpa, r.io, email, e, 20) catch |why| {
+            _ = try x.mails.count(gpa, r, key, -1);
+            _ = try x.mails.count(gpa, r, team, -1);
+            std.log.err("sending an email failed: {t}", .{why});
+            return r.fail(424, not_sent, .{});
+        };
+    }
+
+    pub const not_sent = "The email couldn’t be sent. Check the address, or try again later.";
+
+    /// Whether somebody can only have the link from an email to this address.
+    fn proven(p: store.Person, email: []const u8) bool {
+        return p.invite_email.len > 0 and std.ascii.eqlIgnoreCase(p.invite_email, email);
+    }
+
+    /// For whoever has the link of an invite, and doesn't want it. Nothing of it stays.
+    pub fn decline(t: *Tx, x: *Access, code: []const u8) E!void {
+        const c, const r = .{ t.c, t.r };
+        var p = try invited(c, r, x.issuer, code);
+        if (x.door != null) {
+            try store.lockTeam(c, r, p.owner);
+            p = try invited(c, r, x.issuer, code);
+        }
+        if (!p.invited()) return r.fail(409, "You already use this Boardie. Its owner can remove you.", .{});
+        // Whoever has the link isn't signed in.
+        t.actor = .of(p);
+        if (!p.owns()) return leave(t, p);
+        try store.deleteInvited(c, r, p.ref.id);
+        try tellGone(t, p);
+    }
+
+    /// Every way that somebody goes, also when only their invite does. The caller checks that it is allowed, and
+    /// has locked the team.
+    fn leave(t: *Tx, p: store.Person) E!void {
+        try t.leaveAll(p.ref);
+        try store.removePerson(t.c, t.r, p.ref.id, t.r.now());
+        try tellGone(t, p);
+    }
+
+    fn tellGone(t: *Tx, p: store.Person) E!void {
+        var w = t.begin("person.removed");
+        try w.gone("person", p.ref.id);
+        try w.save();
+        t.recheck = true;
+    }
+
+    /// Whether somebody signs in with this address, on any team.
+    pub fn uses(c: *store.Connection, r: R, email: []const u8) E!bool {
+        return try store.personByEmail(c, r, email) != null;
+    }
+
+    /// Forgets the addresses of invites that ran out a while ago, and teams that nobody came to.
+    pub fn tidy(t: *Tx) E!void {
+        try store.forgetInvites(t.c, t.r, .{ .us = t.r.now().us - keep_invites * 1_000_000 });
+    }
+
+    // The terms
+
+    /// Saves that somebody agreed. version is what they saw, which has to be the one of now.
+    fn agree(x: *const Access, t: *Tx, person_id: m.Id, given: []const u8) E!void {
+        const now = x.terms orelse return;
+        if (given.len == 0) return t.r.fail(422, "Agree to the terms of use to go on.", .{});
+        if (!eql(u8, given, now.version)) return t.r.fail(422, "The terms of use have changed. Reload this page to see the new ones.", .{});
+        try store.acceptTerms(t.c, t.r, person_id, .{ .version = now.version, .at = t.r.now() });
+    }
+
+    /// For the actor, when the terms changed after they came in.
+    pub fn acceptTerms(t: *Tx, x: *Access, given: []const u8) E!void {
+        try x.agree(t, (try myself(t)).ref.id, given);
+    }
+
+    /// Whether somebody hasn't agreed to the terms of now yet.
+    pub fn mustAgree(x: *Access, r: R, id: m.Id) E!bool {
+        const now = x.terms orelse return false;
+        const c = try x.b.db.read(r);
+        defer x.b.db.done(r, c);
+        return !try store.hasAccepted(c, r, id, now.version);
     }
 
     fn invited(c: *store.Connection, r: R, issuer: []const u8, code: []const u8) E!store.Person {
@@ -572,11 +729,13 @@ pub const Access = struct {
         const c = try x.b.db.read(r);
         defer x.b.db.done(r, c);
         const p = try invited(c, r, x.issuer, code);
-        return .{ p, try store.thePerson(c, r, p.owner) };
+        if (try store.findPerson(c, r, p.owner)) |owner| return .{ p, owner };
+        // The owner deleted their account, and the team went on.
+        return .{ p, try store.thePerson(c, r, p.invited_by orelse p.owner) };
     }
 
     /// How somebody who was invited will sign in: an email and password, or the sign-in they just used.
-    pub const Joining = struct { name: []const u8 = "", color: ?PersonColor = null, email: []const u8 = "", password_hash: []const u8 = "", issuer: []const u8 = "", subject: []const u8 = "", proof: ?Proof = null };
+    pub const Joining = struct { name: []const u8 = "", color: ?PersonColor = null, email: []const u8 = "", password_hash: []const u8 = "", issuer: []const u8 = "", subject: []const u8 = "", terms: []const u8 = "", proof: ?Proof = null };
 
     /// Whether somebody has to choose a password to come in with their invite. Not from where people pick
     /// who they are. Whoever was here before only gets a link to be able to sign in, so they always do.
@@ -634,18 +793,14 @@ pub const Access = struct {
     /// where the link in the email leads.
     fn sendCode(x: *Access, r: R, p: store.Person, email: []const u8, at: []const u8) E!void {
         const mailer = x.mailer orelse return r.fail(422, "This install can’t send email, which is needed to add an address.", .{});
-        const gpa = x.b.db.gpa;
-        const key = try r.print("{s} {s}", .{ p.owner, email });
-        if (try x.mails.count(gpa, r, key, 1) > 5) return r.fail(429, "Too many emails were sent to this address. Try again tomorrow.", .{});
-        if (try x.mails.count(gpa, r, p.owner, 1) > 50) return r.fail(429, "Your team asked for too many emails. Try again tomorrow.", .{});
         const code = try x.codeFor(r, p, email, 0);
         const taken = taken: {
             const c = try x.b.db.read(r);
             defer x.b.db.done(r, c);
-            break :taken try store.personByEmail(c, r, email) != null;
+            break :taken try uses(c, r, email);
         };
         // Nothing that somebody typed is in here, or anybody could write to others through this.
-        const e: mail.Email = if (taken) .{
+        try x.send(r, p.owner, email, if (taken) .{
             .subject = "You already use this address",
             .text = "Somebody asked to add this email address, but you already sign in with it.",
             .button = "Sign in",
@@ -659,13 +814,7 @@ pub const Access = struct {
             .link = try r.print("{s}{s}#code={s}&email={s}", .{ mailer.home, at, code, try oidc.escaped(r, email) }),
             .code = &code,
             .note = "Both work for 30 minutes. Don’t give them to anybody. If you didn’t ask for this, you can ignore this email.",
-        };
-        mailer.send(gpa, r.io, email, e, 20) catch |why| {
-            _ = try x.mails.count(gpa, r, key, -1);
-            _ = try x.mails.count(gpa, r, p.owner, -1);
-            std.log.err("sending the code for an email address failed: {t}", .{why});
-            return r.fail(424, "The email couldn’t be sent. Check the address, or try again later.", .{});
-        };
+        });
     }
 
     /// Lets somebody in with an invite, which then stops working. Nobody, when the address has to be confirmed
@@ -698,13 +847,15 @@ pub const Access = struct {
         t.actor = .of(p);
         const a = try open(t);
         p.ref = try cleanFace(t, p.owner, .{ .name = if (j.name.len > 0) j.name else p.ref.name, .color = j.color orelse std.meta.stringToEnum(PersonColor, p.ref.color) }, p.ref.id);
-        if (j.email.len > 0) try confirm(j.proof.?, t, p, j.email);
+        try x.agree(t, p.ref.id, j.terms);
+        if (j.email.len > 0 and !proven(p, j.email)) try confirm(j.proof.?, t, p, j.email);
         p.named = true;
         p.email = j.email;
         p.password_hash = j.password_hash;
         p.oidc_issuer = j.issuer;
         p.oidc_subject = j.subject;
-        try store.setInvite(t.c, t.r, p.ref.id, null, null);
+        try store.setInvite(t.c, t.r, p.ref.id, null, null, "");
+        if (x.door) |d| if (j.email.len > 0) try d.came(t, j.email);
         // Elsewhere it may be somebody who only picked this name.
         try store.endSessions(t.c, t.r, p.ref.id);
         t.actor = .of(p);
@@ -720,11 +871,103 @@ pub const Access = struct {
         const p = try store.personOf(t.c, t.r, t.actor.owner, try rules.clean(t.r.a, id));
         try x.mayManage(t, p);
         if (p.owns()) return t.r.fail(409, "This {s} is yours, so you can’t be removed.", .{if (x.teams) "team" else "Boardie"});
-        try t.leaveAll(p.ref);
-        try store.removePerson(t.c, t.r, p.ref.id, t.r.now());
-        var w = t.begin("person.removed");
-        try w.gone("person", p.ref.id);
-        try w.save();
+        try leave(t, p);
+    }
+
+    // Leaving
+
+    /// What stays of a name when a person wants it gone.
+    const somebody = "Someone who left";
+
+    /// What deleting an account does.
+    pub const Leaving = struct {
+        fates: []const boards.Fate,
+        /// Those the person invited who haven't come in yet. Their links stop working.
+        invited: []const store.Person,
+        /// Nobody else came in, so the whole team goes with them.
+        team: bool,
+    };
+
+    /// What deleteMe would do for the actor.
+    pub fn leaving(x: *Access, r: R, a: boards.Actor) E!Leaving {
+        if (a.automated()) return r.fail(403, "Only a person can do this.", .{});
+        const c = try x.b.db.read(r);
+        defer x.b.db.done(r, c);
+        return x.wouldLeave(c, r, a);
+    }
+
+    fn wouldLeave(x: *const Access, c: *store.Connection, r: R, a: boards.Actor) E!Leaving {
+        if (eql(u8, a.person, a.owner) and !x.teams) return r.fail(409, "This Boardie is yours, and can’t go on without you. To delete everything, remove it from your server.", .{});
+        const all = try store.people(c, r, a.owner);
+        const team = x.teams and for (all) |p| {
+            if (!eql(u8, p.ref.id, a.person) and !p.invited()) break false;
+        } else true;
+        var invited_too: std.ArrayList(store.Person) = .empty;
+        for (all) |p| if (p.invited() and (team or p.by(a.person))) try invited_too.append(r.a, p);
+        return .{ .fates = try boards.allFates(c, r, a.person), .invited = invited_too.items, .team = team };
+    }
+
+    /// Deletes the account of the actor, who enters their password again when they have one. What they wrote on
+    /// the boards of others stays there. With forget, their name doesn't. admins has who becomes the admin of a
+    /// board, where they don't want it to be the first one who can. When nobody else on their team ever came in,
+    /// the team goes with everything it has. Then the caller deletes its files.
+    pub fn deleteMe(x: *Access, r: R, a: boards.Actor, password: []const u8, forget: bool, admins: *const std.json.ObjectMap) E!bool {
+        if (a.automated()) return r.fail(403, "Only a person can do this.", .{});
+        const was = try x.person(r, a.person);
+        if (was.password_hash.len > 0 and !try x.checkPassword(r, password, was.password_hash)) return r.fail(422, "The password isn’t right.", .{});
+        return x.b.change(r, a, "", depart, .{ x, was.password_hash, forget, admins });
+    }
+
+    fn depart(t: *Tx, x: *Access, checked: []const u8, forget: bool, admins: *const std.json.ObjectMap) E!bool {
+        const c, const r, const a = .{ t.c, t.r, t.actor };
+        try store.lockTeam(c, r, a.owner);
+        const p = try stillHere(t);
+        if (!eql(u8, p.password_hash, checked)) return r.fail(401, "Sign in first.", .{});
+        try browsers.mustKnow(c, r, p);
+        const v = try x.wouldLeave(c, r, a);
+        if (v.team) {
+            try dropTeam(t, x, a.owner);
+            return true;
+        }
+        for (v.invited) |i| try leave(t, i);
+        if (forget) t.actor.name, t.actor.person_name, t.actor.picture = .{ somebody, somebody, null };
+        try t.depart(admins);
+        try store.removePerson(c, r, p.ref.id, r.now());
+        if (forget) {
+            const now = t.actor;
+            t.actor = a;
+            try t.rename(somebody);
+            t.actor = now;
+            try store.renameRemoved(c, r, p.ref.id, somebody);
+        }
+        try tellGone(t, p);
+        return false;
+    }
+
+    /// The ID of a team, which is that of its owner, from that or from the email address of anybody on it, and
+    /// its people. The owner can have left. It is for whoever runs the server.
+    pub fn whoIsOn(x: *Access, r: R, which: []const u8) E!struct { m.Id, []const store.Person } {
+        if (!x.teams) return r.fail(422, "This Boardie is for one team. BOARDIE_TEAMS=true is for several.", .{});
+        const id = try rules.parseId(r.a, which) orelse try x.teamOf(r, which);
+        const all = try x.people(r, id);
+        if (all.len == 0) return r.fail(404, "There is no team with this ID.", .{});
+        return .{ id, all };
+    }
+
+    /// Deletes a team with its people and boards, at once. Then the caller deletes its files. It also works when
+    /// its owner never came in.
+    pub fn deleteTeam(x: *Access, r: R, owner: m.Id) E!void {
+        return x.b.write(r, endTeam, .{ x, owner });
+    }
+
+    fn endTeam(t: *Tx, x: *Access, owner: m.Id) E!void {
+        try store.lockTeam(t.c, t.r, owner);
+        try dropTeam(t, x, owner);
+    }
+
+    fn dropTeam(t: *Tx, x: *Access, owner: m.Id) E!void {
+        try store.deleteTeam(t.c, t.r, owner);
+        if (x.door) |d| try d.team_left(t);
         t.recheck = true;
     }
 
@@ -753,6 +996,7 @@ pub const Access = struct {
         try confirm(proof, t, p, email);
         p.email = email;
         p.password_hash = hashed;
+        if (proof.x.door) |d| try d.came(t, email);
         try store.deleteResetLinks(t.c, t.r, p.ref.id);
         // Elsewhere it may be somebody who only picked this name.
         try store.endSessions(t.c, t.r, p.ref.id);

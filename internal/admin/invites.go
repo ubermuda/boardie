@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/ubermuda/boardie/internal/access"
@@ -71,7 +72,31 @@ func (s *Server) invites(r *http.Request, seats beta.Seats) (v invites, err erro
 }
 
 func (s *Server) inviteWaiting(r *http.Request) error {
-	_, err := s.app.Beta.InviteWaiting(r.Context(), core.ID(r.PathValue("id")))
+	return s.invite(r.Context(), core.ID(r.PathValue("id")).Clean())
+}
+
+// invite is for somebody on the waiting list. When they have an invitation already, which may
+// have run out before they asked for a spot again, that one is sent again.
+func (s *Server) invite(ctx context.Context, id core.ID) error {
+	waiting, err := s.app.Beta.Waiting(ctx)
+	if err != nil {
+		return err
+	}
+	sent, err := s.app.Beta.Invitations(ctx)
+	if err != nil {
+		return err
+	}
+	for _, w := range waiting {
+		for _, i := range sent {
+			if w.ID == id && strings.EqualFold(w.Email, i.Email) {
+				if err := s.again(ctx, i.ID); err != nil {
+					return err
+				}
+				return s.app.Beta.RemoveWaiting(ctx, id)
+			}
+		}
+	}
+	_, err = s.app.Beta.InviteWaiting(ctx, id)
 	return err
 }
 
@@ -105,14 +130,16 @@ func (s *Server) inviteFirst(r *http.Request) error {
 	var sent, wrong int
 	var problem error
 	for _, w := range all[:n] {
-		if _, err := s.app.Beta.InviteWaiting(r.Context(), w.ID); err == nil {
+		if err := s.invite(r.Context(), w.ID); err == nil {
 			sent++
 			continue
 		} else if problem = err; core.KindOf(err) == 0 {
 			return err
-		} else if core.KindOf(err) == core.KindUnavailable {
-			failed[w.ID] = true
 		}
+		if seats, err := s.app.Beta.Seats(r.Context()); err == nil && seats.Left() == 0 {
+			break // which isn't about this address
+		}
+		failed[w.ID] = true
 		if wrong++; wrong == mostFailed {
 			break
 		}
@@ -129,7 +156,11 @@ func (s *Server) inviteAddress(r *http.Request) error {
 }
 
 func (s *Server) sendAgain(r *http.Request) error {
-	_, err := s.app.Beta.SendAgain(r.Context(), core.ID(r.PathValue("id")).Clean())
+	return s.again(r.Context(), core.ID(r.PathValue("id")).Clean())
+}
+
+func (s *Server) again(ctx context.Context, id core.ID) error {
+	_, err := s.app.Beta.SendAgain(ctx, id)
 	if core.KindOf(err) == core.KindUnavailable {
 		return core.Unavailable("The email couldn’t be sent, and the link from before stopped working. Send it again later.")
 	}

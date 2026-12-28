@@ -192,6 +192,39 @@ func TestAddressesThatRefuse(t *testing.T) {
 	p.refuses("/waiting/first", url.Values{"many": {"3"}}, "0 of 3 were invited")
 }
 
+// Somebody whose invitation ran out can ask for a spot again.
+func TestAskingAgain(t *testing.T) {
+	port := post(t)
+	p := open(t, func(c *config.Config) { c.SMTP.Port = port })
+	p.does("/seats", url.Values{"seats": {"3"}})
+	linda := p.team("Linda")
+	p.does("/seats", url.Values{"seats": {"3"}})
+	p.waits("ann@example.com", "ben@example.com")
+	p.does("/waiting/first", url.Values{"many": {"2"}})
+	was, past := p.sent(), core.Now().Add(-time.Hour)
+	if err := p.app.DB.SetInvite(t.Context(), was["ann@example.com"].ID, []byte("ann"), &past, "ann@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	p.waits("Ann@example.com", "ben@example.com", linda.Email, "cat@example.com")
+	p.refuses("/waiting/first", url.Values{"many": {"4"}}, "3 of 4 were invited", "already uses")
+	if _, l := p.list(); l != "linda" {
+		t.Fatal(l)
+	}
+	now := p.sent()
+	if len(now) != 3 || now["ann@example.com"].ID != was["ann@example.com"].ID || !now["ann@example.com"].Until.After(core.Now()) {
+		t.Fatal(now)
+	}
+
+	// With no seats left, it isn't about the address, so whoever waits the longest stays first.
+	p.waits("dan@example.com", "eve@example.com")
+	p.refuses("/waiting/first", url.Values{"many": {"3"}}, "1 of 3 were invited", "no spots left")
+	p.does("/seats", url.Values{"seats": {"1"}})
+	p.does("/waiting/first", url.Values{"many": {"1"}})
+	if _, l := p.list(); l != "linda" {
+		t.Fatal(l)
+	}
+}
+
 func TestPressingTwice(t *testing.T) {
 	port := post(t)
 	p := open(t, func(c *config.Config) { c.SMTP.Port = port })

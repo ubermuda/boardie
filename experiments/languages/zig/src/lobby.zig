@@ -8,6 +8,7 @@ const Allocator = std.mem.Allocator;
 const main = @import("main.zig");
 const App = main.App;
 const rules = @import("rules.zig");
+const lanes = @import("lanes.zig");
 const Patient = @import("patient.zig").Patient;
 const Body = @import("body.zig").Body;
 
@@ -50,8 +51,8 @@ pub const Connection = struct {
     big: bool = false,
     /// How often there still wasn't enough then.
     tries: u8 = 0,
-    /// What the file takes that is being sent to an agent.
-    file_size: usize = 0,
+    /// What it has of the share of whoever sends the requests, until they took the answer.
+    part: lanes.Part,
 
     // Only the thread of the lobby uses these.
     place: ?Place = null,
@@ -63,9 +64,9 @@ pub const Connection = struct {
     before: ?*Connection = null,
     after: ?*Connection = null,
 
-    pub fn new(gpa: Allocator, stream: Io.net.Stream) Allocator.Error!*Connection {
-        const c = try gpa.create(Connection);
-        c.* = .{ .stream = stream };
+    pub fn new(app: *App, stream: Io.net.Stream) Allocator.Error!*Connection {
+        const c = try app.gpa.create(Connection);
+        c.* = .{ .stream = stream, .part = .{ .lanes = &app.lanes, .from = app.made.allocator() } };
         return c;
     }
 
@@ -351,12 +352,18 @@ const Line = struct {
         l.last = c;
         c.counted = c.got.capacity + c.rest.capacity;
         l.size += c.counted;
+        if (c.place == .sending) if (c.part.share) |s| {
+            s.unsent += c.counted;
+        };
     }
 
     fn remove(l: *Line, c: *Connection) void {
         if (c.before) |x| x.after = c.after else l.first = c.after;
         if (c.after) |x| x.before = c.before else l.last = c.before;
         l.size -= c.counted;
+        if (c.place == .sending) if (c.part.share) |s| {
+            s.unsent -= c.counted;
+        };
     }
 
     fn recount(l: *Line, c: *Connection) void {
@@ -529,8 +536,8 @@ pub const Lobby = struct {
             .sending => {
                 c.push(b.app) catch return b.end(c);
                 if (c.answering()) return;
-                b.app.sent(c);
                 b.remove(c);
+                b.app.sent(c);
                 b.settle(c);
             },
             .ready, .later => b.end(c), // it broke, or they left
@@ -598,11 +605,31 @@ pub const Lobby = struct {
         if (line.first != null and b.app.open.load(.acquire) < main.max_threads) b.ring();
     }
 
+    /// Lets a connection wait once more where it is.
+    fn again(b: *Lobby, c: *Connection, time: i64) void {
+        const line = b.lines.getPtr(c.place.?);
+        line.remove(c);
+        c.since = time;
+        line.add(c);
+    }
+
+    /// The oldest answer of whoever has the most that wasn't taken yet.
+    fn greediest(b: *Lobby) *Connection {
+        var found = b.lines.get(.sending).first.?;
+        var most: usize = 0;
+        var next_one: ?*Connection = found;
+        while (next_one) |c| : (next_one = c.after) {
+            const size = if (c.part.share) |s| s.unsent else c.counted;
+            if (size > most) found, most = .{ c, size };
+        }
+        return found;
+    }
+
     /// Whether somebody still takes their answer. Others may wait for what it keeps.
     fn goesOn(c: *Connection, time: i64) bool {
         const before = c.seen;
         c.seen = c.arrived();
-        return c.seen >= before + least_taken and (time - c.began < most_kept or !(c.big or c.file_size > 0));
+        return c.seen >= before + least_taken and (time - c.began < most_kept or !(c.big or c.part.has.get(.files) > 0));
     }
 
     /// Ends what took too long, and when there is too much, what has waited longest.
@@ -610,6 +637,11 @@ pub const Lobby = struct {
         const time = b.now();
         for (std.enums.values(Place)) |p| {
             while (b.lines.get(p).first) |c| if (time - c.since < p.most()) break else if (p == .later) {
+                // Starting again would be in vain while there is still too much of theirs.
+                if (c.part.waits) |what| if (time - c.asked.? < main.patience and b.app.lanes.full(c.part.whose.?, what)) {
+                    b.again(c, time);
+                    continue;
+                };
                 b.remove(c);
                 b.dispatch(c);
             } else if (p == .ready) {
@@ -618,17 +650,14 @@ pub const Lobby = struct {
                 c.last = true;
                 b.settle(c);
             } else if (p == .sending and goesOn(c, time)) {
-                const line = b.lines.getPtr(p);
-                line.remove(c);
-                c.since = time;
-                line.add(c);
+                b.again(c, time);
             } else b.end(c);
         }
         for ([_]Place{ .partial, .later, .ready }) |p| while (b.lines.get(p).first) |c| {
             if (b.lines.get(.partial).size + b.lines.get(.later).size + b.lines.get(.ready).size <= max_waiting) break;
             b.end(c);
         };
-        while (b.lines.get(.sending).size > max_sending) b.end(b.lines.get(.sending).first.?);
+        while (b.lines.get(.sending).size > max_sending) b.end(b.greediest());
         while (b.count > b.most) {
             var oldest: ?*Connection = null;
             for (std.enums.values(Place)) |p| if (b.lines.get(p).first) |c| {

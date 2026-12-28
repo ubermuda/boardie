@@ -72,6 +72,7 @@ one, so what a library does in Go had to be written here:
 - `lobby.zig`: keeps all connections that wait with one thread, and gives a request to a thread once all
   of it is there. An answer that isn't taken at once goes back there too.
 - `spares.zig`: threads that wait for the next request, and give back their memory when none comes.
+- `lanes.zig`: what each person can have under way at a time.
 - `room.zig`: the memory of a request, which gives back large pieces early.
 - `body.zig`: reads what a request sends along. The standard library's reader can be made to crash.
 - `cdn.zig`: lets pages load their files from another address.
@@ -94,8 +95,7 @@ What is not the same:
 - People sign in once more, and agents that were approved in the browser are approved once more: Go
   libraries keep sessions and those tokens in their own way. Keys go on working.
 - The program for the command line (`boardie list` and so on), and `boardie openapi`, only exist in Go.
-- Its JSON library takes a list of numbers for a text, and only takes keys written as in the description of
-  the API. Go refuses the first, and takes `Name` for `name`.
+- It only takes keys written as in the description of the API. Go also takes `Name` for `name`.
 - Codes for boards from names in other than Western and Central European letters.
 - With several servers on one PostgreSQL, a comment that comes in through another server doesn't end the sign
   that its author is writing. It goes away by itself.
@@ -109,6 +109,9 @@ What is not the same:
   Without signing in, 64 KB is the most a request can send. Only 16 requests of strangers, 32 others, and 64
   for S3 wait for another server at a time, and 25 strangers for a password to be
   checked, as in Go.
+- What one person can have under way (ADR-021) is 32 changes at a time here instead of 32 MB of them, and
+  the same 32 for messages over MCP. An answer that takes more than 64 MB while it is made waits for others
+  like that.
 - Whoever takes an answer slowly can do so for as long as it takes, but at least 32 KB each minute. Go has
   no such limit for files.
 - The address of an agent's description can't have a dot at the end of its host, and its name no zero byte.
@@ -116,7 +119,7 @@ What is not the same:
   twice during the work, both times in the live updates. A first review found four ways to stop the server
   from outside, three of them without signing in, and looking further found a few more. A second one, about
   memory, found eight, of which three could use up all of it. A third one found a crash and two ways to make
-  everybody wait. They are fixed, and `broken.mjs` tests what came from outside. The program is built with safety checks (`safe`): a wrong index or a number that
+  everybody wait. They are fixed, and `broken.mjs` tests what came from outside. `shares.mjs` tests that nobody can slow down somebody else. The program is built with safety checks (`safe`): a wrong index or a number that
   gets too large stops it, instead of going on with the wrong memory. That doesn't catch everything. The
   image can't be built from a program without them.
 

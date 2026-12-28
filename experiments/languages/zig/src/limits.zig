@@ -15,6 +15,16 @@ pub const Limit = struct {
     before: std.StringHashMapUnmanaged(u32) = .empty,
     lock: Io.Mutex = .init,
 
+    /// Counts one more, unless it is too much.
+    pub fn allow(l: *Limit, r: *rules.Request, who: []const u8, comptime problem: []const u8) rules.Request.Error!void {
+        const now = Io.Clock.real.now(r.io).toSeconds();
+        l.lock.lockUncancelable(r.io);
+        defer l.lock.unlock(r.io);
+        if (try l.count(now, who, r.again) != null) return;
+        try r.header("retry-after", "60");
+        return r.fail(429, problem, .{});
+    }
+
     /// Counts one more, unless it is too much, and says in the answer how many are left.
     pub fn check(l: *Limit, r: *rules.Request, who: []const u8, comptime problem: []const u8) rules.Request.Error!void {
         const now = Io.Clock.real.now(r.io).toSeconds();

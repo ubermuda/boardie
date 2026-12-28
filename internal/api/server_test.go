@@ -9,8 +9,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/ubermuda/boardie/internal/core"
 )
 
 func TestInTime(t *testing.T) {
@@ -74,36 +72,5 @@ func TestInTime(t *testing.T) {
 				t.Fatalf("got %q, want %q", got, c.want)
 			}
 		})
-	}
-}
-
-func TestLanes(t *testing.T) {
-	l := &lanes{most: 2, wait: 50 * time.Millisecond}
-	enter := func(who core.ID) (func(), error) { return l.enter(t.Context(), who) }
-	one, err := enter("sam")
-	if err != nil {
-		t.Fatal(err)
-	}
-	two, _ := enter("sam")
-	if _, err := enter("sam"); core.KindOf(err) != core.KindBusy {
-		t.Fatal(err)
-	}
-	other, err := enter("linda")
-	if err != nil {
-		t.Fatal("others wait too")
-	}
-	l.wait = 5 * time.Second
-	left := make(chan struct{})
-	time.AfterFunc(50*time.Millisecond, func() { one(); close(left) })
-	three, err := enter("sam")
-	if err != nil {
-		t.Fatal("it doesn't wait for the one that ends")
-	}
-	<-left
-	two()
-	three()
-	other()
-	if len(l.all) != 0 {
-		t.Fatal(l.all)
 	}
 }

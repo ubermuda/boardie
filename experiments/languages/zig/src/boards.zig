@@ -1517,6 +1517,8 @@ pub const Boards = struct {
         var it = std.mem.splitScalar(u8, small, ' ');
         while (it.next()) |w| try words.append(r.a, w);
         if (words.items.len > 10) return r.fail(422, "Use at most 10 words.", .{});
+        try r.enter(.searches, "You’re searching for too much at the same time. Wait a moment and try again.");
+        defer if (r.part) |p| p.give(.searches);
         const c = try b.db.read(r);
         defer b.db.done(r, c);
         const id: ?Id = if (on.len > 0) (try findBoard(c, r, a, on)).board.id else null;

@@ -186,8 +186,8 @@ why:
 | `BOARDIE_TEAMS` | `false` | Several teams share this server, see below |
 | `BOARDIE_FILES` | `/data/files` | Folder for attachments, or an S3 bucket |
 | `BOARDIE_MAX_UPLOAD_MB` | `25` | Largest attachment |
+| `BOARDIE_REQUESTS_PER_MINUTE` | `3000` | Limit for each agent, script, or browser, counting everything it asks for. Browsers that never signed in are counted by address, so without an account all browsers behind one proxy share it. One person with all their browsers, agents, and scripts can ask for four times as much |
 | `BOARDIE_TEAM_FILES_MB`, `BOARDIE_TEAM_TEXT_MB` | `0` | The most that a team can store, see below. `0` is no limit |
-| `BOARDIE_REQUESTS_PER_MINUTE` | `3000` | Limit for each agent, script, or browser, counting everything it asks for. Browsers that never signed in are counted by address, so without an account all browsers behind one proxy share it |
 | `BOARDIE_SMTP_HOST`, `_PORT`, `_USERNAME`, `_PASSWORD`, `_FROM` | port `587` | To email a link when you forget your password |
 | `BOARDIE_ASSETS_URL` | | Another address with the files of the web app, see below |
 | `BOARDIE_RELEASES_URL` | this project on GitHub | Where to ask for the latest release, such as for a fork |

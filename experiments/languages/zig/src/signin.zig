@@ -74,7 +74,7 @@ fn nameBrowser(c: *Call) E!void {
 
 /// Starts a session, and lets the browser keep it.
 pub fn begin(c: *Call, new: access.Session) E!void {
-    try c.r.header("cache-control", "no-cache=\"Set-Cookie\"");
+    try c.r.header("cache-control", "no-store, no-cache=\"Set-Cookie\"");
     var s = new;
     s.browser = c.r.browser.key;
     const token = try c.app.access.startSession(c.r, c.session(), s);
@@ -110,7 +110,7 @@ pub fn signOut(c: *Call) E!Reply {
         try c.app.boards.write(c.r, Access.endSession, .{c.session()});
         try c.keep(c.app.cookie, "", 0);
     }
-    try c.r.header("cache-control", "no-cache=\"Set-Cookie\"");
+    try c.r.header("cache-control", "no-store, no-cache=\"Set-Cookie\"");
     return done;
 }
 

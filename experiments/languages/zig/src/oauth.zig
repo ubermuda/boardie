@@ -142,6 +142,8 @@ const Url = struct {
         if (u.is("https")) return u.host.len > 0 and u.uri.user == null and u.uri.password == null;
         if (u.is("http")) return u.loopback() and u.uri.user == null and u.uri.password == null;
         for (unsafe_schemes) |s| if (u.is(s)) return false;
+        // Windows opens its own programs with ms- and search-ms, and passes them what comes after.
+        if (std.ascii.startsWithIgnoreCase(u.uri.scheme, "ms-") or std.ascii.startsWithIgnoreCase(u.uri.scheme, "search")) return false;
         return u.uri.scheme.len > 0 and startsWith(u8, u.text[u.uri.scheme.len..], ":/");
     }
 
@@ -165,7 +167,9 @@ const Url = struct {
 fn register(app: *App, r: R, body: []const u8) E!Reply {
     const invalid = "invalid_client_metadata";
     if (body.len > 16 << 10) return refuse(r, 400, invalid, "The body must be JSON, and at most 16 KB.");
-    var c = std.json.parseFromSliceLeaky(Client, r.a, try rules.mended(r.a, body), .{ .ignore_unknown_fields = true }) catch |e| switch (e) {
+    const sent = try rules.mended(r.a, body);
+    if (!try rules.fitting(Client, r.a, sent)) return refuse(r, 400, invalid, "The body must be JSON, and at most 16 KB.");
+    var c = std.json.parseFromSliceLeaky(Client, r.a, sent, .{ .ignore_unknown_fields = true }) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return refuse(r, 400, invalid, "The body must be JSON, and at most 16 KB."),
     };

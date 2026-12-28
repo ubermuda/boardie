@@ -30,10 +30,10 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [ADR-014](adr-014-first-cards-first.md) | A large board shows the cards on the screen first, then adds the rest |
 | [ADR-015](adr-015-files-on-a-cdn.md) | The files of the web app can come from a CDN, off by default |
 | [ADR-016](adr-016-small-files-over-mcp.md) | A file can be 3 MB at most over MCP |
-| [ADR-017](adr-017-room-for-large-answers.md) | Large answers share a fixed part of the memory |
 | [ADR-018](adr-018-text-as-new-elements.md) | The page builds what a text says from its own elements |
 | [ADR-019](adr-019-several-teams.md) | Several teams can share a server and its database, off by default |
 | [ADR-020](adr-020-limits-per-team.md) | A team can be limited in what it stores, and only what is over the limit gets measured |
+| [ADR-021](adr-021-a-share-for-each-person.md) | Each person has a share of the server, and large answers take room from it |
 
 ## Product
 

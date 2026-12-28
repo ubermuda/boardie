@@ -15,6 +15,7 @@ const boards = @import("boards.zig");
 const network = @import("network.zig");
 const App = main.App;
 const Connection = @import("lobby.zig").Connection;
+const lanes = @import("lanes.zig");
 const Request = rules.Request;
 
 /// What is read for one that is behind, in bytes. The last event may go over it.
@@ -58,6 +59,8 @@ pub const Stream = struct {
     /// How often access may have ended when somebody last took care of it.
     checks: u64,
     place: usize = 0,
+    /// Its place among those that somebody has.
+    share: *lanes.Share,
     /// The last change that was told of who is busy on a card, and whether there may be more to tell. If
     /// not, it is as far as everybody.
     signs: u64 = 0,
@@ -68,6 +71,8 @@ pub const Stream = struct {
 
     pub fn leave(s: *Stream) void {
         s.app.boards.hub.leave(s.app.io);
+        s.share.give(.streams, 1);
+        s.share.leave();
         const gpa = s.app.gpa;
         gpa.free(s.on.on);
         s.waiting.deinit(gpa);
@@ -850,7 +855,7 @@ pub const Streams = struct {
             const socket = s.socket;
             t.forget(s);
             s.leave();
-            return t.app.lobby.enter(Connection.new(t.app.gpa, socket) catch return socket.close(t.app.io));
+            return t.app.lobby.enter(Connection.new(t.app, socket) catch return socket.close(t.app.io));
         }
         if (s.behind) t.mend(s) else t.tellSigns(s);
     }

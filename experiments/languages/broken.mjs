@@ -56,6 +56,14 @@ const cases = {
   'no host': ['GET /healthz HTTP/1.1\r\n\r\n', 400],
   'two hosts': [`GET /healthz HTTP/1.1\r\n${H}Host: evil.example\r\n\r\n`, 400],
   'an odd host': ['GET /api/v1/session HTTP/1.1\r\nHost: [\r\n\r\n', 200],
+  // Whoever looks at requests on their way, such as a proxy with rules, expects a text where one belongs.
+  'numbers for a title': [sized(card, '{"title":[104,116,116,112]}'), 422],
+  'numbers for a name in a list': [sized(`POST /api/v1/boards HTTP/1.1\r\n${H}${key}${json}`, '{"name":"A","lists":[[104]]}'), 422],
+  'a number as text': [sized(`PATCH /api/v1/lists/${k.boards[50].lists[0]} HTTP/1.1\r\n${H}${key}${json}`, '{"cardLimit":"5"}'), 422],
+  'numbers for an email address': [sized(post, '{"email":[97],"password":"b"}'), 422],
+  'numbers for the name of a program': [sized(`POST /oauth/register HTTP/1.1\r\n${H}${json}`, '{"client_name":[104],"redirect_uris":["http://localhost/a"]}'), 400],
+  'numbers for the address of a program': [sized(`POST /oauth/register HTTP/1.1\r\n${H}${json}`, '{"client_name":"a","redirect_uris":[[104]]}'), 400],
+  'numbers for a method': [sized(mcp, '{"jsonrpc":"2.0","id":1,"method":[112,105,110,103]}'), 400],
   'no path in the API': [`GET /api/v1 HTTP/1.1\r\n${H}\r\n`, 404],
   'a line without a colon': [`GET /healthz HTTP/1.1\r\nabc\r\n\r\n`, 400],
   'a header that ends early': ['GET /healthz HTTP/1.1\r\nA: b\n\r\n', undefined],
@@ -163,7 +171,8 @@ const as = `${H}Cookie: ${kim.cookie}\r\nConnection: close\r\n`
 // With a new connection each time.
 const visits = [
   [`GET / HTTP/1.1\r\n${H}Connection: close\r\n\r\n`, 200],
-  [sized(`POST /api/v1/session HTTP/1.1\r\n${H}${json}Connection: close\r\n`, '{"email":"kim@example.com","password":""}'), 'any'],
+  // Each time with another address, because wrong passwords are counted for each.
+  [() => sized(`POST /api/v1/session HTTP/1.1\r\n${H}${json}Connection: close\r\n`, `{"email":"kim${Math.random()}@example.com","password":""}`), 'any'],
   [`GET /api/v1/boards HTTP/1.1\r\n${as}\r\n`, 200],
   [sized(`POST /api/v1/boards HTTP/1.1\r\n${as}${json}`, JSON.stringify({ name: 'Mine', description: 'a'.repeat(90_000) })), 'any'],
 ]
@@ -188,7 +197,7 @@ const crowd = async (about, n, sent, most, reads = true) => {
   let slowest = 0, failed = 0
   for (let i = 0; i < 80; i++) {
     const [ask, want] = visits[i % visits.length], began = Date.now()
-    const [got] = statuses(await raw(ask, 5000))
+    const [got] = statuses(await raw(typeof ask === 'string' ? ask : ask(), 5000))
     if (want === 'any' ? gone.includes(got) : got !== want) failed++
     slowest = Math.max(slowest, Date.now() - began)
   }

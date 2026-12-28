@@ -56,7 +56,10 @@ pub fn who(app: *App, r: R, h: main.Headers, peer: network.Address) E!boards.Act
     };
     const by = if (actor) |a| a.agent.? else try app.counted(r, h, h.visit(peer));
     try app.requests.check(r, by, "Too many requests. Wait a moment and try again.");
-    if (actor) |a| return a;
+    if (actor) |a| {
+        try app.came(r, a);
+        return a;
+    }
     // Asking for access again wouldn't help one that is paused.
     if (key.len > 0 and r.status == 403) return error.Known;
     // This tells agents where to ask for access.
@@ -146,7 +149,9 @@ pub fn answer(app: *App, r: R, actor: boards.Actor, http: []const u8, h: main.He
     // No version of the protocol here has that. All the answers would be in memory together.
     if (std.mem.startsWith(u8, std.mem.trimStart(u8, body, " \t\r\n"), "[")) return plain(400, "Send one call at a time.\n");
     if (try rules.tangled(r.a, body)) return plain(413, "The message has too much in it.\n");
-    const x = std.json.parseFromSliceLeaky(Message, r.a, try rules.mended(r.a, body), .{ .ignore_unknown_fields = true }) catch |e| switch (e) {
+    const sent = try rules.mended(r.a, body);
+    if (!try rules.fitting(Message, r.a, sent)) return plain(400, "The body must be one JSON-RPC message.\n");
+    const x = std.json.parseFromSliceLeaky(Message, r.a, sent, .{ .ignore_unknown_fields = true }) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return plain(400, "The body must be one JSON-RPC message.\n"),
     };

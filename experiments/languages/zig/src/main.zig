@@ -10,6 +10,7 @@ const m = @import("model.zig");
 const rules = @import("rules.zig");
 const store = @import("store.zig");
 const Room = @import("room.zig");
+const lanes = @import("lanes.zig");
 const live = @import("live.zig");
 const following = @import("stream.zig");
 const Stream = following.Stream;
@@ -63,10 +64,8 @@ const max_held_each = max_held / 4;
 const max_large_each = 32;
 /// Large requests of everybody. The other threads are for the rest, which never keeps one waiting.
 const max_large = max_threads * 3 / 4;
-/// Files that agents read may take this together.
-const max_files = 4 * mcp.max_file;
 /// How long a large request waits for others, in ms.
-const patience = 15_000;
+pub const patience = 15_000;
 /// What all requests that are being answered may take in memory.
 const max_made = 192 << 20;
 /// Requests that are being answered at a time. Connections that wait have no thread, see lobby.zig.
@@ -248,7 +247,7 @@ const Counted = struct {
     const most_kept = 4 << 20;
     const page: std.mem.Alignment = .fromByteUnits(4096);
 
-    fn allocator(x: *Counted) Allocator {
+    pub fn allocator(x: *Counted) Allocator {
         return .{ .ptr = x, .vtable = &.{ .alloc = alloc, .resize = resize, .remap = remap, .free = free } };
     }
 
@@ -612,16 +611,10 @@ pub const Call = struct {
     /// address.
     pub fn attempts(c: *const Call) E![]const u8 {
         if (c.v.person) |p| if (p.canSignIn()) {
-            c.r.familiar = true;
+            c.r.familiar = p.ref.id;
             return c.r.print("person {s}", .{p.ref.id});
         };
-        if (c.app.access.knownBrowser(c.h.cookieNamed(c.app.known_cookie))) |id| {
-            if (try access.Access.signedInBefore(c.r, id)) |person| {
-                c.r.familiar = true;
-                return c.r.print("person {s}", .{person});
-            }
-        }
-        return c.app.addressOf(c.r, c.visit);
+        return c.app.attemptsOf(c.r, c.h, c.visit);
     }
 
     /// What events that come of this are marked with.
@@ -652,6 +645,10 @@ pub const App = struct {
     guesses: Limit,
     arrivals: Limit,
     trips: Limit,
+    /// Everything of one person, with their browsers and agents.
+    persons: Limit,
+    /// Agents that ask to connect. Anyone can, and only so many of those are kept until a person answers.
+    askers: Limit,
     attachments: Attachments,
     fetch: Fetch,
     updates: updates.Updates,
@@ -687,7 +684,7 @@ pub const App = struct {
     large: std.AutoHashMapUnmanaged([36]u8, Large) = .empty,
     large_lock: Io.Mutex = .init,
     larges: u32 = 0,
-    files_held: usize = 0,
+    lanes: lanes.Lanes,
     /// Whether a request that takes very much memory is being answered. Only one may at a time.
     big: std.atomic.Value(bool) = .init(false),
     /// Where requests get their memory.
@@ -726,6 +723,9 @@ pub const App = struct {
             .guesses = .{ .start = started, .gpa = gpa, .most = 10 },
             .arrivals = .{ .start = started, .gpa = gpa, .most = 10 },
             .trips = .{ .start = started, .gpa = gpa, .most = 30 },
+            .persons = .{ .start = started, .gpa = gpa, .most = 4 *| config.requests },
+            .askers = .{ .start = started, .gpa = gpa, .most = 30 },
+            .lanes = .{ .gpa = gpa, .io = io },
             .fetch = .init(gpa, io),
             .web = try .init(a, config.url, config.assets),
         };
@@ -839,6 +839,7 @@ pub const App = struct {
     pub fn giveArena(app: *App, used: Room) void {
         var arena = used;
         arena.reset();
+        arena.arena.child_allocator = app.made.allocator();
         app.arenas_lock.lockUncancelable(app.io);
         defer app.arenas_lock.unlock(app.io);
         if (app.arenas_len == app.arenas.len) return arena.deinit();
@@ -865,7 +866,7 @@ pub const App = struct {
                 continue;
             };
             std.posix.setsockopt(stream.socket.handle, std.posix.IPPROTO.TCP, std.posix.TCP.NODELAY, std.mem.asBytes(&@as(c_int, 1))) catch {};
-            app.lobby.enter(Connection.new(app.gpa, stream) catch {
+            app.lobby.enter(Connection.new(app, stream) catch {
                 stream.close(app.io);
                 continue;
             });
@@ -924,14 +925,16 @@ pub const App = struct {
         const now = Io.Clock.awake.now(app.io).toMilliseconds();
         const again = c.asked != null;
         if (c.asked == null) c.asked = now;
+        c.part.waits = null;
         if (c.needs_much and !c.big) {
-            if (app.big.swap(true, .acq_rel)) {
-                if (now - c.asked.? < patience) {
-                    c.later = true;
-                    return .later;
-                }
-            } else c.big = true;
+            c.big = app.takeBig(c);
+            if (!c.big and now - c.asked.? < patience) {
+                c.later = true;
+                return .later;
+            }
         }
+        // Others can have their turn as soon as the answer is there. Whoever asked can't, until they took it.
+        defer if (c.big) app.big.store(false, .release);
         // The rest of a large request is still to come.
         c.got.ensureTotalCapacity(app.gpa, lobby.max_head) catch return .gone;
         var reader: Patient = undefined;
@@ -954,7 +957,10 @@ pub const App = struct {
         app.handle(&request, &reader, &out) catch |e| {
             // All requests together take too much memory. This one can be sent again.
             if (e == error.Later or (e == error.OutOfMemory and mayRepeat(&request) and !out.saved and !out.began() and !reader.used and !out.last_try and c.tries < 10)) {
-                if (e == error.OutOfMemory) c.needs_much = true;
+                if (e == error.OutOfMemory) {
+                    c.needs_much = true;
+                    if (c.part.share) |s| c.part.whose = s.key;
+                }
                 if (c.big) c.tries += 1;
                 c.later = true;
                 return .later;
@@ -976,8 +982,20 @@ pub const App = struct {
         c.scan = .{};
         c.asked = null;
         c.needs_much = false;
+        c.part.whose = null;
         c.tries = 0;
         return .next;
+    }
+
+    /// Lets one request at a time take very much memory, and only one of each person until they took the answer.
+    fn takeBig(app: *App, c: *Connection) bool {
+        if (c.part.whose) |key| {
+            c.part.begin(key) catch return false;
+            if (!c.part.take(.large, 1)) return false;
+        }
+        if (!app.big.swap(true, .acq_rel)) return true;
+        c.part.give(.large);
+        return false;
     }
 
     /// What can start again after running out of memory halfway. What is saved for it is known.
@@ -1044,8 +1062,12 @@ pub const App = struct {
 
     fn handle(app: *App, http: *std.http.Server.Request, from: *Patient, out: *lobby.Outgoing) !void {
         const peer: network.Address = .from(out.c.stream.socket.address);
+        const part = &out.c.part;
+        defer part.done();
         var arena = app.takeArena();
         defer app.giveArena(arena);
+        // From here on its memory counts for whoever sent the request, once that is known.
+        arena.arena.child_allocator = part.allocator();
         const a = arena.allocator();
         const target = try a.dupe(u8, http.head.target);
         const mark = std.mem.findScalar(u8, target, '?') orelse target.len;
@@ -1066,7 +1088,7 @@ pub const App = struct {
             return request.respond(200, "ok", &.{plain});
         }
         if (!std.mem.startsWith(u8, path, "/api/") and !isPage(path) and !eql(u8, path, "/api") and !eql(u8, path, "/agents.md") and !eql(u8, path, oidc.callback) and !forAgents(path) and !eql(u8, path, "/mcp") and !(build.testing and eql(u8, path, "/testing"))) return app.file(a, &request, path, h);
-        var r: Request = .{ .io = app.io, .a = a, .again = out.again };
+        var r: Request = .{ .io = app.io, .a = a, .again = out.again, .part = part };
         defer out.saved = r.saved;
         if (build.testing and eql(u8, path, "/testing")) {
             try app.testing(&r, query);
@@ -1105,6 +1127,7 @@ pub const App = struct {
         const agent: ?boards.Actor = if (eql(u8, path, "/mcp")) mcp.who(app, &r, h, peer) catch |e| return failure(&r, &request, e) else null;
         var held: Held = .{ .out = request.out };
         defer app.letGo(&held);
+        if (agent != null and (http.head.transfer_encoding != .none or (http.head.content_length orelse 0) <= max_unknown_body)) r.enter(.sending, too_much) catch |e| return failure(&r, &request, e);
         const body = app.read(&r, &request, h, peer, agent, &held) catch |e| {
             if (e == error.Gone) return e;
             request.http.head.keep_alive = false;
@@ -1220,27 +1243,17 @@ pub const App = struct {
     /// Takes room for a file that an agent reads, until the answer was sent. It is in memory as a whole, a
     /// few times over.
     pub fn holdFile(app: *App, r: *Request, size: usize, held: *Held) E!void {
-        app.large_lock.lockUncancelable(app.io);
-        defer app.large_lock.unlock(app.io);
-        if (app.files_held + size > max_files) {
-            r.later = true;
-            return r.fail(503, "The server is busy with other large answers. Wait a moment and try again.", .{});
-        }
-        app.files_held += size;
-        held.out.c.file_size = size;
+        _ = app;
+        if (held.out.c.part.take(.files, size)) return;
+        r.later = true;
+        return r.fail(503, "The server is busy with other large answers. Wait a moment and try again.", .{});
     }
 
     /// Gives back what is kept until an answer was sent.
     pub fn sent(app: *App, c: *Connection) void {
-        if (c.big) {
-            c.big = false;
-            app.big.store(false, .release);
-        }
-        if (c.file_size == 0) return;
-        app.large_lock.lockUncancelable(app.io);
-        defer app.large_lock.unlock(app.io);
-        app.files_held -= c.file_size;
-        c.file_size = 0;
+        _ = app;
+        c.big = false;
+        c.part.end();
     }
 
     /// What Go's tests do inside its app. This isn't in a normal build.
@@ -1279,6 +1292,7 @@ pub const App = struct {
         if (request.http.head.content_length) |n| if (n > x.most() + (1 << 20)) return x.tooLarge(r);
         // Before anything is read, so that only those who may add a file can take up room.
         _ = try app.boards.checkCard(r, actor, card);
+        try r.enter(.uploads, "You’re sending 8 files already. Try again when one of them is done.");
         try app.hold(r, actor.person, 0, &held);
         request.from.allowFile();
         const room = try r.a.alloc(u8, 32 << 10);
@@ -1578,6 +1592,23 @@ pub const App = struct {
         return app.addressOf(r, visit);
     }
 
+    /// What attempts of somebody who isn't signed in are counted by.
+    fn attemptsOf(app: *App, r: *Request, h: Headers, visit: network.Visit) E![]const u8 {
+        if (app.access.knownBrowser(h.cookieNamed(app.known_cookie))) |id| {
+            if (try access.Access.signedInBefore(r, id)) |person| {
+                r.familiar = person;
+                return r.print("person {s}", .{person});
+            }
+        }
+        return app.addressOf(r, visit);
+    }
+
+    /// Counts a request for the person it is from. One person can have any number of browsers and agents.
+    pub fn came(app: *App, r: *Request, a: boards.Actor) E!void {
+        try app.persons.allow(r, a.person, "Too many requests. Wait a moment and try again.");
+        if (r.part) |p| try p.begin(lanes.keyOf(a.person, a.automated()));
+    }
+
     fn addressOf(app: *App, r: *Request, visit: network.Visit) E![]const u8 {
         return app.network.client(visit)[0].counted(try r.a.create([32]u8));
     }
@@ -1609,6 +1640,8 @@ pub const App = struct {
         const who = if (v.actor != null and v.actor.?.automated()) v.actor.?.agent.? else try app.counted(r, h, visit);
         // The reason a key was refused stays in the request.
         try app.requests.check(r, who, "Too many requests. Wait a moment and try again.");
+        try r.header("cache-control", "no-store");
+        if (v.actor) |a| try app.came(r, a);
         try r.header("vary", if (h.authorization.len > 0) "Accept-Encoding" else "Cookie, Accept-Encoding");
         return .{ .app = app, .r = r, .h = h, .visit = visit, .v = v, .q = q, .body = body };
     }
@@ -1630,6 +1663,8 @@ pub const App = struct {
 
     // Answers
 
+    const too_much = "You’re asking for too much at the same time. Wait a moment and try again.";
+
     fn answer(app: *App, r: *Request, method: []const u8, path: []const u8, query: Query, h: Headers, body: []const u8, peer: network.Address) E!Reply {
         const rest = std.mem.cutPrefix(u8, path, "/api/v1");
         if (eql(u8, method, "GET")) {
@@ -1649,12 +1684,15 @@ pub const App = struct {
         }
         if (forAgents(path)) {
             try app.requests.check(r, try app.counted(r, h, h.visit(peer)), "Too many requests. Wait a moment and try again.");
+            if (eql(u8, path, "/oauth/authorize") or eql(u8, path, "/oauth/register")) try app.askers.check(r, try app.attemptsOf(r, h, h.visit(peer)), "Too many requests. Wait a moment and try again.");
             return try oauth.answer(app, r, method, path, query, body) orelse nothing(r);
         }
         const back = eql(u8, path, oidc.callback) and eql(u8, method, "GET");
         if (rest == null and !isPage(path) and !back) return nothing(r);
         if (rest) |x| if (Route.find(method, x).route == null) return nothing(r);
         var c = try app.enter(r, method, query, h, body, peer);
+        // Files take as long as they need, and what is large was counted before it was read.
+        if (!std.mem.startsWith(u8, path, "/api/v1/attachments/") and body.len <= max_unknown_body) try r.enter(if (body.len > 0) .sending else .reading, too_much);
         if (rest) |x| {
             var reply = try api(&c, method, x);
             reply.seq = r.seq;
@@ -1680,6 +1718,7 @@ pub const App = struct {
         const body = try rules.mended(r.a, given);
         if (body.len == 0) return r.fail(400, "request body is required", .{});
         if (try rules.tangled(r.a, body)) return r.fail(413, "The request is too large.", .{});
+        if (!try rules.fitting(T, r.a, body)) return r.unfit(422, "unexpected kind of value");
         const x = parsed(T, r.a, body) catch |e| return switch (e) {
             error.OutOfMemory => error.OutOfMemory,
             error.SyntaxError, error.UnexpectedEndOfInput => r.unfit(400, @errorName(e)),
@@ -1848,6 +1887,7 @@ pub const App = struct {
             },
             .@"POST /cards/*/move" => {
                 const to = try take(m.MoveCard, r, body);
+                if (to.listId.len == 0) return r.unfit(422, "expected length >= 1");
                 return change.save(Tx.moveCard, .{ id, to.listId, m.Placement{ .after = to.after, .first = to.first } });
             },
             .@"POST /cards/*/working" => {
@@ -2041,6 +2081,10 @@ pub const App = struct {
         errdefer keep.deinit();
         const k = keep.allocator();
         const headers = try h.copy(k);
+        const share = try app.lanes.enter(lanes.keyOf(actor.person, actor.automated()));
+        errdefer share.leave();
+        if (!share.take(.streams, 1)) return r.fail(429, "You’re following the changes in too many places already. Close some of them.", .{});
+        errdefer share.give(.streams, 1);
         const owner, const person, const who, const kept_board = .{ try k.dupe(u8, actor.owner), try k.dupe(u8, actor.person), try k.dupe(u8, actor.agent orelse actor.person), try k.dupe(u8, on) };
         const s = try k.create(Stream);
         const team = try app.streams.join(owner);
@@ -2051,6 +2095,7 @@ pub const App = struct {
             .peer = peer,
             .visitor = .{ .how = v.how, .actor = .{ .owner = owner, .person = person } },
             .team = team,
+            .share = share,
             .person = person,
             .who = who,
             .automated = actor.automated(),
@@ -2096,6 +2141,7 @@ test {
     _ = Spares;
     _ = Counted;
     _ = Room;
+    _ = lanes;
     _ = Config;
     _ = @import("attachments.zig");
     _ = @import("mail.zig");

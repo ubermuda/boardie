@@ -213,7 +213,7 @@ func TestApprovingAnAgent(t *testing.T) {
 func TestRequestsThatCantBeApproved(t *testing.T) {
 	in := start(t)
 	owner, agent := in.setUp(), in.from(outside)
-	for _, to := range []string{"javascript://x/%0aalert(1)", "data:text/html,x", "http://evil.example/callback", "file:///etc/passwd", "/callback"} {
+	for _, to := range []string{"javascript://x/%0aalert(1)", "data:text/html,x", "http://evil.example/callback", "file:///etc/passwd", "ms-msdt:///id", "search-ms://query=x", "/callback"} {
 		if status, _, _ := agent.send("POST", "/oauth/register", obj{"client_name": "x", "redirect_uris": []string{to}}); status != 400 {
 			t.Errorf("%s was accepted: %d", to, status)
 		}
@@ -296,7 +296,7 @@ func TestWhatIsKeptOfARequest(t *testing.T) {
 	}
 	early := owner.register("http://localhost/callback")
 	at := time.Now()
-	for i := range 1000 {
+	for i := range 5000 {
 		soon := at.Add(time.Duration(i+1) * time.Second)
 		if err := db.SaveRequest(t.Context(), fmt.Sprint("request ", i), "x=1", soon.Add(time.Hour)); err != nil {
 			t.Fatal(err)
@@ -305,12 +305,12 @@ func TestWhatIsKeptOfARequest(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for id, want := range map[string]bool{first: false, "request 0": true, "request 999": true} {
+	for id, want := range map[string]bool{first: false, "request 0": true, "request 4999": true} {
 		if _, err := db.Request(t.Context(), id); (err == nil) != want {
 			t.Errorf("request %s: %v", id, err)
 		}
 	}
-	for id, want := range map[string]bool{id: true, early: false, "client 0": true, "client 999": true} {
+	for id, want := range map[string]bool{id: true, early: false, "client 0": true, "client 4999": true} {
 		if _, _, err := db.Client(t.Context(), id); (err == nil) != want {
 			t.Errorf("client %s: %v", id, err)
 		}

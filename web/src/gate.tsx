@@ -30,7 +30,7 @@ export function Gate({ at }: { at: string }) {
 /** Where to go once signed in. Only addresses of this app count. */
 function next() {
   const to = new URLSearchParams(location.search).get('next')
-  if (to?.startsWith('/') && !to.startsWith('//') && !to.includes('\\')) return location.assign(to)
+  if (to?.startsWith('/') && !to.startsWith('//') && !/[\\\t\r\n]/.test(to)) return location.assign(to)
   if (/^\/(sign-in|reset|join)/.test(location.pathname)) return location.assign('/')
   location.reload()
 }

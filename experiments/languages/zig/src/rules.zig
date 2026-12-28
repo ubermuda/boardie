@@ -4,6 +4,7 @@ const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const eql = std.mem.eql;
 const model = @import("model.zig");
+const lanes = @import("lanes.zig");
 
 pub const max_name = 200;
 pub const max_title = 500;
@@ -32,8 +33,10 @@ pub const Request = struct {
     again: bool = false,
     /// The last event that came of it.
     seq: i64 = 0,
-    /// Whether it comes from somebody who signed in here before, or still is.
-    familiar: bool = false,
+    /// Who signed in here before, or still is.
+    familiar: []const u8 = "",
+    /// What it has of the share of whoever sent it.
+    part: ?*lanes.Part = null,
     /// The browser it comes from: what its session goes by, which nobody else gets to see, and what
     /// it says it is. Requests with a key have none.
     browser: struct {
@@ -60,6 +63,15 @@ pub const Request = struct {
         r.later = true;
         try r.header("retry-after", "5");
         return r.fail(503, too_busy, .{});
+    }
+
+    /// Takes a place among what somebody has under way, or ends the request, which can start again later.
+    pub fn enter(r: *Request, what: lanes.What, comptime full: []const u8) Error!void {
+        const p = r.part orelse return;
+        if (p.take(what, 1)) return;
+        r.later = true;
+        try r.header("retry-after", "5");
+        return r.fail(503, full, .{});
     }
 
     /// Ends the request because of the server, and logs why.
@@ -359,6 +371,97 @@ pub fn tangled(a: Allocator, text: []const u8) Allocator.Error!bool {
             if (n > 50_000 or s.stackHeight() > 100) return true;
         },
     };
+}
+
+/// Whether every value is of the kind that T has there. The standard library also takes a list of numbers for
+/// a text, and a text for a number, which whoever looks at a request on its way wouldn't expect. What isn't
+/// JSON, and what T doesn't have, is left to whoever reads it.
+pub fn fitting(comptime T: type, a: Allocator, text: []const u8) Allocator.Error!bool {
+    var s: std.json.Scanner = .initCompleteInput(a, text);
+    defer s.deinit();
+    return fitsNext(T, a, &s) catch |e| if (e == error.OutOfMemory) error.OutOfMemory else true;
+}
+
+fn fitsNext(comptime T: type, a: Allocator, s: *std.json.Scanner) !bool {
+    const kind = try s.peekNextTokenType();
+    if (T == std.json.Value or kind == .null) {
+        try s.skipValue();
+        return true;
+    }
+    const want: std.json.TokenType = switch (@typeInfo(T)) {
+        .optional => |o| return fitsNext(o.child, a, s),
+        .bool => if (kind == .false) .false else .true,
+        .int, .float => .number,
+        .@"enum" => {
+            if (kind != .string) return false;
+            const name = switch (try s.nextAlloc(a, .alloc_if_needed)) {
+                .string, .allocated_string => |x| x,
+                else => return true,
+            };
+            return std.meta.stringToEnum(T, name) != null;
+        },
+        .pointer => |p| if (p.child == u8) .string else {
+            if (kind != .array_begin) return false;
+            _ = try s.next();
+            while (try s.peekNextTokenType() != .array_end) if (!try fitsNext(p.child, a, s)) return false;
+            _ = try s.next();
+            return true;
+        },
+        .@"struct" => |t| {
+            if (@hasDecl(T, "jsonParse")) {
+                try s.skipValue();
+                return true;
+            }
+            if (kind != .object_begin) return false;
+            _ = try s.next();
+            while (try s.peekNextTokenType() != .object_end) {
+                const name = switch (try s.nextAlloc(a, .alloc_if_needed)) {
+                    .string, .allocated_string => |x| x,
+                    else => return true,
+                };
+                inline for (t.field_names, t.field_types) |f, F| {
+                    if (eql(u8, f, name)) {
+                        if (!try fitsNext(F, a, s)) return false;
+                        break;
+                    }
+                } else try s.skipValue();
+            }
+            _ = try s.next();
+            return true;
+        },
+        else => comptime unreachable,
+    };
+    if (kind != want) return false;
+    try s.skipValue();
+    return true;
+}
+
+test fitting {
+    const t = std.testing;
+    var arena: std.heap.ArenaAllocator = .init(t.allocator);
+    defer arena.deinit();
+    const Color = enum { red, blue };
+    const T = struct { title: []const u8, on: ?bool = null, n: i64 = 0, color: ?Color = null, all: []const []const u8 = &.{}, more: ?struct { text: []const u8 } = null };
+    for ([_][]const u8{
+        "{\"title\":\"a\\n\",\"on\":false,\"n\":3,\"color\":\"red\",\"all\":[\"b\",\"c\"],\"more\":{\"text\":\"d\"},\"other\":[1]}",
+        "{\"title\":null,\"on\":null,\"all\":[]}",
+        "{\"title\":",
+        "nonsense",
+    }) |x| try t.expect(try fitting(T, arena.allocator(), x));
+    for ([_][]const u8{
+        "{\"title\":[104,116]}",
+        "{\"title\":[]}",
+        "{\"title\":1}",
+        "{\"n\":\"1\"}",
+        "{\"on\":\"true\"}",
+        "{\"color\":\"1\"}",
+        "{\"color\":1}",
+        "{\"all\":[\"a\",[98]]}",
+        "{\"all\":\"a\"}",
+        "{\"more\":{\"text\":[100]}}",
+        "{\"\\u0074itle\":[104]}",
+        "[]",
+    }) |x| try t.expect(!try fitting(T, arena.allocator(), x));
 }
 
 /// JSON can write half of a character that takes two escapes, such as \\ud83d when a text was cut in an

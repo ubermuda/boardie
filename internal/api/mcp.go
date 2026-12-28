@@ -15,10 +15,35 @@ import (
 // MountMCP adds what agents connect to. A browser's session or a place on the
 // local network is never enough there: agents always have a name.
 func (s *Server) MountMCP(r chi.Router, h http.Handler) {
-	r.With(s.identifyAgent, s.limit, s.agentsOnly, s.room.Share).Handle("/mcp", h)
+	r.With(s.identifyAgent, s.limit, s.agentsOnly, s.follows, s.room.Share).Handle("/mcp", h)
 	r.Group(func(r chi.Router) {
-		r.Use(s.limit)
+		r.Use(s.limit, s.slowAsking)
 		s.OAuth.Mount(r)
+	})
+}
+
+// follows limits the requests over MCP that one person's agents have under way. Some stay open
+// to wait for news, so there can be as many as live updates.
+func (s *Server) follows(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		leave, err := s.streams.Enter(r.Context(), "MCP for "+string(visitor(r.Context()).Actor.PersonID), 1)
+		if err != nil {
+			s.refuse(w, err)
+			return
+		}
+		defer leave()
+		next.ServeHTTP(w, r)
+	})
+}
+
+// slowAsking slows down whoever introduces agents or asks to connect them. Anyone can, and only so
+// many of those are kept until a person answers.
+func (s *Server) slowAsking(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key, _ := s.attemptKey(r)
+		if at := r.URL.Path; at != "/oauth/authorize" && at != "/oauth/register" || !s.asking.RespondOnLimit(w, r, key) {
+			next.ServeHTTP(w, r)
+		}
 	})
 }
 

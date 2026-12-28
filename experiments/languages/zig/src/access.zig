@@ -73,6 +73,43 @@ test isKey {
     for ([_][]const u8{ "Zm9v.YmFy", "kb_Zm9v.YmFy", "" }) |s| try std.testing.expect(!isKey(s));
 }
 
+const most_wrong = 100;
+
+/// Counts wrong passwords for each email address for an hour, wherever they come from. Many computers
+/// together could try far more than each of them alone.
+const Wrong = struct {
+    since: i64 = 0,
+    all: std.AutoHashMapUnmanaged([32]u8, u32) = .empty,
+    lock: Io.Mutex = .init,
+
+    fn key(r: R, email: []const u8) E![32]u8 {
+        return hash(try rules.lower(r.a, rules.trim(email)));
+    }
+
+    /// How many there are, with one more if there is.
+    fn count(w: *Wrong, gpa: std.mem.Allocator, r: R, email: []const u8, more: bool) E!u32 {
+        const k = try key(r, email);
+        const now = Io.Clock.awake.now(r.io).toSeconds();
+        w.lock.lockUncancelable(r.io);
+        defer w.lock.unlock(r.io);
+        if (now - w.since > 60 * 60) {
+            w.since = now;
+            w.all.clearAndFree(gpa);
+        }
+        if (!more) return w.all.get(k) orelse 0;
+        const n = try w.all.getOrPutValue(gpa, k, 0);
+        n.value_ptr.* += 1;
+        return n.value_ptr.*;
+    }
+
+    fn forget(w: *Wrong, r: R, email: []const u8) void {
+        const k = key(r, email) catch return;
+        w.lock.lockUncancelable(r.io);
+        defer w.lock.unlock(r.io);
+        _ = w.all.remove(k);
+    }
+};
+
 pub const Access = struct {
     b: *boards.Boards,
     /// Signs the cookie that tells browsers apart that signed in before.
@@ -81,6 +118,8 @@ pub const Access = struct {
     issuer: []const u8,
     /// Whether several teams share the install, each with its own owner. See ADR-019.
     teams: bool,
+    /// Wrong passwords for each email address.
+    wrong: Wrong = .{},
     /// Two at a time, so a burst of attempts can't take all the memory.
     hashing: Io.Semaphore = .{ .permits = 2 },
     /// Strangers only get one of the two, and not all of them can wait, so that a crowd of them can't keep
@@ -113,7 +152,7 @@ pub const Access = struct {
     /// Waits until a password can be hashed. How often somebody can try who signed in before is counted by
     /// person, so they always get to wait.
     fn queue(x: *Access, r: R) E!void {
-        if (!r.familiar) {
+        if (r.familiar.len == 0) {
             defer _ = x.line.fetchSub(1, .acq_rel);
             // They take about a second on a small server.
             if (x.line.fetchAdd(1, .acq_rel) >= 25) return r.fail(429, "Too many people are signing in right now. Try again in a moment.", .{});
@@ -124,7 +163,7 @@ pub const Access = struct {
 
     fn done(x: *Access, r: R) void {
         x.hashing.post(r.io);
-        if (!r.familiar) x.strangers.post(r.io);
+        if (r.familiar.len == 0) x.strangers.post(r.io);
     }
 
     fn hashPassword(x: *Access, r: R, password: []const u8) E![]const u8 {
@@ -500,6 +539,7 @@ pub const Access = struct {
         try browsers.mustKnow(t.c, t.r, p);
         p.email = email;
         p.password_hash = hashed;
+        try store.deleteResetLinks(t.c, t.r, p.ref.id);
         // Elsewhere it may be somebody who only picked this name.
         try store.endSessions(t.c, t.r, p.ref.id);
         const saved = try save(t, a, p);
@@ -516,10 +556,18 @@ pub const Access = struct {
             defer x.b.db.done(r, c);
             break :found try store.personByEmail(c, r, rules.trim(email));
         };
+        // A browser where this person signed in before can always try, so that nobody can lock them out. The
+        // answer is the same for an address that nobody has.
+        if (r.familiar.len == 0 or p == null or !eql(u8, r.familiar, p.?.ref.id)) {
+            if (try x.wrong.count(x.b.db.gpa, r, email, false) >= most_wrong) return r.fail(429, "Too many wrong passwords for this address. Try again in an hour, choose a new password, or use a browser where you signed in before.", .{});
+        }
         // Takes as long for nobody, so that it doesn't show whether somebody is known.
         const known = p != null and p.?.password_hash.len > 0;
         const right = try x.checkPassword(r, password, if (known) p.?.password_hash else try x.nobodysHash(r));
-        if (!known or !right) return r.fail(401, "That email and password don’t match.", .{});
+        if (!known or !right) {
+            _ = try x.wrong.count(x.b.db.gpa, r, email, true);
+            return r.fail(401, "That email and password don’t match.", .{});
+        }
         return p.?;
     }
 
@@ -594,10 +642,11 @@ pub const Access = struct {
             _ = try store.resetLink(c, r, &hash(token), r.now()) orelse return r.fail(422, used, .{});
         }
         const hashed = try x.hashPassword(r, password);
-        return x.b.write(r, putReset, .{ token, email, hashed, pause_all });
+        // Those were for the old one.
+        x.wrong.forget(r, try x.b.write(r, putReset, .{ token, email, hashed, pause_all }));
     }
 
-    fn putReset(t: *Tx, token: []const u8, email: []const u8, hashed: []const u8, pause_all: bool) E!void {
+    fn putReset(t: *Tx, token: []const u8, email: []const u8, hashed: []const u8, pause_all: bool) E![]const u8 {
         // Again, now that nobody else can use it.
         const id = try store.resetLink(t.c, t.r, &hash(token), t.r.now()) orelse return t.r.fail(422, used, .{});
         var p = try store.thePerson(t.c, t.r, id);
@@ -607,6 +656,7 @@ pub const Access = struct {
         if (pause_all) try pause(t, try store.agents(t.c, t.r, id));
         p.password_hash = hashed;
         _ = try endAll(t, a, p);
+        return p.email;
     }
 
     // Signing in with a provider

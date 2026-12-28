@@ -938,7 +938,7 @@ pub fn approveClient(c: C, r: R, id: []const u8) E!void {
 pub fn pruneClients(c: C, r: R, old: m.Time) E!void {
     _ = try c.run(r,
         \\DELETE FROM oauth_clients WHERE NOT approved AND (created_at < ?1
-        \\    OR id NOT IN (SELECT c.id FROM oauth_clients c WHERE NOT c.approved ORDER BY c.created_at DESC LIMIT 1000))
+        \\    OR id NOT IN (SELECT c.id FROM oauth_clients c WHERE NOT c.approved ORDER BY c.created_at DESC LIMIT 5000))
     , .{old});
 }
 
@@ -986,7 +986,7 @@ pub fn deleteRequest(c: C, r: R, id: []const u8, now: m.Time) E!usize {
 
 /// Only the newest are kept.
 pub fn pruneRequests(c: C, r: R, now: m.Time) E!void {
-    _ = try c.run(r, "DELETE FROM oauth_requests WHERE expires_at < ?1 OR id NOT IN (SELECT r.id FROM oauth_requests r ORDER BY r.expires_at DESC LIMIT 1000)", .{now});
+    _ = try c.run(r, "DELETE FROM oauth_requests WHERE expires_at < ?1 OR id NOT IN (SELECT r.id FROM oauth_requests r ORDER BY r.expires_at DESC LIMIT 5000)", .{now});
 }
 
 /// A code or a token: which approval it came from, and for whom.
@@ -1025,12 +1025,12 @@ pub fn prune(c: C, r: R, now: m.Time) E!void {
     _ = try c.run(r, "DELETE FROM sessions WHERE expires <= ?1", .{now});
     _ = try c.run(r, "DELETE FROM oauth_grants WHERE expires_at < ?1", .{now});
     // Only the newest are kept.
-    _ = try c.run(r, "DELETE FROM oauth_requests WHERE expires_at < ?1 OR id NOT IN (SELECT r.id FROM oauth_requests r ORDER BY r.expires_at DESC LIMIT 1000)", .{now});
+    _ = try c.run(r, "DELETE FROM oauth_requests WHERE expires_at < ?1 OR id NOT IN (SELECT r.id FROM oauth_requests r ORDER BY r.expires_at DESC LIMIT 5000)", .{now});
     _ = try c.run(r, "DELETE FROM oauth_challenges WHERE expires_at < ?1", .{now});
     // Anyone can register, so those never approved don't stay forever.
     _ = try c.run(r,
         \\DELETE FROM oauth_clients WHERE NOT approved AND (created_at < ?1
-        \\OR id NOT IN (SELECT c.id FROM oauth_clients c WHERE NOT c.approved ORDER BY c.created_at DESC LIMIT 1000))
+        \\OR id NOT IN (SELECT c.id FROM oauth_clients c WHERE NOT c.approved ORDER BY c.created_at DESC LIMIT 5000))
     , .{m.Time{ .us = now.us - 30 * day }});
 }
 

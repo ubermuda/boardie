@@ -66,6 +66,7 @@ func Run(t *testing.T, open func(testing.TB) DB) {
 		"part":          testPart,
 		"capitals":      testCapitals,
 		"find":          testFind,
+		"assigned":      testAssigned,
 		"batch":         testBatch,
 		"roles":         testRoles,
 		"sharing":       testSharing,
@@ -310,8 +311,8 @@ func testListOrder(t *testing.T, f *fixture) {
 	equal(t, f.lists(t, b.Board.ID), "To do, Done, Doing, Later")
 
 	color, limit, last, shut := "amber", 3, 7, true
-	l := must(f.s.UpdateList(f.ctx, todo.ID, boards.ListPatch{Color: &color, CardLimit: &limit, ShowLast: &last, ShowDays: &shut, Collapsed: &shut}))(t)
-	if l.Color != color || l.CardLimit != limit || l.ShowLast != last || !l.ShowDays || !l.Collapsed || l.Name != "To do" {
+	l := must(f.s.UpdateList(f.ctx, todo.ID, boards.ListPatch{Color: &color, CardLimit: &limit, ShowLast: &last, ShowDays: &shut, Done: &shut, Collapsed: &shut}))(t)
+	if l.Color != color || l.CardLimit != limit || l.ShowLast != last || !l.ShowDays || !l.Done || !l.Collapsed || l.Name != "To do" {
 		t.Fatalf("list after update: %+v", l)
 	}
 	equal(t, must(f.s.Board(f.ctx, b.Board.ID))(t).Lists[0], l)
@@ -1255,6 +1256,81 @@ func testFind(t *testing.T, f *fixture) {
 	equal(t, fmt.Sprint(len(many.Cards), many.More), "25 true")
 	ok(t, f.s.ArchiveList(f.ctx, todo))
 	equal(t, find("", "login"), "")
+}
+
+func testAssigned(t *testing.T, f *fixture) {
+	b := f.board(t)
+	bot, _ := core.ActorFrom(f.agent)
+	ok(t, f.db.InsertAgent(f.ctx, f.owner, access.Agent{ID: bot.AgentID, Name: bot.Name, Color: bot.Color, CreatedAt: core.Now()}, []byte("key")))
+	todo, done := b.Lists[0].ID, b.Lists[2]
+	equal(t, fmt.Sprint(b.Lists[0].Done, done.Done), "false true")
+	give := func(list core.ID, title, to string) boards.Card {
+		return must(f.s.CreateCard(f.ctx, list, boards.NewCard{Title: title, Assignee: to}))(t)
+	}
+	// The titles, each with its last comment.
+	has := func(ctx context.Context, person bool, list core.ID) string {
+		t.Helper()
+		var out []string
+		for _, c := range must(f.s.Assigned(ctx, person, list))(t).Cards {
+			if m := c.LastComment; m != nil {
+				c.Title += " (" + m.Author.Name + ": " + m.Text + ")"
+			}
+			out = append(out, c.Title)
+		}
+		return strings.Join(out, ", ")
+	}
+	a := give(todo, "a", "me")
+	equal(t, a.AssignedAt.Equal(a.CreatedAt), true)
+	c := f.add(t, todo, "c")
+	equal(t, c.AssignedAt == nil, true)
+	give(todo, "b", "Sam")
+	give(done.ID, "old", "me")
+	f.add(t, todo, "nobody’s")
+	theirs := must(f.s.CreateCard(f.agent, todo, boards.NewCard{Title: "agent’s", Assignee: "me"}))(t)
+
+	equal(t, has(f.ctx, false, ""), "b, a")
+	equal(t, has(f.agent, false, ""), "agent’s")
+	equal(t, has(f.agent, true, ""), "b, a")
+	c = must(f.s.Assign(f.ctx, c.ID, "me"))(t)
+	equal(t, must(f.s.Card(f.ctx, c.ID))(t).Card.AssignedAt.Equal(*c.AssignedAt), true)
+	equal(t, has(f.ctx, false, ""), "c, b, a")
+	// A comment brings a card up. Only somebody else's shows.
+	must(f.s.CreateComment(f.agent, a.ID, nil, "Which **color**?"))(t)
+	equal(t, has(f.ctx, false, ""), "a (Claude Code: Which color?), c, b")
+	must(f.s.CreateComment(f.ctx, a.ID, nil, "Blue"))(t)
+	equal(t, has(f.ctx, false, ""), "a, c, b")
+	must(f.s.CreateComment(f.agent, a.ID, nil, strings.Repeat("é ", 3000)))(t)
+	if m := must(f.s.Assigned(f.ctx, false, ""))(t).Cards[0].LastComment; len([]rune(m.Text)) > 241 || !strings.HasSuffix(m.Text, "…") {
+		t.Fatal(m.Text)
+	}
+
+	all := must(f.s.Assigned(f.ctx, false, ""))(t)
+	equal(t, all.Cards[1].ListName+" "+all.Cards[1].ListColor+" "+all.Cards[1].BoardName+" "+all.Cards[1].Code, "To do none Work "+c.Code)
+	equal(t, fmt.Sprint(all.Done), fmt.Sprint([]boards.DoneCards{{BoardID: b.Board.ID, BoardName: "Work", ListID: done.ID, ListName: "Done", ListColor: "none", Count: 1}}))
+	equal(t, all.Seq, must(f.db.LastSeq(f.ctx, f.owner))(t))
+	equal(t, has(f.ctx, false, done.ID), "old")
+	no := false
+	must(f.s.UpdateList(f.ctx, done.ID, boards.ListPatch{Done: &no}))(t)
+	if got := must(f.s.Assigned(f.ctx, false, ""))(t); len(got.Cards) != 4 || len(got.Done) != 0 {
+		t.Fatalf("%+v", got)
+	}
+
+	must(f.s.Assign(f.ctx, c.ID, ""))(t)
+	equal(t, must(f.s.Card(f.ctx, c.ID))(t).Card.AssignedAt == nil, true)
+	ok(t, f.s.ArchiveCard(f.ctx, a.ID))
+	equal(t, has(f.ctx, false, ""), "old, b")
+	ok(t, f.s.ArchiveList(f.ctx, done.ID))
+	equal(t, has(f.ctx, false, ""), "b")
+	// The agent goes, and its card is nobody's.
+	ok(t, f.s.TakeBack(f.ctx, *theirs.Assignee.AgentID))
+	equal(t, must(f.s.Card(f.ctx, theirs.ID))(t).Card.AssignedAt == nil, true)
+
+	// Somebody else sees nothing of this, nor the list.
+	stranger := f.person(t, f.owner, core.NewID(), "x")
+	equal(t, has(stranger, false, ""), "")
+	fails(t, second(f.s.Assigned(stranger, false, todo)), core.KindNotFound)
+	ok(t, f.s.ArchiveBoard(f.ctx, b.Board.ID))
+	equal(t, has(f.ctx, false, ""), "")
 }
 
 func testBatch(t *testing.T, f *fixture) {

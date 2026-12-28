@@ -1,7 +1,7 @@
 # Admin page for a hosted beta
 
-Seats, teams, and whether everything works, for whoever runs a Boardie with several teams and a
-limited number of people. It isn't in the image. With an install of your own, you don't need it.
+Seats, the waiting list, invitations, teams, and whether everything works, for whoever runs a
+Boardie with several teams and a limited number of people. It isn't in the image. With an install of your own, you don't need it.
 
 It never shows what is on a board. The reasons for how it works are in
 [ADR-025](../../docs/decisions/adr-025-admin-page.md).

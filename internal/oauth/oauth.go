@@ -68,7 +68,8 @@ func New(ctx context.Context, store Store, tx core.Transactor, a *access.Service
 		ScopeStrategy: any, ResourceStrategy: here, RefreshTokenScopes: []string{},
 		TokenEndpointAuthMethods: []string{"none"}, RevocationEndpointAuthMethods: []string{"none"},
 		// Agents choose their state, and PKCE protects them when it is weak.
-		MinParameterEntropy: 1,
+		MinParameterEntropy:          1,
+		AuthorizeErrorRedirectPolicy: answered{},
 	}
 	compose.ApplyOAuth21Profile(c)
 	resolver, err := cimd.NewResolver(cimd.Config{
@@ -87,6 +88,17 @@ func New(ctx context.Context, store Store, tx core.Transactor, a *access.Service
 		compose.OAuth2AuthorizeExplicitFactory, compose.OAuth2RefreshTokenGrantFactory, compose.OAuth2PKCEFactory,
 		compose.OAuth2TokenIntrospectionFactory, compose.OAuth2TokenRevocationFactory)
 	return s, compose.ValidateOAuth21Profile(ctx, c)
+}
+
+// answered sends a refusal back to any agent, because a signed-in person gave it. Other
+// errors come before anybody signed in. They don't go to an agent known by a web address:
+// anyone can publish one, and would get a link here that leads to their own site.
+type answered struct {
+	oauth2.DefaultAuthorizeErrorRedirectPolicy
+}
+
+func (p answered) TrustAuthorizeErrorRedirectURI(ctx context.Context, a oauth2.AuthorizeRequester, err error) bool {
+	return errors.Is(err, oauth2.ErrAccessDenied) || p.DefaultAuthorizeErrorRedirectPolicy.TrustAuthorizeErrorRedirectURI(ctx, a, err)
 }
 
 // Mount adds the addresses that agents use.
@@ -273,6 +285,7 @@ func (s *Service) request(ctx context.Context, query string) (oauth2.AuthorizeRe
 // authorize keeps the request and asks the person.
 func (s *Service) authorize(w http.ResponseWriter, r *http.Request) {
 	ctx, id := r.Context(), rand.Text()
+	to := "/approve?request=" + id
 	var a oauth2.AuthorizeRequester
 	var err error
 	if len(r.URL.RawQuery) > mostQuery {
@@ -281,12 +294,16 @@ func (s *Service) authorize(w http.ResponseWriter, r *http.Request) {
 		a, err = s.request(ctx, r.URL.RawQuery)
 	}
 	if err != nil {
-		if a != nil && a.IsRedirectURIValid() && safe(a.GetRedirectURI()) {
+		if a != nil && a.IsRedirectURIValid() && safe(a.GetRedirectURI()) && s.config.AuthorizeErrorRedirectPolicy.TrustAuthorizeErrorRedirectURI(ctx, a, err) {
 			s.provider.WriteAuthorizeError(ctx, w, a, err)
 			return
 		}
 		// Not back to the agent: that address can't be trusted. The page then
-		// says that the request can't be used.
+		// says that the request can't be used, or that the agent has a wrong address for
+		// this app, which connecting again doesn't solve.
+		if errors.Is(err, oauth2.ErrInvalidTarget) {
+			to = "/approve?wrong=address"
+		}
 		e := oauth2.ErrorToRFC6749Error(err)
 		slog.Warn("an agent’s request to connect was refused", "error", e.ErrorField, "reason", e.GetDescription())
 	} else if err = s.store.SaveRequest(ctx, id, onlyUsed(r.URL.Query()), time.Now().Add(answerTime)); err != nil {
@@ -294,7 +311,7 @@ func (s *Service) authorize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	http.Redirect(w, r, "/approve?request="+id, http.StatusSeeOther)
+	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
 // Asking is what the person sees before they answer.

@@ -1,13 +1,16 @@
 // The person's own face, at the right end of the bar, with their settings and a way to
 // let somebody else in on the same device.
-import { ArrowLeftRight, LogOut } from 'lucide'
+import { ArrowLeftRight, LogOut, Snowflake } from 'lucide'
 import { useRef, useState } from 'preact/hooks'
 import { Menu } from './cardmenu'
 import { anyKept, forget } from './drafts'
+import { season, seasonal, snowing, toggleSnow } from './seasons'
 import { run, session } from './store'
+import { phone } from './theme'
 import { Cog, icon, Mug, question } from './ui'
 
-export const Switch = icon(ArrowLeftRight), Out = icon(LogOut)
+const calm = matchMedia('(prefers-reduced-motion: reduce)')
+export const Switch = icon(ArrowLeftRight), Out = icon(LogOut), Flake = icon(Snowflake)
 
 async function leaveNow() {
   const ok = await run('DELETE', '/session')
@@ -34,6 +37,8 @@ export function Me({ here, soon }: { here: 'page' | undefined; soon: () => void 
       <Menu x={r.right - 232} other={r.right} y={r.bottom + 6} above={r.top - 6} width={232} label="You" take={open.keys || 'menu'} close={close}>
         <div class="whoami"><Mug p={person!} class="s40" /><div><div class="strong">{person!.name}</div><div class="hint">{picks ? 'On this device' : 'Signed in'}</div></div></div>
         <a class="item" role="menuitem" data-apart href="/settings" aria-current={here} onClick={close}><Cog />Settings</a>
+        {/* The bar of a phone has no room for it. The menu stays open, to show that it is on. */}
+        {phone.matches && seasonal.value && !season() && !calm.matches && <button class="item" role="menuitemcheckbox" aria-checked={snowing.value} onClick={toggleSnow}><Flake />Snow<span class="switch"><span /></span></button>}
         <button class="item" role="menuitem" onClick={() => { close(); leave() }}>{picks ? <><Switch />Switch person</> : <><Out />Sign out</>}</button>
       </Menu>
     </div>}

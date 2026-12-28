@@ -47,6 +47,33 @@ jobs:
       - run: scripts/go test ./internal/...
         env: { BOARDIE_TEST_POSTGRES: "postgres:${{ matrix.version }}-alpine" }
 
+  zig:
+    name: Zig server, ${{ matrix.parts }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: { parts: [own same moment, broken, sqlite, postgres] }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 26, cache: npm, cache-dependency-path: web/package-lock.json }
+      - run: scripts/servers scripts/check-zig.mjs $PARTS
+        env: { PARTS: "${{ matrix.parts }}" }
+
+  # The image is made for both kinds of processors on one of them, so it also has to run on the other.
+  arm:
+    name: Install on ARM
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 26 }
+      - run: scripts/check-install
+
   install:
     name: Install, backup and restore
     runs-on: ubuntu-24.04

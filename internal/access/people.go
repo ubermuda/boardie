@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ubermuda/boardie/internal/core"
+	"github.com/ubermuda/boardie/internal/limits"
 )
 
 const (
@@ -112,7 +113,11 @@ func (s *Service) add(ctx context.Context, owner core.ID, f Face, invite []byte,
 			me := p.Actor()
 			by = &me
 		}
-		return s.tell(ctx, *by, "person.added", core.Set("person", p.ID, p.PersonRef))
+		c := core.Set("person", p.ID, p.PersonRef)
+		if err := s.Text.Add(ctx, owner, limits.Size(core.Event{Changes: []core.Change{c}})); err != nil {
+			return err
+		}
+		return s.tell(ctx, *by, "person.added", c)
 	})
 	return p, err
 }

@@ -52,9 +52,9 @@ func TestAFileStaysWhenItMayBeSaved(t *testing.T) {
 			files := memblob.OpenBucket(nil)
 			defer files.Close()
 			// The sender goes away while it is saved.
-			ctx, cancel := context.WithCancel(t.Context())
+			ctx, cancel := context.WithCancel(core.WithActor(t.Context(), core.Actor{OwnerID: "owner", PersonID: "owner"}))
 			c.db.begun = cancel
-			s, err := NewService(ctx, &c.db, &c.db, &c.db, files, 1)
+			s, err := NewService(ctx, &c.db, &c.db, &c.db, files, 1, 0)
 			if err != nil {
 				t.Fatal(err)
 			}

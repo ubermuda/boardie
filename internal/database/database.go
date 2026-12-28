@@ -14,6 +14,7 @@ import (
 	"github.com/ubermuda/boardie/internal/attachments"
 	"github.com/ubermuda/boardie/internal/boards"
 	"github.com/ubermuda/boardie/internal/core"
+	"github.com/ubermuda/boardie/internal/limits"
 	"github.com/ubermuda/boardie/internal/oauth"
 	"github.com/ubermuda/boardie/internal/postgres"
 	"github.com/ubermuda/boardie/internal/sqlite"
@@ -28,6 +29,7 @@ type DB interface {
 	boards.Store
 	access.Store
 	attachments.Store
+	limits.Store
 	oauth.Store
 	updates.Store
 	Sessions() scs.CtxStore

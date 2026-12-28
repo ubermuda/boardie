@@ -24,7 +24,7 @@ const Bird = () => (
 
 export function Gate({ at }: { at: string }) {
   const s = session.value, [other, setOther] = useState(false)
-  const page = at === 'sign-in' && fromCli ? <Connected /> : at === 'reset' ? <Reset /> : at === 'join' ? location.search === '?no' ? <Decline /> : <Join /> : at === 'waiting' ? <Waiting><Bird /></Waiting> : s.state === 'setup' ? <SetUp /> : s.state === 'who' ? <Who /> : s.state !== 'open' ? s.known && !other ? <Returning other={() => setOther(true)} /> : <SignIn /> : s.terms?.changed ? <NewTerms /> : !s.person!.named ? <YourName /> : s.askLocal ? <AskLocal /> : <Approve />
+  const page = at === 'sign-in' && fromCli ? <Connected /> : at === 'reset' ? <Reset /> : at === 'join' ? location.search === '?no' ? <Decline /> : <Join /> : at === 'waiting' ? <Waiting><Bird /></Waiting> : s.state === 'setup' ? <SetUp /> : s.state === 'who' ? <Who /> : s.state === 'paused' ? <Paused /> : s.state !== 'open' ? s.known && !other ? <Returning other={() => setOther(true)} /> : <SignIn /> : s.terms?.changed ? <NewTerms /> : !s.person!.named ? <YourName /> : s.askLocal ? <AskLocal /> : <Approve />
   return <div class="kb sides"><main class="gate">{page}</main><Drift /></div>
 }
 
@@ -226,6 +226,8 @@ function Returning({ other }: { other: () => void }) {
   )
 }
 
+const SignOut = () => <button class="link" type="button" onClick={async () => { await call('DELETE', '/session'); location.assign('/') }}>Sign out</button>
+
 /** What people agree to, on a server that has terms. */
 const Agree = ({ on, set }: { on: boolean; set: (on: boolean) => void }) => {
   const { terms } = session.value
@@ -242,7 +244,7 @@ function NewTerms() {
       <Agree on={on} set={set} />
       {alert}
       <button class="btn" type="submit" {...saving(busy)}>Continue</button>
-      <button class="link" type="button" onClick={() => send(() => call('DELETE', '/session').then(() => location.assign('/')))}>Sign out</button>
+      <SignOut />
     </form>
   )
 }
@@ -264,6 +266,16 @@ function Decline() {
     </section>
   )
 }
+
+/** Whoever runs a server for several teams can pause one. */
+const Paused = () => (
+  <section>
+    <Bird /><h1>Your team is paused</h1>
+    <p>Nobody on your team can open your boards for now, and your agents and scripts have stopped. Nothing was deleted.</p>
+    {session.value.paused!.message && <p class="addr words">{session.value.paused!.message}</p>}
+    <SignOut />
+  </section>
+)
 
 /** Where the link of an invite leads. */
 function Join() {

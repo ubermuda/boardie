@@ -47,6 +47,7 @@ func fill(t *testing.T, d database.DB) {
 		{"accepted_terms (person_id, version, at)", []any{owner, text, at}},
 		{"waiting (id, email, at)", []any{card, text, at}},
 		{"seats (total)", []any{100}},
+		{"paused_teams (owner_id, message, paused_at)", []any{owner, text, at}},
 		{"pictures (person_id, data)", []any{owner, bin}},
 		{"reset_links (hash, person_id, until)", []any{bin, owner, at}},
 		{"browsers (id, browser, person_id, name, state, at)", []any{card, text, owner, text, "asking", at}},

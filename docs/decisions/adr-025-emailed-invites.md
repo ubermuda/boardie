@@ -1,4 +1,4 @@
-# ADR-024: Boardie can email invites, ask people to agree to terms, and keep a waiting list
+# ADR-025: Boardie can email invites, ask people to agree to terms, and keep a waiting list
 
 - Status: Accepted
 - Date: 2026-12-28

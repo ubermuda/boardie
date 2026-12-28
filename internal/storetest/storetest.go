@@ -39,6 +39,7 @@ func Run(t *testing.T, open func(testing.TB) DB) {
 		"seats":         testSeats,
 		"waiting list":  testWaiting,
 		"invites":       testInvites,
+		"paused teams":  testPausedTeams,
 		"codes":         testCodes,
 		"card order":    testCardOrder,
 		"list order":    testListOrder,

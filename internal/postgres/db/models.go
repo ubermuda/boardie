@@ -221,6 +221,12 @@ type OauthRequest struct {
 	ExpiresAt time.Time
 }
 
+type PausedTeam struct {
+	OwnerID  core.ID
+	Message  string
+	PausedAt time.Time
+}
+
 type Person struct {
 	ID           core.ID
 	OwnerID      core.ID

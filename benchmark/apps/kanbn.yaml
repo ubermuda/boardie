@@ -1,0 +1,20 @@
+# https://github.com/kanbn/kan/blob/v0.9.0/docker-compose.yml
+services:
+  migrate:
+    image: ghcr.io/kanbn/kan-migrate:0.9.0
+    cpuset: "0,1"
+    mem_limit: 1g
+    environment: { POSTGRES_URL: "postgresql://kan:kan@db:5432/kan_db" }
+  app:
+    image: ghcr.io/kanbn/kan:0.9.0
+    cpuset: "0,1"
+    mem_limit: 1g
+    environment: { NEXT_PUBLIC_BASE_URL: "http://localhost:8099", BETTER_AUTH_SECRET: only-for-this-benchmark-0123456789, POSTGRES_URL: "postgresql://kan:kan@db:5432/kan_db", NEXT_PUBLIC_ALLOW_CREDENTIALS: "true" }
+    ports: ["127.0.0.1:8099:3000"]
+  db:
+    image: postgres:15
+    cpuset: "0,1"
+    mem_limit: 1g
+    environment: { POSTGRES_USER: kan, POSTGRES_PASSWORD: kan, POSTGRES_DB: kan_db }
+    volumes: ["db:/var/lib/postgresql/data"]
+volumes: { db: }

@@ -6,7 +6,7 @@ const looks = {
   light: { ink: '#1f2328', soft: '#59636e', boardie: '#5370ac', other: '#a3abb8', line: '#d1d9e0' },
   dark: { ink: '#f0f6fc', soft: '#9198a1', boardie: '#8fa8dc', other: '#565e6c', line: '#3d444d' },
 }
-const width = 480, left = 160, right = 62, bar = 14, step = 25, head = 38
+const width = 500, left = 180, right = 62, bar = 14, step = 25, head = 38
 const escape = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
 
 /** A row of bars for each part, the smallest first. A part is { title, rows: [{ name, label, value, text }] }. */

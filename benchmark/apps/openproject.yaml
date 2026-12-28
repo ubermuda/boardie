@@ -1,0 +1,55 @@
+# https://github.com/opf/openproject-docker-compose, without autoheal, which needs Docker's socket.
+services:
+  app:
+    image: openproject/proxy:18.0.3
+    cpuset: "0,1"
+    mem_limit: 2g
+    environment: { OPENPROJECT_RAILS__RELATIVE__URL__ROOT: "" }
+    ports: ["127.0.0.1:8099:80"]
+  web:
+    image: openproject/openproject:18.0.3-slim
+    cpuset: "0,1"
+    mem_limit: 2g
+    command: ./docker/prod/web
+    restart: unless-stopped
+    environment: { OPENPROJECT_HTTPS: "false", OPENPROJECT_HOST__NAME: "localhost:8099", OPENPROJECT_ADDITIONAL__HOST__NAMES: web, OPENPROJECT_HSTS: "false", OPENPROJECT_RAILS__CACHE__STORE: memcache, OPENPROJECT_CACHE__MEMCACHE__SERVER: "cache:11211", OPENPROJECT_RAILS__RELATIVE__URL__ROOT: "", OPENPROJECT_COLLABORATIVE__EDITING__HOCUSPOCUS__URL: "ws://localhost:8099/hocuspocus", OPENPROJECT_COLLABORATIVE__EDITING__HOCUSPOCUS__SECRET: secret12345, DATABASE_URL: "postgres://postgres:p4ssw0rd@db/openproject?pool=20&encoding=unicode&reconnect=true", RAILS_MIN_THREADS: 5, RAILS_MAX_THREADS: 5, IMAP_ENABLED: "false", SECRET_KEY_BASE: only-for-this-benchmark, OPENPROJECT_SEED_ADMIN_USER_PASSWORD: correct horse battery, OPENPROJECT_SEED_ADMIN_USER_PASSWORD_RESET: "false" }
+    volumes: ["files:/var/openproject/assets"]
+  worker:
+    image: openproject/openproject:18.0.3-slim
+    cpuset: "0,1"
+    mem_limit: 2g
+    command: ./docker/prod/worker
+    restart: unless-stopped
+    environment: { OPENPROJECT_HTTPS: "false", OPENPROJECT_HOST__NAME: "localhost:8099", OPENPROJECT_ADDITIONAL__HOST__NAMES: web, OPENPROJECT_HSTS: "false", OPENPROJECT_RAILS__CACHE__STORE: memcache, OPENPROJECT_CACHE__MEMCACHE__SERVER: "cache:11211", OPENPROJECT_RAILS__RELATIVE__URL__ROOT: "", OPENPROJECT_COLLABORATIVE__EDITING__HOCUSPOCUS__URL: "ws://localhost:8099/hocuspocus", OPENPROJECT_COLLABORATIVE__EDITING__HOCUSPOCUS__SECRET: secret12345, DATABASE_URL: "postgres://postgres:p4ssw0rd@db/openproject?pool=20&encoding=unicode&reconnect=true", RAILS_MIN_THREADS: 5, RAILS_MAX_THREADS: 5, IMAP_ENABLED: "false", SECRET_KEY_BASE: only-for-this-benchmark, OPENPROJECT_SEED_ADMIN_USER_PASSWORD: correct horse battery, OPENPROJECT_SEED_ADMIN_USER_PASSWORD_RESET: "false" }
+    volumes: ["files:/var/openproject/assets"]
+  cron:
+    image: openproject/openproject:18.0.3-slim
+    cpuset: "0,1"
+    mem_limit: 2g
+    command: ./docker/prod/cron
+    restart: unless-stopped
+    environment: { OPENPROJECT_HTTPS: "false", OPENPROJECT_HOST__NAME: "localhost:8099", OPENPROJECT_ADDITIONAL__HOST__NAMES: web, OPENPROJECT_HSTS: "false", OPENPROJECT_RAILS__CACHE__STORE: memcache, OPENPROJECT_CACHE__MEMCACHE__SERVER: "cache:11211", OPENPROJECT_RAILS__RELATIVE__URL__ROOT: "", OPENPROJECT_COLLABORATIVE__EDITING__HOCUSPOCUS__URL: "ws://localhost:8099/hocuspocus", OPENPROJECT_COLLABORATIVE__EDITING__HOCUSPOCUS__SECRET: secret12345, DATABASE_URL: "postgres://postgres:p4ssw0rd@db/openproject?pool=20&encoding=unicode&reconnect=true", RAILS_MIN_THREADS: 5, RAILS_MAX_THREADS: 5, IMAP_ENABLED: "false", SECRET_KEY_BASE: only-for-this-benchmark, OPENPROJECT_SEED_ADMIN_USER_PASSWORD: correct horse battery, OPENPROJECT_SEED_ADMIN_USER_PASSWORD_RESET: "false" }
+    volumes: ["files:/var/openproject/assets"]
+  seeder:
+    image: openproject/openproject:18.0.3-slim
+    cpuset: "0,1"
+    mem_limit: 2g
+    command: ./docker/prod/seeder
+    environment: { OPENPROJECT_HTTPS: "false", OPENPROJECT_HOST__NAME: "localhost:8099", OPENPROJECT_ADDITIONAL__HOST__NAMES: web, OPENPROJECT_HSTS: "false", OPENPROJECT_RAILS__CACHE__STORE: memcache, OPENPROJECT_CACHE__MEMCACHE__SERVER: "cache:11211", OPENPROJECT_RAILS__RELATIVE__URL__ROOT: "", OPENPROJECT_COLLABORATIVE__EDITING__HOCUSPOCUS__URL: "ws://localhost:8099/hocuspocus", OPENPROJECT_COLLABORATIVE__EDITING__HOCUSPOCUS__SECRET: secret12345, DATABASE_URL: "postgres://postgres:p4ssw0rd@db/openproject?pool=20&encoding=unicode&reconnect=true", RAILS_MIN_THREADS: 5, RAILS_MAX_THREADS: 5, IMAP_ENABLED: "false", SECRET_KEY_BASE: only-for-this-benchmark, OPENPROJECT_SEED_ADMIN_USER_PASSWORD: correct horse battery, OPENPROJECT_SEED_ADMIN_USER_PASSWORD_RESET: "false" }
+    volumes: ["files:/var/openproject/assets"]
+  hocuspocus:
+    image: openproject/hocuspocus:18.0.3
+    cpuset: "0,1"
+    mem_limit: 2g
+    environment: { SECRET: secret12345, OPENPROJECT_URL: "http://web:8080", OPENPROJECT_HTTPS: "false" }
+  cache:
+    image: memcached:latest
+    cpuset: "0,1"
+    mem_limit: 2g
+  db:
+    image: openproject/postgres:18
+    cpuset: "0,1"
+    mem_limit: 2g
+    environment: { POSTGRES_PASSWORD: p4ssw0rd, POSTGRES_DB: openproject }
+    volumes: ["db:/var/lib/postgresql"]
+volumes: { files: , db: }

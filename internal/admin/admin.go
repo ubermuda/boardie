@@ -1,6 +1,6 @@
 // Package admin is the page for whoever runs a hosted Boardie: seats, teams, and whether
 // everything works. It is a program of its own (cmd/admin), so no other install has it. It never
-// shows what is on a board. See ADR-025.
+// shows what is on a board. See ADR-026.
 package admin
 
 import (

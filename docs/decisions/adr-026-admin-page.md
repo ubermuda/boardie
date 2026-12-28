@@ -1,4 +1,4 @@
-# ADR-025: The admin page for the hosted beta is a separate program
+# ADR-026: The admin page for the hosted beta is a separate program
 
 - Status: Accepted
 - Date: 2026-12-28

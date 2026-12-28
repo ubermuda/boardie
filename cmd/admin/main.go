@@ -1,5 +1,5 @@
 // Admin is the page for whoever runs a hosted Boardie. It isn't part of the image, and has the
-// same settings as the server, whose database it opens. See ADR-025.
+// same settings as the server, whose database it opens. See ADR-026.
 package main
 
 import (

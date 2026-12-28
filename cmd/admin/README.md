@@ -4,7 +4,7 @@ Seats, teams, and whether everything works, for whoever runs a Boardie with seve
 limited number of people. It isn't in the image. With an install of your own, you don't need it.
 
 It never shows what is on a board. The reasons for how it works are in
-[ADR-025](../../docs/decisions/adr-025-admin-page.md).
+[ADR-026](../../docs/decisions/adr-026-admin-page.md).
 
 ```sh
 just admin   # makes bin/admin for this computer, or for another one: just admin linux amd64

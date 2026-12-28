@@ -108,6 +108,37 @@ func TestAssigning(t *testing.T) {
 	owner.ok("POST", at+"/move", obj{"listId": "Done"}, nil)
 	has("Linda")
 
+	// What waits for somebody, for them and for their agent.
+	type waiting struct {
+		Cards []struct {
+			Code, Title, ListName string
+			LastComment           *struct{ Text string }
+		}
+		Done []struct {
+			ListName string
+			Count    int
+		}
+	}
+	var hers waiting
+	if linda.ok("GET", "/api/v1/cards/assigned", nil, &hers); len(hers.Cards) != 0 || len(hers.Done) != 1 || hers.Done[0].Count != 1 {
+		t.Errorf("%+v", hers)
+	}
+	claude.ok("PATCH", "/api/v1/cards", obj{"cards": []obj{{"cardId": c.ID, "listId": "Doing", "comment": "Which *one*?"}}}, nil)
+	hers = waiting{}
+	if codex.ok("GET", "/api/v1/cards/assigned?person=true", nil, &hers); len(hers.Cards) != 1 || hers.Cards[0].ListName != "Doing" || hers.Cards[0].LastComment.Text != "Which one?" {
+		t.Errorf("%+v", hers)
+	}
+	var told struct {
+		Cards []struct {
+			Code, URL, List, Board string
+			LastComment            struct{ Author, Text string }
+		}
+	}
+	if codex.mcp("2026-07-28").call("assigned_cards", obj{"person": true}, &told); len(told.Cards) != 1 || told.Cards[0].Board != "Plans" || told.Cards[0].LastComment.Author != "Claude for Sam" {
+		t.Errorf("%+v", told)
+	}
+	owner.ok("POST", at+"/move", obj{"listId": "Done"}, nil)
+
 	// Over MCP. An agent knows who its person is, also on a board that isn't shared.
 	m := codex.mcp("2026-07-28")
 	alone := linda.board("Garden").Board.ID

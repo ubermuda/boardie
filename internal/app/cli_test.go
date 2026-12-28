@@ -165,6 +165,23 @@ func TestCommandLine(t *testing.T) {
 		t.Error(seen)
 	}
 
+	// What is assigned, and lists where the cards are done.
+	worked(t, "", "card", "edit", "Red wall", "--assign", "me")
+	if seen = worked(t, "", "card", "assigned"); !strings.Contains(seen, "Red wall  in Paint on House") || strings.Contains(seen, "Blue wall") {
+		t.Error(seen)
+	}
+	worked(t, "", "list", "edit", "Paint", "--done")
+	if seen = worked(t, "", "card", "assigned"); !strings.Contains(seen, "No card is waiting.") || !strings.Contains(seen, "and 1 in Paint on House") {
+		t.Error(seen)
+	}
+	if seen = worked(t, "", "board", "show", "House"); !strings.Contains(seen, "limit 3, done)") {
+		t.Error(seen)
+	}
+	worked(t, "", "list", "edit", "Paint", "--done=false")
+	if seen = worked(t, "", "card", "assigned"); !strings.Contains(seen, "Red wall") {
+		t.Error(seen)
+	}
+
 	// Codes, former codes and short links.
 	worked(t, "", "board", "add", "Garden", "--code", "grdn", "--list", "Beds")
 	if seen = worked(t, "", "card", "add", "Water it", "-l", "Beds", "-b", "GRDN"); !strings.Contains(seen, "GRDN-1  "+in.url+"/b/GRDN-1") {

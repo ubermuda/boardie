@@ -87,6 +87,7 @@ func TestReadOnlyAccess(t *testing.T) {
 		m.call("get_board", obj{"boardId": b.Board.ID}, nil)
 		m.call("get_card", obj{"cardId": card.ID}, nil)
 		m.call("find_cards", obj{"text": "write"}, nil)
+		m.call("assigned_cards", obj{}, nil)
 		if _, text := m.try("get_attachment", obj{"attachmentId": file.ID}); text != "some text" {
 			t.Fatal(text)
 		}

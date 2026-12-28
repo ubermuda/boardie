@@ -3,7 +3,7 @@ import { addresses, text } from './random.mjs'
 import { Wrong } from './lib.mjs'
 import { World } from './world.mjs'
 
-const pages = ['/', '/b/', '/join/', '/archive', '/settings', '/settings/', '/setup', '/sign-in', '/reset', '/approve', '/assets/', '/api', '/api/', '/api/v1/', '/agents.md', '/icon.svg', '/manifest.json', '/licenses.txt', '/oauth/', '/.well-known/', '/mcp', '/healthz', '//', '/%2e%2e/', '/assets/../']
+const pages = ['/', '/b/', '/join/', '/for-you', '/archive', '/settings', '/settings/', '/setup', '/sign-in', '/reset', '/approve', '/assets/', '/api', '/api/', '/api/v1/', '/agents.md', '/icon.svg', '/manifest.json', '/licenses.txt', '/oauth/', '/.well-known/', '/mcp', '/healthz', '//', '/%2e%2e/', '/assets/../']
 const pieces = ['..', '.', '%2e%2e', '%2f', '%5c', '\\', '//', '%00', '%0d%0aX-Bad: 1', '%', '%zz', '%ff', '%e2%80%ae', ';', ':', '@', '?', '#', '??', '&', '=', '+', '%20', "'", '"', '<', 'index.html', 'dist', 'x'.repeat(3000), '-1', '-0', '-00001', '-999999999', '-9999999999999999999']
 const secret = 'Only for members'
 

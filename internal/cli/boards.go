@@ -204,6 +204,9 @@ func (a *app) showBoard(v boards.BoardView, me core.ID) {
 		if l.CardLimit > 0 {
 			n += fmt.Sprintf(", limit %d", l.CardLimit)
 		}
+		if l.Done {
+			n += ", done"
+		}
 		a.line("\n%s (%s)  %s", l.Name, n, l.ID)
 		for _, c := range cards {
 			a.line("  %s  %s%s", c.Code, c.Title, extras(c, me))
@@ -257,6 +260,7 @@ func archivedMark(yes bool) string {
 
 func (a *app) lists() *cobra.Command {
 	var color, limit, last string
+	var isDone bool
 	var at place
 	add := a.onBoard(command("add <name>", "Add a list to a board", "boardie list add Review --board Website --after Doing", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
 		b, err := a.findBoard(ctx, a.board)
@@ -266,6 +270,9 @@ func (a *app) lists() *cobra.Command {
 		body := obj{"name": args[0]}
 		if err := listFlags(body, color, limit, last); err != nil {
 			return err
+		}
+		if isDone {
+			body["done"] = true
 		}
 		if err := at.add(ctx, body, a.findList); err != nil {
 			return err
@@ -279,13 +286,19 @@ func (a *app) lists() *cobra.Command {
 	add.Flags().StringVar(&color, "color", "", "sky, lime, amber, rose, lilac or none")
 	add.Flags().StringVar(&limit, "limit", "", "how many cards it should hold at most")
 	add.Flags().StringVar(&last, "show-last", "", showLast)
+	add.Flags().BoolVar(&isDone, "done", false, doneCards)
 	at.flags(add, "list")
 
 	var name, newColor, newLimit, newLast string
-	edit := a.onBoard(command("edit <list>", "Change a list's name, color, card limit, or how many cards show", "boardie list edit Doing --limit 3\nboardie list edit Done --show-last 7d", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
+	var newDone bool
+	var edit *cobra.Command
+	edit = a.onBoard(command("edit <list>", "Change a list's name, color, card limit, how many cards show, or whether they are done", "boardie list edit Doing --limit 3\nboardie list edit Done --show-last 7d\nboardie list edit Shipped --done", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
 		body := some(obj{"name": name})
 		if err := listFlags(body, newColor, newLimit, newLast); err != nil {
 			return err
+		}
+		if edit.Flags().Changed("done") {
+			body["done"] = newDone
 		}
 		l, err := a.findList(ctx, args[0])
 		if err != nil {
@@ -301,7 +314,8 @@ func (a *app) lists() *cobra.Command {
 	edit.Flags().StringVar(&newColor, "color", "", "sky, lime, amber, rose, lilac or none")
 	edit.Flags().StringVar(&newLimit, "limit", "", "how many cards it should hold at most; 0 for no limit")
 	edit.Flags().StringVar(&newLast, "show-last", "", showLast)
-	edit.MarkFlagsOneRequired("name", "color", "limit", "show-last")
+	edit.Flags().BoolVar(&newDone, "done", false, doneCards+"; --done=false for not")
+	edit.MarkFlagsOneRequired("name", "color", "limit", "show-last", "done")
 
 	var to place
 	move := a.onBoard(command("move <list>", "Move a list on its board; without a flag it goes last", "boardie list move Review --after Doing", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
@@ -327,6 +341,7 @@ func (a *app) lists() *cobra.Command {
 }
 
 const showLast = "show only the last cards, such as 20, or 7d for those of the last 7 days; 0 for all"
+const doneCards = "the cards in it are done, so nobody still has to do them"
 
 func listFlags(body obj, color, limit, last string) error {
 	if color != "" {

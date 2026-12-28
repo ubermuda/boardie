@@ -94,6 +94,7 @@ type Card struct {
 	AssigneePerson  *core.ID
 	AssigneeAgent   *core.ID
 	InListSince     time.Time
+	AssignedAt      *time.Time
 }
 
 type CardHistory struct {
@@ -174,6 +175,7 @@ type List struct {
 	ArchivedAt *time.Time
 	ShowLast   int32
 	ShowDays   bool
+	Done       bool
 }
 
 type OauthChallenge struct {

@@ -115,6 +115,16 @@ func TestOnlyCardsCanChange(t *testing.T) {
 	}
 }
 
+// The server in Zig would read these as texts.
+func TestListsOfNumbers(t *testing.T) {
+	for _, body := range []string{`{"title":[104,116,116,112]}`, `{"title":["a",1]}`, `{"a":{"text":[[1]]}}`} {
+		f, got := start(t, 10, 1e9)
+		if w := ask(f, "POST", "/api/v1/lists/1/cards", body); w.Code != 422 || *got != "" {
+			t.Errorf("%s: got %d", body, w.Code)
+		}
+	}
+}
+
 func TestTexts(t *testing.T) {
 	for text, want := range map[string]int{
 		`Buy 1/2 a bag: "soil"`:    200,

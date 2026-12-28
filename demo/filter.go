@@ -518,6 +518,10 @@ func look(v any) string {
 		}
 	case []any:
 		for _, x := range v {
+			// The server in Zig reads a list of numbers as a text. Nothing that visitors can do needs one.
+			if _, is := x.(float64); is {
+				return "Lists of numbers are turned off in the demo."
+			}
 			if why := look(x); why != "" {
 				return why
 			}

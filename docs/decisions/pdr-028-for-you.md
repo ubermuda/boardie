@@ -1,4 +1,4 @@
-# PDR-027: "For you" has every card assigned to you, except in lists that mean done
+# PDR-028: "For you" has every card assigned to you, except in lists that mean done
 
 - Status: Accepted
 - Date: 2026-12-28

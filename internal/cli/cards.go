@@ -275,6 +275,12 @@ func (a *app) showCard(v cardView, b boards.BoardView, me core.ID) {
 	if v.Description != "" {
 		a.line("\n%s", v.Description)
 	}
+	if len(v.Links) > 0 {
+		a.line("\nLinks:")
+	}
+	for _, l := range v.Links {
+		a.line("  %s  %s  %s", l.ID, l.Name, l.URL)
+	}
 	for _, c := range v.Checklists {
 		a.line("\nChecklist: %s  %s", c.Name, c.ID)
 		for _, i := range v.Items {
@@ -362,6 +368,23 @@ func (a *app) items() *cobra.Command {
 	return group("item", "Add, tick, change and delete checklist items", add, edit,
 		tick("check", "Tick an item", "Ticked the item", true), tick("uncheck", "Untick an item", "Unticked the item", false),
 		a.remove("item", "/items/"))
+}
+
+func (a *app) links() *cobra.Command {
+	var name string
+	add := a.onBoard(command("add <card> <address>", "Add a link to a card, such as a pull request or a discussion with an agent", "boardie link add \"Fix login\" https://github.com/example/website/pull/12\nboardie link add WEB-42 codex://threads/0198c0de-0000-7000-8000-000000000000 --name \"Fixing the login\"", cobra.ExactArgs(2), func(ctx context.Context, args []string) error {
+		c, err := a.findCard(ctx, args[0])
+		if err != nil {
+			return err
+		}
+		l, err := call[boards.Link](ctx, a, "POST", "/cards/"+string(c.id)+"/links", some(obj{"url": args[1], "name": name}))
+		if err != nil {
+			return err
+		}
+		return a.say(l, "Added link %s\n%s", l.v.Name, l.v.ID)
+	}))
+	add.Flags().StringVarP(&name, "name", "n", "", "what people read; without it, the title of the page")
+	return group("link", "Add and delete the links on a card", add, a.remove("link", "/links/"))
 }
 
 func (a *app) comments() *cobra.Command {

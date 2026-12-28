@@ -12,6 +12,7 @@ import { assignees, Copy, copyLink, keyOf, Menu } from './cardmenu'
 import { Choose } from './choose'
 import { keep, keepDescription, kept, keptDescription, settle } from './drafts'
 import { isShortcut, numbered, watchNumbers } from './keyboard'
+import { LinkIcon, Links } from './links'
 import { Markdown } from './markdown'
 import { Checklist, Clock, pastIcon } from './past'
 import { back, view, viewing } from './router'
@@ -38,9 +39,15 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
   const show = (on: boolean) => { if (on && !history) top.current = body.current!.scrollTop; setHistory(on) }
   const comment = useRef(false), write = () => { comment.current = false; body.current?.querySelector<HTMLElement>('.addc textarea')?.focus() }
   useLayoutEffect(() => { body.current?.scrollTo(0, history ? 0 : top.current); if (comment.current) write() }, [history])
-  // What was just added can be out of sight, because the buttons always show.
+  // The buttons always show, so what they are about can be out of sight.
+  const see = (what: string) => {
+    const s = [...body.current!.querySelectorAll(what)].at(-1)?.closest('section'), at = s?.getBoundingClientRect(), box = body.current!.getBoundingClientRect()
+    if (at && (at.top < box.top || at.bottom > box.bottom)) s!.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  }
   const added = useRef(''), parts = (d?.checklists.length ?? 0) + (d?.attachments.length ?? 0)
-  useEffect(() => { if (added.current) [...body.current!.querySelectorAll(added.current)].at(-1)?.scrollIntoView({ block: 'center' }); added.current = '' }, [parts])
+  useEffect(() => { if (added.current) see(added.current); added.current = '' }, [parts])
+  const [linking, setLinking] = useState(false), [asked, ask] = useState(0), link = (on: boolean) => { setLinking(on); if (on) ask((n) => n + 1) }
+  useEffect(() => { if (asked) { body.current!.querySelector<HTMLElement>('.links input')?.focus({ preventScroll: true }); see('.links') } }, [asked])
   useEffect(() => { until(() => loadCard(id)).then((ok) => setMissing(!ok)) }, [id])
   let front = d?.card
   if (!front && b) for (const cards of b.cards.values()) front ??= cards.find((c) => c.id === id)
@@ -79,19 +86,20 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
         <div class={'does' + (numbers ? ' numbers' : '')} data-tips={strip.value ? 'left' : undefined}>
           {!reads && <div class="tools" inert={archived}>
             {b && !noList && <Choose label="List" keys={numbered(1)} value={c.listId} options={b.lists.map((l) => ({ id: l.id, name: l.name, dot: l.color }))} pick={(to) => moveCard(board, id, to, -1)} mark={<State id={'list:' + id} />} />}
-            <button class="btn sec" {...numbered(2)} data-tip="Add checklist" onClick={() => { show(false); added.current = '.kh'; createChecklist(id) }}><Checklist /><span>Add checklist</span></button>
-            <label class="btn sec file" {...numbered(3)} data-tip="Attach a file"><Clip /><span>Attach a file</span><input type="file" multiple onChange={(e) => { add([...e.currentTarget.files ?? []]); e.currentTarget.value = '' }} /></label>
+            <button class="btn sec" {...numbered(2)} data-tip="Add a link" onClick={() => { show(false); link(true) }}><LinkIcon /><span>Add a link</span></button>
+            <button class="btn sec" {...numbered(3)} data-tip="Add checklist" onClick={() => { show(false); added.current = '.kh'; createChecklist(id) }}><Checklist /><span>Add checklist</span></button>
+            <label class="btn sec file" {...numbered(4)} data-tip="Attach a file"><Clip /><span>Attach a file</span><input type="file" multiple onClick={() => { if (!history) see('.files') }} onChange={(e) => { add([...e.currentTarget.files ?? []]); e.currentTarget.value = '' }} /></label>
           </div>}
-          <button class="btn sec" {...numbered(4)} data-tip="History" aria-pressed={history} onClick={() => show(!history)}><Clock /><span>History</span></button>
-          {!archived && !reads && <button class="btn sec" {...numbered(5)} data-tip="Archive card" onClick={() => {
+          <button class="btn sec" {...numbered(5)} data-tip="History" aria-pressed={history} onClick={() => show(!history)}><Clock /><span>History</span></button>
+          {!archived && !reads && <button class="btn sec" {...numbered(6)} data-tip="Archive card" onClick={() => {
             question.value = { title: 'Archive this card?', text: 'It leaves the board. You can bring it back from the archive.', label: 'Archive', safe: true, yes: () => { close(); archiveCard(board, id) } }
           }}><Box /><span>Archive card</span></button>}
-          <button class="btn sec fit" {...numbered(6)} data-tip={strip.value ? 'Expand' : 'Collapse'} aria-label={strip.value ? 'Expand the sidebar' : 'Collapse the sidebar'} onClick={() => { strip.value = !strip.value; localStorage.setItem('stripCard', strip.value ? 'y' : '') }}><Side /><span>Collapse</span></button>
+          <button class="btn sec fit" {...numbered(7)} data-tip={strip.value ? 'Expand' : 'Collapse'} aria-label={strip.value ? 'Expand the sidebar' : 'Collapse the sidebar'} onClick={() => { strip.value = !strip.value; localStorage.setItem('stripCard', strip.value ? 'y' : '') }}><Side /><span>Collapse</span></button>
         </div>
         {/* It has the focus at first, so that the keys scroll it. */}
         <div class="body" ref={body} tabIndex={-1} data-met>
           {/* The card stays there behind its history, so unsaved text is kept. */}
-          <div class="parts" inert={archived} style={history ? 'display:none' : ''}>{d ? <Details d={d} fixed={archived || reads} reads={reads} /> : <Wait />}</div>
+          <div class="parts" inert={archived} style={history ? 'display:none' : ''}>{d ? <Details d={d} fixed={archived || reads} reads={reads} linking={linking} link={link} /> : <Wait />}</div>
           {history && d && <History d={d} archived={archived || reads} back={() => show(false)} />}
         </div>
         <Bar />
@@ -111,11 +119,12 @@ function Assignee({ c, people, fixed }: { c: Card; people: Member[]; fixed: bool
 }
 
 /** Archived, everything is still in its place, and can't be used. Who can only read sees no buttons that they can't use. */
-function Details({ d, fixed, reads }: { d: ShownCard; fixed: boolean; reads: boolean }) {
+function Details({ d, fixed, reads, linking, link }: { d: ShownCard; fixed: boolean; reads: boolean; linking: boolean; link: (on: boolean) => void }) {
   const id = d.card.id
   return (
     <>
       <DescriptionPart id={id} text={d.description} fixed={fixed} reads={reads} />
+      <Links card={id} all={d.links} open={linking} show={link} fixed={fixed} />
       {d.checklists.map(({ checklist: k, items }) => {
         const n = items.filter((i) => i.done).length, hiding = hidden.value.includes(k.id)
         return (

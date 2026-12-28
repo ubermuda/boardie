@@ -94,6 +94,12 @@ type Store interface {
 	UpdateItem(ctx context.Context, i Item) error
 	DeleteItem(ctx context.Context, id core.ID) error
 
+	// Links returns the newest first.
+	Links(ctx context.Context, card core.ID) ([]Link, error)
+	Link(ctx context.Context, person, id core.ID) (Link, error)
+	InsertLink(ctx context.Context, l Link) error
+	DeleteLink(ctx context.Context, id core.ID) error
+
 	Comments(ctx context.Context, card core.ID) ([]Comment, error)
 	Comment(ctx context.Context, person, id core.ID) (Comment, error)
 	InsertComment(ctx context.Context, c Comment) error

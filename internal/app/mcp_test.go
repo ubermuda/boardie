@@ -148,11 +148,18 @@ func TestMCP(t *testing.T) {
 			m.call("update_checklist_item", obj{"itemId": item.ID, "done": true}, nil)
 			var note thing
 			m.call("add_comment", obj{"cardId": first.ID, "text": "Done soon"}, &note)
+			var to, wrong thing
+			m.call("add_link", obj{"cardId": first.ID, "url": "https://example.com/pull/1", "name": "Pull request"}, &to)
+			m.call("add_link", obj{"cardId": first.ID, "url": "https://example.com/wrong", "name": "Wrong"}, &wrong)
+			m.fails("already on this card", "add_link", obj{"cardId": first.ID, "url": "https://example.com/pull/1"})
+			m.fails("https://", "add_link", obj{"cardId": first.ID, "url": "javascript:alert(1)"})
+			m.call("delete_link", obj{"linkId": wrong.ID}, nil)
 			m.call("update_card", obj{"cardId": first.ID, "description": "Second"}, nil)
 			var card struct {
 				Description string
 				Checklists  []struct{ Items []struct{ Done bool } }
 				Comments    []struct{ Author, Text string }
+				Links       []struct{ ID, URL, Name string }
 				List        string
 				History     []struct {
 					ID, Who               string
@@ -161,7 +168,8 @@ func TestMCP(t *testing.T) {
 			}
 			m.call("get_card", obj{"cardId": first.ID}, &card)
 			m.call("get_card_history", obj{"cardId": first.ID}, &card)
-			if card.Description != "Second" || card.List != "Ideas" || !card.Checklists[0].Items[0].Done || card.Comments[0].Author != "Claude Code" || card.History[0].Who != "Claude Code" {
+			if card.Description != "Second" || card.List != "Ideas" || !card.Checklists[0].Items[0].Done || card.Comments[0].Author != "Claude Code" || card.History[0].Who != "Claude Code" ||
+				len(card.Links) != 1 || card.Links[0].ID != to.ID || card.Links[0].URL != "https://example.com/pull/1" || card.Links[0].Name != "Pull request" {
 				t.Fatalf("%+v", card)
 			}
 			var before struct{ Text string }

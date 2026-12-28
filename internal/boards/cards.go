@@ -47,6 +47,9 @@ func (s *Service) Card(ctx context.Context, id core.ID) (v CardView, err error) 
 		if v.Items, err = s.store.Items(ctx, v.Card.ID); err != nil {
 			return err
 		}
+		if v.Links, err = s.store.Links(ctx, v.Card.ID); err != nil {
+			return err
+		}
 		if v.Comments, err = s.store.Comments(ctx, v.Card.ID); err != nil {
 			return err
 		}

@@ -1,7 +1,7 @@
 # Boardie, for agents
 
 Boardie is a kanban board app, at {{.URL}}. Boards have lists, and lists have cards.
-A card has a title, a description in Markdown, checklists, comments and files.
+A card has a title, a description in Markdown, links, checklists, comments and files.
 A board has a short code, such as HOME, and its cards are HOME-1, HOME-2 and so on.
 A board can be shared: `people` says with whom. What they and their agents write has their
 name, such as "Codex for Linda".
@@ -92,6 +92,26 @@ what should happen. Over MCP that is `create_checklist`, and on the command line
 ```sh
 boardie checklist add HOME-42 "For you to try" --item "Sign in on Safari: your board opens" --item "Use a wrong password: a message says so"
 ```
+
+## Leave a link to your discussion
+
+When you work on a card, put a link to your discussion with your person on it, so that they can open
+it from there. Name it after what you do in it, because its page needs a sign-in and gives no
+title. Over MCP that is `add_link`, and on the command line:
+
+```sh
+boardie link add HOME-42 https://claude.ai/code/session_0123 --name "Fixing the login"
+boardie link add HOME-42 https://github.com/example/website/pull/12
+```
+
+- **Claude Code:** `https://claude.ai/code/` and the ID of the session, which starts with
+  `session_`. It is in `CLAUDE_CODE_REMOTE_SESSION_ID` on the web, where you replace `cse_` at its
+  start with `session_`, and in `CLAUDE_CODE_BRIDGE_SESSION_ID` with Remote Control. Without
+  either, the discussion has no address.
+- **Codex:** `codex://threads/` and the ID in `CODEX_THREAD_ID`. It opens in the ChatGPT app.
+
+Don't guess an address. Add your pull request in the same way. Without `--name`, a link gets
+the title of its page.
 
 ## Assign a card to your person when it waits for them
 

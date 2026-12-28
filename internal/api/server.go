@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -108,6 +109,7 @@ func (s *Server) Mount(r chi.Router) {
 	r.Get("/healthz", s.health)
 	r.Group(func(r chi.Router) {
 		r.Use(unkept, forOtherSites, s.Identify, s.limit, s.turn, s.room.Share, receipts, compressed)
+		r.Options(waitingList, func(http.ResponseWriter, *http.Request) {}) // answered by forOtherSites
 		s.register(r)
 	})
 	r.Get("/agents.md", s.agentsGuide())
@@ -133,6 +135,9 @@ func (s *Server) register(r chi.Router) {
 	c.OpenAPIPath = "/api/openapi"
 	c.Info.Description = apiIntro
 	c.Tags = apiTags
+	if s.Config.Teams {
+		c.Tags = slices.DeleteFunc(slices.Clone(apiTags), func(t *huma.Tag) bool { return t.Name == inUpdates })
+	}
 	c.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
 		"key": {Type: "http", Scheme: "bearer", Description: "A key from Settings, under Agents and scripts."},
 	}
@@ -147,7 +152,9 @@ func (s *Server) register(r chi.Router) {
 	s.peopleRoutes(v1)
 	s.agentRoutes(v1)
 	s.approvalRoutes(v1)
-	s.updateRoutes(v1)
+	if !s.Config.Teams {
+		s.installRoutes(v1)
+	}
 	s.betaRoutes(v1)
 }
 

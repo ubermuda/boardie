@@ -94,7 +94,7 @@ func TestSeats(t *testing.T) {
 	same(t, in.left(), seats{4, 1})
 	flo, _ = eve.invite("Flo")
 	ended := time.Now().Add(-2 * time.Minute)
-	if err := in.app.DB.SetInvite(t.Context(), core.ID(flo), []byte("flo"), &ended); err != nil {
+	if err := in.app.DB.SetInvite(t.Context(), core.ID(flo), []byte("flo"), &ended, ""); err != nil {
 		t.Fatal(err)
 	}
 	same(t, in.left(), seats{4, 1})

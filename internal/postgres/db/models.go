@@ -10,6 +10,12 @@ import (
 	"github.com/ubermuda/boardie/internal/core"
 )
 
+type AcceptedTerm struct {
+	PersonID core.ID
+	Version  string
+	At       time.Time
+}
+
 type Account struct {
 	OnlyOne       bool
 	OwnerID       core.ID
@@ -230,6 +236,7 @@ type Person struct {
 	RemovedAt    *time.Time
 	Quiet        bool
 	InvitedBy    *core.ID
+	InviteEmail  string
 }
 
 type Picture struct {
@@ -277,4 +284,10 @@ type Update struct {
 	CheckedAt *time.Time
 	Latest    []byte
 	Dismissed string
+}
+
+type Waiting struct {
+	ID    core.ID
+	Email string
+	At    time.Time
 }

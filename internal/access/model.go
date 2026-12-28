@@ -36,6 +36,7 @@ type Person struct {
 	Round int
 	// InviteUntil is there while they have a link to come in with.
 	InviteUntil  *time.Time
+	InviteEmail  string   // where Boardie sent that link, if it did
 	InvitedBy    *core.ID // nobody for the owner, and for those from before it was kept
 	CreatedAt    time.Time
 	LastActiveAt *time.Time
@@ -120,7 +121,14 @@ type Store interface {
 	// UpdatePerson leaves the invite and the round alone. The error is a core conflict when
 	// the email or the linked sign-in is somebody else's.
 	UpdatePerson(ctx context.Context, p Person) error
-	SetInvite(ctx context.Context, person core.ID, hash []byte, until *time.Time) error
+	// SetInvite takes where the link is sent, or nothing.
+	SetInvite(ctx context.Context, person core.ID, hash []byte, until *time.Time, email string) error
+	// DeleteInvited removes the owner of a team that nobody came into yet. It returns a core
+	// not-found error for everybody else.
+	DeleteInvited(ctx context.Context, id core.ID) error
+	// ForgetInvites does that for all whose link ran out before then, and forgets where the
+	// other ones were sent.
+	ForgetInvites(ctx context.Context, before time.Time) error
 	TouchPerson(ctx context.Context, id core.ID, at time.Time) error
 	// RemovePerson ends their access, and that of their agents. The name next to what they
 	// did stays.
@@ -151,6 +159,11 @@ type Store interface {
 	AddResetLink(ctx context.Context, person core.ID, hash []byte, until, now time.Time) error
 	ResetLink(ctx context.Context, hash []byte, now time.Time) (core.ID, error)
 	DeleteResetLinks(ctx context.Context, person core.ID) error
+
+	// AcceptTerms keeps the first time somebody agreed to a version.
+	AcceptTerms(ctx context.Context, a Accepted) error
+	HasAccepted(ctx context.Context, person core.ID, version string) (bool, error)
+	AcceptedTerms(ctx context.Context) ([]Accepted, error)
 
 	Agents(ctx context.Context, person core.ID) ([]Agent, error)
 	Agent(ctx context.Context, id core.ID) (whose Person, a Agent, err error)

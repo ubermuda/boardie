@@ -43,7 +43,9 @@ func fill(t *testing.T, d database.DB) {
 		values []any
 	}{
 		{"account (only_one, owner_id, local_sign_in, created_at, hidden_is_local)", []any{true, owner, "ask", at, true}},
-		{"people (id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet, invited_by)", []any{owner, owner, text, true, "rose", "p", text, "h", "i", "s", 3, bin, at, at, at, nil, true, agent}},
+		{"people (id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet, invited_by, invite_email)", []any{owner, owner, text, true, "rose", "p", text, "h", "i", "s", 3, bin, at, at, at, nil, true, agent, text}},
+		{"accepted_terms (person_id, version, at)", []any{owner, text, at}},
+		{"waiting (id, email, at)", []any{card, text, at}},
 		{"seats (total)", []any{100}},
 		{"paused_teams (owner_id, message, paused_at)", []any{owner, text, at}},
 		{"pictures (person_id, data)", []any{owner, bin}},

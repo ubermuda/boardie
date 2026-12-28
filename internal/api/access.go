@@ -33,7 +33,7 @@ type Session struct {
 	Commit      string        `json:"commit,omitempty" doc:"The full hash of the commit it was built from, when that is known. Only when the boards can be used."`
 	OIDCName    string        `json:"oidcName,omitempty" doc:"Name of the OpenID Connect provider, when one is set up"`
 	OIDCLinked  bool          `json:"oidcLinked,omitempty" doc:"Somebody linked that provider, so it can be used to sign in"`
-	CanEmail    bool          `json:"canEmail" doc:"Password resets can be sent by email"`
+	CanEmail    bool          `json:"canEmail" doc:"Password resets and invites can be sent by email"`
 	MaxUploadMB int64         `json:"maxUploadMb"`
 	// AskLocal is true until the owner has chosen what happens locally.
 	AskLocal bool `json:"askLocal,omitempty" doc:"The local network setting has not been chosen yet"`
@@ -47,8 +47,17 @@ type Session struct {
 	// Known is somebody without a way to sign in, where everybody has to.
 	Known *Me      `json:"known,omitempty" doc:"Who this browser remembers, when they have to add an email and password to get in"`
 	Asks  []string `json:"asks,omitempty" doc:"Names of those who ask the owner to be trusted. Only in a trusted browser of the owner"`
+	Terms *Terms   `json:"terms,omitempty" doc:"What people agree to before they come in, on a server that has terms"`
 	// Update is a new version nobody has been told about yet.
 	Update *updates.Notice `json:"update,omitempty" doc:"A new version to tell the owner about"`
+}
+
+// Terms are what people agree to.
+type Terms struct {
+	Version string `json:"version"`
+	URL     string `json:"url"`
+	Privacy string `json:"privacy" doc:"The address of the privacy policy"`
+	Changed bool   `json:"changed,omitempty" doc:"You haven’t agreed to this version yet"`
 }
 
 // EmailCode is what confirms an email address, where several teams use the server.
@@ -107,6 +116,9 @@ func (s *Server) Session(ctx context.Context) (Session, error) {
 	if s.Config.OIDC.Issuer != "" {
 		out.OIDCName = s.Config.OIDC.Name
 	}
+	if t := s.Access.Terms; t.Version != "" {
+		out.Terms = &Terms{Version: t.Version, URL: t.URL, Privacy: t.Privacy}
+	}
 	a, err := s.Access.Account(ctx)
 	if core.KindOf(err) == core.KindNotFound {
 		out.State, out.CanSkip, out.NotLocal = "setup", v.Local, v.NotLocal
@@ -125,6 +137,11 @@ func (s *Server) Session(ctx context.Context) (Session, error) {
 		}
 		if out.Person, err = s.me(ctx, p); err != nil {
 			return out, err
+		}
+		if out.Terms != nil {
+			if out.Terms.Changed, err = s.Access.MustAgree(ctx, p.ID); err != nil {
+				return out, err
+			}
 		}
 		out.OIDCLinked = s.oidcLinked(p)
 		if !p.Named {
@@ -231,15 +248,6 @@ func (s *Server) slow(op huma.Operation, l *httprate.RateLimiter) huma.Operation
 }
 
 func (s *Server) accessRoutes(api huma.API) {
-	open := func(op huma.Operation) huma.Operation {
-		op.Metadata = public
-		op.Security = []map[string][]string{}
-		return op
-	}
-	remembered := func(op huma.Operation) huma.Operation {
-		op.Metadata = known
-		return op
-	}
 	// Guessing passwords is slowed down.
 	guesses := httprate.NewRateLimiter(10, time.Minute, httprate.WithLimitHandler(func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusTooManyRequests, "Too many attempts. Wait a minute and try again.")
@@ -248,30 +256,6 @@ func (s *Server) accessRoutes(api huma.API) {
 
 	add(api, open(operation("GET", "/session", "get-session", inSession, "See whether you are signed in", "")),
 		func(ctx context.Context, _ *none) (Session, error) { return s.Session(ctx) })
-	do(api, slow(open(operation("POST", "/setup", "create-account", inSession, "Set up an install where everyone signs in", "Works once, on a new install. Whoever does it is the owner."))),
-		func(ctx context.Context, in *credentials) error {
-			p, err := s.Access.CreateAccount(ctx, in.Body.Email, in.Body.Password)
-			if err != nil {
-				return err
-			}
-			return s.startSession(ctx, p)
-		})
-	do(api, open(operation("POST", "/setup/skip", "skip-account", inSession, "Go without an account", "Works once, on a new install, from the local network. Turns sign-in off there: people on that network pick who they are, or add themselves. Starts a browser session. Nobody gets in from a public network. When Docker hides where this visit comes from, it only works with hiddenIsLocal.")),
-		func(ctx context.Context, in *struct {
-			Body *struct {
-				HiddenIsLocal bool `json:"hiddenIsLocal,omitempty" doc:"Count every visit as local when Docker hides where it comes from. If the app can be reached from a public network, those visitors can get in too"`
-			}
-		}) error {
-			v, hidden := visitor(ctx), in.Body != nil && in.Body.HiddenIsLocal
-			if !v.Local && !(hidden && v.NotLocal == access.HiddenAddress) {
-				return core.Forbidden("This only works from the local network. Create an account instead.")
-			}
-			p, err := s.Access.SkipAccount(ctx, hidden)
-			if err != nil {
-				return err
-			}
-			return s.startSession(ctx, p)
-		})
 	add(api, slow(remembered(operation("PUT", "/password", "add-password", inSession, "Add an email and password", "For somebody who had no password until now, also where they don't get in without one. Signs out every other browser. A browser that only picked the name has to be allowed by the owner first."))),
 		func(ctx context.Context, in *struct {
 			Body struct {
@@ -288,14 +272,6 @@ func (s *Server) accessRoutes(api huma.API) {
 			}
 			p, err := s.Access.AddPassword(ctx, in.Body.Email, in.Body.Code, in.Body.Password, in.Body.LocalSignIn, in.Body.HiddenIsLocal)
 			return s.startConfirmed(ctx, p, err)
-		})
-	do(api, slow(remembered(operation("POST", "/me/ask", "ask-owner", inSession, "Ask the owner to trust this browser", "For a browser that only picked a name, before it can add that person's email and password. The answer shows in the session."))),
-		func(ctx context.Context, _ *none) error {
-			ctx, err := asKnown(ctx)
-			if err != nil {
-				return err
-			}
-			return s.Access.AskOwner(s.withBrowser(ctx))
 		})
 	do(api, slow(open(operation("POST", "/session", "sign-in", inSession, "Sign in", "Starts a browser session. Agents and scripts use a key instead."))),
 		func(ctx context.Context, in *credentials) error {
@@ -354,21 +330,12 @@ func (s *Server) accessRoutes(api huma.API) {
 			if why == access.HiddenAddress && a.HiddenIsLocal {
 				local, why = true, ""
 			}
+			if s.Config.Teams {
+				local, why = false, "" // it makes no difference there
+			}
 			return SignInSettings{Email: me.Email, LocalSignIn: a.LocalSignIn, HiddenIsLocal: a.HiddenIsLocal, Local: local, NotLocal: why, OIDCLinked: s.oidcLinked(me)}, err
 		})
-	do(api, operation("PATCH", "/settings/sign-in", "update-sign-in-settings", inSession, "Turn sign-in on the local network on or off", "Visits from a public network always need sign-in, unless hiddenIsLocal is on and Docker hides them. Only for the owner, and only once they can sign in themselves. What is left out stays as it is."),
-		func(ctx context.Context, in *struct {
-			Body struct {
-				LocalSignIn   *access.LocalSignIn `json:"localSignIn,omitempty" enum:"ask,skip"`
-				HiddenIsLocal *bool               `json:"hiddenIsLocal,omitempty" doc:"Count every visit as local when Docker hides where it comes from. If the app can be reached from a public network, those visitors count as local too"`
-			}
-		}) error {
-			if err := owner(ctx); err != nil {
-				return err
-			}
-			return s.Access.SetSignIn(ctx, in.Body.LocalSignIn, in.Body.HiddenIsLocal)
-		})
-	s.oidcRoutes(api, open)
+	s.oidcRoutes(api)
 }
 
 // requestIn gives a handler the request itself.

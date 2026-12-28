@@ -37,6 +37,8 @@ type Service struct {
 	// Teams is for an install that several teams share, each with its own owner. See ADR-019.
 	Teams bool
 	Door  Door
+	// Terms are what people agree to when they come in, if there are any.
+	Terms Terms
 	// Text is for everything that a team writes. nil is no limit.
 	Text *limits.Limit
 
@@ -157,6 +159,9 @@ func (s *Service) setUp(ctx context.Context, a Account, p Person) (Person, error
 // AddPassword gives the actor an email and password. The caller signs their browser back in.
 // The owner can change the sign-in settings with it, as in SetSignIn: it is both or neither.
 func (s *Service) AddPassword(ctx context.Context, email, code, password string, v *LocalSignIn, hiddenIsLocal *bool) (p Person, err error) {
+	if s.Teams && (v != nil || hiddenIsLocal != nil) {
+		return p, errAlways // before an email is sent
+	}
 	if email, err = CleanEmail(email); err != nil {
 		return p, err
 	}
@@ -268,7 +273,7 @@ func (s *Service) update(ctx context.Context, id core.ID, fn func(ctx context.Co
 				return err
 			}
 			// A link they didn't use would replace how they sign in now.
-			if err := s.store.SetInvite(ctx, p.ID, nil, nil); err != nil {
+			if err := s.store.SetInvite(ctx, p.ID, nil, nil, ""); err != nil {
 				return err
 			}
 		}
@@ -310,6 +315,8 @@ func canGetIn(a Account, p Person) error {
 	return nil
 }
 
+var errAlways = core.Forbidden("Everybody signs in here, on every network.")
+
 // SetSignIn changes what happens on the local network, and which visits count
 // as local. What is nil stays as it is.
 func (s *Service) SetSignIn(ctx context.Context, v *LocalSignIn, hiddenIsLocal *bool) error {
@@ -317,7 +324,7 @@ func (s *Service) SetSignIn(ctx context.Context, v *LocalSignIn, hiddenIsLocal *
 		return core.Invalid("Choose whether sign-in is on or off on the local network: ask or skip.")
 	}
 	if s.Teams {
-		return core.Forbidden("Everybody signs in here, on every network.")
+		return errAlways
 	}
 	return s.tx.InTx(ctx, func(ctx context.Context) error {
 		a, err := s.Account(ctx)

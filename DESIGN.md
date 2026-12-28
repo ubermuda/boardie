@@ -110,6 +110,13 @@ sharp corner on the faces in comments was tried and dropped.
 ## The bar
 
 - ★ A normal full-width bar at the top, with the bird on the left.
+- ★ Below 680 px it is at the bottom, on every page and also in a browser, where a thumb reaches
+  it. The owner chose that on 2026-12-28 over only doing it from the Home Screen, so that it is
+  always in the same place. Its menus open upwards, and messages are above it.
+- ★ There the arrow next to the bird points up, and the board name or the way back is in the
+  middle of the screen. It moves to the left when what is on the right needs the room.
+- At the bottom it disappears while the keyboard of a phone is open, to leave its place to what
+  is written. It stays when that is in its own menu.
 - ★ The bird opens a menu to switch boards, which can also start a new one. It ends with
   "All boards", so "Boards" can disappear on a phone, and "Archive". The bird is still a
   link to all boards, for a new tab.
@@ -119,7 +126,7 @@ sharp corner on the faces in comments was tried and dropped.
   on the bird, also on a phone.
 - ★ An extra for the season is an icon before the links, which turns it on and off. While it
   is on, the icon has the same background as the page that is open.
-- ★ The board name is close to the bird: 16 px, or 10 px on a phone.
+- ★ The board name is close to the bird: 16 px. On a phone it is in the middle.
 - ★ On the page with all boards, "Boardie" is there instead. It looks the same as a board name.
 - ★ In the settings and the archive, "Back to Summer trip" is there, with an arrow. It leads to
   the last board that was open in this tab, or says "Back to your boards" without one. It is
@@ -137,7 +144,7 @@ sharp corner on the faces in comments was tried and dropped.
   somebody else. ★ *Settings* is only there, not in the bar. While the settings are open, the
   face has the background of the page that is open.
 - In a window of its own, the title bar or status bar above it has the same color, in the
-  theme picked in the app.
+  theme picked in the app. On a phone that has the color of the board instead.
 
 ## Buttons
 

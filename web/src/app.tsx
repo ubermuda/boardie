@@ -1,7 +1,7 @@
 import { Archive as ArchiveShape, Check, Clock, Link, RefreshCw, Snowflake, Trash, TriangleAlert, Undo2, UserRound } from 'lucide'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Page } from './bar'
-import { BoardMenu, BoardScreen } from './board'
+import { BoardMenu, BoardPeople, BoardScreen } from './board'
 import { BoardsScreen } from './boards'
 import { About, answered, apple, install, offer, suggest, title } from './install'
 import { alt, isTyping, letters } from './keyboard'
@@ -11,6 +11,7 @@ import { fromCli, path, rename } from './router'
 import { boardPath, cardPath, here, installed, isCard, isID, loadBoard, loadCard, notesOf, online, run, session, settled, shownBoard, until } from './store'
 import { season, seasonal, snowing, toggleSnow } from './seasons'
 import { Switcher } from './switcher'
+import { edge } from './theme'
 import { type Kind, shownToast } from './toast'
 import { Act, Ask, Close, Dialog, Down, icon, focus, later, list, Logo, plural, question, Said, State, Wait } from './ui'
 
@@ -39,6 +40,7 @@ export function App() {
   useLayoutEffect(() => {
     document.documentElement.dataset.c = shown?.color ?? 'blue'
     document.title = shown && !closed ? `${shown.name} · Boardie` : 'Boardie'
+    edge(!closed)
   }, [shown?.color, shown?.name, closed])
   useEffect(() => watch(closed ? undefined : board), [closed, board])
   if (closed) return <><Gate at={kind ?? ''} /><Toast /></>
@@ -79,11 +81,14 @@ function Bar({ board, at }: { board: string | undefined; at: string }) {
     <header class="top">
       <Switcher board={board} at={at} />
       {board && <BoardMenu key={board} id={board} />}
-      <div class="gap" />
-      {seasonal.value && !season() && <button class="flake" aria-label="Let it snow" aria-pressed={snowing.value} data-tip="Let it snow" onClick={toggleSnow}><Flake /></button>}
-      <a class="wide" href="/" aria-current={on('')}>Boards</a>
-      <button class="wide" onClick={() => setKeys(true)}>Shortcuts</button>
-      <Me here={on('settings')} soon={Settings.preload} />
+      <div class="ends">
+        {board && <BoardPeople key={board} id={board} />}
+        <div class="gap" />
+        {seasonal.value && !season() && <button class="flake" aria-label="Let it snow" aria-pressed={snowing.value} data-tip="Let it snow" onClick={toggleSnow}><Flake /></button>}
+        <a class="wide" href="/" aria-current={on('')}>Boards</a>
+        <button class="wide" onClick={() => setKeys(true)}>Shortcuts</button>
+        <Me here={on('settings')} soon={Settings.preload} />
+      </div>
       {keys && <Shortcuts close={() => setKeys(false)} />}
     </header>
   )

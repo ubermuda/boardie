@@ -1,5 +1,6 @@
 // Fails when the web app would download too much, compressed. The first screen
-// is what someone waits for. The rest follows quietly once it is shown.
+// is what someone waits for, so it stays as small as possible. The rest follows
+// quietly once it is shown.
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 
 const dist = new URL('../internal/web/dist/', import.meta.url), dir = new URL('assets/', dist)
@@ -12,7 +13,7 @@ const follow = (text, pattern) => { for (const [, n] of text.matchAll(pattern)) 
 follow(readFileSync(new URL('index.html', dist), 'utf8'), /\/assets\/([^"']+\.(?:js|css))/g)
 
 let over = false
-for (const [what, names, limit] of [['first screen', [...first], 100], ['everything', all, 125]]) {
+for (const [what, names, limit] of [['first screen', [...first], 70], ['the rest', all.filter((n) => !first.has(n)), 60]]) {
   const kb = size(names) / 1024
   console.log(`download size, ${what}: ${kb.toFixed(1)} KB of ${limit} KB`)
   over ||= kb > limit

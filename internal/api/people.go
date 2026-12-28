@@ -27,7 +27,7 @@ type Somebody struct {
 	Invited      bool       `json:"invited,omitempty" doc:"They have a link, and haven't come in yet"`
 	InvitedByYou bool       `json:"invitedByYou,omitempty" doc:"You invited them. Only where everybody has a number of invites"`
 	InviteUntil  *time.Time `json:"inviteUntil,omitempty" doc:"How long their link works. Only for the owner, and whoever invited them"`
-	Email        string     `json:"email,omitempty" doc:"Only for the owner"`
+	Email        string     `json:"email,omitempty" doc:"What they sign in with, or where their invite was sent. Only for the owner, and whoever invited them until they come in"`
 	CanSignIn    *bool      `json:"canSignIn,omitempty" doc:"False when they only get in on the local network. Only for the owner"`
 	LockedOut    bool       `json:"lockedOut,omitempty" doc:"They have no password, and signed in with an OpenID Connect provider that isn't set up any more. A new link lets them choose a password. Only for the owner"`
 	Trusted      bool       `json:"trusted,omitempty" doc:"They can't sign in yet, and one of their browsers may add an email and password. The others have to ask. Only for the owner"`
@@ -40,12 +40,15 @@ func (s *Server) somebody(ctx context.Context, p access.Person) (v Somebody, err
 	v.InvitedByYou = s.Config.BetaInvitesEach > 0 && p.By(visitor(ctx).Actor.PersonID)
 	if owner(ctx) != nil {
 		if v.InvitedByYou {
-			v.InviteUntil = p.InviteUntil
+			v.InviteUntil, v.Email = p.InviteUntil, p.InviteEmail
 		}
 		return v, nil
 	}
 	can := p.CanSignIn()
 	v.InviteUntil, v.Email, v.CanSignIn, v.LastActiveAt = p.InviteUntil, p.Email, &can, p.LastActiveAt
+	if v.Invited {
+		v.Email = p.InviteEmail
+	}
 	v.LockedOut = s.Access.LockedOut(p)
 	if !v.Owner {
 		v.OnlyAdminOf, err = s.Boards.ManagedAlone(ctx, p.ID)
@@ -77,7 +80,7 @@ func (s *Server) asks(ctx context.Context) ([]Ask, error) {
 // Invite is a link for one person.
 type Invite struct {
 	Person Somebody `json:"person"`
-	URL    string   `json:"url" doc:"Shown only this once. It works for 7 days, and stops working when they come in"`
+	URL    string   `json:"url,omitempty" doc:"Shown only this once. It works for 7 days, and stops working when they come in. Left out when it was emailed to them. If you gave an address and get a link, the email couldn’t be sent"`
 }
 
 func (s *Server) invite(ctx context.Context, p access.Person, link string, err error) (v Invite, _ error) {
@@ -235,23 +238,34 @@ func (s *Server) peopleRoutes(api huma.API) {
 			return s.Access.Remove(ctx, in.ID)
 		})
 
-	add(api, operation("POST", "/invites", "invite", inPeople, "Invite somebody", "Only for the owner, unless everybody has invites. Answers with a link, which Boardie doesn't send by itself."),
+	add(api, operation("POST", "/invites", "invite", inPeople, "Invite somebody", "Only for the owner, unless everybody has invites. Answers with a link for you to send, or emails it to them when you give their address."),
 		func(ctx context.Context, in *struct {
 			Body struct {
-				Name string `json:"name" maxLength:"200" doc:"They can still change it"`
+				Name  string `json:"name" maxLength:"200" doc:"They can still change it"`
+				Email string `json:"email,omitempty" maxLength:"254" doc:"Where to send the link. Only when the server can send email"`
 			}
 		}) (Invite, error) {
-			p, link, err := s.Access.Invite(ctx, in.Body.Name)
+			p, link, err := s.Access.Invite(ctx, in.Body.Name, in.Body.Email)
 			return s.invite(ctx, p, link, err)
 		})
 	add(api, operation("POST", "/people/{id}/invite", "invite-again", inPeople, "Make a new link for somebody", "For somebody who can't sign in. Only for the owner, or for whoever invited them while they haven't come in yet. The link they had stops working."),
-		func(ctx context.Context, in *ByID) (Invite, error) {
-			p, link, err := s.Access.InviteAgain(ctx, in.ID)
+		func(ctx context.Context, in *struct {
+			ByID
+			Body *struct {
+				Email string `json:"email,omitempty" maxLength:"254" doc:"Where to send the link. Without it, the answer has the link"`
+			}
+		}) (Invite, error) {
+			email := ""
+			if in.Body != nil {
+				email = in.Body.Email
+			}
+			p, link, err := s.Access.InviteAgain(ctx, in.ID, email)
 			return s.invite(ctx, p, link, err)
 		})
 	type invited struct {
 		Name  string `json:"name"`
 		Color string `json:"color"`
+		Email string `json:"email,omitempty" doc:"Where the link was sent. It needs no code there"`
 		By    string `json:"by,omitempty" doc:"Whose Boardie it is. Left out when it will be their own"`
 		// NeedsPassword is false where people pick who they are.
 		NeedsPassword bool `json:"needsPassword" doc:"They have to choose an email and password. Not on a local network where nobody signs in"`
@@ -266,7 +280,7 @@ func (s *Server) peopleRoutes(api huma.API) {
 				by.Name = ""
 			}
 			trusted, err := s.trusts(ctx, visitor(ctx))
-			return invited{Name: p.Name, Color: p.Color, By: by.Name, NeedsPassword: access.NeedsPassword(p, trusted)}, err
+			return invited{Name: p.Name, Color: p.Color, Email: p.InviteEmail, By: by.Name, NeedsPassword: access.NeedsPassword(p, trusted)}, err
 		})
 	add(api, slow(open(operation("POST", "/invites/{code}/join", "join", inSession, "Come in with an invite", "The link stops working. Starts a browser session, unless the email address has to be confirmed first."))),
 		func(ctx context.Context, in *struct {
@@ -277,14 +291,29 @@ func (s *Server) peopleRoutes(api huma.API) {
 				Email    string `json:"email,omitempty" maxLength:"254" doc:"Not needed when needsPassword is false, and neither is the password"`
 				Password string `json:"password,omitempty" maxLength:"1000"`
 				EmailCode
+				Terms string `json:"terms,omitempty" maxLength:"100" doc:"The version of the terms they agree to, as the session says. Needed when it has one"`
 			}
 		}) (confirming, error) {
 			trusted, err := s.trusts(ctx, visitor(ctx))
 			if err != nil {
 				return confirming{}, err
 			}
-			p, err := s.Access.Join(ctx, in.Code, access.Joining{Face: access.Face{Name: in.Body.Name, Color: in.Body.Color}, Email: in.Body.Email, Password: in.Body.Password, EmailCode: in.Body.Code, Trusted: trusted})
+			p, err := s.Access.Join(ctx, in.Code, access.Joining{Face: access.Face{Name: in.Body.Name, Color: in.Body.Color}, Email: in.Body.Email, Password: in.Body.Password, EmailCode: in.Body.Code, Terms: in.Body.Terms, Trusted: trusted})
 			return s.startConfirmed(ctx, p, err)
+		})
+
+	do(api, slow(open(operation("DELETE", "/invites/{code}", "decline-invite", inSession, "Say no to an invite", "The link stops working, and nothing about it is kept."))),
+		func(ctx context.Context, in *ByCode) error { return s.Access.Decline(ctx, in.Code) })
+	do(api, operation("POST", "/me/terms", "accept-terms", inSession, "Agree to the terms", "Only on a server that has terms, when they changed after you came in."),
+		func(ctx context.Context, in *struct {
+			Body struct {
+				Version string `json:"version" maxLength:"100" doc:"The one you agree to, as the session says"`
+			}
+		}) error {
+			if err := person(ctx); err != nil {
+				return err
+			}
+			return s.Access.AcceptTerms(ctx, in.Body.Version)
 		})
 
 	type OnBoard struct {

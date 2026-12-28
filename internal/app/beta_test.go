@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"sync"
@@ -101,7 +102,7 @@ func TestSeats(t *testing.T) {
 	same(t, in.left(), seats{4, 1})
 	flo, _ = eve.invite("Flo")
 	ended := time.Now().Add(-2 * time.Minute)
-	if err := in.app.DB.SetInvite(t.Context(), core.ID(flo), []byte("flo"), &ended); err != nil {
+	if err := in.app.DB.SetInvite(t.Context(), core.ID(flo), []byte("flo"), &ended, ""); err != nil {
 		t.Fatal(err)
 	}
 	same(t, in.left(), seats{4, 1})
@@ -239,6 +240,38 @@ func TestSeatsAreLive(t *testing.T) {
 	}
 	c.fails(429, "GET", "/api/v1/seats/live", nil)
 	in.from(home).ok("GET", "/api/v1/seats", nil, nil)
+}
+
+// A server that lost the database for a moment didn't hear what changed then.
+func TestSeatsAfterMissedEvents(t *testing.T) {
+	in := shared(t)
+	in.seats(2)
+	quiet, err := app.New(t.Context(), in.app.Config, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(quiet.Handler)
+	t.Cleanup(func() { quiet.Stop(); srv.Close(); quiet.Close() })
+	ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
+	defer stop()
+	req, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+"/api/v1/seats/live", nil)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	lines := bufio.NewScanner(res.Body)
+	for _, want := range []string{`data: {"seats":2,"left":2}`, `data: {"seats":2,"left":1}`} {
+		for lines.Scan() && lines.Text() != want {
+		}
+		if lines.Err() != nil {
+			t.Fatal(want, lines.Err())
+		}
+		if strings.HasSuffix(want, `2}`) {
+			in.link("Ann")
+			go quiet.Run(ctx) // it only listens from here on
+		}
+	}
 }
 
 func TestEverybodyInvitesOne(t *testing.T) {

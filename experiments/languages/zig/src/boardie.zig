@@ -26,6 +26,9 @@ const usage =
     \\  reset-password [email]
     \\                   print a link to choose a new password, for the owner or whoever has that email
     \\  add-team <name>  print a link for the owner of a new team, with BOARDIE_TEAMS=true
+    \\  delete-team <email or ID>
+    \\                   see who is on a team, with BOARDIE_TEAMS=true. With --yes, delete it for good,
+    \\                   with all of its people, boards, and files
     \\  pause-team <email> [message]
     \\                   keep a team out until it is resumed. The email is of anybody on it, and all
     \\                   of them see the message
@@ -100,7 +103,49 @@ const Program = struct {
         const app = try App.init(p.a, p.gpa, p.io, try p.settings(), p.env);
         var r: Request = .{ .io = p.io, .a = p.a };
         const made = app.access.addTeam(&r, try std.mem.join(p.a, " ", args)) catch |e| return p.told(&r, e);
-        try p.say("Send this link to {s}. It works once, for 7 days, and makes them the owner of a new team.\n\n{s}/join/{s}\n", .{ made.person.ref.name, app.config.url, made.code });
+        try p.say("Send this link to {s}. It works once, for 7 days, and makes them the owner of a new team.\n\n{s}/join/{s}\n", .{ made.person.ref.name, app.config.url, made.code.? });
+    }
+
+    fn deleteTeam(p: Program, args: []const [:0]const u8) !void {
+        var yes = false;
+        var which: ?[]const u8 = null;
+        for (args) |x| {
+            const again = if (std.mem.eql(u8, x, "--yes")) yes else which != null;
+            if (again) which = null;
+            if (again) break;
+            if (std.mem.eql(u8, x, "--yes")) yes = true else which = x;
+        }
+        const name = which orelse return fail("give the email address of somebody on the team, or the ID of the team, such as: boardie delete-team linda@example.com", .{});
+        const app = try App.init(p.a, p.gpa, p.io, try p.settings(), p.env);
+        var r: Request = .{ .io = p.io, .a = p.a };
+        const id, const people = app.access.whoIsOn(&r, name) catch |e| return p.told(&r, e);
+        try p.say("Team {s}\n\n", .{id});
+        for (people) |x| {
+            try p.say("  {s}{s}{s}{s}{s}{s}\n", .{
+                try plain(p.a, x.ref.name),
+                if (x.email.len > 0) " <" else "",
+                try plain(p.a, x.email),
+                if (x.email.len > 0) ">" else "",
+                if (x.owns()) ", the owner" else "",
+                if (x.invited()) ", hasn’t come in yet" else "",
+            });
+        }
+        if (!yes) return p.say("\nNothing was deleted. Add --yes to delete these people and all of their boards and files. There is no way back, except a backup.\n", .{});
+        app.access.deleteTeam(&r, id) catch |e| return p.told(&r, e);
+        app.attachments.deleteTeam(&r, id) catch std.log.err("deleting the files of a team failed, so they go in the trash first", .{});
+        try p.say("\nThe team is deleted, with all of its boards and files.\n", .{});
+    }
+
+    /// Leaves out what a terminal acts on instead of showing it, because anybody chooses their own name, and
+    /// could hide who else is on the team.
+    fn plain(a: Allocator, s: []const u8) ![]const u8 {
+        var out: std.ArrayList(u8) = .empty;
+        var it = (std.unicode.Utf8View.init(s) catch return "").iterator();
+        while (it.nextCodepointSlice()) |x| switch (std.unicode.utf8Decode(x) catch unreachable) {
+            0...0x1f, 0x7f...0x9f, 0x061c, 0x200e, 0x200f, 0x2028...0x202e, 0x2066...0x2069 => {},
+            else => try out.appendSlice(a, x),
+        };
+        return out.items;
     }
 
     const of_whom = "give the email address of somebody on the team, such as: boardie ";
@@ -255,7 +300,7 @@ pub fn main(init: std.process.Init) !void {
     var calls: Io.VTable = undefined;
     const p: Program = .{ .io = @import("old.zig").fit(threaded.io(), &calls), .a = a, .gpa = gpa, .env = init.environ_map };
     const args = try init.minimal.args.toSlice(a);
-    const Command = enum { serve, @"reset-password", @"add-team", @"pause-team", @"resume-team", seats, copy, backup, restore, assets, health, version };
+    const Command = enum { serve, @"reset-password", @"add-team", @"delete-team", @"pause-team", @"resume-team", seats, copy, backup, restore, assets, health, version };
     const command = if (args.len > 1) std.meta.stringToEnum(Command, args[1]) orelse {
         std.debug.print("{s}", .{usage});
         std.process.exit(2);
@@ -264,6 +309,7 @@ pub fn main(init: std.process.Init) !void {
         .serve => p.serve(),
         .@"reset-password" => p.resetPassword(args[2..]),
         .@"add-team" => p.addTeam(args[2..]),
+        .@"delete-team" => p.deleteTeam(args[2..]),
         .@"pause-team" => p.pauseTeam(args[2..]),
         .@"resume-team" => p.resumeTeam(args[2..]),
         .seats => p.seats(args[2..]),

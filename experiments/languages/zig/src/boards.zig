@@ -431,6 +431,8 @@ pub const Tx = struct {
         const color = n.color orelse colors[(try store.boards(c, r, t.actor.person, false)).len % colors.len];
         const code = if (n.code.len > 0) try rules.upper(r.a, rules.trim(n.code)) else try rules.freeCode(r.a, name, try store.codes(c, r, owner));
         if (!rules.isBoardCode(code)) return r.fail(422, "The code needs 2 to 10 letters and digits, and starts with a letter.", .{});
+        // They may have left while this waited.
+        if (try store.findPerson(c, r, t.actor.person) == null) return r.fail(401, "Sign in first.", .{});
         const b: m.Board = .{ .id = try r.orNew(n.id), .code = code, .name = name, .color = @tagName(color), .createdAt = r.now() };
         var w = t.begin("board.created");
         w.board = b.id;
@@ -1227,20 +1229,67 @@ pub const Tx = struct {
     /// gets the ones that would be without an admin.
     pub fn leaveAll(t: *Tx, p: m.PersonRef) E!void {
         const c, const r = .{ t.c, t.r };
-        for (try store.boardsOf(c, r, p.id)) |b| {
-            var w = t.begin("board.shared");
-            w.board = b.board;
-            w.role = .admin;
-            try w.tell("removed {s} from this board", .{p.name});
-            try w.gone("member", p.id);
-            try w.takeBack(p.id, .of(p));
-            try store.removeBoardPerson(c, r, b.board, p.id);
-            if (b.alone) {
-                try store.setBoardPerson(c, r, b.board, t.actor.owner, .admin);
-                try w.set("member", t.actor.owner, memberOf(try store.boardPeople(c, r, b.board), t.actor.owner).?);
-            }
-            try w.save();
+        const did = try r.print("removed {s} from this board", .{p.name});
+        for (try store.boardsOf(c, r, p.id)) |b| try t.takeOff(b.board, p, if (b.alone) t.actor.owner else null, did);
+    }
+
+    /// Takes somebody off a board, archived or not. next is who becomes an admin of it instead, if anybody.
+    fn takeOff(t: *Tx, board: Id, p: m.PersonRef, next: ?Id, did: []const u8) E!void {
+        const c, const r = .{ t.c, t.r };
+        var w = t.begin("board.shared");
+        w.board = board;
+        w.role = .admin;
+        try w.tell("{s}", .{did});
+        try w.gone("member", p.id);
+        try w.takeBack(p.id, .of(p));
+        try store.removeBoardPerson(c, r, board, p.id);
+        if (next) |id| {
+            try store.setBoardPerson(c, r, board, id, .admin);
+            try w.set("member", id, memberOf(try store.boardPeople(c, r, board), id).?);
         }
+        try w.save();
+    }
+
+    /// What becomes of each board of a person who deletes their account, archived ones too.
+    pub fn fates(t: *Tx, person: Id) E![]Fate {
+        return allFates(t.c, t.r, person);
+    }
+
+    /// For somebody who deletes their account. It deletes the boards that nobody else is on, takes them off the
+    /// others, and gives those an admin. What they did there stays, under the name that the actor has.
+    pub fn depart(t: *Tx, admins: *const std.json.ObjectMap) E!void {
+        const c, const r, const a = .{ t.c, t.r, t.actor };
+        const me: m.PersonRef = .{ .id = a.person, .name = a.name, .color = a.color orelse "", .picture = a.picture };
+        for (try t.fates(a.person)) |f| {
+            if (f.deleted) {
+                try store.deleteBoard(c, r, f.board.id);
+                continue;
+            }
+            var next: ?Id = if (f.next.len > 0) f.next[0].id else null;
+            if (next != null) if (admins.get(f.board.id)) |chosen| {
+                next = (memberOf(f.next, try rules.clean(r.a, chosen.string)) orelse
+                    return r.fail(409, "Somebody else has to become an admin of {s}, because the one you chose isn’t on it any more. Close this and open it again.", .{f.board.name})).id;
+            };
+            try t.takeOff(f.board.id, me, next, "left this board");
+        }
+    }
+
+    /// Replaces the name of the actor in all that they did, and where the history names them. What people wrote
+    /// themselves stays as it is.
+    pub fn rename(t: *Tx, name: []const u8) E!void {
+        const r, const was = .{ t.r, t.actor.person_name };
+        var lines: std.ArrayList(m.Line) = .empty;
+        // Every line that names somebody who didn't do it: see assigned and ActorRef.to. An agent or script is
+        // there as "Codex for Linda".
+        for ([_][2][]const u8{
+            .{ "assigned this card to ", "" },   .{ "removed ", " from this card" },       .{ "edited a comment by ", "" },   .{ "deleted a comment by ", "" },
+            .{ "shared this board with ", "" }, .{ "changed what ", " can do here" }, .{ "removed ", " from this board" },
+        }) |l| {
+            const whole = try r.print("{s}{s}{s}", .{ l[0], was, l[1] });
+            try lines.append(r.a, .{ .head = whole, .tail = whole, .now = try r.print("{s}{s}{s}", .{ l[0], name, l[1] }) });
+            try lines.append(r.a, .{ .head = l[0], .tail = try r.print(" for {s}{s}", .{ was, l[1] }), .now = try r.print(" for {s}{s}", .{ name, l[1] }) });
+        }
+        return store.renameEverywhere(t.c, r, t.actor.owner, t.actor.person, name, lines.items);
     }
 
     fn needsAdmin(t: *Tx) E {
@@ -1250,6 +1299,58 @@ pub const Tx = struct {
     fn onlyPeople(t: *Tx) E!void {
         if (t.actor.automated()) return t.r.fail(403, "Only a person can change who is on a board.", .{});
     }
+};
+
+/// What becomes of a board when somebody on it deletes their account.
+pub const Fate = struct {
+    board: m.Board,
+    /// For a board that nobody else is on. Somebody who hasn't come in yet doesn't count.
+    deleted: bool = false,
+    /// Those who can become its admin, because there would be none. The first one does, unless the person
+    /// chooses another. It is empty when nothing changes.
+    next: []const m.Member = &.{},
+};
+
+pub fn allFates(c: C, r: R, person: Id) E![]Fate {
+    const all = try store.boardsOf(c, r, person);
+    const out = try r.a.alloc(Fate, all.len);
+    for (all, out) |b, *f| {
+        f.* = .{ .board = (try store.board(c, r, person, b.board)).board };
+        if (!b.alone) continue;
+        var next: std.ArrayList(m.Member) = .empty;
+        for (try store.boardPeople(c, r, b.board)) |p| if (!eql(u8, p.id, person) and p.invited == null) try next.append(r.a, p);
+        // Who can do the most there already comes first, and then who has been there longest.
+        std.mem.sort(m.Member, next.items, {}, struct {
+            fn before(_: void, x: m.Member, y: m.Member) bool {
+                return x.role != y.role and x.role.includes(y.role);
+            }
+        }.before);
+        f.deleted, f.next = .{ next.items.len == 0, next.items };
+    }
+    std.mem.sort(Fate, out, {}, struct {
+        fn before(_: void, x: Fate, y: Fate) bool {
+            const by_name = std.mem.order(u8, x.board.name, y.board.name);
+            return by_name == .lt or by_name == .eq and std.mem.lessThan(u8, x.board.id, y.board.id);
+        }
+    }.before);
+    return out;
+}
+
+/// A board with what is archived on it too. Its cards are only named, because all of them together can be too
+/// much to hold in memory.
+pub const Whole = struct { board: m.Board, people: []const m.Member, lists: []const struct { list: m.List, cards: []const Id } };
+
+/// A card with all of its history, the oldest first. An entry has the description from before the change, when
+/// that is still kept.
+pub const WholeCard = struct {
+    card: m.Card,
+    description: []const u8,
+    checklists: []const m.Checklist,
+    items: []const m.Item,
+    links: []const m.Link,
+    comments: []const m.Comment,
+    attachments: []const m.Attachment,
+    history: []const struct { entry: m.HistoryEntry, previous: []const u8 },
 };
 
 fn memberOf(people: []const m.Member, id: Id) ?m.Member {
@@ -1496,6 +1597,40 @@ pub const Boards = struct {
         const c = try b.db.read(r);
         defer b.db.done(r, c);
         return (try store.boardsOf(c, r, person)).len > 0;
+    }
+
+    /// The boards that somebody is on, archived ones too.
+    pub fn mine(b: *Boards, r: R, person: Id) E![]const Id {
+        const c = try b.db.read(r);
+        defer b.db.done(r, c);
+        const all = try store.boardsOf(c, r, person);
+        const out = try r.a.alloc(Id, all.len);
+        for (all, out) |x, *o| o.* = x.board;
+        return out;
+    }
+
+    pub fn whole(b: *Boards, r: R, a: Actor, id: Id) E!Whole {
+        const c = try b.db.read(r);
+        defer b.db.done(r, c);
+        const x = (try store.board(c, r, a.person, id)).board;
+        const lists = try store.allLists(c, r, id);
+        const out = try r.a.alloc(@typeInfo(@FieldType(Whole, "lists")).pointer.child, lists.len);
+        for (lists, out) |l, *o| o.* = .{ .list = l, .cards = try store.cardsIn(c, r, l.id) };
+        return .{ .board = x, .people = try store.boardPeople(c, r, id), .lists = out };
+    }
+
+    pub fn wholeCard(b: *Boards, r: R, a: Actor, id: Id) E!WholeCard {
+        const c = try b.db.read(r);
+        defer b.db.done(r, c);
+        const v = try readCard(c, r, a, id);
+        var all: std.ArrayList(@typeInfo(@FieldType(WholeCard, "history")).pointer.child) = .empty;
+        var page = v.history;
+        while (page.len > 0) {
+            for (page) |h| try all.append(r.a, .{ .entry = h, .previous = if (h.hasPrevious != null) (try store.previousDescription(c, r, a.person, h.id)).text else "" });
+            page = if (page.len == store.history_page) try store.history(c, r, v.card.id, page[page.len - 1].id) else &.{};
+        }
+        std.mem.reverse(@TypeOf(all.items[0]), all.items);
+        return .{ .card = v.card, .description = v.description, .checklists = v.checklists, .items = v.items, .links = v.links, .comments = v.comments, .attachments = v.attachments, .history = all.items };
     }
 
     pub fn board(b: *Boards, r: R, a: Actor, id: []const u8, p: Part) E!m.BoardView {

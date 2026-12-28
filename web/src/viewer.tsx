@@ -1,6 +1,6 @@
 // Shows an attachment over its card.
 import { useEffect, useState } from 'preact/hooks'
-import { Back } from './cardmenu'
+import { Back } from './menus'
 import type { Attachment } from './types'
 import { Dialog, size, Wait } from './ui'
 

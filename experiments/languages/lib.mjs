@@ -44,6 +44,7 @@ export function send(s, method, path, body, { headers = {}, raw = false, gzip = 
       res.on('end', () => {
         const bytes = Buffer.concat(parts), a = { status: res.statusCode, headers: res.headers, size: bytes.length }
         if (!raw) {
+          a.bytes = bytes
           a.text = (res.headers['content-encoding'] === 'gzip' ? gunzipSync(bytes) : bytes).toString()
           try { a.json = JSON.parse(a.text) } catch {}
         }

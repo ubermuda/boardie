@@ -1,4 +1,5 @@
 // Sends the same requests to one server or two, checks every answer, and compares them.
+import { unzip } from '../scripts/unzip.mjs'
 import http from 'node:http'
 import net from 'node:net'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -136,6 +137,7 @@ export class Servers {
     const seq = (v) => v && typeof v === 'object' ? (Array.isArray(v) ? v.map(seq) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'seq' && typeof x === 'number' ? 0 : k === 'version' && typeof x === 'string' ? '' : k === 'keyEnding' ? '' : seq(x)]))) : v
     // Go writes what somebody sent with escapes, such as \u200b.
     if (r.status >= 400 && r.json?.detail) return r.json.detail.replace(/"(.*)"/s, '""')
+    if (r.headers['content-type'] === 'application/zip') return JSON.stringify(unzip(r.bytes)).replace(/(keyEnding\\":\\")[\w-]{4}/g, '$1').replaceAll(`localhost:${s.port}`, 'HOST')
     const page = r.text === undefined ? r.bytes.toString('latin1') : r.json === undefined ? r.text : JSON.stringify(seq(sorted(r.json)))
     return page.replaceAll(`localhost:${s.port}`, 'HOST')
   }

@@ -8,6 +8,7 @@ import { Menu } from './cardmenu'
 import { Choose } from './choose'
 import { harnesses, skill, skillRef, type Step } from './harnesses'
 import { letters, setLetters } from './keyboard'
+import { Farewell } from './leaving'
 import { leave, Out, Switch } from './me'
 import { About, apple, install, offer, title } from './install'
 import { go } from './router'
@@ -49,7 +50,7 @@ function Version() {
 }
 
 /** A form or steps that open in place. When asked for, it scrolls into view once it has slid out. Escape closes it, and so does leaving it empty when `leave` is given. */
-function Box({ asked = true, close, leave, children }: { asked?: boolean; close?: () => void; leave?: () => void; children: ComponentChildren }) {
+export function Box({ asked = true, close, leave, children }: { asked?: boolean; close?: () => void; leave?: () => void; children: ComponentChildren }) {
   const ref = useLeave<HTMLDivElement>(leave ?? (() => {}))
   useEffect(() => {
     const el = ref.current!, slides = el.getAnimations()
@@ -211,7 +212,7 @@ export function EmailCode({ value, set, again }: { value: string; set: (v: strin
 }
 
 /** What the link in that email says. */
-const linked = () => { const q = new URLSearchParams(location.hash.slice(1)); return { code: q.get('code') ?? '', email: q.get('email') ?? '' } }
+export const linked = () => { const q = new URLSearchParams(location.hash.slice(1)); return { code: q.get('code') ?? '', email: q.get('email') ?? '' } }
 /** On its own, because the form may be gone by then. */
 const tell = (what: object) => { const tabs = new BroadcastChannel('email'); tabs.postMessage(what); tabs.close() }
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
@@ -319,7 +320,7 @@ function useSignIn() {
 
 function People() {
   const all = shownPeople.value, { s, set, load } = useSignIn(), { teams, invitesEach } = session.value
-  const [inviting, setInviting] = useState<Invite | 'form' | null>(null), opener = useRef<HTMLButtonElement>(null), [next, setNext] = useState<Partial<SignInSettings> | null>(null), [asking, setAsking] = useState(false)
+  const [inviting, setInviting] = useState<Made | 'form' | null>(null), opener = useRef<HTMLButtonElement>(null), [next, setNext] = useState<Partial<SignInSettings> | null>(null), [asking, setAsking] = useState(false)
   useEffect(() => { loadPeople().catch(() => { problem.value = 'The people couldn’t be loaded. Try again.' }) }, [])
   if (!s || !all) return <Wait />
   const closed = !s.email && !s.oidcLinked, close = () => { setInviting(null); opener.current?.focus() }
@@ -347,7 +348,7 @@ function People() {
     <p class="soft">{teams ? 'Everyone on your team' : 'Everyone who uses this Boardie'}. They see the boards they make, and the ones that are shared with them.{invitesEach && ` Each of you can invite ${invitesEach === 1 ? 'one person' : invitesEach + ' people'}.`}</p>
     {canInvite(all) && <div class="acts"><Opener open={inviting === 'form'} icon={Join} button={opener} disabled={!!inviting && inviting !== 'form'} onClick={() => setInviting(inviting ? null : 'form')}>Invite someone</Opener></div>}
     {inviting === 'form' && <InviteForm close={close} leave={() => setInviting((i) => i === 'form' ? null : i)} made={setInviting} />}
-    {inviting && inviting !== 'form' && <Sent key={inviting.url} invite={inviting} close={close} />}
+    {inviting && inviting !== 'form' && <Sent key={inviting.url ?? inviting.person.inviteUntil} invite={inviting} close={close} />}
     <Asks />
     <div class="rows">
       {all.map((p) => <PersonLine key={p.id} p={p} asks={s.localSignIn !== 'skip'} made={setInviting} />)}
@@ -375,7 +376,9 @@ function Before({ all, yes, close }: { all: Somebody[]; yes: () => void; close: 
     </Box>
   )
 }
-const LinkFor = ({ p, made }: { p: Somebody; made: (i: Invite) => void }) => <Act class="btn sm sec" act={async () => { const r = await run<Invite>('POST', `/people/${p.id}/invite`); if (r) made(r); return r }}>{p.invited ? 'New link' : 'Make a sign-in link'}</Act>
+/** `tried` is when it should have been emailed. */
+type Made = Invite & { tried?: boolean }
+const LinkFor = ({ p, made }: { p: Somebody; made: (i: Made) => void }) => <Act class="btn sm sec" act={async () => { const email = p.invited && p.email, r = await run<Invite>('POST', `/people/${p.id}/invite`, email ? { email } : undefined); if (r) { made({ ...r, tried: !!email }); loadPeople().catch(() => {}) } return r }}>{!p.invited ? 'Make a sign-in link' : p.email ? 'Send again' : 'New link'}</Act>
 
 /** Browsers that only picked a name, and want to add a password for it. */
 function Asks() {
@@ -401,12 +404,12 @@ export function Vouch() {
 const Tag = ({ children }: { children: ComponentChildren }) => <span class="tag">{children}</span>
 
 /** With `asks`, everyone has to sign in, so somebody without a password needs a link to get in again. */
-function PersonLine({ p, asks, made }: { p: Somebody; asks: boolean; made: (i: Invite) => void }) {
+function PersonLine({ p, asks, made }: { p: Somebody; asks: boolean; made: (i: Made) => void }) {
   const mine = session.value.person!, me = p.id === mine.id, manage = mine.owner || p.invitedByYou && p.invited
   const boards = p.onlyAdminOf ? ` ${plural(p.onlyAdminOf, 'board')} that only ${p.name} manages ${p.onlyAdminOf === 1 ? 'becomes' : 'become'} yours.` : ''
   const remove = () => { question.value = { title: `Remove ${p.name}?`, text: p.invited ? 'Their link stops working.' : `${p.name} and their agents lose access right away. Their comments and changes stay, under the same name.${boards}`, label: 'Remove', wait: true, yes: async () => { if (await run('DELETE', '/people/' + p.id)) { toast(`${p.name} is removed`, 'deleted'); loadPeople().catch(() => {}) } } } }
   const until = p.inviteUntil && new Date(p.inviteUntil)
-  const about = !manage ? me && 'This is you' : p.invited ? until && +until > Date.now() ? `The link works until ${until.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}` : 'The link doesn’t work any more'
+  const about = !manage ? me && 'This is you' : p.invited ? <>{p.email && <>Sent to {p.email}<br /></>}{until && +until > Date.now() ? `The link works until ${until.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}` : 'The link doesn’t work any more'}</>
     : <>{p.email || !p.canSignIn && (asks ? p.trusted ? 'Adds a password at their next visit' : 'No password, so they can’t sign in' : 'No password, so only on your local network') || p.lockedOut && 'Can’t sign in: their provider isn’t set up any more'}{(p.email || !p.canSignIn || p.lockedOut) && <br />}{me ? 'This is you' : active(p)}</>
   return (
     <div class="row agent"><Mug p={p} class="s40" /><div class="mid"><div class="strong">{p.name}{p.owner && <Tag>Owner</Tag>}{p.invited && <Tag>Invited</Tag>}</div><p class="hint">{about}</p></div>
@@ -414,23 +417,26 @@ function PersonLine({ p, asks, made }: { p: Somebody; asks: boolean; made: (i: I
   )
 }
 
-const Sent = ({ invite, close }: { invite: Invite; close: () => void }) => <Box><div><h3>Send this link to {invite.person.name}</h3><p class="hint">{!invite.person.invited && 'They open it, and choose an email and password. '}It works once, for 7 days, and can’t be shown again. Boardie doesn’t send it for you.</p></div><Code text={invite.url} first /><div class="acts"><button class="btn" onClick={close}>Done</button></div></Box>
+/** Boardie emailed the invite, or there is a link to send. */
+const Sent = ({ invite: { person, url, tried }, close }: { invite: Made; close: () => void }) => <Box><div><h3>{url ? `Send this link to ${person.name}` : `The invitation is on its way to ${person.name}`}</h3><p class="hint">{url ? <>{tried && 'The email couldn’t be sent, so send it yourself. '}{!person.invited && 'They open it, and choose an email and password. '}It works once, for 7 days, and can’t be shown again.{!tried && ' Boardie doesn’t send it for you.'}</> : <>It went to {person.email}, and works for 7 days. If it doesn’t arrive, have them look in their spam.</>}</p></div>{url && <Code text={url} first />}<div class="acts"><button class="btn" onClick={close}>Done</button></div></Box>
 /** To invite somebody to one board. `children` asks what they can do there, and `add` puts them on it. */
 export function Inviting({ close, leave, add, sent, children }: { close: () => void; leave: () => void; add: (person: string) => Promise<unknown>; sent: () => void; children: ComponentChildren }) {
-  const [made, setMade] = useState<Invite | null>(null)
+  const [made, setMade] = useState<Made | null>(null)
   return made ? <Sent invite={made} close={close} /> : <InviteForm close={close} leave={leave} made={(i) => { setMade(i); sent() }} add={add}>{children}</InviteForm>
 }
 
-function InviteForm({ close, leave, made, add, children }: { close: () => void; leave: () => void; made: (i: Invite) => void; add?: (person: string) => Promise<unknown>; children?: ComponentChildren }) {
-  const [name, setName] = useState(''), { send, busy, alert } = useForm()
-  const invite = async () => { const r = await call<Invite>('POST', '/invites', { name }); await add?.(r.data.person.id); return r }
+function InviteForm({ close, leave, made, add, children }: { close: () => void; leave: () => void; made: (i: Made) => void; add?: (person: string) => Promise<unknown>; children?: ComponentChildren }) {
+  const [name, setName] = useState(''), [email, setEmail] = useState(''), { send, busy, alert } = useForm(), sends = !!email.trim()
+  const invite = async () => { const r = await call<Invite>('POST', '/invites', { name, email: email.trim() }); await add?.(r.data.person.id); return r }
   return (
     <Box close={close} leave={leave}>
       <h3>Invite someone</h3>
-      <form class="stack" onSubmit={async (e) => { e.preventDefault(); const r = await send(invite); if (r) { made(r.data); loadPeople().catch(() => {}) } }}>
-        <div><label class="l" for="in">Name</label><input class="field" id="in" ref={focus} maxLength={80} autocomplete="off" value={name} onInput={(e) => setName(e.currentTarget.value)} /><p class="hint under">They can still change it.</p>{alert}</div>
+      <form class="stack" onSubmit={async (e) => { e.preventDefault(); const r = await send(invite); if (r) { made({ ...r.data, tried: sends }); loadPeople().catch(() => {}) } }}>
+        <div><label class="l" for="in">Name</label><input class="field" id="in" ref={focus} maxLength={80} autocomplete="off" value={name} onInput={(e) => setName(e.currentTarget.value)} /><p class="hint under">They can still change it.</p></div>
+        {session.value.canEmail && <div><label class="l" for="im">Email (optional)</label><input class="field" id="im" type="email" autocomplete="off" value={email} onInput={(e) => setEmail(e.currentTarget.value)} /><p class="hint under">Boardie sends the invitation there. Without it, you get a link to send yourself.</p></div>}
         {children}
-        <div class="acts"><button class="btn" type="submit" {...saving(busy)}>Make a link</button></div>
+        {alert}
+        <div class="acts"><button class="btn" type="submit" {...saving(busy)}>{sends ? 'Send invitation' : 'Make a link'}</button></div>
       </form>
     </Box>
   )
@@ -491,6 +497,7 @@ function You() {
         {s.oidcLinked ? <button class="btn sm sec" onClick={unlink}>Disconnect</button> : <Act class="btn sm sec" act={link}>Connect</Act>}</div>}
       <Toggle id="recap" label="Tell me what changed while I was away" hint="A message on each board, on all of your devices. Without it, “Recent changes” in the menu of a board still shows everything." on={me.recap} set={(recap) => change({ recap }, 'recap')} />
       <div class="row"><div class="mid"><h3>This device</h3><p class="hint">{picks ? `It remembers that you are ${me.name}.` : 'You’re signed in.'}</p></div><Act class="btn sm sec" quiet act={leave}>{picks ? <><Switch />Switch person</> : <><Out />Sign out</>}</Act></div>
+      <Farewell />
     </div>
   </>
 }

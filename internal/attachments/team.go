@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"gocloud.dev/blob"
+	"gocloud.dev/gcerrors"
 
 	"github.com/ubermuda/boardie/internal/core"
 )
@@ -49,19 +50,57 @@ func (s *Service) measure(ctx context.Context, owner core.ID) (int64, error) {
 	}
 }
 
-// trimTrash deletes the oldest files that a team removed, see limits.NewKept.
-func (s *Service) trimTrash(ctx context.Context, owner core.ID, most int64) (left int64, err error) {
-	var all []*blob.ListObject
-	list := s.files.List(&blob.ListOptions{Prefix: s.bin + s.ofTeam(owner)})
+// DeleteTeam deletes all files of a team whose boards are gone, at once and for good. That
+// includes what they removed before, which would have waited in the trash.
+func (s *Service) DeleteTeam(ctx context.Context, owner core.ID) error {
+	for {
+		cards, err := s.store.CardsGone(ctx, s.ofTeam(owner))
+		if err != nil {
+			return err
+		}
+		if len(cards) == 0 {
+			break
+		}
+		for _, c := range cards {
+			if err := s.store.DeleteCardAttachments(ctx, c); err != nil {
+				return err
+			}
+		}
+	}
+	for _, prefix := range []string{s.ofTeam(owner), s.bin + s.ofTeam(owner)} {
+		all, _, err := s.under(ctx, prefix)
+		if err != nil {
+			return err
+		}
+		for _, o := range all {
+			if err := s.files.Delete(ctx, o.Key); err != nil && gcerrors.Code(err) != gcerrors.NotFound {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// under lists the files whose key starts with prefix, and what they take.
+func (s *Service) under(ctx context.Context, prefix string) (all []*blob.ListObject, size int64, err error) {
+	list := s.files.List(&blob.ListOptions{Prefix: prefix})
 	for {
 		o, err := s.next(ctx, list)
 		if errors.Is(err, io.EOF) {
-			break
+			return all, size, nil
 		}
 		if err != nil {
-			return 0, err
+			return nil, 0, err
 		}
-		all, left = append(all, o), left+o.Size+perFile
+		all, size = append(all, o), size+o.Size+perFile
+	}
+}
+
+// trimTrash deletes the oldest files that a team removed, see limits.NewKept.
+func (s *Service) trimTrash(ctx context.Context, owner core.ID, most int64) (left int64, err error) {
+	all, left, err := s.under(ctx, s.bin+s.ofTeam(owner))
+	if err != nil {
+		return 0, err
 	}
 	if left <= most {
 		return left, nil

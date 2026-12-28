@@ -111,7 +111,7 @@ for (const part of chosen.length ? chosen : parts) {
   console.log(`${part}: ${o.round ? 1 : n - 1} rounds, ${servers.sent - before} requests`)
 }
 // These need somebody else, or never may.
-const hopeless = ['get-invite', 'unshare-board', 'answer-ask', 'get-approval', 'answer-approval', 'get-attachment-preview', 'get-picture', 'trade a code', 'sign in']
+const hopeless = ['preview-delete-me', 'get-seats', 'get-invite', 'decline-invite', 'accept-terms', 'ask-for-seat', 'join-waiting-list', 'leave-waiting-list', 'unshare-board', 'answer-ask', 'get-approval', 'answer-approval', 'get-attachment-preview', 'get-picture', 'trade a code', 'sign in']
 const never = [...servers.worked].filter(([k, [asked, ok]]) => asked > 20 && !ok && !hopeless.includes(k)).map(([k]) => k)
 await end()
 if (never.length) console.log(`Never worked: ${never.join(', ')}`)

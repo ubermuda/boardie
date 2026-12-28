@@ -37,7 +37,9 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [ADR-022](adr-022-confirmed-addresses.md) | With several teams, an email address is confirmed with a link or a code |
 | [ADR-023](adr-023-seats.md) | Only a hosted beta has seats, and invites for everybody |
 | [ADR-024](adr-024-paused-teams.md) | A paused team is nobody, until it is resumed |
+| [ADR-025](adr-025-emailed-invites.md) | Boardie can email invites, ask people to agree to terms, and keep a waiting list |
 | [ADR-026](adr-026-admin-page.md) | The admin page for the hosted beta is a separate program |
+| [ADR-027](adr-027-first-download.md) | The first download has only what the first screen needs |
 
 ## Product
 
@@ -66,6 +68,7 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [PDR-026](pdr-026-who-is-writing.md) | Who is writing shows in the open card, and is never saved |
 | [PDR-027](pdr-027-links.md) | The server gets the title of a page that somebody links to |
 | [PDR-028](pdr-028-for-you.md) | "For you" has every card assigned to you, except in lists that mean done |
+| [PDR-029](pdr-029-leaving.md) | Everybody can download their data and delete their account |
 
 ## When to write one
 

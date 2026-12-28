@@ -3,11 +3,13 @@ const std = @import("std");
 const Io = std.Io;
 const rules = @import("rules.zig");
 
-/// How often each visitor did something in the last minute. Like the Go server's library, it
+/// How often each visitor did something in the last minute, or another time. Like the Go server's library, it
 /// counts in whole minutes, and takes the share of the minute before that still matters.
 pub const Limit = struct {
     gpa: std.mem.Allocator,
     most: u32,
+    /// How long that is for, in seconds.
+    every: i64 = 60,
     /// When it started, so that not every server's minutes start at the same moment.
     start: i64 = 0,
     minute: i64 = 0,
@@ -21,7 +23,7 @@ pub const Limit = struct {
         l.lock.lockUncancelable(r.io);
         defer l.lock.unlock(r.io);
         if (try l.count(now, who, r.again) != null) return;
-        try r.header("retry-after", "60");
+        try r.header("retry-after", try r.print("{d}", .{l.every}));
         return r.fail(429, problem, .{});
     }
 
@@ -34,25 +36,26 @@ pub const Limit = struct {
             break :left try l.count(now, who, r.again);
         };
         try r.header("x-ratelimit-limit", try r.print("{d}", .{l.most}));
-        try r.header("x-ratelimit-reset", try r.print("{d}", .{now + 60 - @mod(now - l.start, 60)}));
+        try r.header("x-ratelimit-reset", try r.print("{d}", .{now + l.every - @mod(now - l.start, l.every)}));
         try r.header("x-ratelimit-remaining", try r.print("{d}", .{left orelse 0}));
         if (left != null) return;
-        try r.header("retry-after", "60");
+        try r.header("retry-after", try r.print("{d}", .{l.every}));
         return r.fail(429, problem, .{});
     }
 
     /// How many are left after this one, or null when it is too much. One that starts again was counted.
     fn count(l: *Limit, clock: i64, who: []const u8, again: bool) error{OutOfMemory}!?u64 {
         const seconds = clock - l.start;
-        const minute = @divFloor(seconds, 60);
+        const minute = @divFloor(seconds, l.every);
         if (minute != l.minute) {
             std.mem.swap(std.StringHashMapUnmanaged(u32), &l.now, &l.before);
             l.forget(&l.now);
             if (minute != l.minute + 1) l.forget(&l.before);
             l.minute = minute;
         }
-        const share: u64 = @intCast(60 - @mod(seconds, 60));
-        const had = ((l.before.get(who) orelse 0) * share + 30) / 60 + (l.now.get(who) orelse 0);
+        const every: u64 = @intCast(l.every);
+        const share = every - @as(u64, @intCast(@mod(seconds, l.every)));
+        const had = ((l.before.get(who) orelse 0) * share + every / 2) / every + (l.now.get(who) orelse 0);
         if (again) return l.most -| had;
         if (had >= l.most) return null;
         if (l.now.getPtr(who)) |n| {

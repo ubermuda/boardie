@@ -174,6 +174,26 @@ pub const Attachments = struct {
         return .{ a.about, try x.files.open(r, if (small) try r.print("{s}" ++ small_end, .{a.key}) else a.key) };
     }
 
+    /// Opens a file without looking at it, or null when it got lost. The caller closes it.
+    pub fn find(x: *Attachments, r: R, actor: boards.Actor, id: Id) E!?Io.File {
+        const key = key: {
+            const c = try x.b.db.read(r);
+            defer x.b.db.done(r, c);
+            break :key (try store.attachment(c, r, actor.person, id)).key;
+        };
+        return x.files.find(r, key);
+    }
+
+    /// Deletes all files of a team whose boards are gone, at once and for good. That includes what they removed
+    /// before, which would have waited in the trash.
+    pub fn deleteTeam(x: *Attachments, r: R, owner: Id) E!void {
+        const theirs = try x.ofTeam(r, owner);
+        _ = try x.b.write(r, dropLost, .{theirs});
+        for ([_][]const u8{ theirs, try r.print("{s}{s}", .{ x.bin, theirs }) }) |start| {
+            for (try x.files.list(r, start)) |f| try x.files.delete(r, f.key);
+        }
+    }
+
     /// Puts the files in the trash. The attachment is gone already, so what fails is only logged.
     fn remove(x: *Attachments, r: R, a: Kept) void {
         x.toTrash(r, a) catch {};

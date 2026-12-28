@@ -39,11 +39,16 @@ pub const Config = struct {
     /// Another address with the files of the web app, such as a CDN, or empty.
     assets: []const u8,
     smtp: ?Smtp,
+    terms: ?Terms,
     oidc: ?Oidc,
 
     pub const Oidc = struct { issuer: []const u8, id: []const u8, secret: []const u8, name: []const u8 };
 
     pub const Smtp = struct { host: []const u8, port: u16, username: []const u8, password: []const u8, from: []const u8 };
+
+    /// What people agree to before they come in, on a server for several teams. They are asked again when the
+    /// version changes, which is any text, such as a date.
+    pub const Terms = struct { version: []const u8, url: []const u8, privacy: []const u8 };
 
     pub const Error = error{ WrongSetting, OutOfMemory };
 
@@ -78,6 +83,15 @@ pub const Config = struct {
         if (invites > 0 and !teams) return wrong("BOARDIE_BETA_INVITES_EACH is for BOARDIE_TEAMS, and can't be below 0", .{});
         const mail = env.get("BOARDIE_SMTP_HOST") orelse "";
         if (teams and mail.len == 0) return wrong("BOARDIE_SMTP_HOST is needed with BOARDIE_TEAMS, to check that an email address belongs to whoever adds it", .{});
+        const terms: Terms = .{ .version = env.get("BOARDIE_TERMS_VERSION") orelse "", .url = env.get("BOARDIE_TERMS_URL") orelse "", .privacy = env.get("BOARDIE_TERMS_PRIVACY_URL") orelse "" };
+        const some_terms = terms.version.len + terms.url.len + terms.privacy.len > 0;
+        if (some_terms) {
+            if (!teams) return wrong("BOARDIE_TERMS_URL is for BOARDIE_TEAMS, where people agree to them when they come in", .{});
+            if (terms.version.len == 0 or terms.version.len > 100) return wrong("BOARDIE_TERMS_VERSION is needed with BOARDIE_TERMS_URL, such as the date they are from", .{});
+            const full = " must be a full address such as https://example.com/terms";
+            if (!isPage(terms.url)) return wrong("BOARDIE_TERMS_URL" ++ full, .{});
+            if (!isPage(terms.privacy)) return wrong("BOARDIE_TERMS_PRIVACY_URL" ++ full, .{});
+        }
         const link_titles = std.meta.stringToEnum(Titles, given(env, "BOARDIE_LINK_TITLES", "public")) orelse return wrong("BOARDIE_LINK_TITLES must be public, all, or off", .{});
         if (teams and link_titles == .all) return wrong("BOARDIE_LINK_TITLES can't be all with BOARDIE_TEAMS, or everybody could read titles from the network of the server", .{});
         const from = env.get("BOARDIE_SMTP_FROM") orelse "";
@@ -106,6 +120,7 @@ pub const Config = struct {
                 .password = env.get("BOARDIE_SMTP_PASSWORD") orelse "",
                 .from = from,
             },
+            .terms = if (some_terms) terms else null,
             .max_upload_mb = try number(env, "BOARDIE_MAX_UPLOAD_MB", 25),
             .team_files_mb = try limit(env, "BOARDIE_TEAM_FILES_MB"),
             .team_text_mb = try limit(env, "BOARDIE_TEAM_TEXT_MB"),
@@ -117,6 +132,20 @@ pub const Config = struct {
                 .name = env.get("BOARDIE_OIDC_NAME") orelse "OpenID Connect",
             },
         };
+    }
+
+    /// Whether something is the whole address of a page.
+    fn isPage(address: []const u8) bool {
+        const uri = std.Uri.parse(address) catch return false;
+        if (!std.mem.eql(u8, uri.scheme, "https") and !std.mem.eql(u8, uri.scheme, "http")) return false;
+        const host = uri.host orelse return false;
+        return !host.isEmpty();
+    }
+
+    test isPage {
+        const t = std.testing;
+        for ([_][]const u8{ "https://example.com/terms", "http://localhost:8000/a?b#c" }) |s| try t.expect(isPage(s));
+        for ([_][]const u8{ "", "example.com/terms", "javascript:alert(1)", "https://", "https:///terms", "/terms" }) |s| try t.expect(!isPage(s));
     }
 
     /// Whether pages can load files from an address. It goes into their code and headers.

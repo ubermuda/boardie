@@ -10,9 +10,11 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/ubermuda/boardie/internal/access"
 	"github.com/ubermuda/boardie/internal/api"
@@ -31,6 +33,9 @@ const usage = `Usage: boardie [command]
   reset-password [email]
                    print a link to choose a new password, for the owner or whoever has that email
   add-team <name>  print a link for the owner of a new team, with BOARDIE_TEAMS=true
+  delete-team <email or ID>
+                   see who is on a team, with BOARDIE_TEAMS=true. With --yes, delete it for good,
+                   with all of its people, boards, and files
   pause-team <email> [message]
                    keep a team out until it is resumed. The email is of anybody on it, and all
                    of them see the message
@@ -64,6 +69,8 @@ func main() {
 		err = resetPassword(ctx, os.Args[2:])
 	case "add-team":
 		err = addTeam(ctx, os.Args[2:])
+	case "delete-team":
+		err = deleteTeam(ctx, os.Args[2:])
 	case "pause-team":
 		err = pauseTeam(ctx, os.Args[2:])
 	case "resume-team":
@@ -171,6 +178,60 @@ func addTeam(ctx context.Context, args []string) error {
 	}
 	fmt.Printf("Send this link to %s. It works once, for 7 days, and makes them the owner of a new team.\n\n%s\n", p.Name, link)
 	return nil
+}
+
+func deleteTeam(ctx context.Context, args []string) error {
+	rest := slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--yes" })
+	if len(rest) != 1 || len(args)-len(rest) > 1 {
+		return errors.New("give the email address of somebody on the team, or the ID of the team, such as: boardie delete-team linda@example.com")
+	}
+	c, err := config.Load()
+	if err != nil {
+		return err
+	}
+	a, err := app.New(ctx, c, build.Version)
+	if err != nil {
+		return err
+	}
+	defer a.Close()
+	id, people, err := a.Access.Team(ctx, rest[0])
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Team %s\n\n", id)
+	for _, p := range people {
+		line := plain(p.Name)
+		if p.Email != "" {
+			line += " <" + plain(p.Email) + ">"
+		}
+		if p.Owner() {
+			line += ", the owner"
+		}
+		if p.Invited() {
+			line += ", hasn’t come in yet"
+		}
+		fmt.Println("  " + line)
+	}
+	if len(rest) == len(args) {
+		fmt.Println("\nNothing was deleted. Add --yes to delete these people and all of their boards and files. There is no way back, except a backup.")
+		return nil
+	}
+	if err := a.Access.DeleteTeam(ctx, id); err != nil {
+		return err
+	}
+	fmt.Println("\nThe team is deleted, with all of its boards and files.")
+	return nil
+}
+
+// plain leaves out what a terminal acts on instead of showing it, because anybody chooses
+// their own name, and could hide who else is on the team.
+func plain(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Bidi_Control, unicode.Zl, unicode.Zp) {
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(s, ""))
 }
 
 func pauseTeam(ctx context.Context, args []string) error {

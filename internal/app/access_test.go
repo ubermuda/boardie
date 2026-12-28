@@ -147,7 +147,8 @@ func TestNothingWorksWithoutSigningIn(t *testing.T) {
 		"get-session": true, "create-account": true, "skip-account": true, "sign-in": true, "sign-out": true,
 		"forgot-password": true, "reset-password": true, "start-oidc": true,
 		"pick-person": true, "add-yourself": true, "get-invite": true, "join": true, "get-picture": true,
-		"get-seats": true, "follow-seats": true,
+		"get-seats": true, "follow-seats": true, "decline-invite": true,
+		"ask-for-seat": true, "join-waiting-list": true, "leave-waiting-list": true,
 	}
 	var doc struct {
 		Paths map[string]map[string]struct{ OperationID string }

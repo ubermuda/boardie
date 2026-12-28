@@ -20,14 +20,18 @@ type Service struct {
 	signs   Signs
 	// Finding cards reads all text on the boards of a person.
 	searches *room.Lanes
+	// Titles of links come from other servers, which can be slow.
+	asks *room.Lanes
 	// Text is for everything that a team writes. nil is no limit.
 	Text *limits.Limit
+	// Titles names links after their pages. nil names them after their site.
+	Titles Titles
 	// MostPeople is how many can be on one board. 0 is no limit.
 	MostPeople int
 }
 
 func NewService(store Store, tx core.Transactor, journal core.Journal, signs Signs) *Service {
-	return &Service{store: store, tx: tx, journal: journal, signs: signs, searches: &room.Lanes{
+	return &Service{store: store, tx: tx, journal: journal, signs: signs, asks: newAsks(), searches: &room.Lanes{
 		Most: 2, Wait: 15 * time.Second, Full: core.Busy("You’re searching for too much at the same time. Wait a moment and try again."),
 	}}
 }
@@ -577,7 +581,7 @@ func (s *Service) CreateBoard(ctx context.Context, n NewBoard) (b Board, err err
 			}
 			l := List{ID: listID, BoardID: b.ID, Name: name, Color: "none", Position: pos}
 			if first && i == len(firstLists)-1 {
-				l.ShowLast = firstShown
+				l.ShowLast, l.Done = firstShown, true
 			}
 			if err := s.store.InsertList(ctx, l); err != nil {
 				return err
@@ -697,6 +701,7 @@ type NewList struct {
 	CardLimit int
 	ShowLast  int
 	ShowDays  bool
+	Done      bool
 	Placement Placement
 }
 
@@ -714,7 +719,7 @@ func (s *Service) CreateList(ctx context.Context, board core.ID, n NewList) (l L
 			return err
 		}
 		l = List{ID: id, BoardID: b.ID}
-		if err := l.apply(ListPatch{Name: &n.Name, Color: &n.Color, CardLimit: &n.CardLimit, ShowLast: &n.ShowLast, ShowDays: &n.ShowDays}); err != nil {
+		if err := l.apply(ListPatch{Name: &n.Name, Color: &n.Color, CardLimit: &n.CardLimit, ShowLast: &n.ShowLast, ShowDays: &n.ShowDays, Done: &n.Done}); err != nil {
 			return err
 		}
 		siblings, err := s.store.Lists(ctx, b.ID)
@@ -737,6 +742,7 @@ type ListPatch struct {
 	CardLimit *int
 	ShowLast  *int
 	ShowDays  *bool
+	Done      *bool
 	Collapsed *bool
 }
 
@@ -767,6 +773,9 @@ func (l *List) apply(p ListPatch) (err error) {
 	if p.ShowDays != nil {
 		l.ShowDays = *p.ShowDays
 	}
+	if p.Done != nil {
+		l.Done = *p.Done
+	}
 	if p.Collapsed != nil {
 		l.Collapsed = *p.Collapsed
 	}
@@ -793,6 +802,11 @@ func (s *Service) UpdateList(ctx context.Context, id core.ID, p ListPatch) (l Li
 		}
 		if l.ShowLast != was.ShowLast || l.ShowDays != was.ShowDays {
 			w.tell("changed which cards the list " + short(l.Name) + " shows")
+		}
+		if l.Done != was.Done && l.Done {
+			w.tell("marked the cards in the list " + short(l.Name) + " as done")
+		} else if l.Done != was.Done {
+			w.tell("stopped counting the cards in the list " + short(l.Name) + " as done")
 		}
 		w.setList(l)
 		return s.store.UpdateList(ctx, l)

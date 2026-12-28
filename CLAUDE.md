@@ -109,10 +109,12 @@ a place out is a choice: say which and why in the pull request.
 - The first download of the web app stays under 100 KB compressed, and all of it under
   125 KB. Only the owner raises these limits.
 - Nothing loads from other servers unless the owner of an install sets one up, such as a
-  CDN for the files (ADR-015), and no usage data is sent. Two other requests go to
+  CDN for the files (ADR-015), and no usage data is sent. Three other requests go to
   the outside, both from the server. The check for updates (`internal/updates`) runs only
   when asked for or turned on, and says nothing about the install. Getting somebody's
   Gravatar (`internal/gravatar`) runs only when that person asks, each time (PDR-024).
+  Getting the title of a page (`internal/titles`) runs when somebody adds a link to it, and
+  never reaches a private network unless the owner of the install allows that (PDR-027).
 - The interface says "agents and scripts" and "key", never identity, token, or account
   for them.
 - Board and card titles never appear in pages served without signing in.

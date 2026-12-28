@@ -121,8 +121,8 @@ sharp corner on the faces in comments was tried and dropped.
 - At the bottom it disappears while the keyboard of a phone is open, to leave its place to what
   is written. It stays when that is in its own menu.
 - ★ The bird opens a menu to switch boards, which can also start a new one. It ends with
-  "All boards", so "Boards" can disappear on a phone, and "Archive". The bird is still a
-  link to all boards, for a new tab.
+  "For you" and "All boards", so the bar of a phone doesn't need them, and "Archive". The bird
+  is still a link to all boards, for a new tab.
 - ★ A small arrow next to the bird says that it opens a menu. The owner chose it on 2026-12-28,
   after somebody new found this corner confusing.
 - ★ All the links are on the right: Boards and Shortcuts. The archive is only in the menu
@@ -284,7 +284,8 @@ sharp corner on the faces in comments was tried and dropped.
   the shape from `lucide` and wrap it in `icon()` from `web/src/ui.tsx`, which keeps the
   lines equally thick at every size. They are 16 px next to text, and 18 to 20 px alone.
   The one in `style.css`, the tick, is a copy.
-- One meaning per icon: the speech bubble is always comments.
+- One meaning per icon: the speech bubble is always comments. A discussion elsewhere has two
+  bubbles.
 - In titles and history they are gray, so that the text comes first.
 - A button with only an icon needs a label for screen readers.
 
@@ -364,10 +365,27 @@ sharp corner on the faces in comments was tried and dropped.
   together with that key. The number is at the right, where the list has its arrow, and in
   the corner of an icon. It shows and goes at once, like a tooltip. A button keeps its number
   when others are missing, so that it can be learned.
-- On a phone there is no sidebar. The list and the icons are in a row under the title.
-- What a button adds out of sight scrolls into view.
+- On a phone there is no sidebar. The list is under the title, and the icons are in a row
+  under the list.
+- ★ The buttons in the sidebar are in the same order as the sections of the card. A new
+  section gets its button there, and the numbers behind it move along.
+- ★ A click in the sidebar scrolls to its section, unless all of that is in view. The title of
+  the section goes to the top. With less motion it jumps.
 - Where a file can be dropped, the whole window takes it, so a near miss doesn't
   make the browser open the file.
+
+## Links on a card
+
+- ★ They have a section of their own, under the description, also when that is long. Without
+  links there is no section.
+- A link is one line: an icon for what it leads to, its name, and in gray where that is, such
+  as "Claude" or "boardie #131". Both come from the address.
+- The newest is first. Five or more show the first three, and "Show 2 more".
+- ★ Removing one asks first, as for a file.
+- ★ When a link is pasted, its name is the title of the page. What somebody typed as a name
+  is never replaced. While the server asks, a line under the name says so, and it keeps its
+  room so that the buttons don't move.
+- The form has Cancel, because the button that opens it is in the sidebar and stays as it is.
 
 ## Long text
 
@@ -702,6 +720,8 @@ sharp corner on the faces in comments was tried and dropped.
   button, because a click goes straight on, and none is marked or filled as the main one.
 - Boxes to choose from have a thin line of 1 px, here and in Settings. The owner wasn't sure
   about 2 px.
+- Somebody whose team is paused sees the same page. It says what happened in one paragraph,
+  and has the message of whoever paused it in a gray box, so that it reads as somebody else's words.
 - Neighbouring columns go in opposite directions, at about 14 px a second, and the
   loop has no visible start. It is decoration, so it takes no clicks or focus, and
   screen readers skip it.
@@ -739,6 +759,16 @@ sharp corner on the faces in comments was tried and dropped.
   a line. *Nobody* is last, and only when there is somebody
 - ★ *Assign to* in the menu of a card on the board opens the same list next to it. It is left
   out when there is nobody else to choose. to take off.
+- ★ "For you" has a part for each board, in the order of the boards, with a dot in the board's
+  color. A card there has its list at the right, in the color of the list, and under the title
+  the newest comment: face, name, and at most 2 lines of text, or 3 on a phone. The time is only
+  shown on a computer.
+- "For you" is a link in the bar, with the number of cards next to it. On a phone it is in the
+  menu on the bird, with the same number. Without cards, there is no number.
+- ★ Cards that are done are one quiet line under the others, "4 more in Done", with a clock, like
+  the line for older cards in a list. It opens and closes them.
+- With nothing assigned it says "Nothing is waiting for you", and what comes there.
+- ★ The switch "Cards here are done" is in the menu of a list, under how many cards show.
 - ★ Without any board the bird sings and flutters, as in the README. The build makes that
   picture from `docs/images/bird.svg` and `bird-dark.svg`, so a new bird only has to go there.
 - ★ The form for a new board slides in above what is on the page, also when that is the bird.

@@ -120,13 +120,28 @@ func (d *DB) RenameRemoved(ctx context.Context, id core.ID, name string) error {
 
 func (d *DB) DeleteTeam(ctx context.Context, owner core.ID) error {
 	return d.ending(ctx, func(q *db.Queries) (int64, error) {
-		for _, fn := range []func(context.Context, core.ID) error{q.DeleteTeamBoards, q.DeleteTeamEvents, q.DeleteTeamStream, q.DeleteTeamAgents, q.DeleteTeamPeople} {
+		for _, fn := range []func(context.Context, core.ID) error{q.DeleteTeamBoards, q.DeleteTeamEvents, q.DeleteTeamStream, q.DeleteTeamAgents, q.DeleteTeamPeople, q.ResumeTeam} {
 			if err := fn(ctx, owner); err != nil {
 				return 0, err
 			}
 		}
 		return 1, nil
 	})
+}
+
+func (d *DB) PauseTeam(ctx context.Context, owner core.ID, p access.Pause) error {
+	return d.ending(ctx, func(q *db.Queries) (int64, error) {
+		return 1, q.PauseTeam(ctx, db.PauseTeamParams{OwnerID: owner, Message: p.Message, PausedAt: p.At})
+	})
+}
+
+func (d *DB) ResumeTeam(ctx context.Context, owner core.ID) error {
+	return d.q(ctx).ResumeTeam(ctx, owner)
+}
+
+func (d *DB) TeamPause(ctx context.Context, owner core.ID) (access.Pause, error) {
+	r, err := d.q(ctx).TeamPause(ctx, owner)
+	return access.Pause{Message: r.Message, At: r.PausedAt}, translate(err, "pause")
 }
 
 func (d *DB) Picture(ctx context.Context, owner, person core.ID) ([]byte, error) {

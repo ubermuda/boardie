@@ -158,7 +158,7 @@ func (d *DB) UpdateBoard(ctx context.Context, b boards.Board) error {
 func (d *DB) DeleteBoard(ctx context.Context, id core.ID) error { return d.q(ctx).DeleteBoard(ctx, id) }
 
 func list(r db.List) boards.List {
-	return boards.List{ID: r.ID, BoardID: r.BoardID, Name: r.Name, Color: r.Color, CardLimit: int(r.CardLimit), ShowLast: int(r.ShowLast), ShowDays: r.ShowDays, Collapsed: r.Collapsed, Position: r.Position, ArchivedAt: r.ArchivedAt}
+	return boards.List{ID: r.ID, BoardID: r.BoardID, Name: r.Name, Color: r.Color, CardLimit: int(r.CardLimit), ShowLast: int(r.ShowLast), ShowDays: r.ShowDays, Done: r.Done, Collapsed: r.Collapsed, Position: r.Position, ArchivedAt: r.ArchivedAt}
 }
 
 func (d *DB) Lists(ctx context.Context, board core.ID) ([]boards.List, error) {
@@ -177,11 +177,11 @@ func (d *DB) List(ctx context.Context, person, id core.ID) (boards.List, error) 
 }
 
 func (d *DB) InsertList(ctx context.Context, l boards.List) error {
-	return translate(d.q(ctx).InsertList(ctx, db.InsertListParams{ID: l.ID, BoardID: l.BoardID, Name: l.Name, Color: l.Color, CardLimit: int32(l.CardLimit), ShowLast: int32(l.ShowLast), ShowDays: l.ShowDays, Collapsed: l.Collapsed, Position: l.Position}), "list")
+	return translate(d.q(ctx).InsertList(ctx, db.InsertListParams{ID: l.ID, BoardID: l.BoardID, Name: l.Name, Color: l.Color, CardLimit: int32(l.CardLimit), ShowLast: int32(l.ShowLast), ShowDays: l.ShowDays, Done: l.Done, Collapsed: l.Collapsed, Position: l.Position}), "list")
 }
 
 func (d *DB) UpdateList(ctx context.Context, l boards.List) error {
-	return d.q(ctx).UpdateList(ctx, db.UpdateListParams{ID: l.ID, Name: l.Name, Color: l.Color, CardLimit: int32(l.CardLimit), ShowLast: int32(l.ShowLast), ShowDays: l.ShowDays, Collapsed: l.Collapsed, Position: l.Position, ArchivedAt: l.ArchivedAt})
+	return d.q(ctx).UpdateList(ctx, db.UpdateListParams{ID: l.ID, Name: l.Name, Color: l.Color, CardLimit: int32(l.CardLimit), ShowLast: int32(l.ShowLast), ShowDays: l.ShowDays, Done: l.Done, Collapsed: l.Collapsed, Position: l.Position, ArchivedAt: l.ArchivedAt})
 }
 
 func (d *DB) CardsIn(ctx context.Context, list core.ID) ([]core.ID, error) {
@@ -217,7 +217,7 @@ func assigned(a *core.ActorRef) (person, agent *core.ID) {
 func card(r db.CardRow) boards.Card {
 	return boards.Card{ID: r.ID, Code: r.Code, BoardID: r.BoardID, ListID: r.ListID, Title: r.Title, Position: r.Position, HasDescription: r.HasDescription,
 		ItemsDone: int(r.ItemsDone), ItemsTotal: int(r.ItemsTotal), Comments: int(r.CommentCount), Attachments: int(r.AttachmentCount),
-		CreatedAt: r.CreatedAt, InListSince: r.InListSince, ArchivedAt: r.ArchivedAt,
+		CreatedAt: r.CreatedAt, InListSince: r.InListSince, AssignedAt: r.AssignedAt, ArchivedAt: r.ArchivedAt,
 		Assignee: assignee(r.AssigneeAgent, r.AgentName, r.AgentColor, r.AgentIcon, r.AssigneePerson, r.PersonName, r.PersonColor, r.PersonPicture)}
 }
 
@@ -243,7 +243,7 @@ func (d *DB) Card(ctx context.Context, person, id core.ID) (boards.Card, error) 
 
 func (d *DB) InsertCard(ctx context.Context, c boards.Card, description string) (string, error) {
 	person, agent := assigned(c.Assignee)
-	code, err := d.q(ctx).InsertCard(ctx, db.InsertCardParams{ID: c.ID, BoardID: c.BoardID, ListID: c.ListID, Title: c.Title, Description: description, Position: c.Position, CreatedAt: c.CreatedAt, InListSince: c.InListSince, AssigneePerson: person, AssigneeAgent: agent})
+	code, err := d.q(ctx).InsertCard(ctx, db.InsertCardParams{ID: c.ID, BoardID: c.BoardID, ListID: c.ListID, Title: c.Title, Description: description, Position: c.Position, CreatedAt: c.CreatedAt, InListSince: c.InListSince, AssignedAt: c.AssignedAt, AssigneePerson: person, AssigneeAgent: agent})
 	return code, translate(err, "card")
 }
 
@@ -255,7 +255,7 @@ func (d *DB) CardByCode(ctx context.Context, owner core.ID, board string, number
 func (d *DB) UpdateCard(ctx context.Context, c boards.Card) error {
 	person, agent := assigned(c.Assignee)
 	return d.q(ctx).UpdateCard(ctx, db.UpdateCardParams{ID: c.ID, ListID: c.ListID, Title: c.Title, Position: c.Position,
-		ItemsDone: int32(c.ItemsDone), ItemsTotal: int32(c.ItemsTotal), CommentCount: int32(c.Comments), AttachmentCount: int32(c.Attachments), InListSince: c.InListSince, ArchivedAt: c.ArchivedAt, AssigneePerson: person, AssigneeAgent: agent})
+		ItemsDone: int32(c.ItemsDone), ItemsTotal: int32(c.ItemsTotal), CommentCount: int32(c.Comments), AttachmentCount: int32(c.Attachments), InListSince: c.InListSince, AssignedAt: c.AssignedAt, ArchivedAt: c.ArchivedAt, AssigneePerson: person, AssigneeAgent: agent})
 }
 
 func (d *DB) AssignedCards(ctx context.Context, board core.ID, a core.ActorRef) ([]core.ID, error) {
@@ -297,9 +297,32 @@ func (d *DB) FindCards(ctx context.Context, person core.ID, board *core.ID, word
 	rows, err := d.q(ctx).FindCards(ctx, db.FindCardsParams{PersonID: person, Board: board, Words: words, Max: int32(limit)})
 	return each(rows, err, func(r db.FindCardsRow) boards.FoundCard {
 		c := boards.Card{ID: r.ID, Code: r.Code, BoardID: r.BoardID, ListID: r.ListID, Title: r.Title, Position: r.Position, HasDescription: r.HasDescription,
-			ItemsDone: int(r.ItemsDone), ItemsTotal: int(r.ItemsTotal), Comments: int(r.CommentCount), Attachments: int(r.AttachmentCount), CreatedAt: r.CreatedAt, InListSince: r.InListSince,
+			ItemsDone: int(r.ItemsDone), ItemsTotal: int(r.ItemsTotal), Comments: int(r.CommentCount), Attachments: int(r.AttachmentCount), CreatedAt: r.CreatedAt, InListSince: r.InListSince, AssignedAt: r.AssignedAt,
 			Assignee: assignee(r.AssigneeAgent, r.AgentName, r.AgentColor, r.AgentIcon, r.AssigneePerson, r.PersonName, r.PersonColor, r.PersonPicture)}
 		return boards.FoundCard{Card: c, ListName: r.ListName, BoardName: r.BoardName}
+	})
+}
+
+func (d *DB) Assigned(ctx context.Context, viewer core.ID, a core.ActorRef, list *core.ID, limit int) ([]boards.AssignedCard, error) {
+	person, agent := assigned(&a)
+	rows, err := d.q(ctx).Assigned(ctx, db.AssignedParams{Viewer: viewer, Person: person, Agent: agent, List: list, Max: int32(limit)})
+	return each(rows, err, func(r db.AssignedRow) boards.AssignedCard {
+		c := boards.AssignedCard{ListName: r.ListName, ListColor: r.ListColor, BoardName: r.BoardName, Card: boards.Card{ID: r.ID, Code: r.Code, BoardID: r.BoardID, ListID: r.ListID, Title: r.Title, Position: r.Position, HasDescription: r.HasDescription,
+			ItemsDone: int(r.ItemsDone), ItemsTotal: int(r.ItemsTotal), Comments: int(r.CommentCount), Attachments: int(r.AttachmentCount), CreatedAt: r.CreatedAt, InListSince: r.InListSince, AssignedAt: r.AssignedAt,
+			Assignee: assignee(r.AssigneeAgent, r.AgentName, r.AgentColor, r.AgentIcon, r.AssigneePerson, r.PersonName, r.PersonColor, r.PersonPicture)}}
+		if r.CommentID != nil {
+			author := core.ActorRef{Name: *r.AuthorName, Automated: *r.AuthorAutomated, AgentID: r.AuthorAgent, Color: *r.AuthorColor, Icon: *r.AuthorIcon}
+			c.LastComment = &boards.Comment{ID: *r.CommentID, CardID: r.ID, Author: author.Resolve(r.AuthorPerson, r.AuthorPersonName, r.AuthorPersonColor, r.AuthorPersonPicture), Text: r.CommentText, CreatedAt: *r.CommentAt, EditedAt: r.CommentEditedAt}
+		}
+		return c
+	})
+}
+
+func (d *DB) AssignedDone(ctx context.Context, viewer core.ID, a core.ActorRef) ([]boards.DoneCards, error) {
+	person, agent := assigned(&a)
+	rows, err := d.q(ctx).AssignedDone(ctx, db.AssignedDoneParams{Viewer: viewer, Person: person, Agent: agent})
+	return each(rows, err, func(r db.AssignedDoneRow) boards.DoneCards {
+		return boards.DoneCards{BoardID: r.BoardID, BoardName: r.BoardName, ListID: r.ID, ListName: r.Name, ListColor: r.Color, Count: int(r.Cards)}
 	})
 }
 
@@ -372,6 +395,22 @@ func (d *DB) UpdateItem(ctx context.Context, i boards.Item) error {
 }
 
 func (d *DB) DeleteItem(ctx context.Context, id core.ID) error { return d.q(ctx).DeleteItem(ctx, id) }
+
+func (d *DB) Links(ctx context.Context, card core.ID) ([]boards.Link, error) {
+	rows, err := d.q(ctx).Links(ctx, card)
+	return each(rows, err, func(r db.Link) boards.Link { return boards.Link(r) })
+}
+
+func (d *DB) Link(ctx context.Context, person, id core.ID) (boards.Link, error) {
+	r, err := d.q(ctx).Link(ctx, db.LinkParams{PersonID: person, ID: id})
+	return boards.Link(r), translate(err, "link")
+}
+
+func (d *DB) InsertLink(ctx context.Context, l boards.Link) error {
+	return translate(d.q(ctx).InsertLink(ctx, db.InsertLinkParams(l)), "link")
+}
+
+func (d *DB) DeleteLink(ctx context.Context, id core.ID) error { return d.q(ctx).DeleteLink(ctx, id) }
 
 func comment(r db.CommentsRow) boards.Comment {
 	c := r.Comment

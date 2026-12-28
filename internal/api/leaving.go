@@ -39,7 +39,7 @@ func (s *Server) leavingRoutes(api huma.API) {
 	tries := httprate.NewRateLimiter(10, time.Minute, httprate.WithLimitHandler(func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusTooManyRequests, "Too many attempts. Wait a minute and try again.")
 	}))
-	get := operation("GET", "/me/export", "export-my-data", inPeople, "Download your data", "A zip with everything you can see: each board you are on, archived ones too, as JSON and as text, with all files, and what Boardie knows about you. Only for people, and one at a time.")
+	get := whilePaused(operation("GET", "/me/export", "export-my-data", inPeople, "Download your data", "A zip with everything you can see: each board you are on, archived ones too, as JSON and as text, with all files, and what Boardie knows about you. Only for people, and one at a time. It also works while their team is paused."))
 	get.Responses = map[string]*huma.Response{"200": {Description: "The zip", Content: map[string]*huma.MediaType{"application/zip": {}}}}
 	huma.Register(api, get, func(ctx context.Context, _ *none) (*huma.StreamResponse, error) {
 		if err := person(ctx); err != nil {

@@ -100,8 +100,10 @@ boardie card move "Fix login" --list Done
 boardie card move WEB-42 WEB-43 --list Done --comment "Released."
 boardie card edit WEB-42 --replace "on Safari" --with "on Safari 26"
 boardie card edit WEB-42 --assign Linda
+boardie card assigned
 boardie list edit Done --show-last 7d
 boardie checklist add "Fix login" Steps --item Reproduce --item Fix
+boardie link add "Fix login" https://github.com/example/website/pull/12
 boardie comment add "Fix login" "It only happens on Safari."
 boardie file add "Fix login" screenshot.png
 boardie card show WEB-42
@@ -122,6 +124,11 @@ boardie card delete "Fix login" --yes
   exactly once. So it never undoes what someone else changed in the meantime.
 - `--assign` takes a person on the board, one of your own agents or scripts, or `me`. An empty
   one, `--assign ""`, takes the card away from whoever has it. It works for `card add` too.
+- `card assigned` shows the cards that this sign-in has, on all boards, with the last comment
+  from somebody else. With `--person` it shows yours, as "For you" does in the app. Cards in
+  lists that mean done are only counted.
+- `--done` says that the cards in a list are done, for `list add` and `list edit`. `--done=false`
+  takes that back.
 - `--show-last` makes a list show only its last cards: `20` for that many, `7d` for those that
   came in during the last 7 days, and `0` for all. `board show` leaves out the older ones and
   says how many, unless you ask for the list with `--list`. `--json` always has all of them.
@@ -160,7 +167,7 @@ Without a board, it watches all of them.
 
 | Option | Shows |
 |---|---|
-| `--only` | changes to `boards`, `lists`, `cards`, `checklists`, `comments`, or `files`, or one exact type, such as `comment.created` |
+| `--only` | changes to `boards`, `lists`, `cards`, `links`, `checklists`, `comments`, or `files`, or one exact type, such as `comment.created` |
 | `--into` | a card that is added to this list, moved there from another one, or restored there |
 | `--out-of` | a card that is moved from this list to another one, or archived |
 | `--by` | only what `people` did, or `agents`, which includes scripts |

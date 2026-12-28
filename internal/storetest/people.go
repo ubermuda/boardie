@@ -51,6 +51,8 @@ func testRoles(t *testing.T, f *fixture) {
 			"checklist":    second(f.s.CreateChecklist(ctx, c.ID, nil, "x")),
 			"tick":         second(f.s.UpdateItem(ctx, i.ID, boards.ItemPatch{Done: &yes})),
 			"comment":      second(f.s.CreateComment(ctx, c.ID, nil, "x")),
+			"link":         second(f.s.CreateLink(ctx, c.ID, nil, "https://example.com", "")),
+			"title":        second(f.s.LinkTitle(ctx, c.ID, "https://example.com")),
 			"file":         second(f.s.CheckCard(ctx, c.ID)),
 			"batch":        second(f.s.UpdateCards(ctx, []boards.CardChange{{Card: c.ID, Comment: &name}})),
 			"board":        second(f.s.UpdateBoard(ctx, board, boards.BoardPatch{Name: &name})),
@@ -332,4 +334,17 @@ func testTeams(t *testing.T, f *fixture) {
 	fails(t, second(f.s.SetPerson(them, mine.Board.ID, two, core.Admin)), core.KindNotFound)
 	fails(t, f.s.Leave(them, linda), core.KindNotFound)
 	equal(t, len(must(f.s.Board(ctx, mine.Board.ID))(t).People), 2)
+}
+
+func testPausedTeams(t *testing.T, f *fixture) {
+	db, ctx, at := f.db, f.ctx, core.Now()
+	fails(t, second(db.TeamPause(ctx, f.owner)), core.KindNotFound)
+	ok(t, db.PauseTeam(ctx, f.owner, access.Pause{At: at}))
+	ok(t, db.PauseTeam(ctx, f.owner, access.Pause{Message: "why", At: at}))
+	p := must(db.TeamPause(ctx, f.owner))(t)
+	equal(t, p.Message, "why")
+	equal(t, p.At.Equal(at), true)
+	fails(t, second(db.TeamPause(ctx, core.NewID())), core.KindNotFound)
+	ok(t, db.ResumeTeam(ctx, f.owner))
+	fails(t, second(db.TeamPause(ctx, f.owner)), core.KindNotFound)
 }

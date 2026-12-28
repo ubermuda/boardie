@@ -33,6 +33,7 @@ type card struct {
 	boards.Card
 	Description string           `json:"description"`
 	Checklists  []checklist      `json:"checklists"`
+	Links       []boards.Link    `json:"links"`
 	Comments    []boards.Comment `json:"comments"`
 	Files       []attached       `json:"files"`
 	History     []entry          `json:"history"`
@@ -63,7 +64,7 @@ func startJSON(out io.Writer, b boards.Whole) error {
 }
 
 func cardJSON(c boards.WholeCard, files []attached) card {
-	out := card{Card: c.Card, Description: c.Description, Checklists: checklists(c), Comments: append([]boards.Comment{}, c.Comments...), Files: append([]attached{}, files...), History: []entry{}}
+	out := card{Card: c.Card, Description: c.Description, Checklists: checklists(c), Links: append([]boards.Link{}, c.Links...), Comments: append([]boards.Comment{}, c.Comments...), Files: append([]attached{}, files...), History: []entry{}}
 	for _, h := range c.History {
 		out.History = append(out.History, entry{h.HistoryEntry, h.Previous})
 	}
@@ -119,6 +120,9 @@ func cardText(out io.Writer, c boards.WholeCard, files []attached) error {
 			fmt.Fprintf(&b, "- [%s] %s\n", box, line(i.Text))
 		}
 		b.WriteString("\n")
+	}
+	for _, l := range c.Links {
+		fmt.Fprintf(&b, "Link: [%s](<%s>)\n\n", line(l.Name), l.URL)
 	}
 	for _, m := range c.Comments {
 		fmt.Fprintf(&b, "**%s**, %s:\n\n> %s\n\n", line(called(m.Author)), when(m.CreatedAt), strings.ReplaceAll(m.Text, "\n", "\n> "))

@@ -10,7 +10,7 @@ import type { Leaving } from './types'
 import { icon, list, Opener, saving, Wait } from './ui'
 
 const Bin = icon(Trash2)
-const Download = ({ all }: { all?: boolean }) => <a class="btn sm sec" data-plain download href="/api/v1/me/export">Download{all && ' your data'}</a>
+export const Download = ({ all }: { all?: boolean }) => <a class="btn sm sec" data-plain download href="/api/v1/me/export">Download{all && ' your data'}</a>
 
 export function Farewell() {
   const { person, teams } = session.value, [open, setOpen] = useState(false), button = useRef<HTMLButtonElement>(null)

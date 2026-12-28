@@ -15,10 +15,12 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ubermuda/boardie/internal/access"
 	"github.com/ubermuda/boardie/internal/api"
 	"github.com/ubermuda/boardie/internal/app"
 	"github.com/ubermuda/boardie/internal/build"
 	"github.com/ubermuda/boardie/internal/config"
+	"github.com/ubermuda/boardie/internal/core"
 	"github.com/ubermuda/boardie/internal/database"
 	"github.com/ubermuda/boardie/internal/sqlite"
 	"github.com/ubermuda/boardie/internal/web"
@@ -33,6 +35,11 @@ const usage = `Usage: boardie [command]
   delete-team <email or ID>
                    see who is on a team, with BOARDIE_TEAMS=true. With --yes, delete it for good,
                    with all of its people, boards, and files
+  pause-team <email> [message]
+                   keep a team out until it is resumed. The email is of anybody on it, and all
+                   of them see the message
+  resume-team <email>
+                   let a paused team in again
   seats [number]   for a hosted beta with BOARDIE_TEAMS=true: see how many people can be on the
                    server, or change that: 150, +50 for that many more, or none for no limit
   copy <address>   fill an empty database with everything from another one
@@ -63,6 +70,10 @@ func main() {
 		err = addTeam(ctx, os.Args[2:])
 	case "delete-team":
 		err = deleteTeam(ctx, os.Args[2:])
+	case "pause-team":
+		err = pauseTeam(ctx, os.Args[2:])
+	case "resume-team":
+		err = resumeTeam(ctx, os.Args[2:])
 	case "seats":
 		err = seats(ctx, os.Args[2:])
 	case "copy":
@@ -209,6 +220,49 @@ func deleteTeam(ctx context.Context, args []string) error {
 	}
 	fmt.Println("\nThe team is deleted, with all of its boards and files.")
 	return nil
+}
+
+func pauseTeam(ctx context.Context, args []string) error {
+	if len(args) == 0 {
+		return errors.New("give the email address of somebody on the team, such as: boardie pause-team linda@example.com")
+	}
+	return changeTeam(ctx, args[0], func(a *access.Service, owner core.ID) error {
+		if err := a.PauseTeam(ctx, owner, strings.Join(args[1:], " ")); err != nil {
+			return err
+		}
+		fmt.Printf("The team of %s is paused. Let them in again with: boardie resume-team %s\n", args[0], args[0])
+		return nil
+	})
+}
+
+func resumeTeam(ctx context.Context, args []string) error {
+	if len(args) != 1 {
+		return errors.New("give the email address of somebody on the team, such as: boardie resume-team linda@example.com")
+	}
+	return changeTeam(ctx, args[0], func(a *access.Service, owner core.ID) error {
+		if err := a.ResumeTeam(ctx, owner); err != nil {
+			return err
+		}
+		fmt.Printf("The team of %s can use Boardie.\n", args[0])
+		return nil
+	})
+}
+
+func changeTeam(ctx context.Context, email string, change func(a *access.Service, owner core.ID) error) error {
+	c, err := config.Load()
+	if err != nil {
+		return err
+	}
+	a, err := app.New(ctx, c, build.Version)
+	if err != nil {
+		return err
+	}
+	defer a.Close()
+	owner, err := a.Access.TeamOf(ctx, email)
+	if err != nil {
+		return err
+	}
+	return change(a.Access, owner)
 }
 
 func copyFrom(ctx context.Context, args []string) error {

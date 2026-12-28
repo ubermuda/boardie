@@ -55,6 +55,7 @@ func TestDownloadYourData(t *testing.T) {
 			t.Fatal(status)
 		}
 	}
+	us.owner.ok("POST", "/api/v1/cards/"+us.ids["card"]+"/links", obj{"url": "https://example.com/plan", "name": "The plan"}, nil)
 	all := us.other.download()
 	names := slices.Sorted(maps.Keys(all))
 	const at = "ZEBRA zebra plans/"
@@ -76,6 +77,7 @@ func TestDownloadYourData(t *testing.T) {
 			Comments          []struct{ Text string }
 			Checklists        []struct{ Items []struct{ Text string } }
 			Files             []struct{ File string }
+			Links             []struct{ URL string }
 			History           []struct{ Text, PreviousDescription string }
 		}
 	}
@@ -86,6 +88,9 @@ func TestDownloadYourData(t *testing.T) {
 	c := b.Cards[0]
 	same(t, c.Description+", "+c.Comments[0].Text+", "+c.Checklists[0].Items[0].Text, "zebra second, zebra comment, zebra item")
 	same(t, b.Cards[1].ArchivedAt != nil, true)
+	if !slices.Contains(c.Links, struct{ URL string }{"https://example.com/plan"}) || !strings.Contains(all[at+"board.md"], "Link: [The plan](<https://example.com/plan>)") {
+		t.Fatalf("%+v", c.Links)
+	}
 	same(t, len(c.Files), 6)
 	for _, f := range c.Files {
 		if all[at+f.File] == "" {
@@ -278,7 +283,7 @@ func (in *install) rows() map[string]int {
 	}
 	defer tx.Rollback()
 	all := map[string]int{}
-	for _, table := range strings.Fields("people pictures reset_links browsers agents boards board_codes board_people lists cards checklists checklist_items comments card_history attachments events event_things unseen oauth_grants") {
+	for _, table := range strings.Fields("people pictures reset_links browsers agents boards board_codes board_people lists cards checklists checklist_items links paused_teams comments card_history attachments events event_things unseen oauth_grants") {
 		n := 0
 		from := table
 		if table == "events" { // the changes to the seats belong to no team
@@ -336,6 +341,9 @@ func TestDeleteATeam(t *testing.T) {
 	id, people, err := in.app.Access.Team(t.Context(), "zebra.bo@example.com")
 	if err != nil || len(people) != 3 || string(id) != us.ids["owner"] {
 		t.Fatal(id, people, err)
+	}
+	if err := in.app.Access.PauseTeam(t.Context(), id, ""); err != nil {
+		t.Fatal(err)
 	}
 	if err := in.app.Access.DeleteTeam(t.Context(), id); err != nil {
 		t.Fatal(err)

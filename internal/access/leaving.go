@@ -154,14 +154,9 @@ func (s *Service) Team(ctx context.Context, which string) (id core.ID, all []Per
 		return "", nil, core.Invalid("This Boardie is for one team. BOARDIE_TEAMS=true is for several.")
 	}
 	if id, err = core.ParseID(which); err != nil {
-		p, err := s.store.PersonByEmail(ctx, which)
-		if core.KindOf(err) == core.KindNotFound {
-			return "", nil, core.NotFound("Nobody here has the email address %s.", which)
-		}
-		if err != nil {
+		if id, err = s.TeamOf(ctx, which); err != nil {
 			return "", nil, err
 		}
-		id = p.OwnerID
 	}
 	if all, err = s.store.People(ctx, id); err == nil && len(all) == 0 {
 		err = core.NotFound("There is no team with this ID.")

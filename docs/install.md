@@ -193,6 +193,7 @@ why:
 | `BOARDIE_ASSETS_URL` | | Another address with the files of the web app, see below |
 | `BOARDIE_RELEASES_URL` | this project on GitHub | Where to ask for the latest release, such as for a fork |
 | `BOARDIE_GRAVATAR_URL` | `https://gravatar.com/avatar/` | Where to get somebody's picture by the hash of their email address, when they ask for it |
+| `BOARDIE_LINK_TITLES` | `public` | Which pages the server asks for their title when somebody adds a link to a card. `public` is pages on the internet, on the usual ports. `all` adds those on your private network, so whoever can change a card can read the titles of pages there. `off` asks none, and links are named after their site. Not `all` with several teams |
 | `BOARDIE_OIDC_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_NAME` | | To also sign in with OpenID Connect |
 
 ### Several teams
@@ -227,6 +228,17 @@ boards, and codes, and sees nothing of the others.
 
   It stays in the backups you made before. When the last person on a team deletes their account
   in the settings, the team is deleted by itself.
+
+To keep a team out for a while, pause it with the email address of anybody on it. Its people can
+sign in, and see only that the team is paused, with your message. Its agents and scripts are
+refused. Nothing is deleted, and everything goes on when you resume it:
+
+```sh
+docker compose exec app boardie pause-team linda@example.com "Write to help@example.com, and we'll sort it out."
+docker compose exec app boardie resume-team linda@example.com
+```
+
+With SQLite, live updates that are already open can go on for 30 seconds.
 
 ### Limits on what a team stores
 

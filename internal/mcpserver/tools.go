@@ -47,6 +47,7 @@ type (
 		CardLimit int     `json:"cardLimit,omitempty"`
 		ShowLast  int     `json:"showLast,omitempty" jsonschema:"only this many cards show, the last that came in, or those of this many days with showDays"`
 		ShowDays  bool    `json:"showDays,omitempty"`
+		Done      bool    `json:"done,omitempty" jsonschema:"the cards in it are done"`
 		Collapsed bool    `json:"collapsed,omitempty"`
 		Cards     []front `json:"cards,omitempty" jsonschema:"in the order shown, from top to bottom"`
 		Older     int     `json:"olderCards,omitempty" jsonschema:"how many older cards are left out here. Ask for this list in lists to get them too"`
@@ -74,6 +75,30 @@ type (
 		Board    string `json:"board"`
 		Assignee string `json:"assignee,omitempty"`
 	}
+	assignedCards struct {
+		Cards []assignedCard `json:"cards" jsonschema:"what was assigned or commented on last comes first"`
+		Done  []doneCards    `json:"done,omitempty" jsonschema:"how many more are in lists for cards that are done"`
+		More  bool           `json:"more,omitempty" jsonschema:"there are others, older than these"`
+	}
+	assignedCard struct {
+		Code    string    `json:"code"`
+		Title   string    `json:"title"`
+		URL     string    `json:"url" jsonschema:"its page. Give people this link as it is"`
+		List    string    `json:"list"`
+		Board   string    `json:"board"`
+		Since   time.Time `json:"assignedAt"`
+		Comment *said     `json:"lastComment,omitempty" jsonschema:"the start of the last comment, unless whoever has the card wrote it"`
+	}
+	said struct {
+		Author string    `json:"author"`
+		Text   string    `json:"text"`
+		At     time.Time `json:"at"`
+	}
+	doneCards struct {
+		Board string `json:"board"`
+		List  string `json:"list"`
+		Count int    `json:"count"`
+	}
 	changedBoard struct {
 		Code string `json:"code"`
 		URL  string `json:"url" jsonschema:"its page. Give people this link as it is"`
@@ -99,6 +124,7 @@ type (
 		Assignee    string      `json:"assignee,omitempty"`
 		Description string      `json:"description,omitempty" jsonschema:"Markdown"`
 		Checklists  []checklist `json:"checklists,omitempty"`
+		Links       []link      `json:"links,omitempty" jsonschema:"to discussions, pull requests, and other pages, newest first"`
 		Comments    []comment   `json:"comments,omitempty" jsonschema:"oldest first"`
 		Attachments []file      `json:"attachments,omitempty" jsonschema:"get_attachment shows what is in them"`
 	}
@@ -111,6 +137,11 @@ type (
 		ID   core.ID `json:"id"`
 		Text string  `json:"text"`
 		Done bool    `json:"done"`
+	}
+	link struct {
+		ID   core.ID `json:"id"`
+		URL  string  `json:"url"`
+		Name string  `json:"name"`
 	}
 	comment struct {
 		ID     core.ID   `json:"id"`
@@ -192,7 +223,7 @@ func people(all []boards.Member) (names []string) {
 }
 
 func toList(l boards.List) list {
-	return list{ID: l.ID, Name: l.Name, Color: l.Color, CardLimit: l.CardLimit, ShowLast: l.ShowLast, ShowDays: l.ShowDays, Collapsed: l.Collapsed}
+	return list{ID: l.ID, Name: l.Name, Color: l.Color, CardLimit: l.CardLimit, ShowLast: l.ShowLast, ShowDays: l.ShowDays, Done: l.Done, Collapsed: l.Collapsed}
 }
 
 func (s *Server) placed(c boards.Card) placedCard {
@@ -314,7 +345,25 @@ func (s *Server) tools(srv *toolbox) {
 			}
 			return out, err
 		})
-	add(srv, reads, "get_card", "Get a card", "Shows everything on a card: description, checklists, comments and attachments. get_card_history has who changed it.",
+	add(srv, reads, "assigned_cards", "Get assigned cards", "Lists the cards that are assigned to you, from all boards, or with person those assigned to whoever connected you. Cards in lists that mean done are only counted.",
+		func(ctx context.Context, in struct {
+			Person bool `json:"person,omitempty" jsonschema:"what is assigned to the person who connected you, instead of to you"`
+		}) (assignedCards, error) {
+			all, err := s.boards.Assigned(ctx, in.Person, "")
+			out := assignedCards{Cards: []assignedCard{}, More: all.More}
+			for _, c := range all.Cards {
+				a := assignedCard{Code: c.Code, Title: c.Title, URL: s.page(c.Code), List: c.ListName, Board: c.BoardName, Since: *c.AssignedAt}
+				if m := c.LastComment; m != nil {
+					a.Comment = &said{name(ctx, m.Author), m.Text, m.CreatedAt}
+				}
+				out.Cards = append(out.Cards, a)
+			}
+			for _, d := range all.Done {
+				out.Done = append(out.Done, doneCards{d.BoardName, d.ListName, d.Count})
+			}
+			return out, err
+		})
+	add(srv, reads, "get_card", "Get a card", "Shows everything on a card: description, links, checklists, comments and attachments. get_card_history has who changed it.",
 		func(ctx context.Context, in cardID) (card, error) {
 			v, err := s.boards.Card(ctx, in.CardID)
 			if err != nil {
@@ -331,6 +380,9 @@ func (s *Server) tools(srv *toolbox) {
 					}
 				}
 				out.Checklists = append(out.Checklists, ck)
+			}
+			for _, l := range v.Links {
+				out.Links = append(out.Links, link{l.ID, l.URL, l.Name})
 			}
 			for _, m := range v.Comments {
 				out.Comments = append(out.Comments, toComment(ctx, m))
@@ -408,11 +460,12 @@ func (s *Server) tools(srv *toolbox) {
 			CardLimit int     `json:"cardLimit,omitempty" jsonschema:"the list is highlighted when it has more cards than this"`
 			ShowLast  int     `json:"showLast,omitempty" jsonschema:"show only the last cards, for a list such as Done. The older ones are hidden, not archived"`
 			ShowDays  bool    `json:"showDays,omitempty" jsonschema:"showLast counts days instead of cards"`
+			Done      bool    `json:"done,omitempty" jsonschema:"the cards in it are done, so nobody still has to do them"`
 		}) (list, error) {
-			l, err := s.boards.CreateList(ctx, in.BoardID, boards.NewList{Name: in.Name, Color: in.Color, CardLimit: in.CardLimit, ShowLast: in.ShowLast, ShowDays: in.ShowDays, Placement: in.to()})
+			l, err := s.boards.CreateList(ctx, in.BoardID, boards.NewList{Name: in.Name, Color: in.Color, CardLimit: in.CardLimit, ShowLast: in.ShowLast, ShowDays: in.ShowDays, Done: in.Done, Placement: in.to()})
 			return toList(l), err
 		})
-	add(srv, repeats, "update_list", "Change a list", "Changes a list's name, color, card limit, how many cards show, or whether it starts collapsed.",
+	add(srv, repeats, "update_list", "Change a list", "Changes a list's name, color, card limit, how many cards show, whether those in it are done, or whether it starts collapsed.",
 		func(ctx context.Context, in struct {
 			ListID    core.ID `json:"listId"`
 			Name      *string `json:"name,omitempty"`
@@ -420,9 +473,10 @@ func (s *Server) tools(srv *toolbox) {
 			CardLimit *int    `json:"cardLimit,omitempty" jsonschema:"0 removes the limit"`
 			ShowLast  *int    `json:"showLast,omitempty" jsonschema:"show only the last cards, for a list such as Done. The older ones are hidden, not archived. 0 shows all"`
 			ShowDays  *bool   `json:"showDays,omitempty" jsonschema:"showLast counts days instead of cards"`
+			Done      *bool   `json:"done,omitempty" jsonschema:"the cards in it are done, so nobody still has to do them"`
 			Collapsed *bool   `json:"collapsed,omitempty" jsonschema:"for browsers that have not shown the list yet, the others remember their own"`
 		}) (list, error) {
-			l, err := s.boards.UpdateList(ctx, in.ListID, boards.ListPatch{Name: in.Name, Color: in.Color, CardLimit: in.CardLimit, ShowLast: in.ShowLast, ShowDays: in.ShowDays, Collapsed: in.Collapsed})
+			l, err := s.boards.UpdateList(ctx, in.ListID, boards.ListPatch{Name: in.Name, Color: in.Color, CardLimit: in.CardLimit, ShowLast: in.ShowLast, ShowDays: in.ShowDays, Done: in.Done, Collapsed: in.Collapsed})
 			return toList(l), err
 		})
 	add(srv, repeats, "move_list", "Move a list", "Moves a list to another place on its board.",
@@ -573,6 +627,21 @@ func (s *Server) tools(srv *toolbox) {
 		})
 
 	// Comments
+	add(srv, changes, "add_link", "Add a link", "Adds a link to a card, for a pull request, a page, or this discussion. The instructions of this server say where to find the address of a discussion. A card has each link once.",
+		func(ctx context.Context, in struct {
+			CardID core.ID `json:"cardId" jsonschema:"ID or code, such as HOME-42"`
+			URL    string  `json:"url" jsonschema:"starts with https:// or http://, or is a ChatGPT discussion such as codex://threads/ID"`
+			Name   string  `json:"name,omitempty" jsonschema:"what people read. Left out, it is the title of the page. Give one for a discussion, because its page needs a sign-in"`
+		}) (link, error) {
+			l, err := s.boards.CreateLink(ctx, in.CardID, nil, in.URL, in.Name)
+			return link{l.ID, l.URL, l.Name}, err
+		})
+	add(srv, destroys, "delete_link", "Remove a link", "Removes a link from a card, for good.",
+		func(ctx context.Context, in struct {
+			LinkID core.ID `json:"linkId"`
+		}) (done, error) {
+			return ok(s.boards.DeleteLink(ctx, in.LinkID))
+		})
 	add(srv, changes, "add_comment", "Add a comment", "Adds a comment to a card. To also move the card, use update_cards.",
 		func(ctx context.Context, in struct {
 			CardID core.ID `json:"cardId" jsonschema:"ID or code, such as HOME-42"`

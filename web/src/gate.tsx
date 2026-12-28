@@ -5,6 +5,7 @@ import type { ComponentChildren } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { call, get } from './api'
 import { Drift } from './drift'
+import { Download } from './leaving'
 import { fromCli } from './router'
 import { session } from './store'
 import { about, active, Access, chooseAgain, Code, codeSent, Email, EmailCode, type Hue, Hues, hues, Networks, Password, shownWhere, Tick, typeCode, useForm, useLink, Vouch, wrongCode } from './settings'
@@ -23,7 +24,7 @@ const Bird = () => (
 
 export function Gate({ at }: { at: string }) {
   const s = session.value, [other, setOther] = useState(false)
-  const page = at === 'sign-in' && fromCli ? <Connected /> : at === 'reset' ? <Reset /> : at === 'join' ? <Join /> : s.state === 'setup' ? <SetUp /> : s.state === 'who' ? <Who /> : s.state !== 'open' ? s.known && !other ? <Returning other={() => setOther(true)} /> : <SignIn /> : !s.person!.named ? <YourName /> : s.askLocal ? <AskLocal /> : <Approve />
+  const page = at === 'sign-in' && fromCli ? <Connected /> : at === 'reset' ? <Reset /> : at === 'join' ? <Join /> : s.state === 'setup' ? <SetUp /> : s.state === 'who' ? <Who /> : s.state === 'paused' ? <Paused /> : s.state !== 'open' ? s.known && !other ? <Returning other={() => setOther(true)} /> : <SignIn /> : !s.person!.named ? <YourName /> : s.askLocal ? <AskLocal /> : <Approve />
   return <div class="kb sides"><main class="gate">{page}</main><Drift /></div>
 }
 
@@ -224,6 +225,17 @@ function Returning({ other }: { other: () => void }) {
     </form>
   )
 }
+
+/** Whoever runs a server for several teams can pause one. */
+const Paused = () => (
+  <section>
+    <Bird /><h1>Your team is paused</h1>
+    <p>Nobody on your team can open your boards for now, and your agents and scripts have stopped. Nothing was deleted.</p>
+    {session.value.paused!.message && <p class="addr words">{session.value.paused!.message}</p>}
+    <Download all />
+    <button class="link" type="button" onClick={async () => { await call('DELETE', '/session'); location.assign('/') }}>Sign out</button>
+  </section>
+)
 
 /** Where the link of an invite leads. */
 function Join() {

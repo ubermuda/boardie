@@ -94,7 +94,7 @@ const (
 )
 
 // Store is what this module needs from a database. UpdateAccount, UpdatePerson,
-// RemovePerson and EndSessions make the feed say that access has to be checked again.
+// RemovePerson, PauseTeam and EndSessions make the feed say that access has to be checked again.
 type Store interface {
 	// Account returns a core not-found error on a new install.
 	Account(ctx context.Context) (Account, error)
@@ -129,6 +129,11 @@ type Store interface {
 	RenameRemoved(ctx context.Context, id core.ID, name string) error
 	// DeleteTeam removes an owner's people and everything that is theirs, except files.
 	DeleteTeam(ctx context.Context, owner core.ID) error
+	// PauseTeam replaces the pause of a team that has one. TeamPause returns a core not-found
+	// error without one.
+	PauseTeam(ctx context.Context, owner core.ID, p Pause) error
+	ResumeTeam(ctx context.Context, owner core.ID) error
+	TeamPause(ctx context.Context, owner core.ID) (Pause, error)
 	Picture(ctx context.Context, owner, person core.ID) ([]byte, error)
 	SetPicture(ctx context.Context, person core.ID, data []byte) error // nil removes it
 	// EndSessions signs out every browser of a person, and forgets how each became them.

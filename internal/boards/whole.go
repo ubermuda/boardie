@@ -28,6 +28,7 @@ type WholeCard struct {
 	Description string
 	Checklists  []Checklist
 	Items       []Item
+	Links       []Link
 	Comments    []Comment
 	History     []WholeEntry
 }
@@ -80,7 +81,7 @@ func (s *Service) WholeCard(ctx context.Context, id core.ID) (v WholeCard, err e
 	if err != nil {
 		return v, err
 	}
-	v = WholeCard{Card: c.Card, Description: c.Description, Checklists: c.Checklists, Items: c.Items, Comments: c.Comments}
+	v = WholeCard{Card: c.Card, Description: c.Description, Checklists: c.Checklists, Items: c.Items, Links: c.Links, Comments: c.Comments}
 	slices.SortStableFunc(v.Items, func(a, b Item) int { return cmp.Compare(a.Position, b.Position) })
 	for page := c.History; len(page) > 0; {
 		for _, h := range page {

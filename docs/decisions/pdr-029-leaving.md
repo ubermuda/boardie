@@ -1,4 +1,4 @@
-# PDR-027: Everybody can download their data and delete their account
+# PDR-029: Everybody can download their data and delete their account
 
 - Status: Accepted
 - Date: 2026-12-28

@@ -36,6 +36,7 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [ADR-021](adr-021-a-share-for-each-person.md) | Each person has a share of the server, and large answers take room from it |
 | [ADR-022](adr-022-confirmed-addresses.md) | With several teams, an email address is confirmed with a link or a code |
 | [ADR-023](adr-023-seats.md) | Only a hosted beta has seats, and invites for everybody |
+| [ADR-024](adr-024-paused-teams.md) | A paused team is nobody, until it is resumed |
 
 ## Product
 
@@ -62,7 +63,9 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [PDR-024](pdr-024-gravatar.md) | The server gets a Gravatar once, when its owner asks |
 | [PDR-025](pdr-025-first-password.md) | Picking a name isn't proof, so a first password can need the owner's yes |
 | [PDR-026](pdr-026-who-is-writing.md) | Who is writing shows in the open card, and is never saved |
-| [PDR-027](pdr-027-leaving.md) | Everybody can download their data and delete their account |
+| [PDR-027](pdr-027-links.md) | The server gets the title of a page that somebody links to |
+| [PDR-028](pdr-028-for-you.md) | "For you" has every card assigned to you, except in lists that mean done |
+| [PDR-029](pdr-029-leaving.md) | Everybody can download their data and delete their account |
 
 ## When to write one
 

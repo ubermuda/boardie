@@ -155,3 +155,13 @@ DELETE FROM agents WHERE person_id IN (SELECT p.id FROM people p WHERE p.owner_i
 -- name: DeleteTeamPeople :exec
 -- Also those who were removed. Their pictures, links, and browsers go with them.
 DELETE FROM people WHERE owner_id = ?1;
+
+-- name: PauseTeam :exec
+INSERT INTO paused_teams (owner_id, message, paused_at) VALUES (sqlc.arg(owner_id), sqlc.arg(message), sqlc.arg(paused_at))
+ON CONFLICT (owner_id) DO UPDATE SET message = excluded.message, paused_at = excluded.paused_at;
+
+-- name: ResumeTeam :exec
+DELETE FROM paused_teams WHERE owner_id = sqlc.arg(owner_id);
+
+-- name: TeamPause :one
+SELECT * FROM paused_teams WHERE owner_id = sqlc.arg(owner_id);

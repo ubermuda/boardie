@@ -51,7 +51,7 @@ export function createBoard(name: string, refused: () => void): string {
   const alone = { role: 'admin' as const, people: [{ ...session.peek().person!, role: 'admin' as const }] }
   const undo = imagine({
     seq: 0, board: b, cards: [], ...alone,
-    lists: listIds.map((lid, i) => ({ id: lid, boardId: id, name: names[i]!, color: 'none', cardLimit: 0, showLast: i === 2 ? 20 : 0, showDays: false, collapsed: false, position: last = generateKeyBetween(last, null) })),
+    lists: listIds.map((lid, i) => ({ id: lid, boardId: id, name: names[i]!, color: 'none', cardLimit: 0, showLast: i === 2 ? 20 : 0, showDays: false, done: i === 2, collapsed: false, position: last = generateKeyBetween(last, null) })),
   })
   change('The board', [{ kind: 'board', id, make: { ...b, ...alone, cardsPerList: [0, 0, 0] } }], () => call('POST', '/boards', { id, name, color, listIds })).then((ok) => { if (!ok) { refused(); undo() } })
   return id
@@ -77,11 +77,11 @@ export function archiveBoard(id: string) {
 
 export function createList(boardId: string, name: string) {
   const id = newId(), at = spot(board(boardId)?.lists ?? [], -1)
-  const l: List = { id, boardId, name, color: 'none', cardLimit: 0, showLast: 0, showDays: false, collapsed: false, position: at.position }
+  const l: List = { id, boardId, name, color: 'none', cardLimit: 0, showLast: 0, showDays: false, done: false, collapsed: false, position: at.position }
   return change('The list', [{ kind: 'list', id, make: l }], () => call('POST', `/boards/${boardId}/lists`, { id, name }))
 }
 
-export const updateList = (id: string, set: Partial<Pick<List, 'name' | 'color' | 'cardLimit' | 'showLast' | 'showDays'>>) =>
+export const updateList = (id: string, set: Partial<Pick<List, 'name' | 'color' | 'cardLimit' | 'showLast' | 'showDays' | 'done'>>) =>
   change('The list', [{ kind: 'list', id, set }], () => call('PATCH', '/lists/' + id, set))
 
 export function moveList(boardId: string, id: string, index: number) {
@@ -191,6 +191,15 @@ export function createComment(cardId: string, text: string) {
 export const updateComment = (id: string, text: string) => change('The comment', [{ kind: 'comment', id, set: { text } }], () => call('PATCH', '/comments/' + id, { text }))
 export const deleteComment = (cardId: string, id: string) =>
   remove('Comment deleted', 'Deleting the comment', [{ kind: 'comment', id, gone: true }, comments(cardId, -1)], '/comments/' + id)
+
+/* Links */
+
+/** Without a name, the server finds one. The site stands in for it until then. */
+export function createLink(cardId: string, url: string, name: string) {
+  const id = newId()
+  return change('The link', [{ kind: 'link', id, make: { id, cardId, url, name: name || new URL(url).hostname, createdAt: now() } }], () => call('POST', `/cards/${cardId}/links`, { id, url, name }))
+}
+export const deleteLink = (id: string) => remove('Link removed', 'Removing the link', [{ kind: 'link', id, gone: true }], '/links/' + id)
 
 /* Attachments */
 

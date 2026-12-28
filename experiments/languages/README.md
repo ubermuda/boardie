@@ -12,7 +12,7 @@ does all that the Go server does, for a comparison of two complete servers: see 
   translated to Go. `go-tuned` keeps prepared statements, and makes the text of an event once instead
   of once for everybody who follows.
 - `load/`: asks for things and measures.
-- `check.mjs`: makes the same 407 calls to the Go server and another one, and compares every answer, the
+- `check.mjs`: makes the same 450 calls to the Go server and another one, and compares every answer, the
   live stream, and what is in the database afterwards.
 - `moment.mjs`: connects agents under a picked name while that person adds their first password,
   and changes a password twice at once.
@@ -120,6 +120,9 @@ What is not the same:
 - What one person can have under way (ADR-021) is 32 changes at a time here instead of 32 MB of them, and
   the same 32 for messages over MCP. An answer that takes more than 64 MB while it is made waits for others
   like that.
+- At most 64 people can download their data at the same time, and the connection ends after a download. The
+  small picture in it isn't the same file as Go's.
+- `list_archive` over MCP takes an empty `before` for none.
 - Whoever takes an answer slowly can do so for as long as it takes, but at least 32 KB each minute. Go has
   no such limit for files.
 - The address of an agent's description can't have a dot at the end of its host, and its name no zero byte.
@@ -131,7 +134,7 @@ What is not the same:
   gets too large stops it, instead of going on with the wrong memory. That doesn't catch everything. The
   image can't be built from a program without them.
 
-The fuzz tests in main (`just fuzz both`, `fuzz/README.md` there) send the same random and broken input to
+The fuzz tests (`just fuzz both`, `fuzz/README.md`) send the same random and broken input to
 both servers and compare the answers. They found about 15 small differences, all fixed but the ones above.
 
 Of Go's tests of the app, all but two pass on it with SQLite, and all but one with PostgreSQL. The others read the log

@@ -167,7 +167,7 @@ pub const Download = struct {
             .{ .name = "content-disposition", .value = try r.print("attachment; filename=\"boardie-{s}.zip\"", .{d.at.text(&b)[0..10]}) },
         } });
         // From here on this file writes the pieces itself.
-        _ = try http.respondStreaming(&.{}, .{ .respond_options = .{ .extra_headers = headers } });
+        _ = try http.respondStreaming(&.{}, .{ .respond_options = .{ .keep_alive = false, .extra_headers = headers } });
         try http.server.out.flush();
         var keep = d.keep.promote(d.app.gpa);
         defer d.keep = keep.state;

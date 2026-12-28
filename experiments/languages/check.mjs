@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 import { DatabaseSync } from 'node:sqlite'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { unzip } from '../../scripts/unzip.mjs'
 import { follow, known, start } from './lib.mjs'
 
 const other = process.argv[2], k = known(), began = new Date().toISOString()
@@ -122,6 +123,14 @@ const calls = [
     // Lea's board goes to the owner when Lea is removed, because the other admin never came in.
     ['lea', 'POST', '/people', { name: 'Lea' }], ['lea', 'GET', '/session'], ['lea', 'POST', '/boards', { id: id(78), name: 'Hers' }], ['sam', 'POST', '/invites', { name: 'Noor' }], ['lea', 'PUT', `/boards/${id(78)}/people/{person}`, { role: 'admin' }],
     ['sam', 'GET', `/boards/${id(78)}`], ['sam', 'DELETE', '/people/{lea}'], ['sam', 'GET', `/boards/${id(78)}`], ['sam', 'GET', '/boards'],
+    // Max and Ivy delete their accounts. Max wants the name gone too.
+    ['max', 'POST', '/people', { name: 'Max' }], ['ivy', 'POST', '/people', { name: 'Ivy' }], ['max', 'GET', '/session'], ['ivy', 'GET', '/session'], ['max', 'POST', '/boards', { id: id(80), name: 'Shared, <b>"&"</b>' }], ['max', 'POST', '/boards', { id: id(81), name: 'Alone' }],
+    ['max', 'PUT', `/boards/${id(80)}/people/{ivy}`, { role: 'write' }], ['max', 'POST', '/invites', { name: 'Pat' }], ['max', 'PUT', `/boards/${id(80)}/people/{person}`, { role: 'admin' }], ['max', 'POST', `/boards/${id(80)}/lists`, { id: id(82), name: 'A list' }],
+    ['max', 'POST', `/lists/${id(82)}/cards`, { id: id(83), title: 'By Max', description: 'Max wrote this', assignee: 'me' }], ['ivy', 'POST', `/cards/${id(83)}/comments`, { text: 'Thanks, Max' }], ['max', 'POST', `/cards/${id(83)}/comments`, { text: 'Max again\n\nand more' }], ['ivy', 'PATCH', `/cards/${id(83)}`, { assignee: 'me' }], ['ivy', 'PATCH', `/cards/${id(83)}`, { assignee: 'Max', description: 'Ivy wrote that' }], ['ivy', 'PATCH', `/cards/${id(83)}`, { assignee: '' }],
+    ['max', 'GET', '/me/leaving'], ['ivy', 'GET', '/me/leaving'], ['sam', 'GET', '/me/leaving'], ['', 'GET', '/me/leaving'], ['nobody', 'GET', '/me/leaving'],
+    ['sam', 'POST', '/me/delete', {}], ['sam', 'POST', '/me/delete', { password: 'correct horse battery' }], ['', 'POST', '/me/delete', {}], ['nobody', 'POST', '/me/delete', {}], ['max', 'POST', '/me/delete', { admins: { [id(80)]: id(9) } }], ['max', 'POST', '/me/delete', { admins: { [id(80)]: 7 } }], ['max', 'POST', '/me/delete', { admins: [] }],
+    ['ivy', 'GET', '/me/export'], ['max', 'POST', '/me/delete', { forgetName: true, admins: { [id(80)]: '{ivy}', x: 'y' } }], ['max', 'GET', '/session'], ['ivy', 'GET', `/boards/${id(80)}`], ['ivy', 'GET', `/boards/${id(80)}/activity`], ['ivy', 'GET', `/cards/${id(83)}`], ['ivy', 'GET', `/cards/${id(83)}/history`], ['ivy', 'GET', '/people'],
+    ['sam', 'GET', '/me/export'], ['', 'GET', '/me/export'], ['nobody', 'GET', '/me/export'], ['ivy', 'POST', '/me/delete'], ['ivy', 'POST', '/me/delete', {}], ['ivy', 'GET', '/session'], ['sam', 'GET', '/people'],
   ].map(([who, method, path, body]) => [method, path[0] === '!' ? path.slice(1) : '/api/v1' + path, body, who === 'sam' ? person : who ? { Authorization: '', who } : {}]),
   // Who is busy on a card
   ...[
@@ -163,17 +172,17 @@ async function run(name, port) {
     // So that nothing about who is busy changes again before it is told.
     if (/working$/.test(path) || calmly) await sleep(30)
     calmly = /working$/.test(path)
-    const r = await s.send(method, path, body?.assignee === '{person}' ? { assignee: last.person } : body, { headers, from })
+    const r = await s.send(method, path, body && typeof body === 'object' ? JSON.parse(JSON.stringify(body).replace(/\{(person|ivy)\}/g, (_, x) => last[x])) : body, { headers, from })
     if (r.json?.url && r.json.person) Object.assign(last, { person: r.json.person.id, code: r.json.url.split('/').pop() })
     if (r.json?.older?.from) last.from = r.json.older.from
     if (jar) for (const c of r.headers['set-cookie'] ?? []) { const [name, value] = c.split(';')[0].split('='); if (/Max-Age=0|1970/.test(c)) delete jar[name]; else jar[name] = value }
-    if (['zoe', 'lea'].includes(who) && r.json?.person) last[who] = r.json.person.id
+    if (['zoe', 'lea', 'max', 'ivy'].includes(who) && r.json?.person) last[who] = r.json.person.id
     if (path.endsWith('/people/asks') && r.json?.[0]) last.ask = r.json[0].id
     const boot = /id="boot">(.*?)<\/script>/s.exec(r.text)
-    const h = Object.fromEntries(['content-type', 'boardie-seq', 'cache-control', 'x-content-type-options', 'referrer-policy', 'x-frame-options', 'cross-origin-opener-policy', 'www-authenticate', 'content-security-policy', 'content-encoding'].map((x) => [x, r.headers[x]]))
+    const h = Object.fromEntries(['content-type', 'boardie-seq', 'cache-control', 'x-content-type-options', 'referrer-policy', 'x-frame-options', 'cross-origin-opener-policy', 'www-authenticate', 'content-security-policy', 'content-encoding', 'content-disposition'].map((x) => [x, r.headers[x]]))
     // What is wrong with a body that doesn't fit is worded by a library.
     const worded = r.status >= 400 && r.json?.errors
-    log.push(plain(seen, JSON.stringify({ call: `${method} ${asked} ${JSON.stringify(body)?.slice(0, 200) ?? ''}`, status: r.status, h, json: worded ? 'errors' : sorted(r.json), boot: boot ? sorted(JSON.parse(boot[1])) : undefined, page: r.json ? undefined : r.text.replace(boot?.[0], '').replaceAll(String(port), 'PORT') }).replaceAll(last.code || 'no code yet', 'CODE').replaceAll(`localhost:${port}`, 'HOST')))
+    log.push(plain(seen, JSON.stringify({ call: `${method} ${asked} ${JSON.stringify(body)?.slice(0, 200) ?? ''}`, status: r.status, h, json: worded ? 'errors' : sorted(r.json), boot: boot ? sorted(JSON.parse(boot[1])) : undefined, page: r.json ? undefined : r.headers['content-type'] === 'application/zip' ? JSON.stringify(unzip(r.bytes)).replace(/(picture\\": ?\\")[\w-]{12}/g, '$1KEY') : r.text.replace(boot?.[0], '').replaceAll(String(port), 'PORT') }).replaceAll(last.code || 'no code yet', 'CODE').replaceAll(`localhost:${port}`, 'HOST')))
   }
   await sleep(300)
   ends.forEach((e) => e())
@@ -198,7 +207,7 @@ for (const part of Object.keys(a)) {
   a[part].forEach((x, i) => {
     if (x === b[part][i]) return
     if (++wrong > Number(process.env.SHOW ?? 8)) return
-    const y = b[part][i] ?? '', at = Math.max(0, [...x].findIndex((c, j) => c !== [...y][j]) - 60)
+    const y = b[part][i] ?? '', at = Math.max(0, x.split('').findIndex((c, j) => c !== y[j]) - 60)
     console.log(`\n${part} ${i} ${x.slice(0, 160)}\n  go    …${x.slice(at, at + 260)}\n  ${other}  …${y.slice(at, at + 260)}`)
   })
 }

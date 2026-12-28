@@ -34,6 +34,7 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [ADR-019](adr-019-several-teams.md) | Several teams can share a server and its database, off by default |
 | [ADR-020](adr-020-limits-per-team.md) | A team can be limited in what it stores, and only what is over the limit gets measured |
 | [ADR-021](adr-021-a-share-for-each-person.md) | Each person has a share of the server, and large answers take room from it |
+| [ADR-022](adr-022-confirmed-addresses.md) | With several teams, an email address is confirmed with a code |
 
 ## Product
 

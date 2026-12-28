@@ -3,6 +3,7 @@ package access
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -301,10 +302,11 @@ func (s *Service) Invited(ctx context.Context, code string) (p, by Person, err e
 }
 
 // Joining is what somebody who was invited fills in: an email and password, or the sign-in
-// they just used. Trusted is for a visit from where people pick who they are, which needs neither.
+// they just used. EmailCode is what was sent to the address, when that is needed. Trusted is for a visit from where people pick who they are, which needs neither.
 type Joining struct {
 	Face
 	Email, Password     string
+	EmailCode           string
 	OIDCIssuer, Subject string
 	Trusted             bool
 }
@@ -313,7 +315,8 @@ type Joining struct {
 // was here before only gets a link to be able to sign in, so they always do.
 func NeedsPassword(p Person, trusted bool) bool { return !trusted || !p.Invited() }
 
-// Join lets somebody in with an invite, which then stops working.
+// Join lets somebody in with an invite, which then stops working. It returns ErrEmailed when the
+// address has to be confirmed first.
 func (s *Service) Join(ctx context.Context, code string, j Joining) (Person, error) {
 	who, _, err := s.Invited(ctx, code)
 	if err != nil {
@@ -328,7 +331,7 @@ func (s *Service) Join(ctx context.Context, code string, j Joining) (Person, err
 			return Person{}, err
 		}
 	}
-	return s.update(ctx, who.ID, func(ctx context.Context, p *Person) error {
+	p, err := s.update(ctx, who.ID, func(ctx context.Context, p *Person) error {
 		// Again, now that nobody else can use it.
 		if _, _, err := s.Invited(ctx, code); err != nil {
 			return err
@@ -343,6 +346,11 @@ func (s *Service) Join(ctx context.Context, code string, j Joining) (Person, err
 		if err != nil {
 			return err
 		}
+		if email != "" {
+			if err := s.confirmed(ctx, *p, email, j.EmailCode); err != nil {
+				return err
+			}
+		}
 		p.PersonRef, p.Named = r, true
 		p.Email, p.PasswordHash, p.OIDCIssuer, p.OIDCSubject = email, secret, j.OIDCIssuer, j.Subject
 		if err := s.store.SetInvite(ctx, p.ID, nil, nil); err != nil {
@@ -354,6 +362,10 @@ func (s *Service) Join(ctx context.Context, code string, j Joining) (Person, err
 		}
 		return s.tell(ctx, p.Actor(), "person.changed", core.Set("person", p.ID, p.PersonRef))
 	})
+	if errors.Is(err, errNoCode) {
+		err = s.sendCode(ctx, who, email)
+	}
+	return p, err
 }
 
 // Remove ends somebody's access at once, and that of their agents. What they wrote stays, and

@@ -39,7 +39,8 @@ type Service struct {
 	// Text is for everything that a team writes. nil is no limit.
 	Text *limits.Limit
 
-	guesses  guesses
+	guesses, wrongCodes, mails tally
+
 	mu       sync.Mutex
 	mailedAt map[core.ID]time.Time // the last reset link of each person
 }
@@ -53,7 +54,8 @@ type Boards interface {
 }
 
 func NewService(store Store, tx core.Transactor, journal core.Journal, boards Boards, mailer Mailer, baseURL string) *Service {
-	return &Service{store: store, tx: tx, journal: journal, boards: boards, mailer: mailer, baseURL: baseURL, mailedAt: map[core.ID]time.Time{}}
+	return &Service{store: store, tx: tx, journal: journal, boards: boards, mailer: mailer, baseURL: baseURL, mailedAt: map[core.ID]time.Time{},
+		guesses: tally{every: guessTime}, wrongCodes: tally{every: perDay}, mails: tally{every: perDay}}
 }
 
 // CanEmail says whether password resets can be sent by email.
@@ -153,7 +155,7 @@ func (s *Service) setUp(ctx context.Context, a Account, p Person) (Person, error
 
 // AddPassword gives the actor an email and password. The caller signs their browser back in.
 // The owner can change the sign-in settings with it, as in SetSignIn: it is both or neither.
-func (s *Service) AddPassword(ctx context.Context, email, password string, v *LocalSignIn, hiddenIsLocal *bool) (p Person, err error) {
+func (s *Service) AddPassword(ctx context.Context, email, code, password string, v *LocalSignIn, hiddenIsLocal *bool) (p Person, err error) {
 	if email, err = CleanEmail(email); err != nil {
 		return p, err
 	}
@@ -162,7 +164,7 @@ func (s *Service) AddPassword(ctx context.Context, email, password string, v *Lo
 		return p, err
 	}
 	err = s.tx.InTx(ctx, func(ctx context.Context) error {
-		if p, err = s.addPassword(ctx, email, hash); err != nil || v == nil && hiddenIsLocal == nil {
+		if p, err = s.addPassword(ctx, email, code, hash); err != nil || v == nil && hiddenIsLocal == nil {
 			return err
 		}
 		if _, err := s.asOwner(ctx); err != nil {
@@ -170,15 +172,21 @@ func (s *Service) AddPassword(ctx context.Context, email, password string, v *Lo
 		}
 		return s.SetSignIn(ctx, v, hiddenIsLocal)
 	})
+	if errors.Is(err, errNoCode) {
+		err = s.sendCode(ctx, p, email)
+	}
 	return p, err
 }
 
-func (s *Service) addPassword(ctx context.Context, email, hash string) (Person, error) {
+func (s *Service) addPassword(ctx context.Context, email, code, hash string) (Person, error) {
 	return s.updateMe(ctx, func(ctx context.Context, p *Person) error {
 		if p.PasswordHash != "" {
 			return core.Conflict("There is already an email and password. Sign in with them.")
 		}
 		if err := s.mustKnow(ctx, *p); err != nil {
+			return err
+		}
+		if err := s.confirmed(ctx, *p, email, code); err != nil {
 			return err
 		}
 		p.Email, p.PasswordHash = email, hash

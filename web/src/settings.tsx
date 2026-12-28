@@ -14,7 +14,7 @@ import { canEdit, loadAgents, loadPeople, online, problem, repo, run, session, s
 import { seasonal, setSeasonal } from './seasons'
 import { setTheme, theme, type Theme } from './theme'
 import { copy, toast } from './toast'
-import type { Agent, Ask, Invite, Me, PersonRef, Session, SignInSettings, Somebody, Updates } from './types'
+import type { Agent, Ask, Confirming, Invite, Me, PersonRef, Session, SignInSettings, Somebody, Updates } from './types'
 import { logos, pictures } from './faces'
 import { Act, Down, Edit, Face, focus, icon, later, list, Mug, Opener, plural, Pop, question, saving, State, useLeave, Wait, when, Seg, Join } from './ui'
 
@@ -202,6 +202,13 @@ function AgentLine({ a }: { a: Agent }) {
 
 export const Email = ({ value, set, first }: { value: string; set: (v: string) => void; first?: boolean }) => <div><label class="l" for="ie">Email</label><input class="field" id="ie" type="email" autocomplete="username" ref={first ? focus : undefined} value={value} onInput={(e) => set(e.currentTarget.value)} /></div>
 export const Password = ({ value, set, fresh, first, id = 'ip', label = 'Password', hint = '' }: { value: string; set: (v: string) => void; /** One to choose. */ fresh?: boolean; first?: boolean; id?: string; label?: string; hint?: string }) => <div><label class="l" for={id}>{label}</label><input class="field" id={id} type="password" autocomplete={fresh ? 'new-password' : 'current-password'} ref={first ? focus : undefined} value={value} onInput={(e) => set(e.currentTarget.value)} />{fresh && <p class="hint under">At least 10 characters.{hint}</p>}</div>
+
+/** The code that was sent to an email address, before that address counts. */
+export function EmailCode({ value, set, again }: { value: string; set: (v: string) => void; again: () => Promise<unknown> }) {
+  const [sent, setSent] = useState(false)
+  return <div><label class="l" for="ic">Code</label><input class="field digits" id="ic" inputMode="numeric" autocomplete="one-time-code" maxLength={12} ref={focus} value={value} onInput={(e) => set(e.currentTarget.value)} /><p class="hint under" role="status">{sent ? 'It was sent again.' : 'It can take a minute, and may be in your spam.'} <button class="link" type="button" onClick={async () => { setSent(false); if (await again()) setSent(true) }}>Send it again</button></p></div>
+}
+export const typeCode = 'Type the code from the email.', codeSent = (email: string) => <>Type the code that was sent to <strong>{email.trim()}</strong>. It works for 30 minutes.</>
 
 export function useForm() {
   const [error, setError] = useState(''), [busy, setBusy] = useState(false)
@@ -516,17 +523,22 @@ function Gravatar({ email: own, close }: { email: string | undefined; close: () 
 
 /** `first` is for what can only change once this is there. */
 function AddPassword({ first, close, leave, done }: { /** What only works with a way to sign in, so it is saved together with that. */ first?: Partial<SignInSettings>; close: () => void; leave: () => void; done: () => void }) {
-  const [email, setEmail] = useState(''), [password, setPassword] = useState('')
-  const { send, busy, alert } = useForm()
+  const [email, setEmail] = useState(''), [password, setPassword] = useState(''), [sent, setSent] = useState(false), [code, setCode] = useState('')
+  const { send, busy, setError, alert } = useForm()
+  const add = (emailCode?: string) => send(() => call<Confirming>('PUT', '/password', { email, password, emailCode, ...first })), back = () => { setSent(false); setError('') }
+  const save = async () => {
+    if (sent && !code.trim()) return setError(typeCode)
+    const r = await add(sent ? code : undefined)
+    if (r?.data.emailed) { setCode(''); setSent(true) } else if (r) { setMe({ hasPassword: true }); done(); close(); toast('Email and password added', 'done') }
+  }
   if (!session.value.person!.trusted) return <Box close={close}><Vouch /></Box>
   return (
     <Box close={close} leave={leave}>
-      <p>{first ? 'First add an email and password for yourself, so that you can still get in. Your choice is saved with them.' : 'With these you can sign in from any network. From then on, each new device asks for them, also on your local network.'}</p>
-      <form class="stack" onSubmit={async (e) => { e.preventDefault(); if (await send(() => call('PUT', '/password', { email, password, ...first }))) { setMe({ hasPassword: true }); done(); close(); toast('Email and password added', 'done') } }}>
-        <Email value={email} set={setEmail} first />
-        <Password value={password} set={setPassword} fresh />
+      <p>{sent ? codeSent(email) : first ? 'First add an email and password for yourself, so that you can still get in. Your choice is saved with them.' : 'With these you can sign in from any network. From then on, each new device asks for them, also on your local network.'}</p>
+      <form class="stack" onSubmit={(e) => { e.preventDefault(); save() }}>
+        {sent ? <EmailCode value={code} set={setCode} again={add} /> : <><Email value={email} set={setEmail} first /><Password value={password} set={setPassword} fresh /></>}
         {alert}
-        <div class="acts"><button class="btn" type="submit" {...saving(busy)}>Add</button>{first && <button class="btn sec" type="button" onClick={close}>Cancel</button>}</div>
+        <div class="acts"><button class="btn" type="submit" {...saving(busy)}>Add</button>{sent && <button class="btn sec" type="button" onClick={back}>Back</button>}{first && <button class="btn sec" type="button" onClick={close}>Cancel</button>}</div>
       </form>
     </Box>
   )

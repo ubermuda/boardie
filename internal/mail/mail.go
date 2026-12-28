@@ -73,7 +73,11 @@ func (m *Mailer) message(to string, e core.Email) (*gomail.Msg, error) {
 	_, domain, _ := strings.Cut(msg.GetFrom()[0].Address, "@")
 	msg.SetMessageIDWithValue(rand.Text() + "@" + domain)
 	msg.Subject(e.Subject)
-	msg.SetBodyString(gomail.TypeTextPlain, e.Text+"\n\n"+e.Button+":\n"+e.Link+"\n\n"+e.Note+"\n\nSent by Boardie at "+m.home+"\n")
+	do := e.Button + ":\n" + e.Link
+	if e.Code != "" {
+		do = e.Code
+	}
+	msg.SetBodyString(gomail.TypeTextPlain, e.Text+"\n\n"+do+"\n\n"+e.Note+"\n\nSent by Boardie at "+m.home+"\n")
 
 	look := struct {
 		core.Email

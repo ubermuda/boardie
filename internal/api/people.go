@@ -316,7 +316,7 @@ func (s *Server) peopleRoutes(api huma.API) {
 			trusted, err := s.trusts(ctx, visitor(ctx))
 			return invited{Name: p.Name, Color: p.Color, By: by.Name, NeedsPassword: access.NeedsPassword(p, trusted)}, err
 		})
-	do(api, slow(open(operation("POST", "/invites/{code}/join", "join", inSession, "Come in with an invite", "The link stops working. Starts a browser session."))),
+	add(api, slow(open(operation("POST", "/invites/{code}/join", "join", inSession, "Come in with an invite", "The link stops working. Starts a browser session, unless the email address has to be confirmed first."))),
 		func(ctx context.Context, in *struct {
 			ByCode
 			Body struct {
@@ -324,17 +324,15 @@ func (s *Server) peopleRoutes(api huma.API) {
 				Color    string `json:"color,omitempty" enum:"blue,rose,green,violet,teal,orange,amber,lime"`
 				Email    string `json:"email,omitempty" maxLength:"254" doc:"Not needed when needsPassword is false, and neither is the password"`
 				Password string `json:"password,omitempty" maxLength:"1000"`
+				EmailCode
 			}
-		}) error {
+		}) (confirming, error) {
 			trusted, err := s.trusts(ctx, visitor(ctx))
 			if err != nil {
-				return err
+				return confirming{}, err
 			}
-			p, err := s.Access.Join(ctx, in.Code, access.Joining{Face: access.Face{Name: in.Body.Name, Color: in.Body.Color}, Email: in.Body.Email, Password: in.Body.Password, Trusted: trusted})
-			if err != nil {
-				return err
-			}
-			return s.startSession(ctx, p)
+			p, err := s.Access.Join(ctx, in.Code, access.Joining{Face: access.Face{Name: in.Body.Name, Color: in.Body.Color}, Email: in.Body.Email, Password: in.Body.Password, EmailCode: in.Body.Code, Trusted: trusted})
+			return s.startConfirmed(ctx, p, err)
 		})
 
 	type OnBoard struct {

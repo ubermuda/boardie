@@ -1,5 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 307" width="500" height="307">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 532 339" width="532" height="339">
 <style>text { font: 13px -apple-system, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; fill: #59636e } .title { font-size: 14px; font-weight: 600; fill: #1f2328 } .name { text-anchor: end } .us { font-weight: 600; fill: #1f2328 }</style>
+<rect x="-15.5" y="-15.5" width="531" height="338" rx="6" fill="#ffffff" stroke="#d1d9e0"/>
 <text x="0" y="18" class="title">Download of a first visit, 50 cards</text>
 <text x="170" y="50" class="name us">Boardie, SQLite</text><path d="M180 38h2.8a2.792897519506421 2.792897519506421 0 0 1 2.792897519506421 2.792897519506421v8.414204960987158a2.792897519506421 2.792897519506421 0 0 1 -2.792897519506421 2.792897519506421h-2.8z" fill="#5370ac"/><text x="192.6" y="50" class="us">132 KB</text>
 <text x="170" y="75" class="name us">Boardie, PostgreSQL</text><path d="M180 63h2.8a2.793319633709582 2.793319633709582 0 0 1 2.793319633709582 2.793319633709582v8.413360732580836a2.793319633709582 2.793319633709582 0 0 1 -2.793319633709582 2.793319633709582h-2.8z" fill="#5370ac"/><text x="192.6" y="75" class="us">132 KB</text>

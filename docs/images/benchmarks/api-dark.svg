@@ -1,5 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 632" width="500" height="632">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 532 664" width="532" height="664">
 <style>text { font: 13px -apple-system, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; fill: #9198a1 } .title { font-size: 14px; font-weight: 600; fill: #f0f6fc } .name { text-anchor: end } .us { font-weight: 600; fill: #f0f6fc }</style>
+<rect x="-15.5" y="-15.5" width="531" height="663" rx="6" fill="#0d1117" stroke="#3d444d"/>
 <text x="0" y="18" class="title">Add a card, 1,000 cards</text>
 <text x="170" y="50" class="name us">Boardie, SQLite</text><path d="M180 38h1.0a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-1.0z" fill="#8fa8dc"/><text x="189.0" y="50" class="us">3 ms</text>
 <text x="170" y="75" class="name">Vikunja, SQLite</text><path d="M180 63h1.1a1.0884961082721747 1.0884961082721747 0 0 1 1.0884961082721747 1.0884961082721747v11.823007783455651a1.0884961082721747 1.0884961082721747 0 0 1 -1.0884961082721747 1.0884961082721747h-1.1z" fill="#565e6c"/><text x="189.2" y="75" class="">4 ms</text>

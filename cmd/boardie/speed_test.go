@@ -42,7 +42,8 @@ func TestSpeedAndMemory(t *testing.T) {
 	l.Close()
 	base := "http://" + addr
 	cmd := exec.CommandContext(t.Context(), bin)
-	cmd.Env = append(os.Environ(), "BOARDIE_URL="+base, "BOARDIE_LISTEN="+addr, "BOARDIE_DATABASE_URL="+dbtest.URL(t), "BOARDIE_FILES="+t.TempDir(), "BOARDIE_REQUESTS_PER_MINUTE=1000000")
+	cmd.Env = append(os.Environ(), "BOARDIE_URL="+base, "BOARDIE_LISTEN="+addr, "BOARDIE_DATABASE_URL="+dbtest.URL(t), "BOARDIE_FILES="+t.TempDir(), "BOARDIE_REQUESTS_PER_MINUTE=1000000",
+		"BOARDIE_TEAM_FILES_MB=1000", "BOARDIE_TEAM_TEXT_MB=1000")
 	var log bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &log, &log
 	if err := cmd.Start(); err != nil {

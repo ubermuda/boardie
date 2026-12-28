@@ -16,6 +16,7 @@ import (
 	"gocloud.dev/gcerrors"
 
 	"github.com/ubermuda/boardie/internal/core"
+	"github.com/ubermuda/boardie/internal/limits"
 )
 
 // Attachment is a file on a card.
@@ -42,6 +43,12 @@ type Store interface {
 	CardsWithAttachments(ctx context.Context, after core.ID) ([]core.ID, error)
 	DeleteCardAttachments(ctx context.Context, card core.ID) error
 	UsedFileKeys(ctx context.Context, keys []string) ([]string, error)
+	// CardsGone lists some cards that no longer exist, but still have files whose key starts
+	// with prefix.
+	CardsGone(ctx context.Context, prefix string) ([]core.ID, error)
+	// FilesSize adds up the files on all cards of a team, with some bytes more for each file
+	// and each preview.
+	FilesSize(ctx context.Context, owner core.ID, file, preview int64) (int64, error)
 	// InstallID is never the same in two databases, unless one is a backup of the other.
 	InstallID(ctx context.Context) (core.ID, error)
 }
@@ -64,22 +71,29 @@ type Service struct {
 	bin   string // where they go when nothing uses them any more
 	most  int64  // bytes
 	turn  chan struct{}
+	team  *limits.Limit // for all files of a team
+	trash *limits.Kept  // and for what they removed
 }
 
-func NewService(ctx context.Context, store Store, tx core.Transactor, cards Cards, files *blob.Bucket, mostMB int64) (*Service, error) {
+// NewService takes the most for one file, and for all files of a team. 0 is no limit for those.
+func NewService(ctx context.Context, store Store, tx core.Transactor, cards Cards, files *blob.Bucket, mostMB, teamMB int64) (*Service, error) {
 	id, err := store.InstallID(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return &Service{
+	s := &Service{
 		store: store, tx: tx, cards: cards, files: files, most: mostMB << 20, turn: make(chan struct{}, 1),
 		own: under + string(id) + "/", bin: trash + string(id) + "/",
-	}, nil
+	}
+	full := core.TooLarge("There is no room for this file. All files together can take %s. Remove some first.", limits.MB(teamMB))
+	s.team, s.trash = limits.New(teamMB<<20, full, s.measure), limits.NewKept(teamMB<<20, s.trimTrash)
+	return s, nil
 }
 
-// The files of an install are in attachments/<its ID>/. Another database, such as an
+// The files of an install are in attachments/<its ID>/<owner>/. Another database, such as an
 // empty or an old one, can be started with the same files. It has another ID, so it
-// leaves alone what it doesn't know. Files from before 0.13 have no ID in their key, and
+// leaves alone what it doesn't know. The owner tells whose a file is
+// once its card is gone, and is missing in older keys. Files from before 0.13 have no ID in their key, and
 // nobody knows whose they are, so they only go together with their attachment.
 //
 // Nothing is deleted at once: it waits in trash/<ID of who put it there>/<key>.
@@ -89,6 +103,11 @@ const (
 
 	keepFresh = 24 * time.Hour      // for a file that nothing uses yet
 	keepTrash = 30 * 24 * time.Hour // for a file that nothing uses any more
+
+	// What a file and a preview take besides the size of the file. The disk gives out blocks
+	// of 4 KB, and most previews are smaller than this.
+	perFile    = 4 << 10
+	perPreview = 32 << 10
 )
 
 func previewKey(key string) string { return key + ".preview.jpg" }
@@ -131,7 +150,11 @@ func (s *Service) Add(ctx context.Context, card core.ID, id *core.ID, name strin
 	if card, err = s.cards.CheckCard(ctx, card); err != nil {
 		return a, err
 	}
-	a = Attachment{CardID: card, Name: cleanName(name), Size: size, CreatedAt: core.Now(), Key: s.own + string(core.NewID())}
+	actor, err := core.ActorFrom(ctx)
+	if err != nil {
+		return a, err
+	}
+	a = Attachment{CardID: card, Name: cleanName(name), Size: size, CreatedAt: core.Now(), Key: s.ofTeam(actor.OwnerID) + string(core.NewID())}
 	if a.ID, err = core.OrNew(id); err != nil {
 		return a, err
 	}
@@ -147,8 +170,17 @@ func (s *Service) Add(ctx context.Context, card core.ID, id *core.ID, name strin
 	if _, err = file.Seek(0, io.SeekStart); err != nil {
 		return a, err
 	}
+	takes := size + perFile
+	if IsPicture(a.Type) {
+		takes += perPreview
+	}
+	done, err := s.team.Take(ctx, actor.OwnerID, takes)
+	if err != nil {
+		return a, err
+	}
 	kept := false
 	defer func() {
+		done(kept)
 		if !kept {
 			s.undo(ctx, a)
 		}
@@ -247,6 +279,11 @@ func (s *Service) remove(ctx context.Context, a Attachment) {
 			slog.Warn("putting a file in the trash failed", "file", k, "error", err)
 		}
 	}
+	if owner := s.teamOf(a.Key); owner != "" {
+		if err := s.trash.Added(ctx, owner, a.Size+int64(len(keys))*perFile); err != nil {
+			slog.Warn("removing old files from the trash failed", "error", err)
+		}
+	}
 }
 
 // move is a copy, so the file counts as new in its new place. One that isn't there is
@@ -309,18 +346,26 @@ func (s *Service) sweepCards(ctx context.Context) error {
 			if slices.Contains(there, c) {
 				continue
 			}
-			gone, err := s.store.Attachments(ctx, c)
-			if err != nil {
+			if err := s.dropFiles(ctx, c); err != nil {
 				return err
-			}
-			if err := s.store.DeleteCardAttachments(ctx, c); err != nil {
-				return err
-			}
-			for _, a := range gone {
-				s.remove(ctx, a)
 			}
 		}
 	}
+}
+
+// dropFiles removes the attachments of a deleted card.
+func (s *Service) dropFiles(ctx context.Context, card core.ID) error {
+	gone, err := s.store.Attachments(ctx, card)
+	if err != nil {
+		return err
+	}
+	if err := s.store.DeleteCardAttachments(ctx, card); err != nil {
+		return err
+	}
+	for _, a := range gone {
+		s.remove(ctx, a)
+	}
+	return nil
 }
 
 // original is the key that a file had before it went in the trash.

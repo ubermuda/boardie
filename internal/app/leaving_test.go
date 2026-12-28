@@ -246,7 +246,11 @@ func (in *install) rows() map[string]int {
 	all := map[string]int{}
 	for _, table := range strings.Fields("people pictures reset_links browsers agents boards board_codes board_people lists cards checklists checklist_items comments card_history attachments events event_things unseen oauth_grants") {
 		n := 0
-		if err := tx.QueryRow("SELECT count(*) FROM " + table).Scan(&n); err != nil {
+		from := table
+		if table == "events" { // the changes to the seats belong to no team
+			from += " WHERE owner_id <> '00000000-0000-0000-0000-000000000000'"
+		}
+		if err := tx.QueryRow("SELECT count(*) FROM " + from).Scan(&n); err != nil {
 			in.t.Fatal(err)
 		}
 		all[table] = n
@@ -272,8 +276,7 @@ func gone(t *testing.T) (in *install, us *team, check func()) {
 		}
 		after := in.rows()
 		for table, n := range before {
-			// One event says that there are more seats, and belongs to no team.
-			if table != "events" && after[table] != n || after[table] > n+2 {
+			if after[table] != n {
 				t.Errorf("%s: %d, not %d", table, after[table], n)
 			}
 		}

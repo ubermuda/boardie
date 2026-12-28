@@ -335,12 +335,13 @@ function staleSummaries() {
   summariesStale = true
   if (watching && !staleTimer) staleTimer = window.setTimeout(() => { staleTimer = 0; until(loadBoards) }, 200)
 }
-let watching = false
+/** How many parts of the screen show the boards, such as the page and the menu on the bird. */
+let watching = 0
 /** Keeps the overview fresh while it is on screen. */
 export function watchBoards() {
-  watching = true
+  watching++
   until(loadBoards)
-  return () => { watching = false }
+  return () => { watching-- }
 }
 
 const touches = new Map<string, ReturnType<typeof setTimeout>>()

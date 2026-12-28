@@ -68,7 +68,7 @@ body:not(.dragging) .card:active { background: color-mix(in oklab, var(--act) 9%
 
 /* The bar */
 .top { --hover: light-dark(#0000000f, #ffffff1a); position: relative; z-index: 20; flex: none; display: flex; align-items: center; gap: 6px; padding: calc(6px + env(safe-area-inset-top)) max(12px, var(--right)) 6px max(12px, var(--left)); background: light-dark(#fff, #1c1f25); border-bottom: 1px solid light-dark(#0000001a, #ffffff1a) }
-.top > .home { padding: 0 6px; margin: 0 -6px 0 6px; gap: 16px; font-size: 18px; font-weight: 750 } .top .bm > .bn { padding-left: 10px }
+.top > .home { padding: 0 6px; margin: 0 -6px 0 6px; gap: 16px; font-size: 18px; font-weight: 750 } .top .bm > .bn { padding-left: 10px } .home > svg + svg { margin-left: -12px; color: var(--soft) } .top > .back { flex: 0 1 auto; min-width: 0; padding-left: 10px; font-size: 16px } .back svg { flex: none; color: var(--soft) }
 .pair { display: flex; align-items: center; gap: 14px; color: var(--soft) } .pair span { display: grid } .pair .good { color: var(--good) } .pair .bad { color: var(--bad) } .pair i { display: grid; place-items: center; width: 52px; height: 52px; border-radius: var(--r-card); background: #ffe08a; color: #14171c }
 .logo { flex: none; fill: light-dark(#5370ac, #93a9d6) } .logo path + path { fill: light-dark(#a9bce0, #536894) }
 .top > a, .top > button, .bn { min-height: 40px; padding: 0 12px; border-radius: var(--r-button); font-weight: 600; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; text-decoration: none; flex: none }
@@ -262,7 +262,7 @@ button.sum:active { opacity: .6 }
   /* A row of icons under the title, and no sidebar. */
   .does.numbers [data-n]::before { right: 1px; top: 1px; width: 14px; height: 14px; font-size: 11px; line-height: 14px }
   .two, .two.strip { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); padding: 0 } .body { grid-area: 2 / 1; padding: 10px 18px 24px } .does { grid-area: 1 / 1; padding: 0 18px 10px } .does, .tools { display: flex; gap: 8px } .tools, .does .choose { flex: 1 } .does > .btn, .tools > .btn { width: 40px; flex: none } .fit { display: none } .does > .btn > span, .tools > .btn > span { position: absolute; opacity: 0 } .strip .choose .btn > .cut { opacity: 1 } .strip .choose .mark { position: static; margin: 0 1px } .strip .choose .dot:has(~ .mark) { visibility: visible }
-  .top > .wide, .top .tag > span { display: none } .top > .with { padding: 0 4px } .ct { padding: 14px 12px 8px 20px } .give { padding-inline: 20px; margin-top: 0 } .note { margin-inline: 18px } .top { gap: 0; padding-inline: 6px } .top > .home { gap: 10px } .top > a, .top > button, .bn { padding: 0 9px }
+  .top > .wide, .top .tag > span { display: none } .top > .with { padding: 0 4px } .ct { padding: 14px 12px 8px 20px } .give { padding-inline: 20px; margin-top: 0 } .note { margin-inline: 18px } .top { gap: 0; padding-inline: 6px } .top > .home { gap: 10px } .home > svg + svg { margin-left: -6px } .top > a, .top > button, .bn { padding: 0 9px }
   .kh { flex-wrap: wrap } .kh .field.bare { flex-basis: calc(100% - 26px) } .kh .hint { margin-right: auto } .kh .mark { order: 1 } .kh .btn { order: 2 }
   .lists { padding: 12px 12px max(12px, var(--low)); gap: 12px }
   /* A swipe ends with an open list at the edge. drag.ts turns that off while something is held.

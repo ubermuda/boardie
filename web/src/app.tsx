@@ -77,7 +77,7 @@ function Bar({ board, at }: { board: string | undefined; at: string }) {
   const on = (k: string) => at === k ? 'page' as const : undefined
   return (
     <header class="top">
-      <Switcher board={board} />
+      <Switcher board={board} at={at} />
       {board && <BoardMenu key={board} id={board} />}
       <div class="gap" />
       {seasonal.value && !season() && <button class="flake" aria-label="Let it snow" aria-pressed={snowing.value} data-tip="Let it snow" onClick={toggleSnow}><Flake /></button>}

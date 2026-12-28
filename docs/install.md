@@ -215,6 +215,16 @@ boards, and codes, and sees nothing of the others.
   the app, because they are about the whole server.
 - An email address, or an account of an OpenID Connect provider, can be in one team.
 - `boardie reset-password` needs an email address.
+- To delete a team for good, with all of its people, boards, and files, give the email address of
+  anybody on it. The first command only shows who is on the team:
+
+  ```sh
+  docker compose exec app boardie delete-team linda@example.com
+  docker compose exec app boardie delete-team linda@example.com --yes
+  ```
+
+  It stays in the backups you made before. When the last person on a team deletes their account
+  in the settings, the team is deleted by itself.
 
 ### Limits on what a team stores
 

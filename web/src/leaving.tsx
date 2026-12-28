@@ -9,7 +9,7 @@ import type { Leaving } from './types'
 import { icon, list, Opener, saving, Wait } from './ui'
 
 const Bin = icon(Trash2)
-const Download = () => <a class="btn sm sec" data-plain download href="/api/v1/me/export">Download</a>
+const Download = ({ all }: { all?: boolean }) => <a class="btn sm sec" data-plain download href="/api/v1/me/export">Download{all && ' your data'}</a>
 
 export function Farewell() {
   const { person, teams } = session.value, [open, setOpen] = useState(false), button = useRef<HTMLButtonElement>(null)
@@ -36,11 +36,10 @@ function Delete({ close }: { close: () => void }) {
   }
   return (
     <Box close={close}>
-      <h3>{team ? 'Delete your account and your team?' : 'Delete your account?'}</h3>
       <div class="md"><ul>
         <li>Your {hasPassword && 'email address, password, '}picture, agents, and scripts are deleted right away. There is no way back.</li>
-        {team && <li>Nobody else is on your team, so everything on it goes too.</li>}
-        {deleted.length > 0 && <li>{deleted.length > 1 ? 'These boards are' : 'This board is'} deleted, because nobody else is on {deleted.length > 1 ? 'them' : 'it'}: <strong>{list(deleted)}</strong>.</li>}
+        {team ? <li>Nobody else is on your team, so everything on it is deleted too{deleted.length > 0 && <>: <strong>{list(deleted)}</strong></>}.</li>
+          : deleted.length > 0 && <li>{deleted.length > 1 ? 'These boards are' : 'This board is'} deleted, because nobody else is on {deleted.length > 1 ? 'them' : 'it'}: <strong>{list(deleted)}</strong>.</li>}
         {passed.map((p, i) => <li key={i}>{p.to} becomes an admin of <strong>{p.board}</strong>.</li>)}
         {stays && <li>What you wrote on the boards of others stays there.</li>}
         {invited.length > 0 && <li>{list(invited)} can’t come in with your link any more.</li>}
@@ -49,7 +48,7 @@ function Delete({ close }: { close: () => void }) {
         {stays && <Tick on={forgetName} set={setForget} label="Take my name off what stays" hint="It says “Someone who left” instead." />}
         {hasPassword && <><input type="text" autocomplete="username" hidden /><Password value={password} set={setPassword} first /></>}
         {alert}
-        <div class="acts wraps"><button class="btn danger" type="submit" {...saving(busy)}>{team ? 'Delete everything' : 'Delete your account'}</button><Download /></div>
+        <div class="acts wraps"><button class="btn danger" type="submit" {...saving(busy)}>{team ? 'Delete everything' : 'Delete your account'}</button><Download all /></div>
       </form>
     </Box>
   )

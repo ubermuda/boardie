@@ -37,6 +37,7 @@ const lobby = @import("lobby.zig");
 const Connection = lobby.Connection;
 const Spares = @import("spares.zig");
 const updates = @import("updates.zig");
+const beta = @import("beta.zig");
 const storage = @import("storage.zig");
 const reference = @import("reference.zig");
 const Mailer = @import("mail.zig").Mailer;
@@ -100,6 +101,9 @@ pub const Visitor = struct {
 const Session = struct {
     /// Several teams use this server, and nobody sees anything of another one.
     teams: ?bool = null,
+    /// How many people everybody on a team can invite, and how many can be on a board, if there is a limit.
+    invitesEach: ?u32 = null,
+    boardPeople: ?u32 = null,
     state: enum { setup, @"signed-out", who, open } = .@"signed-out",
     person: ?Me = null,
     people: ?[]const Who = null,
@@ -472,6 +476,7 @@ const Route = enum {
     @"PATCH /items/*",
     @"DELETE /items/*",
     @"POST /cards/*/comments",
+    @"GET /seats",
     @"GET /updates",
     @"PATCH /updates",
     @"POST /updates/check",
@@ -494,6 +499,7 @@ const Route = enum {
             .@"POST /people/*/pick",
             .@"GET /people/*/picture/*",
             .@"GET /invites/*",
+            .@"GET /seats",
             .@"POST /invites/*/join",
             .@"POST /oidc/start",
             .@"POST /password/forgot",
@@ -641,6 +647,7 @@ pub const App = struct {
     network: network.Network,
     boards: boards.Boards,
     access: access.Access,
+    beta: beta.Beta,
     requests: Limit,
     guesses: Limit,
     arrivals: Limit,
@@ -714,8 +721,9 @@ pub const App = struct {
                 .proxies = config.proxies,
                 .gateways = if (config.only_local) &.{} else try network.gateways(a, io),
             },
-            .boards = .{ .db = undefined, .hub = try .init(gpa) },
+            .boards = .{ .db = undefined, .hub = try .init(gpa), .most_people = config.board_people },
             .access = undefined,
+            .beta = .{ .b = &app.boards, .teams = config.teams, .each = config.beta_invites_each },
             .attachments = undefined,
             .updates = undefined,
             .mailer = if (config.smtp) |smtp| .{ .smtp = smtp, .home = config.url, .host = config.hostname } else null,
@@ -734,7 +742,7 @@ pub const App = struct {
         app.boards.text = .init(gpa, config.team_text_mb, try r.print("There is no room for this. All boards together can have {s} of text. Archive and delete some cards first.", .{try storage.size(a, config.team_text_mb)}));
         app.boards.events = .init(gpa, config.team_text_mb);
         app.boards.signs = .{ .gpa = gpa, .hub = &app.boards.hub };
-        app.access = .{ .b = &app.boards, .cookies = try access.Access.secret(&app.boards, &r, "browsers"), .issuer = if (config.oidc) |o| o.issuer else "", .teams = config.teams };
+        app.access = .{ .b = &app.boards, .cookies = try access.Access.secret(&app.boards, &r, "browsers"), .issuer = if (config.oidc) |o| o.issuer else "", .teams = config.teams, .door = app.beta.door() };
         if (app.mailer) |*x| app.access.mailer = x;
         if (config.teams) app.access.codes = try access.Access.secret(&app.boards, &r, "email-codes");
         if (try app.access.misfit(&r)) |why| {
@@ -778,6 +786,11 @@ pub const App = struct {
         // Each connection is an open file. Some have to be left for everything else.
         const files = openFiles() -| 200;
         app.streams_most = @min(max_streams, files / 2);
+        if (app.config.teams) {
+            const some = @min(beta.Watch.crowd, app.streams_most / 4);
+            app.streams_most -= some;
+            try app.beta.start(app, all, some);
+        }
         app.lobby = try .start(app, all, @min(max_waiting, files / 2));
         try all.concurrent(app.io, accept, .{ app, server });
         try all.concurrent(app.io, tidy, .{app});
@@ -1095,6 +1108,15 @@ pub const App = struct {
         if (build.testing and eql(u8, path, "/testing")) {
             try app.testing(&r, query);
             return request.respond(204, "", &.{});
+        }
+        // A page on another site can read the seats too. They say nothing about anybody.
+        if (beta.tells(path)) try r.header("access-control-allow-origin", "*");
+        if (method == .GET and beta.follows(path)) {
+            var c = app.enter(&r, "GET", query, h, "", peer) catch |e| return failure(&r, &request, e);
+            const f = app.beta.watch.follow(&c) catch |e| return failure(&r, &request, e);
+            request.leaveUnread();
+            try app.beta.watch.greet(f, &r, http, request.safe, out.c);
+            return error.Taken;
         }
         if (method == .GET and eql(u8, path, "/api/v1/events")) {
             const s = app.follow(&r, h, query, peer) catch |e| return failure(&r, &request, e);
@@ -1706,7 +1728,7 @@ pub const App = struct {
     }
 
     /// Refuses whoever isn't known, or whose key was refused, for the reason that is in the request.
-    fn stranger(r: *Request) E {
+    pub fn stranger(r: *Request) E {
         if (r.message.len == 0) r.fail(401, "Sign in, or use a valid key.", .{}) catch {};
         if (r.status == 401) try r.header("www-authenticate", "Bearer");
         return error.Known;
@@ -1944,6 +1966,7 @@ pub const App = struct {
                 try c.app.attachments.delete(r, actor, c.client(), id);
                 return .{ .status = 204 };
             },
+            .@"GET /seats" => return beta.get(c),
             .@"POST /cards/*/comments" => return change.save(Tx.createComment, .{ id, try take(m.NewText, r, body) }),
             .@"PATCH /comments/*" => return change.save(Tx.updateComment, .{ id, try take(m.Text, r, body) }),
             .@"DELETE /comments/*" => return change.save(Tx.deleteComment, .{id}),
@@ -1957,6 +1980,8 @@ pub const App = struct {
         const teams = app.config.teams;
         var s: Session = .{
             .teams = truth(teams),
+            .invitesEach = unless0(app.config.beta_invites_each),
+            .boardPeople = unless0(app.config.board_people),
             .released = updates.isRelease(version),
             .oidcName = if (app.config.oidc) |p| p.name else null,
             .canEmail = app.mailer != null,
@@ -2025,6 +2050,10 @@ pub const App = struct {
     /// True, or left out.
     fn truth(v: bool) ?bool {
         return if (v) true else null;
+    }
+
+    fn unless0(n: u32) ?u32 {
+        return if (n > 0) n else null;
     }
 
     fn page(call: *Call, path: []const u8) E!Reply {
@@ -2151,6 +2180,8 @@ test {
     _ = @import("description.zig");
     _ = @import("fetch.zig");
     _ = updates;
+    _ = beta;
+    _ = beta.Change;
     _ = storage;
     _ = reference;
 }

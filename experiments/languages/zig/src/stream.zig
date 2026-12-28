@@ -289,6 +289,27 @@ fn now(io: Io) i64 {
     return Io.Clock.awake.now(io).toMilliseconds();
 }
 
+/// Whether whoever followed has left. What they say doesn't matter.
+pub fn gone(s: Io.net.Stream) bool {
+    var room: [512]u8 = undefined;
+    const n = linux.recvfrom(s.socket.handle, &room, room.len, linux.MSG.DONTWAIT, null, null);
+    return switch (linux.errno(n)) {
+        .SUCCESS => n == 0,
+        .AGAIN, .INTR => false,
+        else => true,
+    };
+}
+
+/// Sends as much as the connection takes at once.
+pub fn put(s: Io.net.Stream, bytes: []const u8) !usize {
+    const n = linux.sendto(s.socket.handle, bytes.ptr, bytes.len, linux.MSG.DONTWAIT | linux.MSG.NOSIGNAL, null, 0);
+    return switch (linux.errno(n)) {
+        .SUCCESS => n,
+        .AGAIN, .INTR => 0,
+        else => error.Gone,
+    };
+}
+
 /// Streams or teams that wait for something.
 fn Line(comptime T: type) type {
     return struct {
@@ -448,7 +469,7 @@ pub const Streams = struct {
             }
             const s = t.broken.take(io) orelse continue;
             // Many can be waiting, and those who left in the meantime need nothing any more.
-            if (gone(s)) {
+            if (gone(s.socket)) {
                 close(s);
                 continue;
             }
@@ -552,7 +573,7 @@ pub const Streams = struct {
                     t.app.boards.hub.silence();
                     continue;
                 } else e.data.ptr);
-                if (e.events & (linux.EPOLL.IN | linux.EPOLL.RDHUP | linux.EPOLL.HUP | linux.EPOLL.ERR) != 0 and gone(s)) {
+                if (e.events & (linux.EPOLL.IN | linux.EPOLL.RDHUP | linux.EPOLL.HUP | linux.EPOLL.ERR) != 0 and gone(s.socket)) {
                     t.end(s);
                 } else if (e.events & linux.EPOLL.OUT != 0) t.push(s);
             }
@@ -602,17 +623,6 @@ pub const Streams = struct {
             defer t.teams_lock.unlock(io);
             t.forgetTeams();
         }
-    }
-
-    /// Whether whoever followed has left. What they say doesn't matter.
-    fn gone(s: *Stream) bool {
-        var room: [512]u8 = undefined;
-        const n = linux.recvfrom(s.socket.socket.handle, &room, room.len, linux.MSG.DONTWAIT, null, null);
-        return switch (linux.errno(n)) {
-            .SUCCESS => n == 0,
-            .AGAIN, .INTR => false,
-            else => true,
-        };
     }
 
     fn hear(t: *Streams, heard: live.Follower.Heard) void {
@@ -832,7 +842,7 @@ pub const Streams = struct {
             s.waiting.appendSlice(t.app.gpa, bytes) catch return t.end(s);
             return if (!s.count()) t.end(s);
         }
-        const sent = put(s, bytes) catch return t.end(s);
+        const sent = put(s.socket, bytes) catch return t.end(s);
         s.said = now(t.app.io);
         if (sent == bytes.len) return;
         s.waiting.appendSlice(t.app.gpa, bytes[sent..]) catch return t.end(s);
@@ -842,7 +852,7 @@ pub const Streams = struct {
 
     /// Sends what was waiting, as far as the connection takes it.
     fn push(t: *Streams, s: *Stream) void {
-        const sent = put(s, s.waiting.items) catch return t.end(s);
+        const sent = put(s.socket, s.waiting.items) catch return t.end(s);
         if (sent > 0) s.said = now(t.app.io);
         s.waiting.replaceRangeAssumeCapacity(0, sent, &.{});
         const left = s.waiting.items.len > 0;
@@ -858,15 +868,6 @@ pub const Streams = struct {
             return t.app.lobby.enter(Connection.new(t.app, socket) catch return socket.close(t.app.io));
         }
         if (s.behind) t.mend(s) else t.tellSigns(s);
-    }
-
-    fn put(s: *Stream, bytes: []const u8) !usize {
-        const n = linux.sendto(s.socket.socket.handle, bytes.ptr, bytes.len, linux.MSG.DONTWAIT | linux.MSG.NOSIGNAL, null, 0);
-        return switch (linux.errno(n)) {
-            .SUCCESS => n,
-            .AGAIN, .INTR => 0,
-            else => error.Gone,
-        };
     }
 
     fn end(t: *Streams, s: *Stream) void {

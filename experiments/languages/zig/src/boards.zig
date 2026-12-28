@@ -1138,6 +1138,7 @@ pub const Tx = struct {
     pub fn share(t: *Tx, board: []const u8, person: Id, role: m.Role) E!m.Member {
         const c, const r = .{ t.c, t.r };
         try t.onlyPeople();
+        if (t.b.most_people > 0) try store.lockTeam(c, r, t.actor.owner);
         var w = t.manage("board.shared");
         const b = try w.activeBoard(board);
         const id = try rules.clean(r.a, person);
@@ -1146,7 +1147,11 @@ pub const Tx = struct {
             if (x.role == role) return x;
             if (role != .admin and lastAdmin(people, x)) return t.needsAdmin();
             try w.tell("changed what {s} can do here", .{x.name});
-        } else try w.tell("shared this board with {s}", .{(try store.personOf(c, r, t.actor.owner, id)).ref.name});
+        } else {
+            const name = (try store.personOf(c, r, t.actor.owner, id)).ref.name;
+            if (t.b.most_people > 0 and people.len >= t.b.most_people) return r.fail(409, "At most {d} people can be on a board.", .{t.b.most_people});
+            try w.tell("shared this board with {s}", .{name});
+        }
         try store.setBoardPerson(c, r, b.id, id, role);
         const x = memberOf(try store.boardPeople(c, r, b.id), id).?;
         try w.set("member", x.id, x);
@@ -1371,6 +1376,8 @@ pub const Boards = struct {
     /// For everything that a team writes, and for its events.
     text: storage.Limit = undefined,
     events: storage.Passing = undefined,
+    /// The most people on one board. 0 is no limit.
+    most_people: u32 = 0,
 
     /// Runs one of the changes above in a transaction, and tells who follows.
     pub fn change(b: *Boards, r: R, actor: Actor, client: []const u8, comptime f: anytype, args: anytype) E!Result(f) {

@@ -8,6 +8,8 @@ pub const About = struct {
     /// Whose event it is. Each owner has their own numbers.
     owner: []const u8,
     seq: i64,
+    /// What happened, such as card.moved. Empty when another server saved it.
+    type: []const u8 = "",
     /// Empty when it isn't about one.
     board: []const u8 = "",
     /// Who it is for, when that isn't everyone on its board, or everyone.
@@ -34,6 +36,7 @@ pub const About = struct {
         return .{
             .owner = owner,
             .seq = e.seq,
+            .type = e.type,
             .board = e.boardId orelse "",
             .to = e.to orelse &.{},
             .seen = e.seen != null,
@@ -59,6 +62,7 @@ pub const Said = struct {
         const s = try a.create(Said);
         var own = about;
         own.owner = try a.dupe(u8, about.owner);
+        own.type = try a.dupe(u8, about.type);
         own.board = try a.dupe(u8, about.board);
         own.to = try all(a, about.to);
         own.moved = try all(a, about.moved);
@@ -95,6 +99,9 @@ pub const Hub = struct {
     lock: Io.Mutex = .init,
     /// Rings when there is something to hear.
     bell: i32,
+    /// Hears of every event too, of all owners, and of nothing when there may be some that aren't known. It
+    /// can't take long.
+    also: ?struct { of: *anyopaque, hear: *const fn (*anyopaque, ?About) void } = null,
 
     pub fn init(gpa: std.mem.Allocator) !Hub {
         const bell = linux.eventfd(0, linux.EFD.CLOEXEC | linux.EFD.NONBLOCK);
@@ -117,6 +124,7 @@ pub const Hub = struct {
     pub fn tell(h: *Hub, io: Io, s: *Said) void {
         h.lock.lockUncancelable(io);
         defer h.lock.unlock(io);
+        if (h.also) |x| x.hear(x.of, s.about);
         const slot = &h.ring_of[h.count % room];
         h.count += 1;
         if (slot.*) |old| old.drop(h.gpa);
@@ -161,6 +169,7 @@ pub const Hub = struct {
         h.lock.lockUncancelable(io);
         defer h.lock.unlock(io);
         h.gaps += 1;
+        if (h.also) |x| x.hear(x.of, null);
         h.ring();
     }
 };

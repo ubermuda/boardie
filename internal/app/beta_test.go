@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -25,6 +26,12 @@ func same[T comparable](t *testing.T, got, want T) {
 
 func (in *install) seats(total int) {
 	in.t.Helper()
+	if in.other != nil {
+		if _, err := in.command(in.app.Config, "seats", strconv.Itoa(total)); err != nil {
+			in.t.Fatal(err)
+		}
+		return
+	}
 	if err := in.app.Beta.SetSeats(in.t.Context(), func(*int) (*int, error) { return &total, nil }); err != nil {
 		in.t.Fatal(err)
 	}
@@ -40,7 +47,7 @@ func (in *install) left() seats {
 // link makes the invite of a new team, and returns its code.
 func (in *install) link(name string) string {
 	in.t.Helper()
-	_, link, err := in.app.Access.AddTeam(in.t.Context(), name)
+	link, err := in.addTeam(name)
 	if err != nil {
 		in.t.Fatal(err)
 	}
@@ -82,7 +89,7 @@ func TestSeats(t *testing.T) {
 	}
 	ann.fails(409, "POST", "/api/v1/people/"+cy+"/invite", nil)
 	eve.fails(409, "POST", "/api/v1/invites", obj{"name": "Flo"})
-	if _, _, err := in.app.Access.AddTeam(t.Context(), "Gus"); err == nil {
+	if _, err := in.addTeam("Gus"); err == nil {
 		t.Fatal("a team was added without a seat")
 	}
 
@@ -183,6 +190,9 @@ func TestComingInWaitsForTheSeats(t *testing.T) {
 
 func TestSeatsAreLive(t *testing.T) {
 	in := shared(t)
+	if in.other != nil {
+		in.heartbeat(time.Second) // with SQLite, it doesn't hear of what another program changes
+	}
 	in.seats(2)
 	ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
 	defer stop()

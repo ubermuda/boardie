@@ -17,6 +17,11 @@ pub const Config = struct {
     /// Several teams share the server, each with its own owner and people. Nobody sees anything of another
     /// team, and new ones are added from the command line.
     teams: bool,
+    /// The most people on one board, with whoever made it. 0 is no limit.
+    board_people: u32,
+    /// Only for a hosted beta: how many people everybody on a team can invite. With 0, only its owner can,
+    /// without a limit.
+    beta_invites_each: u32,
     /// A folder, or s3://bucket with its settings.
     files: []const u8,
     max_upload_mb: u32,
@@ -66,6 +71,8 @@ pub const Config = struct {
         const only_local = on(env, "BOARDIE_ONLY_LOCAL");
         const teams = on(env, "BOARDIE_TEAMS");
         if (teams and only_local) return wrong("BOARDIE_ONLY_LOCAL can't be used with BOARDIE_TEAMS, where everybody signs in", .{});
+        const invites = try limit(env, "BOARDIE_BETA_INVITES_EACH");
+        if (invites > 0 and !teams) return wrong("BOARDIE_BETA_INVITES_EACH is for BOARDIE_TEAMS, and can't be below 0", .{});
         const mail = env.get("BOARDIE_SMTP_HOST") orelse "";
         if (teams and mail.len == 0) return wrong("BOARDIE_SMTP_HOST is needed with BOARDIE_TEAMS, to check that an email address belongs to whoever adds it", .{});
         const from = env.get("BOARDIE_SMTP_FROM") orelse "";
@@ -80,6 +87,8 @@ pub const Config = struct {
             .proxies = ranges.items,
             .only_local = only_local,
             .teams = teams,
+            .board_people = try limit(env, "BOARDIE_BOARD_PEOPLE"),
+            .beta_invites_each = invites,
             .files = given(env, "BOARDIE_FILES", "/data/files"),
             .releases = given(env, "BOARDIE_RELEASES_URL", "https://api.github.com/repos/ubermuda/boardie/releases/latest"),
             .gravatar = std.mem.trimEnd(u8, given(env, "BOARDIE_GRAVATAR_URL", "https://gravatar.com/avatar/"), "/"),

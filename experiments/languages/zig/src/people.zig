@@ -21,6 +21,8 @@ const Somebody = struct {
     picture: ?[]const u8,
     owner: bool,
     invited: ?bool,
+    /// Only where everybody has a number of invites.
+    invitedByYou: ?bool = null,
     inviteUntil: ?m.Time = null,
     email: ?[]const u8 = null,
     canSignIn: ?bool = null,
@@ -33,7 +35,11 @@ const Somebody = struct {
 
     fn of(c: *Call, db: *store.Connection, p: store.Person) E!Somebody {
         var s: Somebody = .{ .id = p.ref.id, .name = p.ref.name, .color = p.ref.color, .picture = p.ref.picture, .owner = p.owns(), .invited = if (p.invited()) true else null };
-        if (c.v.person == null or !c.v.person.?.owns()) return s;
+        if (c.app.config.beta_invites_each > 0 and p.by(c.v.actor.?.person)) s.invitedByYou = true;
+        if (c.v.person == null or !c.v.person.?.owns()) {
+            if (s.invitedByYou != null) s.inviteUntil = p.invite_until;
+            return s;
+        }
         s.inviteUntil = p.invite_until;
         s.email = if (p.email.len > 0) p.email else null;
         s.canSignIn = p.canSignIn();
@@ -126,13 +132,12 @@ pub fn useGravatar(c: *Call) E!Reply {
 }
 
 pub fn remove(c: *Call, id: []const u8) E!Reply {
-    try signin.owner(c);
-    return c.save(Access.remove, .{id});
+    try signin.person(c);
+    return c.save(Access.remove, .{ &c.app.access, id });
 }
 
 /// The link of an invite. It is only shown once, and Boardie doesn't send it.
 fn link(c: *Call, comptime f: anytype, args: anytype) E!Reply {
-    if (c.v.actor.?.automated() or !c.v.person.?.owns()) return c.r.fail(403, "Only the owner of this Boardie can do that.", .{});
     const made = try c.app.boards.change(c.r, c.v.actor.?, "", f, args);
     const db = try c.app.boards.db.read(c.r);
     defer c.app.boards.db.done(c.r, db);
@@ -140,11 +145,11 @@ fn link(c: *Call, comptime f: anytype, args: anytype) E!Reply {
 }
 
 pub fn invite(c: *Call) E!Reply {
-    return link(c, Access.invite, .{(try c.take(struct { name: []const u8 })).name});
+    return link(c, Access.invite, .{ &c.app.access, (try c.take(struct { name: []const u8 })).name });
 }
 
 pub fn inviteAgain(c: *Call, id: []const u8) E!Reply {
-    return link(c, Access.inviteAgain, .{ c.app.access.issuer, id });
+    return link(c, Access.inviteAgain, .{ &c.app.access, id });
 }
 
 pub fn whoseInvite(c: *Call, code: []const u8) E!Reply {
@@ -152,7 +157,7 @@ pub fn whoseInvite(c: *Call, code: []const u8) E!Reply {
     const p, const by = try c.app.access.whoseInvite(c.r, code);
     // The first person of a team joins nobody.
     const whose: ?[]const u8 = if (p.owns()) null else by.ref.name;
-    return main.json(c.r, .{ .name = p.ref.name, .color = p.ref.color, .by = whose, .needsPassword = Access.needsPassword(p, try c.app.trusts(c.r, c.v)) });
+    return main.json(c.r, .{ .name = p.ref.name, .color = p.ref.color, .by = whose, .full = if (try c.app.access.full(c.r, p)) @as(?bool, true) else null, .needsPassword = Access.needsPassword(p, try c.app.trusts(c.r, c.v)) });
 }
 
 pub fn join(c: *Call, code: []const u8) E!Reply {

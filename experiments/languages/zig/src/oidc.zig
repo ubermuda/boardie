@@ -164,7 +164,7 @@ fn check(c: *Call, maybe: ?access.Session.Trip) !void {
     const Access = access.Access;
     const who = if (trip.invite.len > 0) joined: {
         const color = if (trip.color.len == 0) null else std.meta.stringToEnum(Access.PersonColor, trip.color) orelse return error.NoSuchColor;
-        break :joined try c.app.boards.write(r, Access.join, .{ p.issuer, trip.invite, Access.Joining{ .name = trip.name, .color = color, .issuer = p.issuer, .subject = claims.sub } });
+        break :joined try c.app.boards.write(r, Access.join, .{ &c.app.access, p.issuer, trip.invite, Access.Joining{ .name = trip.name, .color = color, .issuer = p.issuer, .subject = claims.sub } });
     } else if (trip.link) linked: {
         const me = try signin.known(c);
         // Without a password, this is what makes signing in needed from now on.

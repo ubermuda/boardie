@@ -97,6 +97,12 @@ pub fn nextSeq(c: C, r: R, owner: Id) E!i64 {
     return (try c.maybe(r, i64, "INSERT INTO streams (owner_id, seq) VALUES (?1, 1) ON CONFLICT (owner_id) DO UPDATE SET seq = streams.seq + 1 RETURNING seq", .{owner})).?;
 }
 
+/// Lets other servers on the same database wait with what they change for this owner, until this transaction
+/// ends. On this server only one transaction changes something at a time.
+pub fn lockTeam(c: C, r: R, owner: Id) E!void {
+    if (c.* == .postgres) _ = try c.run(r, "INSERT INTO streams (owner_id, seq) VALUES (?1, 0) ON CONFLICT (owner_id) DO UPDATE SET seq = streams.seq", .{owner});
+}
+
 pub fn insertEvent(c: C, r: R, owner: Id, seq: i64, payload: []const u8, at: m.Time) E!void {
     const sql = "INSERT INTO events (owner_id, seq, payload, created_at) VALUES (?1, ?2, ?3, ?4)";
     // Other servers on the same database hear of it when it is saved.
@@ -711,6 +717,8 @@ pub const Person = struct {
     last_active_at: ?m.Time = null,
     /// Without a message about what changed while they were away.
     quiet: bool = false,
+    /// Nobody for the owner, and for those from before it was kept.
+    invited_by: ?Id = null,
 
     /// Without a way to sign in, they only get in on the local network, by picking who they are.
     pub fn canSignIn(p: Person) bool {
@@ -720,12 +728,16 @@ pub const Person = struct {
     pub fn invited(p: Person) bool {
         return p.invite_until != null and p.last_active_at == null;
     }
+    /// Whether somebody invited them.
+    pub fn by(p: Person, id: Id) bool {
+        return p.invited_by != null and std.mem.eql(u8, p.invited_by.?, id);
+    }
     pub fn owns(p: Person) bool {
         return std.mem.eql(u8, p.ref.id, p.owner);
     }
 };
 
-const person_columns = "p.id, p.name, p.color, p.picture, p.owner_id, p.named, p.email, p.password_hash, p.oidc_issuer, p.oidc_subject, p.round, p.invite_until, p.created_at, p.last_active_at, p.quiet";
+const person_columns = "p.id, p.name, p.color, p.picture, p.owner_id, p.named, p.email, p.password_hash, p.oidc_issuer, p.oidc_subject, p.round, p.invite_until, p.created_at, p.last_active_at, p.quiet, p.invited_by";
 const one_person = "SELECT " ++ person_columns ++ " FROM people p WHERE p.removed_at IS NULL AND ";
 
 /// Whether anybody belongs to another owner than the account's.
@@ -768,8 +780,8 @@ pub fn personByInvite(c: C, r: R, hash: []const u8) E!?Person {
 }
 
 pub fn insertPerson(c: C, r: R, p: Person, invite: ?[]const u8) E!void {
-    return c.insert(r, "person", "INSERT INTO people (id, owner_id, name, named, color, email, password_hash, oidc_issuer, oidc_subject, invite_hash, invite_until, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)", .{
-        p.ref.id, p.owner, p.ref.name, p.named, p.ref.color, p.email, p.password_hash, p.oidc_issuer, p.oidc_subject, if (invite) |h| Blob{ .bytes = h } else @as(?Blob, null), p.invite_until, p.created_at,
+    return c.insert(r, "person", "INSERT INTO people (id, owner_id, name, named, color, email, password_hash, oidc_issuer, oidc_subject, invite_hash, invite_until, created_at, invited_by) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)", .{
+        p.ref.id, p.owner, p.ref.name, p.named, p.ref.color, p.email, p.password_hash, p.oidc_issuer, p.oidc_subject, if (invite) |h| Blob{ .bytes = h } else @as(?Blob, null), p.invite_until, p.created_at, p.invited_by,
     });
 }
 

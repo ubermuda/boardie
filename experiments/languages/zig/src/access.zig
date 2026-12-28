@@ -114,6 +114,20 @@ const Tally = struct {
     }
 };
 
+/// Has a say in who can be invited and come in. Without one, the owner of a team invites as many people as
+/// they like, and everybody with an invite gets in.
+pub const Door = struct {
+    of: *const anyopaque,
+    /// Why nobody else can come in now, if that is so.
+    closed: *const fn (*store.Connection, R) E!?[]const u8,
+    /// Makes others who come in, also to other teams, wait until the transaction ends.
+    wait: *const fn (*store.Connection, R) E!void,
+    /// Whether everybody on a team can invite people, and not only its owner.
+    invites: bool,
+    /// Refuses somebody who invited this many and can't invite another.
+    left: *const fn (*const anyopaque, R, usize) E!void,
+};
+
 pub const Access = struct {
     b: *boards.Boards,
     /// Signs the cookie that tells browsers apart that signed in before.
@@ -122,6 +136,7 @@ pub const Access = struct {
     issuer: []const u8,
     /// Whether several teams share the install, each with its own owner. See ADR-019.
     teams: bool,
+    door: ?Door = null,
     /// Wrong passwords for each email address.
     wrong: Tally = .{ .every = 60 * 60 },
     /// Wrong codes and emails to confirm an address, for each team, so that nobody can stop another team from
@@ -421,13 +436,58 @@ pub const Access = struct {
         return out;
     }
 
+    /// Refuses when nobody else can come in now.
+    fn room(x: *const Access, c: *store.Connection, r: R) E!void {
+        if (x.door) |d| if (try d.closed(c, r)) |why| return r.fail(409, "{s}", .{why});
+    }
+
+    /// Whether somebody with an invite can't come in now.
+    pub fn full(x: *Access, r: R, p: store.Person) E!bool {
+        const d = x.door orelse return false;
+        if (p.canSignIn()) return false; // they were in already
+        const c = try x.b.db.read(r);
+        defer x.b.db.done(r, c);
+        return try d.closed(c, r) != null;
+    }
+
+    fn isOwner(a: boards.Actor) bool {
+        return !a.automated() and eql(u8, a.person, a.owner);
+    }
+
+    fn onlyOwner(r: R) E {
+        return r.fail(403, "Only the owner of this Boardie can do that.", .{});
+    }
+
+    /// Refuses whoever can't invite people at all.
+    fn mayInvite(x: *const Access, t: *Tx) E!void {
+        const everybody = if (x.door) |d| d.invites else false;
+        if (t.actor.automated() or !(everybody or isOwner(t.actor))) return onlyOwner(t.r);
+    }
+
+    /// Refuses when somebody isn't the actor's to remove, or to make a new link for.
+    fn mayManage(t: *Tx, p: store.Person) E!void {
+        if (!isOwner(t.actor) and !(p.by(t.actor.person) and p.invited())) return onlyOwner(t.r);
+    }
+
+    /// Refuses when the actor can't invite anybody else. Whoever was removed doesn't count.
+    fn inviteLeft(x: *const Access, t: *Tx) E!void {
+        const d = x.door orelse return;
+        var n: usize = 0;
+        for (try store.people(t.c, t.r, t.actor.owner)) |p| n += @intFromBool(p.by(t.actor.person));
+        try d.left(d.of, t.r, n);
+    }
+
     /// Adds somebody who can come in with a link, once, for a week. Boards can be shared with them
     /// before that.
-    pub fn invite(t: *Tx, name: []const u8) E!Invited {
+    pub fn invite(t: *Tx, x: *Access, name: []const u8) E!Invited {
         const r = t.r;
+        try x.mayInvite(t);
+        try x.room(t.c, r);
+        if (x.door != null) try store.lockTeam(t.c, r, t.actor.owner);
         const owner = t.actor.owner;
         const code = try newInvite(r);
-        const p: store.Person = .{ .ref = try cleanFace(t, owner, .{ .name = name }, try r.newId()), .owner = owner, .invite_until = .{ .us = r.now().us + invite_time * 1_000_000 }, .created_at = r.now() };
+        const p: store.Person = .{ .ref = try cleanFace(t, owner, .{ .name = name }, try r.newId()), .owner = owner, .invite_until = .{ .us = r.now().us + invite_time * 1_000_000 }, .invited_by = t.actor.person, .created_at = r.now() };
+        try x.inviteLeft(t);
         try store.insertPerson(t.c, r, p, &hash(code));
         try tellOf(t, "person.added", p.ref);
         return .{ .person = p, .code = code };
@@ -437,11 +497,12 @@ pub const Access = struct {
     /// install with several teams.
     pub fn addTeam(x: *Access, r: R, name: []const u8) E!Invited {
         if (!x.teams) return r.fail(422, "This Boardie is for one team. BOARDIE_TEAMS=true is for several.", .{});
-        return x.b.write(r, beginTeam, .{name});
+        return x.b.write(r, beginTeam, .{ x, name });
     }
 
-    fn beginTeam(t: *Tx, name: []const u8) E!Invited {
+    fn beginTeam(t: *Tx, x: *Access, name: []const u8) E!Invited {
         const r = t.r;
+        try x.room(t.c, r);
         const code, const id = .{ try newInvite(r), try r.newId() };
         const p: store.Person = .{ .ref = try cleanFace(t, id, .{ .name = name }, id), .owner = id, .invite_until = .{ .us = r.now().us + invite_time * 1_000_000 }, .created_at = r.now() };
         try store.insertPerson(t.c, r, p, &hash(code));
@@ -455,13 +516,17 @@ pub const Access = struct {
     }
 
     /// Makes a new link for somebody who can't sign in: they haven't come in yet, or only on the local
-    /// network, or are locked out. The one before stops working.
-    pub fn inviteAgain(t: *Tx, issuer: []const u8, id: m.Id) E!Invited {
+    /// network, or are locked out. The one before stops working. Whoever invited them can do
+    /// it until they come in, and the owner always.
+    pub fn inviteAgain(t: *Tx, x: *Access, id: m.Id) E!Invited {
         const r = t.r;
         const owner = t.actor.owner;
-        try browsers.mustKnowOwner(t.c, r, owner);
+        try x.mayInvite(t);
+        if (isOwner(t.actor)) try browsers.mustKnowOwner(t.c, r, owner);
         var p = try store.personOf(t.c, r, owner, try rules.clean(r.a, id));
-        if (p.owns() or (p.canSignIn() and !lockedOut(p, issuer))) return r.fail(409, "{s} can already sign in.", .{p.ref.name});
+        try mayManage(t, p);
+        if (p.owns() or (p.canSignIn() and !lockedOut(p, x.issuer))) return r.fail(409, "{s} can already sign in.", .{p.ref.name});
+        if (!p.canSignIn()) try x.room(t.c, r);
         const code = try newInvite(r);
         p.invite_until = .{ .us = r.now().us + invite_time * 1_000_000 };
         try store.setInvite(t.c, r, p.ref.id, &hash(code), p.invite_until);
@@ -587,19 +652,32 @@ pub const Access = struct {
         }
         var missing = false;
         j.proof = .{ .x = x, .code = email_code, .missing = &missing };
-        return x.b.write(r, join, .{ x.issuer, code, j }) catch |e| {
+        return x.b.write(r, join, .{ x, x.issuer, code, j }) catch |e| {
             if (!missing) return e;
             try x.sendCode(r, p, j.email, try r.print("/join/{s}", .{code}));
             return null;
         };
     }
 
-    pub fn join(t: *Tx, issuer: []const u8, code: []const u8, j: Joining) E!store.Person {
+    pub fn join(t: *Tx, x: *Access, issuer: []const u8, code: []const u8, j: Joining) E!store.Person {
         var p = try invited(t.c, t.r, issuer, code);
+        if (x.door != null) {
+            // Another server may have let them in while this one waited. The team comes first, as in Go, so
+            // that two servers never wait for each other.
+            try store.lockTeam(t.c, t.r, p.owner);
+            p = try invited(t.c, t.r, issuer, code);
+        }
+        const new = !p.canSignIn();
+        // Before an email is sent, which would be for nothing.
+        if (new) try x.room(t.c, t.r);
         t.actor = .of(p);
         const a = try open(t);
         p.ref = try cleanFace(t, p.owner, .{ .name = if (j.name.len > 0) j.name else p.ref.name, .color = j.color orelse std.meta.stringToEnum(PersonColor, p.ref.color) }, p.ref.id);
         if (j.email.len > 0) try confirm(j.proof.?, t, p, j.email);
+        if (new) if (x.door) |d| {
+            try d.wait(t.c, t.r);
+            try x.room(t.c, t.r);
+        };
         p.named = true;
         p.email = j.email;
         p.password_hash = j.password_hash;
@@ -614,9 +692,12 @@ pub const Access = struct {
     }
 
     /// Ends somebody's access at once, and that of their agents. What they wrote stays, and the boards
-    /// that only they managed go to the owner.
-    pub fn remove(t: *Tx, id: m.Id) E!void {
+    /// that only they managed go to the owner. Whoever invited them can take that back until they come in.
+    pub fn remove(t: *Tx, x: *Access, id: m.Id) E!void {
+        try x.mayInvite(t);
+        if (x.door != null) try store.lockTeam(t.c, t.r, t.actor.owner);
         const p = try store.personOf(t.c, t.r, t.actor.owner, try rules.clean(t.r.a, id));
+        try mayManage(t, p);
         if (p.owns()) return t.r.fail(409, "This Boardie is yours, so you can’t be removed.", .{});
         try t.leaveAll(p.ref);
         try store.removePerson(t.c, t.r, p.ref.id, t.r.now());

@@ -10,6 +10,7 @@ const Config = @import("config.zig").Config;
 const Request = @import("rules.zig").Request;
 const sqlite = @import("sqlite.zig");
 const copy = @import("copy.zig");
+const beta = @import("beta.zig");
 
 pub const std_options: std.Options = .{
     // Otherwise each thread, so each connection, holds 256 KB for showing where a crash was.
@@ -25,6 +26,8 @@ const usage =
     \\  reset-password [email]
     \\                   print a link to choose a new password, for the owner or whoever has that email
     \\  add-team <name>  print a link for the owner of a new team, with BOARDIE_TEAMS=true
+    \\  seats [number]   for a hosted beta with BOARDIE_TEAMS=true: see how many people can be on the
+    \\                   server, or change that: 150, +50 for that many more, or none for no limit
     \\  copy <address>   fill an empty database with everything from another one
     \\  backup           write a copy of a SQLite database to standard output
     \\  restore          replace a SQLite database with a copy from standard input
@@ -93,6 +96,17 @@ const Program = struct {
         var r: Request = .{ .io = p.io, .a = p.a };
         const made = app.access.addTeam(&r, try std.mem.join(p.a, " ", args)) catch |e| return p.told(&r, e);
         try p.say("Send this link to {s}. It works once, for 7 days, and makes them the owner of a new team.\n\n{s}/join/{s}\n", .{ made.person.ref.name, app.config.url, made.code });
+    }
+
+    fn seats(p: Program, args: []const [:0]const u8) !void {
+        if (args.len > 1) return fail(beta.wrong_number, .{});
+        const to = if (args.len == 1) beta.Change.parse(args[0]) orelse return fail(beta.wrong_number, .{}) else null;
+        const app = try App.init(p.a, p.gpa, p.io, try p.settings(), p.env);
+        var r: Request = .{ .io = p.io, .a = p.a };
+        if (to) |x| app.beta.setSeats(&r, x) catch |e| return p.told(&r, e);
+        const s = app.beta.seats(&r) catch |e| return p.told(&r, e);
+        if (s) |x| return p.say("Seats: {d}. Taken: {d}. Left: {d}.\n", .{ x.total, x.taken, x.left() });
+        try p.say("There is no limit on how many people can come in.\n", .{});
     }
 
     fn told(_: Program, r: *Request, e: anyerror) anyerror {
@@ -209,7 +223,7 @@ pub fn main(init: std.process.Init) !void {
     var calls: Io.VTable = undefined;
     const p: Program = .{ .io = @import("old.zig").fit(threaded.io(), &calls), .a = a, .gpa = gpa, .env = init.environ_map };
     const args = try init.minimal.args.toSlice(a);
-    const Command = enum { serve, @"reset-password", @"add-team", copy, backup, restore, assets, health, version };
+    const Command = enum { serve, @"reset-password", @"add-team", seats, copy, backup, restore, assets, health, version };
     const command = if (args.len > 1) std.meta.stringToEnum(Command, args[1]) orelse {
         std.debug.print("{s}", .{usage});
         std.process.exit(2);
@@ -218,6 +232,7 @@ pub fn main(init: std.process.Init) !void {
         .serve => p.serve(),
         .@"reset-password" => p.resetPassword(args[2..]),
         .@"add-team" => p.addTeam(args[2..]),
+        .seats => p.seats(args[2..]),
         .copy => p.copyFrom(args[2..]),
         .backup => p.backup(),
         .restore => p.restore(),

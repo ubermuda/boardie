@@ -102,6 +102,7 @@ func environment(address string, c config.Config) []string {
 		fmt.Sprintf("BOARDIE_MAX_UPLOAD_MB=%d", c.MaxUploadMB), fmt.Sprintf("BOARDIE_REQUESTS_PER_MINUTE=%d", c.RequestsLimit),
 		"BOARDIE_TRUSTED_PROXIES="+strings.Join(c.TrustedProxies, ","), fmt.Sprintf("BOARDIE_TEAMS=%t", c.Teams),
 		fmt.Sprintf("BOARDIE_TEAM_FILES_MB=%d", c.TeamFilesMB), fmt.Sprintf("BOARDIE_TEAM_TEXT_MB=%d", c.TeamTextMB),
+		fmt.Sprintf("BOARDIE_BOARD_PEOPLE=%d", c.BoardPeople), fmt.Sprintf("BOARDIE_BETA_INVITES_EACH=%d", c.BetaInvitesEach),
 		"BOARDIE_OIDC_ISSUER="+c.OIDC.Issuer, "BOARDIE_OIDC_CLIENT_ID="+c.OIDC.ClientID, "BOARDIE_OIDC_CLIENT_SECRET="+c.OIDC.ClientSecret,
 	)
 	if c.OIDC.Name != "" {
@@ -119,8 +120,8 @@ func environment(address string, c config.Config) []string {
 	return env
 }
 
-// command runs a command of the other program, and returns the link that it prints. What it
-// says when it fails is the error.
+// command runs a command of the other program, and returns what it prints, from the link on if
+// there is one. What it says when it fails is the error.
 func (in *install) command(c config.Config, args ...string) (string, error) {
 	cmd := exec.Command(os.Getenv("BOARDIE_TEST_SERVER"), args...)
 	cmd.Env = environment(":0", c)
@@ -130,7 +131,7 @@ func (in *install) command(c config.Config, args ...string) (string, error) {
 	if err != nil {
 		return "", core.Invalid("%s", said.String())
 	}
-	return strings.TrimSpace(string(out[bytes.LastIndex(out, []byte("http")):])), nil
+	return strings.TrimSpace(string(out[max(0, bytes.LastIndex(out, []byte("http"))):])), nil
 }
 
 // The program may be built with -Dtesting, which adds an address for what tests do inside the app.

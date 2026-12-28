@@ -13,7 +13,7 @@ const tables = [_][]const u8{
     "board_people",     "lists",        "cards",         "checklists",      "checklist_items",
     "comments",         "card_history", "attachments",   "streams",         "events",
     "event_things",     "unseen",       "oauth_clients", "oauth_documents", "oauth_requests",
-    "oauth_challenges", "oauth_grants", "updates",
+    "oauth_challenges", "oauth_grants", "updates",       "seats",
 };
 
 const Kind = enum { text, json, number, truth, time, bytes };

@@ -19,7 +19,7 @@ import (
 
 // Anybody can leave an email address to get a spot later. It isn't kept before somebody has
 // opened the link that is sent there, so nobody can put others on the list. Being on it takes no
-// seat. See ADR-025.
+// seat. See ADR-024.
 
 const (
 	confirmTime = 7 * 24 * time.Hour

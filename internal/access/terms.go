@@ -8,7 +8,7 @@ import (
 )
 
 // Terms are what people agree to before they come in, on a server for several teams that has
-// some. Without a version nobody is asked. See ADR-025.
+// some. Without a version nobody is asked. See ADR-024.
 type Terms struct{ Version, URL, Privacy string }
 
 // Accepted is who agreed to which version, and when.

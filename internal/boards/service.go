@@ -50,6 +50,7 @@ type write struct {
 	excerpt  string // of what was written
 	did      []string
 	changes  []core.Change
+	unsaid   int64 // bytes that were saved and aren't in the changes
 }
 
 // tell adds what was done, in words that read after the actor's name.
@@ -125,7 +126,7 @@ func (s *Service) change(ctx context.Context, needs core.Role, event string, fn 
 		// Deleting is how a team makes room, and only what is archived can be deleted. Taking
 		// somebody off a board always works too.
 		if !strings.HasSuffix(event, ".archived") && !slices.ContainsFunc(w.changes, func(c core.Change) bool { return c.Value == nil }) {
-			if err := s.Text.Add(ctx, w.owner, limits.Size(e)); err != nil {
+			if err := s.Text.Add(ctx, w.owner, limits.Size(e)+w.unsaid); err != nil {
 				return err
 			}
 		}

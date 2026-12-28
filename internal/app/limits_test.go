@@ -102,6 +102,21 @@ func TestFilesOfATeamAreLimited(t *testing.T) {
 	}
 }
 
+// Not everything that is saved is in the event about it.
+func TestDescriptionsOfNewCardsAreLimited(t *testing.T) {
+	in := shared(t, func(c *config.Config) { c.TeamTextMB = 1 })
+	ann := in.newTeam("Ann")
+	list, _ := ann.card()
+	n := 0
+	tryUntil(t, 413, func() int {
+		if n++; n > 30 {
+			t.Fatal("there is no limit")
+		}
+		status, _, _ := ann.send("POST", "/api/v1/lists/"+list+"/cards", obj{"title": "New", "description": strings.Repeat("a", 40_000)})
+		return status
+	})
+}
+
 func TestTextOfATeamIsLimited(t *testing.T) {
 	in := shared(t, func(c *config.Config) { c.TeamTextMB = 1 })
 	ann, kim := in.newTeam("Ann"), in.newTeam("Kim")

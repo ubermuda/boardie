@@ -133,6 +133,7 @@ func (s *Service) CreateCard(ctx context.Context, list core.ID, n NewCard) (c Ca
 				return err
 			}
 		}
+		w.unsaid += int64(len(n.Description)) // the event only tells that there is one
 		w.setCard(c)
 		if err := w.history(ctx, c.ID, "added this card", nil); err != nil || c.Assignee == nil {
 			return err

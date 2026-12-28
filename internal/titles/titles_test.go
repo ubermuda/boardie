@@ -14,10 +14,10 @@ import (
 	"time"
 )
 
-func none() []netip.Addr { return nil }
+func none() []netip.Prefix { return nil }
 
 func TestOpen(t *testing.T) {
-	mine := netip.MustParseAddr("8.8.4.4")
+	mine := prefixes("8.8.4.4/24", "2a02:1234:5:6::10/64")
 	for _, x := range []struct {
 		address     string
 		public, all bool
@@ -28,10 +28,12 @@ func TestOpen(t *testing.T) {
 		{"169.254.169.254", false, false}, {"100.100.100.200", false, false}, {"fd00:ec2::254", false, false}, {"fe80::1", false, false}, {"fe80::1%eth0", false, false},
 		{"224.0.0.1", false, false}, {"255.255.255.255", false, false}, {"ff02::1", false, false}, {"198.18.0.1", false, false}, {"192.0.2.1", false, false},
 		{"64:ff9b::a00:1", false, false}, {"2002:a00:1::", false, false}, {"2001::1", false, false}, {"::a00:1", false, false}, {"fec0::1", false, false},
-		{"8.8.4.4", false, false}, {"::ffff:8.8.4.4", false, false},
+		{"8.8.4.4", false, false}, {"::ffff:8.8.4.4", false, false}, {"2a02:1234:5:6::10", false, false}, {"168.63.129.16", false, false},
+		// Next to this server, and further away.
+		{"2a02:1234:5:6::1", false, true}, {"8.8.4.1", false, true}, {"2a02:1234:5:7::1", true, true}, {"8.8.8.8", true, true},
 	} {
 		for private, want := range map[bool]bool{false: x.public, true: x.all} {
-			g := gate{private: private, ours: func() []netip.Addr { return []netip.Addr{mine} }}
+			g := gate{private: private, ours: func() []netip.Prefix { return mine }}
 			if got := g.open(netip.MustParseAddr(x.address)); got != want {
 				t.Errorf("%s, private %v: %v", x.address, private, got)
 			}
@@ -47,6 +49,8 @@ func TestPage(t *testing.T) {
 		"https://example.com/a?b": true, "http://example.com:80": true, "https://example.com:443/": true,
 		"https://example.com:8443/": false, "http://example.com:22/": false, "ftp://example.com/": false, "https://a:b@example.com/": false,
 		"https://boardie.example.org/b/HOME": false, "https://BOARDIE.example.org./": false,
+		"https://boardie。example。org/": false, "https://ｂｏａｒｄｉｅ.example.org。/": false, "https://boar%C2%ADdie.example.org/": false,
+		"https://grüße.example.org/": true, "https://a_b.example.org/": true,
 	} {
 		u, err := url.Parse(address)
 		if err != nil {

@@ -19,6 +19,8 @@ says little, so a link needs a name.
 - Whoever can change a card chooses where the server goes, so it only goes to public
   addresses, on ports 80 and 443. The address is checked again after each redirect, and right
   before connecting, so that a name can't change where it leads in between.
+- With IPv6, a device at home has an address that looks public. So the networks that the
+  server itself is on are closed too.
 - It never goes to itself. A request from the server could count as local, and see more.
 - It sends no cookies, no key, and not where it came from. It waits 5 seconds and reads 1 MB
   at most, and never says why there is no title.
@@ -38,4 +40,7 @@ says little, so a link needs a name.
   are told to name those.
 - A server that reaches the internet only through a proxy gets no titles, because the proxy
   would connect in place of the check.
+- The server only knows the networks it is on. In Docker that is Docker's own, so it can't tell
+  that an IPv6 address belongs to a device at home, and neither for another subnet. Such a
+  device is only reached if the network lets Docker's containers get to it. `off` closes that.
 - Finding cards doesn't look in links, and the front of a card doesn't show them.

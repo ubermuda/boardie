@@ -16,10 +16,12 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 	"golang.org/x/net/html/charset"
+	"golang.org/x/net/idna"
 )
 
 // Which pages the server asks.
@@ -42,7 +44,11 @@ type Service struct {
 
 // New takes which pages to ask, and the host name of this server.
 func New(which, own string) *Service {
-	return with(gate{off: which == Off, private: which == All, own: own, ours: ours})
+	name, err := plain(own)
+	if err != nil {
+		name = own // no address leads to it
+	}
+	return with(gate{off: which == Off, private: which == All, own: name, ours: ours})
 }
 
 func with(g gate) *Service {
@@ -127,7 +133,7 @@ func short(u *url.URL, title string) string {
 type gate struct {
 	off, private bool
 	own          string
-	ours         func() []netip.Addr // addresses of this server
+	ours         func() []netip.Prefix // addresses of this server, each with the size of its network
 }
 
 var errClosed = errors.New("not a place to ask")
@@ -139,13 +145,24 @@ func (g gate) page(u *url.URL) error {
 	}
 	// A request from the server itself can count as one from the local network, and see more
 	// than others do.
-	if strings.EqualFold(strings.TrimSuffix(u.Hostname(), "."), g.own) {
+	if host, err := plain(u.Hostname()); err != nil || host == g.own {
 		return errClosed
 	}
 	if p := u.Port(); !g.private && p != "" && p != "80" && p != "443" {
 		return errClosed
 	}
 	return nil
+}
+
+// plain is how a host name is looked up. "BOARDIE。example.org" leads to boardie.example.org too.
+func plain(host string) (string, error) {
+	if strings.ContainsFunc(host, func(r rune) bool { return r > unicode.MaxASCII }) {
+		var err error
+		if host, err = idna.Lookup.ToASCII(host); err != nil {
+			return "", err
+		}
+	}
+	return strings.TrimSuffix(strings.ToLower(host), "."), nil
 }
 
 // control checks the address that a name turned out to have, right before connecting to it.
@@ -173,8 +190,9 @@ var closed = prefixes("0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8",
 // public has every IPv6 address that is given out. The rest is for something else.
 var public = netip.MustParsePrefix("2000::/3")
 
-// platform are addresses that clouds answer on with the secrets of a server, inside the networks that a setting opens.
-var platform = prefixes("100.100.100.200/32", "fd00:ec2::/32", "fd20:ce::/32")
+// platform are addresses that clouds answer on with the secrets of a server, inside the networks that a setting opens or on one that
+// looks public.
+var platform = prefixes("100.100.100.200/32", "168.63.129.16/32", "fd00:ec2::/32", "fd20:ce::/32")
 
 func prefixes(all ...string) (out []netip.Prefix) {
 	for _, s := range all {
@@ -189,8 +207,14 @@ func in(all []netip.Prefix, a netip.Addr) bool {
 
 func (g gate) open(a netip.Addr) bool {
 	a = a.Unmap().WithZone("")
-	if slices.Contains(g.ours(), a) || in(platform, a) {
+	if in(platform, a) {
 		return false
+	}
+	for _, p := range g.ours() {
+		// With IPv6, everything at home has an address that looks public.
+		if p.Addr() == a || !g.private && p.Contains(a) {
+			return false
+		}
 	}
 	if in(near, a) {
 		return g.private
@@ -198,11 +222,11 @@ func (g gate) open(a netip.Addr) bool {
 	return !in(closed, a) && (a.Is4() || public.Contains(a))
 }
 
-func ours() (out []netip.Addr) {
+func ours() (out []netip.Prefix) {
 	all, _ := net.InterfaceAddrs()
 	for _, x := range all {
 		if p, err := netip.ParsePrefix(x.String()); err == nil {
-			out = append(out, p.Addr().Unmap())
+			out = append(out, p)
 		}
 	}
 	return out

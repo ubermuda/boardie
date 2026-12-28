@@ -22,6 +22,7 @@ import (
 	"golang.org/x/image/webp"
 
 	"github.com/ubermuda/boardie/internal/core"
+	"github.com/ubermuda/boardie/internal/room"
 )
 
 const (
@@ -380,10 +381,19 @@ func (s *Service) Square(ctx context.Context, file io.ReadSeeker) ([]byte, error
 
 // wait lets one picture be opened at a time, to keep memory low.
 func (s *Service) wait(ctx context.Context) (done func(), err error) {
+	a, err := core.ActorFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+	leave, err := s.mine.Enter(ctx, room.Whose(a), 1)
+	if err != nil {
+		return nil, err
+	}
 	select {
 	case s.turn <- struct{}{}:
-		return func() { debug.FreeOSMemory(); <-s.turn }, nil
+		return func() { debug.FreeOSMemory(); <-s.turn; leave() }, nil
 	case <-ctx.Done():
+		leave()
 		return nil, ctx.Err()
 	}
 }

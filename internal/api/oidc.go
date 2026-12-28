@@ -100,6 +100,10 @@ func (s *Server) oidcRoutes(api huma.API) {
 				warn("the OpenID Connect provider doesn't answer", err)
 				return v, core.Invalid("%s doesn’t answer. Try again later.", s.Config.OIDC.Name)
 			}
+			// Anybody can start this, so it isn't kept as long as a session. Signing in starts a new one.
+			if len(s.sessions.Keys(ctx)) == 0 {
+				s.sessions.SetDeadline(ctx, time.Now().Add(oidcTime).UTC())
+			}
 			state, nonce, verifier := rand.Text(), rand.Text(), oauth2.GenerateVerifier()
 			s.sessions.Put(ctx, "oidc.state", state)
 			s.sessions.Put(ctx, "oidc.nonce", nonce)
@@ -124,6 +128,9 @@ func (s *Server) oidcRoutes(api huma.API) {
 			return s.startSession(ctx, p)
 		})
 }
+
+// oidcTime is how long somebody has to sign in at the provider.
+const oidcTime = time.Hour
 
 // MountOIDC adds the address the provider sends the browser back to.
 func (s *Server) MountOIDC(r chi.Router) {

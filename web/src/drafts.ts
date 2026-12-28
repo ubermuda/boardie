@@ -11,6 +11,15 @@ export const anyKept = () => all().length > 0
 /** For signing out, because the next person at this computer could read them. */
 export const forget = () => { for (const k of all()) localStorage.removeItem(k) }
 
+/** Throws them away when somebody else was here last. A session can also end without signing out. */
+export function belong(person: string) {
+  try {
+    const last = localStorage.getItem('drafts-of')
+    if (last && last !== person) forget()
+    localStorage.setItem('drafts-of', person)
+  } catch { /* not allowed */ }
+}
+
 /** A changed description is kept with the one it started from, to tell when somebody else changed that meanwhile. */
 export const keepDescription = (id: string, text: string | null, from: string) => keep(id, text === null || text === from ? '' : JSON.stringify([text, from]))
 /** Nothing when it was saved after all, such as in another tab. */

@@ -253,7 +253,6 @@ func (s *Server) peopleRoutes(api huma.API) {
 		Name  string `json:"name"`
 		Color string `json:"color"`
 		By    string `json:"by,omitempty" doc:"Whose Boardie it is. Left out when it will be their own"`
-		Full  bool   `json:"full,omitempty" doc:"Nobody else can come in now, because there are no spots left. The link still works, for when there is one"`
 		// NeedsPassword is false where people pick who they are.
 		NeedsPassword bool `json:"needsPassword" doc:"They have to choose an email and password. Not on a local network where nobody signs in"`
 	}
@@ -267,11 +266,7 @@ func (s *Server) peopleRoutes(api huma.API) {
 				by.Name = ""
 			}
 			trusted, err := s.trusts(ctx, visitor(ctx))
-			if err != nil {
-				return invited{}, err
-			}
-			full, err := s.Access.Full(ctx, p)
-			return invited{Name: p.Name, Color: p.Color, By: by.Name, Full: full, NeedsPassword: access.NeedsPassword(p, trusted)}, err
+			return invited{Name: p.Name, Color: p.Color, By: by.Name, NeedsPassword: access.NeedsPassword(p, trusted)}, err
 		})
 	add(api, slow(open(operation("POST", "/invites/{code}/join", "join", inSession, "Come in with an invite", "The link stops working. Starts a browser session, unless the email address has to be confirmed first."))),
 		func(ctx context.Context, in *struct {

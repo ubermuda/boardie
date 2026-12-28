@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"time"
 )
 
 const removeSeats = `-- name: RemoveSeats :exec
@@ -19,19 +20,23 @@ func (q *Queries) RemoveSeats(ctx context.Context) error {
 }
 
 const seats = `-- name: Seats :one
-SELECT total, (SELECT count(*) FROM people WHERE removed_at IS NULL AND (password_hash <> '' OR oidc_subject <> '')) AS taken FROM seats
+SELECT total,
+    (SELECT count(*) FROM people p WHERE p.removed_at IS NULL AND (p.password_hash <> '' OR p.oidc_subject <> '')) AS joined,
+    (SELECT count(*) FROM people p WHERE p.removed_at IS NULL AND p.password_hash = '' AND p.oidc_subject = '' AND p.invite_until > ?1) AS invited
+FROM seats
 `
 
 type SeatsRow struct {
-	Total int64
-	Taken int64
+	Total   int64
+	Joined  int64
+	Invited int64
 }
 
-// Somebody takes a seat once they can sign in, so an invite that wasn't used doesn't count.
-func (q *Queries) Seats(ctx context.Context) (SeatsRow, error) {
-	row := q.db.QueryRowContext(ctx, seats)
+// Whoever can sign in has a seat, and whoever has a link that works.
+func (q *Queries) Seats(ctx context.Context, now *time.Time) (SeatsRow, error) {
+	row := q.db.QueryRowContext(ctx, seats, now)
 	var i SeatsRow
-	err := row.Scan(&i.Total, &i.Taken)
+	err := row.Scan(&i.Total, &i.Joined, &i.Invited)
 	return i, err
 }
 

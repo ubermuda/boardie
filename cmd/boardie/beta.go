@@ -61,6 +61,6 @@ func seats(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Seats: %d. Taken: %d. Left: %d.\n", v.Total, v.Taken, v.Left())
+	fmt.Printf("Seats: %d. In: %d. Invited: %d. Left: %d.\n", v.Total, v.In, v.Invited, v.Left())
 	return nil
 }

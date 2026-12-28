@@ -170,7 +170,7 @@ func copyFrom(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	from, err := database.Open(ctx, args[0])
+	from, err := database.OpenExisting(ctx, args[0])
 	if err != nil {
 		return fmt.Errorf("the database to copy from: %w", err)
 	}
@@ -198,12 +198,7 @@ func backup(ctx context.Context) error {
 	if !strings.HasPrefix(c.Database, sqlite.Scheme) {
 		return errNotSQLite
 	}
-	d, err := sqlite.Open(ctx, c.Database)
-	if err != nil {
-		return err
-	}
-	defer d.Close()
-	return d.Backup(ctx, os.Stdout)
+	return sqlite.Backup(ctx, c.Database, os.Stdout)
 }
 
 func restore(ctx context.Context) error {

@@ -31,6 +31,8 @@ answer is to try again.
 - **Requests under way:** 32 at a time that only read, 32 MB of changes that are being sent,
   17 MB of messages over MCP, and 200 live updates.
 - **Searches:** 2 at a time, because each reads all cards that somebody can see.
+- **Pictures:** 1 waits for its preview at a time. The server opens one after the other, so
+  somebody else waits for one picture, and not for all that one person adds.
 - **Requests a minute:** four times `BOARDIE_REQUESTS_PER_MINUTE` for a person with all their
   browsers and agents. Each browser and agent still has its own limit.
 

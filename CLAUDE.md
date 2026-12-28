@@ -106,8 +106,9 @@ a place out is a choice: say which and why in the pull request.
   working through an update.
 - Never poll. The server pushes, the web app listens.
 - Optimistic UI: a change shows at once, and is undone with a message if saving fails.
-- The first download of the web app stays under 100 KB compressed, and all of it under
-  125 KB. Only the owner raises these limits.
+- The first download of the web app stays as small as possible: under 76 KB compressed.
+  What it loads after that stays under 60 KB. Lower the first limit when that download
+  shrinks. Only the owner raises these limits.
 - Nothing loads from other servers unless the owner of an install sets one up, such as a
   CDN for the files (ADR-015), and no usage data is sent. Three other requests go to
   the outside, both from the server. The check for updates (`internal/updates`) runs only

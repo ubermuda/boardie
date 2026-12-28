@@ -30,6 +30,7 @@ type provider struct {
 	challenge string
 	nonce     string
 	invite    string // to come in with
+	terms     string // that they agree to
 	during    func() // happens while the server waits for its answer
 	stop      func()
 }
@@ -95,7 +96,7 @@ func (p *provider) visitThen(c *client, link bool, next string) string {
 func (p *provider) start(c *client, link bool, next string) string {
 	c.in.t.Helper()
 	var v struct{ URL string }
-	c.ok("POST", "/api/v1/oidc/start", obj{"link": link, "next": next, "invite": p.invite}, &v)
+	c.ok("POST", "/api/v1/oidc/start", obj{"link": link, "next": next, "invite": p.invite, "terms": p.terms}, &v)
 	u, _ := url.Parse(v.URL)
 	q := u.Query()
 	p.nonce, p.challenge = q.Get("nonce"), q.Get("code_challenge")

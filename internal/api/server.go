@@ -108,6 +108,7 @@ func (s *Server) Mount(r chi.Router) {
 	r.Get("/healthz", s.health)
 	r.Group(func(r chi.Router) {
 		r.Use(unkept, forOtherSites, s.Identify, s.limit, s.turn, s.room.Share, receipts, compressed)
+		r.Options(waitingList, func(http.ResponseWriter, *http.Request) {}) // answered by forOtherSites
 		s.register(r)
 	})
 	r.Get("/agents.md", s.agentsGuide())

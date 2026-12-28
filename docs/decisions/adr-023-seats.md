@@ -18,6 +18,7 @@ The hosted version starts with a limited number of people, see
 | --- | --- |
 | The number of seats, `boardie seats`, how many are left | Several teams, kept apart ([ADR-019](adr-019-several-teams.md)) |
 | Invites for everybody (`BOARDIE_BETA_INVITES_EACH`) | Limits on what a team stores ([ADR-020](adr-020-limits-per-team.md)) |
+| The waiting list ([ADR-024](adr-024-emailed-invites.md)) | Invites by email, and terms of use ([ADR-024](adr-024-emailed-invites.md)) |
 | | Confirmed email addresses ([ADR-022](adr-022-confirmed-addresses.md)) |
 | | How many people can be on a board (`BOARDIE_BOARD_PEOPLE`, [PDR-021](pdr-021-several-people.md)) |
 

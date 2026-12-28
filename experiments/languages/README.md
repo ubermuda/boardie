@@ -58,7 +58,7 @@ tests that reach into the Go app itself (its clock, its log, or its network) fai
 
 ## How far the Zig version goes
 
-It does what the Go server does, several people and several teams (`BOARDIE_TEAMS`) with their limits included: signing in, OpenID Connect, agents that are
+It does what the Go server does, several people and several teams (`BOARDIE_TEAMS`) with their limits and confirmed email addresses (ADR-022) included: signing in, OpenID Connect, agents that are
 approved in the browser, MCP, attachments in a folder or S3 with previews, email, the check for
 updates, pictures from Gravatar, the reference at `/api`, `/agents.md`, both databases with their migrations, and the server's
 own commands. It takes over a database that the Go server made. It uses no Zig library but the standard

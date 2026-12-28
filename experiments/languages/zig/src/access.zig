@@ -528,7 +528,8 @@ pub const Access = struct {
     /// Made from who it is for and the time, so there is nothing to keep, and every server on the same database
     /// knows it. ago is how many times code_time has passed since it was new.
     fn codeFor(x: *const Access, r: R, p: store.Person, email: []const u8, ago: i64) E![6]u8 {
-        const about = try r.print("{s}\n{s}\n{d}", .{ p.ref.id, try rules.lower(r.a, email), @divFloor(Io.Clock.real.now(r.io).toSeconds(), code_time) - ago });
+        // Only A to Z have capitals here: others can make a different address the same.
+        const about = try r.print("{s}\n{s}\n{d}", .{ p.ref.id, try std.ascii.allocLowerString(r.a, email), @divFloor(Io.Clock.real.now(r.io).toSeconds(), code_time) - ago });
         var made: [Hmac.mac_length]u8 = undefined;
         Hmac.create(&made, about, &x.codes);
         var out: [6]u8 = undefined;

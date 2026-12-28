@@ -27,7 +27,13 @@ if [ "$part" = all ] || [ "$part" = image ]; then
 	container=$(docker create "$published")
 	docker cp -q "$container:/usr/local/bin/boardie" bin/published/boardie
 	docker rm "$container" >/dev/null
-	check "The program in $published:" $go -mode=binary bin/published/boardie
+	# It only knows programs in Go. For one in Zig, the next check sees the packages in the image, and
+	# nothing looks at the libraries inside the program.
+	if scripts/go version bin/published/boardie | grep -q ' go1'; then
+		check "The program in $published:" $go -mode=binary bin/published/boardie
+	else
+		echo "The program in $published isn't in Go, so it can't be checked here."
+	fi
 	check "The system around it:" docker run --rm "$(scripts/image trivy)" \
 		image --image-src remote --quiet --scanners vuln --pkg-types os --exit-code 1 --ignore-unfixed "$published"
 fi

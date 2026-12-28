@@ -23,7 +23,7 @@ const dist = join(repo, 'internal/web/dist')
 
 const run = (command, args, options = {}) => execFileSync(command, args, { cwd: repo, stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 1 << 30, ...options })
 
-/** Builds a server, 'go' or 'zig', and returns the path of its program. A path to a program stays as it is. */
+/** Builds a server, 'go' or 'zig' ('zig-testing' listens to what Go's tests set), and returns the path of its program. A path to a program stays as it is. */
 export function build(server) {
   if (!built.has(server)) built.set(server, make(server))
   return built.get(server)
@@ -32,7 +32,7 @@ export function build(server) {
 const built = new Map()
 
 function make(server) {
-  if (server !== 'go' && server !== 'zig') {
+  if (!['go', 'zig', 'zig-testing'].includes(server)) {
     if (!existsSync(server)) throw new Error(`There is no server called ${server}. Say go, zig, or the path to a program.`)
     return resolve(server)
   }
@@ -43,7 +43,7 @@ function make(server) {
     run('npm', ['run', '-s', 'build'], web)
   }
   mkdirSync(join(cache, 'bin'), { recursive: true })
-  return server === 'go' ? buildGo() : buildZig()
+  return server === 'go' ? buildGo() : buildZig(server === 'zig-testing')
 }
 
 function buildGo() {
@@ -53,11 +53,11 @@ function buildGo() {
   return to
 }
 
-/** BOARDIE_ZIG_SOURCE is a folder with the branch zig-server, to try changes to it. */
-function buildZig() {
+/** The Zig server from this folder if it is here, as on the branch zig-server. BOARDIE_ZIG_SOURCE is another folder with it. */
+function buildZig(testing = false) {
   if (process.platform !== 'linux') throw new Error('The Zig server only runs on Linux. Start this with scripts/servers, which uses a container.')
-  const given = process.env.BOARDIE_ZIG_SOURCE
-  let source = given && resolve(given), to = join(cache, 'bin/zig')
+  const given = process.env.BOARDIE_ZIG_SOURCE ?? (existsSync(join(repo, 'experiments/languages/zig')) ? repo : undefined)
+  let source = given && resolve(given), to = join(cache, testing ? 'bin/zig-testing' : 'bin/zig')
   if (!given) {
     const commit = newestZig()
     source = join(cache, 'source', commit)
@@ -71,13 +71,19 @@ function buildZig() {
       renameSync(part, source)
     }
   }
-  console.error('Building the Zig server…')
+  console.error(testing ? 'Building the Zig server for tests…' : 'Building the Zig server…')
   const folder = join(source, 'experiments/languages/zig'), libraries = join(cache, 'libraries'), out = join(cache, `zig-out.${process.pid}`)
   run(join(folder, 'libraries'), [libraries])
-  run(zig(), ['build', '-Doptimize=safe', `-Dweb=${dist}`, `-Dlibraries=${libraries}`, '-p', out], { cwd: folder })
+  run(zig(), ['build', '-Doptimize=safe', `-Dweb=${dist}`, `-Dlibraries=${libraries}`, ...(testing ? ['-Dtesting', '-Dversion=test'] : []), '-p', out], { cwd: folder })
   renameSync(join(out, 'bin/boardie'), to)
   rmSync(out, { recursive: true })
   return to
+}
+
+/** The Zig server's own tests, from this folder. `run` starts a program. */
+export function zigTests(run) {
+  build('zig') // gets Zig and the libraries
+  return run(zig(), ['build', 'test', `-Dweb=${dist}`, `-Dlibraries=${join(cache, 'libraries')}`], { cwd: join(repo, 'experiments/languages/zig') })
 }
 
 /** The newest commit of the branch zig-server, or the one that is here when GitHub can't be reached. */

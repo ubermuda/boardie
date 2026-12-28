@@ -12,6 +12,13 @@ clearly slower or larger. [The guide](../load/README.md) says what to do with th
 just load short --against last
 ```
 
+On the branch `zig-server`, the image has the server in Zig, and the command line tool stays in Go. This
+tests the Zig server like a release does, and `just load short zig --against last` is the load test:
+
+```sh
+scripts/servers scripts/check-zig.mjs
+```
+
 To publish a version, push a tag with its number:
 
 ```sh

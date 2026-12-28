@@ -548,3 +548,21 @@ func TestTeamsAreChosenAtTheStart(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Somebody on a full board can still change what they do there, or leave. An invite that
+// wasn't used counts too.
+func TestABoardCanBeFull(t *testing.T) {
+	in := shared(t, func(c *config.Config) { c.BoardPeople = 3 })
+	ann := in.newTeam("Ann")
+	boID, code := ann.invite("Bo")
+	bo := in.come(code, "Bo")
+	cyID, _ := ann.invite("Cy")
+	dee, _ := ann.invite("Dee")
+	b := "/api/v1/boards/" + ann.board("Plans").Board.ID + "/people/"
+	ann.ok("PUT", b+boID, obj{"role": "read"}, nil)
+	ann.ok("PUT", b+cyID, obj{"role": "read"}, nil)
+	ann.fails(409, "PUT", b+dee, obj{"role": "read"})
+	ann.ok("PUT", b+boID, obj{"role": "write"}, nil)
+	bo.ok("DELETE", b+boID, nil, nil)
+	ann.ok("PUT", b+dee, obj{"role": "read"}, nil)
+}

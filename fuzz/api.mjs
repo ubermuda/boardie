@@ -4,7 +4,7 @@ import { Looser, Wrong } from './lib.mjs'
 import { World } from './world.mjs'
 
 // These would end the round for everybody: they take away access, or answer with what is new outside.
-const left = new Set(['follow-events', 'sign-out', 'sign-in', 'create-account', 'skip-account', 'change-password', 'add-password', 'forgot-password', 'reset-password', 'update-sign-in-settings', 'start-oidc', 'unlink-oidc', 'check-for-updates', 'use-my-gravatar', 'add-yourself', 'pick-person', 'join', 'ask-owner', 'attach-file', 'set-my-picture'])
+const left = new Set(['follow-events', 'follow-seats', 'sign-out', 'sign-in', 'create-account', 'skip-account', 'change-password', 'add-password', 'forgot-password', 'reset-password', 'update-sign-in-settings', 'start-oidc', 'unlink-oidc', 'check-for-updates', 'use-my-gravatar', 'add-yourself', 'pick-person', 'join', 'ask-owner', 'attach-file', 'set-my-picture'])
 const kinds = { boardId: 'board', cardId: 'card', listId: 'list', checklistId: 'checklist', itemId: 'item', commentId: 'comment', historyId: 'history', attachmentId: 'attachment', person: 'person' }
 
 export async function round(r, servers) {

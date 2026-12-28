@@ -29,6 +29,8 @@ const usage = `Usage: boardie [command]
   reset-password [email]
                    print a link to choose a new password, for the owner or whoever has that email
   add-team <name>  print a link for the owner of a new team, with BOARDIE_TEAMS=true
+  seats [number]   for a hosted beta with BOARDIE_TEAMS=true: see how many people can be on the
+                   server, or change that: 150, +50 for that many more, or none for no limit
   copy <address>   fill an empty database with everything from another one
   backup           write a copy of a SQLite database to standard output
   restore          replace a SQLite database with a copy from standard input
@@ -55,6 +57,8 @@ func main() {
 		err = resetPassword(ctx, os.Args[2:])
 	case "add-team":
 		err = addTeam(ctx, os.Args[2:])
+	case "seats":
+		err = seats(ctx, os.Args[2:])
 	case "copy":
 		err = copyFrom(ctx, os.Args[2:])
 	case "backup":

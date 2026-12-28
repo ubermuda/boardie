@@ -13,6 +13,7 @@ import (
 	"github.com/ubermuda/boardie/internal/access"
 	"github.com/ubermuda/boardie/internal/api"
 	"github.com/ubermuda/boardie/internal/attachments"
+	"github.com/ubermuda/boardie/internal/beta"
 	"github.com/ubermuda/boardie/internal/boards"
 	"github.com/ubermuda/boardie/internal/build"
 	"github.com/ubermuda/boardie/internal/config"
@@ -35,6 +36,7 @@ type App struct {
 	DB      database.DB
 	Boards  *boards.Service
 	Access  *access.Service
+	Beta    *beta.Service
 	Files   *attachments.Service
 	Updates *updates.Service
 	Hub     *live.Hub
@@ -63,9 +65,11 @@ func New(ctx context.Context, c config.Config, version string) (*App, error) {
 	text := limits.New(c.TeamTextMB<<20, core.TooLarge("There is no room for this. All boards together can have %s of text. Archive and delete some cards first.", limits.MB(c.TeamTextMB)),
 		func(ctx context.Context, owner core.ID) (int64, error) { return d.TextSize(ctx, owner, limits.Row) })
 	a.Boards = boards.NewService(d, d, journal, signs)
-	a.Boards.Text = text
+	a.Boards.Text, a.Boards.MostPeople = text, c.BoardPeople
 	a.Access = access.NewService(d, d, journal, a.Boards, mailer, c.URL)
 	a.Access.Issuer, a.Access.Teams, a.Access.Text = c.OIDC.Issuer, c.Teams, text
+	a.Beta = beta.NewService(d, d, journal, c.Teams, c.BetaInvitesEach)
+	a.Access.Door = a.Beta
 	if err := a.Access.Fits(ctx); err != nil {
 		d.Close()
 		return nil, err
@@ -107,7 +111,7 @@ func New(ctx context.Context, c config.Config, version string) (*App, error) {
 		hidden = gateways()
 	}
 	a.API = api.New(api.Deps{
-		Config: c, Version: version, Boards: a.Boards, Access: a.Access, OAuth: grants, Attachments: a.Files, Updates: a.Updates, Gravatar: gravatar.New(c.Gravatar), Hub: a.Hub, Signs: signs, Journal: d,
+		Config: c, Version: version, Boards: a.Boards, Access: a.Access, Beta: a.Beta, OAuth: grants, Attachments: a.Files, Updates: a.Updates, Gravatar: gravatar.New(c.Gravatar), Hub: a.Hub, Signs: signs, Journal: d,
 		Network:  access.Network{Base: c.Base, Proxies: c.Proxies, Gateways: hidden},
 		Sessions: d.Sessions(), Ping: d.Ping, Stopping: stopping, BrowserSecret: browsers,
 	})

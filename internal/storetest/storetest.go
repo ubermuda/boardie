@@ -13,6 +13,7 @@ import (
 
 	"github.com/ubermuda/boardie/internal/access"
 	"github.com/ubermuda/boardie/internal/attachments"
+	"github.com/ubermuda/boardie/internal/beta"
 	"github.com/ubermuda/boardie/internal/boards"
 	"github.com/ubermuda/boardie/internal/core"
 	"github.com/ubermuda/boardie/internal/limits"
@@ -27,12 +28,14 @@ type DB interface {
 	core.Journal
 	core.Feed
 	limits.Store
+	beta.Store
 	attachments.Store
 }
 
 func Run(t *testing.T, open func(testing.TB) DB) {
 	for name, fn := range map[string]func(*testing.T, *fixture){
 		"boards":        testBoards,
+		"seats":         testSeats,
 		"codes":         testCodes,
 		"card order":    testCardOrder,
 		"list order":    testListOrder,

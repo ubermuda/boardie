@@ -161,6 +161,14 @@ type Install struct {
 	ID      core.ID
 }
 
+type Link struct {
+	ID        core.ID
+	CardID    core.ID
+	URL       string
+	Name      string
+	CreatedAt time.Time
+}
+
 type List struct {
 	ID         core.ID
 	BoardID    core.ID

@@ -34,6 +34,7 @@ services:
       BOARDIE_OIDC_NAME: ${BOARDIE_OIDC_NAME:-OpenID Connect}
       BOARDIE_RELEASES_URL: ${BOARDIE_RELEASES_URL:-https://api.github.com/repos/ubermuda/boardie/releases/latest}
       BOARDIE_GRAVATAR_URL: ${BOARDIE_GRAVATAR_URL:-https://gravatar.com/avatar/}
+      BOARDIE_LINK_TITLES: ${BOARDIE_LINK_TITLES:-public}
       BOARDIE_ASSETS_URL: ${BOARDIE_ASSETS_URL:-}
     ports: ["${BOARDIE_PORT:-8080}:8080"]
     volumes: ["data:/data/db", "files:/data/files", "tmp:/tmp"]

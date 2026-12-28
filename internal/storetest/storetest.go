@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ubermuda/boardie/internal/access"
 	"github.com/ubermuda/boardie/internal/attachments"
@@ -49,6 +50,7 @@ func Run(t *testing.T, open func(testing.TB) DB) {
 		"text sizes":    testTextSizes,
 		"checklists":    testChecklists,
 		"full list":     testFullChecklist,
+		"links":         testLinks,
 		"comments":      testComments,
 		"forgotten":     testForgotten,
 		"read only":     testReadOnly,
@@ -642,6 +644,59 @@ func testReadOnly(t *testing.T, f *fixture) {
 	equal(t, must(f.s.Card(ctx, c.ID))(t).Card.Title, "Kept")
 }
 
+// titles is what the pages of a test are called.
+type titles map[string]string
+
+func (p titles) Title(_ context.Context, address string) string { return p[address] }
+
+func testLinks(t *testing.T, f *fixture) {
+	b := f.board(t)
+	c := f.add(t, b.Lists[0].ID, "a")
+	f.s.Titles = titles{"https://example.com/pull/1": " Fix  the login\n", "https://example.com/long": strings.Repeat("é", 300)}
+	defer func() { f.s.Titles = nil }()
+	link := func(address, name string) boards.Link {
+		t.Helper()
+		return must(f.s.CreateLink(f.agent, c.ID, nil, address, name))(t)
+	}
+	equal(t, link("https://example.com/pull/1", " ").Name, "Fix the login")
+	equal(t, link("https://example.com/pull/1#files", " My  name ").Name, "My name")
+	equal(t, link("https://www.example.com/other", "").Name, "example.com")
+	equal(t, utf8.RuneCountInString(link("https://example.com/long", "").Name), 200)
+	last := link("codex://threads/0198c0de-0000-7000-8000-000000000000", "")
+	equal(t, last.Name, "Discussion in ChatGPT")
+	v := must(f.s.Card(f.ctx, c.ID))(t)
+	equal(t, len(v.Links), 5)
+	equal(t, v.Links[0].ID, last.ID)
+	equal(t, v.Links[4].URL, "https://example.com/pull/1")
+	equal(t, v.History[0].Text, "added the link “Discussion in ChatGPT”")
+	equal(t, must(f.s.LinkTitle(f.ctx, core.ID(c.Code), "https://example.com/pull/1"))(t), "Fix the login")
+	equal(t, must(f.s.LinkTitle(f.ctx, c.ID, "https://example.com/other"))(t), "")
+	fails(t, second(f.s.LinkTitle(f.ctx, c.ID, "file:///etc/passwd")), core.KindInvalid)
+
+	fails(t, second(f.s.CreateLink(f.ctx, c.ID, nil, "https://example.com/pull/1", "Again")), core.KindConflict)
+	fails(t, second(f.s.CreateLink(f.ctx, c.ID, &last.ID, "https://example.com/new", "Again")), core.KindConflict)
+	fails(t, second(f.s.CreateLink(f.ctx, c.ID, nil, "javascript:alert(1)", "x")), core.KindInvalid)
+	fails(t, second(f.s.CreateLink(f.ctx, c.ID, nil, "https://example.com/new", strings.Repeat("x", 201))), core.KindInvalid)
+
+	ok(t, f.s.DeleteLink(f.ctx, last.ID))
+	fails(t, f.s.DeleteLink(f.ctx, last.ID), core.KindNotFound)
+	v = must(f.s.Card(f.ctx, c.ID))(t)
+	equal(t, len(v.Links), 4)
+	equal(t, v.History[0].Text, "removed the link “Discussion in ChatGPT”")
+	for i := range 96 {
+		link(fmt.Sprintf("https://example.com/%d", i), "x")
+	}
+	fails(t, second(f.s.CreateLink(f.ctx, c.ID, nil, "https://example.com/new", "x")), core.KindInvalid)
+
+	ok(t, f.s.ArchiveCard(f.ctx, c.ID))
+	fails(t, f.s.DeleteLink(f.ctx, v.Links[0].ID), core.KindConflict)
+	fails(t, second(f.s.LinkTitle(f.ctx, c.ID, "https://example.com/pull/1")), core.KindConflict)
+	ok(t, f.s.RestoreCard(f.ctx, c.ID))
+	equal(t, len(must(f.s.Card(f.ctx, c.ID))(t).Links), 100)
+	ok(t, f.s.ArchiveCard(f.ctx, c.ID))
+	ok(t, f.s.DeleteCard(f.ctx, c.ID))
+}
+
 func testComments(t *testing.T, f *fixture) {
 	b := f.board(t)
 	c := f.add(t, b.Lists[0].ID, "a")
@@ -692,6 +747,11 @@ func testForgotten(t *testing.T, f *fixture) {
 	ok(t, f.s.DeleteComment(f.ctx, m.ID))
 	has("secret", 0)
 	has("stays", 2)
+
+	l := must(f.s.CreateLink(f.ctx, c.ID, nil, "https://example.com/hidden", "x"))(t)
+	has("hidden", 1)
+	ok(t, f.s.DeleteLink(f.ctx, l.ID))
+	has("hidden", 0)
 
 	k, items, err := f.s.CreateFullChecklist(f.ctx, c.ID, "Steps", []string{"itemone", "itemtwo", "itemthree"})
 	ok(t, err)
@@ -803,6 +863,7 @@ func testOwners(t *testing.T, f *fixture) {
 	k := must(f.s.CreateChecklist(f.ctx, c.ID, nil, "k"))(t)
 	i := must(f.s.CreateItem(f.ctx, k.ID, nil, "i"))(t)
 	m := must(f.s.CreateComment(f.ctx, c.ID, nil, "m"))(t)
+	l := must(f.s.CreateLink(f.ctx, c.ID, nil, "https://example.com", "l"))(t)
 	// Somebody on the same install, whom the board isn't shared with.
 	stranger := f.person(t, f.owner, core.NewID(), "x")
 	name := "x"
@@ -819,6 +880,9 @@ func testOwners(t *testing.T, f *fixture) {
 		"checklist":  second(f.s.RenameChecklist(stranger, k.ID, "x")),
 		"item":       second(f.s.UpdateItem(stranger, i.ID, boards.ItemPatch{Done: &yes})),
 		"comment":    second(f.s.UpdateComment(stranger, m.ID, "x")),
+		"new link":   second(f.s.CreateLink(stranger, c.ID, nil, "https://example.com", "x")),
+		"title":      second(f.s.LinkTitle(stranger, c.ID, "https://example.com")),
+		"link":       f.s.DeleteLink(stranger, l.ID),
 		"history":    second(f.s.History(stranger, c.ID, "")),
 		"unknown ID": second(f.s.Card(f.ctx, core.NewID())),
 	} {

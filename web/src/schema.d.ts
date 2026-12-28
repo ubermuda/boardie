@@ -454,6 +454,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cards/{id}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a link
+         * @description To a discussion with an agent, a pull request, or any page. A card has each link once, and at most 100.
+         */
+        post: operations["create-link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cards/{id}/links/title": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get the title of a page to link to
+         * @description Saves nothing. The server asks the page and follows redirects, for 5 seconds at most.
+         */
+        post: operations["get-link-title"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cards/{id}/move": {
         parameters: {
             query?: never;
@@ -709,6 +749,23 @@ export interface paths {
         head?: never;
         /** Tick or change a checklist item */
         patch: operations["update-item"];
+        trace?: never;
+    };
+    "/api/v1/links/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a link */
+        delete: operations["delete-link"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/lists/{id}": {
@@ -1672,6 +1729,8 @@ export interface components {
             /** @description Newest first, at most 50. Older entries have their own address. */
             history: components["schemas"]["HistoryEntry"][];
             items: components["schemas"]["Item"][];
+            /** @description Newest first */
+            links: components["schemas"]["Link"][];
             /** @description Name of the list it is in */
             listName: string;
             /**
@@ -1683,7 +1742,7 @@ export interface components {
         Change: {
             id: string;
             /** @enum {string} */
-            kind: "board" | "list" | "card" | "description" | "checklist" | "item" | "comment" | "history" | "attachment" | "agent" | "update" | "person" | "member" | "asking";
+            kind: "board" | "list" | "card" | "description" | "checklist" | "item" | "link" | "comment" | "history" | "attachment" | "agent" | "update" | "person" | "member" | "asking";
             /** @description The new value. Absent when it is gone. */
             value?: unknown;
         };
@@ -1775,6 +1834,17 @@ export interface components {
              */
             id?: string;
             text: string;
+        };
+        "Create-linkRequest": {
+            /**
+             * Format: uuid
+             * @description Choose the ID yourself, so you know it before the answer arrives
+             */
+            id?: string;
+            /** @description Without it, the server asks the page for its title, which can take a few seconds. When the page gives none, it is the name of the site */
+            name?: string;
+            /** @description Starts with https:// or http://, or is a ChatGPT discussion such as codex://threads/ID */
+            url: string;
         };
         "Create-listRequest": {
             /** @description Put it right after this one, by ID. For cards, a code works too */
@@ -1945,6 +2015,9 @@ export interface components {
             code: string;
             email: string;
         };
+        "Get-link-titleRequest": {
+            url: string;
+        };
         HistoryEntry: {
             actor: components["schemas"]["ActorRef"];
             /** Format: date-time */
@@ -2011,6 +2084,18 @@ export interface components {
              * @description Last event included
              */
             seq: number;
+        };
+        Link: {
+            cardId: string;
+            /** Format: date-time */
+            createdAt: string;
+            id: string;
+            name: string;
+            url: string;
+        };
+        LinkTitle: {
+            /** @description Empty when the page gives none */
+            title: string;
         };
         List: {
             /** Format: date-time */
@@ -2491,6 +2576,7 @@ export type CreateCardRequest = components['schemas']['Create-cardRequest'];
 export type CreateChecklistRequest = components['schemas']['Create-checklistRequest'];
 export type CreateCommentRequest = components['schemas']['Create-commentRequest'];
 export type CreateItemRequest = components['schemas']['Create-itemRequest'];
+export type CreateLinkRequest = components['schemas']['Create-linkRequest'];
 export type CreateListRequest = components['schemas']['Create-listRequest'];
 export type CredentialsBody = components['schemas']['CredentialsBody'];
 export type Description = components['schemas']['Description'];
@@ -2503,6 +2589,7 @@ export type ForgotPasswordRequest = components['schemas']['Forgot-passwordReques
 export type Found = components['schemas']['Found'];
 export type FoundCard = components['schemas']['FoundCard'];
 export type FromEmailBody = components['schemas']['FromEmailBody'];
+export type GetLinkTitleRequest = components['schemas']['Get-link-titleRequest'];
 export type HistoryEntry = components['schemas']['HistoryEntry'];
 export type Invite = components['schemas']['Invite'];
 export type InviteAgainRequest = components['schemas']['Invite-againRequest'];
@@ -2511,6 +2598,8 @@ export type InviteRequest = components['schemas']['InviteRequest'];
 export type Item = components['schemas']['Item'];
 export type JoinRequest = components['schemas']['JoinRequest'];
 export type LatestCards = components['schemas']['LatestCards'];
+export type Link = components['schemas']['Link'];
+export type LinkTitle = components['schemas']['LinkTitle'];
 export type List = components['schemas']['List'];
 export type ListRef = components['schemas']['ListRef'];
 export type Me = components['schemas']['Me'];
@@ -3616,6 +3705,78 @@ export interface operations {
             };
         };
     };
+    "create-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID or code of the card */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Create-linkRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Link"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-link-title": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID or code of the card */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Get-link-titleRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkTitle"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "move-card": {
         parameters: {
             query?: never;
@@ -4187,6 +4348,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Item"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

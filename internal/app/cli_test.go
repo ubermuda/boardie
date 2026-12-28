@@ -85,6 +85,12 @@ func TestCommandLine(t *testing.T) {
 	worked(t, "", "card", "edit", "Fix login", "--title", "Fix \x1b[31mlogin", "--description", "First")
 	worked(t, "", "card", "edit", card, "--description", "Later")
 	worked(t, "", "checklist", "add", card, "Steps", "--item", "Reproduce", "--item", "Fix")
+	refused(t, 1, "https://", "link", "add", card, "javascript:alert(1)")
+	link := made(t, "link", "add", card, "https://example.com/pull/1", "--name", "Pull request")
+	if out := worked(t, "", "card", "show", card); !strings.Contains(out, "Links:\n  "+link+"  Pull request  https://example.com/pull/1\n") {
+		t.Fatal(out)
+	}
+	worked(t, "", "link", "delete", link, "--yes")
 	comment := made(t, "comment", "add", card, "Only on Safari")
 
 	pic := filepath.Join(t.TempDir(), "notes.txt")

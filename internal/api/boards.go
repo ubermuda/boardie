@@ -311,6 +311,31 @@ func (s *Server) boardRoutes(api huma.API) {
 	do(api, operation("DELETE", "/items/{id}", "delete-item", inCards, "Delete a checklist item", ""),
 		func(ctx context.Context, in *ByID) error { return b().DeleteItem(ctx, in.ID) })
 
+	// Links
+	add(api, operation("POST", "/cards/{id}/links", "create-link", inCards, "Add a link", "To a discussion with an agent, a pull request, or any page. A card has each link once, and at most 100."),
+		func(ctx context.Context, in *struct {
+			ByCard
+			Body struct {
+				ChosenID
+				URL  string `json:"url" doc:"Starts with https:// or http://, or is a ChatGPT discussion such as codex://threads/ID"`
+				Name string `json:"name,omitempty" doc:"Without it, the server asks the page for its title, which can take a few seconds. When the page gives none, it is the name of the site"`
+			}
+		}) (boards.Link, error) {
+			return b().CreateLink(ctx, in.ID, in.Body.ID, in.Body.URL, in.Body.Name)
+		})
+	add(api, operation("POST", "/cards/{id}/links/title", "get-link-title", inCards, "Get the title of a page to link to", "Saves nothing. The server asks the page and follows redirects, for 5 seconds at most."),
+		func(ctx context.Context, in *struct {
+			ByCard
+			Body struct {
+				URL string `json:"url"`
+			}
+		}) (LinkTitle, error) {
+			title, err := b().LinkTitle(ctx, in.ID, in.Body.URL)
+			return LinkTitle{title}, err
+		})
+	do(api, operation("DELETE", "/links/{id}", "delete-link", inCards, "Remove a link", ""),
+		func(ctx context.Context, in *ByID) error { return b().DeleteLink(ctx, in.ID) })
+
 	// Comments
 	add(api, operation("POST", "/cards/{id}/comments", "create-comment", inCards, "Add a comment", ""),
 		func(ctx context.Context, in *struct {
@@ -342,6 +367,10 @@ func (s *Server) boardRoutes(api huma.API) {
 		}) ([]boards.ArchivedItem, error) {
 			return b().Archived(ctx, in.Type, in.Before, 50)
 		})
+}
+
+type LinkTitle struct {
+	Title string `json:"title" doc:"Empty when the page gives none"`
 }
 
 // CardView is the whole card, put together from the modules that own its parts.

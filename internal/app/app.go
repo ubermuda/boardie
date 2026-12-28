@@ -26,6 +26,7 @@ import (
 	"github.com/ubermuda/boardie/internal/mail"
 	"github.com/ubermuda/boardie/internal/mcpserver"
 	"github.com/ubermuda/boardie/internal/oauth"
+	"github.com/ubermuda/boardie/internal/titles"
 	"github.com/ubermuda/boardie/internal/updates"
 	"github.com/ubermuda/boardie/internal/web"
 )
@@ -66,7 +67,7 @@ func New(ctx context.Context, c config.Config, version string) (*App, error) {
 	text := limits.New(c.TeamTextMB<<20, core.TooLarge("There is no room for this. All boards together can have %s of text. Archive and delete some cards first.", limits.MB(c.TeamTextMB)),
 		func(ctx context.Context, owner core.ID) (int64, error) { return d.TextSize(ctx, owner, limits.Row) })
 	a.Boards = boards.NewService(d, d, journal, signs)
-	a.Boards.Text, a.Boards.MostPeople = text, c.BoardPeople
+	a.Boards.Text, a.Boards.MostPeople, a.Boards.Titles = text, c.BoardPeople, titles.New(c.LinkTitles, c.Base.Hostname())
 	a.Access = access.NewService(d, d, journal, a.Boards, mailer, c.URL)
 	a.Access.Issuer, a.Access.Teams, a.Access.Text = c.OIDC.Issuer, c.Teams, text
 	a.Access.Terms = access.Terms{Version: c.Terms.Version, URL: c.Terms.URL, Privacy: c.Terms.PrivacyURL}

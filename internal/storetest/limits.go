@@ -44,6 +44,7 @@ func testTeamSizes(t *testing.T, f *fixture) {
 	// The one before stays with the history.
 	grows(5, func() { must(f.s.UpdateCard(f.ctx, c.ID, boards.CardPatch{Description: &second}))(t) })
 	grows(4, func() { must(f.s.CreateComment(f.ctx, c.ID, nil, "note"))(t) })
+	grows(18+4, func() { must(f.s.CreateLink(f.ctx, c.ID, nil, "https://a.test/one", "page"))(t) })
 	var k boards.Checklist
 	grows(4, func() { k = must(f.s.CreateChecklist(f.ctx, c.ID, nil, "List"))(t) })
 	grows(4, func() { must(f.s.CreateItem(f.ctx, k.ID, nil, "item"))(t) })

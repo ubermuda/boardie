@@ -3,10 +3,11 @@ import { Component, type JSX } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { signal, useComputed } from '@preact/signals'
 import { Archive, ArrowLeft, ArrowRight, Clock, Eye, Share as Out, Users } from 'lucide'
-import { archiveBoard, archiveCard, archiveList, boardColors, createCard, createList, listColors, moveCard, moveList, renameCard, updateBoard, updateList } from './actions'
+import { archiveCard, archiveList, boardColors, createCard, createList, listColors, moveCard, moveList, renameCard, updateBoard, updateList } from './actions'
 import { cardContext, CardMenu, cardMenu, held, menuAt } from './cardmenu'
 import { cancel, drag, dropped, ghost, missed, over, press } from './drag'
 import { kept } from './drafts'
+import { askArchive } from './boards'
 import { fold, settle } from './folds'
 import { isTyping, letters } from './keyboard'
 import { Cards, Name, Panel, Row } from './lists'
@@ -304,7 +305,7 @@ export function BoardMenu({ id }: { id: string }) {
         <div class="sws wide">{boardColors.map((c) => <button key={c} class="sw" data-c={c} style="background:var(--t)" aria-label={c} aria-pressed={b.color === c} onClick={() => updateBoard(id, { color: c })} />)}</div></>}
         <button class="item" onPointerEnter={Share.preload} onClick={() => { setOpen(false); sharing.value = true }}>{admin ? <><Give />Share</> : <><Group />Who is on this board</>}</button>
         <button class="item" onClick={() => { setOpen(false); if (!recent.value) recall() }}><Past />Recent changes</button>
-        {admin && <button class="item" onClick={() => { setOpen(false); question.value = { title: `Archive ${b.name}?`, text: 'The board leaves your boards, with everything on it. You can bring it back from the archive.', label: 'Archive', safe: true, yes: () => { history.pushState({ inApp: true }, '', '/'); dispatchEvent(new PopStateEvent('popstate')); archiveBoard(id) } } }}><Box />Archive this board</button>}
+        {admin && <button class="item" onClick={() => { setOpen(false); askArchive(id, b.name, () => { history.pushState({ inApp: true }, '', '/'); dispatchEvent(new PopStateEvent('popstate')) }) }}><Box />Archive this board</button>}
       </Pop>}
     </div>
   )

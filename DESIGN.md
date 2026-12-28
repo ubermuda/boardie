@@ -48,6 +48,9 @@ feature does isn't design. If the reason for it isn't obvious, it gets a record 
   chose pale tiles on 2026-12-26, and wanted no gray or brown among them. In dark they are deep, with
   light text. There are eight colors, given in turn, and picked so that color-blind people can
   tell them apart too.
+- The button that archives a board is at the top right of its tile, only for its admins. It shows
+  when the pointer is over the tile or the keyboard is on the button, and always on a touch
+  screen. Its space is always there, so nothing moves.
 - What is small or only a tint, such as the dot in a menu and the background of a board, uses
   the stronger `--g`, because a pale dot can't be seen.
 - ★ Corners are only slightly round. The owner tried rounder ones first, and

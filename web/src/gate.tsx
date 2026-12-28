@@ -5,7 +5,7 @@ import type { ComponentChildren } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { call, get } from './api'
 import { Drift } from './drift'
-import { Download } from './leaving'
+import { Delete, Download } from './leaving'
 import { fromCli } from './router'
 import { Waiting } from './waiting'
 import { session } from './store'
@@ -238,13 +238,15 @@ const mustAgree = 'Agree to the terms of use to go on.'
 
 /** Asked again when they change. */
 function NewTerms() {
-  const [on, set] = useState(false), { send, busy, setError, alert } = useForm(), { terms } = session.value
+  const [on, set] = useState(false), [leaves, setLeaves] = useState(false), { send, busy, setError, alert } = useForm(), { terms } = session.value
+  if (leaves) return <section><Bird /><h1>Delete your account</h1><Delete close={() => setLeaves(false)} /><button class="link" type="button" onClick={() => setLeaves(false)}>Back</button></section>
   return (
     <form onSubmit={(e) => { e.preventDefault(); if (!on) return setError(mustAgree); send(() => call('POST', '/me/terms', { version: terms!.version }).then(onward)) }}>
       <Bird /><div><h1>The terms have changed</h1><p class="hint big">Read the new ones before you go on. Your boards are still here.</p></div>
       <Agree on={on} set={set} />
       {alert}
       <button class="btn" type="submit" {...saving(busy)}>Continue</button>
+      <div class="more"><p class="hint">If you don’t agree, you can take your data with you and delete your account.</p><div class="acts wraps"><Download all /><button class="btn sm sec bad" type="button" onClick={() => setLeaves(true)}>Delete your account</button></div></div>
       <SignOut />
     </form>
   )

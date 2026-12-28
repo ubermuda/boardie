@@ -47,6 +47,7 @@ func (s *Service) Assigned(ctx context.Context, person bool, list core.ID) (all 
 	if err != nil {
 		return all, err
 	}
+	all.Done = []DoneCards{} // it is always an array in the API
 	who := a.Ref()
 	if person {
 		who = core.ActorRef{PersonID: a.PersonID}

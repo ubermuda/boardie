@@ -31,6 +31,9 @@ type Visitor struct {
 	// Known is who the browser remembers where everybody has to sign in, when they have no
 	// way to yet. All they can do is add one.
 	Known access.Person
+	// Paused is set for somebody whose team is, and then Actor and Person are empty: nothing
+	// works for them but what works for everybody.
+	Paused *access.Pause
 	// Local says whether a browser is on the local network, and NotLocal why not.
 	Local    bool
 	NotLocal string
@@ -146,6 +149,9 @@ func (s *Server) browser(r *http.Request) (v Visitor, err error) {
 		}
 		return v, s.known(ctx, &v)
 	}
+	if v.Paused, err = s.Access.Paused(ctx, p.OwnerID); err != nil || v.Paused != nil {
+		return v, err
+	}
 	if err := s.Access.Active(ctx, p); err != nil {
 		return v, err
 	}
@@ -159,8 +165,11 @@ func (s *Server) browser(r *http.Request) (v Visitor, err error) {
 		if err != nil || core.ID(s.sessions.GetString(ctx, sessionPerson)) != id || s.sessions.GetInt(ctx, sessionRound) != round {
 			return false
 		}
-		_, ok, err := in(ctx)
-		return err == nil && ok
+		if _, ok, err := in(ctx); err != nil || !ok {
+			return false
+		}
+		pause, err := s.Access.Paused(ctx, p.OwnerID)
+		return err == nil && pause == nil
 	}
 	return v, nil
 }
@@ -215,6 +224,9 @@ func (s *Server) guard(ctx huma.Context, next func(huma.Context)) {
 	m := ctx.Operation().Metadata
 	if err == nil && v.Actor.OwnerID == "" && m["public"] == nil && (m["known"] == nil || v.Known.ID == "") {
 		err = core.Unauthorized("Sign in, or use a valid key.")
+		if v.Paused != nil {
+			err = core.Forbidden("Your team is paused. Open Boardie again to see why.")
+		}
 	}
 	if err != nil {
 		status := statuses[core.KindOf(err)]

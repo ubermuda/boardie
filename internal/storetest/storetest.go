@@ -36,6 +36,7 @@ func Run(t *testing.T, open func(testing.TB) DB) {
 	for name, fn := range map[string]func(*testing.T, *fixture){
 		"boards":        testBoards,
 		"seats":         testSeats,
+		"paused teams":  testPausedTeams,
 		"codes":         testCodes,
 		"card order":    testCardOrder,
 		"list order":    testListOrder,

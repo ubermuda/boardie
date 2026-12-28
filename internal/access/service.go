@@ -599,7 +599,7 @@ func (s *Service) Agents(ctx context.Context) ([]Agent, error) {
 // savable refuses what PostgreSQL can't keep in a text.
 func savable(name string) error {
 	if strings.ContainsRune(name, 0) {
-		return core.Invalid("The name contains characters that can’t be saved.")
+		return core.Invalid("This contains characters that can’t be saved.")
 	}
 	return nil
 }
@@ -840,6 +840,11 @@ func (s *Service) active(ctx context.Context, whose Person, g Agent, err error) 
 	// Not a sign-in problem: one that is told to sign in again would lose what it has.
 	if g.Paused {
 		return core.Actor{}, core.Forbidden("Your access is paused. Only %s can resume it, in Settings, under “Agents and scripts”.", whose.Name)
+	}
+	if pause, err := s.Paused(ctx, whose.OwnerID); err != nil {
+		return core.Actor{}, err
+	} else if pause != nil {
+		return core.Actor{}, core.Forbidden("Your access is paused, because the whole team’s is. Its people see why when they open Boardie.")
 	}
 	if now := core.Now(); g.LastActiveAt == nil || now.Sub(*g.LastActiveAt) > time.Minute {
 		if err := s.store.TouchAgent(ctx, g.ID, now); err != nil {

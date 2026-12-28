@@ -36,6 +36,7 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [ADR-021](adr-021-a-share-for-each-person.md) | Each person has a share of the server, and large answers take room from it |
 | [ADR-022](adr-022-confirmed-addresses.md) | With several teams, an email address is confirmed with a link or a code |
 | [ADR-023](adr-023-seats.md) | Only a hosted beta has seats, and invites for everybody |
+| [ADR-024](adr-024-paused-teams.md) | A paused team is nobody, until it is resumed |
 
 ## Product
 

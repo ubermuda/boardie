@@ -216,6 +216,17 @@ boards, and codes, and sees nothing of the others.
 - An email address, or an account of an OpenID Connect provider, can be in one team.
 - `boardie reset-password` needs an email address.
 
+To keep a team out for a while, pause it with the email address of anybody on it. Its people can
+sign in, and see only that the team is paused, with your message. Its agents and scripts are
+refused. Nothing is deleted, and everything goes on when you resume it:
+
+```sh
+docker compose exec app boardie pause-team linda@example.com "Write to help@example.com, and we'll sort it out."
+docker compose exec app boardie resume-team linda@example.com
+```
+
+With SQLite, live updates that are already open can go on for 30 seconds.
+
 ### Limits on what a team stores
 
 With `BOARDIE_TEAM_FILES_MB` and `BOARDIE_TEAM_TEXT_MB`, no team can fill the disk for the

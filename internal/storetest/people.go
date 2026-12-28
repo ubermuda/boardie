@@ -335,3 +335,27 @@ func testTeams(t *testing.T, f *fixture) {
 	fails(t, f.s.Leave(them, linda), core.KindNotFound)
 	equal(t, len(must(f.s.Board(ctx, mine.Board.ID))(t).People), 2)
 }
+
+func testPausedTeams(t *testing.T, f *fixture) {
+	db, ctx, at := f.db, f.ctx, core.Now()
+	fails(t, second(db.TeamPause(ctx, f.owner)), core.KindNotFound)
+	ok(t, db.PauseTeam(ctx, f.owner, access.Pause{At: at}))
+	ok(t, db.PauseTeam(ctx, f.owner, access.Pause{Message: "why", At: at}))
+	p := must(db.TeamPause(ctx, f.owner))(t)
+	equal(t, p.Message, "why")
+	equal(t, p.At.Equal(at), true)
+	fails(t, second(db.TeamPause(ctx, core.NewID())), core.KindNotFound)
+	equal(t, must(db.PausedTeams(ctx))(t)[f.owner].Message, "why")
+	other := core.NewID()
+	f.person(t, other, other, "Sam")
+	g := access.Agent{ID: core.NewID(), Name: "Bot", Color: "blue", Kind: access.ByKey, CreatedAt: at}
+	ok(t, db.InsertAgent(ctx, other, g, []byte("hash")))
+	found := false
+	for _, p := range must(db.Everybody(ctx))(t) {
+		found = found || p.ID == other && p.OwnerID == other
+	}
+	equal(t, found, true)
+	equal(t, must(db.EveryAgent(ctx))(t)[other][0].Name, "Bot")
+	ok(t, db.ResumeTeam(ctx, f.owner))
+	fails(t, second(db.TeamPause(ctx, f.owner)), core.KindNotFound)
+}

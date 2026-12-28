@@ -45,6 +45,7 @@ type DB interface {
 	Load(ctx context.Context) (*sql.Tx, error)
 
 	Ping(ctx context.Context) error
+	Size(ctx context.Context) (int64, error)
 	Close()
 }
 

@@ -2189,6 +2189,12 @@ export interface components {
             from: string;
             listId: string;
         };
+        Pause: {
+            /** Format: date-time */
+            at: string;
+            /** @description What whoever runs this server wrote to the people on the team */
+            message?: string;
+        };
         PersonRef: {
             /**
              * @description What they picked for their avatar
@@ -2301,6 +2307,8 @@ export interface components {
             oidcLinked?: boolean;
             /** @description Name of the OpenID Connect provider, when one is set up */
             oidcName?: string;
+            /** @description With paused: since when, and a message */
+            paused?: components["schemas"]["Pause"];
             /** @description With who: those to pick from */
             people?: components["schemas"]["Who"][];
             /** @description Who you are, or whose agent or script */
@@ -2312,10 +2320,10 @@ export interface components {
             /** @description False when somebody built this version themselves */
             released: boolean;
             /**
-             * @description setup: nobody uses this install yet. who: people here can pick who they are, without signing in. open: the boards can be used.
+             * @description setup: nobody uses this install yet. who: people here can pick who they are, without signing in. paused: you are signed in, but whoever runs this server paused your team. open: the boards can be used.
              * @enum {string}
              */
-            state: "setup" | "signed-out" | "who" | "open";
+            state: "setup" | "signed-out" | "who" | "paused" | "open";
             /** @description Several teams use this server, and nobody sees anything of another one. Its own settings can't be changed here */
             teams?: boolean;
             /** @description A new version to tell the owner about */
@@ -2590,6 +2598,7 @@ export type MoveCardRequest = components['schemas']['Move-cardRequest'];
 export type Next = components['schemas']['Next'];
 export type Notice = components['schemas']['Notice'];
 export type Older = components['schemas']['Older'];
+export type Pause = components['schemas']['Pause'];
 export type PersonRef = components['schemas']['PersonRef'];
 export type PickPersonRequest = components['schemas']['Pick-personRequest'];
 export type Placement = components['schemas']['Placement'];

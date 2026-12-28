@@ -26,7 +26,7 @@ server() (
 	scripts/go -C demo vet ./...
 	scripts/go -C demo test ./...
 	# The parts that don't already test both databases themselves.
-	BOARDIE_TEST_DATABASE=sqlite scripts/go test ./internal/app
+	BOARDIE_TEST_DATABASE=sqlite scripts/go test ./internal/app ./internal/admin
 	# On its own, so that nothing else slows it down.
 	for d in postgres sqlite; do
 		echo "Speed with $d:"

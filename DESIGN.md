@@ -720,6 +720,8 @@ sharp corner on the faces in comments was tried and dropped.
   button, because a click goes straight on, and none is marked or filled as the main one.
 - Boxes to choose from have a thin line of 1 px, here and in Settings. The owner wasn't sure
   about 2 px.
+- Somebody whose team is paused sees the same page. It says what happened in one paragraph,
+  and has the message of whoever paused it in a gray box, so that it reads as somebody else's words.
 - Neighbouring columns go in opposite directions, at about 14 px a second, and the
   loop has no visible start. It is decoration, so it takes no clicks or focus, and
   screen readers skip it.
@@ -801,6 +803,14 @@ sharp corner on the faces in comments was tried and dropped.
   new email only brings its text.
 - The light look is written on each element, because some mail apps drop the styles at the
   top. The dark look is only there, so those apps show the light one.
+
+## Admin page
+
+- The page for whoever runs the hosted beta has the colors, buttons, and boxes of Boardie, but
+  no board behind it.
+- Each page starts with what matters as its title: "34 seats left", "One thing to look at".
+- A red dot next to *Health* shows on every page when something is wrong.
+- What can't be undone has no button, only the command to run on the server.
 
 ## Words
 

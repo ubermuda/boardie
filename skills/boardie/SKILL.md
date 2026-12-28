@@ -32,7 +32,9 @@ boardie item check <item-id>
 - `--assign` takes a person on the board, one of your user's agents, or `me`, which is you. A card
   has one assignee, so don't take it from somebody without being asked.
 - Several cards in one `boardie card move` all move, or none do.
-- Use the code when you mention a card to people: it is what they see when they open it.
+- When you tell people about a board or a card, give them its code and its link. `add` and
+  `show` print the link. With `--json` there is none: it is the address of their Boardie, then
+  `/b/WEB` for a board or `/b/WEB-42` for a card.
 - Use `-` as the text to read long Markdown from the input.
 - Add `--json` when you need to parse the answer.
 - If you only need to read, sign in with `boardie login <address> --read-only`. If a change

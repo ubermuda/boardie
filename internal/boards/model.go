@@ -10,7 +10,7 @@ import (
 
 type Board struct {
 	ID         core.ID    `json:"id"`
-	Code       string     `json:"code" doc:"Short code, such as HOME. Works wherever the ID does"`
+	Code       string     `json:"code" doc:"Short code, such as HOME. Works wherever the ID does. Its page is /b/HOME"`
 	Name       string     `json:"name"`
 	Color      string     `json:"color" enum:"blue,plum,forest,coral,yellow,teal,lime,rose"`
 	CreatedAt  time.Time  `json:"createdAt"`
@@ -47,7 +47,7 @@ type List struct {
 // Card is what the front of a card shows.
 type Card struct {
 	ID             core.ID        `json:"id"`
-	Code           string         `json:"code" doc:"Code of its board and its number there, such as HOME-42. Works wherever the ID does"`
+	Code           string         `json:"code" doc:"Code of its board and its number there, such as HOME-42. Works wherever the ID does. Its page is /b/HOME-42"`
 	BoardID        core.ID        `json:"boardId"`
 	ListID         core.ID        `json:"listId"`
 	Title          string         `json:"title"`

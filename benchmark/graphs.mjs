@@ -3,12 +3,14 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 
 const out = '../docs/images/benchmarks'
 const looks = {
-  light: { ink: '#1f2328', soft: '#59636e', boardie: '#5370ac', other: '#a3abb8', line: '#d1d9e0' },
-  dark: { ink: '#f0f6fc', soft: '#9198a1', boardie: '#8fa8dc', other: '#565e6c', line: '#3d444d' },
+  light: { page: '#ffffff', ink: '#1f2328', soft: '#59636e', boardie: '#5370ac', other: '#a3abb8', line: '#d1d9e0' },
+  dark: { page: '#0d1117', ink: '#f0f6fc', soft: '#9198a1', boardie: '#8fa8dc', other: '#565e6c', line: '#3d444d' },
 }
-const width = 500, left = 180, right = 62, bar = 14, step = 25, head = 38
+const width = 500, left = 180, right = 62, bar = 14, step = 25, head = 38, pad = 16
 const escape = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
 
+// Each graph has its own background. GitHub's theme can differ from the system's, and then the
+// page shows the graph for the other one: without a background, its text can't be read.
 /** A row of bars for each part, the smallest first. A part is { title, rows: [{ name, label, value, text }] }. */
 export function graph(file, parts) {
   mkdirSync(out, { recursive: true })
@@ -29,8 +31,9 @@ export function graph(file, parts) {
       y += 12
     }
     const height = y - 18
-    writeFileSync(`${out}/${file}-${mode}.svg`, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">
+    writeFileSync(`${out}/${file}-${mode}.svg`, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-pad} ${-pad} ${width + 2 * pad} ${height + 2 * pad}" width="${width + 2 * pad}" height="${height + 2 * pad}">
 <style>text { font: 13px -apple-system, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; fill: ${c.soft} } .title { font-size: 14px; font-weight: 600; fill: ${c.ink} } .name { text-anchor: end } .us { font-weight: 600; fill: ${c.ink} }</style>
+<rect x="${.5 - pad}" y="${.5 - pad}" width="${width + 2 * pad - 1}" height="${height + 2 * pad - 1}" rx="6" fill="${c.page}" stroke="${c.line}"/>
 ${body}</svg>
 `)
   }

@@ -821,7 +821,8 @@ sharp corner on the faces in comments was tried and dropped.
   no board behind it.
 - Each page starts with what matters as its title: "34 seats left", "One thing to look at".
 - A red dot next to *Health* shows on every page when something is wrong.
-- What can't be undone has no button, only the command to run on the server.
+- Deleting a team has no button, only the command to run on the server. Taking somebody off the
+  waiting list and withdrawing an invitation ask first.
 
 ## Words
 

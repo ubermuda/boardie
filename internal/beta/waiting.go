@@ -206,6 +206,14 @@ func (s *Service) Leave(ctx context.Context, email, code string) error {
 	if err := s.signed(ctx, "leave", email, code); err != nil {
 		return err
 	}
+	return s.Came(ctx, email)
+}
+
+// Came takes somebody off the list who doesn't need it any more, also when somebody else invited them.
+func (s *Service) Came(ctx context.Context, email string) error {
+	if !s.teams {
+		return nil
+	}
 	w, err := s.store.WaitingByEmail(ctx, email)
 	if core.KindOf(err) == core.KindNotFound {
 		return nil

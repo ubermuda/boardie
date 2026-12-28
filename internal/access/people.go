@@ -415,6 +415,11 @@ func (s *Service) Join(ctx context.Context, code string, j Joining) (Person, err
 		if err := s.store.SetInvite(ctx, p.ID, nil, nil, ""); err != nil {
 			return err
 		}
+		if email != "" {
+			if err := s.Door.Came(ctx, email); err != nil {
+				return err
+			}
+		}
 		// Elsewhere it may be somebody who only picked this name.
 		if err := s.store.EndSessions(ctx, p.ID); err != nil {
 			return err

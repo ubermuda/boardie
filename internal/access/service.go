@@ -196,6 +196,9 @@ func (s *Service) addPassword(ctx context.Context, email, code, hash string) (Pe
 			return err
 		}
 		p.Email, p.PasswordHash = email, hash
+		if err := s.Door.Came(ctx, email); err != nil {
+			return err
+		}
 		if err := s.store.DeleteResetLinks(ctx, p.ID); err != nil {
 			return err
 		}

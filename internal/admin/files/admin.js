@@ -16,3 +16,14 @@ for (const form of document.querySelectorAll('form[data-left]')) {
   field.addEventListener('input', show)
   show()
 }
+
+// Browsers only copy on this computer or with https.
+for (const button of navigator.clipboard ? document.querySelectorAll('[data-copy]') : []) {
+  const label = button.querySelector('span')
+  button.hidden = false
+  button.addEventListener('click', async () => {
+    await navigator.clipboard.writeText(button.dataset.copy)
+    label.textContent = 'Copied'
+    setTimeout(() => { label.textContent = 'Copy' }, 2000)
+  })
+}

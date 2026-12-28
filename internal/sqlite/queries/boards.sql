@@ -16,12 +16,16 @@ SELECT s.payload FROM (
     FROM (SELECT payload, seq FROM events WHERE owner_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3) e
 ) s WHERE s.before < CAST(sqlc.arg(size) AS integer) ORDER BY s.seq;
 
+-- name: InsertEventThings :exec
+-- ids is a JSON list.
+INSERT INTO event_things (owner_id, seq, thing_id)
+SELECT sqlc.arg(owner_id), sqlc.arg(seq), value FROM json_each(CAST(sqlc.arg(ids) AS text));
+
 -- name: EventsAbout :many
--- Those with a value of one of some things, or on one of these as a card. ids is a JSON list.
-SELECT seq FROM events
-WHERE owner_id = sqlc.arg(owner_id) AND seq < sqlc.arg(before)
-  AND (payload ->> 'cardId' IN (SELECT value FROM json_each(CAST(sqlc.arg(ids) AS text)))
-    OR EXISTS (SELECT 1 FROM json_each(payload, '$.changes') c WHERE c.value ->> 'id' IN (SELECT value FROM json_each(CAST(sqlc.arg(ids) AS text)))));
+-- Those that hold one of some things. ids is a JSON list. The + keeps SQLite from reading
+-- all events of the owner instead of using the index on things.
+SELECT DISTINCT seq FROM event_things
+WHERE thing_id IN (SELECT value FROM json_each(CAST(sqlc.arg(ids) AS text))) AND +owner_id = sqlc.arg(owner_id) AND seq < sqlc.arg(before);
 
 -- name: Event :one
 SELECT payload FROM events WHERE owner_id = sqlc.arg(owner_id) AND seq = sqlc.arg(seq);

@@ -14,7 +14,7 @@ import (
 var tables = []string{
 	"account", "people", "pictures", "reset_links", "browsers", "secrets", "sessions", "agents",
 	"boards", "board_codes", "board_people", "lists", "cards", "checklists", "checklist_items", "comments", "card_history", "attachments",
-	"streams", "events", "unseen",
+	"streams", "events", "event_things", "unseen",
 	"oauth_clients", "oauth_documents", "oauth_requests", "oauth_challenges", "oauth_grants",
 	"updates",
 }

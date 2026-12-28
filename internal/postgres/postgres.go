@@ -177,15 +177,23 @@ func (d *DB) Append(ctx context.Context, owner core.ID, e core.Event) (core.Even
 	if err != nil {
 		return e, err
 	}
-	if err := q.InsertEvent(ctx, db.InsertEventParams{OwnerID: owner, Seq: seq, Payload: payload, CreatedAt: e.At}); err != nil || !e.Unseen() {
+	if err := q.InsertEvent(ctx, db.InsertEventParams{OwnerID: owner, Seq: seq, Payload: payload, CreatedAt: e.At}); err != nil {
 		return e, err
+	}
+	if ids := e.Things(); len(ids) > 0 {
+		if err := q.InsertEventThings(ctx, db.InsertEventThingsParams{OwnerID: owner, Seq: seq, Ids: ids}); err != nil {
+			return e, err
+		}
+	}
+	if !e.Unseen() {
+		return e, nil
 	}
 	return e, q.InsertUnseen(ctx, db.InsertUnseenParams{OwnerID: owner, Seq: seq, BoardID: e.BoardID, ExceptPerson: e.SeenBy()})
 }
 
 func (d *DB) Forget(ctx context.Context, owner core.ID, e core.Event) error {
 	q := d.q(ctx)
-	seqs, err := q.EventsAbout(ctx, db.EventsAboutParams{OwnerID: owner, Before: e.Seq, Ids: e.About()})
+	seqs, err := q.EventsAbout(ctx, db.EventsAboutParams{OwnerID: owner, Before: e.Seq, Ids: e.Gone()})
 	if err != nil {
 		return err
 	}

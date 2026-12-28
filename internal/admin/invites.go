@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
+	"sync"
 
 	"github.com/ubermuda/boardie/internal/access"
 	"github.com/ubermuda/boardie/internal/beta"
@@ -19,6 +21,21 @@ const mostAtOnce = 50
 
 // mostFailed is how many emails can fail before the rest isn't tried.
 const mostFailed = 3
+
+// sending lets one change to the invitations through at a time, so pressing twice doesn't invite
+// somebody twice. It also knows who couldn't be invited since this program started.
+type sending struct {
+	mu     sync.Mutex
+	failed map[core.ID]bool
+}
+
+func (s *sending) alone(do func(*http.Request) error) func(*http.Request) error {
+	return func(r *http.Request) error {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return do(r)
+	}
+}
 
 type invites struct {
 	Waiting             []beta.Waiting
@@ -63,7 +80,7 @@ func (s *Server) removeWaiting(r *http.Request) error {
 }
 
 // inviteFirst invites those who wait the longest. An address that doesn't work must not hold up
-// everybody behind it, so it goes on after a problem.
+// everybody behind it, so it goes on after a problem, and the next time it goes last.
 func (s *Server) inviteFirst(r *http.Request) error {
 	n, err := strconv.Atoi(r.PostFormValue("many"))
 	if err != nil || n < 1 || n > mostAtOnce {
@@ -73,22 +90,35 @@ func (s *Server) inviteFirst(r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	var first, last []beta.Waiting
+	failed := map[core.ID]bool{} // without those who left the list
+	for _, w := range all {
+		if s.sending.failed[w.ID] {
+			last, failed[w.ID] = append(last, w), true
+		} else {
+			first = append(first, w)
+		}
+	}
+	s.sending.failed = failed
+	all = slices.Concat(first, last)
 	n = min(n, len(all))
-	var sent, failed int
-	var last error
+	var sent, wrong int
+	var problem error
 	for _, w := range all[:n] {
 		if _, err := s.app.Beta.InviteWaiting(r.Context(), w.ID); err == nil {
 			sent++
 			continue
-		} else if last = err; core.KindOf(err) == 0 {
+		} else if problem = err; core.KindOf(err) == 0 {
 			return err
+		} else if core.KindOf(err) == core.KindUnavailable {
+			failed[w.ID] = true
 		}
-		if failed++; failed == mostFailed {
+		if wrong++; wrong == mostFailed {
 			break
 		}
 	}
-	if last != nil {
-		return core.Conflict("%d of %d were invited. The last problem was: %s", sent, n, message(last))
+	if problem != nil {
+		return core.Conflict("%d of %d were invited. The last problem was: %s", sent, n, message(problem))
 	}
 	return nil
 }

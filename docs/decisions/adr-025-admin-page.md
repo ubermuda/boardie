@@ -26,7 +26,7 @@ whether everything works, and to pause a team ([ADR-024](adr-024-paused-teams.md
 
 - Inviting several people from the waiting list goes on when one address doesn't work, so that one
   can't hold up everybody behind it. After three that fail it stops, because then the mail server
-  is likely the problem.
+  is likely the problem, and the next time it starts with the others.
 
 ## Turned down
 

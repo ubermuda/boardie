@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -175,6 +176,35 @@ func TestWaitingListAndInvitations(t *testing.T) {
 	if text := p.has("/", "0 seats left"); strings.Contains(text, "Invite several") {
 		t.Fatal(text)
 	}
+}
+
+// Those who refuse email can't keep everybody else out.
+func TestAddressesThatRefuse(t *testing.T) {
+	port := post(t)
+	p := open(t, func(c *config.Config) { c.SMTP.Port = port })
+	p.does("/seats", url.Values{"seats": {"9"}})
+	p.waits("bad1@example.com", "bad2@example.com", "bad3@example.com", "ann@example.com", "ben@example.com")
+	p.refuses("/waiting/first", url.Values{"many": {"5"}}, "0 of 5 were invited")
+	p.does("/waiting/first", url.Values{"many": {"2"}})
+	if _, l := p.list(); l != "bad1 bad2 bad3" {
+		t.Fatal(l)
+	}
+	p.refuses("/waiting/first", url.Values{"many": {"3"}}, "0 of 3 were invited")
+}
+
+func TestPressingTwice(t *testing.T) {
+	port := post(t)
+	p := open(t, func(c *config.Config) { c.SMTP.Port = port })
+	p.does("/seats", url.Values{"seats": {"9"}})
+	p.waits("ann@example.com")
+	ids, _ := p.list()
+	var all sync.WaitGroup
+	for range 4 {
+		all.Go(func() { p.send("POST", "/waiting/"+string(ids[0])+"/invite", nil) })
+		all.Go(func() { p.send("POST", "/invitations", url.Values{"email": {"ann@example.com"}}) })
+	}
+	all.Wait()
+	p.has("/", "8 seats left")
 }
 
 // After three that fail, the mail server is likely the problem.

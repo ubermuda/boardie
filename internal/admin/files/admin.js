@@ -1,6 +1,11 @@
 // The field is what somebody opened the part for.
 document.addEventListener('toggle', (e) => { if (e.target.open) e.target.querySelector('input')?.select() }, true)
 
+// Pressing twice must not do it twice.
+let sent = false
+addEventListener('submit', (e) => { if (sent) e.preventDefault(); sent = true })
+addEventListener('pageshow', () => { sent = false })
+
 // "Invite several" says how many, and what is left then.
 for (const form of document.querySelectorAll('form[data-left]')) {
   const field = form.querySelector('input'), show = () => {

@@ -36,9 +36,10 @@ var built embed.FS
 type Server struct {
 	app *app.App
 	// hosts are the names that it can be opened with.
-	hosts  []string
-	pages  *template.Template
-	health checked
+	hosts   []string
+	pages   *template.Template
+	health  checked
+	sending sending
 }
 
 // New takes the names it can be opened with, besides those of the computer itself.
@@ -60,7 +61,7 @@ func (s *Server) Handler() http.Handler {
 		"/waiting/first": s.inviteFirst, "/waiting/{id}/invite": s.inviteWaiting, "/waiting/{id}/remove": s.removeWaiting,
 		"/invitations": s.inviteAddress, "/invitations/{id}/again": s.sendAgain, "/invitations/{id}/withdraw": s.withdraw,
 	} {
-		m.HandleFunc("POST "+path, s.change("seats", s.seats, do))
+		m.HandleFunc("POST "+path, s.change("seats", s.seats, s.sending.alone(do)))
 	}
 	m.HandleFunc("GET /teams", s.page("teams", s.teams))
 	m.HandleFunc("GET /teams/{owner}", s.page("team", s.team))

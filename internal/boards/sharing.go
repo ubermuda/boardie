@@ -34,6 +34,9 @@ func (s *Service) SetPerson(ctx context.Context, board, person core.ID, role cor
 			if err != nil {
 				return err
 			}
+			if s.MostPeople > 0 && len(people) >= s.MostPeople {
+				return core.Conflict("At most %d people can be on a board.", s.MostPeople)
+			}
 			w.tell("shared this board with " + p.Name)
 		} else {
 			if m = people[i]; m.Role == role {

@@ -36,6 +36,7 @@ type Service struct {
 	Issuer string
 	// Teams is for an install that several teams share, each with its own owner. See ADR-019.
 	Teams bool
+	Door  Door
 	// Text is for everything that a team writes. nil is no limit.
 	Text *limits.Limit
 
@@ -54,7 +55,7 @@ type Boards interface {
 }
 
 func NewService(store Store, tx core.Transactor, journal core.Journal, boards Boards, mailer Mailer, baseURL string) *Service {
-	return &Service{store: store, tx: tx, journal: journal, boards: boards, mailer: mailer, baseURL: baseURL, mailedAt: map[core.ID]time.Time{},
+	return &Service{Door: open{}, store: store, tx: tx, journal: journal, boards: boards, mailer: mailer, baseURL: baseURL, mailedAt: map[core.ID]time.Time{},
 		guesses: tally{every: guessTime}, wrongCodes: tally{every: perDay}, mails: tally{every: perDay}}
 }
 

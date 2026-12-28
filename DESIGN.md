@@ -121,8 +121,8 @@ sharp corner on the faces in comments was tried and dropped.
 - At the bottom it disappears while the keyboard of a phone is open, to leave its place to what
   is written. It stays when that is in its own menu.
 - ★ The bird opens a menu to switch boards, which can also start a new one. It ends with
-  "For you", "All boards", so both can disappear from the bar of a phone, and "Archive". The bird is still a
-  link to all boards, for a new tab.
+  "For you" and "All boards", so the bar of a phone doesn't need them, and "Archive". The bird
+  is still a link to all boards, for a new tab.
 - ★ A small arrow next to the bird says that it opens a menu. The owner chose it on 2026-12-28,
   after somebody new found this corner confusing.
 - ★ All the links are on the right: Boards and Shortcuts. The archive is only in the menu
@@ -761,6 +761,14 @@ sharp corner on the faces in comments was tried and dropped.
   under a circle and zooms with a slider, the wheel, or two fingers. What is outside the
   circle is darker, and the arrow keys move it too.
 - An invite is a plain address to send to somebody, and is only shown once.
+- In a hosted beta (ADR-023), where the number of people is limited, the pages call a place a *spot*. When there is none,
+  whoever opens an invite is told so before they fill anything in, and the page goes on by
+  itself once there is one.
+- ★ In a hosted beta, where everybody on a team can invite a number of people, *People* is in everybody's
+  settings, and says how many that is. The buttons to invite aren't there once somebody has
+  used theirs. Whoever invited somebody can remove them until they come in.
+- ★ Where the people on a board are limited, *Share* says how many can be on it once it is
+  full, in the place of the button to add somebody.
 
 ## Emails
 

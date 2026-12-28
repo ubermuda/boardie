@@ -16,7 +16,7 @@ var tables = []string{
 	"boards", "board_codes", "board_people", "lists", "cards", "checklists", "checklist_items", "comments", "card_history", "attachments",
 	"streams", "events", "event_things", "unseen",
 	"oauth_clients", "oauth_documents", "oauth_requests", "oauth_challenges", "oauth_grants",
-	"updates",
+	"updates", "seats",
 }
 
 // Copy puts everything from one database in another one that has no boards and

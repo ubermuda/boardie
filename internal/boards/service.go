@@ -22,6 +22,8 @@ type Service struct {
 	searches *room.Lanes
 	// Text is for everything that a team writes. nil is no limit.
 	Text *limits.Limit
+	// MostPeople is how many can be on one board. 0 is no limit.
+	MostPeople int
 }
 
 func NewService(store Store, tx core.Transactor, journal core.Journal, signs Signs) *Service {

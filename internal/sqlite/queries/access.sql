@@ -31,8 +31,8 @@ SELECT * FROM people WHERE oidc_issuer = ?1 AND oidc_subject = ?2 AND oidc_subje
 SELECT * FROM people WHERE invite_hash = ?1 AND removed_at IS NULL;
 
 -- name: InsertPerson :exec
-INSERT INTO people (id, owner_id, name, named, color, email, password_hash, oidc_issuer, oidc_subject, invite_hash, invite_until, created_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12);
+INSERT INTO people (id, owner_id, name, named, color, email, password_hash, oidc_issuer, oidc_subject, invite_hash, invite_until, created_at, invited_by)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13);
 
 -- name: UpdatePerson :exec
 UPDATE people SET name = ?2, named = ?3, color = ?4, picture = ?5, email = ?6, password_hash = ?7, oidc_issuer = ?8, oidc_subject = ?9, quiet = ?10 WHERE id = ?1;

@@ -184,6 +184,7 @@ why:
 | `BOARDIE_TRUSTED_PROXIES` | | Your reverse proxies, separated by commas |
 | `BOARDIE_ONLY_LOCAL` | `false` | Count visits that Docker hides as local, see above |
 | `BOARDIE_TEAMS` | `false` | Several teams share this server, see below |
+| `BOARDIE_BOARD_PEOPLE` | `0` | How many people can be on one board, with whoever made it. `0` is no limit. Nobody is taken off when you lower it |
 | `BOARDIE_FILES` | `/data/files` | Folder for attachments, or an S3 bucket |
 | `BOARDIE_MAX_UPLOAD_MB` | `25` | Largest attachment |
 | `BOARDIE_REQUESTS_PER_MINUTE` | `3000` | Limit for each agent, script, or browser, counting everything it asks for. Browsers that never signed in are counted by address, so without an account all browsers behind one proxy share it. One person with all their browsers, agents, and scripts can ask for four times as much |
@@ -230,6 +231,34 @@ unless you set one, and you can change them at any time.
 - Removed files stay in the trash for 30 days, and events for 7. Those don't count, but the
   oldest go earlier when they take as much as the limit. So plan for a disk with at least
   twice both limits for each team, and room for backups.
+
+### A hosted beta
+
+This is only for a server that opens to a limited number of people, as Boardie's own beta. With
+one team, or several that you know, you don't need it. Both parts need `BOARDIE_TEAMS=true`, and
+are off until you use them.
+
+**Seats** limit how many people can be on the server, in all teams together. The command works
+while Boardie runs:
+
+```sh
+docker compose exec app boardie seats 100   # 100 people can be on the server
+docker compose exec app boardie seats +50   # 50 more than before
+docker compose exec app boardie seats       # how many are taken, and how many are left
+docker compose exec app boardie seats none  # no limit again
+```
+
+- Somebody takes a seat when they come in, and gives it back when they are removed. An
+  invite keeps no seat. Without a seat left, nobody can be invited or come in. A link that
+  was sent before works again once there is one, for the rest of its 7 days.
+- Nobody has to leave when you set fewer seats than people.
+- Anybody can ask how many are left, such as for a page where people sign up:
+  `/api/v1/seats` answers `{"seats":100,"left":37}`, and `/api/v1/seats/live` tells each
+  change as it happens. Both work from pages on other sites.
+
+**Invites for everybody:** with `BOARDIE_BETA_INVITES_EACH=1`, everybody on a team can invite one
+person to it, also those who were invited. With `0`, only its owner can invite people, as many as
+they like.
 
 ### Files on S3
 

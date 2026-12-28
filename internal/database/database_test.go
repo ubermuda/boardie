@@ -39,7 +39,8 @@ func fill(t *testing.T, d database.DB) {
 		values []any
 	}{
 		{"account (only_one, owner_id, local_sign_in, created_at, hidden_is_local)", []any{true, owner, "ask", at, true}},
-		{"people (id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet)", []any{owner, owner, text, true, "rose", "p", text, "h", "i", "s", 3, bin, at, at, at, nil, true}},
+		{"people (id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet, invited_by)", []any{owner, owner, text, true, "rose", "p", text, "h", "i", "s", 3, bin, at, at, at, nil, true, agent}},
+		{"seats (total)", []any{100}},
 		{"pictures (person_id, data)", []any{owner, bin}},
 		{"reset_links (hash, person_id, until)", []any{bin, owner, at}},
 		{"browsers (id, browser, person_id, name, state, at)", []any{card, text, owner, text, "asking", at}},

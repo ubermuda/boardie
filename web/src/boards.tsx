@@ -1,17 +1,22 @@
 import { signal } from '@preact/signals'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { Eye } from 'lucide'
-import { createBoard, createBoardAs } from './actions'
+import { Archive, Eye } from 'lucide'
+import { archiveBoard, createBoard, createBoardAs } from './actions'
 import { ApiError } from './api'
 import { Page } from './bar'
 import { goodCode, suggestCode } from './codes'
 import { keep, kept } from './drafts'
 import { go } from './router'
 import { boardPath, canEdit, here, loadBoard, shownBoards, watchBoards } from './store'
-import { focus, Heads, icon, others, Opener, plural, saving, State, useDraft, useLeave, Wait } from './ui'
+import { focus, Heads, icon, others, Opener, plural, question, saving, State, useDraft, useLeave, Wait } from './ui'
 import bird from '../node_modules/bird.svg?url'
 
-const Look = icon(Eye, 14)
+const Look = icon(Eye, 14), Box = icon(Archive, 18)
+
+/** Asks before a board goes to the archive. `first` runs just before it does. */
+export function askArchive(id: string, name: string, first?: () => void) {
+  question.value = { title: `Archive ${name}?`, text: 'The board leaves your boards, with everything on it. You can bring it back from the archive.', label: 'Archive', safe: true, yes: () => { first?.(); archiveBoard(id) } }
+}
 
 /** Whether the form for a new board is open. */
 export const newBoard = signal(false)
@@ -31,10 +36,16 @@ export function BoardsScreen() {
       <div class="tiles">{all?.map((b) => {
         const n = b.cardsPerList.reduce((t, c) => t + c, 0), early = () => { loadBoard(b.id).catch(() => {}) }
         return (
-          <a key={b.id} class="tile" data-c={b.color} href={boardPath(b.id)} onPointerEnter={early} onFocus={early}>
+          <div key={b.id} class="spot"><a class="tile" data-c={b.color} href={boardPath(b.id)} onPointerEnter={early} onFocus={early}>
             <span><span class="thead"><span class="tn">{b.name}</span>{b.people.length > 1 && <Heads people={others(b.people)} />}</span><span class="ts">{plural(b.cardsPerList.length, 'list')}, {plural(n, 'card')}</span>{b.role === 'read' && <span class="tag"><Look />Read-only</span>}</span>
             <State id={b.id} /><span class="bars" aria-hidden="true">{b.cardsPerList.slice(0, 6).map((c, i) => <span key={i} style={`height:${Math.min(76, 12 + c * 17)}px`} />)}</span>
           </a>
+            {b.role === 'admin' && <button class="ico" aria-label={`Archive ${b.name}`} data-tip="Archive this board" onClick={(e) => {
+              // After a key, the focus goes on to the board next to it.
+              const spot = e.currentTarget.parentElement!, near = e.detail ? null : spot.nextElementSibling ?? spot.previousElementSibling
+              askArchive(b.id, b.name, () => { if (!e.detail) setTimeout(() => (near?.querySelector('a') ?? opener.current)?.focus()) })
+            }}><Box /></button>}
+          </div>
         )
       })}</div>
     </div></Page>

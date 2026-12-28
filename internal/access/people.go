@@ -13,7 +13,8 @@ import (
 )
 
 const (
-	inviteTime = 7 * 24 * time.Hour
+	// InviteTime is how long the link of an invite works.
+	InviteTime = 7 * 24 * time.Hour
 	maxPerson  = 40
 )
 
@@ -97,7 +98,7 @@ func (f Face) clean(ctx context.Context, s *Service, owner, self core.ID) (core.
 }
 
 // add saves a new person of an owner. An invited one can't get in yet.
-func (s *Service) add(ctx context.Context, owner core.ID, f Face, invite []byte, until *time.Time, by *core.Actor) (p Person, err error) {
+func (s *Service) add(ctx context.Context, owner core.ID, f Face, invite []byte, until *time.Time, email string, by *core.Actor) (p Person, err error) {
 	err = s.tx.InTx(ctx, func(ctx context.Context) error {
 		if _, err := s.lock(ctx, owner); err != nil {
 			return err
@@ -116,7 +117,7 @@ func (s *Service) add(ctx context.Context, owner core.ID, f Face, invite []byte,
 			}
 			invitedBy = &by.PersonID
 		}
-		p = Person{PersonRef: r, OwnerID: owner, Named: true, InviteUntil: until, InvitedBy: invitedBy, CreatedAt: core.Now()}
+		p = Person{PersonRef: r, OwnerID: owner, Named: true, InviteUntil: until, InviteEmail: email, InvitedBy: invitedBy, CreatedAt: core.Now()}
 		if err := s.store.InsertPerson(ctx, p, invite); err != nil {
 			return err
 		}
@@ -147,7 +148,7 @@ func (s *Service) AddMyself(ctx context.Context, f Face) (Person, error) {
 	if err != nil {
 		return Person{}, err
 	}
-	return s.add(ctx, a.OwnerID, f, nil, nil, nil)
+	return s.add(ctx, a.OwnerID, f, nil, nil, "", nil)
 }
 
 // ChangeMe changes how others see the actor.
@@ -249,30 +250,46 @@ func newInvite() string {
 func (s *Service) inviteLink(code string) string { return s.baseURL + "/join/" + code }
 
 // Invite adds somebody who can come in with the link, once, for a week. Boards can be shared
-// with them before that.
-func (s *Service) Invite(ctx context.Context, name string) (p Person, link string, err error) {
+// with them before that. With an email address, Boardie sends the link there, and only returns it
+// when that didn't work.
+func (s *Service) Invite(ctx context.Context, name, email string) (p Person, link string, err error) {
 	a, err := s.asInviter(ctx, s.asOwner)
 	if err != nil {
 		return p, "", err
 	}
-	code, until := newInvite(), core.Now().Add(inviteTime)
-	p, err = s.add(ctx, a.OwnerID, Face{Name: name}, hash(code), &until, &a)
-	return p, s.inviteLink(code), err
+	if email, err = s.inviteAddress(email); err != nil {
+		return p, "", err
+	}
+	code, until := newInvite(), core.Now().Add(InviteTime)
+	p, err = s.add(ctx, a.OwnerID, Face{Name: name}, hash(code), &until, email, &a)
+	if err != nil || email == "" {
+		return p, s.inviteLink(code), err
+	}
+	return s.email(ctx, a, p, code)
 }
 
 // AddTeam makes a new team, whose owner can come in with the link, once, for a week. It is for
 // whoever runs an install with several teams.
 func (s *Service) AddTeam(ctx context.Context, name string) (p Person, link string, err error) {
+	p, code, err := s.addTeam(ctx, name, "")
+	return p, s.inviteLink(code), err
+}
+
+// addTeam needs a name or an email address. Without a name, the owner says it when they come in.
+func (s *Service) addTeam(ctx context.Context, name, email string) (p Person, code string, err error) {
 	if !s.Teams {
 		return p, "", core.Invalid("This Boardie is for one team. BOARDIE_TEAMS=true is for several.")
 	}
-	code, until, id := newInvite(), core.Now().Add(inviteTime), core.NewID()
-	r, err := Face{Name: name}.clean(ctx, s, id, id)
-	if err != nil {
-		return p, "", err
+	id, until := core.NewID(), core.Now().Add(InviteTime)
+	r := core.PersonRef{ID: id, Color: PersonColors[0]}
+	if email == "" {
+		if r, err = (Face{Name: name}).clean(ctx, s, id, id); err != nil {
+			return p, "", err
+		}
 	}
-	p = Person{PersonRef: r, OwnerID: id, Named: true, InviteUntil: &until, CreatedAt: core.Now()}
-	return p, s.inviteLink(code), s.tx.InTx(ctx, func(ctx context.Context) error {
+	code = newInvite()
+	p = Person{PersonRef: r, OwnerID: id, Named: r.Name != "", InviteUntil: &until, InviteEmail: email, CreatedAt: core.Now()}
+	return p, code, s.tx.InTx(ctx, func(ctx context.Context) error {
 		if err := s.Door.Take(ctx); err != nil {
 			return err
 		}
@@ -288,13 +305,16 @@ func (s *Service) LockedOut(p Person) bool {
 
 // InviteAgain makes a new link for somebody who can't sign in: they haven't come in yet, or
 // only on the local network, or are locked out. The one before stops working. Whoever invited
-// them can do it until they come in, and the owner always.
-func (s *Service) InviteAgain(ctx context.Context, id core.ID) (p Person, link string, err error) {
+// them can do it until they come in, and the owner always. The email address is as in Invite.
+func (s *Service) InviteAgain(ctx context.Context, id core.ID, email string) (p Person, link string, err error) {
 	a, err := s.asInviter(ctx, s.asKnownOwner)
 	if err != nil {
 		return p, "", err
 	}
-	code, until := newInvite(), core.Now().Add(inviteTime)
+	if email, err = s.inviteAddress(email); err != nil {
+		return p, "", err
+	}
+	code, until := newInvite(), core.Now().Add(InviteTime)
 	err = s.tx.InTx(ctx, func(ctx context.Context) error {
 		if _, err := s.lock(ctx, a.OwnerID); err != nil {
 			return err
@@ -313,10 +333,13 @@ func (s *Service) InviteAgain(ctx context.Context, id core.ID) (p Person, link s
 				return err
 			}
 		}
-		p.InviteUntil = &until
-		return s.store.SetInvite(ctx, id, hash(code), &until)
+		p.InviteUntil, p.InviteEmail = &until, email
+		return s.store.SetInvite(ctx, id, hash(code), &until, email)
 	})
-	return p, s.inviteLink(code), err
+	if err != nil || email == "" {
+		return p, s.inviteLink(code), err
+	}
+	return s.email(ctx, a, p, code)
 }
 
 // Invited returns who a link is for, and who sent it.
@@ -333,11 +356,13 @@ func (s *Service) Invited(ctx context.Context, code string) (p, by Person, err e
 }
 
 // Joining is what somebody who was invited fills in: an email and password, or the sign-in
-// they just used. EmailCode is what was sent to the address, when that is needed. Trusted is for a visit from where people pick who they are, which needs neither.
+// they just used. EmailCode is what was sent to the address, when that is
+// needed. Terms is the version of the terms they agree to, on a server that has some. Trusted is for a visit from where people pick who they are, which needs neither.
 type Joining struct {
 	Face
 	Email, Password     string
 	EmailCode           string
+	Terms               string
 	OIDCIssuer, Subject string
 	Trusted             bool
 }
@@ -377,15 +402,23 @@ func (s *Service) Join(ctx context.Context, code string, j Joining) (Person, err
 		if err != nil {
 			return err
 		}
-		if email != "" {
+		if err := s.agree(ctx, p.ID, j.Terms); err != nil {
+			return err
+		}
+		if email != "" && !p.proven(email) {
 			if err := s.confirmed(ctx, *p, email, j.EmailCode); err != nil {
 				return err
 			}
 		}
 		p.PersonRef, p.Named = r, true
 		p.Email, p.PasswordHash, p.OIDCIssuer, p.OIDCSubject = email, secret, j.OIDCIssuer, j.Subject
-		if err := s.store.SetInvite(ctx, p.ID, nil, nil); err != nil {
+		if err := s.store.SetInvite(ctx, p.ID, nil, nil, ""); err != nil {
 			return err
+		}
+		if email != "" {
+			if err := s.Door.Came(ctx, email); err != nil {
+				return err
+			}
 		}
 		// Elsewhere it may be somebody who only picked this name.
 		if err := s.store.EndSessions(ctx, p.ID); err != nil {

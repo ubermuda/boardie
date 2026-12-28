@@ -91,7 +91,7 @@ func (p *page) team(name string) access.Person {
 	if _, err := p.app.Boards.CreateBoard(as, boards.NewBoard{Name: secret + " plans"}); err != nil {
 		p.t.Fatal(err)
 	}
-	if _, _, err := p.app.Access.Invite(as, name+"’s friend"); err != nil {
+	if _, _, err := p.app.Access.Invite(as, name+"’s friend", ""); err != nil {
 		p.t.Fatal(err)
 	}
 	return o

@@ -6,6 +6,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { call, get } from './api'
 import { Drift } from './drift'
 import { fromCli } from './router'
+import { Waiting } from './waiting'
 import { session } from './store'
 import { about, active, Access, chooseAgain, Code, codeSent, Email, EmailCode, type Hue, Hues, hues, Networks, Password, shownWhere, Tick, typeCode, useForm, useLink, Vouch, wrongCode } from './settings'
 import type { Agent, Asking, Confirming, Invited, Session, SignInSettings } from './types'
@@ -23,7 +24,7 @@ const Bird = () => (
 
 export function Gate({ at }: { at: string }) {
   const s = session.value, [other, setOther] = useState(false)
-  const page = at === 'sign-in' && fromCli ? <Connected /> : at === 'reset' ? <Reset /> : at === 'join' ? <Join /> : s.state === 'setup' ? <SetUp /> : s.state === 'who' ? <Who /> : s.state === 'paused' ? <Paused /> : s.state !== 'open' ? s.known && !other ? <Returning other={() => setOther(true)} /> : <SignIn /> : !s.person!.named ? <YourName /> : s.askLocal ? <AskLocal /> : <Approve />
+  const page = at === 'sign-in' && fromCli ? <Connected /> : at === 'reset' ? <Reset /> : at === 'join' ? location.search === '?no' ? <Decline /> : <Join /> : at === 'waiting' ? <Waiting><Bird /></Waiting> : s.state === 'setup' ? <SetUp /> : s.state === 'who' ? <Who /> : s.state === 'paused' ? <Paused /> : s.state !== 'open' ? s.known && !other ? <Returning other={() => setOther(true)} /> : <SignIn /> : s.terms?.changed ? <NewTerms /> : !s.person!.named ? <YourName /> : s.askLocal ? <AskLocal /> : <Approve />
   return <div class="kb sides"><main class="gate">{page}</main><Drift /></div>
 }
 
@@ -44,7 +45,7 @@ function here() {
 /** Goes on to the next question, or to the boards when there is none left. */
 async function onward() {
   const s = await get<Session>('/session')
-  if (s.state === 'open' && s.person!.named && !s.askLocal) next()
+  if (s.state === 'open' && s.person!.named && !s.askLocal && !s.terms?.changed) next()
   else session.value = s
 }
 
@@ -225,24 +226,65 @@ function Returning({ other }: { other: () => void }) {
   )
 }
 
+const SignOut = () => <button class="link" type="button" onClick={async () => { await call('DELETE', '/session'); location.assign('/') }}>Sign out</button>
+
+/** What people agree to, on a server that has terms. */
+const Agree = ({ on, set }: { on: boolean; set: (on: boolean) => void }) => {
+  const { terms } = session.value
+  return terms ? <label class="pickone"><input class="check" type="checkbox" checked={on} onChange={(e) => set(e.currentTarget.checked)} /><span><span>I agree to the <a href={terms.url} target="_blank" rel="noreferrer">terms of use</a></span><span class="hint">The <a href={terms.privacy} target="_blank" rel="noreferrer">privacy policy</a> says what is kept about you.</span></span></label> : null
+}
+const mustAgree = 'Agree to the terms of use to go on.'
+
+/** Asked again when they change. */
+function NewTerms() {
+  const [on, set] = useState(false), { send, busy, setError, alert } = useForm(), { terms } = session.value
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); if (!on) return setError(mustAgree); send(() => call('POST', '/me/terms', { version: terms!.version }).then(onward)) }}>
+      <Bird /><div><h1>The terms have changed</h1><p class="hint big">Read the new ones before you go on. Your boards are still here.</p></div>
+      <Agree on={on} set={set} />
+      {alert}
+      <button class="btn" type="submit" {...saving(busy)}>Continue</button>
+      <SignOut />
+    </form>
+  )
+}
+
+const inviteCode = () => location.pathname.split('/')[2] ?? ''
+const Gone = () => <section><Bird /><h1>This link doesn’t work any more</h1><p>An invite works once, for 7 days. Ask for a new one.</p><a class="btn" data-plain href="/">Open Boardie</a></section>
+
+/** Where the small link in the email of an invite leads. */
+function Decline() {
+  const path = '/invites/' + encodeURIComponent(inviteCode()), [ask, setAsk] = useState<Invited | null>(null), [done, setDone] = useState(false), { send, alert } = useForm()
+  useEffect(() => { send(async () => setAsk(await get<Invited>(path))) }, [])
+  if (!ask) return alert ? <Gone /> : <Wait />
+  if (done) return <section><Bird /><div><h1>{ask.by ? 'You said no' : 'You gave up your spot'}</h1><p class="hint big">Your email address is deleted. You can close this page.</p></div></section>
+  return (
+    <section>
+      <Bird /><div><h1>{ask.by ? `Say no to ${ask.by}?` : 'Give up your spot?'}</h1><p class="hint big">Your invitation stops working, and your email address is deleted.</p></div>
+      {alert}
+      <End back={() => location.assign(location.pathname)}><Act class="btn" act={() => send(async () => { await call('DELETE', path); setDone(true) })}>{ask.by ? 'Say no' : 'Give up my spot'}</Act></End>
+    </section>
+  )
+}
+
 /** Whoever runs a server for several teams can pause one. */
 const Paused = () => (
   <section>
     <Bird /><h1>Your team is paused</h1>
     <p>Nobody on your team can open your boards for now, and your agents and scripts have stopped. Nothing was deleted.</p>
     {session.value.paused!.message && <p class="addr words">{session.value.paused!.message}</p>}
-    <button class="link" type="button" onClick={async () => { await call('DELETE', '/session'); location.assign('/') }}>Sign out</button>
+    <SignOut />
   </section>
 )
 
 /** Where the link of an invite leads. */
 function Join() {
-  const code = location.pathname.split('/')[2] ?? '', { oidcName } = session.value
-  const [ask, setAsk] = useState<Invited | null>(null), [name, setName] = useState(''), [email, setEmail] = useState(''), [password, setPassword] = useState(''), [sent, setSent] = useState(false), [emailCode, setCode] = useState('')
+  const code = inviteCode(), { oidcName, terms } = session.value
+  const [ask, setAsk] = useState<Invited | null>(null), [name, setName] = useState(''), [email, setEmail] = useState(''), [password, setPassword] = useState(''), [sent, setSent] = useState(false), [emailCode, setCode] = useState(''), [agrees, setAgrees] = useState(!terms)
   const { send, busy, setError, alert } = useForm(), { send: start, alert: other } = useForm()
   const join = async (body: object, emailCode?: string) => {
     try {
-      if ((await call<Confirming>('POST', `/invites/${encodeURIComponent(code)}/join`, { ...body, emailCode })).data.emailed) { setCode(''); setSent(true); return true }
+      if ((await call<Confirming>('POST', `/invites/${encodeURIComponent(code)}/join`, { ...body, emailCode, terms: terms?.version })).data.emailed) { setCode(''); setSent(true); return true }
     } catch (e) {
       if (emailCode && wrongCode(e)) { setCode(emailCode); setSent(true) }
       throw e
@@ -254,10 +296,10 @@ function Join() {
   useEffect(() => {
     if (link.email) setEmail(link.email)
     const failed = new URLSearchParams(location.search).get('oidc')
-    send(async () => { const { data } = await call<Invited>('GET', '/invites/' + encodeURIComponent(code)); setAsk(data); setName(data.name); return true }).then((ok) => { if (ok && failed) setError(failed === 'taken' ? `This ${oidcName} account is already connected to somebody else here.` : `Signing in with ${oidcName} didn’t work. Try again.`) })
+    send(async () => { const { data } = await call<Invited>('GET', '/invites/' + encodeURIComponent(code)); setAsk(data); setName(data.name); if (!link.email && data.email) setEmail(data.email); return true }).then((ok) => { if (ok && failed) setError(failed === 'taken' ? `This ${oidcName} account is already connected to somebody else here.` : `Signing in with ${oidcName} didn’t work. Try again.`) })
   }, [])
   if (link.waiting) return <Wait />
-  if (!ask) return alert ? <section><Bird /><h1>This link doesn’t work any more</h1><p>An invite works once, for 7 days. Ask for a new one.</p><a class="btn" data-plain href="/">Open Boardie</a></section> : <Wait />
+  if (!ask) return alert ? <Gone /> : <Wait />
   // The first person of a team joins nobody.
   const title = ask.by ? `Join ${ask.by}’s ${session.value.teams ? 'team' : 'Boardie'}` : 'Set up your boards', text = ask.by ? 'You get your own boards, and see the ones that are shared with you.' : 'Choose how you sign in. You can invite others later.'
   if (!ask.needsPassword) return <Named title={title} text={text} name={ask.name} color={ask.color} label="Join" save={(name, color) => join({ name, color })} />
@@ -272,14 +314,15 @@ function Join() {
     </form>
   )
   return (
-    <form onSubmit={(e) => { e.preventDefault(); submit(link.codeFor(email)) }}>
+    <form onSubmit={(e) => { e.preventDefault(); if (!agrees) return setError(mustAgree); submit(link.codeFor(email)) }}>
       <Meet name={name} color={ask.color} /><div><h1>{title}</h1><p class="hint big">{link.code ? chooseAgain : text}</p></div>
-      <div><label class="l" for="wn">Name</label><input class="field" id="wn" autocomplete="given-name" maxLength={80} value={name} onInput={(e) => setName(e.currentTarget.value)} /></div>
-      <Email value={email} set={setEmail} first={!link.code} />
-      <Password value={password} set={setPassword} fresh first={!!link.code} />
+      <div><label class="l" for="wn">Name</label><input class="field" id="wn" autocomplete="given-name" maxLength={80} ref={ask.name ? undefined : focus} value={name} onInput={(e) => setName(e.currentTarget.value)} /></div>
+      <Email value={email} set={setEmail} first={!link.code && !ask.email && !!ask.name} />
+      <Password value={password} set={setPassword} fresh first={!!link.code || !!ask.email && !!ask.name} />
+      <Agree on={agrees} set={setAgrees} />
       {alert || other}
       <End><button class="btn" type="submit" {...saving(busy)}>{label}</button></End>
-      {oidcName && <Provider kind="btn sec" send={start} body={{ invite: code, name: name.trim() }} />}
+      {oidcName && <Provider kind="btn sec" send={async (fn) => { if (agrees) return start(fn); setError(mustAgree) }} body={{ invite: code, name: name.trim(), terms: terms?.version }} />}
     </form>
   )
 }

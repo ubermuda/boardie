@@ -3,6 +3,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -69,7 +70,9 @@ func New(ctx context.Context, c config.Config, version string) (*App, error) {
 	a.Boards.Text, a.Boards.MostPeople, a.Boards.Titles = text, c.BoardPeople, titles.New(c.LinkTitles, c.Base.Hostname())
 	a.Access = access.NewService(d, d, journal, a.Boards, mailer, c.URL)
 	a.Access.Issuer, a.Access.Teams, a.Access.Text = c.OIDC.Issuer, c.Teams, text
+	a.Access.Terms = access.Terms{Version: c.Terms.Version, URL: c.Terms.URL, Privacy: c.Terms.PrivacyURL}
 	a.Beta = beta.NewService(d, d, journal, c.Teams, c.BetaInvitesEach)
+	a.Beta.Access, a.Beta.Mailer, a.Beta.URL = a.Access, mailer, c.URL
 	a.Access.Door = a.Beta
 	if err := a.Access.Fits(ctx); err != nil {
 		d.Close()
@@ -148,6 +151,9 @@ func (a *App) tidy(ctx context.Context) {
 		}
 		if err := a.DB.PruneOAuth(ctx); err != nil && ctx.Err() == nil {
 			slog.Warn("removing old approvals failed", "error", err)
+		}
+		if err := errors.Join(a.Access.Tidy(ctx), a.Beta.Tidy(ctx)); err != nil && ctx.Err() == nil {
+			slog.Warn("removing old invites failed", "error", err)
 		}
 		if err := a.Files.Sweep(ctx); err != nil && ctx.Err() == nil {
 			slog.Warn("cleaning up attachments failed", "error", err)

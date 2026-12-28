@@ -7,7 +7,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/url"
 	"strings"
 	"time"
@@ -91,13 +90,6 @@ func (s *Service) sendCode(ctx context.Context, p Person, email, page string) er
 	if s.mailer == nil {
 		return core.Invalid("This install can’t send email, which is needed to add an address.")
 	}
-	team, address := string(p.OwnerID), string(p.OwnerID)+" "+email
-	if s.mails.count(address, 1) > mostMails {
-		return core.TooMany("Too many emails were sent to this address. Try again tomorrow.")
-	}
-	if s.mails.count(team, 1) > mostTeamsMails {
-		return core.TooMany("Your team asked for too many emails. Try again tomorrow.")
-	}
 	code, err := s.code(ctx, p.ID, email, 0)
 	if err != nil {
 		return err
@@ -125,13 +117,8 @@ func (s *Service) sendCode(ctx context.Context, p Person, email, page string) er
 	case core.KindOf(err) != core.KindNotFound:
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	if err := s.mailer.Send(ctx, email, e); err != nil {
-		s.mails.count(address, -1)
-		s.mails.count(team, -1)
-		slog.Error("sending the code for an email address failed", "error", err)
-		return core.Unavailable("The email couldn’t be sent. Check the address, or try again later.")
+	if err := s.send(ctx, p.OwnerID, email, e); err != nil {
+		return err
 	}
 	return ErrEmailed
 }

@@ -58,7 +58,7 @@ tests that reach into the Go app itself (its clock, its log, or its network) fai
 
 ## How far the Zig version goes
 
-It does what the Go server does, several people and several teams (`BOARDIE_TEAMS`) included: signing in, OpenID Connect, agents that are
+It does what the Go server does, several people and several teams (`BOARDIE_TEAMS`) with their limits included: signing in, OpenID Connect, agents that are
 approved in the browser, MCP, attachments in a folder or S3 with previews, email, the check for
 updates, pictures from Gravatar, the reference at `/api`, `/agents.md`, both databases with their migrations, and the server's
 own commands. It takes over a database that the Go server made. It uses no Zig library but the standard
@@ -83,6 +83,7 @@ one, so what a library does in Go had to be written here:
 - `fetch.zig`: requests to other servers, with a time limit and no way into the private network. Only a few
   wait for one at a time. `description.zig`: what a program says about itself at its web address.
 - `files.zig`: attachments in a folder or S3. `image.zig`: previews.
+- `storage.zig`: how much a team may store, added up in memory.
 - `gravatar.zig`: the picture that somebody keeps at Gravatar.
 - `mail.zig`: email over SMTP.
 - `reference.zig`: the description of the API, made from the same types.

@@ -284,6 +284,7 @@ pub const Access = struct {
     /// Tells everyone about a person.
     fn tellOf(t: *Tx, event: []const u8, ref: m.PersonRef) E!void {
         var w = t.begin(event);
+        w.always = !eql(u8, event, "person.added");
         try w.set("person", ref.id, ref);
         try w.save();
     }
@@ -877,6 +878,7 @@ pub const Access = struct {
     fn saveAgents(t: *Tx, all: []const m.Agent) E!void {
         if (all.len == 0) return;
         var w = t.begin("agent.changed");
+        w.always = true;
         w.to = &.{t.actor.person};
         for (all) |g| {
             try store.updateAgent(t.c, t.r, g);

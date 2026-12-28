@@ -36,6 +36,7 @@ const lobby = @import("lobby.zig");
 const Connection = lobby.Connection;
 const Spares = @import("spares.zig");
 const updates = @import("updates.zig");
+const storage = @import("storage.zig");
 const reference = @import("reference.zig");
 const Mailer = @import("mail.zig").Mailer;
 const Files = @import("files.zig").Files;
@@ -730,6 +731,8 @@ pub const App = struct {
         };
         var r: Request = .{ .io = io, .a = a };
         app.boards.db = try openDatabase(&r, gpa, config.database);
+        app.boards.text = .init(gpa, config.team_text_mb, try r.print("There is no room for this. All boards together can have {s} of text. Archive and delete some cards first.", .{try storage.size(a, config.team_text_mb)}));
+        app.boards.events = .init(gpa, config.team_text_mb);
         app.boards.signs = .{ .gpa = gpa, .hub = &app.boards.hub };
         app.access = .{ .b = &app.boards, .cookies = try access.Access.secret(&app.boards, &r, "browsers"), .issuer = if (config.oidc) |o| o.issuer else "", .teams = config.teams };
         if (try app.access.misfit(&r)) |why| {
@@ -738,7 +741,7 @@ pub const App = struct {
         }
         app.updates = .{ .b = &app.boards, .fetch = &app.fetch, .url = config.releases, .version = version };
         const files: Files = try .init(a, gpa, io, config.files, env);
-        app.attachments = try .init(a, gpa, &r, &app.boards, files, config.max_upload_mb);
+        app.attachments = try .init(a, gpa, &r, &app.boards, files, config.max_upload_mb, config.team_files_mb);
         return app;
     }
 
@@ -2100,5 +2103,6 @@ test {
     _ = @import("description.zig");
     _ = @import("fetch.zig");
     _ = updates;
+    _ = storage;
     _ = reference;
 }

@@ -134,6 +134,7 @@ func (s *Service) once() *Service {
 		store:   &onceStore{Store: s.store, board: map[core.ID]seenBoard{}, lists: map[core.ID][]List{}, list: map[core.ID]List{}},
 		tx:      s.tx,
 		journal: &onceJournal{Journal: s.journal},
+		Text:    s.Text,
 	}
 }
 

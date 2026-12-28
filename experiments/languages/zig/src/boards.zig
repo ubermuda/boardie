@@ -6,6 +6,7 @@ const rules = @import("rules.zig");
 const store = @import("store.zig");
 const live = @import("live.zig");
 const signs = @import("signs.zig");
+const storage = @import("storage.zig");
 const R = *rules.Request;
 const C = *store.Connection;
 const E = rules.Request.Error;
@@ -152,6 +153,8 @@ pub const Write = struct {
     did: std.ArrayList([]const u8) = .empty,
     changes: std.ArrayList(m.Change) = .empty,
     seen: ?m.Seen = null,
+    /// Whether it also works when the team has no room left.
+    always: bool = false,
 
     fn tell(w: *Write, comptime format: []const u8, args: anytype) E!void {
         try w.did.append(w.t.r.a, try w.t.r.print(format, args));
@@ -231,10 +234,28 @@ pub const Write = struct {
         }
     }
 
+    /// Whether there has to be room for it. Deleting is how a team makes some, and only what is archived can be
+    /// deleted. Taking somebody off a board always works too.
+    fn needsRoom(w: *const Write) bool {
+        if (w.always or w.changes.items.len == 0 or std.mem.endsWith(u8, w.type, ".archived")) return false;
+        return for (w.changes.items) |x| {
+            if (x.value == null) break false;
+        } else true;
+    }
+
+    /// How much it adds to the database at most, without the event itself. It has everything that changed, also
+    /// the lines of the history.
+    fn size(w: *const Write) i64 {
+        var n: usize = 0;
+        for (w.changes.items) |x| n += storage.row + if (x.value) |v| v.text.len else 0;
+        return @intCast(n);
+    }
+
     /// Saves the event, and what to publish. One that changes nothing publishes nothing.
     pub fn save(w: *Write) E!void {
         if (w.changes.items.len == 0 and w.seen == null) return;
         const t = w.t;
+        if (w.needsRoom()) try t.b.text.add(t.r, t.actor.owner, w.size(), t.c, textSize);
         const seq = try store.nextSeq(t.c, t.r, t.actor.owner);
         const at = t.r.now();
         if (w.board.len > 0 and w.role == null) return t.r.internal("{s} didn't check who may change the board", .{w.type});
@@ -264,6 +285,8 @@ pub const Write = struct {
         try store.insertEvent(t.c, t.r, t.actor.owner, seq, if (w.to.len > 0) try rules.json(t.r.a, e) else payload, at);
         try w.things(seq);
         try w.forget(seq);
+        // The names, titles, and excerpt around the changes are short.
+        try t.b.events.added(t.r, t.actor.owner, w.size() + 5 * storage.row, t.c, trimEvents);
         // The one who did it needs no telling, on any device. What their agents and scripts did, they do
         // want to know.
         if (w.board.len > 0 and w.did.items.len > 0 and w.to.len == 0)
@@ -326,6 +349,14 @@ pub const Write = struct {
     }
 };
 
+fn textSize(c: C, r: R, owner: Id) E!i64 {
+    return store.teamText(c, r, owner, storage.row);
+}
+
+fn trimEvents(c: C, r: R, owner: Id, most: i64) E!i64 {
+    return store.trimEvents(c, r, owner, most, storage.row);
+}
+
 fn some(s: []const u8) ?[]const u8 {
     return if (s.len > 0) s else null;
 }
@@ -343,6 +374,7 @@ const Told = struct { about: live.About, payload: []const u8, happened: signs.Ha
 
 /// A transaction that changes things, for one actor.
 pub const Tx = struct {
+    b: *Boards,
     c: C,
     r: R,
     actor: Actor,
@@ -803,6 +835,7 @@ pub const Tx = struct {
             var w = t.begin("card.assigned");
             w.board = b.board;
             w.role = .read;
+            w.always = true;
             try w.takeBack(t.actor.person, .ofAgent(agent, whose.ref));
             if (w.changes.items.len == 0) continue;
             try w.tell("removed {s} from its cards", .{agent.name});
@@ -1332,6 +1365,9 @@ pub const Boards = struct {
     db: store.Db,
     hub: live.Hub,
     signs: signs.Signs = undefined,
+    /// For everything that a team writes, and for its events.
+    text: storage.Limit = undefined,
+    events: storage.Passing = undefined,
 
     /// Runs one of the changes above in a transaction, and tells who follows.
     pub fn change(b: *Boards, r: R, actor: Actor, client: []const u8, comptime f: anytype, args: anytype) E!Result(f) {
@@ -1339,7 +1375,7 @@ pub const Boards = struct {
         defer b.db.writing.unlock(r.io);
         const c = &b.db.writer;
         try c.change(r);
-        var t: Tx = .{ .c = c, .r = r, .actor = actor, .client = client };
+        var t: Tx = .{ .b = b, .c = c, .r = r, .actor = actor, .client = client };
         const value = value: {
             errdefer b.undo(r);
             const value = try @call(.auto, f, .{&t} ++ args);
@@ -1437,7 +1473,7 @@ pub const Boards = struct {
         try a.mayChange(r);
         const c = try b.db.read(r);
         defer b.db.done(r, c);
-        var t: Tx = .{ .c = c, .r = r, .actor = a, .client = "" };
+        var t: Tx = .{ .b = b, .c = c, .r = r, .actor = a, .client = "" };
         var w = t.begin("");
         return w.activeCard(name);
     }

@@ -51,6 +51,7 @@ accepts: they read the API and the MCP tools themselves, so new ones are include
 - `internal/database`: picks one of them, and copies everything from one to the other. A
   new table goes in the list in `copy.go`, except `install` (ADR-012). Its test fails when the two differ in tables
   or columns.
+- `internal/limits`: how much a team may store (ADR-020).
 - `internal/storetest`: what any database must pass.
 - `internal/api`, `internal/mcpserver`: thin layers over the modules. A new
   feature goes in the module first, then gets one API operation and one MCP tool. The

@@ -30,9 +30,13 @@ type Config struct {
 	Teams bool `env:"TEAMS"`
 
 	// Files is where attachments go: a folder, or s3://bucket?region=...
-	Files         string `env:"FILES" envDefault:"/data/files"`
-	MaxUploadMB   int64  `env:"MAX_UPLOAD_MB" envDefault:"25"`
-	RequestsLimit int    `env:"REQUESTS_PER_MINUTE" envDefault:"3000"`
+	Files       string `env:"FILES" envDefault:"/data/files"`
+	MaxUploadMB int64  `env:"MAX_UPLOAD_MB" envDefault:"25"`
+	// TeamFilesMB and TeamTextMB are the most that one team can store, or everybody on an
+	// install without teams. 0 is no limit.
+	TeamFilesMB   int64 `env:"TEAM_FILES_MB" envDefault:"0"`
+	TeamTextMB    int64 `env:"TEAM_TEXT_MB" envDefault:"0"`
+	RequestsLimit int   `env:"REQUESTS_PER_MINUTE" envDefault:"3000"`
 
 	// AssetsURL is another address with the files of the web app, such as a CDN. Pages
 	// load them from there while it has the same ones as the server.
@@ -111,6 +115,9 @@ func (c *Config) Finish() error {
 	}
 	if c.MaxUploadMB < 1 || c.RequestsLimit < 1 {
 		return errors.New("the upload and request limits must be at least 1")
+	}
+	if c.TeamFilesMB < 0 || c.TeamTextMB < 0 {
+		return errors.New("the limits for a team can't be below 0, which is no limit")
 	}
 	if c.Teams && c.OnlyLocal {
 		return fmt.Errorf("%sONLY_LOCAL can't be used with %sTEAMS, where everybody signs in", Prefix, Prefix)

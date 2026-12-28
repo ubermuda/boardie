@@ -9,7 +9,7 @@ const rules = @import("rules.zig");
 const R = *rules.Request;
 const E = rules.Request.Error;
 
-pub const Item = struct { key: []const u8, changed: Io.Timestamp };
+pub const Item = struct { key: []const u8, changed: Io.Timestamp, size: u64 };
 
 pub const Files = union(enum) {
     folder: Folder,
@@ -164,7 +164,7 @@ const Folder = struct {
             if (x.kind != .file or x.basename[0] == '.' or std.mem.endsWith(u8, x.basename, ".attrs")) continue;
             // It can be gone in the meantime.
             const about = dir.statFile(r.io, x.path, .{}) catch continue;
-            try out.append(r.a, .{ .key = try std.mem.concat(r.a, u8, &.{ prefix, x.path }), .changed = about.mtime });
+            try out.append(r.a, .{ .key = try std.mem.concat(r.a, u8, &.{ prefix, x.path }), .changed = about.mtime, .size = about.size });
         }
         return out.items;
     }
@@ -376,7 +376,8 @@ const S3 = struct {
             while (within(rest, "Contents")) |x| {
                 const key = try std.mem.replaceOwned(u8, r.a, within(x, "Key") orelse return r.internal("S3 gave a list that isn't one", .{}), "&amp;", "&");
                 const changed = @import("model.zig").Time.parse(within(x, "LastModified") orelse "") orelse return r.internal("S3 gave a list that isn't one", .{});
-                try out.append(r.a, .{ .key = key, .changed = .{ .nanoseconds = @as(i96, changed.us) * 1000 } });
+                const size = std.fmt.parseInt(u64, within(x, "Size") orelse "", 10) catch return r.internal("S3 gave a list that isn't one", .{});
+                try out.append(r.a, .{ .key = key, .changed = .{ .nanoseconds = @as(i96, changed.us) * 1000 }, .size = size });
                 rest = rest[@intFromPtr(x.ptr) + x.len - @intFromPtr(rest.ptr) ..];
             }
             if (!eql(u8, within(xml, "IsTruncated") orelse "", "true")) return out.items;

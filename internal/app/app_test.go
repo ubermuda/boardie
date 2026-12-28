@@ -99,6 +99,7 @@ func environment(address string, c config.Config) []string {
 		"BOARDIE_URL="+c.URL, "BOARDIE_DATABASE_URL="+c.Database, "BOARDIE_LISTEN="+address, "BOARDIE_FILES="+c.Files,
 		fmt.Sprintf("BOARDIE_MAX_UPLOAD_MB=%d", c.MaxUploadMB), fmt.Sprintf("BOARDIE_REQUESTS_PER_MINUTE=%d", c.RequestsLimit),
 		"BOARDIE_TRUSTED_PROXIES="+strings.Join(c.TrustedProxies, ","), fmt.Sprintf("BOARDIE_TEAMS=%t", c.Teams),
+		fmt.Sprintf("BOARDIE_TEAM_FILES_MB=%d", c.TeamFilesMB), fmt.Sprintf("BOARDIE_TEAM_TEXT_MB=%d", c.TeamTextMB),
 		"BOARDIE_OIDC_ISSUER="+c.OIDC.Issuer, "BOARDIE_OIDC_CLIENT_ID="+c.OIDC.ClientID, "BOARDIE_OIDC_CLIENT_SECRET="+c.OIDC.ClientSecret,
 	)
 	if c.OIDC.Name != "" {

@@ -1,6 +1,7 @@
-//! The files that are on cards. An install keeps its own in attachments/<its ID>/. Another database,
+//! The files that are on cards. An install keeps its own in attachments/<its ID>/<owner>/. Another database,
 //! such as an empty or an old one, can be started with the same files. It has another ID, so it leaves
-//! alone what it doesn't know. Files from before 0.13 have no ID in their key, and nobody knows whose
+//! alone what it doesn't know. The owner tells whose a file is once its card is gone, and is missing in
+//! older keys. Files from before 0.13 have no ID in their key, and nobody knows whose
 //! they are, so they only go together with their attachment.
 //!
 //! Nothing is deleted at once: it waits in trash/<ID of who put it there>/<key>.
@@ -13,8 +14,10 @@ const rules = @import("rules.zig");
 const store = @import("store.zig");
 const boards = @import("boards.zig");
 const image = @import("image.zig");
+const storage = @import("storage.zig");
 const Files = @import("files.zig").Files;
 const Draft = @import("files.zig").Draft;
+const Item = @import("files.zig").Item;
 const Tx = boards.Tx;
 const R = *rules.Request;
 const E = rules.Request.Error;
@@ -28,6 +31,10 @@ const keep_fresh = day;
 /// For a file that nothing uses any more.
 const keep_trash = 30 * day;
 const small_end = ".preview.jpg";
+/// What a file and a preview take besides the size of the file. The disk gives out blocks of 4 KB, and most
+/// previews are smaller than this.
+const per_file = 4 << 10;
+const per_preview = 32 << 10;
 
 /// An attachment, and where its file is.
 pub const Kept = struct { about: m.Attachment, key: []const u8 };
@@ -41,12 +48,15 @@ pub const Attachments = struct {
     /// Where they go when nothing uses them any more.
     bin: []const u8,
     most_mb: u32,
+    /// For all files of a team, and for what they removed.
+    team: storage.Limit,
+    removed: storage.Passing,
     /// Only one image is opened at a time.
     turn: Io.Mutex = .init,
     /// Those that take little don't wait for the others.
     quick_turn: Io.Mutex = .init,
 
-    pub fn init(a: Allocator, gpa: Allocator, r: R, b: *boards.Boards, files: Files, most_mb: u32) E!Attachments {
+    pub fn init(a: Allocator, gpa: Allocator, r: R, b: *boards.Boards, files: Files, most_mb: u32, team_mb: u32) E!Attachments {
         const c = try b.db.read(r);
         defer b.db.done(r, c);
         const id = try store.installId(c, r);
@@ -57,6 +67,8 @@ pub const Attachments = struct {
             .own = try std.fmt.allocPrint(a, under ++ "{s}/", .{id}),
             .bin = try std.fmt.allocPrint(a, trash ++ "{s}/", .{id}),
             .most_mb = most_mb,
+            .team = .init(gpa, team_mb, try std.fmt.allocPrint(a, "There is no room for this file. All files together can take {s}. Remove some first.", .{try storage.size(a, team_mb)})),
+            .removed = .init(gpa, team_mb),
         };
     }
 
@@ -74,18 +86,23 @@ pub const Attachments = struct {
         if (size > x.most()) return x.tooLarge(r);
         const on = (try x.b.checkCard(r, actor, card)).id;
         const chosen = try r.orNew(id);
-        const key = try r.print("{s}{s}", .{ x.own, try r.newId() });
+        const key = try r.print("{s}{s}", .{ try x.ofTeam(r, actor.owner), try r.newId() });
         var head: [512]u8 = undefined;
         const n = d.file.readPositionalAll(r.io, &head, 0) catch |e| return r.internal("reading a file: {t}", .{e});
         const kind = sniff(head[0..n]);
 
-        const small = if (image.Kind.of(kind)) |k| x.smaller(r.io, k, d.file, size, false) else null;
+        const picture = image.Kind.of(kind);
+        const taken = try x.team.take(r, actor.owner, @as(i64, @intCast(size)) + per_file + if (picture != null) @as(i64, per_preview) else 0, x, measure);
+        var kept = false;
+        defer if (taken) |t| t.done(r.io, kept);
+        const small = if (picture) |k| x.smaller(r.io, k, d.file, size, false) else null;
         defer if (small) |s| x.gpa.free(s);
         errdefer x.undo(r, key);
         try x.files.put(r, key, d, kind);
         if (small) |s| try x.files.write(r, try r.print("{s}" ++ small_end, .{key}), s, "image/jpeg");
         const a: m.Attachment = .{ .id = chosen, .cardId = on, .name = try cleanName(r.a, name), .size = @intCast(size), .type = kind, .hasPreview = small != null, .createdAt = r.now() };
         try x.b.change(r, actor, client, attach, .{ a, @as([]const u8, key) });
+        kept = true;
         return a;
     }
 
@@ -137,7 +154,7 @@ pub const Attachments = struct {
 
     pub fn delete(x: *Attachments, r: R, actor: boards.Actor, client: []const u8, id: Id) E!void {
         const gone = try x.b.change(r, actor, client, detach, .{id});
-        x.remove(r, gone) catch {};
+        x.remove(r, gone);
     }
 
     /// Opens a file or its small version. The caller closes it.
@@ -152,7 +169,62 @@ pub const Attachments = struct {
     }
 
     /// Puts the files in the trash. The attachment is gone already, so what fails is only logged.
-    fn remove(x: *Attachments, r: R, a: Kept) E!void {
+    fn remove(x: *Attachments, r: R, a: Kept) void {
+        x.toTrash(r, a) catch {};
+        const owner = x.teamOf(a.key) orelse return;
+        x.removed.added(r, owner, a.about.size + if (a.about.hasPreview) @as(i64, 2 * per_file) else per_file, x, trimTrash) catch {};
+    }
+
+    fn ofTeam(x: *const Attachments, r: R, owner: Id) E![]const u8 {
+        return r.print("{s}{s}/", .{ x.own, owner });
+    }
+
+    /// Whose file it is, or nobody's for one from before that was in the key.
+    fn teamOf(x: *const Attachments, key: []const u8) ?Id {
+        const rest = std.mem.cutPrefix(u8, key, x.own) orelse return null;
+        const end = std.mem.findScalar(u8, rest, '/') orelse return null;
+        return if (end == 36) rest[0..36] else null;
+    }
+
+    /// What the files of a team take. Those of deleted cards go first, so there is room as soon as somebody
+    /// deletes a card.
+    fn measure(x: *Attachments, r: R, owner: Id) E!i64 {
+        const start = try x.ofTeam(r, owner);
+        const lost = lost: {
+            const c = try x.b.db.read(r);
+            defer x.b.db.done(r, c);
+            break :lost (try store.lostAttachments(c, r, start)).len > 0;
+        };
+        if (lost) try x.removeLost(r, start);
+        const c = try x.b.db.read(r);
+        defer x.b.db.done(r, c);
+        return store.filesSize(c, r, owner, per_file, per_preview);
+    }
+
+    fn removeLost(x: *Attachments, r: R, start: []const u8) E!void {
+        for (try x.b.write(r, dropLost, .{start})) |a| x.remove(r, a);
+    }
+
+    /// Deletes the oldest files that a team removed until half of the most is left, when there are more.
+    fn trimTrash(x: *Attachments, r: R, owner: Id, bytes: i64) E!i64 {
+        const all = try r.a.dupe(Item, try x.files.list(r, try r.print("{s}{s}", .{ x.bin, try x.ofTeam(r, owner) })));
+        var left: i64 = 0;
+        for (all) |f| left += @as(i64, @intCast(f.size)) + per_file;
+        if (left <= bytes) return left;
+        std.mem.sort(Item, all, {}, struct {
+            fn before(_: void, a: Item, b: Item) bool {
+                return a.changed.nanoseconds < b.changed.nanoseconds;
+            }
+        }.before);
+        for (all) |f| {
+            if (left <= @divTrunc(bytes, 2)) break;
+            try x.files.delete(r, f.key);
+            left -= @as(i64, @intCast(f.size)) + per_file;
+        }
+        return left;
+    }
+
+    fn toTrash(x: *Attachments, r: R, a: Kept) E!void {
         try x.files.move(r, a.key, try r.print("{s}{s}", .{ x.bin, a.key }));
         if (a.about.hasPreview) try x.files.move(r, try r.print("{s}" ++ small_end, .{a.key}), try r.print("{s}{s}" ++ small_end, .{ x.bin, a.key }));
     }
@@ -162,7 +234,7 @@ pub const Attachments = struct {
     /// used after all, which happens after a backup of the database is restored.
     pub fn sweep(x: *Attachments, r: R) E!void {
         try x.files.tidy(r);
-        for (try x.b.write(r, dropLost, .{})) |a| x.remove(r, a) catch {};
+        try x.removeLost(r, "");
         const now = Io.Clock.real.now(r.io);
         for (try x.used(r, x.own)) |f| {
             if (f.used or f.age(now) < keep_fresh) continue;
@@ -219,8 +291,8 @@ fn detach(t: *Tx, id: Id) E!Kept {
     return a;
 }
 
-fn dropLost(t: *Tx) E![]const Kept {
-    const all = try store.lostAttachments(t.c, t.r);
+fn dropLost(t: *Tx, start: []const u8) E![]const Kept {
+    const all = try store.lostAttachments(t.c, t.r, start);
     for (all) |a| try store.deleteAttachment(t.c, t.r, a.about.id);
     return all;
 }

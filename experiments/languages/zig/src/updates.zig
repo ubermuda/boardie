@@ -123,6 +123,7 @@ pub const Updates = struct {
         const same = if (was != null and is != null) eql(u8, was.?.version, is.?.version) and eql(u8, was.?.url, is.?.url) else was == null and is == null;
         if (!same) {
             var w = t.begin("update.changed");
+            w.always = true;
             w.to = &.{t.actor.owner};
             if (is) |n| try w.set("update", t.actor.owner, n) else try w.gone("update", t.actor.owner);
             try w.save();

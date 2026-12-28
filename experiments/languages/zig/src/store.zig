@@ -103,6 +103,48 @@ pub fn insertEvent(c: C, r: R, owner: Id, seq: i64, payload: []const u8, at: m.T
     _ = try c.run(r, .{ .sqlite = sql, .postgres = db.post(sql ++ " RETURNING pg_notify('events', owner_id::text || ' ' || seq)") }, .{ owner, seq, payload, at });
 }
 
+/// The bytes of everything that a team wrote, with some more for each thing. Events aren't part of it.
+pub fn teamText(c: C, r: R, owner: Id, more: i64) E!i64 {
+    const on_card = " JOIN cards c ON c.id = x.card_id JOIN boards b ON b.id = c.board_id WHERE b.owner_id = ?1";
+    const parts = [_][2][:0]const u8{
+        .{ "octet_length(x.name)", "boards x WHERE x.owner_id = ?1" },
+        .{ "octet_length(x.code)", "board_codes x WHERE x.owner_id = ?1" },
+        .{ "octet_length(x.name)", "lists x JOIN boards b ON b.id = x.board_id WHERE b.owner_id = ?1" },
+        .{ "octet_length(x.title) + octet_length(x.description)", "cards x JOIN boards b ON b.id = x.board_id WHERE b.owner_id = ?1" },
+        .{ "octet_length(x.name)", "checklists x" ++ on_card },
+        .{ "octet_length(x.text)", "checklist_items x" ++ on_card },
+        .{ "octet_length(x.text)", "comments x" ++ on_card },
+        .{ "octet_length(x.text) + coalesce(octet_length(x.previous_description), 0)", "card_history x" ++ on_card },
+        .{ "octet_length(x.name)", "people x WHERE x.owner_id = ?1" },
+        .{ "octet_length(x.name)", "agents x JOIN people p ON p.id = x.person_id WHERE p.owner_id = ?1" },
+    };
+    // The length is stored with a text, so the texts themselves aren't read.
+    const sql: [:0]const u8 = comptime sql: {
+        var all: [:0]const u8 = "";
+        for (parts, 0..) |p, i| all = all ++ (if (i > 0) " UNION ALL " else "") ++ "SELECT count(*) * CAST(?2 AS bigint) + coalesce(sum(" ++ p[0] ++ "), 0) AS n FROM " ++ p[1];
+        break :sql "SELECT CAST(sum(s.n) AS bigint) FROM (" ++ all ++ ") s";
+    };
+    return (try c.maybe(r, i64, sql, .{ owner, more })).?;
+}
+
+/// Removes the oldest events of a team until half of the most is left, when they take more than that. The last
+/// one always stays. Returns what they take then.
+pub fn trimEvents(c: C, r: R, owner: Id, most: i64, more: i64) E!i64 {
+    const all = try eventsSize(c, r, owner, more);
+    if (all <= most) return all;
+    _ = try c.run(r, comptime .{ .sqlite = oldEvents("octet_length(payload)"), .postgres = db.post(oldEvents("pg_column_size(payload)")) }, .{ owner, more, @divTrunc(most, 2) });
+    return eventsSize(c, r, owner, more);
+}
+
+fn eventsSize(c: C, r: R, owner: Id, more: i64) E!i64 {
+    const start, const end = .{ "SELECT CAST(count(*) * CAST(?2 AS bigint) + coalesce(sum(", "), 0) AS bigint) FROM events WHERE owner_id = ?1" };
+    return (try c.maybe(r, i64, comptime .{ .sqlite = start ++ "octet_length(payload)" ++ end, .postgres = db.post(start ++ "pg_column_size(payload)" ++ end) }, .{ owner, more })).?;
+}
+
+fn oldEvents(comptime length: []const u8) [:0]const u8 {
+    return "DELETE FROM events WHERE owner_id = ?1 AND seq <= (SELECT max(e.seq) FROM (SELECT seq, sum(" ++ length ++ " + CAST(?2 AS bigint)) OVER (ORDER BY seq DESC) AS size FROM events WHERE owner_id = ?1) e WHERE e.size > CAST(?3 AS bigint)) AND seq < (SELECT s.seq FROM streams s WHERE s.owner_id = ?1)";
+}
+
 /// Keeps an event until those on its board have seen it, except for one.
 pub fn insertUnseen(c: C, r: R, owner: Id, seq: i64, on: Id, except: Id) E!void {
     _ = try c.run(r, "INSERT INTO unseen (person_id, board_id, owner_id, seq) SELECT person_id, board_id, ?1, ?2 FROM board_people WHERE board_id = ?3 AND person_id <> ?4", .{ owner, seq, on, except });
@@ -585,9 +627,19 @@ pub fn deleteAttachment(c: C, r: R, id: Id) E!void {
     _ = try c.run(r, "DELETE FROM attachments WHERE id = ?1", .{id});
 }
 
-/// Attachments whose card was deleted.
-pub fn lostAttachments(c: C, r: R) E![]Kept {
-    return c.all(r, Kept, "SELECT " ++ kept_columns ++ " WHERE NOT EXISTS (SELECT 1 FROM cards c WHERE c.id = a.card_id)", .{});
+/// Attachments whose card was deleted, and whose key starts like this.
+pub fn lostAttachments(c: C, r: R, start: []const u8) E![]Kept {
+    const all = "SELECT " ++ kept_columns ++ " WHERE NOT EXISTS (SELECT 1 FROM cards c WHERE c.id = a.card_id) AND ";
+    return c.all(r, Kept, comptime .{
+        // This way it uses the index.
+        .sqlite = all ++ "a.file_key >= ?1 AND a.file_key < ?1 || char(1114111)",
+        .postgres = db.post(all ++ "starts_with(a.file_key, ?1)"),
+    }, .{start});
+}
+
+/// Adds up the files on all cards of a team, with some bytes more for each file and each preview.
+pub fn filesSize(c: C, r: R, owner: Id, file: i64, preview: i64) E!i64 {
+    return (try c.maybe(r, i64, "SELECT CAST(coalesce(sum(a.size + CAST(?2 AS bigint) + CASE WHEN a.has_preview THEN CAST(?3 AS bigint) ELSE 0 END), 0) AS bigint) FROM attachments a JOIN cards c ON c.id = a.card_id JOIN boards b ON b.id = c.board_id WHERE b.owner_id = ?1", .{ owner, file, preview })).?;
 }
 
 pub fn usesFile(c: C, r: R, key: []const u8) E!bool {

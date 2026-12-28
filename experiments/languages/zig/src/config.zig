@@ -20,6 +20,9 @@ pub const Config = struct {
     /// A folder, or s3://bucket with its settings.
     files: []const u8,
     max_upload_mb: u32,
+    /// The most that one team can store, or everybody on an install without teams. 0 is no limit.
+    team_files_mb: u32,
+    team_text_mb: u32,
     requests: u32,
     /// What answers with the latest release.
     releases: []const u8,
@@ -88,6 +91,8 @@ pub const Config = struct {
                 .from = from,
             },
             .max_upload_mb = try number(env, "BOARDIE_MAX_UPLOAD_MB", 25),
+            .team_files_mb = try limit(env, "BOARDIE_TEAM_FILES_MB"),
+            .team_text_mb = try limit(env, "BOARDIE_TEAM_TEXT_MB"),
             .requests = try number(env, "BOARDIE_REQUESTS_PER_MINUTE", 3000),
             .oidc = if (issuer.len == 0) null else .{
                 .issuer = issuer,
@@ -117,6 +122,10 @@ pub const Config = struct {
     fn given(env: *const std.process.Environ.Map, comptime name: []const u8, default: []const u8) []const u8 {
         const v = env.get(name) orelse "";
         return if (v.len > 0) v else default;
+    }
+
+    fn limit(env: *const std.process.Environ.Map, comptime name: []const u8) Error!u32 {
+        return std.fmt.parseInt(u32, given(env, name, "0"), 10) catch wrong(name ++ " must be a number, or 0 for no limit", .{});
     }
 
     fn on(env: *const std.process.Environ.Map, comptime name: []const u8) bool {

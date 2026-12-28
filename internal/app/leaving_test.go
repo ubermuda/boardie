@@ -283,7 +283,7 @@ func (in *install) rows() map[string]int {
 	}
 	defer tx.Rollback()
 	all := map[string]int{}
-	for _, table := range strings.Fields("people pictures reset_links browsers agents boards board_codes board_people lists cards checklists checklist_items links paused_teams comments card_history attachments events event_things unseen oauth_grants") {
+	for _, table := range strings.Fields("people accepted_terms pictures reset_links browsers agents boards board_codes board_people lists cards checklists checklist_items links paused_teams comments card_history attachments events event_things unseen oauth_grants") {
 		n := 0
 		from := table
 		if table == "events" { // the changes to the seats belong to no team
@@ -306,6 +306,13 @@ func gone(t *testing.T) (in *install, us *team, check func()) {
 	before, files, left := in.rows(), stored(in.app.Config.Files), in.left().Left
 	theirs := them.all()
 	us = in.team(secret)
+	in.app.Access.Terms.Version = "1"
+	for _, c := range []*client{us.owner, us.other} {
+		c.ok("POST", "/api/v1/me/terms", obj{"version": "1"}, nil)
+	}
+	if a := us.other.download()["account.json"]; strings.Count(a, `"version": "1"`) != 1 {
+		t.Error("the terms they agreed to aren't in it: " + a)
+	}
 	return in, us, func() {
 		t.Helper()
 		for end := time.Now().Add(5 * time.Second); len(stored(in.app.Config.Files)) != len(files); time.Sleep(20 * time.Millisecond) {

@@ -37,7 +37,7 @@ func personRef(r db.Person) core.PersonRef {
 func person(r db.Person) access.Person {
 	return access.Person{
 		PersonRef: personRef(r), OwnerID: r.OwnerID, Named: r.Named, Email: r.Email, PasswordHash: r.PasswordHash, OIDCIssuer: r.OidcIssuer, OIDCSubject: r.OidcSubject,
-		Round: int(r.Round), InviteUntil: r.InviteUntil, CreatedAt: r.CreatedAt, LastActiveAt: r.LastActiveAt, Quiet: r.Quiet, InvitedBy: r.InvitedBy,
+		Round: int(r.Round), InviteUntil: r.InviteUntil, CreatedAt: r.CreatedAt, LastActiveAt: r.LastActiveAt, Quiet: r.Quiet, InvitedBy: r.InvitedBy, InviteEmail: r.InviteEmail,
 	}
 }
 
@@ -76,7 +76,7 @@ func (d *DB) PersonByInvite(ctx context.Context, hash []byte) (access.Person, er
 func (d *DB) InsertPerson(ctx context.Context, p access.Person, inviteHash []byte) error {
 	return translate(d.q(ctx).InsertPerson(ctx, db.InsertPersonParams{
 		ID: p.ID, OwnerID: p.OwnerID, Name: p.Name, Named: p.Named, Color: p.Color, Email: p.Email, PasswordHash: p.PasswordHash, OidcIssuer: p.OIDCIssuer, OidcSubject: p.OIDCSubject,
-		InviteHash: inviteHash, InviteUntil: p.InviteUntil, CreatedAt: p.CreatedAt, InvitedBy: p.InvitedBy,
+		InviteHash: inviteHash, InviteUntil: p.InviteUntil, CreatedAt: p.CreatedAt, InvitedBy: p.InvitedBy, InviteEmail: p.InviteEmail,
 	}), "person")
 }
 
@@ -88,8 +88,8 @@ func (d *DB) UpdatePerson(ctx context.Context, p access.Person) error {
 	}), "person")
 }
 
-func (d *DB) SetInvite(ctx context.Context, person core.ID, hash []byte, until *time.Time) error {
-	return d.q(ctx).SetInvite(ctx, db.SetInviteParams{ID: person, InviteHash: hash, InviteUntil: until})
+func (d *DB) SetInvite(ctx context.Context, person core.ID, hash []byte, until *time.Time, email string) error {
+	return d.q(ctx).SetInvite(ctx, db.SetInviteParams{ID: person, InviteHash: hash, InviteUntil: until, InviteEmail: email})
 }
 
 func (d *DB) TouchPerson(ctx context.Context, id core.ID, at time.Time) error {
@@ -108,6 +108,9 @@ func (d *DB) RemovePerson(ctx context.Context, id core.ID, at time.Time) error {
 			return 0, err
 		}
 		if err := q.DeleteBrowsers(ctx, id); err != nil {
+			return 0, err
+		}
+		if err := q.ForgetTerms(ctx, id); err != nil {
 			return 0, err
 		}
 		return 1, q.RemovePerson(ctx, db.RemovePersonParams{ID: id, RemovedAt: &at})
@@ -142,6 +145,29 @@ func (d *DB) ResumeTeam(ctx context.Context, owner core.ID) error {
 func (d *DB) TeamPause(ctx context.Context, owner core.ID) (access.Pause, error) {
 	r, err := d.q(ctx).TeamPause(ctx, owner)
 	return access.Pause{Message: r.Message, At: r.PausedAt}, translate(err, "pause")
+}
+
+func (d *DB) PausedTeams(ctx context.Context) (map[core.ID]access.Pause, error) {
+	rows, err := d.q(ctx).PausedTeams(ctx)
+	out := map[core.ID]access.Pause{}
+	for _, r := range rows {
+		out[r.OwnerID] = access.Pause{Message: r.Message, At: r.PausedAt}
+	}
+	return out, err
+}
+
+func (d *DB) Everybody(ctx context.Context) ([]access.Person, error) {
+	rows, err := d.q(ctx).Everybody(ctx)
+	return each(rows, err, person)
+}
+
+func (d *DB) EveryAgent(ctx context.Context) (map[core.ID][]access.Agent, error) {
+	rows, err := d.q(ctx).EveryAgent(ctx)
+	out := map[core.ID][]access.Agent{}
+	for _, r := range rows {
+		out[r.PersonID] = append(out[r.PersonID], agent(r))
+	}
+	return out, err
 }
 
 func (d *DB) Picture(ctx context.Context, owner, person core.ID) ([]byte, error) {
@@ -294,3 +320,40 @@ func (s Sessions) Delete(token string) error { return s.DeleteCtx(context.Backgr
 
 // PruneSessions removes expired sessions.
 func (d *DB) PruneSessions(ctx context.Context) error { return d.q(ctx).PruneSessions(ctx, time.Now()) }
+
+func (d *DB) DeleteInvited(ctx context.Context, id core.ID) error {
+	n, err := d.q(ctx).DeleteInvited(ctx, id)
+	if err == nil && n == 0 {
+		err = core.NotFound("That invite doesn’t exist.")
+	}
+	return err
+}
+
+func (d *DB) ForgetInvites(ctx context.Context, before time.Time) error {
+	if err := d.q(ctx).DeleteOldInvited(ctx, &before); err != nil {
+		return err
+	}
+	return d.q(ctx).ForgetInviteEmails(ctx, &before)
+}
+
+func (d *DB) AcceptTerms(ctx context.Context, a access.Accepted) error {
+	return d.q(ctx).AcceptTerms(ctx, db.AcceptTermsParams{PersonID: a.Person, Version: a.Version, At: a.At})
+}
+
+func (d *DB) HasAccepted(ctx context.Context, person core.ID, version string) (bool, error) {
+	return d.q(ctx).HasAccepted(ctx, db.HasAcceptedParams{PersonID: person, Version: version})
+}
+
+func (d *DB) AcceptedTerms(ctx context.Context) ([]access.Accepted, error) {
+	rows, err := d.q(ctx).AcceptedTerms(ctx)
+	return each(rows, err, accepted)
+}
+
+func (d *DB) TermsOf(ctx context.Context, person core.ID) ([]access.Accepted, error) {
+	rows, err := d.q(ctx).TermsOf(ctx, person)
+	return each(rows, err, accepted)
+}
+
+func accepted(r db.AcceptedTerm) access.Accepted {
+	return access.Accepted{Person: r.PersonID, Version: r.Version, At: r.At}
+}

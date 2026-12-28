@@ -12,6 +12,48 @@ import (
 	"github.com/ubermuda/boardie/internal/core"
 )
 
+const acceptTerms = `-- name: AcceptTerms :exec
+INSERT INTO accepted_terms (person_id, version, at) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING
+`
+
+type AcceptTermsParams struct {
+	PersonID core.ID
+	Version  string
+	At       time.Time
+}
+
+func (q *Queries) AcceptTerms(ctx context.Context, arg AcceptTermsParams) error {
+	_, err := q.db.ExecContext(ctx, acceptTerms, arg.PersonID, arg.Version, arg.At)
+	return err
+}
+
+const acceptedTerms = `-- name: AcceptedTerms :many
+SELECT person_id, version, at FROM accepted_terms ORDER BY at, person_id
+`
+
+func (q *Queries) AcceptedTerms(ctx context.Context) ([]AcceptedTerm, error) {
+	rows, err := q.db.QueryContext(ctx, acceptedTerms)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AcceptedTerm
+	for rows.Next() {
+		var i AcceptedTerm
+		if err := rows.Scan(&i.PersonID, &i.Version, &i.At); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const account = `-- name: Account :one
 SELECT only_one, owner_id, local_sign_in, created_at, hidden_is_local FROM account
 `
@@ -45,7 +87,7 @@ func (q *Queries) AddResetLink(ctx context.Context, arg AddResetLinkParams) erro
 }
 
 const agent = `-- name: Agent :one
-SELECT agents.id, agents.person_id, agents.name, agents.kind, agents.key_hash, agents.key_ending, agents.created_at, agents.last_active_at, agents.color, agents.icon, agents.read_only, agents.paused, agents.picked, people.id, people.owner_id, people.name, people.named, people.color, people.picture, people.email, people.password_hash, people.oidc_issuer, people.oidc_subject, people.round, people.invite_hash, people.invite_until, people.created_at, people.last_active_at, people.removed_at, people.quiet, people.invited_by FROM agents JOIN people ON people.id = agents.person_id WHERE agents.id = ?1
+SELECT agents.id, agents.person_id, agents.name, agents.kind, agents.key_hash, agents.key_ending, agents.created_at, agents.last_active_at, agents.color, agents.icon, agents.read_only, agents.paused, agents.picked, people.id, people.owner_id, people.name, people.named, people.color, people.picture, people.email, people.password_hash, people.oidc_issuer, people.oidc_subject, people.round, people.invite_hash, people.invite_until, people.created_at, people.last_active_at, people.removed_at, people.quiet, people.invited_by, people.invite_email FROM agents JOIN people ON people.id = agents.person_id WHERE agents.id = ?1
 `
 
 type AgentRow struct {
@@ -88,12 +130,13 @@ func (q *Queries) Agent(ctx context.Context, id core.ID) (AgentRow, error) {
 		&i.Person.RemovedAt,
 		&i.Person.Quiet,
 		&i.Person.InvitedBy,
+		&i.Person.InviteEmail,
 	)
 	return i, err
 }
 
 const agentByKey = `-- name: AgentByKey :one
-SELECT agents.id, agents.person_id, agents.name, agents.kind, agents.key_hash, agents.key_ending, agents.created_at, agents.last_active_at, agents.color, agents.icon, agents.read_only, agents.paused, agents.picked, people.id, people.owner_id, people.name, people.named, people.color, people.picture, people.email, people.password_hash, people.oidc_issuer, people.oidc_subject, people.round, people.invite_hash, people.invite_until, people.created_at, people.last_active_at, people.removed_at, people.quiet, people.invited_by FROM agents JOIN people ON people.id = agents.person_id WHERE agents.key_hash = ?1
+SELECT agents.id, agents.person_id, agents.name, agents.kind, agents.key_hash, agents.key_ending, agents.created_at, agents.last_active_at, agents.color, agents.icon, agents.read_only, agents.paused, agents.picked, people.id, people.owner_id, people.name, people.named, people.color, people.picture, people.email, people.password_hash, people.oidc_issuer, people.oidc_subject, people.round, people.invite_hash, people.invite_until, people.created_at, people.last_active_at, people.removed_at, people.quiet, people.invited_by, people.invite_email FROM agents JOIN people ON people.id = agents.person_id WHERE agents.key_hash = ?1
 `
 
 type AgentByKeyRow struct {
@@ -136,6 +179,7 @@ func (q *Queries) AgentByKey(ctx context.Context, keyHash []byte) (AgentByKeyRow
 		&i.Person.RemovedAt,
 		&i.Person.Quiet,
 		&i.Person.InvitedBy,
+		&i.Person.InviteEmail,
 	)
 	return i, err
 }
@@ -250,6 +294,28 @@ func (q *Queries) DeleteBrowsers(ctx context.Context, personID core.ID) error {
 	return err
 }
 
+const deleteInvited = `-- name: DeleteInvited :execrows
+DELETE FROM people WHERE id = ?1 AND owner_id = ?1 AND last_active_at IS NULL AND password_hash = '' AND oidc_subject = '' AND invite_hash IS NOT NULL
+`
+
+// Only for the owner of a team that nobody came into yet, so there is nothing else to delete.
+func (q *Queries) DeleteInvited(ctx context.Context, id core.ID) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteInvited, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteOldInvited = `-- name: DeleteOldInvited :exec
+DELETE FROM people WHERE id = owner_id AND last_active_at IS NULL AND password_hash = '' AND oidc_subject = '' AND invite_until < ?1
+`
+
+func (q *Queries) DeleteOldInvited(ctx context.Context, inviteUntil *time.Time) error {
+	_, err := q.db.ExecContext(ctx, deleteOldInvited, inviteUntil)
+	return err
+}
+
 const deletePicture = `-- name: DeletePicture :exec
 DELETE FROM pictures WHERE person_id = ?1
 `
@@ -335,6 +401,94 @@ func (q *Queries) EndSessions(ctx context.Context, id core.ID) error {
 	return err
 }
 
+const everyAgent = `-- name: EveryAgent :many
+SELECT id, person_id, name, kind, key_hash, key_ending, created_at, last_active_at, color, icon, read_only, paused, picked FROM agents ORDER BY created_at, id
+`
+
+func (q *Queries) EveryAgent(ctx context.Context) ([]Agent, error) {
+	rows, err := q.db.QueryContext(ctx, everyAgent)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Agent
+	for rows.Next() {
+		var i Agent
+		if err := rows.Scan(
+			&i.ID,
+			&i.PersonID,
+			&i.Name,
+			&i.Kind,
+			&i.KeyHash,
+			&i.KeyEnding,
+			&i.CreatedAt,
+			&i.LastActiveAt,
+			&i.Color,
+			&i.Icon,
+			&i.ReadOnly,
+			&i.Paused,
+			&i.Picked,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const everybody = `-- name: Everybody :many
+SELECT id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet, invited_by, invite_email FROM people WHERE removed_at IS NULL ORDER BY created_at, id
+`
+
+func (q *Queries) Everybody(ctx context.Context) ([]Person, error) {
+	rows, err := q.db.QueryContext(ctx, everybody)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Person
+	for rows.Next() {
+		var i Person
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerID,
+			&i.Name,
+			&i.Named,
+			&i.Color,
+			&i.Picture,
+			&i.Email,
+			&i.PasswordHash,
+			&i.OidcIssuer,
+			&i.OidcSubject,
+			&i.Round,
+			&i.InviteHash,
+			&i.InviteUntil,
+			&i.CreatedAt,
+			&i.LastActiveAt,
+			&i.RemovedAt,
+			&i.Quiet,
+			&i.InvitedBy,
+			&i.InviteEmail,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const findSession = `-- name: FindSession :one
 SELECT data FROM sessions WHERE token = ?1 AND expires > ?2
 `
@@ -349,6 +503,40 @@ func (q *Queries) FindSession(ctx context.Context, arg FindSessionParams) ([]byt
 	var data []byte
 	err := row.Scan(&data)
 	return data, err
+}
+
+const forgetInviteEmails = `-- name: ForgetInviteEmails :exec
+UPDATE people SET invite_email = '' WHERE invite_email <> '' AND invite_until < ?1
+`
+
+func (q *Queries) ForgetInviteEmails(ctx context.Context, inviteUntil *time.Time) error {
+	_, err := q.db.ExecContext(ctx, forgetInviteEmails, inviteUntil)
+	return err
+}
+
+const forgetTerms = `-- name: ForgetTerms :exec
+DELETE FROM accepted_terms WHERE person_id = ?1
+`
+
+func (q *Queries) ForgetTerms(ctx context.Context, personID core.ID) error {
+	_, err := q.db.ExecContext(ctx, forgetTerms, personID)
+	return err
+}
+
+const hasAccepted = `-- name: HasAccepted :one
+SELECT EXISTS (SELECT 1 FROM accepted_terms WHERE person_id = ?1 AND version = ?2)
+`
+
+type HasAcceptedParams struct {
+	PersonID core.ID
+	Version  string
+}
+
+func (q *Queries) HasAccepted(ctx context.Context, arg HasAcceptedParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasAccepted, arg.PersonID, arg.Version)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const hasTeams = `-- name: HasTeams :one
@@ -420,8 +608,8 @@ func (q *Queries) InsertAgent(ctx context.Context, arg InsertAgentParams) error 
 }
 
 const insertPerson = `-- name: InsertPerson :exec
-INSERT INTO people (id, owner_id, name, named, color, email, password_hash, oidc_issuer, oidc_subject, invite_hash, invite_until, created_at, invited_by)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+INSERT INTO people (id, owner_id, name, named, color, email, password_hash, oidc_issuer, oidc_subject, invite_hash, invite_until, created_at, invited_by, invite_email)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
 `
 
 type InsertPersonParams struct {
@@ -438,6 +626,7 @@ type InsertPersonParams struct {
 	InviteUntil  *time.Time
 	CreatedAt    time.Time
 	InvitedBy    *core.ID
+	InviteEmail  string
 }
 
 func (q *Queries) InsertPerson(ctx context.Context, arg InsertPersonParams) error {
@@ -455,6 +644,7 @@ func (q *Queries) InsertPerson(ctx context.Context, arg InsertPersonParams) erro
 		arg.InviteUntil,
 		arg.CreatedAt,
 		arg.InvitedBy,
+		arg.InviteEmail,
 	)
 	return err
 }
@@ -475,8 +665,35 @@ func (q *Queries) PauseTeam(ctx context.Context, arg PauseTeamParams) error {
 	return err
 }
 
+const pausedTeams = `-- name: PausedTeams :many
+SELECT owner_id, message, paused_at FROM paused_teams
+`
+
+func (q *Queries) PausedTeams(ctx context.Context) ([]PausedTeam, error) {
+	rows, err := q.db.QueryContext(ctx, pausedTeams)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PausedTeam
+	for rows.Next() {
+		var i PausedTeam
+		if err := rows.Scan(&i.OwnerID, &i.Message, &i.PausedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const people = `-- name: People :many
-SELECT id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet, invited_by FROM people WHERE owner_id = ?1 AND removed_at IS NULL ORDER BY created_at, id
+SELECT id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet, invited_by, invite_email FROM people WHERE owner_id = ?1 AND removed_at IS NULL ORDER BY created_at, id
 `
 
 func (q *Queries) People(ctx context.Context, ownerID core.ID) ([]Person, error) {
@@ -507,6 +724,7 @@ func (q *Queries) People(ctx context.Context, ownerID core.ID) ([]Person, error)
 			&i.RemovedAt,
 			&i.Quiet,
 			&i.InvitedBy,
+			&i.InviteEmail,
 		); err != nil {
 			return nil, err
 		}
@@ -522,7 +740,7 @@ func (q *Queries) People(ctx context.Context, ownerID core.ID) ([]Person, error)
 }
 
 const person = `-- name: Person :one
-SELECT id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet, invited_by FROM people WHERE id = ?1 AND removed_at IS NULL
+SELECT id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet, invited_by, invite_email FROM people WHERE id = ?1 AND removed_at IS NULL
 `
 
 func (q *Queries) Person(ctx context.Context, id core.ID) (Person, error) {
@@ -547,12 +765,13 @@ func (q *Queries) Person(ctx context.Context, id core.ID) (Person, error) {
 		&i.RemovedAt,
 		&i.Quiet,
 		&i.InvitedBy,
+		&i.InviteEmail,
 	)
 	return i, err
 }
 
 const personByEmail = `-- name: PersonByEmail :one
-SELECT id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet, invited_by FROM people WHERE lower(email) = lower(?1) AND email <> '' AND removed_at IS NULL
+SELECT id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet, invited_by, invite_email FROM people WHERE lower(email) = lower(?1) AND email <> '' AND removed_at IS NULL
 `
 
 func (q *Queries) PersonByEmail(ctx context.Context, lower string) (Person, error) {
@@ -577,12 +796,13 @@ func (q *Queries) PersonByEmail(ctx context.Context, lower string) (Person, erro
 		&i.RemovedAt,
 		&i.Quiet,
 		&i.InvitedBy,
+		&i.InviteEmail,
 	)
 	return i, err
 }
 
 const personByInvite = `-- name: PersonByInvite :one
-SELECT id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet, invited_by FROM people WHERE invite_hash = ?1 AND removed_at IS NULL
+SELECT id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet, invited_by, invite_email FROM people WHERE invite_hash = ?1 AND removed_at IS NULL
 `
 
 func (q *Queries) PersonByInvite(ctx context.Context, inviteHash []byte) (Person, error) {
@@ -607,12 +827,13 @@ func (q *Queries) PersonByInvite(ctx context.Context, inviteHash []byte) (Person
 		&i.RemovedAt,
 		&i.Quiet,
 		&i.InvitedBy,
+		&i.InviteEmail,
 	)
 	return i, err
 }
 
 const personByOIDC = `-- name: PersonByOIDC :one
-SELECT id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet, invited_by FROM people WHERE oidc_issuer = ?1 AND oidc_subject = ?2 AND oidc_subject <> '' AND removed_at IS NULL
+SELECT id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet, invited_by, invite_email FROM people WHERE oidc_issuer = ?1 AND oidc_subject = ?2 AND oidc_subject <> '' AND removed_at IS NULL
 `
 
 type PersonByOIDCParams struct {
@@ -642,12 +863,13 @@ func (q *Queries) PersonByOIDC(ctx context.Context, arg PersonByOIDCParams) (Per
 		&i.RemovedAt,
 		&i.Quiet,
 		&i.InvitedBy,
+		&i.InviteEmail,
 	)
 	return i, err
 }
 
 const personOf = `-- name: PersonOf :one
-SELECT id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet, invited_by FROM people WHERE id = ?1 AND owner_id = ?2 AND removed_at IS NULL
+SELECT id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet, invited_by, invite_email FROM people WHERE id = ?1 AND owner_id = ?2 AND removed_at IS NULL
 `
 
 type PersonOfParams struct {
@@ -678,6 +900,7 @@ func (q *Queries) PersonOf(ctx context.Context, arg PersonOfParams) (Person, err
 		&i.RemovedAt,
 		&i.Quiet,
 		&i.InvitedBy,
+		&i.InviteEmail,
 	)
 	return i, err
 }
@@ -726,7 +949,7 @@ func (q *Queries) PruneSessions(ctx context.Context, now time.Time) error {
 }
 
 const removePerson = `-- name: RemovePerson :exec
-UPDATE people SET removed_at = ?2, round = round + 1, picture = '', last_active_at = NULL, email = '', password_hash = '', oidc_issuer = '', oidc_subject = '', invite_hash = NULL, invite_until = NULL WHERE id = ?1
+UPDATE people SET removed_at = ?2, round = round + 1, picture = '', last_active_at = NULL, email = '', password_hash = '', oidc_issuer = '', oidc_subject = '', invite_hash = NULL, invite_until = NULL, invite_email = '' WHERE id = ?1
 `
 
 type RemovePersonParams struct {
@@ -909,17 +1132,23 @@ func (q *Queries) SetCommentIcons(ctx context.Context, arg SetCommentIconsParams
 }
 
 const setInvite = `-- name: SetInvite :exec
-UPDATE people SET invite_hash = ?2, invite_until = ?3 WHERE id = ?1
+UPDATE people SET invite_hash = ?2, invite_until = ?3, invite_email = ?4 WHERE id = ?1
 `
 
 type SetInviteParams struct {
 	ID          core.ID
 	InviteHash  []byte
 	InviteUntil *time.Time
+	InviteEmail string
 }
 
 func (q *Queries) SetInvite(ctx context.Context, arg SetInviteParams) error {
-	_, err := q.db.ExecContext(ctx, setInvite, arg.ID, arg.InviteHash, arg.InviteUntil)
+	_, err := q.db.ExecContext(ctx, setInvite,
+		arg.ID,
+		arg.InviteHash,
+		arg.InviteUntil,
+		arg.InviteEmail,
+	)
 	return err
 }
 
@@ -946,6 +1175,33 @@ func (q *Queries) TeamPause(ctx context.Context, ownerID core.ID) (PausedTeam, e
 	var i PausedTeam
 	err := row.Scan(&i.OwnerID, &i.Message, &i.PausedAt)
 	return i, err
+}
+
+const termsOf = `-- name: TermsOf :many
+SELECT person_id, version, at FROM accepted_terms WHERE person_id = ?1 ORDER BY at
+`
+
+func (q *Queries) TermsOf(ctx context.Context, personID core.ID) ([]AcceptedTerm, error) {
+	rows, err := q.db.QueryContext(ctx, termsOf, personID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AcceptedTerm
+	for rows.Next() {
+		var i AcceptedTerm
+		if err := rows.Scan(&i.PersonID, &i.Version, &i.At); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const touchAgent = `-- name: TouchAgent :exec

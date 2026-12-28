@@ -20,7 +20,7 @@ func testDepart(t *testing.T, f *fixture) {
 	until := core.Now()
 	noor := core.NewID()
 	f.person(t, f.owner, noor, "Noor")
-	ok(t, f.db.SetInvite(f.ctx, noor, []byte("code"), &until)) // she never came in
+	ok(t, f.db.SetInvite(f.ctx, noor, []byte("code"), &until, "")) // she never came in
 
 	alone := must(f.s.CreateBoard(linda, boards.NewBoard{Name: "Alone"}))(t).ID
 	must(f.s.SetPerson(linda, alone, noor, core.Admin))(t)

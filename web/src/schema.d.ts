@@ -700,7 +700,7 @@ export interface paths {
         put?: never;
         /**
          * Invite somebody
-         * @description Only for the owner, unless everybody has invites. Answers with a link, which Boardie doesn't send by itself.
+         * @description Only for the owner, unless everybody has invites. Answers with a link for you to send, or emails it to them when you give their address.
          */
         post: operations["invite"];
         delete?: never;
@@ -723,7 +723,11 @@ export interface paths {
         get: operations["get-invite"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Say no to an invite
+         * @description The link stops working, and nothing about it is kept.
+         */
+        delete: operations["decline-invite"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1018,6 +1022,26 @@ export interface paths {
          * @description The server gets the picture from Gravatar once, with a hash of the email address, and keeps a small square version. Do it again to get a newer one.
          */
         post: operations["use-my-gravatar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/terms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Agree to the terms
+         * @description Only on a server that has terms, when they changed after you came in.
+         */
+        post: operations["accept-terms"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1449,10 +1473,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/waiting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask for a seat
+         * @description Emails a link that puts the address on the waiting list. The answer is the same for every address. It works without signing in, also from pages on other sites. The answer is 404 when there is no limit on seats.
+         */
+        post: operations["ask-for-seat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/waiting/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put yourself on the waiting list
+         * @description With the code from the email. It takes no seat.
+         */
+        post: operations["join-waiting-list"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/waiting/leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take yourself off the waiting list
+         * @description With the code from an email about the list. Your address is deleted.
+         */
+        post: operations["leave-waiting-list"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        "Accept-termsRequest": {
+            /** @description The one you agree to, as the session says */
+            version: string;
+        };
         Activity: {
             /** @description In order, without their changes */
             events: components["schemas"]["Event"][];
@@ -1575,6 +1663,9 @@ export interface components {
             browser: string;
             id: string;
             person: components["schemas"]["PersonRef"];
+        };
+        "Ask-for-seatRequest": {
+            email: string;
         };
         Asking: {
             /** @description What the agent calls itself */
@@ -2086,6 +2177,11 @@ export interface components {
             position: string;
             title: string;
         };
+        FromEmailBody: {
+            /** @description From the link in the email */
+            code: string;
+            email: string;
+        };
         "Get-link-titleRequest": {
             url: string;
         };
@@ -2106,18 +2202,26 @@ export interface components {
         };
         Invite: {
             person: components["schemas"]["Somebody"];
-            /** @description Shown only this once. It works for 7 days, and stops working when they come in */
-            url: string;
+            /** @description Shown only this once. It works for 7 days, and stops working when they come in. Left out when it was emailed to them. If you gave an address and get a link, the email couldn’t be sent */
+            url?: string;
+        };
+        "Invite-againRequest": {
+            /** @description Where to send the link. Without it, the answer has the link */
+            email?: string;
         };
         Invited: {
             /** @description Whose Boardie it is. Left out when it will be their own */
             by?: string;
             color: string;
+            /** @description Where the link was sent. It needs no code there */
+            email?: string;
             name: string;
             /** @description They have to choose an email and password. Not on a local network where nobody signs in */
             needsPassword: boolean;
         };
         InviteRequest: {
+            /** @description Where to send the link. Only when the server can send email */
+            email?: string;
             /** @description They can still change it */
             name: string;
         };
@@ -2138,6 +2242,8 @@ export interface components {
             emailCode?: string;
             name?: string;
             password?: string;
+            /** @description The version of the terms they agree to, as the session says. Needed when it has one */
+            terms?: string;
         };
         LatestCards: {
             /** @description The one that came into the list last is first */
@@ -2373,7 +2479,7 @@ export interface components {
              * @description How many people can be on one board. Left out when there is no limit
              */
             boardPeople?: number;
-            /** @description Password resets can be sent by email */
+            /** @description Password resets and invites can be sent by email */
             canEmail: boolean;
             /** @description Setup can go without an account from here, because this visit counts as local */
             canSkip?: boolean;
@@ -2420,6 +2526,8 @@ export interface components {
             state: "setup" | "signed-out" | "who" | "paused" | "open";
             /** @description Several teams use this server, and nobody sees anything of another one. Its own settings can't be changed here */
             teams?: boolean;
+            /** @description What people agree to before they come in, on a server that has terms */
+            terms?: components["schemas"]["Terms"];
             /** @description A new version to tell the owner about */
             update?: components["schemas"]["Notice"];
             /** @description Such as 1.2.3, or 1.2.3+4 with 4 changes after that release. dev when that isn’t known. */
@@ -2474,7 +2582,7 @@ export interface components {
              * @enum {string}
              */
             color: "blue" | "rose" | "green" | "violet" | "teal" | "orange" | "amber" | "lime";
-            /** @description Only for the owner */
+            /** @description What they sign in with, or where their invite was sent. Only for the owner, and whoever invited them until they come in */
             email?: string;
             id: string;
             /** @description They have a link, and haven't come in yet */
@@ -2521,6 +2629,16 @@ export interface components {
             name?: string;
             /** @description The page of the app to open after signing in, such as /settings */
             next?: string;
+            /** @description With an invite: the version of the terms they agree to */
+            terms?: string;
+        };
+        Terms: {
+            /** @description You haven’t agreed to this version yet */
+            changed?: boolean;
+            /** @description The address of the privacy policy */
+            privacy: string;
+            url: string;
+            version: string;
         };
         "Update-boardRequest": {
             /** @description 2 to 10 letters and digits, starting with a letter */
@@ -2630,6 +2748,7 @@ export interface components {
     headers: never;
     pathItems: never;
 }
+export type AcceptTermsRequest = components['schemas']['Accept-termsRequest'];
 export type Activity = components['schemas']['Activity'];
 export type ActorRef = components['schemas']['ActorRef'];
 export type AddAgentRequest = components['schemas']['Add-agentRequest'];
@@ -2640,6 +2759,7 @@ export type AnswerApprovalRequest = components['schemas']['Answer-approvalReques
 export type AnswerAskRequest = components['schemas']['Answer-askRequest'];
 export type ArchivedItem = components['schemas']['ArchivedItem'];
 export type Ask = components['schemas']['Ask'];
+export type AskForSeatRequest = components['schemas']['Ask-for-seatRequest'];
 export type Asking = components['schemas']['Asking'];
 export type Assigned = components['schemas']['Assigned'];
 export type AssignedCard = components['schemas']['AssignedCard'];
@@ -2675,10 +2795,12 @@ export type Face = components['schemas']['Face'];
 export type ForgotPasswordRequest = components['schemas']['Forgot-passwordRequest'];
 export type Found = components['schemas']['Found'];
 export type FoundCard = components['schemas']['FoundCard'];
+export type FromEmailBody = components['schemas']['FromEmailBody'];
 export type GetLinkTitleRequest = components['schemas']['Get-link-titleRequest'];
 export type Heir = components['schemas']['Heir'];
 export type HistoryEntry = components['schemas']['HistoryEntry'];
 export type Invite = components['schemas']['Invite'];
+export type InviteAgainRequest = components['schemas']['Invite-againRequest'];
 export type Invited = components['schemas']['Invited'];
 export type InviteRequest = components['schemas']['InviteRequest'];
 export type Item = components['schemas']['Item'];
@@ -2714,6 +2836,7 @@ export type SkipAccountRequest = components['schemas']['Skip-accountRequest'];
 export type Somebody = components['schemas']['Somebody'];
 export type Start = components['schemas']['Start'];
 export type StartOidcRequest = components['schemas']['Start-oidcRequest'];
+export type Terms = components['schemas']['Terms'];
 export type UpdateBoardRequest = components['schemas']['Update-boardRequest'];
 export type UpdateCardRequest = components['schemas']['Update-cardRequest'];
 export type UpdateCardsRequest = components['schemas']['Update-cardsRequest'];
@@ -4354,6 +4477,35 @@ export interface operations {
             };
         };
     };
+    "decline-invite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     join: {
         parameters: {
             query?: never;
@@ -4955,6 +5107,37 @@ export interface operations {
             };
         };
     };
+    "accept-terms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Accept-termsRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "unlink-oidc": {
         parameters: {
             query?: never;
@@ -5239,7 +5422,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["Invite-againRequest"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -5756,6 +5943,99 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["Dismiss-updateRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "ask-for-seat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Ask-for-seatRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "join-waiting-list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FromEmailBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "leave-waiting-list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FromEmailBody"];
             };
         };
         responses: {

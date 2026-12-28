@@ -45,9 +45,16 @@ type Account struct {
 	Owner        bool           `json:"owner"`
 	CreatedAt    time.Time      `json:"createdAt"`
 	LastActiveAt *time.Time     `json:"lastActiveAt,omitempty"`
+	Terms        []Agreed       `json:"acceptedTerms,omitempty"`
 	Invited      []Invited      `json:"invited"`
 	Agents       []access.Agent `json:"agentsAndScripts"`
 	Picture      []byte         `json:"-"`
+}
+
+// Agreed is a version of the terms that they agreed to.
+type Agreed struct {
+	Version string    `json:"version"`
+	At      time.Time `json:"at"`
 }
 
 type Invited struct {

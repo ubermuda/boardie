@@ -114,6 +114,13 @@ func (s *Server) account(ctx context.Context) (a export.Account, err error) {
 	if a.Agents, err = s.Access.Agents(ctx); err != nil {
 		return a, err
 	}
+	terms, err := s.Access.TermsOf(ctx, p.ID)
+	if err != nil {
+		return a, err
+	}
+	for _, t := range terms {
+		a.Terms = append(a.Terms, export.Agreed{Version: t.Version, At: t.At})
+	}
 	all, err := s.Access.People(ctx, p.OwnerID)
 	if err != nil {
 		return a, err

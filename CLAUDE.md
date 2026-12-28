@@ -53,6 +53,8 @@ accepts: they read the API and the MCP tools themselves, so new ones are include
   or columns.
 - `internal/beta`: what only a hosted beta needs (ADR-023). Its parts elsewhere are in files
   called `beta`, and nothing of it goes in the rest.
+- `internal/admin`, `cmd/admin`: the page for whoever runs the hosted beta, a program of its own
+  that isn't in the image (ADR-026).
 - `internal/limits`: how much a team may store (ADR-020).
 - `internal/storetest`: what any database must pass.
 - `internal/api`, `internal/mcpserver`: thin layers over the modules. A new
@@ -70,7 +72,7 @@ Go through this list for every feature. Not everything belongs everywhere, but l
 a place out is a choice: say which and why in the pull request.
 
 - **Web** (`web/src`): computer and phone, where there is no hover or right click. Also
-  the keyboard and its list of shortcuts (`app.tsx`), light and dark, and the loading,
+  the keyboard and its list of shortcuts (`shortcuts.tsx`), light and dark, and the loading,
   success, and offline states in `DESIGN.md`.
 - **API** (`internal/api`): the descriptions there become the reference at `/api`. Run
   `just generate` and `npm run types` in `web/`.
@@ -106,8 +108,9 @@ a place out is a choice: say which and why in the pull request.
   working through an update.
 - Never poll. The server pushes, the web app listens.
 - Optimistic UI: a change shows at once, and is undone with a message if saving fails.
-- The first download of the web app stays under 100 KB compressed, and all of it under
-  125 KB. Only the owner raises these limits.
+- The first download of the web app stays as small as possible: under 70 KB compressed.
+  What it loads after that stays under 60 KB (ADR-027). Lower the first limit when that download
+  shrinks. Only the owner raises these limits.
 - Nothing loads from other servers unless the owner of an install sets one up, such as a
   CDN for the files (ADR-015), and no usage data is sent. Three other requests go to
   the outside, both from the server. The check for updates (`internal/updates`) runs only

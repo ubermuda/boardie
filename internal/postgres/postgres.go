@@ -67,6 +67,12 @@ func Open(ctx context.Context, url string) (*DB, error) {
 
 func (d *DB) Close() { d.pool.Close() }
 
+// Size is what the database takes on the disk, in bytes.
+func (d *DB) Size(ctx context.Context) (n int64, err error) {
+	err = d.pool.QueryRow(ctx, "SELECT pg_database_size(current_database())").Scan(&n)
+	return n, err
+}
+
 func (d *DB) Ping(ctx context.Context) error { return d.pool.Ping(ctx) }
 
 // wait gives a database that starts along with the app time to get ready.

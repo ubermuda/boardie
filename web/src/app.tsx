@@ -4,7 +4,7 @@ import { Page } from './bar'
 import { BoardMenu, BoardPeople, BoardScreen } from './board'
 import { BoardsScreen } from './boards'
 import { About, answered, apple, install, offer, suggest, title } from './install'
-import { alt, isTyping, letters } from './keyboard'
+import { isTyping, letters } from './keyboard'
 import { Me } from './me'
 import { dismiss, fresh, lines, opened, recent, show, watch } from './recap'
 import { fromCli, path, rename } from './router'
@@ -13,13 +13,14 @@ import { season, seasonal, snowing, toggleSnow } from './seasons'
 import { Switcher, Waiting } from './switcher'
 import { edge } from './theme'
 import { type Kind, shownToast } from './toast'
-import { Act, Ask, Close, Dialog, Down, icon, focus, later, list, Logo, plural, question, Said, State, Wait } from './ui'
+import { Act, Ask, Close, Down, icon, focus, later, list, Logo, plural, question, Said, State, Wait } from './ui'
 
 const CardDialog = later(() => import('./rest').then((m) => m.CardDialog))
 const Archive = later(() => import('./rest').then((m) => m.ArchiveScreen))
 const ForYou = later(() => import('./rest').then((m) => m.ForYou))
 const Settings = later(() => import('./pages').then((m) => m.SettingsScreen))
 const RecapList = later(() => import('./rest').then((m) => m.RecapList))
+const Shortcuts = later(() => import('./rest').then((m) => m.Shortcuts))
 const Gate = later(() => import('./pages').then((m) => m.Gate))
 
 /** Gets the rest of the app while nothing else is going on. */
@@ -31,7 +32,7 @@ export function preload() {
 export function App() {
   const [, kind, id] = path.value.split('/')
   const s = session.value
-  const closed = s.state !== 'open' || s.askLocal || !s.person?.named || kind === 'sign-in' && !!fromCli || /^(reset|approve|join)$/.test(kind ?? '')
+  const closed = s.state !== 'open' || s.askLocal || !s.person?.named || s.terms?.changed || kind === 'sign-in' && !!fromCli || /^(reset|approve|join|waiting)$/.test(kind ?? '')
   // An address has the short code. From here on it is the ID.
   const { ref, card, board } = here.value
   const at = closed ? undefined : card && board ? cardPath(card) : board ? boardPath(board) : undefined
@@ -95,15 +96,6 @@ function Bar({ board, at }: { board: string | undefined; at: string }) {
     </header>
   )
 }
-
-const shortcuts = [['Move between cards', 'Arrow keys'], ['Move the card', 'Shift + arrow keys'], ['Open the card', 'Enter'], ['New card', 'N'], ['Archive the card', 'A'], ['Menu of the card', 'M'], ['Write a comment in an open card', 'C'], ['Use a button at the side of an open card', alt + ' + number'], ['Switch boards', 'B'], ['Close', 'Esc'], ['Show this list', '?']]
-const Shortcuts = ({ close }: { close: () => void }) => (
-  <Dialog label="Keyboard shortcuts" width={460} close={close}>
-    <div class="head slim"><h2>Keyboard shortcuts</h2><button class="btn sm sec" onClick={close}>Close</button></div>
-    {!letters.value && <p class="hint gapped">Single-letter shortcuts are off. <a href="/settings/appearance" onClick={close}>Change this</a></p>}
-    <div>{shortcuts.filter(([, key]) => letters.value || key!.length > 1).map(([does, key]) => <div class="row tight" key={key}><span class="grow">{does}</span><kbd>{key}</kbd></div>)}</div>
-  </Dialog>
-)
 
 const Past = icon(Clock), Version = icon(RefreshCw), Person = icon(UserRound)
 /** What happened on the board while nobody was looking. */

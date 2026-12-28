@@ -229,7 +229,7 @@ func testPeople(t *testing.T, f *fixture) {
 	equal(t, must(f.s.Board(ctx, plans))(t).Role, core.Admin)
 	equal(t, must(f.s.ManagedAlone(ctx, noor.ID))(t), 0)
 
-	ok(t, db.SetInvite(ctx, noor.ID, nil, nil))
+	ok(t, db.SetInvite(ctx, noor.ID, nil, nil, ""))
 	got.Name, got.Email, got.PasswordHash, got.OIDCIssuer, got.OIDCSubject = "Noor B", "Noor@example.com", "hash", "https://id", "7"
 	ok(t, db.UpdatePerson(ctx, got))
 	ok(t, db.TouchPerson(ctx, noor.ID, now))
@@ -345,6 +345,17 @@ func testPausedTeams(t *testing.T, f *fixture) {
 	equal(t, p.Message, "why")
 	equal(t, p.At.Equal(at), true)
 	fails(t, second(db.TeamPause(ctx, core.NewID())), core.KindNotFound)
+	equal(t, must(db.PausedTeams(ctx))(t)[f.owner].Message, "why")
+	other := core.NewID()
+	f.person(t, other, other, "Sam")
+	g := access.Agent{ID: core.NewID(), Name: "Bot", Color: "blue", Kind: access.ByKey, CreatedAt: at}
+	ok(t, db.InsertAgent(ctx, other, g, []byte("hash")))
+	found := false
+	for _, p := range must(db.Everybody(ctx))(t) {
+		found = found || p.ID == other && p.OwnerID == other
+	}
+	equal(t, found, true)
+	equal(t, must(db.EveryAgent(ctx))(t)[other][0].Name, "Bot")
 	ok(t, db.ResumeTeam(ctx, f.owner))
 	fails(t, second(db.TeamPause(ctx, f.owner)), core.KindNotFound)
 }

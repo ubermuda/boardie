@@ -116,3 +116,17 @@ func TestEmailWithACode(t *testing.T) {
 		t.Error(html)
 	}
 }
+
+// An email that only says something has no button, and one that somebody may not want a way out.
+func TestEmailWithAnotherLink(t *testing.T) {
+	no := home + "/join/abc?no"
+	got := written(t, core.Email{Subject: "A title", Text: "Some text", Note: "A note", Other: "No thanks", OtherLink: no})
+	want := "Some text\n\nA note\n\nNo thanks:\n" + no + "\n\nSent by Boardie at " + home + "\n"
+	if plain := strings.ReplaceAll(got["text/plain"], "\r\n", "\n"); strings.TrimSpace(plain) != strings.TrimSpace(want) {
+		t.Errorf("plain text: %q", plain)
+	}
+	html := got["text/html"]
+	if !strings.Contains(html, `href="`+no+`"`) || !strings.Contains(html, ">No thanks</a>") || strings.Contains(html, "If the button") || strings.Count(html, "href=") != 2 {
+		t.Error(html)
+	}
+}

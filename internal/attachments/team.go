@@ -25,6 +25,12 @@ func (s *Service) teamOf(key string) core.ID {
 	return core.ID(owner)
 }
 
+// Size is what the files of a team count for, also those of cards that were just deleted. Unlike
+// measure, it changes nothing.
+func (s *Service) Size(ctx context.Context, owner core.ID) (int64, error) {
+	return s.store.FilesSize(ctx, owner, perFile, perPreview)
+}
+
 // measure returns what the files of a team take. Those of deleted cards go first, so there is
 // room as soon as somebody deletes a card.
 func (s *Service) measure(ctx context.Context, owner core.ID) (int64, error) {

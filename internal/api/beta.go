@@ -10,6 +10,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
+	"github.com/go-chi/httprate"
 
 	"github.com/ubermuda/boardie/internal/beta"
 	"github.com/ubermuda/boardie/internal/core"
@@ -36,6 +37,7 @@ type seatCount struct {
 	last     beta.Seats
 	at       time.Time
 	of       <-chan struct{} // what changed was when last was counted
+	heard    context.Context // the same for Hub.Access, which ends when changes may have been missed
 
 	mu      sync.Mutex
 	changed chan struct{} // closed at the next change
@@ -63,30 +65,47 @@ func (c *seatCount) stir() {
 	c.changed = make(chan struct{})
 }
 
-// look returns the seats, and what ends when they may be different. It counts again when the last
-// time is long ago: "boardie seats" is another program, and with SQLite its changes aren't heard.
-func (c *seatCount) look(ctx context.Context, old time.Duration, count func(context.Context) (beta.Seats, error)) (beta.Seats, <-chan struct{}, error) {
+// look returns the seats, and what ends when they may be different. It counts again when heard is
+// another one, because changes may have been missed, and when the last time is long ago: "boardie
+// seats" is another program, and with SQLite its changes aren't heard.
+func (c *seatCount) look(ctx, heard context.Context, old time.Duration, count func(context.Context) (beta.Seats, error)) (beta.Seats, <-chan struct{}, error) {
 	c.counting.Lock()
 	defer c.counting.Unlock()
 	c.mu.Lock()
 	next := c.changed
 	c.mu.Unlock()
-	if c.of != next || time.Since(c.at) >= old {
+	if c.of != next || c.heard != heard || time.Since(c.at) >= old {
 		v, err := count(ctx)
 		if err != nil {
 			return v, next, err
 		}
-		c.last, c.at, c.of = v, time.Now(), next
+		c.last, c.at, c.of, c.heard = v, time.Now(), next, heard
 	}
 	return c.last, next, nil
 }
 
-// forOtherSites lets a page on another site, such as the one people sign up on, read the seats.
-// They say nothing about anybody, and the browser sends no cookies along.
+// waitingList is where a page on another site can ask for a spot.
+const waitingList = Prefix + "/waiting"
+
+// forOtherSites lets a page on another site, such as the one people sign up on, read the seats,
+// and send the address of somebody who wants one. They say nothing about anybody, and the
+// browser sends no cookies along.
 func forOtherSites(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if at := r.URL.Path; at == Prefix+"/seats" || at == seatsLive {
 			w.Header().Set("Access-Control-Allow-Origin", "*")
+		} else if at == waitingList {
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+			if r.Method == http.MethodOptions {
+				w.Header().Set("Access-Control-Max-Age", "86400")
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			// It counts as a visit from nobody, whatever the browser sent.
+			r.Header.Del("Cookie")
+			r.Header.Del("Origin")
+			r.Header.Del("Sec-Fetch-Site")
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -110,6 +129,29 @@ func (s *Server) betaRoutes(api huma.API) {
 			v, err := s.Beta.Seats(ctx)
 			return Seats{v.Total, v.Left()}, err
 		})
+	asks := httprate.NewRateLimiter(10, time.Hour, httprate.WithLimitHandler(func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusTooManyRequests, "Too many attempts. Try again in an hour.")
+	}))
+	do(api, s.slow(open(operation("POST", "/waiting", "ask-for-seat", inSeats, "Ask for a seat", "Emails a link that puts the address on the waiting list. The answer is the same for every address. It works without signing in, also from pages on other sites. The answer is 404 when there is no limit on seats.")), asks),
+		func(ctx context.Context, in *struct {
+			Body struct {
+				Email string `json:"email" maxLength:"254"`
+			}
+		}) error {
+			return s.Beta.Ask(ctx, in.Body.Email)
+		})
+	type fromEmail struct {
+		Body struct {
+			Email string `json:"email" maxLength:"254"`
+			Code  string `json:"code" maxLength:"100" doc:"From the link in the email"`
+		}
+	}
+	do(api, open(operation("POST", "/waiting/confirm", "join-waiting-list", inSeats, "Put yourself on the waiting list", "With the code from the email. It takes no seat.")),
+		func(ctx context.Context, in *fromEmail) error {
+			return s.Beta.Confirm(ctx, in.Body.Email, in.Body.Code)
+		})
+	do(api, open(operation("POST", "/waiting/leave", "leave-waiting-list", inSeats, "Take yourself off the waiting list", "With the code from an email about the list. Your address is deleted.")),
+		func(ctx context.Context, in *fromEmail) error { return s.Beta.Leave(ctx, in.Body.Email, in.Body.Code) })
 	live := open(operation("GET", "/seats/live", "follow-seats", inSeats, "Follow the seats", seatsLiveDoc))
 	live.Responses = map[string]*huma.Response{"200": {
 		Description: "A stream that stays open",
@@ -160,7 +202,8 @@ func (s *Server) streamSeats(ctx context.Context, w http.ResponseWriter) {
 	beat := time.NewTicker(s.Heartbeat)
 	defer beat.Stop()
 	for quiet := false; ; {
-		v, changed, err := s.seats.look(ctx, s.Heartbeat, s.Beta.Seats)
+		heard := s.Hub.Access()
+		v, changed, err := s.seats.look(ctx, heard, s.Heartbeat, s.Beta.Seats)
 		if err != nil {
 			return // the reader asks again, and is told when there is no limit any more
 		}
@@ -176,6 +219,8 @@ func (s *Server) streamSeats(ctx context.Context, w http.ResponseWriter) {
 		case <-ctx.Done():
 			return
 		case <-changed:
+			quiet = false
+		case <-heard.Done():
 			quiet = false
 		case <-beat.C:
 			quiet = true

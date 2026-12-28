@@ -9,6 +9,11 @@ export function images() {
   for (const f of readdirSync('apps').filter((f) => f.endsWith('.yaml'))) {
     const name = f.slice(0, -5), layers = new Map(), each = {}
     for (const [service, { image }] of Object.entries(JSON.parse(new Stack(name).compose('config', '--format', 'json')).services)) {
+      if (image.startsWith('openproject/proxy:')) { // built here, so there is nothing to ask a registry
+        const size = Number(sh('sh', '-c', `docker save ${image} | gzip | wc -c`))
+        layers.set(image, size); each[service] = size / 1e6
+        continue
+      }
       let m = raw(image)
       if (m.manifests) m = raw(`${image.replace(/:[^:/]+$/, '')}@${m.manifests.find((x) => x.platform?.architecture === 'amd64' && x.platform.os === 'linux').digest}`)
       for (const l of m.layers) layers.set(l.digest, l.size)
@@ -16,6 +21,7 @@ export function images() {
     }
     // WeKan's setup also downloads FerretDB, uncompressed.
     if (name === 'wekan') { layers.set('ferretdb', statSync('out/ferretdb').size); each.ferretdb = statSync('out/ferretdb').size / 1e6 }
+    if (name === 'deck') { layers.set('deck', statSync('out/deck.tgz').size); each.deck = statSync('out/deck.tgz').size / 1e6 }
     out[name] = { ...each, total: [...layers.values()].reduce((a, b) => a + b) / 1e6 }
   }
   return out

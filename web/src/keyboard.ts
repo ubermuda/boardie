@@ -65,6 +65,7 @@ function fit() {
   const now = covered > 100 ? covered + 'px' : ''
   if (now !== keys()) {
     now ? style.setProperty('--keys', now) : style.removeProperty('--keys')
+    document.documentElement.toggleAttribute('data-keys', !!now)
     show(); settle()
   }
   // Safari also pushes the page up to show the field. Now that it fits, that only hides the top.

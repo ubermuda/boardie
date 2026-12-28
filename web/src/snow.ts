@@ -84,9 +84,9 @@ export function snow() {
     const t = Math.min(now - last, 50) / 1000, w = canvas.clientWidth, h = canvas.clientHeight, sharp = Math.min(devicePixelRatio, 2)
     last = now
     // What scrolled under the bar is out of sight, and so is its snow.
-    const at = lists(), bar = document.querySelector<HTMLElement>('.top')?.getBoundingClientRect().bottom ?? 0
+    const at = lists(), bar = document.querySelector('.top')?.getBoundingClientRect(), low = !!bar && bar.top > h / 2, from = low ? 0 : bar?.bottom ?? 0, to = low ? bar.top : h
     // Each row gets its part, or the first one would catch it all.
-    const rows = [...new Set(at.map(({ r }) => r.top))].filter((y) => y > bar && y < h)
+    const rows = [...new Set(at.map(({ r }) => r.top))].filter((y) => y > from && y < to)
     for (due += t * w * .028; due > 1; due--) {
       const r = some(1.1, 2.7)
       flakes.push({ x: some(0, w), y: -5, r, vx: 0, vy: 25 + r * 28, past: Math.random() < .5 ? Infinity : rows[Math.floor(some(0, rows.length))] ?? Infinity })
@@ -127,7 +127,7 @@ export function snow() {
     // An outline would also be there where no snow lies.
     c = lying
     c.beginPath()
-    c.rect(0, bar, w, h)
+    c.rect(0, from, w, to - from)
     c.clip()
     c.shadowBlur = 3 * sharp
     for (const { id, r } of at) {

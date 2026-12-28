@@ -1,9 +1,9 @@
-# https://github.com/wekan/wekan/blob/v13.90/docker-compose.yml with its default database,
+# https://github.com/wekan/wekan/blob/v14.05/docker-compose.yml with its default database,
 # FerretDB on SQLite. WeKan's file downloads FerretDB when it first starts. Here it is
 # downloaded before, so that the download doesn't count as start time.
 services:
   app:
-    image: wekanteam/wekan:v13.90
+    image: wekanteam/wekan:v14.05
     cpuset: "0,1"
     mem_limit: 1g
     environment:

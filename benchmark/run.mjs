@@ -1,5 +1,6 @@
 // Measures each app, one at a time, and adds a line per app and run to out/results.jsonl.
 //   node run.mjs [--from=1] [--runs=3] [app ...]
+import { spawnSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { Browser, counter } from './browser.mjs'
 import { Opener } from './open.mjs'
@@ -100,22 +101,27 @@ async function run(name, n) {
 }
 
 mkdirSync('out', { recursive: true })
+const one = args.find((a) => a.startsWith('--one='))?.slice(6)
+if (one) {
+  try {
+    const out = await run(one, from)
+    appendFileSync('out/results.jsonl', JSON.stringify(out) + '\n')
+    log(one, `run ${from}`, `start ${out.start.toFixed()} ms, idle ${out.idle.total.toFixed()} MB, used ${out.used.total.toFixed()} MB, open ${out.browser.large.again.map((v) => v.toFixed()).join(' ')}`)
+    process.exit(0)
+  } catch (e) {
+    log(one, `run ${from} failed`, e.message)
+    appendFileSync('out/failures.jsonl', JSON.stringify({ name: one, n: from, error: e.message }) + '\n')
+    new Stack(one).clean()
+    process.exit(1)
+  }
+}
 for (let n = from; n <= runs; n++) {
-  // Every run starts with another app, so that no app always comes first.
+  // Every run starts with another app, so that no app always comes first. Each runs in a
+  // process of its own, so that a failed one leaves no browser or port behind.
   for (const [i] of names.entries()) {
     const name = names[(i + n - 1) % names.length]
-    for (let tries = 1; ; tries++) {
-      try {
-        const out = await run(name, n)
-        appendFileSync('out/results.jsonl', JSON.stringify(out) + '\n')
-        log(name, `run ${n}`, `start ${out.start.toFixed()} ms, idle ${out.idle.total.toFixed()} MB, used ${out.used.total.toFixed()} MB, open ${out.browser.large.again.map((v) => v.toFixed()).join(' ')}`)
-        break
-      } catch (e) {
-        log(name, `run ${n} failed`, e.message)
-        appendFileSync('out/failures.jsonl', JSON.stringify({ name, n, error: e.message }) + '\n')
-        if (tries === 3) { new Stack(name).clean(); break }
-      }
+    for (let tries = 1; tries <= 3; tries++) {
+      if (spawnSync(process.execPath, ['run.mjs', `--one=${name}`, `--from=${n}`], { stdio: 'inherit' }).status === 0) break
     }
   }
 }
-process.exit(0)

@@ -102,7 +102,7 @@ func (s *Server) me(ctx context.Context, p access.Person) (*Me, error) {
 
 func (s *Server) Session(ctx context.Context) (Session, error) {
 	v := visitor(ctx)
-	out := Session{Teams: s.Config.Teams, InvitesEach: s.Config.InvitesEach, BoardPeople: s.Config.BoardPeople, State: "signed-out", ReadOnly: v.Actor.ReadOnly, Version: s.Version, Released: build.IsRelease(s.Version), CanEmail: s.Access.CanEmail(), MaxUploadMB: s.Config.MaxUploadMB}
+	out := Session{Teams: s.Config.Teams, InvitesEach: s.Config.BetaInvitesEach, BoardPeople: s.Config.BoardPeople, State: "signed-out", ReadOnly: v.Actor.ReadOnly, Version: s.Version, Released: build.IsRelease(s.Version), CanEmail: s.Access.CanEmail(), MaxUploadMB: s.Config.MaxUploadMB}
 	if s.Config.OIDC.Issuer != "" {
 		out.OIDCName = s.Config.OIDC.Name
 	}

@@ -37,7 +37,7 @@ type Somebody struct {
 
 func (s *Server) somebody(ctx context.Context, p access.Person) (v Somebody, err error) {
 	v = Somebody{PersonRef: p.PersonRef, Owner: p.Owner(), Invited: p.Invited()}
-	v.InvitedByYou = s.Config.InvitesEach > 0 && p.By(visitor(ctx).Actor.PersonID)
+	v.InvitedByYou = s.Config.BetaInvitesEach > 0 && p.By(visitor(ctx).Actor.PersonID)
 	if owner(ctx) != nil {
 		if v.InvitedByYou {
 			v.InviteUntil = p.InviteUntil

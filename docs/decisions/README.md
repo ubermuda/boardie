@@ -35,7 +35,7 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [ADR-020](adr-020-limits-per-team.md) | A team can be limited in what it stores, and only what is over the limit gets measured |
 | [ADR-021](adr-021-a-share-for-each-person.md) | Each person has a share of the server, and large answers take room from it |
 | [ADR-022](adr-022-confirmed-addresses.md) | With several teams, an email address is confirmed with a link or a code |
-| [ADR-023](adr-023-seats.md) | A server with several teams can have a number of seats, and anybody can see how many are left |
+| [ADR-023](adr-023-seats.md) | Only a hosted beta has seats, and invites for everybody |
 
 ## Product
 

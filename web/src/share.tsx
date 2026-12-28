@@ -1,10 +1,11 @@
 // Who is on a board, and what they can do there. An admin of the board can change it.
 import { Eye, LogOut, Pencil, ShieldCheck, UserMinus } from 'lucide'
 import { useEffect, useRef, useState } from 'preact/hooks'
+import { canInvite } from './beta'
 import { Menu } from './cardmenu'
 import { Choose } from './choose'
 import { go } from './router'
-import { canInvite, loadPeople, problem, run, session, shownBoard, shownPeople } from './store'
+import { loadPeople, problem, run, session, shownBoard, shownPeople } from './store'
 import type { Role } from './types'
 import { Act, Close, Dialog, icon, Mug, Opener, question, State, Join, later } from './ui'
 

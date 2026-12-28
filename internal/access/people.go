@@ -245,7 +245,7 @@ func (s *Service) Invite(ctx context.Context, name string) (p Person, link strin
 	if err != nil {
 		return p, "", err
 	}
-	if err := s.seatLeft(ctx); err != nil {
+	if err := s.Door.Room(ctx); err != nil {
 		return p, "", err
 	}
 	code, until := newInvite(), core.Now().Add(inviteTime)
@@ -259,7 +259,7 @@ func (s *Service) AddTeam(ctx context.Context, name string) (p Person, link stri
 	if !s.Teams {
 		return p, "", core.Invalid("This Boardie is for one team. BOARDIE_TEAMS=true is for several.")
 	}
-	if err := s.seatLeft(ctx); err != nil {
+	if err := s.Door.Room(ctx); err != nil {
 		return p, "", err
 	}
 	code, until, id := newInvite(), core.Now().Add(inviteTime), core.NewID()
@@ -300,7 +300,7 @@ func (s *Service) InviteAgain(ctx context.Context, id core.ID) (p Person, link s
 			return core.Conflict("%s can already sign in.", p.Name)
 		}
 		if !p.CanSignIn() {
-			if err := s.seatLeft(ctx); err != nil {
+			if err := s.Door.Room(ctx); err != nil {
 				return err
 			}
 		}
@@ -370,7 +370,7 @@ func (s *Service) Join(ctx context.Context, code string, j Joining) (Person, err
 		}
 		if !p.CanSignIn() {
 			// Before an email is sent, which would be for nothing.
-			if err := s.seatLeft(ctx); err != nil {
+			if err := s.Door.Room(ctx); err != nil {
 				return err
 			}
 		}
@@ -380,7 +380,7 @@ func (s *Service) Join(ctx context.Context, code string, j Joining) (Person, err
 			}
 		}
 		if !p.CanSignIn() {
-			if err := s.takeSeat(ctx); err != nil {
+			if err := s.Door.Enter(ctx); err != nil {
 				return err
 			}
 		}

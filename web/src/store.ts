@@ -175,8 +175,6 @@ export async function until(load: () => Promise<unknown>): Promise<boolean> {
 }
 export const loadAgents = () => once('agents', async () => { agents = await get<Agent[]>('/agents'); changed() })
 export const loadPeople = () => once('people', async () => { people = await get<Somebody[]>('/people'); changed() })
-/** Whether you can invite somebody else. */
-export const canInvite = (all: Somebody[]) => { const { invitesEach: n, person } = session.value; return n ? all.filter((p) => p.invitedByYou).length < n : person!.owner }
 export async function loadHistory(id: string) {
   const c = cards.get(id)
   if (!c) return

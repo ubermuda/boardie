@@ -51,6 +51,8 @@ accepts: they read the API and the MCP tools themselves, so new ones are include
 - `internal/database`: picks one of them, and copies everything from one to the other. A
   new table goes in the list in `copy.go`, except `install` (ADR-012). Its test fails when the two differ in tables
   or columns.
+- `internal/beta`: what only a hosted beta needs (ADR-023). Its parts elsewhere are in files
+  called `beta`, and nothing of it goes in the rest.
 - `internal/limits`: how much a team may store (ADR-020).
 - `internal/storetest`: what any database must pass.
 - `internal/api`, `internal/mcpserver`: thin layers over the modules. A new

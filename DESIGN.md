@@ -751,10 +751,10 @@ sharp corner on the faces in comments was tried and dropped.
   under a circle and zooms with a slider, the wheel, or two fingers. What is outside the
   circle is darker, and the arrow keys move it too.
 - An invite is a plain address to send to somebody, and is only shown once.
-- Where the number of people is limited, the pages call a place a *spot*. When there is none,
+- In a hosted beta (ADR-023), where the number of people is limited, the pages call a place a *spot*. When there is none,
   whoever opens an invite is told so before they fill anything in, and the page goes on by
   itself once there is one.
-- ★ Where everybody on a team can invite a number of people, *People* is in everybody's
+- ★ In a hosted beta, where everybody on a team can invite a number of people, *People* is in everybody's
   settings, and says how many that is. The buttons to invite aren't there once somebody has
   used theirs. Whoever invited somebody can remove them until they come in.
 - ★ Where the people on a board are limited, *Share* says how many can be on it once it is

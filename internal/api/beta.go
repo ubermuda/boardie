@@ -5,17 +5,23 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 
-	"github.com/ubermuda/boardie/internal/access"
+	"github.com/ubermuda/boardie/internal/beta"
+	"github.com/ubermuda/boardie/internal/core"
+	"github.com/ubermuda/boardie/internal/room"
 )
 
-const inSeats = "Seats"
+// This file is only for a hosted beta, see internal/beta.
+
+const (
+	inSeats   = "Seats"
+	seatsLive = Prefix + "/seats/live"
+)
 
 // Seats is what anybody may know about how full a server is.
 type Seats struct {
@@ -27,12 +33,26 @@ type Seats struct {
 // the count is old, so nothing is counted while nobody watches.
 type seatCount struct {
 	counting sync.Mutex
-	last     access.Seats
+	last     beta.Seats
 	at       time.Time
 	of       <-chan struct{} // what changed was when last was counted
 
 	mu      sync.Mutex
 	changed chan struct{} // closed at the next change
+
+	watching room.Lanes // from one address
+	crowd    room.Lanes // in all
+}
+
+func (s *Server) watchSeats() {
+	s.seats.watching = room.Lanes{Most: 20, Full: s.streams.Full}
+	s.seats.crowd = room.Lanes{Most: 1000, Full: core.Busy("Too many people are watching the spots. Ask for them once instead.")}
+	s.seats.changed = make(chan struct{})
+	s.Hub.On(func(_ context.Context, _ core.ID, e core.Event) {
+		if beta.MovesSeats(e) {
+			s.seats.stir()
+		}
+	})
 }
 
 func (c *seatCount) stir() {
@@ -44,7 +64,7 @@ func (c *seatCount) stir() {
 
 // look returns the seats, and what ends when they may be different. It counts again when the last
 // time is long ago: "boardie seats" is another program, and with SQLite its changes aren't heard.
-func (c *seatCount) look(ctx context.Context, old time.Duration, count func(context.Context) (access.Seats, error)) (access.Seats, <-chan struct{}, error) {
+func (c *seatCount) look(ctx context.Context, old time.Duration, count func(context.Context) (beta.Seats, error)) (beta.Seats, <-chan struct{}, error) {
 	c.counting.Lock()
 	defer c.counting.Unlock()
 	c.mu.Lock()
@@ -64,7 +84,7 @@ func (c *seatCount) look(ctx context.Context, old time.Duration, count func(cont
 // They say nothing about anybody, and the browser sends no cookies along.
 func forOtherSites(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if at := r.URL.Path; at == Prefix+"/seats" || strings.HasPrefix(at, Prefix+"/seats/") {
+		if at := r.URL.Path; at == Prefix+"/seats" || at == seatsLive {
 			w.Header().Set("Access-Control-Allow-Origin", "*")
 		}
 		next.ServeHTTP(w, r)
@@ -78,7 +98,7 @@ const seatsLiveDoc = `Follow the seats as [server-sent events](https://developer
 
 It works without signing in, also from pages on other sites. When too many people watch, the answer is 503. The other address still works then.`
 
-func (s *Server) seatRoutes(api huma.API) {
+func (s *Server) betaRoutes(api huma.API) {
 	open := func(op huma.Operation) huma.Operation {
 		op.Metadata = public
 		op.Security = []map[string][]string{}
@@ -86,7 +106,7 @@ func (s *Server) seatRoutes(api huma.API) {
 	}
 	add(api, open(operation("GET", "/seats", "get-seats", inSeats, "See how many seats are left", "How many people can still come in. It works without signing in, also from pages on other sites. The answer is 404 when there is no limit.")),
 		func(ctx context.Context, _ *none) (Seats, error) {
-			v, err := s.Access.Seats(ctx)
+			v, err := s.Beta.Seats(ctx)
 			return Seats{v.Total, v.Left()}, err
 		})
 	live := open(operation("GET", "/seats/live", "follow-seats", inSeats, "Follow the seats", seatsLiveDoc))
@@ -101,14 +121,14 @@ func (s *Server) seatRoutes(api huma.API) {
 		next(huma.WithValue(ctx, whose{}, s.clientKey(r)))
 	}}
 	huma.Register(api, live, func(ctx context.Context, _ *none) (*huma.StreamResponse, error) {
-		if _, err := s.Access.Seats(ctx); err != nil {
+		if _, err := s.Beta.Seats(ctx); err != nil {
 			return nil, answer(err)
 		}
-		leave, err := s.watching.Enter(ctx, ctx.Value(whose{}).(string), 1)
+		leave, err := s.seats.watching.Enter(ctx, ctx.Value(whose{}).(string), 1)
 		if err != nil {
 			return nil, answer(err)
 		}
-		out, err := s.crowd.Enter(ctx, "", 1)
+		out, err := s.seats.crowd.Enter(ctx, "", 1)
 		if err != nil {
 			leave()
 			return nil, answer(err)
@@ -139,7 +159,7 @@ func (s *Server) streamSeats(ctx context.Context, w http.ResponseWriter) {
 	beat := time.NewTicker(s.Heartbeat)
 	defer beat.Stop()
 	for quiet := false; ; {
-		v, changed, err := s.seats.look(ctx, s.Heartbeat, s.Access.Seats)
+		v, changed, err := s.seats.look(ctx, s.Heartbeat, s.Beta.Seats)
 		if err != nil {
 			return // the reader asks again, and is told when there is no limit any more
 		}

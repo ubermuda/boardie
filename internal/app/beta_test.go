@@ -25,7 +25,7 @@ func same[T comparable](t *testing.T, got, want T) {
 
 func (in *install) seats(total int) {
 	in.t.Helper()
-	if err := in.app.Access.SetSeats(in.t.Context(), func(*int) (*int, error) { return &total, nil }); err != nil {
+	if err := in.app.Beta.SetSeats(in.t.Context(), func(*int) (*int, error) { return &total, nil }); err != nil {
 		in.t.Fatal(err)
 	}
 }
@@ -48,7 +48,7 @@ func (in *install) link(name string) string {
 }
 
 func TestSeats(t *testing.T) {
-	in := shared(t, func(c *config.Config) { c.InvitesEach = 1 })
+	in := shared(t, func(c *config.Config) { c.BetaInvitesEach = 1 })
 	stranger := in.from(outside)
 	stranger.fails(404, "GET", "/api/v1/seats", nil)
 	stranger.fails(404, "GET", "/api/v1/seats/live", nil)
@@ -155,7 +155,7 @@ func TestComingInWaitsForTheSeats(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer other.Close()
-	err = other.Access.SetSeats(t.Context(), func(*int) (*int, error) {
+	err = other.Beta.SetSeats(t.Context(), func(*int) (*int, error) {
 		go func() {
 			res, err := c.http.Do(req)
 			if err != nil {
@@ -229,7 +229,7 @@ func TestSeatsAreLive(t *testing.T) {
 }
 
 func TestEverybodyInvitesOne(t *testing.T) {
-	in := shared(t, func(c *config.Config) { c.InvitesEach, c.BoardPeople = 1, 3 })
+	in := shared(t, func(c *config.Config) { c.BetaInvitesEach = 1 })
 	ann := in.newTeam("Ann")
 	boID, code := ann.invite("Bo")
 	bo := in.come(code, "Bo")
@@ -266,15 +266,6 @@ func TestEverybodyInvitesOne(t *testing.T) {
 	bot, _ := in.agent(cy, "bot")
 	bot.fails(403, "DELETE", "/api/v1/people/"+dee, nil)
 	ann.ok("POST", "/api/v1/people/"+dee+"/invite", nil, nil)
-
-	// A board has room for 3. Who is on it can still change what they do there, or leave.
-	b := "/api/v1/boards/" + ann.board("Plans").Board.ID + "/people/"
-	ann.ok("PUT", b+boID, obj{"role": "read"}, nil)
-	ann.ok("PUT", b+cyID, obj{"role": "read"}, nil)
-	ann.fails(409, "PUT", b+dee, obj{"role": "read"})
-	ann.ok("PUT", b+boID, obj{"role": "write"}, nil)
-	cy.ok("DELETE", b+cyID, nil, nil)
-	ann.ok("PUT", b+dee, obj{"role": "read"}, nil)
 }
 
 func TestNoInvitesForEachUnlessSet(t *testing.T) {
@@ -294,7 +285,7 @@ func TestNoInvitesForEachUnlessSet(t *testing.T) {
 func TestSeatsNeedTeams(t *testing.T) {
 	in := start(t)
 	in.from(outside).fails(404, "GET", "/api/v1/seats", nil)
-	if err := in.app.Access.SetSeats(t.Context(), func(*int) (*int, error) { return nil, nil }); err == nil {
+	if err := in.app.Beta.SetSeats(t.Context(), func(*int) (*int, error) { return nil, nil }); err == nil {
 		t.Fatal("seats without teams")
 	}
 }

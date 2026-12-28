@@ -184,7 +184,6 @@ why:
 | `BOARDIE_TRUSTED_PROXIES` | | Your reverse proxies, separated by commas |
 | `BOARDIE_ONLY_LOCAL` | `false` | Count visits that Docker hides as local, see above |
 | `BOARDIE_TEAMS` | `false` | Several teams share this server, see below |
-| `BOARDIE_INVITES_EACH` | `0` | How many people everybody on a team can invite to it. With `0`, only its owner can invite people, as many as they like |
 | `BOARDIE_BOARD_PEOPLE` | `0` | How many people can be on one board, with whoever made it. `0` is no limit. Nobody is taken off when you lower it |
 | `BOARDIE_FILES` | `/data/files` | Folder for attachments, or an S3 bucket |
 | `BOARDIE_MAX_UPLOAD_MB` | `25` | Largest attachment |
@@ -217,8 +216,30 @@ boards, and codes, and sees nothing of the others.
 - An email address, or an account of an OpenID Connect provider, can be in one team.
 - `boardie reset-password` needs an email address.
 
-You can limit how many people come in, in all teams together. There is no limit until you
-set one, and the command works while Boardie runs:
+### Limits on what a team stores
+
+With `BOARDIE_TEAM_FILES_MB` and `BOARDIE_TEAM_TEXT_MB`, no team can fill the disk for the
+others. Without teams, they are for everybody on the install together. There is no limit
+unless you set one, and you can change them at any time.
+
+- A file that doesn't fit is refused. Each file counts for 4 KB more than its size, and an
+  image with a small version for 36 KB more.
+- Text is everything on the boards, with the history of the cards and their earlier
+  descriptions. Each card, comment, and line of history counts for 200 bytes more than its
+  text. Once it is full, a team can read, archive, delete, and take people off a board, but
+  not add or change anything.
+- Removed files stay in the trash for 30 days, and events for 7. Those don't count, but the
+  oldest go earlier when they take as much as the limit. So plan for a disk with at least
+  twice both limits for each team, and room for backups.
+
+### A hosted beta
+
+This is only for a server that opens to a limited number of people, as Boardie's own beta. With
+one team, or several that you know, you don't need it. Both parts need `BOARDIE_TEAMS=true`, and
+are off until you use them.
+
+**Seats** limit how many people can be on the server, in all teams together. The command works
+while Boardie runs:
 
 ```sh
 docker compose exec app boardie seats 100   # 100 people can be on the server
@@ -235,21 +256,9 @@ docker compose exec app boardie seats none  # no limit again
   `/api/v1/seats` answers `{"seats":100,"left":37}`, and `/api/v1/seats/live` tells each
   change as it happens. Both work from pages on other sites.
 
-### Limits on what a team stores
-
-With `BOARDIE_TEAM_FILES_MB` and `BOARDIE_TEAM_TEXT_MB`, no team can fill the disk for the
-others. Without teams, they are for everybody on the install together. There is no limit
-unless you set one, and you can change them at any time.
-
-- A file that doesn't fit is refused. Each file counts for 4 KB more than its size, and an
-  image with a small version for 36 KB more.
-- Text is everything on the boards, with the history of the cards and their earlier
-  descriptions. Each card, comment, and line of history counts for 200 bytes more than its
-  text. Once it is full, a team can read, archive, delete, and take people off a board, but
-  not add or change anything.
-- Removed files stay in the trash for 30 days, and events for 7. Those don't count, but the
-  oldest go earlier when they take as much as the limit. So plan for a disk with at least
-  twice both limits for each team, and room for backups.
+**Invites for everybody:** with `BOARDIE_BETA_INVITES_EACH=1`, everybody on a team can invite one
+person to it, also those who were invited. With `0`, only its owner can invite people, as many as
+they like.
 
 ### Files on S3
 

@@ -21,6 +21,7 @@ import (
 
 	"github.com/ubermuda/boardie/internal/access"
 	"github.com/ubermuda/boardie/internal/attachments"
+	"github.com/ubermuda/boardie/internal/beta"
 	"github.com/ubermuda/boardie/internal/boards"
 	"github.com/ubermuda/boardie/internal/config"
 	"github.com/ubermuda/boardie/internal/core"
@@ -39,6 +40,7 @@ type Deps struct {
 	Network     access.Network
 	Boards      *boards.Service
 	Access      *access.Service
+	Beta        *beta.Service
 	OAuth       *oauth.Service
 	Attachments *attachments.Service
 	Updates     *updates.Service
@@ -65,9 +67,7 @@ type Server struct {
 	turns     room.Lanes            // see turn
 	arriving  room.Lanes
 	streams   room.Lanes
-	seats     seatCount // see seats.go
-	watching  room.Lanes
-	crowd     room.Lanes
+	seats     seatCount             // see beta.go
 	asking    *httprate.RateLimiter // agents that ask to connect
 	huma      huma.API
 }
@@ -99,14 +99,7 @@ func New(d Deps) *Server {
 	s.turns = room.Lanes{Most: 32, Wait: 15 * time.Second, Full: core.Busy("You’re asking for too much at the same time. Wait a moment and try again.")}
 	s.arriving = room.Lanes{Most: 32 << 20, Wait: s.turns.Wait, Full: s.turns.Full}
 	s.streams = room.Lanes{Most: 200, Full: core.TooMany("You’re following the changes in too many places already. Close some of them.")}
-	s.watching = room.Lanes{Most: 20, Full: s.streams.Full}
-	s.crowd = room.Lanes{Most: 1000, Full: core.Busy("Too many people are watching the spots. Ask for them once instead.")}
-	s.seats.changed = make(chan struct{})
-	d.Hub.On(func(_ context.Context, _ core.ID, e core.Event) {
-		if access.MovesSeats(e) {
-			s.seats.stir()
-		}
-	})
+	s.watchSeats()
 	return s
 }
 
@@ -155,7 +148,7 @@ func (s *Server) register(r chi.Router) {
 	s.agentRoutes(v1)
 	s.approvalRoutes(v1)
 	s.updateRoutes(v1)
-	s.seatRoutes(v1)
+	s.betaRoutes(v1)
 }
 
 // operation describes one API call.
@@ -368,7 +361,7 @@ func unkept(next http.Handler) http.Handler {
 func compressed(next http.Handler) http.Handler {
 	zipped := gzip(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == Prefix+"/events" || r.URL.Path == Prefix+"/seats/live" {
+		if r.URL.Path == Prefix+"/events" || r.URL.Path == seatsLive {
 			next.ServeHTTP(w, r)
 			return
 		}

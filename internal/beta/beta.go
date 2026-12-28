@@ -1,4 +1,7 @@
-package access
+// Package beta is what only a hosted Boardie in beta needs: a number of seats for the whole
+// server, and a number of invites for each person. The rest of Boardie works without it, and
+// asks it through access.Door. See ADR-023, which also lists its other files.
+package beta
 
 import (
 	"context"
@@ -6,8 +9,32 @@ import (
 	"github.com/ubermuda/boardie/internal/core"
 )
 
-// Seats is how many people fit on a server with several teams, and how many are there. See
-// ADR-023.
+// Service is an access.Door.
+type Service struct {
+	store   Store
+	tx      core.Transactor
+	journal core.Journal
+	// teams is false on any server that isn't for several of them, where nothing here applies.
+	teams bool
+	each  int
+}
+
+// Store is what this package needs from a database.
+type Store interface {
+	// Seats counts everybody who can sign in, in all teams. It returns a core not-found error
+	// when there is no limit.
+	Seats(ctx context.Context) (Seats, error)
+	SetSeats(ctx context.Context, total int) error
+	RemoveSeats(ctx context.Context) error
+}
+
+// NewService takes how many people each person on a team can invite. With 0, only its owner
+// can, and as many as they like.
+func NewService(store Store, tx core.Transactor, journal core.Journal, teams bool, each int) *Service {
+	return &Service{store: store, tx: tx, journal: journal, teams: teams, each: each}
+}
+
+// Seats is how many people fit on the server, and how many are there.
 type Seats struct{ Total, Taken int }
 
 // Left is never below 0, also when there are more people than seats, because the total was
@@ -27,7 +54,7 @@ func MovesSeats(e core.Event) bool {
 
 // Seats returns a core not-found error when there is no limit.
 func (s *Service) Seats(ctx context.Context) (Seats, error) {
-	if s.Teams {
+	if s.teams {
 		if v, err := s.store.Seats(ctx); core.KindOf(err) != core.KindNotFound {
 			return v, err
 		}
@@ -38,7 +65,7 @@ func (s *Service) Seats(ctx context.Context) (Seats, error) {
 // SetSeats changes the total, which fn makes from the one before. Without a limit, that is nil,
 // and fn returns nil to have none. Nobody who is in has to leave.
 func (s *Service) SetSeats(ctx context.Context, fn func(was *int) (*int, error)) error {
-	if !s.Teams {
+	if !s.teams {
 		return core.Invalid("This Boardie is for one team. Seats are for several, with BOARDIE_TEAMS=true.")
 	}
 	return s.tx.InTx(ctx, func(ctx context.Context) error {
@@ -68,8 +95,8 @@ func (s *Service) SetSeats(ctx context.Context, fn func(was *int) (*int, error))
 	})
 }
 
-// seatLeft returns an error when nobody else can come in now. No seat is kept for whoever asks.
-func (s *Service) seatLeft(ctx context.Context) error {
+// Room returns an error when nobody else can come in now. No seat is kept for whoever asks.
+func (s *Service) Room(ctx context.Context) error {
 	v, err := s.Seats(ctx)
 	if core.KindOf(err) == core.KindNotFound {
 		return nil
@@ -80,69 +107,28 @@ func (s *Service) seatLeft(ctx context.Context) error {
 	return err
 }
 
-// takeSeat is seatLeft for somebody who comes in with the rest of the transaction. Until that
+// Enter is Room for somebody who comes in with the rest of the transaction. Until that
 // ends, people of other teams wait here, so two of them can't get the last seat.
-func (s *Service) takeSeat(ctx context.Context) error {
-	if !s.Teams {
+func (s *Service) Enter(ctx context.Context) error {
+	if !s.teams {
 		return nil
 	}
 	if err := s.journal.Lock(ctx, everyone); err != nil {
 		return err
 	}
-	return s.seatLeft(ctx)
+	return s.Room(ctx)
 }
 
-// asInviter returns the actor, when they can invite people: everybody on a team where each has
-// invites, and otherwise only the owner.
-func (s *Service) asInviter(ctx context.Context, asOwner func(context.Context) (core.Actor, error)) (core.Actor, error) {
-	a, err := core.ActorFrom(ctx)
-	if err != nil || s.InvitesEach == 0 || a.Automated() || a.PersonID == a.OwnerID {
-		return asOwner(ctx)
-	}
-	return a, nil
-}
+// Invites says whether everybody on a team can invite people, and not only its owner.
+func (s *Service) Invites() bool { return s.each > 0 }
 
-// mayManage returns an error when somebody isn't theirs to remove, or to make a new link for.
-func mayManage(a core.Actor, p Person) error {
-	if a.PersonID == a.OwnerID || p.By(a.PersonID) && p.Invited() {
-		return nil
-	}
-	return core.Forbidden("Only the owner of this Boardie can do that.")
-}
-
-// inviteLeft returns an error when somebody has invited as many people as they can. Whoever was
-// removed doesn't count. The caller has locked the team.
-func (s *Service) inviteLeft(ctx context.Context, a core.Actor) error {
-	if s.InvitesEach == 0 {
-		return nil
-	}
-	all, err := s.store.People(ctx, a.OwnerID)
-	if err != nil {
-		return err
-	}
-	n := 0
-	for _, p := range all {
-		if p.By(a.PersonID) {
-			n++
-		}
-	}
+// InviteLeft returns an error when somebody has invited as many people as they can.
+func (s *Service) InviteLeft(invited int) error {
 	switch {
-	case n < s.InvitesEach:
+	case s.each == 0 || invited < s.each:
 		return nil
-	case s.InvitesEach == 1:
+	case s.each == 1:
 		return core.Conflict("You can invite one person, and you already did.")
 	}
-	return core.Conflict("You can invite %d people, and you already did.", s.InvitesEach)
-}
-
-// Full says whether somebody with an invite can't come in now.
-func (s *Service) Full(ctx context.Context, p Person) (bool, error) {
-	if p.CanSignIn() {
-		return false, nil // they have a seat already
-	}
-	err := s.seatLeft(ctx)
-	if core.KindOf(err) == core.KindConflict {
-		return true, nil
-	}
-	return false, err
+	return core.Conflict("You can invite %d people, and you already did.", s.each)
 }

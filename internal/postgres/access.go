@@ -114,6 +114,21 @@ func (d *DB) RemovePerson(ctx context.Context, id core.ID, at time.Time) error {
 	})
 }
 
+func (d *DB) PauseTeam(ctx context.Context, owner core.ID, p access.Pause) error {
+	return d.ending(ctx, func(q *db.Queries) (int64, error) {
+		return 1, q.PauseTeam(ctx, db.PauseTeamParams{OwnerID: owner, Message: p.Message, PausedAt: p.At})
+	})
+}
+
+func (d *DB) ResumeTeam(ctx context.Context, owner core.ID) error {
+	return d.q(ctx).ResumeTeam(ctx, owner)
+}
+
+func (d *DB) TeamPause(ctx context.Context, owner core.ID) (access.Pause, error) {
+	r, err := d.q(ctx).TeamPause(ctx, owner)
+	return access.Pause{Message: r.Message, At: r.PausedAt}, translate(err, "pause")
+}
+
 func (d *DB) Picture(ctx context.Context, owner, person core.ID) ([]byte, error) {
 	b, err := d.q(ctx).Picture(ctx, db.PictureParams{PersonID: person, OwnerID: owner})
 	return b, translate(err, "picture")

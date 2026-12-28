@@ -19,21 +19,22 @@ import (
 
 // Session is what the web app needs to know before anything else.
 type Session struct {
-	Teams       bool   `json:"teams,omitempty" doc:"Several teams use this server, and nobody sees anything of another one. Its own settings can't be changed here"`
-	InvitesEach int    `json:"invitesEach,omitempty" doc:"How many people everybody on a team can invite to it. Left out when only the owner can, without a limit"`
-	BoardPeople int    `json:"boardPeople,omitempty" doc:"How many people can be on one board. Left out when there is no limit"`
-	State       string `json:"state" enum:"setup,signed-out,who,open" doc:"setup: nobody uses this install yet. who: people here can pick who they are, without signing in. open: the boards can be used."`
-	Person      *Me    `json:"person,omitempty" doc:"Who you are, or whose agent or script"`
-	People      []Who  `json:"people,omitempty" doc:"With who: those to pick from"`
-	Picks       bool   `json:"picks,omitempty" doc:"People can pick who they are here, without signing in"`
-	ReadOnly    bool   `json:"readOnly,omitempty" doc:"This agent or script can see everything on the boards, and change nothing"`
-	Version     string `json:"version" doc:"Such as 1.2.3, or 1.2.3+4 with 4 changes after that release. dev when that isn’t known."`
-	Released    bool   `json:"released" doc:"False when somebody built this version themselves"`
-	Commit      string `json:"commit,omitempty" doc:"The full hash of the commit it was built from, when that is known. Only when the boards can be used."`
-	OIDCName    string `json:"oidcName,omitempty" doc:"Name of the OpenID Connect provider, when one is set up"`
-	OIDCLinked  bool   `json:"oidcLinked,omitempty" doc:"Somebody linked that provider, so it can be used to sign in"`
-	CanEmail    bool   `json:"canEmail" doc:"Password resets can be sent by email"`
-	MaxUploadMB int64  `json:"maxUploadMb"`
+	Teams       bool          `json:"teams,omitempty" doc:"Several teams use this server, and nobody sees anything of another one. Its own settings can't be changed here"`
+	InvitesEach int           `json:"invitesEach,omitempty" doc:"How many people everybody on a team can invite to it. Left out when only the owner can, without a limit"`
+	BoardPeople int           `json:"boardPeople,omitempty" doc:"How many people can be on one board. Left out when there is no limit"`
+	State       string        `json:"state" enum:"setup,signed-out,who,paused,open" doc:"setup: nobody uses this install yet. who: people here can pick who they are, without signing in. paused: you are signed in, but whoever runs this server paused your team. open: the boards can be used."`
+	Paused      *access.Pause `json:"paused,omitempty" doc:"With paused: since when, and a message"`
+	Person      *Me           `json:"person,omitempty" doc:"Who you are, or whose agent or script"`
+	People      []Who         `json:"people,omitempty" doc:"With who: those to pick from"`
+	Picks       bool          `json:"picks,omitempty" doc:"People can pick who they are here, without signing in"`
+	ReadOnly    bool          `json:"readOnly,omitempty" doc:"This agent or script can see everything on the boards, and change nothing"`
+	Version     string        `json:"version" doc:"Such as 1.2.3, or 1.2.3+4 with 4 changes after that release. dev when that isn’t known."`
+	Released    bool          `json:"released" doc:"False when somebody built this version themselves"`
+	Commit      string        `json:"commit,omitempty" doc:"The full hash of the commit it was built from, when that is known. Only when the boards can be used."`
+	OIDCName    string        `json:"oidcName,omitempty" doc:"Name of the OpenID Connect provider, when one is set up"`
+	OIDCLinked  bool          `json:"oidcLinked,omitempty" doc:"Somebody linked that provider, so it can be used to sign in"`
+	CanEmail    bool          `json:"canEmail" doc:"Password resets can be sent by email"`
+	MaxUploadMB int64         `json:"maxUploadMb"`
 	// AskLocal is true until the owner has chosen what happens locally.
 	AskLocal bool `json:"askLocal,omitempty" doc:"The local network setting has not been chosen yet"`
 	// HadBoards tells an install from before there were people from one that was just set up.
@@ -150,6 +151,10 @@ func (s *Server) Session(ctx context.Context) (Session, error) {
 			}
 		}
 		return out, err
+	}
+	if v.Paused != nil {
+		out.State, out.Paused = "paused", v.Paused
+		return out, nil
 	}
 	if s.Config.Teams {
 		// It says nothing about who is here.

@@ -12,21 +12,29 @@ pub const About = struct {
     to: []const []const u8,
     /// Whether it says what a person has seen, which their agents don't need.
     seen: bool,
-    /// Whether somebody may now see another board, or one less.
-    boards: bool,
+    /// The people who may see another board from then on, or one less.
+    moved: []const []const u8,
     /// The last thing somebody hears about a board.
     removed: bool,
 
     /// Of an event, or of a part of one.
-    pub fn of(e: anytype) About {
+    pub fn of(a: std.mem.Allocator, e: anytype) std.mem.Allocator.Error!About {
         const eql = std.mem.eql;
         const removed = eql(u8, e.type, "board.removed");
+        var moved: std.ArrayList([]const u8) = .empty;
+        if (removed) {
+            try moved.appendSlice(a, e.to orelse &.{});
+        } else if (eql(u8, e.type, "board.created")) {
+            if (e.actor.personId) |id| try moved.append(a, id);
+        } else if (eql(u8, e.type, "board.shared")) {
+            for (e.changes) |c| if (eql(u8, c.kind, "member")) try moved.append(a, c.id);
+        }
         return .{
             .seq = e.seq,
             .board = e.boardId orelse "",
             .to = e.to orelse &.{},
             .seen = e.seen != null,
-            .boards = removed or eql(u8, e.type, "board.shared") or eql(u8, e.type, "board.created"),
+            .moved = moved.items,
             .removed = removed,
         };
     }
@@ -47,12 +55,17 @@ pub const Said = struct {
         const s = try a.create(Said);
         var own = about;
         own.board = try a.dupe(u8, about.board);
-        const to = try a.alloc([]const u8, about.to.len);
-        for (about.to, to) |x, *o| o.* = try a.dupe(u8, x);
-        own.to = to;
+        own.to = try all(a, about.to);
+        own.moved = try all(a, about.moved);
         s.* = .{ .about = own, .payload = try a.dupe(u8, payload), .arena = undefined };
         s.arena = arena.state;
         return s;
+    }
+
+    fn all(a: std.mem.Allocator, ids: []const []const u8) ![]const []const u8 {
+        const own = try a.alloc([]const u8, ids.len);
+        for (ids, own) |x, *o| o.* = try a.dupe(u8, x);
+        return own;
     }
 
     pub fn drop(s: *Said, gpa: std.mem.Allocator) void {
@@ -108,13 +121,14 @@ pub const Hub = struct {
         h.ring();
     }
 
-    /// Says that somebody follows, so that what is new is kept. There may be only so many.
-    pub fn join(h: *Hub, io: Io, most: usize) ?Follower {
+    /// Says that somebody follows, so that what is new is kept. There may be only so many. Returns how
+    /// often access may have ended until now.
+    pub fn join(h: *Hub, io: Io, most: usize) ?u64 {
         h.lock.lockUncancelable(io);
         defer h.lock.unlock(io);
         if (h.followers >= most) return null;
         h.followers += 1;
-        return .{ .hub = h, .next = h.count, .checks = h.checks, .gaps = h.gaps };
+        return h.checks;
     }
 
     pub fn leave(h: *Hub, io: Io) void {
@@ -137,7 +151,7 @@ pub const Hub = struct {
         h.ring();
     }
 
-    /// Makes everyone who follows look in the database, because another server saved something.
+    /// Says that there is something new in the database, because another server saved it.
     pub fn look(h: *Hub, io: Io) void {
         h.lock.lockUncancelable(io);
         defer h.lock.unlock(io);
@@ -153,6 +167,14 @@ pub const Follower = struct {
     gaps: u64,
 
     pub const Heard = union(enum) { said: *Said, behind, check };
+
+    /// Whether access may have ended for somebody, without hearing what else is new.
+    pub fn doubts(f: *Follower, io: Io) bool {
+        f.hub.lock.lockUncancelable(io);
+        defer f.hub.lock.unlock(io);
+        defer f.checks = f.hub.checks;
+        return f.checks != f.hub.checks;
+    }
 
     /// What is new, if there is something.
     pub fn hear(f: *Follower, io: Io) ?Heard {

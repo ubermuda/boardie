@@ -36,6 +36,8 @@ pub const Stream = struct {
     automated: bool,
     /// The only one that is followed, or empty.
     board: m.Id,
+    /// The last event that it had. While the thread for everybody has it, and it isn't behind, that is at
+    /// least the last one that was passed on: those that aren't for it aren't counted here.
     after: i64,
     /// The boards that the person is on. Somebody can be put on one or taken off it at any time. An
     /// event says so, and is always before the ones that depend on it.
@@ -53,12 +55,13 @@ pub const Stream = struct {
     doubted: bool = false,
     /// Whether nothing comes after what is waiting.
     over: bool = false,
-    /// How much of what everybody is told was known when somebody last took care of it.
+    /// How often access may have ended when somebody last took care of it.
     checks: u64,
-    gaps: u64,
     place: usize = 0,
-    /// What was told of who is busy on a card.
+    /// The last change that was told of who is busy on a card, and whether there may be more to tell. If
+    /// not, it is as far as everybody.
     signs: u64 = 0,
+    unsigned: bool = true,
     /// The memory for what is waiting, as it was counted.
     counted: usize = 0,
     next: ?*Stream = null,
@@ -129,6 +132,13 @@ pub const Stream = struct {
 
     fn reader(s: *const Stream) Signs.Reader {
         return .{ .after = s.signs, .who = s.who, .person = s.person, .boards = s.on, .board = s.board };
+    }
+
+    /// The boards that it hears of.
+    fn follows(s: *const Stream) []const [36]u8 {
+        if (s.board.len == 0) return s.on.on;
+        for (s.on.on, 0..) |*b, i| if (eql(u8, b, s.board)) return s.on.on[i..][0..1];
+        return &.{};
     }
 
     /// Says who is busy on the boards that are new, and no longer on the ones that are gone.
@@ -202,17 +212,14 @@ pub const Stream = struct {
             return;
         }
         for (rows) |row| {
-            const Head = struct { seq: i64 = 0, type: []const u8 = "", boardId: ?[]const u8 = null, to: ?[]const []const u8 = null, seen: ?m.Seen = null };
-            var e = std.json.parseFromSliceLeaky(Head, r.a, row.payload, .{ .ignore_unknown_fields = true }) catch return r.internal("event {d} can't be read", .{row.seq});
-            e.seq = row.seq;
-            const about: live.About = .of(e);
-            s.after = e.seq;
-            const before = if (about.boards) try s.look() else null;
+            const about = try read(&r, row);
+            s.after = about.seq;
+            const before = if (boards.among(about.moved, s.person)) try s.look() else null;
             defer if (before) |x| s.compare(x) catch {
                 s.over = true;
             };
             if (!s.wants(about)) continue;
-            try s.say("event: change\nid: {d}\ndata: {s}\n\n", .{ e.seq, if (e.to == null) row.payload else try m.eventToSend(r.a, row.payload) });
+            try s.say("event: change\nid: {d}\ndata: {s}\n\n", .{ about.seq, try toSend(&r, about, row) });
             if (s.ends(about)) {
                 s.over = true;
                 return;
@@ -226,6 +233,26 @@ pub const Stream = struct {
         return e.removed and s.board.len > 0;
     }
 };
+
+/// What a saved event is about.
+fn read(r: *Request, row: anytype) !live.About {
+    const Head = struct {
+        seq: i64 = 0,
+        type: []const u8 = "",
+        actor: struct { personId: ?[]const u8 = null } = .{},
+        boardId: ?[]const u8 = null,
+        to: ?[]const []const u8 = null,
+        seen: ?m.Seen = null,
+        changes: []const struct { kind: []const u8 = "", id: []const u8 = "" } = &.{},
+    };
+    var e = std.json.parseFromSliceLeaky(Head, r.a, row.payload, .{ .ignore_unknown_fields = true }) catch return r.internal("event {d} can't be read", .{row.seq});
+    e.seq = row.seq;
+    return .of(r.a, e);
+}
+
+fn toSend(r: *Request, about: live.About, row: anytype) ![]const u8 {
+    return if (about.to.len == 0) row.payload else m.eventToSend(r.a, row.payload);
+}
 
 fn now(io: Io) i64 {
     return Io.Clock.awake.now(io).toMilliseconds();
@@ -269,9 +296,24 @@ pub const Streams = struct {
     poll: i32,
     /// The streams that this thread takes care of. The others are with those who mend.
     all: std.ArrayList(*Stream) = .empty,
+    /// The same ones by who follows, and by the boards they hear of. An event only goes through those it
+    /// may be for: going through everybody each time is a lot of work when many people are online.
+    by_person: Index = .empty,
+    by_board: Index = .empty,
+    /// The ones an event goes through right now. It always has room for everybody.
+    now_for: std.ArrayList(*Stream) = .empty,
+    /// The last events that were passed on, by their number, for those who were with somebody who mends.
+    recent: [256]?*live.Said = @splat(null),
     news: live.Follower,
-    /// The last event that was passed on.
+    /// The last event that was passed on, or 0 before the first one.
     last: i64 = 0,
+    /// Whether events after it have to be read from the database first, because another server
+    /// saved them. Until then nothing else is passed on.
+    hole: bool = false,
+    hole_asked: std.atomic.Value(bool) = .init(false),
+    /// Whether what was read is there.
+    filled: std.atomic.Value(bool) = .init(false),
+    filling: Filling = .{},
     /// The last change to a sign that was passed on.
     signs: u64 = 0,
     /// The last one to look up who is on the board for, and whether that is under way.
@@ -280,11 +322,23 @@ pub const Streams = struct {
     asked: std.atomic.Value(bool) = .init(false),
     /// The last one for which it was looked up.
     looked: std.atomic.Value(u64) = .init(0),
+    /// The boards with changes to signs up to there.
+    signed: []const [36]u8 = &.{},
     /// The memory for what waits for everybody.
     waiting: std.atomic.Value(usize) = .init(0),
     broken: Line = .{},
     work: Io.Semaphore = .{},
     mended: Line = .{},
+
+    const Index = std.AutoHashMapUnmanaged([36]u8, std.ArrayList(*Stream));
+
+    const Filling = struct {
+        /// Everybody has to read the database, up to at least this event.
+        start: ?i64 = null,
+        said: []const *live.Said = &.{},
+        /// Whether there are more after these.
+        more: bool = false,
+    };
 
     pub fn start(app: *App, group: *Io.Group) !*Streams {
         const t = try app.gpa.create(Streams);
@@ -317,6 +371,14 @@ pub const Streams = struct {
                 };
                 continue;
             }
+            if (t.hole_asked.swap(false, .acquire)) {
+                t.fill() catch {
+                    std.log.err("new events can't be read", .{});
+                    io.sleep(.fromSeconds(1), .awake) catch {};
+                    t.askToFill();
+                };
+                continue;
+            }
             const s = t.broken.take(io) orelse continue;
             // Many can be waiting, and those who left in the meantime need nothing any more.
             if (gone(s)) {
@@ -340,13 +402,57 @@ pub const Streams = struct {
         t.work.post(t.app.io);
     }
 
+    fn askToFill(t: *Streams) void {
+        t.hole_asked.store(true, .release);
+        t.work.post(t.app.io);
+    }
+
+    /// Reads the events that weren't passed on yet, once for everybody who follows.
+    fn fill(t: *Streams) !void {
+        const gpa = t.app.gpa;
+        var arena = t.app.takeArena();
+        defer t.app.giveArena(arena);
+        var r: Request = .{ .io = t.app.io, .a = arena.allocator() };
+        t.filling = .{};
+        read: {
+            const rows, const last = rows: {
+                const c = try t.app.boards.db.read(&r);
+                defer t.app.boards.db.done(&r, c);
+                const owner = (try store.account(c, &r) orelse break :read).owner;
+                const last = try store.lastSeq(c, &r, owner);
+                // After a long time when nobody followed there is nothing to pass on.
+                const few = t.last > 0 and last - t.last <= 256;
+                break :rows .{ if (few) try store.eventsSince(c, &r, owner, t.last, 50, most_at_once) else &.{}, last };
+            };
+            if (last <= t.last) break :read;
+            if (rows.len == 0 or rows[0].seq != t.last + 1) {
+                t.filling.start = last;
+                break :read;
+            }
+            const said = try gpa.alloc(*live.Said, rows.len);
+            var n: usize = 0;
+            errdefer {
+                for (said[0..n]) |s| s.drop(gpa);
+                gpa.free(said);
+            }
+            while (n < rows.len) : (n += 1) {
+                const about = try read(&r, rows[n]);
+                said[n] = try .make(gpa, about, try toSend(&r, about, rows[n]));
+            }
+            t.filling = .{ .said = said, .more = rows[rows.len - 1].seq < last };
+        }
+        t.filled.store(true, .release);
+        t.app.boards.hub.ring();
+    }
+
     /// Reads who is on the boards where signs changed, once for everybody who follows.
     fn lookUp(t: *Streams) !void {
         var arena = t.app.takeArena();
         defer t.app.giveArena(arena);
         var r: Request = .{ .io = t.app.io, .a = arena.allocator() };
         const signs = &t.app.boards.signs;
-        for (try signs.changed(&r, t.signs, t.upto)) |board| {
+        const changed = try signs.changed(&r, t.signs, t.upto);
+        for (changed) |board| {
             const people = people: {
                 const c = try t.app.boards.db.read(&r);
                 defer t.app.boards.db.done(&r, c);
@@ -354,6 +460,10 @@ pub const Streams = struct {
             };
             try signs.seenBy(r.io, board, people, t.signs, t.upto);
         }
+        const signed = try t.app.gpa.alloc([36]u8, changed.len);
+        for (changed, signed) |b, *o| o.* = b[0..36].*;
+        t.app.gpa.free(t.signed);
+        t.signed = signed;
         t.looked.store(t.upto, .release);
         t.app.boards.hub.ring();
     }
@@ -387,15 +497,19 @@ pub const Streams = struct {
             signs.tidy(io);
             // The events that ended these are already there, and are told first.
             const upto = t.looked.load(.acquire);
-            while (t.news.hear(io)) |heard| t.pass(heard);
-            if (upto > t.signs) {
+            if (t.filled.swap(false, .acquire)) t.takeFilling();
+            while (!t.hole) t.hear(t.news.hear(io) orelse break);
+            // That can't wait for the database.
+            if (t.hole and t.news.doubts(io)) t.mendEverybody(.doubted);
+            if (upto > t.signs and !t.hole) {
+                const before = t.signs;
                 t.signs = upto;
+                for (t.signed) |*b| for (t.among(&t.by_board, b)) |s| {
+                    if (!s.unsigned) s.signs = @max(s.signs, before);
+                    s.unsigned = true;
+                    t.tellSigns(s);
+                };
                 t.looking = false;
-                var i = t.all.items.len;
-                while (i > 0) {
-                    i -= 1;
-                    t.tellSigns(t.all.items[i]);
-                }
             }
             if (!t.looking and signs.count.load(.acquire) > t.signs) {
                 t.upto, t.looking = .{ signs.count.load(.acquire), true };
@@ -422,6 +536,8 @@ pub const Streams = struct {
                     due = @min(due, s.said + heartbeat);
                 } else t.end(s); // they take nothing any more
             }
+            // Not for each of them at its own moment, because this goes through everybody.
+            due = @max(due, time + @divTrunc(heartbeat, 64));
         }
     }
 
@@ -436,43 +552,118 @@ pub const Streams = struct {
         };
     }
 
-    fn pass(t: *Streams, heard: live.Follower.Heard) void {
-        const gpa = t.app.gpa;
+    fn hear(t: *Streams, heard: live.Follower.Heard) void {
         switch (heard) {
             .check => t.mendEverybody(.doubted),
-            .behind => t.mendEverybody(.behind),
+            .behind => t.missing(),
             .said => |e| {
-                defer e.drop(gpa);
-                const about = e.about;
-                t.last = @max(t.last, about.seq);
-                var frame: std.ArrayList(u8) = .empty;
-                defer frame.deinit(gpa);
-                var i = t.all.items.len;
-                while (i > 0) {
-                    i -= 1;
-                    const s = t.all.items[i];
-                    if (about.seq <= s.after) continue;
-                    // What changes who sees which board is read from the database.
-                    if (s.behind or about.seq != s.after + 1 or about.boards or s.waiting.items.len > patience) {
-                        s.behind = true;
-                        if (s.waiting.items.len == 0) t.mend(s);
-                        continue;
-                    }
-                    s.after = about.seq;
-                    if (!s.wants(about)) continue;
-                    if (frame.items.len == 0) {
-                        const head = "event: change\nid: {d}\ndata: ";
-                        const size = std.fmt.count(head, .{about.seq}) + e.payload.len + 2;
-                        frame.print(gpa, "{x}\r\n" ++ head ++ "{s}\n\n\r\n", .{ size, about.seq, e.payload }) catch {
-                            frame.clearRetainingCapacity();
-                            s.behind = true;
-                            continue;
-                        };
-                    }
-                    t.send(s, frame.items);
-                }
+                defer e.drop(t.app.gpa);
+                // The database has this one too.
+                if (t.last > 0 and e.about.seq > t.last + 1) t.missing() else t.pass(e);
             },
         }
+    }
+
+    fn missing(t: *Streams) void {
+        t.hole = true;
+        t.askToFill();
+    }
+
+    fn takeFilling(t: *Streams) void {
+        const f = t.filling;
+        if (f.start) |last| {
+            t.mendEverybody(.behind);
+            t.last = last;
+        }
+        for (f.said) |e| {
+            t.pass(e);
+            e.drop(t.app.gpa);
+        }
+        t.app.gpa.free(f.said);
+        if (f.more) t.askToFill() else t.hole = false;
+    }
+
+    /// Those with a person or board, to go through while some of them leave.
+    fn among(t: *Streams, index: *const Index, id: []const u8) []const *Stream {
+        if (id.len != 36) return &.{};
+        const found = index.get(id[0..36].*) orelse return &.{};
+        t.now_for.clearRetainingCapacity();
+        t.now_for.appendSliceAssumeCapacity(found.items);
+        return t.now_for.items;
+    }
+
+    /// Passes the next event on. Whoever was behind it before still is.
+    fn pass(t: *Streams, e: *live.Said) void {
+        const about = e.about;
+        if (about.seq <= t.last) return;
+        defer t.last = about.seq;
+        const slot = &t.recent[@intCast(@mod(about.seq, t.recent.len))];
+        if (slot.*) |old| old.drop(t.app.gpa);
+        slot.* = e;
+        _ = e.users.fetchAdd(1, .monotonic);
+        var frame: std.ArrayList(u8) = .empty;
+        defer frame.deinit(t.app.gpa);
+        // What changes who sees which board is read from the database.
+        for (about.moved) |person| for (t.among(&t.by_person, person)) |s| {
+            if (about.seq > s.after) t.lag(s);
+        };
+        if (t.last > 0 and about.to.len > 0) {
+            for (about.to) |person| for (t.among(&t.by_person, person)) |s| t.give(s, e, &frame);
+        } else if (t.last > 0 and about.board.len > 0) {
+            for (t.among(&t.by_board, about.board)) |s| t.give(s, e, &frame);
+        } else {
+            // Before the first one, nobody knows how far the others are.
+            var i = t.all.items.len;
+            while (i > 0) {
+                i -= 1;
+                t.give(t.all.items[i], e, &frame);
+            }
+        }
+    }
+
+    /// Gives somebody an event, if it is for them. The stream may be gone after this.
+    fn give(t: *Streams, s: *Stream, e: *const live.Said, frame: *std.ArrayList(u8)) void {
+        const gpa, const about = .{ t.app.gpa, e.about };
+        if (s.behind or about.seq <= s.after) return;
+        if (about.seq != @max(s.after, t.last) + 1 or s.waiting.items.len > patience) return t.lag(s);
+        if (!s.wants(about)) return;
+        if (frame.items.len == 0) {
+            write(gpa, frame, e) catch {
+                frame.clearRetainingCapacity();
+                return t.lag(s);
+            };
+        }
+        s.after = about.seq;
+        t.send(s, frame.items);
+    }
+
+    fn write(gpa: std.mem.Allocator, out: *std.ArrayList(u8), e: *const live.Said) !void {
+        const head = "event: change\nid: {d}\ndata: ";
+        const size = std.fmt.count(head, .{e.about.seq}) + e.payload.len + 2;
+        try out.ensureUnusedCapacity(gpa, size + 32);
+        try out.print(gpa, "{x}\r\n" ++ head ++ "{s}\n\n\r\n", .{ size, e.about.seq, e.payload });
+    }
+
+    /// Adds what was passed on in the meantime to what is waiting for somebody. False when they have to
+    /// read the database again. Without this, somebody who does could be behind once more each time.
+    fn replay(t: *Streams, s: *Stream) bool {
+        const n = t.last - s.after;
+        if (n > t.recent.len) return false;
+        for (0..@intCast(n)) |_| {
+            const seq = s.after + 1;
+            const e = t.recent[@intCast(@mod(seq, t.recent.len))] orelse return false;
+            if (e.about.seq != seq or boards.among(e.about.moved, s.person) or s.waiting.items.len > patience) return false;
+            if (s.wants(e.about)) write(t.app.gpa, &s.waiting, e) catch return false;
+            s.after = seq;
+        }
+        return true;
+    }
+
+    /// Lets somebody read what comes next from the database, once they took what is waiting.
+    fn lag(t: *Streams, s: *Stream) void {
+        if (!s.behind) s.after = @max(s.after, t.last);
+        s.behind = true;
+        if (s.waiting.items.len == 0) t.mend(s);
     }
 
     fn mendEverybody(t: *Streams, comptime why: enum { doubted, behind }) void {
@@ -480,17 +671,24 @@ pub const Streams = struct {
         while (i > 0) {
             i -= 1;
             const s = t.all.items[i];
-            @field(s, @tagName(why)) = true;
+            if (why == .behind) {
+                t.lag(s);
+                continue;
+            }
             // Nothing more may be said to somebody whose access may have ended.
-            if (why == .doubted or s.waiting.items.len == 0) t.mend(s);
+            s.doubted = true;
+            t.mend(s);
         }
     }
 
     /// Hands a stream to those who can use the database.
     fn mend(t: *Streams, s: *Stream) void {
         t.forget(s);
+        // From here on it is told nothing, so it has to know how far it is.
+        if (!s.behind) s.after = @max(s.after, t.last);
+        if (!s.unsigned) s.signs = @max(s.signs, t.signs);
+        s.unsigned = true;
         s.checks = t.news.checks;
-        s.gaps = t.news.gaps;
         t.adopt(s);
     }
 
@@ -498,6 +696,29 @@ pub const Streams = struct {
         t.control(linux.EPOLL.CTL_DEL, s.socket.socket.handle, 0, null) catch {};
         _ = t.all.swapRemove(s.place);
         if (s.place < t.all.items.len) t.all.items[s.place].place = s.place;
+        t.unlist(&t.by_person, s.person, s);
+        for (s.follows()) |*b| t.unlist(&t.by_board, b, s);
+    }
+
+    fn list(t: *Streams, index: *Index, id: []const u8, s: *Stream) !void {
+        const found = try index.getOrPut(t.app.gpa, id[0..36].*);
+        if (!found.found_existing) found.value_ptr.* = .empty;
+        try found.value_ptr.append(t.app.gpa, s);
+    }
+
+    fn unlist(t: *Streams, index: *Index, id: []const u8, s: *Stream) void {
+        const found = index.getEntry(id[0..36].*) orelse return;
+        const all = found.value_ptr;
+        if (std.mem.findScalar(*Stream, all.items, s)) |i| _ = all.swapRemove(i);
+        if (all.items.len > 0) return;
+        all.deinit(t.app.gpa);
+        index.removeByPtr(found.key_ptr);
+    }
+
+    fn listAll(t: *Streams, s: *Stream) !void {
+        try t.now_for.ensureTotalCapacity(t.app.gpa, t.all.items.len);
+        try t.list(&t.by_person, s.person, s);
+        for (s.follows()) |*b| try t.list(&t.by_board, b, s);
     }
 
     fn welcomeBack(t: *Streams, s: *Stream) void {
@@ -507,9 +728,13 @@ pub const Streams = struct {
             _ = t.all.pop();
             return close(s);
         };
+        t.listAll(s) catch return t.end(s);
         // Something may have happened in the meantime.
-        if (s.after < t.last or s.gaps < t.news.gaps) s.behind = true;
         if (s.checks < t.news.checks) s.doubted = true;
+        if (s.after < t.last and !s.behind) {
+            if (s.over or s.doubted or !t.replay(s)) s.behind = true;
+            if (!s.count()) return t.end(s);
+        }
         if (s.over) s.waiting.appendSlice(t.app.gpa, "0\r\n\r\n") catch return t.end(s);
         if (s.doubted and !s.over) return t.mend(s);
         if (s.waiting.items.len > 0) {
@@ -521,11 +746,12 @@ pub const Streams = struct {
 
     /// Says what changed about who is busy, once everything else is said. It may be gone after this.
     fn tellSigns(t: *Streams, s: *Stream) void {
-        if (s.over or s.behind or s.waiting.items.len > 0) return;
+        if (!s.unsigned or s.over or s.behind or s.waiting.items.len > 0) return;
         var out: std.ArrayList(u8) = .empty;
         defer out.deinit(t.app.gpa);
         t.app.boards.signs.news(t.app.io, s.reader(), t.signs, &out) catch return t.end(s);
         s.signs = @max(s.signs, t.signs);
+        s.unsigned = false;
         if (out.items.len > 0) t.send(s, out.items);
     }
 

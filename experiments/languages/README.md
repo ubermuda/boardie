@@ -22,6 +22,9 @@ does all that the Go server does, for a comparison of two complete servers: see 
   memory. `DATABASE` makes it use a copy of the data in PostgreSQL.
 - `assets.mjs`: pages that load their files from another address (`BOARDIE_ASSETS_URL`).
 - `bench.mjs` and `report.mjs`: the measurements.
+- `two.mjs`: two servers on one PostgreSQL. Whoever follows one hears what happens on the other.
+- `churn.mjs`: whether everybody gets each event once while thousands come and go, and while people are
+  put on a board and taken off it.
 - `hosted.mjs`: what it takes to run Boardie for many others: 1,000 people on one server with
   PostgreSQL, or a small server for each.
 
@@ -39,6 +42,8 @@ Build the web app first (`npm run build` in `web/`). Programs go in `out/bin/<na
     node bench.mjs 5 go zig && node report.mjs
     POSTGRES=postgres://postgres@127.0.0.1:5432 node hosted.mjs many 2 go@200 zig
     node hosted.mjs small go zig
+    POSTGRES=postgres://postgres@127.0.0.1:5432 node two.mjs zig
+    POSTGRES=postgres://postgres@127.0.0.1:5432 node churn.mjs zig 20
 
 `load` goes in `out/load`. `zig/libraries` downloads the C libraries. `-Dversion` and `-Dcommit` say which
 version it is: `check.mjs` only finds no difference when they are those of the Go program. The top of
@@ -59,7 +64,9 @@ updates, pictures from Gravatar, the reference at `/api`, `/agents.md`, both dat
 own commands. It takes over a database that the Go server made. It uses no Zig library but the standard
 one, so what a library does in Go had to be written here:
 
-- `stream.zig`: live updates for everybody with one thread, through epoll, so it only runs on Linux.
+- `stream.zig`: live updates for everybody with one thread, through epoll, so it only runs on Linux. An
+  event only goes through those who are on its board. What another server saved is read from the database
+  once for everybody.
 - `signs.zig`: who is writing or thinking on a card right now, only in memory.
 - `browsers.zig`: which browsers are really somebody's, and who has to ask the owner.
 - `lobby.zig`: keeps all connections that wait with one thread, and gives a request to a thread once all

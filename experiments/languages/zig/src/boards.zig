@@ -268,7 +268,7 @@ pub const Write = struct {
         // want to know.
         if (w.board.len > 0 and w.did.items.len > 0 and w.to.len == 0)
             try store.insertUnseen(t.c, t.r, t.actor.owner, seq, w.board, if (t.actor.automated() or t.actor.person.len == 0) nobody else t.actor.person);
-        try t.said.append(t.r.a, .{ .about = .of(e), .payload = payload, .happened = try .of(t.r.a, e) });
+        try t.said.append(t.r.a, .{ .about = try .of(t.r.a, e), .payload = payload, .happened = try .of(t.r.a, e) });
         // The caller waits for this one in their live stream, so it has to get there.
         if (w.to.len == 0 or among(w.to, t.actor.person)) t.seq = seq;
     }

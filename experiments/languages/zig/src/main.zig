@@ -2007,7 +2007,7 @@ pub const App = struct {
 
     fn follow(app: *App, r: *Request, h: Headers, q: Query, peer: network.Address) E!*Stream {
         // Listening starts first, so nothing falls between that and what is read.
-        const news = app.boards.hub.join(app.io, app.streams_most) orelse return r.fail(503, rules.too_busy, .{});
+        const checks = app.boards.hub.join(app.io, app.streams_most) orelse return r.fail(503, rules.too_busy, .{});
         errdefer app.boards.hub.leave(app.io);
         const v = (try app.enter(r, "GET", q, h, "", peer)).v;
         if (v.failed) return stranger(r);
@@ -2038,8 +2038,7 @@ pub const App = struct {
             .automated = actor.automated(),
             .board = kept_board,
             .after = from,
-            .checks = news.checks,
-            .gaps = news.gaps,
+            .checks = checks,
         };
         s.keep = keep.state;
         return s;

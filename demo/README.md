@@ -56,6 +56,16 @@ folder:
 fly deploy --ha=false   # two servers would each have their own board
 ```
 
+`Dockerfile.zig` has the same demo with the server in Zig, an experiment on the branch `zig-server`.
+It builds that server from the commit in it, on Fly.io, in a few minutes:
+
+```sh
+fly deploy --ha=false --dockerfile Dockerfile.zig
+```
+
+Without `--dockerfile` it's the published Boardie again. Both start on the same disk, because the
+board is made anew each time.
+
 The files of the web app come from this server too. A CDN (`DEMO_ASSETS_URL`) made the first
 visit slower, 0.6 instead of 0.3 s in Lighthouse, because browsers need a second connection.
 

@@ -70,8 +70,19 @@ func (s *Service) code(ctx context.Context, person core.ID, email string, ago in
 		return "", err
 	}
 	h := hmac.New(sha256.New, secret)
-	fmt.Fprintf(h, "%s\n%s\n%d", person, strings.ToLower(email), time.Now().Unix()/int64(codeTime/time.Second)-ago)
+	fmt.Fprintf(h, "%s\n%s\n%d", person, sameAddress(email), time.Now().Unix()/int64(codeTime/time.Second)-ago)
 	return fmt.Sprintf("%06d", binary.BigEndian.Uint64(h.Sum(nil))%1_000_000), nil
+}
+
+// sameAddress is the same for an address in capitals. Only A to Z have capitals here: strings.ToLower
+// also makes a plain i of İ, but those are two addresses, which can belong to two people.
+func sameAddress(email string) string {
+	return strings.Map(func(r rune) rune {
+		if 'A' <= r && r <= 'Z' {
+			return r + 'a' - 'A'
+		}
+		return r
+	}, email)
 }
 
 // sendCode returns ErrEmailed when it worked. It does so too for an address that somebody already

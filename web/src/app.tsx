@@ -30,7 +30,7 @@ export function preload() {
 export function App() {
   const [, kind, id] = path.value.split('/')
   const s = session.value
-  const closed = s.state !== 'open' || s.askLocal || !s.person?.named || kind === 'sign-in' && !!fromCli || /^(reset|approve|join)$/.test(kind ?? '')
+  const closed = s.state !== 'open' || s.askLocal || !s.person?.named || s.terms?.changed || kind === 'sign-in' && !!fromCli || /^(reset|approve|join|waiting)$/.test(kind ?? '')
   // An address has the short code. From here on it is the ID.
   const { ref, card, board } = here.value
   const at = closed ? undefined : card && board ? cardPath(card) : board ? boardPath(board) : undefined

@@ -27,7 +27,7 @@ const (
 // Seats is what anybody may know about how full a server is.
 type Seats struct {
 	Seats int `json:"seats" doc:"How many people can be on this Boardie"`
-	Left  int `json:"left" doc:"How many more can come in now. 0 when it is full"`
+	Left  int `json:"left" doc:"How many more can be invited now. An invite has a seat until it runs out"`
 }
 
 // seatCount counts once for all who watch, however many they are. A change only says that
@@ -121,7 +121,7 @@ func (s *Server) betaRoutes(api huma.API) {
 		op.Security = []map[string][]string{}
 		return op
 	}
-	add(api, open(operation("GET", "/seats", "get-seats", inSeats, "See how many seats are left", "How many people can still come in. It works without signing in, also from pages on other sites. The answer is 404 when there is no limit.")),
+	add(api, open(operation("GET", "/seats", "get-seats", inSeats, "See how many seats are left", "How many people can still be invited. It works without signing in, also from pages on other sites. The answer is 404 when there is no limit.")),
 		func(ctx context.Context, _ *none) (Seats, error) {
 			v, err := s.Beta.Seats(ctx)
 			return Seats{v.Total, v.Left()}, err

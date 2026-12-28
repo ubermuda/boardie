@@ -118,7 +118,7 @@ func (s *Service) withdraw(ctx context.Context, p Person) error {
 			if !p.Invited() {
 				return core.Conflict("They already came in.")
 			}
-			return s.takeOff(ctx, a, p)
+			return s.remove(ctx, a, p)
 		}
 		if err := s.store.DeleteInvited(ctx, p.ID); err != nil {
 			return err
@@ -174,8 +174,10 @@ func (s *Service) InviteTeamAgain(ctx context.Context, id core.ID, email func(p 
 		if p.InviteEmail == "" || s.mailer == nil {
 			return core.Invalid("This invite wasn’t sent by email.")
 		}
-		if err := s.Door.Room(ctx); err != nil {
-			return err
+		if p.InviteUntil.Before(core.Now()) {
+			if err := s.Door.Take(ctx); err != nil {
+				return err
+			}
 		}
 		p.InviteUntil = &until
 		return s.store.SetInvite(ctx, id, hash(code), &until, p.InviteEmail)

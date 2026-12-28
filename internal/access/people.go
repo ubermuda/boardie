@@ -112,6 +112,9 @@ func (s *Service) add(ctx context.Context, owner core.ID, f Face, invite []byte,
 			if err := s.inviteLeft(ctx, *by); err != nil {
 				return err
 			}
+			if err := s.Door.Take(ctx); err != nil {
+				return err
+			}
 			invitedBy = &by.PersonID
 		}
 		p = Person{PersonRef: r, OwnerID: owner, Named: true, InviteUntil: until, InviteEmail: email, InvitedBy: invitedBy, CreatedAt: core.Now()}
@@ -250,9 +253,6 @@ func (s *Service) Invite(ctx context.Context, name, email string) (p Person, lin
 	if email, err = s.inviteAddress(email); err != nil {
 		return p, "", err
 	}
-	if err := s.Door.Room(ctx); err != nil {
-		return p, "", err
-	}
 	code, until := newInvite(), core.Now().Add(InviteTime)
 	p, err = s.add(ctx, a.OwnerID, Face{Name: name}, hash(code), &until, email, &a)
 	if err != nil || email == "" {
@@ -273,9 +273,6 @@ func (s *Service) addTeam(ctx context.Context, name, email string) (p Person, co
 	if !s.Teams {
 		return p, "", core.Invalid("This Boardie is for one team. BOARDIE_TEAMS=true is for several.")
 	}
-	if err := s.Door.Room(ctx); err != nil {
-		return p, "", err
-	}
 	id, until := core.NewID(), core.Now().Add(InviteTime)
 	r := core.PersonRef{ID: id, Color: PersonColors[0]}
 	if email == "" {
@@ -285,7 +282,12 @@ func (s *Service) addTeam(ctx context.Context, name, email string) (p Person, co
 	}
 	code = newInvite()
 	p = Person{PersonRef: r, OwnerID: id, Named: r.Name != "", InviteUntil: &until, InviteEmail: email, CreatedAt: core.Now()}
-	return p, code, s.store.InsertPerson(ctx, p, hash(code))
+	return p, code, s.tx.InTx(ctx, func(ctx context.Context) error {
+		if err := s.Door.Take(ctx); err != nil {
+			return err
+		}
+		return s.store.InsertPerson(ctx, p, hash(code))
+	})
 }
 
 // LockedOut says whether somebody could sign in once, but only with an OpenID Connect
@@ -319,8 +321,8 @@ func (s *Service) InviteAgain(ctx context.Context, id core.ID, email string) (p 
 		if p.Owner() || p.CanSignIn() && !s.LockedOut(p) {
 			return core.Conflict("%s can already sign in.", p.Name)
 		}
-		if !p.CanSignIn() {
-			if err := s.Door.Room(ctx); err != nil {
+		if !p.CanSignIn() && (p.InviteUntil == nil || p.InviteUntil.Before(core.Now())) {
+			if err := s.Door.Take(ctx); err != nil {
 				return err
 			}
 		}
@@ -393,22 +395,11 @@ func (s *Service) Join(ctx context.Context, code string, j Joining) (Person, err
 		if err != nil {
 			return err
 		}
-		if !p.CanSignIn() {
-			// Before an email is sent, which would be for nothing.
-			if err := s.Door.Room(ctx); err != nil {
-				return err
-			}
-		}
 		if err := s.agree(ctx, p.ID, j.Terms); err != nil {
 			return err
 		}
 		if email != "" && !p.proven(email) {
 			if err := s.confirmed(ctx, *p, email, j.EmailCode); err != nil {
-				return err
-			}
-		}
-		if !p.CanSignIn() {
-			if err := s.Door.Enter(ctx); err != nil {
 				return err
 			}
 		}
@@ -451,17 +442,18 @@ func (s *Service) Remove(ctx context.Context, id core.ID) error {
 		if p.Owner() {
 			return core.Conflict("This Boardie is yours, so you can’t be removed.")
 		}
-		return s.takeOff(ctx, a, p)
+		return s.remove(ctx, a, p)
 	})
 }
 
-// takeOff ends the access of somebody who isn't the owner. The caller has locked the team.
-func (s *Service) takeOff(ctx context.Context, a core.Actor, p Person) error {
+// remove is every way that somebody goes, also when only their invite does. The caller checks
+// that it is allowed, and has locked the team.
+func (s *Service) remove(ctx context.Context, by core.Actor, p Person) error {
 	if err := s.boards.Leave(ctx, p.ID); err != nil {
 		return err
 	}
 	if err := s.store.RemovePerson(ctx, p.ID, core.Now()); err != nil {
 		return err
 	}
-	return s.tell(ctx, a, "person.removed", core.Gone("person", p.ID))
+	return s.tell(ctx, by, "person.removed", core.Gone("person", p.ID))
 }

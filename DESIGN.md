@@ -113,12 +113,17 @@ sharp corner on the faces in comments was tried and dropped.
 - ★ The bird opens a menu to switch boards, which can also start a new one. It ends with
   "All boards", so "Boards" can disappear on a phone, and "Archive". The bird is still a
   link to all boards, for a new tab.
+- ★ A small arrow next to the bird says that it opens a menu. The owner chose it on 2026-12-28,
+  after somebody new found this corner confusing.
 - ★ All the links are on the right: Boards and Shortcuts. The archive is only in the menu
   on the bird, also on a phone.
 - ★ An extra for the season is an icon before the links, which turns it on and off. While it
   is on, the icon has the same background as the page that is open.
 - ★ The board name is close to the bird: 16 px, or 10 px on a phone.
-- ★ Without a board name, "Boardie" is there instead. It looks the same as a board name.
+- ★ On the page with all boards, "Boardie" is there instead. It looks the same as a board name.
+- ★ In the settings and the archive, "Back to Summer trip" is there, with an arrow. It leads to
+  the last board that was open in this tab, or says "Back to your boards" without one. It is
+  smaller than a board name, because it is a link and not a title.
 - ★ The board name has a cog, because it opens the settings of that board. Switching boards
   is what the bird does.
 - ★ The cog is hidden until the pointer is on the name. It also shows with the keyboard on it

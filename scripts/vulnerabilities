@@ -1,6 +1,6 @@
 #!/bin/sh
 # Looks for known vulnerabilities in the code here and in the last published version.
-# Usage: scripts/vulnerabilities [go|npm|image]   (default: all three)
+# Usage: scripts/vulnerabilities [go|npm|image|zig]   (default: all)
 set -eu
 cd "$(dirname "$0")/.."
 published=${BOARDIE_IMAGE:-ghcr.io/ubermuda/boardie:latest}
@@ -9,7 +9,7 @@ failed=0
 check() { echo; echo "$1"; shift; "$@" || failed=1; }
 
 part=${1:-all}
-case $part in all | go | npm | image) ;; *) echo "Usage: scripts/vulnerabilities [go|npm|image]" >&2; exit 2 ;; esac
+case $part in all | go | npm | image | zig) ;; *) echo "Usage: scripts/vulnerabilities [go|npm|image|zig]" >&2; exit 2 ;; esac
 if [ "$part" = all ] || [ "$part" = go ]; then
 	# Only reports what the code can reach.
 	check "The server and the command line:" $go ./...
@@ -20,6 +20,9 @@ if [ "$part" = all ] || [ "$part" = npm ]; then
 	# These run on this computer and on GitHub, and nobody downloads them.
 	check "What builds the web app:" npm --prefix web audit --audit-level=high
 	check "What makes the types of the API:" npm --prefix web/tools audit --audit-level=high
+fi
+if [ "$part" = all ] || [ "$part" = zig ]; then
+	check "Newer versions of what the Zig server is built with:" node scripts/zig-libraries.mjs
 fi
 if [ "$part" = all ] || [ "$part" = image ]; then
 	docker pull -q "$published"

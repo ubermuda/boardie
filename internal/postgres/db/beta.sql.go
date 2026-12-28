@@ -7,7 +7,79 @@ package db
 
 import (
 	"context"
+	"time"
+
+	"github.com/ubermuda/boardie/internal/core"
 )
+
+const addWaiting = `-- name: AddWaiting :exec
+INSERT INTO waiting (id, email, at) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING
+`
+
+type AddWaitingParams struct {
+	ID    core.ID
+	Email string
+	At    time.Time
+}
+
+func (q *Queries) AddWaiting(ctx context.Context, arg AddWaitingParams) error {
+	_, err := q.db.Exec(ctx, addWaiting, arg.ID, arg.Email, arg.At)
+	return err
+}
+
+const invitedTeams = `-- name: InvitedTeams :many
+SELECT id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet, invited_by, invite_email FROM people WHERE id = owner_id AND removed_at IS NULL AND last_active_at IS NULL AND password_hash = '' AND oidc_subject = '' AND invite_hash IS NOT NULL ORDER BY created_at, id
+`
+
+// The owners of teams that nobody came into yet.
+func (q *Queries) InvitedTeams(ctx context.Context) ([]Person, error) {
+	rows, err := q.db.Query(ctx, invitedTeams)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Person
+	for rows.Next() {
+		var i Person
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerID,
+			&i.Name,
+			&i.Named,
+			&i.Color,
+			&i.Picture,
+			&i.Email,
+			&i.PasswordHash,
+			&i.OidcIssuer,
+			&i.OidcSubject,
+			&i.Round,
+			&i.InviteHash,
+			&i.InviteUntil,
+			&i.CreatedAt,
+			&i.LastActiveAt,
+			&i.RemovedAt,
+			&i.Quiet,
+			&i.InvitedBy,
+			&i.InviteEmail,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const removeOldWaiting = `-- name: RemoveOldWaiting :exec
+DELETE FROM waiting WHERE at < $1
+`
+
+func (q *Queries) RemoveOldWaiting(ctx context.Context, at time.Time) error {
+	_, err := q.db.Exec(ctx, removeOldWaiting, at)
+	return err
+}
 
 const removeSeats = `-- name: RemoveSeats :exec
 DELETE FROM seats
@@ -15,6 +87,15 @@ DELETE FROM seats
 
 func (q *Queries) RemoveSeats(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, removeSeats)
+	return err
+}
+
+const removeWaiting = `-- name: RemoveWaiting :exec
+DELETE FROM waiting WHERE id = $1
+`
+
+func (q *Queries) RemoveWaiting(ctx context.Context, id core.ID) error {
+	_, err := q.db.Exec(ctx, removeWaiting, id)
 	return err
 }
 
@@ -42,4 +123,39 @@ INSERT INTO seats (total) VALUES ($1) ON CONFLICT (only_one) DO UPDATE SET total
 func (q *Queries) SetSeats(ctx context.Context, total int32) error {
 	_, err := q.db.Exec(ctx, setSeats, total)
 	return err
+}
+
+const waiting = `-- name: Waiting :many
+SELECT id, email, at FROM waiting ORDER BY at, id
+`
+
+func (q *Queries) Waiting(ctx context.Context) ([]Waiting, error) {
+	rows, err := q.db.Query(ctx, waiting)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Waiting
+	for rows.Next() {
+		var i Waiting
+		if err := rows.Scan(&i.ID, &i.Email, &i.At); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const waitingByEmail = `-- name: WaitingByEmail :one
+SELECT id, email, at FROM waiting WHERE lower(email) = lower($1)
+`
+
+func (q *Queries) WaitingByEmail(ctx context.Context, lower string) (Waiting, error) {
+	row := q.db.QueryRow(ctx, waitingByEmail, lower)
+	var i Waiting
+	err := row.Scan(&i.ID, &i.Email, &i.At)
+	return i, err
 }

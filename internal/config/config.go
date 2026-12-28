@@ -54,8 +54,9 @@ type Config struct {
 	// Gravatar has pictures of people by the hash of their email address.
 	Gravatar string `env:"GRAVATAR_URL" envDefault:"https://gravatar.com/avatar/"`
 
-	SMTP SMTP `envPrefix:"SMTP_"`
-	OIDC OIDC `envPrefix:"OIDC_"`
+	SMTP  SMTP  `envPrefix:"SMTP_"`
+	Terms Terms `envPrefix:"TERMS_"`
+	OIDC  OIDC  `envPrefix:"OIDC_"`
 
 	// Proxies and Base are parsed from the values above.
 	Proxies []netip.Prefix `env:"-"`
@@ -68,6 +69,14 @@ type SMTP struct {
 	Username string `env:"USERNAME"`
 	Password string `env:"PASSWORD"`
 	From     string `env:"FROM"`
+}
+
+// Terms are what people agree to before they come in, on a server for several teams.
+type Terms struct {
+	URL        string `env:"URL"`
+	PrivacyURL string `env:"PRIVACY_URL"`
+	// Version is any text, such as a date. People are asked again when it changes.
+	Version string `env:"VERSION"`
 }
 
 type OIDC struct {
@@ -136,6 +145,19 @@ func (c *Config) Finish() error {
 	}
 	if c.Teams && c.SMTP.Host == "" {
 		return fmt.Errorf("%sSMTP_HOST is needed with %sTEAMS, to check that an email address belongs to whoever adds it", Prefix, Prefix)
+	}
+	if t := c.Terms; t != (Terms{}) {
+		if !c.Teams {
+			return fmt.Errorf("%sTERMS_URL is for %sTEAMS, where people agree to them when they come in", Prefix, Prefix)
+		}
+		if t.Version == "" || len(t.Version) > 100 {
+			return fmt.Errorf("%sTERMS_VERSION is needed with %sTERMS_URL, such as the date they are from", Prefix, Prefix)
+		}
+		for name, at := range map[string]string{"URL": t.URL, "PRIVACY_URL": t.PrivacyURL} {
+			if u, err := url.Parse(at); err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" {
+				return fmt.Errorf("%sTERMS_%s must be a full address such as https://example.com/terms", Prefix, name)
+			}
+		}
 	}
 	if c.SMTP.Host != "" && c.SMTP.From == "" {
 		return fmt.Errorf("%sSMTP_FROM is needed to send email", Prefix)

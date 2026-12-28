@@ -227,7 +227,7 @@ func testPeople(t *testing.T, f *fixture) {
 	equal(t, must(f.s.Board(ctx, plans))(t).Role, core.Admin)
 	equal(t, must(f.s.ManagedAlone(ctx, noor.ID))(t), 0)
 
-	ok(t, db.SetInvite(ctx, noor.ID, nil, nil))
+	ok(t, db.SetInvite(ctx, noor.ID, nil, nil, ""))
 	got.Name, got.Email, got.PasswordHash, got.OIDCIssuer, got.OIDCSubject = "Noor B", "Noor@example.com", "hash", "https://id", "7"
 	ok(t, db.UpdatePerson(ctx, got))
 	ok(t, db.TouchPerson(ctx, noor.ID, now))

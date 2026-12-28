@@ -32,7 +32,7 @@ type Session struct {
 	Commit      string `json:"commit,omitempty" doc:"The full hash of the commit it was built from, when that is known. Only when the boards can be used."`
 	OIDCName    string `json:"oidcName,omitempty" doc:"Name of the OpenID Connect provider, when one is set up"`
 	OIDCLinked  bool   `json:"oidcLinked,omitempty" doc:"Somebody linked that provider, so it can be used to sign in"`
-	CanEmail    bool   `json:"canEmail" doc:"Password resets can be sent by email"`
+	CanEmail    bool   `json:"canEmail" doc:"Password resets and invites can be sent by email"`
 	MaxUploadMB int64  `json:"maxUploadMb"`
 	// AskLocal is true until the owner has chosen what happens locally.
 	AskLocal bool `json:"askLocal,omitempty" doc:"The local network setting has not been chosen yet"`
@@ -46,8 +46,17 @@ type Session struct {
 	// Known is somebody without a way to sign in, where everybody has to.
 	Known *Me      `json:"known,omitempty" doc:"Who this browser remembers, when they have to add an email and password to get in"`
 	Asks  []string `json:"asks,omitempty" doc:"Names of those who ask the owner to be trusted. Only in a trusted browser of the owner"`
+	Terms *Terms   `json:"terms,omitempty" doc:"What people agree to before they come in, on a server that has terms"`
 	// Update is a new version nobody has been told about yet.
 	Update *updates.Notice `json:"update,omitempty" doc:"A new version to tell the owner about"`
+}
+
+// Terms are what people agree to.
+type Terms struct {
+	Version string `json:"version"`
+	URL     string `json:"url"`
+	Privacy string `json:"privacy" doc:"The address of the privacy policy"`
+	Changed bool   `json:"changed,omitempty" doc:"You haven’t agreed to this version yet"`
 }
 
 // EmailCode is what confirms an email address, where several teams use the server.
@@ -106,6 +115,9 @@ func (s *Server) Session(ctx context.Context) (Session, error) {
 	if s.Config.OIDC.Issuer != "" {
 		out.OIDCName = s.Config.OIDC.Name
 	}
+	if t := s.Access.Terms; t.Version != "" {
+		out.Terms = &Terms{Version: t.Version, URL: t.URL, Privacy: t.Privacy}
+	}
 	a, err := s.Access.Account(ctx)
 	if core.KindOf(err) == core.KindNotFound {
 		out.State, out.CanSkip, out.NotLocal = "setup", v.Local, v.NotLocal
@@ -124,6 +136,11 @@ func (s *Server) Session(ctx context.Context) (Session, error) {
 		}
 		if out.Person, err = s.me(ctx, p); err != nil {
 			return out, err
+		}
+		if out.Terms != nil {
+			if out.Terms.Changed, err = s.Access.MustAgree(ctx, p.ID); err != nil {
+				return out, err
+			}
 		}
 		out.OIDCLinked = s.oidcLinked(p)
 		if !p.Named {

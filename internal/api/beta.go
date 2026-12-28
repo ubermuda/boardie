@@ -10,6 +10,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
+	"github.com/go-chi/httprate"
 
 	"github.com/ubermuda/boardie/internal/beta"
 	"github.com/ubermuda/boardie/internal/core"
@@ -80,12 +81,28 @@ func (c *seatCount) look(ctx context.Context, old time.Duration, count func(cont
 	return c.last, next, nil
 }
 
-// forOtherSites lets a page on another site, such as the one people sign up on, read the seats.
-// They say nothing about anybody, and the browser sends no cookies along.
+// waitingList is where a page on another site can ask for a spot.
+const waitingList = Prefix + "/waiting"
+
+// forOtherSites lets a page on another site, such as the one people sign up on, read the seats,
+// and send the address of somebody who wants one. They say nothing about anybody, and the
+// browser sends no cookies along.
 func forOtherSites(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if at := r.URL.Path; at == Prefix+"/seats" || at == seatsLive {
 			w.Header().Set("Access-Control-Allow-Origin", "*")
+		} else if at == waitingList {
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+			if r.Method == http.MethodOptions {
+				w.Header().Set("Access-Control-Max-Age", "86400")
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			// It counts as a visit from nobody, whatever the browser sent.
+			r.Header.Del("Cookie")
+			r.Header.Del("Origin")
+			r.Header.Del("Sec-Fetch-Site")
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -109,6 +126,29 @@ func (s *Server) betaRoutes(api huma.API) {
 			v, err := s.Beta.Seats(ctx)
 			return Seats{v.Total, v.Left()}, err
 		})
+	asks := httprate.NewRateLimiter(10, time.Hour, httprate.WithLimitHandler(func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusTooManyRequests, "Too many attempts. Try again in an hour.")
+	}))
+	do(api, s.slow(open(operation("POST", "/waiting", "ask-for-seat", inSeats, "Ask for a seat", "Emails a link that puts the address on the waiting list. The answer is the same for every address. It works without signing in, also from pages on other sites. The answer is 404 when there is no limit on seats.")), asks),
+		func(ctx context.Context, in *struct {
+			Body struct {
+				Email string `json:"email" maxLength:"254"`
+			}
+		}) error {
+			return s.Beta.Ask(ctx, in.Body.Email)
+		})
+	type fromEmail struct {
+		Body struct {
+			Email string `json:"email" maxLength:"254"`
+			Code  string `json:"code" maxLength:"100" doc:"From the link in the email"`
+		}
+	}
+	do(api, open(operation("POST", "/waiting/confirm", "join-waiting-list", inSeats, "Put yourself on the waiting list", "With the code from the email. It takes no seat.")),
+		func(ctx context.Context, in *fromEmail) error {
+			return s.Beta.Confirm(ctx, in.Body.Email, in.Body.Code)
+		})
+	do(api, open(operation("POST", "/waiting/leave", "leave-waiting-list", inSeats, "Take yourself off the waiting list", "With the code from an email about the list. Your address is deleted.")),
+		func(ctx context.Context, in *fromEmail) error { return s.Beta.Leave(ctx, in.Body.Email, in.Body.Code) })
 	live := open(operation("GET", "/seats/live", "follow-seats", inSeats, "Follow the seats", seatsLiveDoc))
 	live.Responses = map[string]*huma.Response{"200": {
 		Description: "A stream that stays open",

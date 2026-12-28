@@ -31,14 +31,14 @@ SELECT * FROM people WHERE oidc_issuer = $1 AND oidc_subject = $2 AND oidc_subje
 SELECT * FROM people WHERE invite_hash = $1 AND removed_at IS NULL;
 
 -- name: InsertPerson :exec
-INSERT INTO people (id, owner_id, name, named, color, email, password_hash, oidc_issuer, oidc_subject, invite_hash, invite_until, created_at, invited_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13);
+INSERT INTO people (id, owner_id, name, named, color, email, password_hash, oidc_issuer, oidc_subject, invite_hash, invite_until, created_at, invited_by, invite_email)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14);
 
 -- name: UpdatePerson :exec
 UPDATE people SET name = $2, named = $3, color = $4, picture = $5, email = $6, password_hash = $7, oidc_issuer = $8, oidc_subject = $9, quiet = $10 WHERE id = $1;
 
 -- name: SetInvite :exec
-UPDATE people SET invite_hash = $2, invite_until = $3 WHERE id = $1;
+UPDATE people SET invite_hash = $2, invite_until = $3, invite_email = $4 WHERE id = $1;
 
 -- name: EndSessions :exec
 UPDATE people SET round = round + 1 WHERE id = $1;
@@ -47,7 +47,7 @@ UPDATE people SET round = round + 1 WHERE id = $1;
 UPDATE people SET last_active_at = $2 WHERE id = $1;
 
 -- name: RemovePerson :exec
-UPDATE people SET removed_at = $2, round = round + 1, email = '', password_hash = '', oidc_issuer = '', oidc_subject = '', invite_hash = NULL, invite_until = NULL WHERE id = $1;
+UPDATE people SET removed_at = $2, round = round + 1, email = '', password_hash = '', oidc_issuer = '', oidc_subject = '', invite_hash = NULL, invite_until = NULL, invite_email = '' WHERE id = $1;
 
 -- name: Picture :one
 SELECT data FROM pictures WHERE person_id = $1 AND EXISTS (SELECT 1 FROM people p WHERE p.id = person_id AND p.owner_id = $2);
@@ -134,3 +134,25 @@ UPDATE agents SET paused = $2 WHERE id = $1;
 
 -- name: RenameAgent :exec
 UPDATE agents SET name = $2 WHERE id = $1;
+
+-- name: DeleteInvited :execrows
+-- Only for the owner of a team that nobody came into yet, so there is nothing else to delete.
+DELETE FROM people WHERE id = $1 AND owner_id = $1 AND last_active_at IS NULL AND password_hash = '' AND oidc_subject = '' AND invite_hash IS NOT NULL;
+
+-- name: DeleteOldInvited :exec
+DELETE FROM people WHERE id = owner_id AND last_active_at IS NULL AND password_hash = '' AND oidc_subject = '' AND invite_until < $1;
+
+-- name: ForgetInviteEmails :exec
+UPDATE people SET invite_email = '' WHERE invite_email <> '' AND invite_until < $1;
+
+-- name: AcceptTerms :exec
+INSERT INTO accepted_terms (person_id, version, at) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING;
+
+-- name: HasAccepted :one
+SELECT EXISTS (SELECT 1 FROM accepted_terms WHERE person_id = $1 AND version = $2);
+
+-- name: AcceptedTerms :many
+SELECT * FROM accepted_terms ORDER BY at, person_id;
+
+-- name: ForgetTerms :exec
+DELETE FROM accepted_terms WHERE person_id = $1;

@@ -5,6 +5,7 @@ package beta
 
 import (
 	"context"
+	"time"
 
 	"github.com/ubermuda/boardie/internal/core"
 )
@@ -21,9 +22,9 @@ type Service struct {
 
 // Store is what this package needs from a database.
 type Store interface {
-	// Seats counts everybody who can sign in, in all teams. It returns a core not-found error
-	// when there is no limit.
-	Seats(ctx context.Context) (Seats, error)
+	// Seats counts everybody who can sign in, or has an invite that works then, in all teams.
+	// It returns a core not-found error when there is no limit.
+	Seats(ctx context.Context, now time.Time) (Seats, error)
 	SetSeats(ctx context.Context, total int) error
 	RemoveSeats(ctx context.Context) error
 }
@@ -34,12 +35,13 @@ func NewService(store Store, tx core.Transactor, journal core.Journal, teams boo
 	return &Service{store: store, tx: tx, journal: journal, teams: teams, each: each}
 }
 
-// Seats is how many people fit on the server, and how many are there.
-type Seats struct{ Total, Taken int }
+// Seats is how many people fit on the server, how many are in, and how many more have an
+// invite that still works. Both take a seat.
+type Seats struct{ Total, In, Invited int }
 
 // Left is never below 0, also when there are more people than seats, because the total was
 // lowered.
-func (s Seats) Left() int { return max(0, s.Total-s.Taken) }
+func (s Seats) Left() int { return max(0, s.Total-s.In-s.Invited) }
 
 // everyone is the owner of what is about all teams. Nobody has this ID, so no stream of
 // somebody's changes has these events.
@@ -47,15 +49,24 @@ const everyone core.ID = "00000000-0000-0000-0000-000000000000"
 
 const seatsChanged = "seats.changed"
 
-// MovesSeats says whether an event can change how many seats there are, or are left.
+// MovesSeats says whether an event can change how many seats there are, or are left. An invite
+// that runs out has none.
 func MovesSeats(e core.Event) bool {
-	return e.Type == seatsChanged || e.Type == "person.changed" || e.Type == "person.removed"
+	return e.Type == seatsChanged || e.Type == "person.removed"
+}
+
+// late is how long a seat is kept after an invite ran out, for whoever is coming in with it at
+// that moment. Otherwise somebody else could get the same seat.
+const late = time.Minute
+
+func (s *Service) count(ctx context.Context) (Seats, error) {
+	return s.store.Seats(ctx, core.Now().Add(-late))
 }
 
 // Seats returns a core not-found error when there is no limit.
 func (s *Service) Seats(ctx context.Context) (Seats, error) {
 	if s.teams {
-		if v, err := s.store.Seats(ctx); core.KindOf(err) != core.KindNotFound {
+		if v, err := s.count(ctx); core.KindOf(err) != core.KindNotFound {
 			return v, err
 		}
 	}
@@ -63,7 +74,8 @@ func (s *Service) Seats(ctx context.Context) (Seats, error) {
 }
 
 // SetSeats changes the total, which fn makes from the one before. Without a limit, that is nil,
-// and fn returns nil to have none. Nobody who is in has to leave.
+// and fn returns nil to have none. Nobody who is in has to leave,
+// and invites that were sent still work.
 func (s *Service) SetSeats(ctx context.Context, fn func(was *int) (*int, error)) error {
 	if !s.teams {
 		return core.Invalid("This Boardie is for one team. Seats are for several, with BOARDIE_TEAMS=true.")
@@ -73,7 +85,7 @@ func (s *Service) SetSeats(ctx context.Context, fn func(was *int) (*int, error))
 			return err
 		}
 		var was *int
-		v, err := s.store.Seats(ctx)
+		v, err := s.count(ctx)
 		if err == nil {
 			was = &v.Total
 		} else if core.KindOf(err) != core.KindNotFound {
@@ -91,32 +103,35 @@ func (s *Service) SetSeats(ctx context.Context, fn func(was *int) (*int, error))
 		if err != nil {
 			return err
 		}
-		return core.Publish(ctx, s.journal, core.Actor{OwnerID: everyone}, core.Event{Type: seatsChanged})
+		return s.moved(ctx)
 	})
 }
 
-// Room returns an error when nobody else can come in now. No seat is kept for whoever asks.
-func (s *Service) Room(ctx context.Context) error {
-	v, err := s.Seats(ctx)
-	if core.KindOf(err) == core.KindNotFound {
-		return nil
-	}
-	if err == nil && v.Left() == 0 {
-		err = core.Conflict("There are no spots left on this Boardie right now.")
-	}
-	return err
+func (s *Service) moved(ctx context.Context) error {
+	return core.Publish(ctx, s.journal, core.Actor{OwnerID: everyone}, core.Event{Type: seatsChanged})
 }
 
-// Enter is Room for somebody who comes in with the rest of the transaction. Until that
-// ends, people of other teams wait here, so two of them can't get the last seat.
-func (s *Service) Enter(ctx context.Context) error {
+// Take gives a seat to somebody who is invited with the rest of the transaction. Until that
+// ends, whoever invites somebody in another team waits here, so two of them can't take the
+// last seat.
+func (s *Service) Take(ctx context.Context) error {
 	if !s.teams {
 		return nil
 	}
 	if err := s.journal.Lock(ctx, everyone); err != nil {
 		return err
 	}
-	return s.Room(ctx)
+	v, err := s.count(ctx)
+	if core.KindOf(err) == core.KindNotFound {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if v.Left() == 0 {
+		return core.Conflict("There are no spots left on this Boardie right now.")
+	}
+	return s.moved(ctx)
 }
 
 // Invites says whether everybody on a team can invite people, and not only its owner.

@@ -8,11 +8,13 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/ubermuda/boardie/internal/app"
 	"github.com/ubermuda/boardie/internal/config"
+	"github.com/ubermuda/boardie/internal/core"
 )
 
 type seats struct{ Seats, Left int }
@@ -64,9 +66,9 @@ func TestSeats(t *testing.T) {
 	ann := in.newTeam("Ann")
 	same(t, in.left(), seats{3, 2})
 
-	// An invite keeps no seat, but does count for whoever sent it.
+	// An invite takes a seat, which coming in keeps.
 	bo, code := ann.invite("Bo")
-	same(t, in.left(), seats{3, 2})
+	same(t, in.left(), seats{3, 1})
 	ann.fails(409, "POST", "/api/v1/invites", obj{"name": "Cy"})
 	in.come(code, "Bo")
 	same(t, in.left(), seats{3, 1})
@@ -74,109 +76,96 @@ func TestSeats(t *testing.T) {
 	ann.ok("DELETE", "/api/v1/people/"+bo, nil, nil)
 	same(t, in.left(), seats{3, 2})
 
-	cy, late := ann.invite("Cy")
-	in.newTeam("Dee")
+	cy, _ := ann.invite("Cy")
 	eve := in.newTeam("Eve")
 	same(t, in.left(), seats{3, 0})
-	var ask struct{ Full bool }
-	in.from(home).ok("GET", "/api/v1/invites/"+late, nil, &ask)
-	same(t, ask.Full, true)
-	in.from(home).fails(409, "POST", "/api/v1/invites/"+late+"/join", obj{"name": "Cy", "email": "cy@example.com", "password": password})
-	select {
-	case m := <-in.mails:
-		t.Fatal("an email was sent for nothing: ", m)
-	default:
-	}
-	ann.fails(409, "POST", "/api/v1/people/"+cy+"/invite", nil)
 	eve.fails(409, "POST", "/api/v1/invites", obj{"name": "Flo"})
 	if _, err := in.addTeam("Gus"); err == nil {
 		t.Fatal("a team was added without a seat")
 	}
 
-	// Those who are in stay when there are fewer, and the link works again once there are more.
+	// A new link for the same person takes no other seat. It works without one left, also when
+	// there are fewer than people, and nobody has to leave.
+	code = ann.again(cy)
 	in.seats(1)
 	same(t, in.left(), seats{1, 0})
 	same(t, eve.session().State, "open")
+	in.come(code, "Cy")
+	same(t, in.left(), seats{1, 0})
+
+	// Taking an invite back frees its seat, and so does its end.
 	in.seats(4)
-	in.from(home).ok("GET", "/api/v1/invites/"+late, nil, &ask)
-	in.come(late, "Cy")
+	flo, _ := eve.invite("Flo")
 	same(t, in.left(), seats{4, 0})
+	eve.ok("DELETE", "/api/v1/people/"+flo, nil, nil)
+	same(t, in.left(), seats{4, 1})
+	flo, _ = eve.invite("Flo")
+	ended := time.Now().Add(-2 * time.Minute)
+	if err := in.app.DB.SetInvite(t.Context(), core.ID(flo), []byte("flo"), &ended); err != nil {
+		t.Fatal(err)
+	}
+	same(t, in.left(), seats{4, 1})
+	in.link("Gus")
+	eve.fails(409, "POST", "/api/v1/people/"+flo+"/invite", nil)
+	in.seats(5)
+	eve.again(flo)
+	same(t, in.left(), seats{5, 0})
 }
 
-// Two people of different teams ask for the last seat at the same moment.
+func (c *client) again(person string) (code string) {
+	var v struct{ URL string }
+	c.ok("POST", "/api/v1/people/"+person+"/invite", nil, &v)
+	return v.URL[strings.LastIndex(v.URL, "/")+1:]
+}
+
+// second is another server on the same database.
+func (in *install) second() *app.App {
+	in.t.Helper()
+	a, err := app.New(in.t.Context(), in.app.Config, "test")
+	if err != nil {
+		in.t.Fatal(err)
+	}
+	in.t.Cleanup(a.Close)
+	return a
+}
+
+// People of different teams are invited at the same moment, on two servers.
 func TestLastSeatGoesToOne(t *testing.T) {
 	in := shared(t)
-	const n = 8
 	in.seats(3)
-	bodies, codes := make([]obj, n), make([]string, n)
-	for i := range n {
-		name := string(rune('A'+i)) + "da"
-		codes[i] = in.link(name)
-		bodies[i] = obj{"name": name, "email": name + "@example.com", "password": password}
-		in.from(outside).ok("POST", "/api/v1/invites/"+codes[i]+"/join", bodies[i], nil)
-		bodies[i]["emailCode"] = in.code(name + "@example.com")
-	}
+	servers := []*app.App{in.app, in.second()}
 	var wg sync.WaitGroup
-	got := make([]int, n)
-	for i := range n {
-		c := in.from("203.0.113." + string(rune('1'+i)))
-		req := c.request("POST", "/api/v1/invites/"+codes[i]+"/join", bodies[i])
+	var got atomic.Int32
+	for i := range 16 {
 		wg.Go(func() {
-			res, err := c.http.Do(req)
-			if err != nil {
+			_, _, err := servers[i%2].Access.AddTeam(t.Context(), string(rune('A'+i))+"da")
+			if err == nil {
+				got.Add(1)
+			} else if core.KindOf(err) != core.KindConflict {
 				t.Error(err)
-				return
 			}
-			res.Body.Close()
-			got[i] = res.StatusCode
 		})
 	}
 	wg.Wait()
-	in409, ok := 0, 0
-	for _, status := range got {
-		switch status {
-		case 200, 201:
-			ok++
-		case 409:
-			in409++
-		}
-	}
-	if ok != 3 || in409 != n-3 {
-		t.Fatalf("not exactly 3 came in: %v", got)
-	}
+	same(t, got.Load(), 3)
 	same(t, in.left(), seats{3, 0})
 }
 
-// Somebody who comes in waits for whoever is changing the seats, and then counts again.
-func TestComingInWaitsForTheSeats(t *testing.T) {
+// Inviting waits for whoever is changing the seats, and then counts again.
+func TestInvitingWaitsForTheSeats(t *testing.T) {
 	in := shared(t)
 	in.seats(1)
-	c, code, body := in.from(outside), in.link("Ann"), obj{"name": "Ann", "email": "ann@example.com", "password": password}
-	c.ok("POST", "/api/v1/invites/"+code+"/join", body, nil)
-	body["emailCode"] = in.code("ann@example.com")
-	req := c.request("POST", "/api/v1/invites/"+code+"/join", body)
-	answered := make(chan int, 1)
+	done := make(chan error, 1)
 	// Such as "boardie seats", or a second server.
-	other, err := app.New(t.Context(), in.app.Config, "test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer other.Close()
-	err = other.Beta.SetSeats(t.Context(), func(*int) (*int, error) {
+	err := in.second().Beta.SetSeats(t.Context(), func(*int) (*int, error) {
 		go func() {
-			res, err := c.http.Do(req)
-			if err != nil {
-				t.Error(err)
-				answered <- 0
-				return
-			}
-			res.Body.Close()
-			answered <- res.StatusCode
+			_, _, err := in.app.Access.AddTeam(t.Context(), "Ann")
+			done <- err
 		}()
 		select {
-		case status := <-answered:
-			t.Errorf("didn't wait: %d", status)
-			answered <- status
+		case err := <-done:
+			t.Errorf("didn't wait: %v", err)
+			done <- err
 		case <-time.After(time.Second):
 		}
 		return new(int), nil
@@ -184,7 +173,9 @@ func TestComingInWaitsForTheSeats(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	same(t, <-answered, http.StatusConflict)
+	if err := <-done; core.KindOf(err) != core.KindConflict {
+		t.Fatal("invited without a seat: ", err)
+	}
 	same(t, in.left(), seats{0, 0})
 }
 
@@ -220,7 +211,7 @@ func TestSeatsAreLive(t *testing.T) {
 		t.Fatal("the stream ended", lines.Err())
 	}
 	expect(seats{2, 2})
-	in.newTeam("Ann")
+	in.link("Ann")
 	expect(seats{2, 1})
 	in.seats(50)
 	expect(seats{50, 49})

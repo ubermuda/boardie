@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it } from 'vitest'
-import { anyKept, forget, keep, keepDescription, kept, keptDescription, settle } from './drafts'
+import { anyKept, belong, forget, keep, keepDescription, kept, keptDescription, settle } from './drafts'
 
 beforeEach(() => localStorage.clear())
 
@@ -19,6 +19,15 @@ it('keeps a changed description with the one it started from', () => {
   expect(keptDescription('1', 'Old')).toEqual(['', 'Old'])
   keepDescription('1', 'Old', 'Old')
   expect(keptDescription('1', 'Old')).toBeUndefined()
+})
+
+it('keeps them for whoever wrote them, and for nobody else', () => {
+  keep('c1', 'A') // from before it was known whose they are
+  belong('ann')
+  belong('ann')
+  expect(kept('c1')).toBe('A')
+  belong('bob')
+  expect(anyKept()).toBe(false)
 })
 
 it('forgets all of them, and nothing else', () => {

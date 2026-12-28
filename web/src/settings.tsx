@@ -577,7 +577,7 @@ function AddPassword({ first, close, leave, done }: { /** What only works with a
   if (link.waiting) return <Wait />
   return (
     <Box close={close} leave={leave}>
-      <p>{sent ? codeSent(email) : link.code ? chooseAgain : first ? 'First add an email and password for yourself, so that you can still get in. Your choice is saved with them.' : 'With these you can sign in from any network. From then on, each new device asks for them, also on your local network.'}</p>
+      <p>{sent ? codeSent(email) : link.code ? chooseAgain : first ? 'First add an email and password for yourself, so that you can still get in. Your choice is saved with them.' : session.value.teams ? 'With these you can sign in too.' : 'With these you can sign in from any network. From then on, each new device asks for them, also on your local network.'}</p>
       <form class="stack" onSubmit={(e) => { e.preventDefault(); save() }}>
         {sent ? <EmailCode value={code} set={setCode} again={() => add()} /> : <><Email value={email} set={setEmail} first /><Password value={password} set={setPassword} fresh /></>}
         {alert}

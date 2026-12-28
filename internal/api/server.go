@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -135,6 +136,9 @@ func (s *Server) register(r chi.Router) {
 	c.OpenAPIPath = "/api/openapi"
 	c.Info.Description = apiIntro
 	c.Tags = apiTags
+	if s.Config.Teams {
+		c.Tags = slices.DeleteFunc(slices.Clone(apiTags), func(t *huma.Tag) bool { return t.Name == inUpdates })
+	}
 	c.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
 		"key": {Type: "http", Scheme: "bearer", Description: "A key from Settings, under Agents and scripts."},
 	}
@@ -150,7 +154,9 @@ func (s *Server) register(r chi.Router) {
 	s.leavingRoutes(v1)
 	s.agentRoutes(v1)
 	s.approvalRoutes(v1)
-	s.updateRoutes(v1)
+	if !s.Config.Teams {
+		s.installRoutes(v1)
+	}
 	s.betaRoutes(v1)
 }
 

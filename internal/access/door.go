@@ -37,11 +37,11 @@ func (s *Service) asInviter(ctx context.Context, asOwner func(context.Context) (
 }
 
 // mayManage returns an error when somebody isn't theirs to remove, or to make a new link for.
-func mayManage(a core.Actor, p Person) error {
+func (s *Service) mayManage(a core.Actor, p Person) error {
 	if a.PersonID == a.OwnerID || p.By(a.PersonID) && p.Invited() {
 		return nil
 	}
-	return core.Forbidden("Only the owner of this Boardie can do that.")
+	return s.notOwner()
 }
 
 // inviteLeft returns an error when the actor can't invite anybody else. Whoever was removed

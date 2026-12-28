@@ -2,6 +2,7 @@
 import { Trash2 } from 'lucide'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { call, get } from './api'
+import { Choose } from './choose'
 import { forget } from './drafts'
 import { Box, Password, Tick, useForm, Vouch } from './settings'
 import { session } from './store'
@@ -24,7 +25,7 @@ export function Farewell() {
 }
 
 function Delete({ close }: { close: () => void }) {
-  const { hasPassword, trusted } = session.value.person!, [is, set] = useState<Leaving | null>(null), [password, setPassword] = useState(''), [forgetName, setForget] = useState(false)
+  const { hasPassword, trusted } = session.value.person!, [is, set] = useState<Leaving | null>(null), [password, setPassword] = useState(''), [forgetName, setForget] = useState(false), [admins, setAdmins] = useState<Record<string, string>>({})
   const { send, busy, setError, alert } = useForm()
   useEffect(() => { get<Leaving>('/me/leaving').then(set, () => setError('This couldn’t be loaded. Close it and try again.')) }, [])
   if (!trusted) return <Box close={close}><Vouch /></Box>
@@ -32,14 +33,14 @@ function Delete({ close }: { close: () => void }) {
   const { deleted, passed, invited } = is, stays = is.stay + passed.length > 0
   const go = async (e: Event) => {
     e.preventDefault()
-    if (await send(() => call('POST', '/me/delete', { password, forgetName }))) { forget(); location.assign('/') }
+    if (await send(() => call('POST', '/me/delete', { password, forgetName, admins }))) { forget(); location.assign('/') }
   }
   return (
     <Box close={close}>
       <div class="md"><ul>
         <li>Your {hasPassword && 'email address, password, '}picture, agents, and scripts are deleted right away. There is no way back.</li>
         {deleted.length > 0 && <li>{deleted.length > 1 ? 'These boards are' : 'This board is'} deleted, because nobody else is on {deleted.length > 1 ? 'them' : 'it'}: <strong>{list(deleted)}</strong>.</li>}
-        {passed.map((p, i) => <li key={i}>{p.to} becomes an admin of <strong>{p.board}</strong>.</li>)}
+        {passed.map(({ id, board, to }) => <li key={id}>{to[1] ? <>New admin of <strong>{board}</strong>: <Choose plain label={`New admin of ${board}`} value={admins[id] ?? to[0]!.id} options={to} pick={(p) => setAdmins({ ...admins, [id]: p })} /></> : <>{to[0]!.name} becomes an admin of <strong>{board}</strong>.</>}</li>)}
         {stays && <li>What you wrote on the boards of others stays there.</li>}
         {invited.length > 0 && <li>{list(invited)} can’t come in with your link any more.</li>}
       </ul></div>

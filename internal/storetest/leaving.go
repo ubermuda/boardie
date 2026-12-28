@@ -2,6 +2,7 @@ package storetest
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -28,6 +29,9 @@ func testDepart(t *testing.T, f *fixture) {
 	must(f.s.SetPerson(linda, passed, two, core.Write))(t)
 	must(f.s.SetPerson(linda, passed, noor, core.Admin))(t)
 	ok(t, f.s.ArchiveBoard(linda, passed))
+	chosen := must(f.s.CreateBoard(linda, boards.NewBoard{Name: "Chosen"}))(t).ID
+	must(f.s.SetPerson(linda, chosen, f.owner, core.Read))(t)
+	must(f.s.SetPerson(linda, chosen, two, core.Write))(t)
 
 	// Everything that names her, and some that only looks like it.
 	c, other := f.add(t, todo, "a"), f.add(t, todo, "for Linda")
@@ -47,26 +51,54 @@ func testDepart(t *testing.T, f *fixture) {
 		if x.Deleted {
 			s += " deleted"
 		}
-		if x.Next != nil {
-			s += " to " + x.Next.Name
+		for _, m := range x.Next {
+			s += " to " + m.Name
 		}
 		got = append(got, s)
 	}
-	equal(t, strings.Join(got, ", "), "Alone deleted, Passed to Rita, Work")
+	equal(t, strings.Join(got, ", "), "Alone deleted, Chosen to Rita to "+fates[1].Next[1].Name+", Passed to Rita to "+fates[1].Next[1].Name+", Work")
 
-	fails(t, f.s.Depart(bot), core.KindForbidden)
+	fails(t, f.s.Depart(bot, nil), core.KindForbidden)
 	a, _ := core.ActorFrom(linda)
 	a.Name, a.Person = "Nobody", "Nobody"
-	ok(t, f.s.Depart(core.WithActor(linda, a)))
+	leaving := core.WithActor(linda, a)
+	for _, not := range []core.ID{noor, one, core.NewID()} { // who isn't in, who leaves, and nobody
+		fails(t, f.s.Depart(leaving, map[core.ID]core.ID{chosen: not}), core.KindConflict)
+	}
+	must(f.s.Board(linda, alone))(t)                                                  // nothing happened yet
+	ok(t, f.s.Depart(leaving, map[core.ID]core.ID{chosen: f.owner, v.Board.ID: two})) // the last one has an admin
 	ok(t, f.db.RemovePerson(f.ctx, one, core.Now()))
 	ok(t, f.s.Rename(linda, "Nobody"))
 	ok(t, f.db.RenameRemoved(f.ctx, one, "Nobody"))
+	fails(t, second(f.s.CreateBoard(linda, boards.NewBoard{Name: "Late"})), core.KindUnauthorized)
+
+	events, _, err := f.db.Since(f.ctx, f.owner, 0, 1000, 1<<20)
+	ok(t, err)
+	theirs := strings.NewReplacer("Linda says hi", "", "“for Linda”", "", `"title":"for Linda"`, "") // what people wrote
+	named := 0
+	for _, e := range events {
+		raw := theirs.Replace(string(must(json.Marshal(e))(t)))
+		if strings.Contains(raw, "Linda") {
+			t.Errorf("event %d still has her name: %s", e.Seq, raw)
+		}
+		named += strings.Count(raw, "Nobody")
+	}
+	if named < 10 {
+		t.Errorf("only %d places have the new name", named)
+	}
 
 	fails(t, second(f.s.Board(f.ctx, alone)), core.KindNotFound)
 	people := must(f.db.BoardPeople(f.ctx, passed))(t)
 	equal(t, len(people), 3)
 	for _, p := range people {
 		equal(t, p.Role, map[core.ID]core.Role{f.owner: core.Read, two: core.Admin, noor: core.Admin}[p.ID])
+	}
+	for board, role := range map[core.ID]core.Role{chosen: core.Write, v.Board.ID: core.Read} {
+		people := must(f.db.BoardPeople(f.ctx, board))(t)
+		equal(t, len(people), 2)
+		for _, p := range people {
+			equal(t, p.Role, map[core.ID]core.Role{f.owner: core.Admin, two: role}[p.ID])
+		}
 	}
 	card := must(f.s.Card(f.ctx, c.ID))(t)
 	if card.Card.Assignee != nil {

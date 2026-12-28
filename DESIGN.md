@@ -752,7 +752,8 @@ sharp corner on the faces in comments was tried and dropped.
   circle is darker, and the arrow keys move it too.
 - *Your data* and *Delete your account* are the last rows of *You*. The form to delete lists what
   happens to each board before it asks for the password, and only the lines that are true for
-  that person. The download is next to the red button.
+  that person. The download is next to the red button. ★ Where several people
+  could become the admin of a board, their line has a menu, with one already chosen.
 - An invite is a plain address to send to somebody, and is only shown once.
 - In a hosted beta (ADR-023), where the number of people is limited, the pages call a place a
   *spot*.

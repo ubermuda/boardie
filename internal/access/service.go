@@ -57,7 +57,7 @@ type Boards interface {
 	TakeBack(ctx context.Context, agent core.ID) error
 	// Fates says what Depart does to each board of a person. Depart is for the actor.
 	Fates(ctx context.Context, person core.ID) ([]boards.Fate, error)
-	Depart(ctx context.Context) error
+	Depart(ctx context.Context, admins map[core.ID]core.ID) error
 	// Rename replaces the actor's name where they did something, or are named.
 	Rename(ctx context.Context, name string) error
 }

@@ -61,7 +61,7 @@ func (s *Service) leaving(ctx context.Context, a core.Actor) (v Leaving, err err
 		switch {
 		case f.Deleted:
 			v.Deleted = append(v.Deleted, f.Board)
-		case f.Next != nil:
+		case len(f.Next) > 0:
 			v.Passed = append(v.Passed, f)
 		default:
 			v.Stay++
@@ -72,8 +72,9 @@ func (s *Service) leaving(ctx context.Context, a core.Actor) (v Leaving, err err
 
 // DeleteMe deletes the account of the actor, who enters their password again when they have
 // one. What they wrote on the boards of others stays there. With forget, so does their name.
+// Admins has who becomes the admin of a board, where they don't want it to be the first of its Next.
 // When nobody else on their team ever came in, the team goes with everything it has.
-func (s *Service) DeleteMe(ctx context.Context, password string, forget bool) error {
+func (s *Service) DeleteMe(ctx context.Context, password string, forget bool, admins map[core.ID]core.ID) error {
 	a, err := core.ActorFrom(ctx)
 	if err != nil {
 		return err
@@ -124,7 +125,7 @@ func (s *Service) DeleteMe(ctx context.Context, password string, forget bool) er
 			me.Name, me.Person, me.Picture = Somebody, Somebody, ""
 		}
 		as := core.WithActor(ctx, me)
-		if err := s.boards.Depart(as); err != nil {
+		if err := s.boards.Depart(as, admins); err != nil {
 			return err
 		}
 		if err := s.store.RemovePerson(ctx, p.ID, core.Now()); err != nil {

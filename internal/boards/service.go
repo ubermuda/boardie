@@ -536,6 +536,12 @@ func (s *Service) CreateBoard(ctx context.Context, n NewBoard) (b Board, err err
 				return err
 			}
 		}
+		// They may have left while this waited.
+		if _, err := s.store.PersonRef(ctx, w.owner, w.person); core.KindOf(err) == core.KindNotFound {
+			return core.Unauthorized("Sign in first.")
+		} else if err != nil {
+			return err
+		}
 		b = Board{ID: id, Code: code, Name: name, Color: n.Color, CreatedAt: core.Now()}
 		w.board, w.role = b.ID, core.Admin
 		if err := s.store.InsertBoard(ctx, w.owner, b); err != nil {

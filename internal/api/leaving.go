@@ -25,8 +25,14 @@ type Leaving struct {
 }
 
 type Passed struct {
-	Board string `json:"board"`
-	To    string `json:"to" doc:"Who becomes an admin"`
+	ID    core.ID `json:"id" doc:"Of the board"`
+	Board string  `json:"board"`
+	To    []Heir  `json:"to" doc:"Who can become an admin. It is the first one, unless you choose another"`
+}
+
+type Heir struct {
+	ID   core.ID `json:"id"`
+	Name string  `json:"name"`
 }
 
 func (s *Server) leavingRoutes(api huma.API) {
@@ -72,7 +78,11 @@ func (s *Server) leavingRoutes(api huma.API) {
 				out.Deleted = append(out.Deleted, b.Name)
 			}
 			for _, f := range v.Passed {
-				out.Passed = append(out.Passed, Passed{f.Board.Name, f.Next.Name})
+				p := Passed{ID: f.Board.ID, Board: f.Board.Name}
+				for _, m := range f.Next {
+					p.To = append(p.To, Heir{m.ID, m.Name})
+				}
+				out.Passed = append(out.Passed, p)
 			}
 			for _, p := range v.Invited {
 				out.Invited = append(out.Invited, p.Name)
@@ -82,11 +92,12 @@ func (s *Server) leavingRoutes(api huma.API) {
 	do(api, s.slow(operation("POST", "/me/delete", "delete-me", inPeople, "Delete your account", "For good, and at once: your email address, password, picture, agents and scripts, and the boards that nobody else is on. What you wrote on the boards of others stays. When nobody else is on your team, everything goes. Only for people."), tries),
 		func(ctx context.Context, in *struct {
 			Body struct {
-				Password string `json:"password,omitempty" maxLength:"1000" doc:"Needed when you have one"`
-				Forget   bool   `json:"forgetName,omitempty" doc:"Also replace your name next to what stays"`
+				Password string              `json:"password,omitempty" maxLength:"1000" doc:"Needed when you have one"`
+				Forget   bool                `json:"forgetName,omitempty" doc:"Also replace your name next to what stays"`
+				Admins   map[core.ID]core.ID `json:"admins,omitempty" doc:"Who becomes the admin of a board that only you are an admin of: the ID of the board, and that of the person"`
 			}
 		}) error {
-			if err := s.Access.DeleteMe(ctx, in.Body.Password, in.Body.Forget); err != nil {
+			if err := s.Access.DeleteMe(ctx, in.Body.Password, in.Body.Forget, in.Body.Admins); err != nil {
 				return err
 			}
 			return s.signOut(ctx)

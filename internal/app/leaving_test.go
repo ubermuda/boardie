@@ -7,7 +7,9 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -140,8 +142,11 @@ func TestOneDownloadAtATime(t *testing.T) {
 
 type leaving struct {
 	Deleted, Invited []string
-	Passed           []struct{ Board, To string }
-	Stay             int
+	Passed           []struct {
+		ID, Board string
+		To        []struct{ ID, Name string }
+	}
+	Stay int
 }
 
 func TestDeleteYourAccount(t *testing.T) {
@@ -156,16 +161,17 @@ func TestDeleteYourAccount(t *testing.T) {
 
 	var is leaving
 	v.other.ok("GET", "/api/v1/me/leaving", nil, &is)
-	if is.Stay != 1 || !slices.Equal(is.Deleted, []string{"Alone"}) || len(is.Passed) != 1 || is.Passed[0].To != "zebra Ann" || len(is.Invited) != 0 {
+	if is.Stay != 1 || !slices.Equal(is.Deleted, []string{"Alone"}) || len(is.Passed) != 1 || is.Passed[0].ID != passed.Board.ID || is.Passed[0].To[0].Name != "zebra Ann" || len(is.Invited) != 0 {
 		t.Fatalf("%+v", is)
 	}
 	v.other.fails(422, "POST", "/api/v1/me/delete", obj{})
 	v.other.fails(422, "POST", "/api/v1/me/delete", obj{"password": "wrong password"})
+	v.other.fails(409, "POST", "/api/v1/me/delete", obj{"password": password, "admins": obj{passed.Board.ID: nothing}})
 	bot.fails(403, "POST", "/api/v1/me/delete", obj{"password": password})
 	second := in.from(outside)
 	second.ok("POST", "/api/v1/session", obj{"email": "zebra.Bo@example.com", "password": password}, nil)
 	live := second.follow("")
-	v.other.ok("POST", "/api/v1/me/delete", obj{"password": password, "forgetName": true}, nil)
+	v.other.ok("POST", "/api/v1/me/delete", obj{"password": password, "forgetName": true, "admins": obj{passed.Board.ID: v.ids["owner"]}}, nil)
 
 	for _, c := range []*client{v.other, second, bot} {
 		c.fails(401, "GET", "/api/v1/boards", nil)
@@ -189,6 +195,38 @@ func TestDeleteYourAccount(t *testing.T) {
 	if !strings.Contains(string(card), "bye") || !strings.Contains(string(card), "Someone who left") || strings.Contains(string(card), "zebra Bo") {
 		t.Fatalf("%s", card)
 	}
+	kept := v.owner.follow("?after=0")
+	for e := next(t, kept); ; e = next(t, kept) {
+		if strings.Contains(e.data, "zebra Bo") {
+			t.Fatalf("%s", e.data)
+		}
+		if strings.Contains(e.data, `"person.removed"`) {
+			break
+		}
+	}
+}
+
+// Whoever sends invites while they leave, or while their team is deleted, leaves none behind.
+func TestInvitesWhileLeaving(t *testing.T) {
+	in := shared(t)
+	in.seats(100)
+	left := in.left().Left
+	for range 3 {
+		ann := in.newTeam("Ann")
+		id := core.ID(ann.session().Person.ID)
+		var all sync.WaitGroup
+		for i := range 12 {
+			all.Go(func() { ann.send("POST", "/api/v1/invites", obj{"name": "Guest " + strconv.Itoa(i)}) })
+		}
+		if err := in.app.Access.DeleteTeam(t.Context(), id); err != nil {
+			t.Fatal(err)
+		}
+		all.Wait()
+		if _, people, err := in.app.Access.Team(t.Context(), string(id)); core.KindOf(err) != core.KindNotFound {
+			t.Fatal(people, err)
+		}
+	}
+	same(t, in.left().Left, left)
 }
 
 func TestTheOwnerOfAnInstallStays(t *testing.T) {

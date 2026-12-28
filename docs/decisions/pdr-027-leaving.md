@@ -19,7 +19,8 @@ could get their boards out in one go.
   on the server and it can be larger than the memory. One person gets one at a time.
 - **Deleting an account is at once and for good**: the email address, password, picture, agents,
   and when the person was last there. Boards that nobody else is on are deleted. Where the
-  person was the only admin, somebody else on the board becomes one, those who can write first.
+  person was the only admin, somebody else on the board becomes one. Those who can write come
+  first, then who has been there longest, and the person can choose somebody else.
 - **What the person wrote on the boards of others stays**, because it is part of the work of
   those people. The person can have their name replaced there with "Someone who left".
 - **The form is about boards and never about teams.** People share boards. A team, where a server

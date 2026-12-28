@@ -174,6 +174,10 @@ func size(events []core.Event) (n int) {
 // hold the old ones, so it returns others.
 func forget(events, later []core.Event) []core.Event {
 	for _, l := range later {
+		if l.Type == "person.removed" {
+			events = nil // their name can be another one now, so the earlier ones are read again
+			continue
+		}
 		if !l.Deletes() {
 			continue
 		}

@@ -101,6 +101,26 @@ func (d *DB) RenameEverywhere(ctx context.Context, owner, person core.ID, name s
 				return err
 			}
 		}
+		// Also in the events of the last days, a few at a time because some can be large.
+		for seq, more := int64(0), true; more; {
+			rows, err := q.EventsSince(ctx, db.EventsSinceParams{OwnerID: owner, Seq: seq, Limit: 500, Size: 1 << 20})
+			if err != nil {
+				return err
+			}
+			more = len(rows) > 0
+			for _, p := range rows {
+				var now []byte
+				if now, seq, err = boards.RenameEvent([]byte(p), person, name, lines); err != nil {
+					return err
+				}
+				if now == nil {
+					continue
+				}
+				if err := q.UpdateEvent(ctx, db.UpdateEventParams{Payload: string(now), OwnerID: owner, Seq: seq}); err != nil {
+					return err
+				}
+			}
+		}
 		return nil
 	})
 }

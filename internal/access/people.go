@@ -108,6 +108,12 @@ func (s *Service) add(ctx context.Context, owner core.ID, f Face, invite []byte,
 		}
 		var invitedBy *core.ID
 		if by != nil {
+			// They may have left while this waited.
+			if _, err := s.store.PersonOf(ctx, owner, by.PersonID); core.KindOf(err) == core.KindNotFound {
+				return core.Unauthorized("Sign in first.")
+			} else if err != nil {
+				return err
+			}
 			if err := s.inviteLeft(ctx, *by); err != nil {
 				return err
 			}

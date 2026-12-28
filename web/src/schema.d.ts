@@ -1773,6 +1773,10 @@ export interface components {
             password: string;
         };
         "Delete-meRequest": {
+            /** @description Who becomes the admin of a board that only you are an admin of: the ID of the board, and that of the person */
+            admins?: {
+                [key: string]: string;
+            };
             /** @description Also replace your name next to what stays */
             forgetName?: boolean;
             /** @description Needed when you have one */
@@ -1914,6 +1918,10 @@ export interface components {
             /** @description Sorts the cards of a list, compared byte by byte */
             position: string;
             title: string;
+        };
+        Heir: {
+            id: string;
+            name: string;
         };
         HistoryEntry: {
             actor: components["schemas"]["ActorRef"];
@@ -2086,8 +2094,10 @@ export interface components {
         };
         Passed: {
             board: string;
-            /** @description Who becomes an admin */
-            to: string;
+            /** @description Of the board */
+            id: string;
+            /** @description Who can become an admin. It is the first one, unless you choose another */
+            to: components["schemas"]["Heir"][];
         };
         PersonRef: {
             /**
@@ -2467,6 +2477,7 @@ export type Face = components['schemas']['Face'];
 export type ForgotPasswordRequest = components['schemas']['Forgot-passwordRequest'];
 export type Found = components['schemas']['Found'];
 export type FoundCard = components['schemas']['FoundCard'];
+export type Heir = components['schemas']['Heir'];
 export type HistoryEntry = components['schemas']['HistoryEntry'];
 export type Invite = components['schemas']['Invite'];
 export type Invited = components['schemas']['Invited'];

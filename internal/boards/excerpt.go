@@ -23,7 +23,10 @@ var (
 )
 
 // excerpt is the start of a text on one line, without its Markdown.
-func excerpt(text string) string {
+func excerpt(text string) string { return excerptOf(text, maxExcerpt) }
+
+// excerptOf is the same with a length of its own.
+func excerptOf(text string, most int) string {
 	cut := len(text) > maxRead
 	if cut {
 		text = strings.ToValidUTF8(text[:maxRead], "")
@@ -35,8 +38,8 @@ func excerpt(text string) string {
 	text = boldMark.ReplaceAllString(text, "")
 	text = softMark.ReplaceAllString(text, "$1$2$3")
 	r := []rune(strings.Join(strings.Fields(text), " "))
-	if len(r) > maxExcerpt {
-		r, cut = r[:maxExcerpt], true
+	if len(r) > most {
+		r, cut = r[:most], true
 	}
 	if cut && len(r) > 0 {
 		return strings.TrimRight(string(r), " ,.;:") + "…"

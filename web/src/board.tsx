@@ -2,7 +2,7 @@ import { Bar, Page } from './bar'
 import { Component, type JSX } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { signal, useComputed } from '@preact/signals'
-import { Archive, ArrowLeft, ArrowRight, Clock, Eye, Share as Out, Users } from 'lucide'
+import { Archive, ArrowLeft, ArrowRight, CircleCheck, Clock, Eye, Share as Out, Users } from 'lucide'
 import { archiveCard, archiveList, boardColors, createCard, createList, listColors, moveCard, moveList, renameCard, updateBoard, updateList } from './actions'
 import { cardContext, CardMenu, cardMenu, held, menuAt } from './cardmenu'
 import { cancel, drag, dropped, ghost, missed, over, press } from './drag'
@@ -17,7 +17,7 @@ import { toast } from './toast'
 import type { Card, List } from './types'
 import { Act, By, Check, Clip, Cog, Dots, Edit, focus, Fold, Heads, icon, later, list as names, Mark, nameOf, others, plural, Plus, Pop, question, saving, Seg, Speech, State, Text, useDraft, useLeave, Wait } from './ui'
 
-const Past = icon(Clock), Box = icon(Archive), Give = icon(Out), Group = icon(Users), Look = icon(Eye, 14), Left = icon(ArrowLeft), Right = icon(ArrowRight)
+const Finished = icon(CircleCheck), Past = icon(Clock), Box = icon(Archive), Give = icon(Out), Group = icon(Users), Look = icon(Eye, 14), Left = icon(ArrowLeft), Right = icon(ArrowRight)
 const Share = later(() => import('./rest').then((m) => m.Share))
 const reads = () => role.value === 'read'
 
@@ -186,6 +186,8 @@ function ListMenu({ list: l, index, last, collapse }: { list: List; index: numbe
         <Seg label="Count" options={[{ id: 'cards', label: 'Cards' }, { id: 'days', label: 'Days' }]} value={l.showDays ? 'days' : 'cards'} pick={(id) => updateList(l.id, { showDays: id === 'days' })} />
       </div>
       <p class="hint" style="margin:6px 0 8px">Older cards are hidden, not archived.</p>
+      <button class="item" role="switch" aria-checked={l.done} onClick={() => updateList(l.id, { done: !l.done })}><Finished />Cards here are done<span class="switch"><span /></span></button>
+      <p class="hint" style="margin:2px 0 8px">They no longer wait in “For you”.</p>
       <div class="abreast">
         <button class="item" disabled={!index} onClick={() => moveList(l.boardId, l.id, index - 1)}><Left />Move left</button>
         <button class="item" disabled={last} onClick={() => moveList(l.boardId, l.id, index + 1)}><Right />Move right</button>

@@ -81,7 +81,8 @@ Ask your person for a key from {{.URL}}/settings/agents, and send it with every 
 curl {{.URL}}/api/v1/boards -H "Authorization: Bearer $BOARDIE_KEY"
 ```
 
-`PATCH /cards` changes several cards in one request, and `GET /cards` finds them.
+`PATCH /cards` changes several cards in one request, `GET /cards` finds them, and
+`GET /cards/assigned` has those assigned to you.
 
 ## Ask your person for several things with a checklist
 
@@ -128,6 +129,10 @@ boardie card move HOME-42 --list Waiting --comment "Which of the two colors do y
 
 A card has one assignee. If somebody else has it, leave it with them and ask in the comment.
 When you go on with it after the answer, take it back by assigning it to `me`, which is you.
+
+`assigned_cards`, or `boardie card assigned`, shows the cards you have on all boards. For your
+person, they are on the page "For you". A list can be marked as one where the cards are done,
+whatever its name is. Your person no longer sees those there, so you can leave them assigned.
 
 ## Notice what people do soon
 

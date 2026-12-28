@@ -7,7 +7,7 @@ import { ApiError, call, get, Unreachable, type Answer, changing } from './api'
 import { numberOf } from './codes'
 import { folded } from './folds'
 import { path } from './router'
-import type { ActorRef, Agent, Attachment, Board, BoardSummary, BoardView, Card, CardView, Checklist, Comment, Event, HistoryEntry, Item, LatestCards, Link, List, Me, Member, Older, PersonRef, Role, Session, Sign, Somebody } from './types'
+import type { ActorRef, Agent, Assigned, Attachment, Board, BoardSummary, BoardView, Card, CardView, Checklist, Comment, Event, HistoryEntry, Item, LatestCards, Link, List, Me, Member, Older, PersonRef, Role, Session, Sign, Somebody } from './types'
 
 type Row = { id: string }
 type Table<T extends Row> = Map<string, T>
@@ -33,6 +33,7 @@ const cards = new Map<string, CardBase>()
 let summaries: BoardSummary[] | null = null
 let agents: Agent[] | null = null
 let people: Somebody[] | null = null
+let assigned: Assigned | null = null
 let recent: Event[] = [] // replayed over snapshots that are older than the stream
 let seen = 0 // last event received
 const tick = signal(0)
@@ -166,6 +167,8 @@ export const loadBoards = () => summaries && !summariesStale ? Promise.resolve()
   try { summaries = await get<BoardSummary[]>('/boards') } catch (e) { summariesStale = true; throw e }
   changed()
 })
+/** The cards the person has, on all boards. The bar shows how many, so this is always kept fresh. */
+export const loadMine = () => once('mine', async () => { assigned = await get<Assigned>('/cards/assigned'); for (const e of recent) if (e.seq > assigned.seq) toMine(e); changed() })
 /** Loads something, and again once the server is back when it couldn't be reached. Returns false when it isn't there. */
 export async function until(load: () => Promise<unknown>): Promise<boolean> {
   for (;;) try { await load(); return true } catch (e) {
@@ -264,6 +267,22 @@ function tellMoves(edits: Edit[]) {
   for (const e of edits) if (e.kind === 'card' && 'set' in e && 'position' in e.set) { const list = aboutToMove.listOf(e.id); if (list) aboutToMove.tell(e.id, list) }
 }
 
+const isMe = (a: ActorRef | undefined) => !!a && mine(a)
+let mineTimer: ReturnType<typeof setTimeout>
+/** What changed on a card that is there shows at once. For all else, such as the last comment, the server is asked. */
+function toMine(e: Event) {
+  const all = assigned!, had = (id: string | undefined) => all.cards.some((c) => c.id === id)
+  let stale = had(e.cardId) || /^(board|list)\./.test(e.type) || e.type === 'card.assigned'
+  for (const c of e.changes) {
+    if (/^(person|agent)$/.test(c.kind)) stale = true
+    if (c.kind !== 'card') continue
+    const now = c.value as Card | undefined
+    stale ||= had(c.id) || isMe(now?.assignee)
+    all.cards = all.cards.flatMap((x) => x.id !== c.id ? x : now ? { ...x, ...now } : [])
+  }
+  if (stale) { clearTimeout(mineTimer); mineTimer = setTimeout(until, 200, loadMine) }
+}
+
 function apply(e: Event) {
   if (e.seq <= seen) return
   if (e.type === 'card.moved' && e.cardId) { const list = aboutToMove.listOf(e.cardId); if (list) aboutToMove.tell(e.cardId, list) }
@@ -309,6 +328,7 @@ function apply(e: Event) {
   if (e.changes.some((c) => c.kind === 'asking')) get<Session>('/session').then(({ asks }) => { session.value = { ...session.value, asks } }, () => {})
   if (/\.(archived|restored|deleted)$/.test(e.type)) archiveChanged.value++
   if (ops.value.some((o) => o.seq && o.seq <= seen)) ops.value = ops.value.filter((o) => !o.seq || o.seq > seen)
+  if (assigned) toMine(e)
   changed()
   listener.event(e)
 }
@@ -363,7 +383,7 @@ async function reset(seq: number) {
   const [b, c] = [[...boards.keys()], [...cards.keys()]]
   summariesStale = true
   const again = (load: Promise<void>, drop: () => void) => load.catch((e) => { if (e instanceof ApiError && e.status === 404) { drop(); changed() } })
-  await Promise.allSettled([...b.map((id) => again(loadBoard(id, true), () => boards.delete(id))), ...c.map((id) => again(loadCard(id, true), () => cards.delete(id))), loadBoards(), ...(agents ? [loadAgents()] : []), ...(people ? [loadPeople()] : [])])
+  await Promise.allSettled([...b.map((id) => again(loadBoard(id, true), () => boards.delete(id))), ...c.map((id) => again(loadCard(id, true), () => cards.delete(id))), loadBoards(), ...(assigned ? [loadMine()] : []), ...(agents ? [loadAgents()] : []), ...(people ? [loadPeople()] : [])])
   ops.value = ops.value.filter((o) => !o.seq || o.seq > seq)
   listener.missed()
 }
@@ -675,6 +695,11 @@ export const shownBoards = computed((): BoardSummary[] | null => {
     })
 })
 
+/** What waits for the person. A change they just made shows at once. */
+export const shownMine = computed((): Assigned | null => {
+  tick.value
+  return assigned && { ...assigned, cards: [...layer(table(assigned.cards), 'card', ops.value, () => false).values()].filter((c) => !c.archivedAt && isMe(c.assignee)) }
+})
 export const shownAgents = computed(() => { tick.value; return agents })
 export const shownPeople = computed(() => { tick.value; return people })
 
@@ -696,4 +721,4 @@ export function imagine(v: BoardView) {
 }
 
 /** For tests. */
-export const internals = { apply, keepBoard, keepCard, reset: () => { boards.clear(); cards.clear(); refs.clear(); summaries = null; agents = null; people = null; recent = []; seen = 0; ops.value = []; queue = Promise.resolve(); online.value = true; problem.value = null } }
+export const internals = { apply, keepBoard, keepCard, reset: () => { boards.clear(); cards.clear(); refs.clear(); summaries = null; agents = null; people = null; assigned = null; recent = []; seen = 0; ops.value = []; queue = Promise.resolve(); online.value = true; problem.value = null } }

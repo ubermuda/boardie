@@ -20,6 +20,7 @@ import (
 
 	"github.com/ubermuda/boardie/internal/app"
 	"github.com/ubermuda/boardie/internal/config"
+	"github.com/ubermuda/boardie/internal/core"
 	"github.com/ubermuda/boardie/internal/database/dbtest"
 )
 
@@ -75,24 +76,7 @@ func start(t *testing.T, change ...func(*config.Config)) *install {
 func startOther(t *testing.T, program, address string, c config.Config) *exec.Cmd {
 	t.Helper()
 	cmd := exec.Command(program)
-	cmd.Env = append(os.Environ(),
-		"BOARDIE_URL="+c.URL, "BOARDIE_DATABASE_URL="+c.Database, "BOARDIE_LISTEN="+address, "BOARDIE_FILES="+c.Files,
-		fmt.Sprintf("BOARDIE_MAX_UPLOAD_MB=%d", c.MaxUploadMB), fmt.Sprintf("BOARDIE_REQUESTS_PER_MINUTE=%d", c.RequestsLimit),
-		"BOARDIE_TRUSTED_PROXIES="+strings.Join(c.TrustedProxies, ","),
-		"BOARDIE_OIDC_ISSUER="+c.OIDC.Issuer, "BOARDIE_OIDC_CLIENT_ID="+c.OIDC.ClientID, "BOARDIE_OIDC_CLIENT_SECRET="+c.OIDC.ClientSecret,
-	)
-	if c.OIDC.Name != "" {
-		cmd.Env = append(cmd.Env, "BOARDIE_OIDC_NAME="+c.OIDC.Name)
-	}
-	if c.SMTP.Host != "" {
-		cmd.Env = append(cmd.Env, "BOARDIE_SMTP_HOST="+c.SMTP.Host, fmt.Sprintf("BOARDIE_SMTP_PORT=%d", c.SMTP.Port), "BOARDIE_SMTP_FROM="+c.SMTP.From)
-	}
-	if c.Releases != "" {
-		cmd.Env = append(cmd.Env, "BOARDIE_RELEASES_URL="+c.Releases)
-	}
-	if c.Gravatar != "" {
-		cmd.Env = append(cmd.Env, "BOARDIE_GRAVATAR_URL="+c.Gravatar)
-	}
+	cmd.Env = environment(address, c)
 	cmd.Stderr = t.Output()
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -107,6 +91,43 @@ func startOther(t *testing.T, program, address string, c config.Config) *exec.Cm
 	}
 	t.Fatal("the server doesn't answer")
 	return nil
+}
+
+// environment is the settings for another program.
+func environment(address string, c config.Config) []string {
+	env := append(os.Environ(),
+		"BOARDIE_URL="+c.URL, "BOARDIE_DATABASE_URL="+c.Database, "BOARDIE_LISTEN="+address, "BOARDIE_FILES="+c.Files,
+		fmt.Sprintf("BOARDIE_MAX_UPLOAD_MB=%d", c.MaxUploadMB), fmt.Sprintf("BOARDIE_REQUESTS_PER_MINUTE=%d", c.RequestsLimit),
+		"BOARDIE_TRUSTED_PROXIES="+strings.Join(c.TrustedProxies, ","), fmt.Sprintf("BOARDIE_TEAMS=%t", c.Teams),
+		"BOARDIE_OIDC_ISSUER="+c.OIDC.Issuer, "BOARDIE_OIDC_CLIENT_ID="+c.OIDC.ClientID, "BOARDIE_OIDC_CLIENT_SECRET="+c.OIDC.ClientSecret,
+	)
+	if c.OIDC.Name != "" {
+		env = append(env, "BOARDIE_OIDC_NAME="+c.OIDC.Name)
+	}
+	if c.SMTP.Host != "" {
+		env = append(env, "BOARDIE_SMTP_HOST="+c.SMTP.Host, fmt.Sprintf("BOARDIE_SMTP_PORT=%d", c.SMTP.Port), "BOARDIE_SMTP_FROM="+c.SMTP.From)
+	}
+	if c.Releases != "" {
+		env = append(env, "BOARDIE_RELEASES_URL="+c.Releases)
+	}
+	if c.Gravatar != "" {
+		env = append(env, "BOARDIE_GRAVATAR_URL="+c.Gravatar)
+	}
+	return env
+}
+
+// command runs a command of the other program, and returns the link that it prints. What it
+// says when it fails is the error.
+func (in *install) command(c config.Config, args ...string) (string, error) {
+	cmd := exec.Command(os.Getenv("BOARDIE_TEST_SERVER"), args...)
+	cmd.Env = environment(":0", c)
+	var said bytes.Buffer
+	cmd.Stderr = &said
+	out, err := cmd.Output()
+	if err != nil {
+		return "", core.Invalid("%s", said.String())
+	}
+	return strings.TrimSpace(string(out[bytes.LastIndex(out, []byte("http")):])), nil
 }
 
 // The program may be built with -Dtesting, which adds an address for what tests do inside the app.

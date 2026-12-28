@@ -5,20 +5,22 @@ const linux = std.os.linux;
 
 /// What decides who gets an event.
 pub const About = struct {
+    /// Whose event it is. Each owner has their own numbers.
+    owner: []const u8,
     seq: i64,
     /// Empty when it isn't about one.
-    board: []const u8,
+    board: []const u8 = "",
     /// Who it is for, when that isn't everyone on its board, or everyone.
-    to: []const []const u8,
+    to: []const []const u8 = &.{},
     /// Whether it says what a person has seen, which their agents don't need.
-    seen: bool,
+    seen: bool = false,
     /// The people who may see another board from then on, or one less.
-    moved: []const []const u8,
+    moved: []const []const u8 = &.{},
     /// The last thing somebody hears about a board.
-    removed: bool,
+    removed: bool = false,
 
     /// Of an event, or of a part of one.
-    pub fn of(a: std.mem.Allocator, e: anytype) std.mem.Allocator.Error!About {
+    pub fn of(a: std.mem.Allocator, owner: []const u8, e: anytype) std.mem.Allocator.Error!About {
         const eql = std.mem.eql;
         const removed = eql(u8, e.type, "board.removed");
         var moved: std.ArrayList([]const u8) = .empty;
@@ -30,6 +32,7 @@ pub const About = struct {
             for (e.changes) |c| if (eql(u8, c.kind, "member")) try moved.append(a, c.id);
         }
         return .{
+            .owner = owner,
             .seq = e.seq,
             .board = e.boardId orelse "",
             .to = e.to orelse &.{},
@@ -43,6 +46,7 @@ pub const About = struct {
 /// An event as it was saved. Shared by all who read it.
 pub const Said = struct {
     about: About,
+    /// Empty when another server saved it, and it has to be read from the database.
     payload: []const u8,
     users: std.atomic.Value(u32) = .init(1),
     /// Holds all of it.
@@ -54,6 +58,7 @@ pub const Said = struct {
         const a = arena.allocator();
         const s = try a.create(Said);
         var own = about;
+        own.owner = try a.dupe(u8, about.owner);
         own.board = try a.dupe(u8, about.board);
         own.to = try all(a, about.to);
         own.moved = try all(a, about.moved);
@@ -151,7 +156,7 @@ pub const Hub = struct {
         h.ring();
     }
 
-    /// Says that there is something new in the database, because another server saved it.
+    /// Says that there may be something new in the database.
     pub fn look(h: *Hub, io: Io) void {
         h.lock.lockUncancelable(io);
         defer h.lock.unlock(io);
@@ -167,14 +172,6 @@ pub const Follower = struct {
     gaps: u64,
 
     pub const Heard = union(enum) { said: *Said, behind, check };
-
-    /// Whether access may have ended for somebody, without hearing what else is new.
-    pub fn doubts(f: *Follower, io: Io) bool {
-        f.hub.lock.lockUncancelable(io);
-        defer f.hub.lock.unlock(io);
-        defer f.checks = f.hub.checks;
-        return f.checks != f.hub.checks;
-    }
 
     /// What is new, if there is something.
     pub fn hear(f: *Follower, io: Io) ?Heard {

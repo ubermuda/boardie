@@ -98,6 +98,8 @@ pub const Visitor = struct {
 };
 
 const Session = struct {
+    /// Several teams use this server, and nobody sees anything of another one.
+    teams: ?bool = null,
     state: enum { setup, @"signed-out", who, open } = .@"signed-out",
     person: ?Me = null,
     people: ?[]const Who = null,
@@ -729,7 +731,11 @@ pub const App = struct {
         var r: Request = .{ .io = io, .a = a };
         app.boards.db = try openDatabase(&r, gpa, config.database);
         app.boards.signs = .{ .gpa = gpa, .hub = &app.boards.hub };
-        app.access = .{ .b = &app.boards, .cookies = try access.Access.secret(&app.boards, &r, "browsers"), .issuer = if (config.oidc) |o| o.issuer else "" };
+        app.access = .{ .b = &app.boards, .cookies = try access.Access.secret(&app.boards, &r, "browsers"), .issuer = if (config.oidc) |o| o.issuer else "", .teams = config.teams };
+        if (try app.access.misfit(&r)) |why| {
+            std.log.err("{s}", .{why});
+            return error.WrongSetting;
+        }
         app.updates = .{ .b = &app.boards, .fetch = &app.fetch, .url = config.releases, .version = version };
         const files: Files = try .init(a, gpa, io, config.files, env);
         app.attachments = try .init(a, gpa, &r, &app.boards, files, config.max_upload_mb);
@@ -1870,6 +1876,7 @@ pub const App = struct {
             .@"DELETE /items/*" => return change.save(Tx.deleteItem, .{id}),
             .@"GET /updates", .@"PATCH /updates", .@"POST /updates/check", .@"POST /updates/dismiss" => {
                 try signin.owner(c);
+                if (c.app.config.teams) return r.fail(403, "Only whoever runs this server can do this.", .{});
                 const u = &c.app.updates;
                 return switch (found.?) {
                     .@"GET /updates" => json(r, try u.get(r)),
@@ -1902,7 +1909,9 @@ pub const App = struct {
 
     fn session(c: *Call) E!Session {
         const app, const v, const r = .{ c.app, c.v, c.r };
+        const teams = app.config.teams;
         var s: Session = .{
+            .teams = truth(teams),
             .released = updates.isRelease(version),
             .oidcName = if (app.config.oidc) |p| p.name else null,
             .canEmail = app.mailer != null,
@@ -1926,15 +1935,20 @@ pub const App = struct {
             if (v.person != null and p.owns()) {
                 s.askLocal = truth(eql(u8, account.local_sign_in, "unset"));
                 if (s.person.?.trusted) s.asks = try asking(app, r, p);
-                s.update = try app.updates.notice(r);
+                if (!teams) s.update = try app.updates.notice(r);
             }
+            return s;
+        }
+        if (teams) {
+            // It says nothing about who is here.
+            s.oidcLinked = truth(s.oidcName != null);
             return s;
         }
         if (s.picks != null) s.state = .who;
         if (v.known) |p| s.known = try me(app, r, p);
         s.noPassword = true;
         var who: std.ArrayList(Session.Who) = .empty;
-        for (try app.access.people(r)) |p| {
+        for (try app.access.people(r, account.owner)) |p| {
             if (app.linked(p)) s.oidcLinked = true;
             if (p.password_hash.len > 0) s.noPassword = null;
             if (s.picks == null or p.invited()) continue;
@@ -2024,17 +2038,18 @@ pub const App = struct {
         errdefer keep.deinit();
         const k = keep.allocator();
         const headers = try h.copy(k);
-        const owner, const who, const kept_board = .{ try k.dupe(u8, actor.owner), try k.dupe(u8, actor.person), try k.dupe(u8, on) };
+        const owner, const person, const who, const kept_board = .{ try k.dupe(u8, actor.owner), try k.dupe(u8, actor.person), try k.dupe(u8, actor.agent orelse actor.person), try k.dupe(u8, on) };
         const s = try k.create(Stream);
+        const team = try app.streams.join(owner);
         s.* = .{
             .app = app,
             .keep = undefined,
             .headers = headers,
             .peer = peer,
-            .visitor = .{ .how = v.how, .actor = .{ .owner = owner, .person = who } },
-            .owner = owner,
-            .person = who,
-            .who = try k.dupe(u8, actor.agent orelse actor.person),
+            .visitor = .{ .how = v.how, .actor = .{ .owner = owner, .person = person } },
+            .team = team,
+            .person = person,
+            .who = who,
             .automated = actor.automated(),
             .board = kept_board,
             .after = from,

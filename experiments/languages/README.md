@@ -58,7 +58,7 @@ tests that reach into the Go app itself (its clock, its log, or its network) fai
 
 ## How far the Zig version goes
 
-It does what the Go server does, several people included: signing in, OpenID Connect, agents that are
+It does what the Go server does, several people and several teams (`BOARDIE_TEAMS`) included: signing in, OpenID Connect, agents that are
 approved in the browser, MCP, attachments in a folder or S3 with previews, email, the check for
 updates, pictures from Gravatar, the reference at `/api`, `/agents.md`, both databases with their migrations, and the server's
 own commands. It takes over a database that the Go server made. It uses no Zig library but the standard
@@ -66,7 +66,7 @@ one, so what a library does in Go had to be written here:
 
 - `stream.zig`: live updates for everybody with one thread, through epoll, so it only runs on Linux. An
   event only goes through those who are on its board. What another server saved is read from the database
-  once for everybody.
+  once for everybody. Each team has its own events, with their own numbers.
 - `signs.zig`: who is writing or thinking on a card right now, only in memory.
 - `browsers.zig`: which browsers are really somebody's, and who has to ask the owner.
 - `lobby.zig`: keeps all connections that wait with one thread, and gives a request to a thread once all

@@ -613,7 +613,8 @@ pub fn attachments(c: C, r: R, on: Id) E![]m.Attachment {
 
 // The account
 
-/// What holds for the whole install. It is there once somebody has set it up.
+/// What holds for the whole install. It is there once somebody has set it up. With several teams there is
+/// none, because the install is nobody's: each team has its own owner.
 pub const Account = struct {
     owner: Id,
     /// unset, ask, or skip
@@ -642,7 +643,7 @@ pub fn updateAccount(c: C, r: R, a: Account) E!void {
 
 pub const Person = struct {
     ref: m.PersonRef,
-    /// Of the install.
+    /// Of the install, or of their team when it has several.
     owner: Id,
     /// False until the owner has said what their name is.
     named: bool = true,
@@ -675,17 +676,31 @@ pub const Person = struct {
 const person_columns = "p.id, p.name, p.color, p.picture, p.owner_id, p.named, p.email, p.password_hash, p.oidc_issuer, p.oidc_subject, p.round, p.invite_until, p.created_at, p.last_active_at, p.quiet";
 const one_person = "SELECT " ++ person_columns ++ " FROM people p WHERE p.removed_at IS NULL AND ";
 
-/// Everyone who wasn't removed, in the order they came.
-pub fn people(c: C, r: R) E![]Person {
-    return c.all(r, Person, "SELECT " ++ person_columns ++ " FROM people p WHERE p.removed_at IS NULL ORDER BY p.created_at, p.id", .{});
+/// Whether anybody belongs to another owner than the account's.
+pub fn hasTeams(c: C, r: R) E!bool {
+    return (try c.maybe(r, bool, "SELECT EXISTS (SELECT 1 FROM people WHERE owner_id NOT IN (SELECT a.owner_id FROM account a))", .{})).?;
 }
 
+/// Everyone of one owner who wasn't removed, in the order they came.
+pub fn people(c: C, r: R, owner: Id) E![]Person {
+    return c.all(r, Person, "SELECT " ++ person_columns ++ " FROM people p WHERE p.owner_id = ?1 AND p.removed_at IS NULL ORDER BY p.created_at, p.id", .{owner});
+}
+
+/// Finds anybody, so it is for an ID that is known to be right, such as from a session. An ID that somebody
+/// sent goes to personOf, which only finds the people of this owner.
 pub fn findPerson(c: C, r: R, id: Id) E!?Person {
     return c.maybe(r, Person, one_person ++ "p.id = ?1", .{id});
 }
 
+/// As with findPerson, the ID has to be known to be right.
 pub fn thePerson(c: C, r: R, id: Id) E!Person {
-    return try findPerson(c, r, id) orelse r.fail(404, "That person doesn’t exist.", .{});
+    return try findPerson(c, r, id) orelse r.fail(404, no_person, .{});
+}
+
+const no_person = "That person doesn’t exist.";
+
+pub fn personOf(c: C, r: R, owner: Id, id: Id) E!Person {
+    return try c.maybe(r, Person, one_person ++ "p.id = ?1 AND p.owner_id = ?2", .{ id, owner }) orelse r.fail(404, no_person, .{});
 }
 
 pub fn personByEmail(c: C, r: R, email: []const u8) E!?Person {
@@ -736,8 +751,9 @@ pub fn removePerson(c: C, r: R, id: Id, now: m.Time) E!void {
     _ = try c.run(r, "UPDATE people SET removed_at = ?2, round = round + 1, email = '', password_hash = '', oidc_issuer = '', oidc_subject = '', invite_hash = NULL, invite_until = NULL WHERE id = ?1", .{ id, now });
 }
 
-pub fn picture(c: C, r: R, id: Id) E![]const u8 {
-    return (try c.one(r, "picture", Blob, "SELECT data FROM pictures WHERE person_id = ?1", .{id})).bytes;
+/// What one of an owner's people looks like.
+pub fn picture(c: C, r: R, owner: Id, id: Id) E![]const u8 {
+    return (try c.one(r, "picture", Blob, "SELECT data FROM pictures WHERE person_id = ?1 AND EXISTS (SELECT 1 FROM people p WHERE p.id = person_id AND p.owner_id = ?2)", .{ id, owner })).bytes;
 }
 
 pub fn setPicture(c: C, r: R, id: Id, data: ?[]const u8) E!void {

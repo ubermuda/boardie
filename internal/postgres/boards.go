@@ -83,8 +83,8 @@ func (d *DB) RemoveBoardPerson(ctx context.Context, board, person core.ID) error
 	})
 }
 
-func (d *DB) PersonRef(ctx context.Context, id core.ID) (core.PersonRef, error) {
-	r, err := d.q(ctx).Person(ctx, id)
+func (d *DB) PersonRef(ctx context.Context, owner, id core.ID) (core.PersonRef, error) {
+	r, err := d.q(ctx).PersonOf(ctx, db.PersonOfParams{ID: id, OwnerID: owner})
 	return personRef(r), translate(err, "person")
 }
 
@@ -221,7 +221,7 @@ func (d *DB) AssignedCards(ctx context.Context, board core.ID, a core.ActorRef) 
 }
 
 func (d *DB) AgentRefs(ctx context.Context, person core.ID) ([]core.ActorRef, error) {
-	p, err := d.PersonRef(ctx, person)
+	p, err := d.Person(ctx, person)
 	if err != nil {
 		return nil, err
 	}

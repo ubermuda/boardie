@@ -30,7 +30,7 @@ func (s *Service) SetPerson(ctx context.Context, board, person core.ID, role cor
 		}
 		i := slices.IndexFunc(people, func(p Member) bool { return p.ID == person.Clean() })
 		if i < 0 {
-			p, err := s.store.PersonRef(ctx, person)
+			p, err := s.store.PersonRef(ctx, w.owner, person)
 			if err != nil {
 				return err
 			}
@@ -159,7 +159,7 @@ func (s *Service) Leave(ctx context.Context, person core.ID) error {
 		if err := s.journal.Lock(ctx, a.OwnerID); err != nil {
 			return err
 		}
-		p, err := s.store.PersonRef(ctx, person)
+		p, err := s.store.PersonRef(ctx, a.OwnerID, person)
 		if err != nil {
 			return err
 		}

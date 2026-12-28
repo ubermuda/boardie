@@ -138,8 +138,14 @@ pub const Connection = struct {
                 defer pq.PQfreemem(n);
                 // This server told its own followers already.
                 if (n.from == writer.pid.load(.acquire)) continue;
+                const owner, const number = std.mem.cutScalar(u8, std.mem.span(n.text), ' ') orelse continue;
                 // Without an owner, access may have ended for somebody.
-                if (n.text[0] == ' ') hub.recheck(r.io) else hub.look(r.io);
+                if (owner.len == 0) {
+                    hub.recheck(r.io);
+                    continue;
+                }
+                const seq = std.fmt.parseInt(i64, number, 10) catch continue;
+                hub.tell(r.io, try .make(hub.gpa, .{ .owner = owner, .seq = seq }, ""));
             }
         }
     }

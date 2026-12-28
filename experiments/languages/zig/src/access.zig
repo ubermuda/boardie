@@ -79,6 +79,8 @@ pub const Access = struct {
     cookies: [32]u8,
     /// The OpenID Connect provider that is set up, if any.
     issuer: []const u8,
+    /// Whether several teams share the install, each with its own owner. See ADR-019.
+    teams: bool,
     /// Two at a time, so a burst of attempts can't take all the memory.
     hashing: Io.Semaphore = .{ .permits = 2 },
     /// Strangers only get one of the two, and not all of them can wait, so that a crowd of them can't keep
@@ -146,10 +148,22 @@ pub const Access = struct {
 
     // The install
 
+    /// Nothing until the install is set up. With several teams it is the same for all of them: nobody owns
+    /// the install, and everybody signs in.
     pub fn account(x: *Access, r: R) E!?store.Account {
+        if (x.teams) return .{ .owner = "", .local_sign_in = "ask" };
         const c = try x.b.db.read(r);
         defer x.b.db.done(r, c);
         return store.account(c, r);
+    }
+
+    /// Says what is wrong when the database was filled with the other choice for several teams. People would be
+    /// mixed up otherwise, or nobody could get in.
+    pub fn misfit(x: *Access, r: R) E!?[]const u8 {
+        const c = try x.b.db.read(r);
+        defer x.b.db.done(r, c);
+        if (x.teams) return if (try store.account(c, r) != null) "this database already belongs to one owner, so BOARDIE_TEAMS can't be used with it: start with an empty one" else null;
+        return if (try store.hasTeams(c, r)) "this database is for several teams, so BOARDIE_TEAMS has to be true" else null;
     }
 
     const set_up = "This install is already set up. Open it again.";
@@ -164,6 +178,7 @@ pub const Access = struct {
     /// Turns sign-in off on the local network, without a way to sign in from a public one. The
     /// caller makes sure that this comes from the local network.
     pub fn skip(x: *Access, r: R, hidden: bool) E!store.Person {
+        if (try x.account(r) != null) return r.fail(409, set_up, .{});
         return x.b.write(r, setUp, .{ "skip", hidden, "", "" });
     }
 
@@ -177,11 +192,10 @@ pub const Access = struct {
         return p;
     }
 
-    /// The account, to change who is there in this transaction.
+    /// The account, to change who is there with the actor in this transaction. There are only people without
+    /// one when there are several teams.
     pub fn open(t: *Tx) E!store.Account {
-        const a = try store.account(t.c, t.r) orelse return t.r.fail(404, "That account doesn’t exist.", .{});
-        t.actor.owner = a.owner;
-        return a;
+        return try store.account(t.c, t.r) orelse .{ .owner = t.actor.owner, .local_sign_in = "ask" };
     }
 
     fn canGetIn(r: R, a: store.Account, p: store.Person) E!void {
@@ -189,7 +203,7 @@ pub const Access = struct {
     }
 
     pub fn setSignIn(t: *Tx, p: SignInPatch) E!void {
-        var a = try open(t);
+        var a = try store.account(t.c, t.r) orelse return t.r.fail(403, "Everybody signs in here, on every network.", .{});
         const owner = try store.thePerson(t.c, t.r, a.owner);
         if (p.localSignIn) |v| a.local_sign_in = @tagName(v);
         if (p.hiddenIsLocal) |v| {
@@ -209,12 +223,14 @@ pub const Access = struct {
     pub const Face = struct { name: []const u8, color: ?PersonColor = null };
     pub const FacePatch = struct { name: ?[]const u8 = null, color: ?PersonColor = null, recap: ?bool = null };
 
-    pub fn people(x: *Access, r: R) E![]store.Person {
+    /// Everyone who uses the install, or is in one team.
+    pub fn people(x: *Access, r: R, owner: m.Id) E![]store.Person {
         const c = try x.b.db.read(r);
         defer x.b.db.done(r, c);
-        return store.people(c, r);
+        return store.people(c, r, owner);
     }
 
+    /// Finds people in every team, so the ID has to come from a session or an actor, not from a request.
     pub fn person(x: *Access, r: R, id: m.Id) E!store.Person {
         const c = try x.b.db.read(r);
         defer x.b.db.done(r, c);
@@ -249,15 +265,15 @@ pub const Access = struct {
         return if (browsers.ended(t.r, p)) t.r.fail(401, "Sign in first.", .{}) else p;
     }
 
-    /// What somebody will look like: a name that nobody else has, and a color.
-    fn cleanFace(t: *Tx, f: Face, id: m.Id) E!m.PersonRef {
+    /// What one of an owner's people will look like: a name that nobody else there has, and a color.
+    fn cleanFace(t: *Tx, owner: m.Id, f: Face, id: m.Id) E!m.PersonRef {
         const r = t.r;
         const name = try rules.joined(r.a, f.name);
         if (name.len == 0) return r.fail(422, "Enter a name.", .{});
         try r.length("The name", name, 40);
         const small = try rules.lower(r.a, name);
         var others: std.ArrayList([]const u8) = .empty;
-        for (try store.people(t.c, r)) |p| {
+        for (try store.people(t.c, r, owner)) |p| {
             if (eql(u8, p.ref.id, id)) continue;
             try others.append(r.a, p.ref.color);
             if (eql(u8, try rules.lower(r.a, p.ref.name), small)) return r.fail(409, "There is already somebody called {s} here. Choose another name.", .{p.ref.name});
@@ -275,8 +291,8 @@ pub const Access = struct {
     /// Adds somebody new on the local network. The caller makes sure that people can come in from there
     /// without signing in.
     pub fn addMyself(t: *Tx, f: Face) E!store.Person {
-        const a = try open(t);
-        const p: store.Person = .{ .ref = try cleanFace(t, f, try t.r.newId()), .owner = a.owner, .created_at = t.r.now() };
+        const a = try store.account(t.c, t.r) orelse return t.r.fail(403, "Only somebody with an invite can come in here.", .{});
+        const p: store.Person = .{ .ref = try cleanFace(t, a.owner, f, try t.r.newId()), .owner = a.owner, .created_at = t.r.now() };
         try store.insertPerson(t.c, t.r, p, null);
         t.actor = .of(p);
         try tellOf(t, "person.added", p.ref);
@@ -300,7 +316,7 @@ pub const Access = struct {
         var p = try myself(t);
         const was = p.ref;
         const color = f.color orelse std.meta.stringToEnum(PersonColor, was.color);
-        p.ref = try cleanFace(t, .{ .name = f.name orelse was.name, .color = color }, was.id);
+        p.ref = try cleanFace(t, p.owner, .{ .name = f.name orelse was.name, .color = color }, was.id);
         p.ref.picture = was.picture;
         if (!p.named and f.name != null) {
             p.named = true;
@@ -330,10 +346,10 @@ pub const Access = struct {
         return tellIfNew(t, a, p, was);
     }
 
-    pub fn picture(x: *Access, r: R, id: m.Id) E![]const u8 {
+    pub fn picture(x: *Access, r: R, owner: m.Id, id: m.Id) E![]const u8 {
         const c = try x.b.db.read(r);
         defer x.b.db.done(r, c);
-        return store.picture(c, r, try rules.clean(r.a, id));
+        return store.picture(c, r, owner, try rules.clean(r.a, id));
     }
 
     // Invites
@@ -358,11 +374,26 @@ pub const Access = struct {
     /// before that.
     pub fn invite(t: *Tx, name: []const u8) E!Invited {
         const r = t.r;
-        const a = try open(t);
+        const owner = t.actor.owner;
         const code = try newInvite(r);
-        const p: store.Person = .{ .ref = try cleanFace(t, .{ .name = name }, try r.newId()), .owner = a.owner, .invite_until = .{ .us = r.now().us + invite_time * 1_000_000 }, .created_at = r.now() };
+        const p: store.Person = .{ .ref = try cleanFace(t, owner, .{ .name = name }, try r.newId()), .owner = owner, .invite_until = .{ .us = r.now().us + invite_time * 1_000_000 }, .created_at = r.now() };
         try store.insertPerson(t.c, r, p, &hash(code));
         try tellOf(t, "person.added", p.ref);
+        return .{ .person = p, .code = code };
+    }
+
+    /// Makes a new team, whose owner can come in with the link, once, for a week. It is for whoever runs an
+    /// install with several teams.
+    pub fn addTeam(x: *Access, r: R, name: []const u8) E!Invited {
+        if (!x.teams) return r.fail(422, "This Boardie is for one team. BOARDIE_TEAMS=true is for several.", .{});
+        return x.b.write(r, beginTeam, .{name});
+    }
+
+    fn beginTeam(t: *Tx, name: []const u8) E!Invited {
+        const r = t.r;
+        const code, const id = .{ try newInvite(r), try r.newId() };
+        const p: store.Person = .{ .ref = try cleanFace(t, id, .{ .name = name }, id), .owner = id, .invite_until = .{ .us = r.now().us + invite_time * 1_000_000 }, .created_at = r.now() };
+        try store.insertPerson(t.c, r, p, &hash(code));
         return .{ .person = p, .code = code };
     }
 
@@ -376,9 +407,9 @@ pub const Access = struct {
     /// network, or are locked out. The one before stops working.
     pub fn inviteAgain(t: *Tx, issuer: []const u8, id: m.Id) E!Invited {
         const r = t.r;
-        const a = try open(t);
-        try browsers.mustKnowOwner(t.c, r, a.owner);
-        var p = try store.thePerson(t.c, r, try rules.clean(r.a, id));
+        const owner = t.actor.owner;
+        try browsers.mustKnowOwner(t.c, r, owner);
+        var p = try store.personOf(t.c, r, owner, try rules.clean(r.a, id));
         if (p.owns() or (p.canSignIn() and !lockedOut(p, issuer))) return r.fail(409, "{s} can already sign in.", .{p.ref.name});
         const code = try newInvite(r);
         p.invite_until = .{ .us = r.now().us + invite_time * 1_000_000 };
@@ -422,9 +453,10 @@ pub const Access = struct {
     }
 
     pub fn join(t: *Tx, issuer: []const u8, code: []const u8, j: Joining) E!store.Person {
-        const a = try open(t);
         var p = try invited(t.c, t.r, issuer, code);
-        p.ref = try cleanFace(t, .{ .name = if (j.name.len > 0) j.name else p.ref.name, .color = j.color orelse std.meta.stringToEnum(PersonColor, p.ref.color) }, p.ref.id);
+        t.actor = .of(p);
+        const a = try open(t);
+        p.ref = try cleanFace(t, p.owner, .{ .name = if (j.name.len > 0) j.name else p.ref.name, .color = j.color orelse std.meta.stringToEnum(PersonColor, p.ref.color) }, p.ref.id);
         p.named = true;
         p.email = j.email;
         p.password_hash = j.password_hash;
@@ -441,8 +473,7 @@ pub const Access = struct {
     /// Ends somebody's access at once, and that of their agents. What they wrote stays, and the boards
     /// that only they managed go to the owner.
     pub fn remove(t: *Tx, id: m.Id) E!void {
-        _ = try open(t);
-        const p = try store.thePerson(t.c, t.r, try rules.clean(t.r.a, id));
+        const p = try store.personOf(t.c, t.r, t.actor.owner, try rules.clean(t.r.a, id));
         if (p.owns()) return t.r.fail(409, "This Boardie is yours, so you can’t be removed.", .{});
         try t.leaveAll(p.ref);
         try store.removePerson(t.c, t.r, p.ref.id, t.r.now());
@@ -539,11 +570,12 @@ pub const Access = struct {
 
     /// Whoever has an email address, or the owner when none is given.
     pub fn whose(x: *Access, r: R, email: []const u8) E!store.Person {
+        if (x.teams and email.len == 0) return r.fail(422, "Give an email address: each team has its own owner.", .{});
         const c = try x.b.db.read(r);
         defer x.b.db.done(r, c);
+        if (email.len > 0) return try store.personByEmail(c, r, rules.trim(email)) orelse r.fail(404, "Nobody here has that email address.", .{});
         const a = try store.account(c, r) orelse return r.fail(404, "That account doesn’t exist.", .{});
-        if (email.len == 0) return store.thePerson(c, r, a.owner);
-        return try store.personByEmail(c, r, rules.trim(email)) orelse r.fail(404, "Nobody here has that email address.", .{});
+        return store.thePerson(c, r, a.owner);
     }
 
     fn keepLink(t: *Tx, of: m.Id, hashed: []const u8) E!void {
@@ -565,11 +597,11 @@ pub const Access = struct {
     }
 
     fn putReset(t: *Tx, token: []const u8, email: []const u8, hashed: []const u8, pause_all: bool) E!void {
-        const a = try open(t);
         // Again, now that nobody else can use it.
         const id = try store.resetLink(t.c, t.r, &hash(token), t.r.now()) orelse return t.r.fail(422, used, .{});
         var p = try store.thePerson(t.c, t.r, id);
         t.actor = .of(p);
+        const a = try open(t);
         if (p.email.len == 0) p.email = try cleanEmail(t.r, email);
         if (pause_all) try pause(t, try store.agents(t.c, t.r, id));
         p.password_hash = hashed;

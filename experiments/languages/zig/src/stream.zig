@@ -29,7 +29,7 @@ pub const Stream = struct {
     headers: main.Headers,
     peer: network.Address,
     visitor: main.Visitor,
-    owner: m.Id,
+    team: *Team,
     person: m.Id,
     /// The agent or script, or the person.
     who: m.Id,
@@ -37,7 +37,7 @@ pub const Stream = struct {
     /// The only one that is followed, or empty.
     board: m.Id,
     /// The last event that it had. While the thread for everybody has it, and it isn't behind, that is at
-    /// least the last one that was passed on: those that aren't for it aren't counted here.
+    /// least the last one of its team that was passed on: those that aren't for it aren't counted here.
     after: i64,
     /// The boards that the person is on. Somebody can be put on one or taken off it at any time. An
     /// event says so, and is always before the ones that depend on it.
@@ -71,6 +71,7 @@ pub const Stream = struct {
         const gpa = s.app.gpa;
         gpa.free(s.on.on);
         s.waiting.deinit(gpa);
+        _ = s.team.users.fetchSub(1, .release);
         _ = s.app.streams.waiting.fetchSub(s.counted, .monotonic);
         s.keep.promote(gpa).deinit();
     }
@@ -95,7 +96,7 @@ pub const Stream = struct {
         const seq = seq: {
             const c = try s.app.boards.db.read(&r);
             defer s.app.boards.db.done(&r, c);
-            break :seq try store.lastSeq(c, &r, s.owner);
+            break :seq try store.lastSeq(c, &r, &s.team.owner);
         };
         s.app.gpa.free((try s.look()).on);
         const headers = try std.mem.concat(r.a, std.http.Header, &.{ safe, &.{
@@ -201,7 +202,7 @@ pub const Stream = struct {
         const rows, const last = read: {
             const c = try s.app.boards.db.read(&r);
             defer s.app.boards.db.done(&r, c);
-            break :read .{ try store.eventsSince(c, &r, s.owner, s.after, 50, most_at_once), try store.lastSeq(c, &r, s.owner) };
+            break :read .{ try store.eventsSince(c, &r, &s.team.owner, s.after, 50, most_at_once), try store.lastSeq(c, &r, &s.team.owner) };
         };
         if (if (rows.len > 0) rows[0].seq != s.after + 1 else last != s.after) {
             s.after = last;
@@ -212,7 +213,7 @@ pub const Stream = struct {
             return;
         }
         for (rows) |row| {
-            const about = try read(&r, row);
+            const about = try read(&r, &s.team.owner, row);
             s.after = about.seq;
             const before = if (boards.among(about.moved, s.person)) try s.look() else null;
             defer if (before) |x| s.compare(x) catch {
@@ -234,8 +235,33 @@ pub const Stream = struct {
     }
 };
 
+/// Those who share boards: everybody who uses the install, or one team when it has several. Each has its own
+/// events, with their own numbers.
+pub const Team = struct {
+    owner: [36]u8,
+    /// How many streams it has, also those with somebody who mends.
+    users: std.atomic.Value(u32) = .init(1),
+    /// The last event that was passed on, or 0 before the first one.
+    last: i64 = 0,
+    /// Whether events after it have to be read from the database first, because another server
+    /// saved them. Until then nothing else is passed on.
+    hole: bool = false,
+    /// The last event that was heard of in the meantime.
+    heard: i64 = 0,
+    filling: Filling = .{},
+    next: ?*Team = null,
+
+    const Filling = struct {
+        /// Everybody has to read the database, up to at least this event.
+        start: ?i64 = null,
+        said: []const *live.Said = &.{},
+        /// Whether there are more after these.
+        more: bool = false,
+    };
+};
+
 /// What a saved event is about.
-fn read(r: *Request, row: anytype) !live.About {
+fn read(r: *Request, owner: m.Id, row: anytype) !live.About {
     const Head = struct {
         seq: i64 = 0,
         type: []const u8 = "",
@@ -247,7 +273,7 @@ fn read(r: *Request, row: anytype) !live.About {
     };
     var e = std.json.parseFromSliceLeaky(Head, r.a, row.payload, .{ .ignore_unknown_fields = true }) catch return r.internal("event {d} can't be read", .{row.seq});
     e.seq = row.seq;
-    return .of(r.a, e);
+    return .of(r.a, owner, e);
 }
 
 fn toSend(r: *Request, about: live.About, row: anytype) ![]const u8 {
@@ -258,33 +284,33 @@ fn now(io: Io) i64 {
     return Io.Clock.awake.now(io).toMilliseconds();
 }
 
-/// Streams that wait for something.
-const Line = struct {
-    first: ?*Stream = null,
-    last: ?*Stream = null,
-    lock: Io.Mutex = .init,
+/// Streams or teams that wait for something.
+fn Line(comptime T: type) type {
+    return struct {
+        const Self = @This();
 
-    fn add(l: *Line, io: Io, s: *Stream) void {
-        l.lock.lockUncancelable(io);
-        defer l.lock.unlock(io);
-        s.next = null;
-        if (l.last) |x| x.next = s else l.first = s;
-        l.last = s;
-    }
+        first: ?*T = null,
+        last: ?*T = null,
+        lock: Io.Mutex = .init,
 
-    fn take(l: *Line, io: Io) ?*Stream {
-        l.lock.lockUncancelable(io);
-        defer l.lock.unlock(io);
-        return l.pop();
-    }
+        fn add(l: *Self, io: Io, s: *T) void {
+            l.lock.lockUncancelable(io);
+            defer l.lock.unlock(io);
+            s.next = null;
+            if (l.last) |x| x.next = s else l.first = s;
+            l.last = s;
+        }
 
-    fn pop(l: *Line) ?*Stream {
-        const s = l.first orelse return null;
-        l.first = s.next;
-        if (l.first == null) l.last = null;
-        return s;
-    }
-};
+        fn take(l: *Self, io: Io) ?*T {
+            l.lock.lockUncancelable(io);
+            defer l.lock.unlock(io);
+            const s = l.first orelse return null;
+            l.first = s.next;
+            if (l.first == null) l.last = null;
+            return s;
+        }
+    };
+}
 
 pub const Streams = struct {
     const menders = 3;
@@ -300,20 +326,20 @@ pub const Streams = struct {
     /// may be for: going through everybody each time is a lot of work when many people are online.
     by_person: Index = .empty,
     by_board: Index = .empty,
+    by_owner: Index = .empty,
     /// The ones an event goes through right now. It always has room for everybody.
     now_for: std.ArrayList(*Stream) = .empty,
-    /// The last events that were passed on, by their number, for those who were with somebody who mends.
+    /// The last events that were passed on, for those who were with somebody who mends.
     recent: [256]?*live.Said = @splat(null),
+    /// How many were passed on.
+    passed: usize = 0,
     news: live.Follower,
-    /// The last event that was passed on, or 0 before the first one.
-    last: i64 = 0,
-    /// Whether events after it have to be read from the database first, because another server
-    /// saved them. Until then nothing else is passed on.
-    hole: bool = false,
-    hole_asked: std.atomic.Value(bool) = .init(false),
-    /// Whether what was read is there.
-    filled: std.atomic.Value(bool) = .init(false),
-    filling: Filling = .{},
+    /// Those with streams, by their owner. Only the thread for everybody takes them out.
+    teams: std.array_hash_map.Auto([36]u8, *Team) = .empty,
+    teams_lock: Io.Mutex = .init,
+    /// Those whose next events have to be read from the database, and those where that is done.
+    holes: Line(Team) = .{},
+    filled: Line(Team) = .{},
     /// The last change to a sign that was passed on.
     signs: u64 = 0,
     /// The last one to look up who is on the board for, and whether that is under way.
@@ -326,19 +352,11 @@ pub const Streams = struct {
     signed: []const [36]u8 = &.{},
     /// The memory for what waits for everybody.
     waiting: std.atomic.Value(usize) = .init(0),
-    broken: Line = .{},
+    broken: Line(Stream) = .{},
     work: Io.Semaphore = .{},
-    mended: Line = .{},
+    mended: Line(Stream) = .{},
 
     const Index = std.AutoHashMapUnmanaged([36]u8, std.ArrayList(*Stream));
-
-    const Filling = struct {
-        /// Everybody has to read the database, up to at least this event.
-        start: ?i64 = null,
-        said: []const *live.Said = &.{},
-        /// Whether there are more after these.
-        more: bool = false,
-    };
 
     pub fn start(app: *App, group: *Io.Group) !*Streams {
         const t = try app.gpa.create(Streams);
@@ -349,6 +367,47 @@ pub const Streams = struct {
         try group.concurrent(app.io, run, .{t});
         for (0..menders) |_| try group.concurrent(app.io, mendAll, .{t});
         return t;
+    }
+
+    /// The team of a stream that begins. From here on it notes how far it is.
+    pub fn join(t: *Streams, owner: m.Id) !*Team {
+        t.teams_lock.lockUncancelable(t.app.io);
+        defer t.teams_lock.unlock(t.app.io);
+        if (t.teams.get(owner[0..36].*)) |team| {
+            _ = team.users.fetchAdd(1, .monotonic);
+            return team;
+        }
+        const team = try t.app.gpa.create(Team);
+        errdefer t.app.gpa.destroy(team);
+        team.* = .{ .owner = owner[0..36].* };
+        try t.teams.put(t.app.gpa, team.owner, team);
+        return team;
+    }
+
+    fn teamOf(t: *Streams, owner: m.Id) ?*Team {
+        t.teams_lock.lockUncancelable(t.app.io);
+        defer t.teams_lock.unlock(t.app.io);
+        return t.teams.get(owner[0..36].*);
+    }
+
+    /// Something may be new for every team. Those that nobody follows any more are forgotten first.
+    fn missingAll(t: *Streams) void {
+        t.teams_lock.lockUncancelable(t.app.io);
+        defer t.teams_lock.unlock(t.app.io);
+        t.forgetTeams();
+        for (t.teams.values()) |team| t.missing(team, std.math.maxInt(i64));
+    }
+
+    /// The caller holds the lock.
+    fn forgetTeams(t: *Streams) void {
+        var i = t.teams.count();
+        while (i > 0) {
+            i -= 1;
+            const team = t.teams.values()[i];
+            if (team.hole or team.users.load(.acquire) > 0) continue;
+            t.teams.swapRemoveAt(i);
+            t.app.gpa.destroy(team);
+        }
     }
 
     /// Takes over a stream, with its connection.
@@ -371,12 +430,15 @@ pub const Streams = struct {
                 };
                 continue;
             }
-            if (t.hole_asked.swap(false, .acquire)) {
-                t.fill() catch {
+            if (t.holes.take(io)) |team| {
+                if (t.fill(team)) {
+                    t.filled.add(io, team);
+                    t.app.boards.hub.ring();
+                } else |_| {
                     std.log.err("new events can't be read", .{});
                     io.sleep(.fromSeconds(1), .awake) catch {};
-                    t.askToFill();
-                };
+                    t.askToFill(team);
+                }
                 continue;
             }
             const s = t.broken.take(io) orelse continue;
@@ -402,47 +464,42 @@ pub const Streams = struct {
         t.work.post(t.app.io);
     }
 
-    fn askToFill(t: *Streams) void {
-        t.hole_asked.store(true, .release);
+    fn askToFill(t: *Streams, team: *Team) void {
+        t.holes.add(t.app.io, team);
         t.work.post(t.app.io);
     }
 
-    /// Reads the events that weren't passed on yet, once for everybody who follows.
-    fn fill(t: *Streams) !void {
+    /// Reads the events of a team that weren't passed on yet, once for everybody who follows.
+    fn fill(t: *Streams, team: *Team) !void {
         const gpa = t.app.gpa;
         var arena = t.app.takeArena();
         defer t.app.giveArena(arena);
         var r: Request = .{ .io = t.app.io, .a = arena.allocator() };
-        t.filling = .{};
-        read: {
-            const rows, const last = rows: {
-                const c = try t.app.boards.db.read(&r);
-                defer t.app.boards.db.done(&r, c);
-                const owner = (try store.account(c, &r) orelse break :read).owner;
-                const last = try store.lastSeq(c, &r, owner);
-                // After a long time when nobody followed there is nothing to pass on.
-                const few = t.last > 0 and last - t.last <= 256;
-                break :rows .{ if (few) try store.eventsSince(c, &r, owner, t.last, 50, most_at_once) else &.{}, last };
-            };
-            if (last <= t.last) break :read;
-            if (rows.len == 0 or rows[0].seq != t.last + 1) {
-                t.filling.start = last;
-                break :read;
-            }
-            const said = try gpa.alloc(*live.Said, rows.len);
-            var n: usize = 0;
-            errdefer {
-                for (said[0..n]) |s| s.drop(gpa);
-                gpa.free(said);
-            }
-            while (n < rows.len) : (n += 1) {
-                const about = try read(&r, rows[n]);
-                said[n] = try .make(gpa, about, try toSend(&r, about, rows[n]));
-            }
-            t.filling = .{ .said = said, .more = rows[rows.len - 1].seq < last };
+        team.filling = .{};
+        const rows, const last = rows: {
+            const c = try t.app.boards.db.read(&r);
+            defer t.app.boards.db.done(&r, c);
+            const last = try store.lastSeq(c, &r, &team.owner);
+            // After a long time when nobody followed there is nothing to pass on.
+            const few = team.last > 0 and last - team.last <= 256;
+            break :rows .{ if (few) try store.eventsSince(c, &r, &team.owner, team.last, 50, most_at_once) else &.{}, last };
+        };
+        if (last <= team.last) return;
+        if (rows.len == 0 or rows[0].seq != team.last + 1) {
+            team.filling.start = last;
+            return;
         }
-        t.filled.store(true, .release);
-        t.app.boards.hub.ring();
+        const said = try gpa.alloc(*live.Said, rows.len);
+        var n: usize = 0;
+        errdefer {
+            for (said[0..n]) |s| s.drop(gpa);
+            gpa.free(said);
+        }
+        while (n < rows.len) : (n += 1) {
+            const about = try read(&r, &team.owner, rows[n]);
+            said[n] = try .make(gpa, about, try toSend(&r, about, rows[n]));
+        }
+        team.filling = .{ .said = said, .more = rows[rows.len - 1].seq < last };
     }
 
     /// Reads who is on the boards where signs changed, once for everybody who follows.
@@ -497,11 +554,9 @@ pub const Streams = struct {
             signs.tidy(io);
             // The events that ended these are already there, and are told first.
             const upto = t.looked.load(.acquire);
-            if (t.filled.swap(false, .acquire)) t.takeFilling();
-            while (!t.hole) t.hear(t.news.hear(io) orelse break);
-            // That can't wait for the database.
-            if (t.hole and t.news.doubts(io)) t.mendEverybody(.doubted);
-            if (upto > t.signs and !t.hole) {
+            while (t.filled.take(io)) |team| t.takeFilling(team);
+            while (t.news.hear(io)) |heard| t.hear(heard);
+            if (upto > t.signs) {
                 const before = t.signs;
                 t.signs = upto;
                 for (t.signed) |*b| for (t.among(&t.by_board, b)) |s| {
@@ -538,6 +593,9 @@ pub const Streams = struct {
             }
             // Not for each of them at its own moment, because this goes through everybody.
             due = @max(due, time + @divTrunc(heartbeat, 64));
+            t.teams_lock.lockUncancelable(io);
+            defer t.teams_lock.unlock(io);
+            t.forgetTeams();
         }
     }
 
@@ -554,36 +612,50 @@ pub const Streams = struct {
 
     fn hear(t: *Streams, heard: live.Follower.Heard) void {
         switch (heard) {
-            .check => t.mendEverybody(.doubted),
-            .behind => t.missing(),
+            .check => t.checkEverybody(),
+            .behind => t.missingAll(),
             .said => |e| {
                 defer e.drop(t.app.gpa);
+                const team = t.teamOf(e.about.owner) orelse return;
+                const seq = e.about.seq;
+                if (seq <= team.last) return;
                 // The database has this one too.
-                if (t.last > 0 and e.about.seq > t.last + 1) t.missing() else t.pass(e);
+                if (team.hole or e.payload.len == 0 or team.last > 0 and seq > team.last + 1) t.missing(team, seq) else t.pass(team, e);
             },
         }
     }
 
-    fn missing(t: *Streams) void {
-        t.hole = true;
-        t.askToFill();
+    /// Notes that there is something up to an event that has to be read from the database.
+    fn missing(t: *Streams, team: *Team, seq: i64) void {
+        team.heard = @max(team.heard, seq);
+        if (team.hole) return;
+        team.hole = true;
+        t.fillNext(team);
     }
 
-    fn takeFilling(t: *Streams) void {
-        const f = t.filling;
+    fn fillNext(t: *Streams, team: *Team) void {
+        team.heard = 0;
+        t.askToFill(team);
+    }
+
+    fn takeFilling(t: *Streams, team: *Team) void {
+        const f = team.filling;
         if (f.start) |last| {
-            t.mendEverybody(.behind);
-            t.last = last;
+            for (t.among(&t.by_owner, &team.owner)) |s| t.lag(s);
+            team.last = last;
         }
         for (f.said) |e| {
-            t.pass(e);
+            t.pass(team, e);
             e.drop(t.app.gpa);
         }
         t.app.gpa.free(f.said);
-        if (f.more) t.askToFill() else t.hole = false;
+        // More may have been saved after that was read.
+        if (f.more or team.heard > team.last) return t.fillNext(team);
+        team.hole = false;
+        for (t.among(&t.by_owner, &team.owner)) |s| t.tellSigns(s);
     }
 
-    /// Those with a person or board, to go through while some of them leave.
+    /// Those with a person, board, or owner, to go through while some of them leave.
     fn among(t: *Streams, index: *const Index, id: []const u8) []const *Stream {
         if (id.len != 36) return &.{};
         const found = index.get(id[0..36].*) orelse return &.{};
@@ -592,12 +664,13 @@ pub const Streams = struct {
         return t.now_for.items;
     }
 
-    /// Passes the next event on. Whoever was behind it before still is.
-    fn pass(t: *Streams, e: *live.Said) void {
+    /// Passes the next event of a team on. Whoever was behind it before still is.
+    fn pass(t: *Streams, team: *Team, e: *live.Said) void {
         const about = e.about;
-        if (about.seq <= t.last) return;
-        defer t.last = about.seq;
-        const slot = &t.recent[@intCast(@mod(about.seq, t.recent.len))];
+        if (about.seq <= team.last) return;
+        defer team.last = about.seq;
+        const slot = &t.recent[t.passed % t.recent.len];
+        t.passed += 1;
         if (slot.*) |old| old.drop(t.app.gpa);
         slot.* = e;
         _ = e.users.fetchAdd(1, .monotonic);
@@ -607,17 +680,13 @@ pub const Streams = struct {
         for (about.moved) |person| for (t.among(&t.by_person, person)) |s| {
             if (about.seq > s.after) t.lag(s);
         };
-        if (t.last > 0 and about.to.len > 0) {
+        if (team.last > 0 and about.to.len > 0) {
             for (about.to) |person| for (t.among(&t.by_person, person)) |s| t.give(s, e, &frame);
-        } else if (t.last > 0 and about.board.len > 0) {
+        } else if (team.last > 0 and about.board.len > 0) {
             for (t.among(&t.by_board, about.board)) |s| t.give(s, e, &frame);
         } else {
             // Before the first one, nobody knows how far the others are.
-            var i = t.all.items.len;
-            while (i > 0) {
-                i -= 1;
-                t.give(t.all.items[i], e, &frame);
-            }
+            for (t.among(&t.by_owner, &team.owner)) |s| t.give(s, e, &frame);
         }
     }
 
@@ -625,7 +694,7 @@ pub const Streams = struct {
     fn give(t: *Streams, s: *Stream, e: *const live.Said, frame: *std.ArrayList(u8)) void {
         const gpa, const about = .{ t.app.gpa, e.about };
         if (s.behind or about.seq <= s.after) return;
-        if (about.seq != @max(s.after, t.last) + 1 or s.waiting.items.len > patience) return t.lag(s);
+        if (about.seq != @max(s.after, s.team.last) + 1 or s.waiting.items.len > patience) return t.lag(s);
         if (!s.wants(about)) return;
         if (frame.items.len == 0) {
             write(gpa, frame, e) catch {
@@ -647,34 +716,28 @@ pub const Streams = struct {
     /// Adds what was passed on in the meantime to what is waiting for somebody. False when they have to
     /// read the database again. Without this, somebody who does could be behind once more each time.
     fn replay(t: *Streams, s: *Stream) bool {
-        const n = t.last - s.after;
-        if (n > t.recent.len) return false;
-        for (0..@intCast(n)) |_| {
-            const seq = s.after + 1;
-            const e = t.recent[@intCast(@mod(seq, t.recent.len))] orelse return false;
-            if (e.about.seq != seq or boards.among(e.about.moved, s.person) or s.waiting.items.len > patience) return false;
+        for (t.passed -| t.recent.len..t.passed) |i| {
+            const e = t.recent[i % t.recent.len].?;
+            if (e.about.seq != s.after + 1 or !eql(u8, e.about.owner, &s.team.owner)) continue;
+            if (boards.among(e.about.moved, s.person) or s.waiting.items.len > patience) return false;
             if (s.wants(e.about)) write(t.app.gpa, &s.waiting, e) catch return false;
-            s.after = seq;
+            s.after = e.about.seq;
         }
-        return true;
+        return s.after >= s.team.last;
     }
 
     /// Lets somebody read what comes next from the database, once they took what is waiting.
     fn lag(t: *Streams, s: *Stream) void {
-        if (!s.behind) s.after = @max(s.after, t.last);
+        if (!s.behind) s.after = @max(s.after, s.team.last);
         s.behind = true;
         if (s.waiting.items.len == 0) t.mend(s);
     }
 
-    fn mendEverybody(t: *Streams, comptime why: enum { doubted, behind }) void {
+    fn checkEverybody(t: *Streams) void {
         var i = t.all.items.len;
         while (i > 0) {
             i -= 1;
             const s = t.all.items[i];
-            if (why == .behind) {
-                t.lag(s);
-                continue;
-            }
             // Nothing more may be said to somebody whose access may have ended.
             s.doubted = true;
             t.mend(s);
@@ -685,7 +748,7 @@ pub const Streams = struct {
     fn mend(t: *Streams, s: *Stream) void {
         t.forget(s);
         // From here on it is told nothing, so it has to know how far it is.
-        if (!s.behind) s.after = @max(s.after, t.last);
+        if (!s.behind) s.after = @max(s.after, s.team.last);
         if (!s.unsigned) s.signs = @max(s.signs, t.signs);
         s.unsigned = true;
         s.checks = t.news.checks;
@@ -696,6 +759,7 @@ pub const Streams = struct {
         t.control(linux.EPOLL.CTL_DEL, s.socket.socket.handle, 0, null) catch {};
         _ = t.all.swapRemove(s.place);
         if (s.place < t.all.items.len) t.all.items[s.place].place = s.place;
+        t.unlist(&t.by_owner, &s.team.owner, s);
         t.unlist(&t.by_person, s.person, s);
         for (s.follows()) |*b| t.unlist(&t.by_board, b, s);
     }
@@ -709,7 +773,8 @@ pub const Streams = struct {
     fn unlist(t: *Streams, index: *Index, id: []const u8, s: *Stream) void {
         const found = index.getEntry(id[0..36].*) orelse return;
         const all = found.value_ptr;
-        if (std.mem.findScalar(*Stream, all.items, s)) |i| _ = all.swapRemove(i);
+        // They mostly leave in the opposite order.
+        if (std.mem.findScalarLast(*Stream, all.items, s)) |i| _ = all.swapRemove(i);
         if (all.items.len > 0) return;
         all.deinit(t.app.gpa);
         index.removeByPtr(found.key_ptr);
@@ -717,6 +782,7 @@ pub const Streams = struct {
 
     fn listAll(t: *Streams, s: *Stream) !void {
         try t.now_for.ensureTotalCapacity(t.app.gpa, t.all.items.len);
+        try t.list(&t.by_owner, &s.team.owner, s);
         try t.list(&t.by_person, s.person, s);
         for (s.follows()) |*b| try t.list(&t.by_board, b, s);
     }
@@ -731,7 +797,7 @@ pub const Streams = struct {
         t.listAll(s) catch return t.end(s);
         // Something may have happened in the meantime.
         if (s.checks < t.news.checks) s.doubted = true;
-        if (s.after < t.last and !s.behind) {
+        if (s.after < s.team.last and !s.behind) {
             if (s.over or s.doubted or !t.replay(s)) s.behind = true;
             if (!s.count()) return t.end(s);
         }
@@ -746,7 +812,8 @@ pub const Streams = struct {
 
     /// Says what changed about who is busy, once everything else is said. It may be gone after this.
     fn tellSigns(t: *Streams, s: *Stream) void {
-        if (!s.unsigned or s.over or s.behind or s.waiting.items.len > 0) return;
+        // What ended a sign is told first.
+        if (!s.unsigned or s.team.hole or s.over or s.behind or s.waiting.items.len > 0) return;
         var out: std.ArrayList(u8) = .empty;
         defer out.deinit(t.app.gpa);
         t.app.boards.signs.news(t.app.io, s.reader(), t.signs, &out) catch return t.end(s);

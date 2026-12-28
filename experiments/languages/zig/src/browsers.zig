@@ -113,8 +113,11 @@ fn tellOwner(t: *Tx, a: store.Account, event: []const u8, person: m.Id) E!void {
 pub fn asks(c: C, r: R, owner: m.Id) E![]store.Browser {
     try mustKnowOwner(c, r, owner);
     const since = ago(r, ask_time);
+    const people = try store.people(c, r, owner);
     var out: std.ArrayList(store.Browser) = .empty;
-    for (try all(c, r)) |b| if (b.state == .asking and b.at.us > since.us) try out.append(r.a, b);
+    for (try all(c, r)) |b| if (b.state == .asking and b.at.us > since.us) {
+        for (people) |p| if (eql(u8, p.ref.id, b.person)) try out.append(r.a, b);
+    };
     return out.items;
 }
 

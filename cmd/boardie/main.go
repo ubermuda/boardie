@@ -28,6 +28,7 @@ const usage = `Usage: boardie [command]
   serve            run the server (default)
   reset-password [email]
                    print a link to choose a new password, for the owner or whoever has that email
+  add-team <name>  print a link for the owner of a new team, with BOARDIE_TEAMS=true
   copy <address>   fill an empty database with everything from another one
   backup           write a copy of a SQLite database to standard output
   restore          replace a SQLite database with a copy from standard input
@@ -52,6 +53,8 @@ func main() {
 		err = serve(ctx)
 	case "reset-password":
 		err = resetPassword(ctx, os.Args[2:])
+	case "add-team":
+		err = addTeam(ctx, os.Args[2:])
 	case "copy":
 		err = copyFrom(ctx, os.Args[2:])
 	case "backup":
@@ -131,6 +134,27 @@ func resetPassword(ctx context.Context, args []string) error {
 		return err
 	}
 	fmt.Printf("Open this link to choose a new password. It works once, for one hour.\n\n%s\n", link)
+	return nil
+}
+
+func addTeam(ctx context.Context, args []string) error {
+	if len(args) == 0 {
+		return errors.New("give the name of the person who gets the link, such as: boardie add-team Linda")
+	}
+	c, err := config.Load()
+	if err != nil {
+		return err
+	}
+	a, err := app.New(ctx, c, build.Version)
+	if err != nil {
+		return err
+	}
+	defer a.Close()
+	p, link, err := a.Access.AddTeam(ctx, strings.Join(args, " "))
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Send this link to %s. It works once, for 7 days, and makes them the owner of a new team.\n\n%s\n", p.Name, link)
 	return nil
 }
 

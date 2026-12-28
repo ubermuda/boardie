@@ -14,7 +14,7 @@ const eql = std.mem.eql;
 
 /// Who makes a change: a person, or one of their agents or scripts.
 pub const Actor = struct {
-    /// The person who owns the install.
+    /// The person who owns the install, or the team they are in.
     owner: Id,
     /// Who it is, or whose agent or script. It decides which boards there are.
     person: Id = "",
@@ -268,7 +268,7 @@ pub const Write = struct {
         // want to know.
         if (w.board.len > 0 and w.did.items.len > 0 and w.to.len == 0)
             try store.insertUnseen(t.c, t.r, t.actor.owner, seq, w.board, if (t.actor.automated() or t.actor.person.len == 0) nobody else t.actor.person);
-        try t.said.append(t.r.a, .{ .about = try .of(t.r.a, e), .payload = payload, .happened = try .of(t.r.a, e) });
+        try t.said.append(t.r.a, .{ .about = try .of(t.r.a, t.actor.owner, e), .payload = payload, .happened = try .of(t.r.a, e) });
         // The caller waits for this one in their live stream, so it has to get there.
         if (w.to.len == 0 or among(w.to, t.actor.person)) t.seq = seq;
     }
@@ -1110,7 +1110,7 @@ pub const Tx = struct {
             if (x.role == role) return x;
             if (role != .admin and lastAdmin(people, x)) return t.needsAdmin();
             try w.tell("changed what {s} can do here", .{x.name});
-        } else try w.tell("shared this board with {s}", .{(try store.thePerson(c, r, id)).ref.name});
+        } else try w.tell("shared this board with {s}", .{(try store.personOf(c, r, t.actor.owner, id)).ref.name});
         try store.setBoardPerson(c, r, b.id, id, role);
         const x = memberOf(try store.boardPeople(c, r, b.id), id).?;
         try w.set("member", x.id, x);

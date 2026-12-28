@@ -51,7 +51,7 @@ const Somebody = struct {
 pub fn all(c: *Call) E!Reply {
     const db = try c.app.boards.db.read(c.r);
     defer c.app.boards.db.done(c.r, db);
-    const everyone = try store.people(db, c.r);
+    const everyone = try store.people(db, c.r, c.v.actor.?.owner);
     const out = try c.r.a.alloc(Somebody, everyone.len);
     for (everyone, out) |p, *o| o.* = try .of(c, db, p);
     for (try browsers.trustedPeople(db, c.r)) |id| for (out) |*o| {
@@ -104,8 +104,11 @@ pub fn addMyself(c: *Call) E!Reply {
 }
 
 pub fn picture(c: *Call, id: []const u8) E!Reply {
-    if (c.v.actor == null) try mayPick(c);
-    const bytes = try c.app.access.picture(c.r, id);
+    const whose = if (c.v.actor) |a| a.owner else whose: {
+        try mayPick(c);
+        break :whose (try c.app.access.account(c.r)).?.owner;
+    };
+    const bytes = try c.app.access.picture(c.r, whose, id);
     try c.r.header("cache-control", "private, max-age=31536000, immutable");
     try c.r.header("cross-origin-resource-policy", "same-origin");
     return .{ .kind = "image/jpeg", .body = bytes };
@@ -147,7 +150,9 @@ pub fn inviteAgain(c: *Call, id: []const u8) E!Reply {
 pub fn whoseInvite(c: *Call, code: []const u8) E!Reply {
     try slow(c);
     const p, const by = try c.app.access.whoseInvite(c.r, code);
-    return main.json(c.r, .{ .name = p.ref.name, .color = p.ref.color, .by = by.ref.name, .needsPassword = Access.needsPassword(p, try c.app.trusts(c.r, c.v)) });
+    // The first person of a team joins nobody.
+    const whose: ?[]const u8 = if (p.owns()) null else by.ref.name;
+    return main.json(c.r, .{ .name = p.ref.name, .color = p.ref.color, .by = whose, .needsPassword = Access.needsPassword(p, try c.app.trusts(c.r, c.v)) });
 }
 
 pub fn join(c: *Call, code: []const u8) E!Reply {

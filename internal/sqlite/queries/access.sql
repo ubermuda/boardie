@@ -7,11 +7,19 @@ INSERT INTO account (owner_id, local_sign_in, hidden_is_local, created_at) VALUE
 -- name: UpdateAccount :exec
 UPDATE account SET local_sign_in = ?1, hidden_is_local = ?2;
 
+-- name: HasTeams :one
+-- Whether somebody belongs to another owner than the account's.
+SELECT EXISTS (SELECT 1 FROM people WHERE owner_id NOT IN (SELECT a.owner_id FROM account a));
+
 -- name: People :many
-SELECT * FROM people WHERE removed_at IS NULL ORDER BY created_at, id;
+SELECT * FROM people WHERE owner_id = ?1 AND removed_at IS NULL ORDER BY created_at, id;
 
 -- name: Person :one
 SELECT * FROM people WHERE id = ?1 AND removed_at IS NULL;
+
+-- name: PersonOf :one
+-- Only when they belong to this owner.
+SELECT * FROM people WHERE id = ?1 AND owner_id = ?2 AND removed_at IS NULL;
 
 -- name: PersonByEmail :one
 SELECT * FROM people WHERE lower(email) = lower(?1) AND email <> '' AND removed_at IS NULL;
@@ -42,7 +50,7 @@ UPDATE people SET last_active_at = ?2 WHERE id = ?1;
 UPDATE people SET removed_at = ?2, round = round + 1, email = '', password_hash = '', oidc_issuer = '', oidc_subject = '', invite_hash = NULL, invite_until = NULL WHERE id = ?1;
 
 -- name: Picture :one
-SELECT data FROM pictures WHERE person_id = ?1;
+SELECT data FROM pictures WHERE person_id = ?1 AND EXISTS (SELECT 1 FROM people p WHERE p.id = person_id AND p.owner_id = ?2);
 
 -- name: SetPicture :exec
 INSERT INTO pictures (person_id, data) VALUES (?1, ?2) ON CONFLICT (person_id) DO UPDATE SET data = excluded.data;

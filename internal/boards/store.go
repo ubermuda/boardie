@@ -23,7 +23,8 @@ type Store interface {
 	BoardsOf(ctx context.Context, person core.ID) (map[core.ID]bool, error)
 	SetBoardPerson(ctx context.Context, board, person core.ID, role core.Role) error
 	RemoveBoardPerson(ctx context.Context, board, person core.ID) error
-	PersonRef(ctx context.Context, id core.ID) (core.PersonRef, error)
+	// PersonRef only finds people who belong to this owner.
+	PersonRef(ctx context.Context, owner, id core.ID) (core.PersonRef, error)
 	// BoardByCode takes the code a board has, and those it had before.
 	BoardByCode(ctx context.Context, owner core.ID, code string) (core.ID, error)
 	// ClaimCode gives a code to a board, unless another one has or had it, and

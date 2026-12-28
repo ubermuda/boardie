@@ -14,6 +14,9 @@ pub const Config = struct {
     listen: []const u8,
     proxies: []const network.Range,
     only_local: bool,
+    /// Several teams share the server, each with its own owner and people. Nobody sees anything of another
+    /// team, and new ones are added from the command line.
+    teams: bool,
     /// A folder, or s3://bucket with its settings.
     files: []const u8,
     max_upload_mb: u32,
@@ -57,6 +60,9 @@ pub const Config = struct {
         const issuer = env.get("BOARDIE_OIDC_ISSUER") orelse "";
         const id = env.get("BOARDIE_OIDC_CLIENT_ID") orelse "";
         if (issuer.len > 0 and id.len == 0) return wrong("BOARDIE_OIDC_CLIENT_ID is needed for OpenID Connect", .{});
+        const only_local = on(env, "BOARDIE_ONLY_LOCAL");
+        const teams = on(env, "BOARDIE_TEAMS");
+        if (teams and only_local) return wrong("BOARDIE_ONLY_LOCAL can't be used with BOARDIE_TEAMS, where everybody signs in", .{});
         const mail = env.get("BOARDIE_SMTP_HOST") orelse "";
         const from = env.get("BOARDIE_SMTP_FROM") orelse "";
         if (mail.len > 0 and from.len == 0) return wrong("BOARDIE_SMTP_FROM is needed to send email", .{});
@@ -68,7 +74,8 @@ pub const Config = struct {
             .database = try required(env, "BOARDIE_DATABASE_URL"),
             .listen = given(env, "BOARDIE_LISTEN", ":8080"),
             .proxies = ranges.items,
-            .only_local = std.mem.eql(u8, env.get("BOARDIE_ONLY_LOCAL") orelse "", "true"),
+            .only_local = only_local,
+            .teams = teams,
             .files = given(env, "BOARDIE_FILES", "/data/files"),
             .releases = given(env, "BOARDIE_RELEASES_URL", "https://api.github.com/repos/ubermuda/boardie/releases/latest"),
             .gravatar = std.mem.trimEnd(u8, given(env, "BOARDIE_GRAVATAR_URL", "https://gravatar.com/avatar/"), "/"),
@@ -110,6 +117,10 @@ pub const Config = struct {
     fn given(env: *const std.process.Environ.Map, comptime name: []const u8, default: []const u8) []const u8 {
         const v = env.get(name) orelse "";
         return if (v.len > 0) v else default;
+    }
+
+    fn on(env: *const std.process.Environ.Map, comptime name: []const u8) bool {
+        return std.mem.eql(u8, env.get(name) orelse "", "true");
     }
 
     fn wrong(comptime format: []const u8, args: anytype) Error {

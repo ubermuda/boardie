@@ -37,6 +37,7 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [ADR-022](adr-022-confirmed-addresses.md) | With several teams, an email address is confirmed with a link or a code |
 | [ADR-023](adr-023-seats.md) | Only a hosted beta has seats, and invites for everybody |
 | [ADR-024](adr-024-paused-teams.md) | A paused team is nobody, until it is resumed |
+| [ADR-025](adr-025-admin-page.md) | The admin page for the hosted beta is a separate program |
 
 ## Product
 

@@ -129,6 +129,29 @@ func (d *DB) TeamPause(ctx context.Context, owner core.ID) (access.Pause, error)
 	return access.Pause{Message: r.Message, At: r.PausedAt}, translate(err, "pause")
 }
 
+func (d *DB) PausedTeams(ctx context.Context) (map[core.ID]access.Pause, error) {
+	rows, err := d.q(ctx).PausedTeams(ctx)
+	out := map[core.ID]access.Pause{}
+	for _, r := range rows {
+		out[r.OwnerID] = access.Pause{Message: r.Message, At: r.PausedAt}
+	}
+	return out, err
+}
+
+func (d *DB) Everybody(ctx context.Context) ([]access.Person, error) {
+	rows, err := d.q(ctx).Everybody(ctx)
+	return each(rows, err, person)
+}
+
+func (d *DB) EveryAgent(ctx context.Context) (map[core.ID][]access.Agent, error) {
+	rows, err := d.q(ctx).EveryAgent(ctx)
+	out := map[core.ID][]access.Agent{}
+	for _, r := range rows {
+		out[r.PersonID] = append(out[r.PersonID], agent(r))
+	}
+	return out, err
+}
+
 func (d *DB) Picture(ctx context.Context, owner, person core.ID) ([]byte, error) {
 	b, err := d.q(ctx).Picture(ctx, db.PictureParams{PersonID: person, OwnerID: owner})
 	return b, translate(err, "picture")

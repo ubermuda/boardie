@@ -130,11 +130,11 @@ async function reload() {
 
 /** Says that the server runs another version than this page, or once that there is a new one. Reading about that counts as seen. When there is nothing to say, it can suggest a window of its own. */
 function News() {
-  const { update, asks } = session.value, there = path.value === '/settings/updates'
+  const { update, asks, teams } = session.value, there = path.value === '/settings/updates'
   const seen = () => { run('POST', '/updates/dismiss', { version: update!.version }); session.value = { ...session.value, update: undefined } }
   useEffect(() => { if (update && there) seen() }, [update, there])
   const other = installed.value, notes = notesOf(other?.version)
-  if (other) return <div role="status"><div class="news"><Version /><p><b>{other.version ? `Boardie ${other.version}` : 'Another version'} is installed</b><span class="both">{notes && <a href={notes} target="_blank" rel="noreferrer">See what’s new</a>}<Act class="link" act={reload}>Reload this page</Act></span></p><button class="ico" onClick={() => { installed.value = null }}><Close size={14} label="Dismiss" /></button></div></div>
+  if (other) return <div role="status"><div class="news"><Version /><p><b>{teams ? 'There is a new version of Boardie' : `${other.version ? `Boardie ${other.version}` : 'Another version'} is installed`}</b><span class="both">{notes && <a href={notes} target="_blank" rel="noreferrer">See what’s new</a>}<Act class="link" act={reload}>Reload this page</Act></span></p><button class="ico" onClick={() => { installed.value = null }}><Close size={14} label="Dismiss" /></button></div></div>
   if (asks && path.value !== '/settings/people') return <div role="status"><div class="news"><Person /><p><b>{list(asks)} {asks.length > 1 ? 'ask' : 'asks'} for your OK</b><a href="/settings/people">Have a look</a></p></div></div>
   return <div role="status">{update && !there && <div class="news"><Version /><p><b>Boardie {update.version} is out</b><a href="/settings/updates">See what’s new</a></p><button class="ico" onClick={seen}><Close size={14} label="Dismiss" /></button></div>}
     {!update && suggest.value && (offer.value || apple) && path.value !== '/settings/appearance' && <div class="news"><Logo size={18} /><p><b>{title}</b><About />{offer.value && <button onClick={install}>Set it up</button>}</p><button class="ico" onClick={answered}><Close size={14} label="Dismiss" /></button></div>}</div>

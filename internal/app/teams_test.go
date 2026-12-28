@@ -460,28 +460,55 @@ func TestTeamsLiveSideBySide(t *testing.T) {
 	ann.fails(404, "GET", "/api/v1/boards/HERS", nil)
 }
 
+func second(_, code string) string { return code }
+
 // What is about the whole install is nobody's who signs in, and nobody gets in without an invite.
 func TestSharedInstallIsNobodys(t *testing.T) {
 	in := shared(t)
 	near := in.from(home)
 	near.want("signed-out") // not setup, although it is empty
-	near.fails(409, "POST", "/api/v1/setup", obj{"email": email, "password": password})
-	near.fails(409, "POST", "/api/v1/setup/skip", obj{"hiddenIsLocal": true})
-	near.fails(401, "POST", "/api/v1/people", obj{"name": "Eve"})
-
 	ann := in.newTeam("Ann")
 	near.want("signed-out")
 	if s := near.session(); s.People != nil || s.NoPassword {
 		t.Fatalf("%+v", s)
 	}
-	near.fails(401, "POST", "/api/v1/people/"+ann.session().Person.ID+"/pick", nil)
-	ann.fails(403, "PATCH", "/api/v1/settings/sign-in", obj{"localSignIn": "skip"})
-	ann.fails(403, "PATCH", "/api/v1/settings/sign-in", obj{"hiddenIsLocal": true})
-	ann.fails(403, "GET", "/api/v1/updates", nil)
-	ann.fails(403, "PATCH", "/api/v1/updates", obj{"daily": true})
-	ann.fails(403, "POST", "/api/v1/updates/check", nil)
-	ann.fails(403, "POST", "/api/v1/updates/dismiss", obj{"version": "1.0.0"})
-	ann.fails(403, "POST", "/api/v1/setup/skip", nil)
+	bo := in.come(second(ann.invite("Bo")), "Bo")
+	bot, _ := in.agent(ann, "Codex")
+	// Not refused, but not there at all: for strangers, for the owner of a team, and for anybody else.
+	for _, c := range []*client{near, in.from(outside), ann, bo, bot} {
+		for _, x := range []struct {
+			method, path string
+			body         any
+		}{
+			{"POST", "/setup", obj{"email": email, "password": password}},
+			{"POST", "/setup/skip", obj{"hiddenIsLocal": true}},
+			{"POST", "/people", obj{"name": "Eve"}},
+			{"POST", "/people/" + ann.session().Person.ID + "/pick", obj{}},
+			{"POST", "/me/ask", nil},
+			{"GET", "/people/asks", nil},
+			{"POST", "/people/asks/" + nothing, obj{"allow": true}},
+			{"PATCH", "/settings/sign-in", obj{"localSignIn": "skip"}},
+			{"PATCH", "/settings/sign-in", obj{"hiddenIsLocal": true}},
+			{"GET", "/updates", nil},
+			{"PATCH", "/updates", obj{"daily": true}},
+			{"POST", "/updates/check", nil},
+			{"POST", "/updates/dismiss", obj{"version": "1.0.0"}},
+		} {
+			c.fails(404, x.method, "/api/v1"+x.path, x.body)
+		}
+	}
+	if n := len(ann.people()); n != 2 {
+		t.Fatalf("%d people", n)
+	}
+	// Nor by way of something else, and before an email is sent.
+	ann.fails(403, "PUT", "/api/v1/password", obj{"email": "eve@example.com", "password": password, "localSignIn": "skip"})
+	var how obj
+	near2 := in.from(home)
+	near2.ok("POST", "/api/v1/session", obj{"email": "ann@example.com", "password": password}, nil)
+	near2.ok("GET", "/api/v1/settings/sign-in", nil, &how)
+	if how["localSignIn"] != "ask" || how["local"] != false || how["hiddenIsLocal"] != false || how["notLocal"] != nil {
+		t.Fatal(how)
+	}
 
 	// A link for a password is for one person.
 	if _, err := in.app.Access.NewResetLink(t.Context(), ""); core.KindOf(err) != core.KindInvalid {
@@ -546,4 +573,27 @@ func TestABoardCanBeFull(t *testing.T) {
 	ann.ok("PUT", b+boID, obj{"role": "write"}, nil)
 	bo.ok("DELETE", b+boID, nil, nil)
 	ann.ok("PUT", b+dee, obj{"role": "read"}, nil)
+}
+
+// What is told about Boardie leaves out what only somebody who runs their own can do.
+func TestGuidesForTeams(t *testing.T) {
+	one, several := start(t), shared(t)
+	about := func(in *install) (guide, reference string) {
+		_, _, b := in.from(outside).send("GET", "/api", nil)
+		_, _, doc := in.from(outside).send("GET", "/api/openapi.json", nil)
+		return read(t, in.url+"/agents.md"), string(b) + string(doc)
+	}
+	guide, reference := about(one)
+	theirs, short := about(several)
+	if !strings.Contains(guide, "local network") || strings.Contains(theirs, "local network") {
+		t.Error(theirs)
+	}
+	for _, s := range []string{"New versions", "/updates/check", "/setup/skip", "/people/asks", "/people/{id}/pick", "Turn sign-in on the local network"} {
+		if !strings.Contains(reference, s) || strings.Contains(short, s) {
+			t.Errorf("%s: %v with one team, %v with several", s, strings.Contains(reference, s), strings.Contains(short, s))
+		}
+	}
+	if !strings.Contains(short, "/settings/sign-in") || !strings.Contains(short, "list-people") {
+		t.Error("too much is gone")
+	}
 }

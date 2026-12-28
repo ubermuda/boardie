@@ -36,6 +36,9 @@ type Service struct {
 	Issuer string
 	// Teams is for an install that several teams share, each with its own owner. See ADR-019.
 	Teams bool
+	// TeamPeople is how many people a team can have, with its owner and those who are invited.
+	// 0 is no limit.
+	TeamPeople int
 	// Text is for everything that a team writes. nil is no limit.
 	Text *limits.Limit
 

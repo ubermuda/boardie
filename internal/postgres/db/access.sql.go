@@ -653,6 +653,15 @@ func (q *Queries) RemovePerson(ctx context.Context, arg RemovePersonParams) erro
 	return err
 }
 
+const removeSeats = `-- name: RemoveSeats :exec
+DELETE FROM seats
+`
+
+func (q *Queries) RemoveSeats(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, removeSeats)
+	return err
+}
+
 const renameAgent = `-- name: RenameAgent :exec
 UPDATE agents SET name = $2 WHERE id = $1
 `
@@ -723,6 +732,23 @@ type SaveSessionParams struct {
 func (q *Queries) SaveSession(ctx context.Context, arg SaveSessionParams) error {
 	_, err := q.db.Exec(ctx, saveSession, arg.Token, arg.Data, arg.Expires)
 	return err
+}
+
+const seats = `-- name: Seats :one
+SELECT total, (SELECT count(*) FROM people WHERE removed_at IS NULL AND (password_hash <> '' OR oidc_subject <> '')) AS taken FROM seats
+`
+
+type SeatsRow struct {
+	Total int32
+	Taken int64
+}
+
+// Somebody takes a seat once they can sign in, so an invite that wasn't used doesn't count.
+func (q *Queries) Seats(ctx context.Context) (SeatsRow, error) {
+	row := q.db.QueryRow(ctx, seats)
+	var i SeatsRow
+	err := row.Scan(&i.Total, &i.Taken)
+	return i, err
 }
 
 const secret = `-- name: Secret :one
@@ -812,6 +838,15 @@ type SetPictureParams struct {
 
 func (q *Queries) SetPicture(ctx context.Context, arg SetPictureParams) error {
 	_, err := q.db.Exec(ctx, setPicture, arg.PersonID, arg.Data)
+	return err
+}
+
+const setSeats = `-- name: SetSeats :exec
+INSERT INTO seats (total) VALUES ($1) ON CONFLICT (only_one) DO UPDATE SET total = excluded.total
+`
+
+func (q *Queries) SetSeats(ctx context.Context, total int32) error {
+	_, err := q.db.Exec(ctx, setSeats, total)
 	return err
 }
 

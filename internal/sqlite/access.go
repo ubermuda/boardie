@@ -43,6 +43,17 @@ func person(r db.Person) access.Person {
 
 func (d *DB) HasTeams(ctx context.Context) (bool, error) { return d.q(ctx).HasTeams(ctx) }
 
+func (d *DB) Seats(ctx context.Context) (access.Seats, error) {
+	r, err := d.q(ctx).Seats(ctx)
+	return access.Seats{Total: int(r.Total), Taken: int(r.Taken)}, translate(err, "limit")
+}
+
+func (d *DB) SetSeats(ctx context.Context, total int) error {
+	return d.q(ctx).SetSeats(ctx, int64(total))
+}
+
+func (d *DB) RemoveSeats(ctx context.Context) error { return d.q(ctx).RemoveSeats(ctx) }
+
 func (d *DB) People(ctx context.Context, owner core.ID) ([]access.Person, error) {
 	rows, err := d.q(ctx).People(ctx, owner)
 	return each(rows, err, person)

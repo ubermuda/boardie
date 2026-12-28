@@ -317,6 +317,20 @@ func testTeams(t *testing.T, f *fixture) {
 	equal(t, must(db.HasTeams(ctx))(t), true)
 	equal(t, len(must(db.People(ctx, f.owner))(t)), 2)
 	equal(t, len(must(db.People(ctx, two))(t)), 1)
+
+	// Seats count those who can sign in, in both.
+	fails(t, second(db.Seats(ctx)), core.KindNotFound)
+	ok(t, db.SetSeats(ctx, 3))
+	ok(t, db.SetSeats(ctx, 5))
+	equal(t, must(db.Seats(ctx))(t), access.Seats{Total: 5})
+	for i, id := range []core.ID{linda, two} {
+		p := must(db.Person(ctx, id))(t)
+		p.Email, p.PasswordHash = string(id)+"@example.com", "hash"
+		ok(t, db.UpdatePerson(ctx, p))
+		equal(t, must(db.Seats(ctx))(t), access.Seats{Total: 5, Taken: i + 1})
+	}
+	ok(t, db.RemoveSeats(ctx))
+	fails(t, second(db.Seats(ctx)), core.KindNotFound)
 	equal(t, must(db.PersonOf(ctx, f.owner, linda))(t).ID, linda)
 	equal(t, must(db.PersonRef(ctx, f.owner, linda))(t).ID, linda)
 	ok(t, db.SetPicture(ctx, linda, []byte("face")))

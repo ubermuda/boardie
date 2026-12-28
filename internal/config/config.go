@@ -28,6 +28,8 @@ type Config struct {
 	// Teams is for a server that several teams share, each with its own owner and people.
 	// Nobody sees anything of another team, and new ones are added from the command line.
 	Teams bool `env:"TEAMS"`
+	// TeamPeople is how many people one of those teams can have, with its owner. 0 is no limit.
+	TeamPeople int `env:"TEAM_PEOPLE" envDefault:"0"`
 
 	// Files is where attachments go: a folder, or s3://bucket?region=...
 	Files       string `env:"FILES" envDefault:"/data/files"`
@@ -118,6 +120,9 @@ func (c *Config) Finish() error {
 	}
 	if c.TeamFilesMB < 0 || c.TeamTextMB < 0 {
 		return errors.New("the limits for a team can't be below 0, which is no limit")
+	}
+	if c.TeamPeople < 0 || c.TeamPeople > 0 && !c.Teams {
+		return fmt.Errorf("%sTEAM_PEOPLE is for %sTEAMS, and can't be below 0, which is no limit", Prefix, Prefix)
 	}
 	if c.Teams && c.OnlyLocal {
 		return fmt.Errorf("%sONLY_LOCAL can't be used with %sTEAMS, where everybody signs in", Prefix, Prefix)

@@ -33,6 +33,7 @@ var apiTags = []*huma.Tag{
 	{Name: inAgents, Description: "Your own. Only for a person, not for keys."},
 	{Name: inSession, Description: "Used by the web app."},
 	{Name: inUpdates, Description: "Only for a person, not for keys."},
+	{Name: inSeats, Description: "Only where several teams share a server, and it has a limit on how many people can come in. For everybody, without signing in."},
 }
 
 //go:embed docs.html

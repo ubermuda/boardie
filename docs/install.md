@@ -184,6 +184,7 @@ why:
 | `BOARDIE_TRUSTED_PROXIES` | | Your reverse proxies, separated by commas |
 | `BOARDIE_ONLY_LOCAL` | `false` | Count visits that Docker hides as local, see above |
 | `BOARDIE_TEAMS` | `false` | Several teams share this server, see below |
+| `BOARDIE_TEAM_PEOPLE` | `0` | How many people a team can have, with its owner and those who are invited. `0` is no limit |
 | `BOARDIE_FILES` | `/data/files` | Folder for attachments, or an S3 bucket |
 | `BOARDIE_MAX_UPLOAD_MB` | `25` | Largest attachment |
 | `BOARDIE_REQUESTS_PER_MINUTE` | `3000` | Limit for each agent, script, or browser, counting everything it asks for. Browsers that never signed in are counted by address, so without an account all browsers behind one proxy share it. One person with all their browsers, agents, and scripts can ask for four times as much |
@@ -214,6 +215,24 @@ boards, and codes, and sees nothing of the others.
   the app, because they are about the whole server.
 - An email address, or an account of an OpenID Connect provider, can be in one team.
 - `boardie reset-password` needs an email address.
+
+You can limit how many people come in, in all teams together. There is no limit until you
+set one, and the command works while Boardie runs:
+
+```sh
+docker compose exec app boardie seats 100   # 100 people can be on the server
+docker compose exec app boardie seats +50   # 50 more than before
+docker compose exec app boardie seats       # how many are taken, and how many are left
+docker compose exec app boardie seats none  # no limit again
+```
+
+- Somebody takes a seat when they come in, and gives it back when they are removed. An
+  invite keeps no seat. Without a seat left, nobody can be invited or come in. A link that
+  was sent before works again once there is one, for the rest of its 7 days.
+- Nobody has to leave when you set fewer seats than people.
+- Anybody can ask how many are left, such as for a page where people sign up:
+  `/api/v1/seats` answers `{"seats":100,"left":37}`, and `/api/v1/seats/live` tells each
+  change as it happens. Both work from pages on other sites.
 
 ### Limits on what a team stores
 

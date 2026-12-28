@@ -10,7 +10,7 @@ import { letters, setLetters } from './keyboard'
 import { leave, Out, Switch } from './me'
 import { About, apple, install, offer, title } from './install'
 import { go } from './router'
-import { canEdit, loadAgents, loadPeople, online, problem, repo, run, session, setMe, shownAgents, shownPeople, track } from './store'
+import { canEdit, isFull, loadAgents, loadPeople, online, problem, repo, run, session, setMe, shownAgents, shownPeople, track } from './store'
 import { seasonal, setSeasonal } from './seasons'
 import { setTheme, theme, type Theme } from './theme'
 import { copy, toast } from './toast'
@@ -317,7 +317,7 @@ function useSignIn() {
 }
 
 function People() {
-  const all = shownPeople.value, { s, set, load } = useSignIn(), { teams } = session.value
+  const all = shownPeople.value, { s, set, load } = useSignIn(), { teams, teamPeople } = session.value
   const [inviting, setInviting] = useState<Invite | 'form' | null>(null), opener = useRef<HTMLButtonElement>(null), [next, setNext] = useState<Partial<SignInSettings> | null>(null), [asking, setAsking] = useState(false)
   useEffect(() => { loadPeople().catch(() => { problem.value = 'The people couldn’t be loaded. Try again.' }) }, [])
   if (!s || !all) return <Wait />
@@ -343,8 +343,8 @@ function People() {
   const ask = () => { setAsking(false); strict({ localSignIn: 'ask' }, 'networks') }
   const hide = (on: boolean) => { setNext(null); (on ? save : strict)({ hiddenIsLocal: on }, 'hidden-visits') }
   return <>
-    <p class="soft">{teams ? 'Everyone on your team' : 'Everyone who uses this Boardie'}. They see the boards they make, and the ones that are shared with them.</p>
-    <div class="acts"><Opener open={inviting === 'form'} icon={Join} button={opener} disabled={!!inviting && inviting !== 'form'} onClick={() => setInviting(inviting ? null : 'form')}>Invite someone</Opener></div>
+    <p class="soft">{teams ? 'Everyone on your team' : 'Everyone who uses this Boardie'}. They see the boards they make, and the ones that are shared with them.{teamPeople && ` There is room for ${teamPeople} on your team, you included.`}</p>
+    {!isFull(all) && <div class="acts"><Opener open={inviting === 'form'} icon={Join} button={opener} disabled={!!inviting && inviting !== 'form'} onClick={() => setInviting(inviting ? null : 'form')}>Invite someone</Opener></div>}
     {inviting === 'form' && <InviteForm close={close} leave={() => setInviting((i) => i === 'form' ? null : i)} made={setInviting} />}
     {inviting && inviting !== 'form' && <Sent key={inviting.url} invite={inviting} close={close} />}
     <Asks />

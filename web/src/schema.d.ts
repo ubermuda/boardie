@@ -1129,6 +1129,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/seats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * See how many seats are left
+         * @description How many people can still come in. It works without signing in, also from pages on other sites. The answer is 404 when there is no limit.
+         */
+        get: operations["get-seats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/seats/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow the seats
+         * @description Follow the seats as [server-sent events](https://developer.mozilla.org/docs/Web/API/Server-sent_events).
+         *
+         *     - `seats`: how many there are, and how many are left. It comes at once, and again after each change.
+         *     - `ping`: nothing changed for 15 seconds.
+         *
+         *     It works without signing in, also from pages on other sites. When too many people watch, the answer is 503. The other address still works then.
+         */
+        get: operations["follow-seats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/session": {
         parameters: {
             query?: never;
@@ -1824,6 +1869,8 @@ export interface components {
             /** @description Whose Boardie it is. Left out when it will be their own */
             by?: string;
             color: string;
+            /** @description Nobody else can come in now, because there are no spots left. The link still works, for when there is one */
+            full?: boolean;
             name: string;
             /** @description They have to choose an email and password. Not on a local network where nobody signs in */
             needsPassword: boolean;
@@ -2016,6 +2063,18 @@ export interface components {
             pauseAgents?: boolean;
             token: string;
         };
+        Seats: {
+            /**
+             * Format: int64
+             * @description How many more can come in now. 0 when it is full
+             */
+            left: number;
+            /**
+             * Format: int64
+             * @description How many people can be on this Boardie
+             */
+            seats: number;
+        };
         Seen: {
             /** Format: int64 */
             after: number;
@@ -2065,6 +2124,11 @@ export interface components {
              * @enum {string}
              */
             state: "setup" | "signed-out" | "who" | "open";
+            /**
+             * Format: int64
+             * @description How many people a team can have, with its owner and those who are invited. Left out when there is no limit
+             */
+            teamPeople?: number;
             /** @description Several teams use this server, and nobody sees anything of another one. Its own settings can't be changed here */
             teams?: boolean;
             /** @description A new version to tell the owner about */
@@ -2335,6 +2399,7 @@ export type Release = components['schemas']['Release'];
 export type RenameAgentRequest = components['schemas']['Rename-agentRequest'];
 export type Replacement = components['schemas']['Replacement'];
 export type ResetPasswordRequest = components['schemas']['Reset-passwordRequest'];
+export type Seats = components['schemas']['Seats'];
 export type Seen = components['schemas']['Seen'];
 export type Session = components['schemas']['Session'];
 export type ShareBoardRequest = components['schemas']['Share-boardRequest'];
@@ -4782,6 +4847,64 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-seats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Seats"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "follow-seats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A stream that stays open */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["Seats"];
+                };
             };
             /** @description Error */
             default: {

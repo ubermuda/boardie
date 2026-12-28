@@ -11,6 +11,16 @@ UPDATE account SET local_sign_in = $1, hidden_is_local = $2;
 -- Whether somebody belongs to another owner than the account's.
 SELECT EXISTS (SELECT 1 FROM people WHERE owner_id NOT IN (SELECT a.owner_id FROM account a));
 
+-- name: Seats :one
+-- Somebody takes a seat once they can sign in, so an invite that wasn't used doesn't count.
+SELECT total, (SELECT count(*) FROM people WHERE removed_at IS NULL AND (password_hash <> '' OR oidc_subject <> '')) AS taken FROM seats;
+
+-- name: SetSeats :exec
+INSERT INTO seats (total) VALUES (sqlc.arg(total)) ON CONFLICT (only_one) DO UPDATE SET total = excluded.total;
+
+-- name: RemoveSeats :exec
+DELETE FROM seats;
+
 -- name: People :many
 SELECT * FROM people WHERE owner_id = $1 AND removed_at IS NULL ORDER BY created_at, id;
 

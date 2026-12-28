@@ -65,7 +65,7 @@ func New(ctx context.Context, c config.Config, version string) (*App, error) {
 	a.Boards = boards.NewService(d, d, journal, signs)
 	a.Boards.Text = text
 	a.Access = access.NewService(d, d, journal, a.Boards, mailer, c.URL)
-	a.Access.Issuer, a.Access.Teams, a.Access.Text = c.OIDC.Issuer, c.Teams, text
+	a.Access.Issuer, a.Access.Teams, a.Access.TeamPeople, a.Access.Text = c.OIDC.Issuer, c.Teams, c.TeamPeople, text
 	if err := a.Access.Fits(ctx); err != nil {
 		d.Close()
 		return nil, err

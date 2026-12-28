@@ -101,6 +101,12 @@ type Store interface {
 	// HasTeams says whether anybody belongs to another owner than the account's.
 	HasTeams(ctx context.Context) (bool, error)
 
+	// Seats counts everybody who can sign in, in all teams. It returns a core not-found error
+	// when there is no limit.
+	Seats(ctx context.Context) (Seats, error)
+	SetSeats(ctx context.Context, total int) error
+	RemoveSeats(ctx context.Context) error
+
 	// People are all of one owner but those who were removed, in the order they came. The
 	// other ways to find somebody leave those out too, and return a core not-found error.
 	People(ctx context.Context, owner core.ID) ([]Person, error)

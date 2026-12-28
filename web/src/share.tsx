@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { Menu } from './cardmenu'
 import { Choose } from './choose'
 import { go } from './router'
-import { loadPeople, problem, run, session, shownBoard, shownPeople } from './store'
+import { isFull, loadPeople, problem, run, session, shownBoard, shownPeople } from './store'
 import type { Role } from './types'
 import { Act, Close, Dialog, icon, Mug, Opener, question, State, Join, later } from './ui'
 
@@ -28,7 +28,7 @@ export function Share({ id, close }: { id: string; close: () => void }) {
   useEffect(() => setPicked({}), [b?.people])
   useEffect(() => { loadPeople().catch(() => { problem.value = 'The people couldn’t be loaded. Try again.' }) }, [])
   if (!b) return null
-  const admin = b.role === 'admin', path = (person: string) => `/boards/${id}/people/${person}`
+  const canInvite = me.owner && !!all && !isFull(all), admin = b.role === 'admin', path = (person: string) => `/boards/${id}/people/${person}`
   const leave = () => { question.value = { title: `Leave ${b.board.name}?`, text: 'You and your agents don’t see it any more. To get back on it, somebody has to share it with you again.', label: 'Leave', wait: true, yes: async () => { if (await run('DELETE', path(me.id))) { close(); go('/') } } } }
   const remove = ({ id: person, name }: { id: string; name: string }) => { question.value = { title: `Remove ${name} from ${b.board.name}?`, text: 'They and their agents don’t see it any more, and their cards on it are no longer assigned. You can add them again.', label: 'Remove', yes: () => { put(person, ''); setTimeout(() => add.current?.focus()) } } }
   const set = async (person: string, role: Role | '') => {
@@ -58,7 +58,7 @@ export function Share({ id, close }: { id: string; close: () => void }) {
           </div>
         )
       })}</div>
-      {admin ? (more.length > 0 || me.owner) && <div><Opener open={!!inviting && !sent} class="sec" button={add} disabled={sent} aria-haspopup={inviting ? undefined : 'menu'} aria-expanded={!!inviting || !!adding} onClick={(e: MouseEvent) => inviting ? setInviting(null) : setAdding({ keys: !e.detail })}>Add someone</Opener></div>
+      {admin ? (more.length > 0 || canInvite) && <div><Opener open={!!inviting && !sent} class="sec" button={add} disabled={sent} aria-haspopup={inviting ? undefined : 'menu'} aria-expanded={!!inviting || !!adding} onClick={(e: MouseEvent) => inviting ? setInviting(null) : setAdding({ keys: !e.detail })}>Add someone</Opener></div>
         : <Act class="btn sec" quiet act={async () => leave()}>Leave this board</Act>}
       {admin && on.length < 2 && !more.length && !me.owner && <p>Nobody else {session.value.teams ? 'is on your team' : 'uses this Boardie'} yet.</p>}
       {inviting && <Inviting sent={() => setSent(true)} close={() => { setInviting(null); setSent(false); setTimeout(shut) }} leave={() => setInviting(null)} add={(person) => set(person, inviting)}>
@@ -68,7 +68,7 @@ export function Share({ id, close }: { id: string; close: () => void }) {
       {r && <div class="veil" onClick={(e) => { if (e.target === e.currentTarget) shut() }}>
         <Menu x={r.left} y={r.bottom + 6} above={r.top - 6} width={250} label="Add someone" take={adding.keys || 'menu'} close={shut}>
           {more.map((p) => <button key={p.id} class="item" role="menuitem" onClick={() => { shut(); set(p.id, 'write') }}><Mug p={p} class="s20" /><span class="cut">{p.name}</span></button>)}
-          {me.owner && <button class="item" role="menuitem" data-apart={more.length > 0} onClick={() => { setAdding(null); setInviting('write') }}><Join />Invite someone new</button>}
+          {canInvite && <button class="item" role="menuitem" data-apart={more.length > 0} onClick={() => { setAdding(null); setInviting('write') }}><Join />Invite someone new</button>}
         </Menu>
       </div>}
     </Dialog>

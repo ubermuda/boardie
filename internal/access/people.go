@@ -106,6 +106,9 @@ func (s *Service) add(ctx context.Context, owner core.ID, f Face, invite []byte,
 		if err != nil {
 			return err
 		}
+		if err := s.roomInTeam(ctx, owner); err != nil {
+			return err
+		}
 		p = Person{PersonRef: r, OwnerID: owner, Named: true, InviteUntil: until, CreatedAt: core.Now()}
 		if err := s.store.InsertPerson(ctx, p, invite); err != nil {
 			return err
@@ -238,6 +241,9 @@ func (s *Service) Invite(ctx context.Context, name string) (p Person, link strin
 	if err != nil {
 		return p, "", err
 	}
+	if err := s.seatLeft(ctx); err != nil {
+		return p, "", err
+	}
 	code, until := newInvite(), core.Now().Add(inviteTime)
 	p, err = s.add(ctx, a.OwnerID, Face{Name: name}, hash(code), &until, &a)
 	return p, s.inviteLink(code), err
@@ -248,6 +254,9 @@ func (s *Service) Invite(ctx context.Context, name string) (p Person, link strin
 func (s *Service) AddTeam(ctx context.Context, name string) (p Person, link string, err error) {
 	if !s.Teams {
 		return p, "", core.Invalid("This Boardie is for one team. BOARDIE_TEAMS=true is for several.")
+	}
+	if err := s.seatLeft(ctx); err != nil {
+		return p, "", err
 	}
 	code, until, id := newInvite(), core.Now().Add(inviteTime), core.NewID()
 	r, err := Face{Name: name}.clean(ctx, s, id, id)
@@ -281,6 +290,11 @@ func (s *Service) InviteAgain(ctx context.Context, id core.ID) (p Person, link s
 		}
 		if p.Owner() || p.CanSignIn() && !s.LockedOut(p) {
 			return core.Conflict("%s can already sign in.", p.Name)
+		}
+		if !p.CanSignIn() {
+			if err := s.seatLeft(ctx); err != nil {
+				return err
+			}
 		}
 		p.InviteUntil = &until
 		return s.store.SetInvite(ctx, id, hash(code), &until)
@@ -346,8 +360,19 @@ func (s *Service) Join(ctx context.Context, code string, j Joining) (Person, err
 		if err != nil {
 			return err
 		}
+		if !p.CanSignIn() {
+			// Before an email is sent, which would be for nothing.
+			if err := s.seatLeft(ctx); err != nil {
+				return err
+			}
+		}
 		if email != "" {
 			if err := s.confirmed(ctx, *p, email, j.EmailCode); err != nil {
+				return err
+			}
+		}
+		if !p.CanSignIn() {
+			if err := s.takeSeat(ctx); err != nil {
 				return err
 			}
 		}

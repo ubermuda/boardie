@@ -236,6 +236,11 @@ type ResetLink struct {
 	Until    time.Time
 }
 
+type Seat struct {
+	OnlyOne bool
+	Total   int64
+}
+
 type Secret struct {
 	Name  string
 	Value []byte

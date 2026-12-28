@@ -751,6 +751,10 @@ sharp corner on the faces in comments was tried and dropped.
   under a circle and zooms with a slider, the wheel, or two fingers. What is outside the
   circle is darker, and the arrow keys move it too.
 - An invite is a plain address to send to somebody, and is only shown once.
+- Where the number of people is limited, the pages call a place a *spot*. When there is none,
+  whoever opens an invite is told so before they fill anything in, and the page goes on by
+  itself once there is one. When a team has as many people as it can, the buttons to invite
+  aren't there, and *People* says how many fit.
 
 ## Emails
 

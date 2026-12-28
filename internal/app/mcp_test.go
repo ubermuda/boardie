@@ -39,6 +39,9 @@ func (c *client) mcpAs(app, version string) *mcpClient {
 	if got := s.InitializeResult().Instructions; !strings.Contains(got, c.in.url+"/agents.md") {
 		c.in.t.Fatalf("the instructions don't say where the guide is: %s", got)
 	}
+	if got := s.InitializeResult().Instructions; !strings.Contains(got, c.in.url+"/b/HOME-42 ") || strings.Contains(got, "%!") {
+		c.in.t.Fatalf("the instructions don't say how links look: %s", got)
+	}
 	if got := s.InitializeResult().ProtocolVersion; got != version {
 		c.in.t.Fatalf("speaks %s, want %s", got, version)
 	}
@@ -184,7 +187,13 @@ func TestMCP(t *testing.T) {
 			// Codes.
 			var c struct{ ID, Code, URL string }
 			m.call("create_board", obj{"name": "Garden", "code": "grdn"}, &c)
-			m.call("update_board", obj{"boardId": "GRDN", "code": "YARD"}, nil)
+			if c.URL != in.url+"/b/GRDN" {
+				t.Fatalf("%+v", c)
+			}
+			m.call("update_board", obj{"boardId": "GRDN", "code": "YARD"}, &c)
+			if c.Code != "YARD" || c.URL != in.url+"/b/YARD" {
+				t.Fatalf("%+v", c)
+			}
 			var y struct {
 				Code  string
 				Lists []thing
@@ -193,6 +202,11 @@ func TestMCP(t *testing.T) {
 			m.call("create_card", obj{"listId": y.Lists[0].ID, "title": "Water it"}, &c)
 			if y.Code != "YARD" || c.Code != "YARD-1" || c.URL != in.url+"/b/YARD-1" {
 				t.Fatalf("%+v %+v", y, c)
+			}
+			var found struct{ Cards []struct{ URL string } }
+			m.call("find_cards", obj{"text": "water"}, &found)
+			if len(found.Cards) != 1 || found.Cards[0].URL != in.url+"/b/YARD-1" {
+				t.Fatalf("%+v", found)
 			}
 			m.call("add_comment", obj{"cardId": "yard-1", "text": "Done"}, nil)
 			m.call("archive", obj{"type": "card", "id": "GRDN-1"}, nil)

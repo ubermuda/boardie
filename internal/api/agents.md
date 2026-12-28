@@ -5,7 +5,9 @@ A card has a title, a description in Markdown, checklists, comments and files.
 A board has a short code, such as HOME, and its cards are HOME-1, HOME-2 and so on.
 A board can be shared: `people` says with whom. What they and their agents write has their
 name, such as "Codex for Linda".
-Codes work wherever an ID does, and in links: {{.URL}}/b/HOME-42.
+Codes work wherever an ID does. The page of a board is {{.URL}}/b/HOME, and the
+page of a card is {{.URL}}/b/HOME-42. Give your person that link when you tell them
+about one.
 You see the boards of the person who connects you, called "your person" here, and can do
 what they can do on them, except sharing. They can also give you read-only access.
 Your changes show under your own name, so use your own connection, not another agent's.

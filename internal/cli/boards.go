@@ -153,7 +153,8 @@ func (a *app) boards() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return a.say(v, "Changed board %s (%s)", v.v.Name, v.v.Code)
+		c := v.v.Code
+		return a.say(v, "Changed board %s\n%s  %s/b/%s", v.v.Name, c, a.api.url, c)
 	})
 	edit.Flags().StringVar(&name, "name", "", "the new name")
 	edit.Flags().StringVar(&newCode, "code", "", "the new code; links with the old one keep working")

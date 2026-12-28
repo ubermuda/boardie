@@ -1419,7 +1419,7 @@ export interface components {
         Board: {
             /** Format: date-time */
             archivedAt?: string;
-            /** @description Short code, such as HOME. Works wherever the ID does */
+            /** @description Short code, such as HOME. Works wherever the ID does. Its page is /b/HOME */
             code: string;
             /** @enum {string} */
             color: "blue" | "plum" | "forest" | "coral" | "yellow" | "teal" | "lime" | "rose";
@@ -1433,7 +1433,7 @@ export interface components {
             archivedAt?: string;
             /** @description Number of cards in each list, in list order */
             cardsPerList: number[];
-            /** @description Short code, such as HOME. Works wherever the ID does */
+            /** @description Short code, such as HOME. Works wherever the ID does. Its page is /b/HOME */
             code: string;
             /** @enum {string} */
             color: "blue" | "plum" | "forest" | "coral" | "yellow" | "teal" | "lime" | "rose";
@@ -1480,7 +1480,7 @@ export interface components {
             /** Format: int64 */
             attachments: number;
             boardId: string;
-            /** @description Code of its board and its number there, such as HOME-42. Works wherever the ID does */
+            /** @description Code of its board and its number there, such as HOME-42. Works wherever the ID does. Its page is /b/HOME-42 */
             code: string;
             /** Format: int64 */
             comments: number;
@@ -1772,7 +1772,7 @@ export interface components {
             attachments: number;
             boardId: string;
             boardName: string;
-            /** @description Code of its board and its number there, such as HOME-42. Works wherever the ID does */
+            /** @description Code of its board and its number there, such as HOME-42. Works wherever the ID does. Its page is /b/HOME-42 */
             code: string;
             /** Format: int64 */
             comments: number;

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/ubermuda/boardie/internal/access"
 	"github.com/ubermuda/boardie/internal/api"
@@ -199,9 +200,9 @@ func deleteTeam(ctx context.Context, args []string) error {
 	}
 	fmt.Printf("Team %s\n\n", id)
 	for _, p := range people {
-		line := p.Name
+		line := plain(p.Name)
 		if p.Email != "" {
-			line += " <" + p.Email + ">"
+			line += " <" + plain(p.Email) + ">"
 		}
 		if p.Owner() {
 			line += ", the owner"
@@ -220,6 +221,17 @@ func deleteTeam(ctx context.Context, args []string) error {
 	}
 	fmt.Println("\nThe team is deleted, with all of its boards and files.")
 	return nil
+}
+
+// plain leaves out what a terminal acts on instead of showing it, because anybody chooses
+// their own name, and could hide who else is on the team.
+func plain(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Bidi_Control, unicode.Zl, unicode.Zp) {
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(s, ""))
 }
 
 func pauseTeam(ctx context.Context, args []string) error {

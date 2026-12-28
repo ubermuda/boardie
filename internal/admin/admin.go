@@ -1,4 +1,4 @@
-// Package admin is the page for whoever runs a hosted Boardie: seats, teams, and whether
+// Package admin is the page for whoever runs a hosted Boardie: seats, the waiting list, teams, and whether
 // everything works. It is a program of its own (cmd/admin), so no other install has it. It never
 // shows what is on a board. See ADR-026.
 package admin
@@ -36,9 +36,10 @@ var built embed.FS
 type Server struct {
 	app *app.App
 	// hosts are the names that it can be opened with.
-	hosts  []string
-	pages  *template.Template
-	health checked
+	hosts   []string
+	pages   *template.Template
+	health  checked
+	sending sending
 }
 
 // New takes the names it can be opened with, besides those of the computer itself.
@@ -48,7 +49,7 @@ func New(a *app.App, hosts []string) (*Server, error) {
 	}
 	s := &Server{app: a, hosts: append([]string{"localhost", "127.0.0.1", "::1"}, hosts...)}
 	var err error
-	s.pages, err = template.New("").Funcs(template.FuncMap{"icon": icon, "day": day, "since": since, "mb": mb, "size": size, "percent": percent}).ParseFS(built, "pages.html")
+	s.pages, err = template.New("").Funcs(template.FuncMap{"icon": icon, "day": day, "since": since, "ended": ended, "mb": mb, "size": size, "percent": percent}).ParseFS(built, "pages.html")
 	return s, err
 }
 
@@ -56,6 +57,12 @@ func (s *Server) Handler() http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /{$}", s.page("seats", s.seats))
 	m.HandleFunc("POST /seats", s.change("seats", s.seats, s.addSeats))
+	for path, do := range map[string]func(*http.Request) error{
+		"/waiting/first": s.inviteFirst, "/waiting/{id}/invite": s.inviteWaiting, "/waiting/{id}/remove": s.removeWaiting,
+		"/invitations": s.inviteAddress, "/invitations/{id}/again": s.sendAgain, "/invitations/{id}/withdraw": s.withdraw,
+	} {
+		m.HandleFunc("POST "+path, s.change("seats", s.seats, s.sending.alone(do)))
+	}
 	m.HandleFunc("GET /teams", s.page("teams", s.teams))
 	m.HandleFunc("GET /teams/{owner}", s.page("team", s.team))
 	m.HandleFunc("POST /teams/{owner}/pause", s.change("team", s.team, func(r *http.Request) error {
@@ -198,14 +205,17 @@ func (s *Server) show(w http.ResponseWriter, r *http.Request, at string, load lo
 type seatsData struct {
 	beta.Seats
 	Limited bool
+	invites
 }
 
 func (s *Server) seats(r *http.Request) (string, any, error) {
 	v, err := s.app.Beta.Seats(r.Context())
-	if core.KindOf(err) == core.KindNotFound {
-		return "Seats", seatsData{}, nil
+	limited := core.KindOf(err) != core.KindNotFound
+	if limited && err != nil {
+		return "Seats", nil, err
 	}
-	return "Seats", seatsData{v, true}, err
+	i, err := s.invites(r, v)
+	return "Seats", seatsData{v, limited, i}, err
 }
 
 const mostSeats = 1_000_000
@@ -232,6 +242,9 @@ type team struct {
 	access.Team
 	Files, Text         int64 // bytes
 	MostFiles, MostText int64 // MB, or 0 without a limit
+	// Terms says whether people are asked to agree to some, and Accepted who did.
+	Terms    bool
+	Accepted map[core.ID]access.Accepted
 }
 
 func (t team) In() (n int) {
@@ -279,8 +292,16 @@ func (s *Server) measure(ctx context.Context, t access.Team) (v team, err error)
 	return v, err
 }
 
-// perPage is how many teams show at once, because each has to be measured.
+// perPage is how many teams show at once, because each has to be measured. It is the same for
+// those who wait.
 const perPage = 50
+
+// part is how many of all to show, and how many more the next press shows.
+func part(r *http.Request, all int) (show, more, next int) {
+	show, _ = strconv.Atoi(r.FormValue("show"))
+	show = min(max(show, perPage), all)
+	return show, min(all-show, perPage), show + perPage
+}
 
 type teamsData struct {
 	Teams               []team
@@ -303,9 +324,8 @@ func (s *Server) teams(r *http.Request) (string, any, error) {
 			})
 		})
 	}
-	show, _ := strconv.Atoi(r.FormValue("show"))
-	show = min(max(show, perPage), len(all))
-	d.More, d.Next = min(len(all)-show, perPage), show+perPage
+	var show int
+	show, d.More, d.Next = part(r, len(all))
 	for _, t := range all[:show] {
 		v, err := s.measure(r.Context(), t)
 		if err != nil {
@@ -336,6 +356,11 @@ func (s *Server) team(r *http.Request) (string, any, error) {
 		return "", nil, err
 	}
 	v, err := s.measure(r.Context(), t)
+	if err != nil {
+		return "", nil, err
+	}
+	v.Accepted, err = s.accepted(r.Context())
+	v.Terms = s.app.Config.Terms.Version != ""
 	return t.First().Name + "’s team", v, err
 }
 
@@ -375,6 +400,8 @@ func day(at any) string {
 	}
 	return t.Format("Jan 2")
 }
+
+func ended(at time.Time) bool { return !at.After(core.Now()) }
 
 // since is day inside a sentence.
 func since(at any) string {

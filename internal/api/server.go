@@ -68,7 +68,8 @@ type Server struct {
 	turns     room.Lanes            // see turn
 	arriving  room.Lanes
 	streams   room.Lanes
-	seats     seatCount             // see beta.go
+	seats     seatCount // see beta.go
+	exports   room.Lanes
 	asking    *httprate.RateLimiter // agents that ask to connect
 	huma      huma.API
 }
@@ -100,6 +101,7 @@ func New(d Deps) *Server {
 	s.turns = room.Lanes{Most: 32, Wait: 15 * time.Second, Full: core.Busy("You’re asking for too much at the same time. Wait a moment and try again.")}
 	s.arriving = room.Lanes{Most: 32 << 20, Wait: s.turns.Wait, Full: s.turns.Full}
 	s.streams = room.Lanes{Most: 200, Full: core.TooMany("You’re following the changes in too many places already. Close some of them.")}
+	s.exports = room.Lanes{Most: 1, Full: core.TooMany("Your data is being downloaded already. Wait until that is done, then try again.")}
 	s.watchSeats()
 	return s
 }
@@ -109,6 +111,7 @@ func (s *Server) Mount(r chi.Router) {
 	r.Get("/healthz", s.health)
 	r.Group(func(r chi.Router) {
 		r.Use(unkept, forOtherSites, s.Identify, s.limit, s.turn, s.room.Share, receipts, compressed)
+		r.Options(waitingList, func(http.ResponseWriter, *http.Request) {}) // answered by forOtherSites
 		s.register(r)
 	})
 	r.Get("/agents.md", s.agentsGuide())
@@ -149,6 +152,7 @@ func (s *Server) register(r chi.Router) {
 	s.eventRoutes(v1)
 	s.accessRoutes(v1)
 	s.peopleRoutes(v1)
+	s.leavingRoutes(v1)
 	s.agentRoutes(v1)
 	s.approvalRoutes(v1)
 	if !s.Config.Teams {
@@ -276,7 +280,7 @@ const answerTime = 2 * time.Minute
 func (s *Server) turn(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		a, at := visitor(r.Context()).Actor, r.URL.Path
-		if a.PersonID == "" || at == Prefix+"/events" || strings.HasPrefix(at, Prefix+"/attachments/") || strings.HasSuffix(at, "/attachments") {
+		if a.PersonID == "" || at == Prefix+"/events" || at == exportPath || strings.HasPrefix(at, Prefix+"/attachments/") || strings.HasSuffix(at, "/attachments") {
 			next.ServeHTTP(w, r)
 			return
 		}

@@ -72,6 +72,7 @@ func (s *Server) oidcRoutes(api huma.API) {
 				Invite string `json:"invite,omitempty" maxLength:"100" doc:"The code of an invite to come in with"`
 				Name   string `json:"name,omitempty" maxLength:"200" doc:"With an invite: your name"`
 				Color  string `json:"color,omitempty" maxLength:"20" doc:"With an invite: your color"`
+				Terms  string `json:"terms,omitempty" maxLength:"100" doc:"With an invite: the version of the terms they agree to"`
 				Next   string `json:"next,omitempty" maxLength:"1000" doc:"The page of the app to open after signing in, such as /settings"`
 			}
 		}) (v start, err error) {
@@ -113,6 +114,7 @@ func (s *Server) oidcRoutes(api huma.API) {
 			s.sessions.Put(ctx, "oidc.invite", in.Body.Invite)
 			s.sessions.Put(ctx, "oidc.name", in.Body.Name)
 			s.sessions.Put(ctx, "oidc.color", in.Body.Color)
+			s.sessions.Put(ctx, "oidc.terms", in.Body.Terms)
 			v.URL = s.oauth2(p).AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier))
 			return v, nil
 		})
@@ -177,7 +179,7 @@ func (s *Server) finishOIDC(r *http.Request, link bool, invite string) error {
 	state := s.sessions.PopString(ctx, "oidc.state")
 	nonce := s.sessions.PopString(ctx, "oidc.nonce")
 	verifier := s.sessions.PopString(ctx, "oidc.verifier")
-	name, color := s.sessions.PopString(ctx, "oidc.name"), s.sessions.PopString(ctx, "oidc.color")
+	name, color, terms := s.sessions.PopString(ctx, "oidc.name"), s.sessions.PopString(ctx, "oidc.color"), s.sessions.PopString(ctx, "oidc.terms")
 	s.sessions.Remove(ctx, "oidc.link")
 	q := r.URL.Query()
 	if state == "" || q.Get("state") != state {
@@ -206,7 +208,7 @@ func (s *Server) finishOIDC(r *http.Request, link bool, invite string) error {
 		return errors.New("the nonce doesn't match")
 	}
 	if invite != "" {
-		p, err := s.Access.Join(ctx, invite, access.Joining{Face: access.Face{Name: name, Color: color}, OIDCIssuer: s.Config.OIDC.Issuer, Subject: id.Subject})
+		p, err := s.Access.Join(ctx, invite, access.Joining{Face: access.Face{Name: name, Color: color}, Terms: terms, OIDCIssuer: s.Config.OIDC.Issuer, Subject: id.Subject})
 		if err != nil {
 			return err
 		}

@@ -2,27 +2,26 @@ import { Bar, Page } from './bar'
 import { Component, type JSX } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { signal, useComputed } from '@preact/signals'
-import { Archive, ArrowLeft, ArrowRight, CircleCheck, Clock, Eye, Share as Out, Users } from 'lucide'
-import { archiveCard, archiveList, boardColors, createCard, createList, listColors, moveCard, moveList, renameCard, updateBoard, updateList } from './actions'
-import { cardContext, CardMenu, cardMenu, held, menuAt } from './cardmenu'
+import { Clock, Eye } from 'lucide'
+import { archiveCard, createCard, createList, moveCard, renameCard, updateList } from './actions'
+import { cardContext, cardMenu, held, menuAt } from './cardmenu'
 import { cancel, drag, dropped, ghost, missed, over, press } from './drag'
 import { kept } from './drafts'
-import { askArchive } from './boards'
 import { fold, settle } from './folds'
 import { isTyping, letters } from './keyboard'
 import { Cards, Name, Panel, Row } from './lists'
-import { recall, recent } from './recap'
 import { byPosition, canEdit, expectCard, lastCards, loadAgents, loadBoard, loadOlder, opened, shownAgents, role, run, shownBoard, states, touched, type ShownBoard, type Touch, until } from './store'
 import { toast } from './toast'
 import type { Card, List } from './types'
-import { Act, By, Check, Clip, Cog, Dots, Edit, focus, Fold, Heads, icon, later, list as names, Mark, nameOf, others, plural, Plus, Pop, question, saving, Seg, Speech, State, Text, useDraft, useLeave, Wait } from './ui'
+import { Act, By, Check, Clip, Cog, Dots, Edit, focus, Fold, Heads, icon, later, list as names, Mark, nameOf, others, plural, Plus, saving, Speech, State, Text, useDraft, useLeave, Wait } from './ui'
 
-const Finished = icon(CircleCheck), Past = icon(Clock), Box = icon(Archive), Give = icon(Out), Group = icon(Users), Look = icon(Eye, 14), Left = icon(ArrowLeft), Right = icon(ArrowRight)
+const Past = icon(Clock), Look = icon(Eye, 14)
 const Share = later(() => import('./rest').then((m) => m.Share))
+const CardMenu = later(() => import('./rest').then((m) => m.CardMenu)), ListMenu = later(() => import('./rest').then((m) => m.ListMenu)), BoardPanel = later(() => import('./rest').then((m) => m.BoardPanel))
 const reads = () => role.value === 'read'
 
-const adding = signal<string | null>(null) // list a card is being added to
-const menu = signal<string | null>(null) // list whose menu is open
+export const adding = signal<string | null>(null) // list a card is being added to
+export const menu = signal<string | null>(null) // list whose menu is open
 const renaming = signal<string | null>(null) // a list or a card
 let wantFocus: string | null = null
 let typed = '' // the title of the card that is being added
@@ -102,11 +101,14 @@ function Lists({ b }: { b: ShownBoard }) {
   return (
     <>
       <Row lists={lists}>{out}{!reads() && <AddList board={b.board.id} />}</Row>
-      <CardMenu b={b} rename={(id) => { if (canEdit()) renaming.value = id }} follow={(id) => { wantFocus = id }} />
+      <OpenMenu b={b} rename={(id) => { if (canEdit()) renaming.value = id }} follow={(id) => { wantFocus = id }} />
       {d && <div class={'ghost' + (small ? ' small' : '')} ref={(el) => { ghost.el = el }} style={`width:${d.w}px`}>{d.title}</div>}
     </>
   )
 }
+
+/** The menu of a card only loads once there is one. */
+const OpenMenu = (props: Parameters<typeof CardMenu>[0]) => cardMenu.value && <CardMenu {...props} />
 
 /** 1,234 is 1.2k. */
 const short = (n: number) => n < 1000 ? n : Math.floor(n / 100) / 10 + 'k'
@@ -164,37 +166,6 @@ function Column({ list: l, cards, count: { all, older, away }, room, index, last
       <Cards>{items}{isAdding && <AddCard list={l} gone={!!gone} />}</Cards><Bar />
       {!isAdding && !reads() && <button class="item add" onClick={() => { adding.value = l.id }}><Plus />{kept('n' + l.id) ? 'Continue your card' : 'Add a card'}</button>}
     </Panel>
-  )
-}
-
-function ListMenu({ list: l, index, last, collapse }: { list: List; index: number; last: boolean; collapse: (e: MouseEvent) => void }) {
-  const close = () => { menu.value = null }
-  const enter = (e: { key: string; currentTarget: HTMLInputElement }) => { if (e.key === 'Enter') { e.currentTarget.blur(); close() } }
-  const typedNumber = (e: { currentTarget: HTMLInputElement }) => Math.min(9999, Math.max(0, parseInt(e.currentTarget.value, 10) || 0))
-  return (
-    <Pop close={close} style="top:48px;right:6px;width:268px">
-      <p class="lab">Color</p>
-      <div class="sws">{listColors.map((c) => <button key={c} class="sw" data-lc={c} aria-label={c === 'none' ? 'No color' : c} aria-pressed={l.color === c} onClick={() => updateList(l.id, { color: c })}>{c === 'none' ? '–' : ''}</button>)}</div>
-      <label class="l" for="limit">Card limit</label>
-      <input class="field" id="limit" type="number" min="0" inputMode="numeric" placeholder="No limit" defaultValue={l.cardLimit ? String(l.cardLimit) : ''}
-        onKeyDown={enter}
-        onChange={(e) => { const n = typedNumber(e); if (n !== l.cardLimit) updateList(l.id, { cardLimit: n }) }} />
-      <p class="hint" style="margin:6px 0 14px">Past the limit the list is outlined. You can still add cards.</p>
-      <label class="l" for="last">Show only the last</label>
-      <div class="last">
-        <input class="field" id="last" type="number" min="0" inputMode="numeric" placeholder="All" defaultValue={l.showLast ? String(l.showLast) : ''} onKeyDown={enter} onChange={(e) => { const n = typedNumber(e); if (n !== l.showLast) updateList(l.id, { showLast: n }) }} />
-        <Seg label="Count" options={[{ id: 'cards', label: 'Cards' }, { id: 'days', label: 'Days' }]} value={l.showDays ? 'days' : 'cards'} pick={(id) => updateList(l.id, { showDays: id === 'days' })} />
-      </div>
-      <p class="hint" style="margin:6px 0 8px">Older cards are hidden, not archived.</p>
-      <button class="item" role="switch" aria-checked={l.done} onClick={() => updateList(l.id, { done: !l.done })}><Finished />Cards here are done<span class="switch"><span /></span></button>
-      <p class="hint" style="margin:2px 0 8px">They no longer wait in “For you”.</p>
-      <div class="abreast">
-        <button class="item" disabled={!index} onClick={() => moveList(l.boardId, l.id, index - 1)}><Left />Move left</button>
-        <button class="item" disabled={last} onClick={() => moveList(l.boardId, l.id, index + 1)}><Right />Move right</button>
-        <button class="item" onClick={collapse}><Fold size={16} />Collapse</button>
-        <button class="item" onClick={() => { close(); question.value = { title: `Archive ${l.name}?`, text: 'The list and its cards leave the board. You can bring them back from the archive.', label: 'Archive', safe: true, yes: () => { if (adding.peek() === l.id) adding.value = null; archiveList(l.boardId, l.id) } } }}><Box />Archive list</button>
-      </div>
-    </Pop>
   )
 }
 
@@ -297,18 +268,7 @@ export function BoardMenu({ id }: { id: string }) {
   return (
     <div class="bm">
       <button class="bn" data-tip={admin ? 'Board settings' : 'About this board'} aria-expanded={open} onClick={() => setOpen(!open)}><span>{b.name}</span>{!reads() && <Cog />}</button>
-      {open && <Pop close={() => setOpen(false)}>
-        {admin && <><label class="l" for="bname">Board name</label>
-        <Edit id="bname" held={id} value={b.name} maxLength={200} save={(name) => updateBoard(id, { name })} />
-        <label class="l" for="bcode" style="margin-top:14px">Code<State id={'code:' + id} /></label>
-        <Edit id="bcode" held={'code:' + id} class="field caps" value={b.code} maxLength={10} autocomplete="off" autocapitalize="characters" spellcheck={false} aria-describedby="bcodeh" save={(code) => run('PATCH', '/boards/' + id, { code }, 'code:' + id)} />
-        <p class="hint" id="bcodeh" style="margin:6px 0 0">Cards are {b.code || 'HOME'}-1, {b.code || 'HOME'}-2, and so on. After a change, old links keep working.</p>
-        <p class="lab" style="margin-top:14px">Color</p>
-        <div class="sws wide">{boardColors.map((c) => <button key={c} class="sw" data-c={c} style="background:var(--t)" aria-label={c} aria-pressed={b.color === c} onClick={() => updateBoard(id, { color: c })} />)}</div></>}
-        <button class="item" onPointerEnter={Share.preload} onClick={() => { setOpen(false); sharing.value = true }}>{admin ? <><Give />Share</> : <><Group />Who is on this board</>}</button>
-        <button class="item" onClick={() => { setOpen(false); if (!recent.value) recall() }}><Past />Recent changes</button>
-        {admin && <button class="item" onClick={() => { setOpen(false); askArchive(id, b.name, () => { history.pushState({ inApp: true }, '', '/'); dispatchEvent(new PopStateEvent('popstate')) }) }}><Box />Archive this board</button>}
-      </Pop>}
+      {open && <BoardPanel id={id} b={b} admin={admin} close={() => setOpen(false)} share={() => { setOpen(false); sharing.value = true }} soon={Share.preload} />}
     </div>
   )
 }

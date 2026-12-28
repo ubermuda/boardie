@@ -161,7 +161,7 @@ func TestPeopleAreNotManaged(t *testing.T) {
 	if w := ask(f, "GET", "/api/v1/agents", ""); w.Code != 200 || w.Body.String() != "[]" || *got != "" {
 		t.Errorf("the agents: got %d, %s", w.Code, w.Body)
 	}
-	for _, call := range []string{"GET /people", "PATCH /me", "PUT /me/picture", "POST /me/picture/gravatar", "POST /invites", "POST /invites/1/join", "PUT /boards/1/people/2", "GET /people/1/picture/2", "DELETE /session"} {
+	for _, call := range []string{"GET /people", "PATCH /me", "PUT /me/picture", "POST /me/picture/gravatar", "POST /invites", "POST /invites/1/join", "PUT /boards/1/people/2", "GET /people/1/picture/2", "DELETE /session", "GET /me/export", "GET /me/leaving", "POST /me/delete"} {
 		method, path, _ := strings.Cut(call, " ")
 		if w := ask(f, method, "/api/v1"+path, "{}"); w.Code != 403 || *got != "" {
 			t.Errorf("%s: got %d", call, w.Code)

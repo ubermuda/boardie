@@ -780,7 +780,19 @@ sharp corner on the faces in comments was tried and dropped.
 - ★ Nothing cuts an uploaded picture on its own. In a box under the face, the person drags it
   under a circle and zooms with a slider, the wheel, or two fingers. What is outside the
   circle is darker, and the arrow keys move it too.
-- An invite is a plain address to send to somebody, and is only shown once.
+- *Your data* and *Delete your account* are the last rows of *You*. The form to delete lists what
+  happens to each board before it asks for the password, and only the lines that are true for
+  that person. The download is next to the red button. ★ Where several people
+  could become the admin of a board, their line has a menu, with one already chosen.
+- An invite is a plain address to send to somebody, and is only shown once. Where the server can
+  send email, the form has a second field for an address, which can stay empty. The button says
+  what happens: *Make a link* or *Send invitation*. When the email can't be sent, the box
+  says so and shows the link.
+- The page of an invite has the address it was sent to filled in already.
+- Terms of use are one checkbox above the button, which starts empty. The button always works,
+  and says what is missing. When the terms change, a page before the boards asks again.
+- Links in emails that end something, such as saying no to an invite, open a page with a button.
+  Mail programs open links by themselves, so opening one ends nothing.
 - In a hosted beta (ADR-023), where the number of people is limited, the pages call a place a
   *spot*.
 - ★ In a hosted beta, where everybody on a team can invite a number of people, *People* is in everybody's
@@ -795,6 +807,9 @@ sharp corner on the faces in comments was tried and dropped.
   one filled button as wide as the text, in light and dark.
 - Under the button are smaller gray text and the whole link, for when the button doesn't work.
   The last line says which install sent it.
+- An email that somebody may not want has a small gray link below everything else, to say no or
+  to leave the list.
+- An email with nothing to do has no button.
 - An email can also have a code to type instead. It is large and in a gray box under the button,
   and takes the place of the whole link.
 - Nothing loads from a server, so the font is the device's own unless it has Figtree. The bird
@@ -810,7 +825,8 @@ sharp corner on the faces in comments was tried and dropped.
   no board behind it.
 - Each page starts with what matters as its title: "34 seats left", "One thing to look at".
 - A red dot next to *Health* shows on every page when something is wrong.
-- What can't be undone has no button, only the command to run on the server.
+- Deleting a team has no button, only the command to run on the server. Taking somebody off the
+  waiting list and withdrawing an invitation ask first.
 
 ## Words
 

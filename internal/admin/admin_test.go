@@ -25,10 +25,13 @@ type page struct {
 	h   http.Handler
 }
 
-func open(t *testing.T) *page {
+func open(t *testing.T, change ...func(*config.Config)) *page {
 	t.Helper()
 	c := config.Config{URL: "http://localhost:1", Database: dbtest.URL(t), Files: t.TempDir(), MaxUploadMB: 5, RequestsLimit: 100, Teams: true, TeamFilesMB: 500, TeamTextMB: 100,
 		SMTP: config.SMTP{Host: "127.0.0.1", Port: 1, From: "boardie@example.com"}}
+	for _, fn := range change {
+		fn(&c)
+	}
 	if err := c.Finish(); err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +94,7 @@ func (p *page) team(name string) access.Person {
 	if _, err := p.app.Boards.CreateBoard(as, boards.NewBoard{Name: secret + " plans"}); err != nil {
 		p.t.Fatal(err)
 	}
-	if _, _, err := p.app.Access.Invite(as, name+"’s friend"); err != nil {
+	if _, _, err := p.app.Access.Invite(as, name+"’s friend", ""); err != nil {
 		p.t.Fatal(err)
 	}
 	return o

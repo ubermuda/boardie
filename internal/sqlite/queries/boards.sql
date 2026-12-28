@@ -124,6 +124,10 @@ DELETE FROM boards WHERE id = ?1;
 -- name: Lists :many
 SELECT * FROM lists WHERE board_id = ?1 AND archived_at IS NULL ORDER BY position, id;
 
+-- name: AllLists :many
+-- Archived ones too.
+SELECT * FROM lists WHERE board_id = ?1 ORDER BY archived_at IS NOT NULL, position, id;
+
 -- name: List :one
 SELECT l.* FROM lists l JOIN board_people m ON m.board_id = l.board_id WHERE m.person_id = ?1 AND l.id = ?2;
 
@@ -134,7 +138,7 @@ INSERT INTO lists (id, board_id, name, color, card_limit, collapsed, position, s
 UPDATE lists SET name = ?2, color = ?3, card_limit = ?4, collapsed = ?5, position = ?6, archived_at = ?7, show_last = ?8, show_days = ?9, done = ?10 WHERE id = ?1;
 
 -- name: CardsIn :many
-SELECT id FROM cards WHERE list_id = ?1 ORDER BY id;
+SELECT id FROM cards WHERE list_id = ?1 ORDER BY archived_at IS NOT NULL, position, id;
 
 -- name: DeleteList :exec
 DELETE FROM lists WHERE id = ?1;
@@ -380,3 +384,15 @@ SELECT 'board', b.id, b.code, b.name, b.id, b.name, '',
 FROM boards b JOIN board_people p ON p.board_id = b.id
 WHERE p.person_id = sqlc.arg(person_id) AND p.role = 'admin' AND b.archived_at < sqlc.arg(before) AND (CAST(sqlc.arg(only_kind) AS text) = '' OR CAST(sqlc.arg(only_kind) AS text) = 'board')
 ORDER BY archived_at DESC LIMIT sqlc.arg(max);
+
+-- name: RenameAuthor :exec
+UPDATE comments SET author_name = ?2 WHERE author_person = ?1 AND NOT author_automated;
+
+-- name: RenameInHistory :exec
+UPDATE card_history SET actor_name = ?2 WHERE actor_person = ?1 AND NOT actor_automated;
+
+-- name: RenameInTexts :exec
+-- Gives lines of the history another end, on the boards of one owner.
+UPDATE card_history SET text = substr(text, 1, length(text) - length(sqlc.arg(tail))) || sqlc.arg(now)
+WHERE substr(text, 1, length(sqlc.arg(head))) = sqlc.arg(head) AND substr(text, -length(sqlc.arg(tail))) = sqlc.arg(tail)
+AND card_id IN (SELECT c.id FROM cards c JOIN boards b ON b.id = c.board_id WHERE b.owner_id = sqlc.arg(owner_id));

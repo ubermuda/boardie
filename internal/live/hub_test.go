@@ -75,3 +75,17 @@ func TestDeletedTextsLeaveMemory(t *testing.T) {
 		t.Fatalf("after the card was deleted: %+v", now)
 	}
 }
+
+// What counts something by itself has to count again after a hole.
+func TestTellsThatEventsMayBeMissing(t *testing.T) {
+	h, told := NewHub(&memory{}, nil), 0
+	h.OnGap(func() { told++ })
+	h.notify(t.Context(), "owner", 0)
+	if told != 0 {
+		t.Fatal("nothing was missed yet")
+	}
+	h.notify(t.Context(), "", 0)
+	if told != 1 {
+		t.Fatalf("told %d times, not once", told)
+	}
+}

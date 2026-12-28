@@ -17,6 +17,8 @@ be able to stop one that harms the others, without deleting anything before they
   is open to everybody.
 - **They can still sign in and out.** The page then says that the team is paused, with a message
   from whoever did it.
+- **They can still download their data** ([PDR-029](pdr-029-leaving.md)). It is the only call that
+  finds out who they are.
 - **Agents and scripts are told that their access is paused**, as when a person pauses one. They
   keep their key, so they go on by themselves later.
 - Live updates that are open end at once. With SQLite they can stay open for 30 seconds,

@@ -112,8 +112,9 @@ you to sign in once more, because it can keep its own sign-in.
 
 Whoever sets up Boardie is its owner, and decides who else uses it, under Settings, People:
 
-- **Invite somebody** to get a link for them, here or with *Share* on a board. It works once, for 7 days. Boardie doesn't send
-  it for you. They choose a password with it, except on your local network when
+- **Invite somebody**, here or with *Share* on a board. You get a link to send them, which works
+  once, for 7 days. With a mail server (`BOARDIE_SMTP_HOST`), you can give their email address
+  instead, and Boardie sends it. They choose a password with it, except on your local network when
   [nobody signs in there](#no-sign-in-on-your-local-network). They can add one later.
 - **On your local network** people can also add themselves, when
   [nobody signs in there](#no-sign-in-on-your-local-network).
@@ -189,7 +190,8 @@ why:
 | `BOARDIE_MAX_UPLOAD_MB` | `25` | Largest attachment |
 | `BOARDIE_REQUESTS_PER_MINUTE` | `3000` | Limit for each agent, script, or browser, counting everything it asks for. Browsers that never signed in are counted by address, so without an account all browsers behind one proxy share it. One person with all their browsers, agents, and scripts can ask for four times as much |
 | `BOARDIE_TEAM_FILES_MB`, `BOARDIE_TEAM_TEXT_MB` | `0` | The most that a team can store, see below. `0` is no limit |
-| `BOARDIE_SMTP_HOST`, `_PORT`, `_USERNAME`, `_PASSWORD`, `_FROM` | port `587` | To email a link when you forget your password. Needed with several teams |
+| `BOARDIE_SMTP_HOST`, `_PORT`, `_USERNAME`, `_PASSWORD`, `_FROM` | port `587` | To send email: invites, and a link when you forget your password. Needed with several teams |
+| `BOARDIE_TERMS_URL`, `_PRIVACY_URL`, `_VERSION` | | What people agree to before they come in, with several teams, see below |
 | `BOARDIE_ASSETS_URL` | | Another address with the files of the web app, see below |
 | `BOARDIE_RELEASES_URL` | this project on GitHub | Where to ask for the latest release, such as for a fork |
 | `BOARDIE_GRAVATAR_URL` | `https://gravatar.com/avatar/` | Where to get somebody's picture by the hash of their email address, when they ask for it |
@@ -218,6 +220,16 @@ boards, and codes, and sees nothing of the others.
   the app, because they are about the whole server.
 - An email address, or an account of an OpenID Connect provider, can be in one team.
 - `boardie reset-password` needs an email address.
+- To delete a team for good, with all of its people, boards, and files, give the email address of
+  anybody on it. The first command only shows who is on the team:
+
+  ```sh
+  docker compose exec app boardie delete-team linda@example.com
+  docker compose exec app boardie delete-team linda@example.com --yes
+  ```
+
+  It stays in the backups you made before. When the last person on a team deletes their account
+  in the settings, the team is deleted by itself.
 
 To keep a team out for a while, pause it with the email address of anybody on it. Its people can
 sign in, and see only that the team is paused, with your message. Its agents and scripts are
@@ -229,6 +241,21 @@ docker compose exec app boardie resume-team linda@example.com
 ```
 
 With SQLite, live updates that are already open can go on for 30 seconds.
+
+### Terms of use
+
+A server with several teams can ask people to agree to your terms before they come in. Set all
+three:
+
+```sh
+BOARDIE_TERMS_URL=https://example.com/terms
+BOARDIE_TERMS_PRIVACY_URL=https://example.com/privacy
+BOARDIE_TERMS_VERSION=2027-01-01
+```
+
+Boardie saves who agreed to which version, and when, in the table `accepted_terms`. The version is
+any text. When you change it, everybody is asked again the next time they open Boardie, and their
+agents keep working meanwhile. What somebody agreed to is deleted when they are removed.
 
 ### Limits on what a team stores
 
@@ -249,8 +276,8 @@ unless you set one, and you can change them at any time.
 ### A hosted beta
 
 This is only for a server that opens to a limited number of people, as Boardie's own beta. With
-one team, or several that you know, you don't need it. Both parts need `BOARDIE_TEAMS=true`, and
-are off until you use them.
+one team, or several that you know, you don't need it. All of it needs `BOARDIE_TEAMS=true`,
+and is off until you use it.
 
 **Seats** limit how many people can be on the server, in all teams together. The command works
 while Boardie runs:
@@ -269,6 +296,13 @@ docker compose exec app boardie seats none  # no limit again
 - Anybody can ask how many are left, such as for a page where people sign up:
   `/api/v1/seats` answers `{"seats":100,"left":37}`, and `/api/v1/seats/live` tells each
   change as it happens. Both work from pages on other sites.
+
+**The waiting list** is there while there is a limit on seats. A page on any site can put
+somebody on it: send their address as JSON, `{"email":"noor@example.com"}`, with `POST` to
+`/api/v1/waiting`. They get an email with a link, and are on the list once they have used it. It
+takes no seat. The answer is the same for every address, so nobody can find out who uses
+Boardie. Every email about the list has a link to leave it, and an address is deleted after a
+year.
 
 **Invites for everybody:** with `BOARDIE_BETA_INVITES_EACH=1`, everybody on a team can invite one
 person to it, also those who were invited. With `0`, only its owner can invite people, as many as

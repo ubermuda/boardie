@@ -1,6 +1,7 @@
 // Fades things in when they appear and out when they go, and closes or opens
 // the space around them. It watches the page instead of living in each
-// component, so what is on screen is always right and only looks softer.
+// component, so what is on screen is always right and only looks softer. That is why it can load later.
+import { paging } from './cardmenu'
 import { drag, dropped } from './drag'
 import { forget, pictures, takeOff } from './glide'
 
@@ -84,7 +85,7 @@ function change(told: HTMLElement, from: HTMLElement, to: HTMLElement) {
 }
 
 /** Another page of a menu slides in from the right, or `back` from the left, and pushes out the one before. The menu gets the size of the new one. */
-export function turn(menu: HTMLElement, { at, page: old, top }: { at: DOMRect; page: HTMLElement; top: number }, back: boolean) {
+paging.turn = (menu, { at, page: old, top }, back) => {
   menu.scrollTop = 0
   for (const x of [menu, old]) for (const y of x.querySelectorAll('[inert]')) y.remove()
   for (const a of menu.getAnimations({ subtree: true })) a.cancel()

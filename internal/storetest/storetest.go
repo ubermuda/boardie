@@ -37,6 +37,8 @@ func Run(t *testing.T, open func(testing.TB) DB) {
 	for name, fn := range map[string]func(*testing.T, *fixture){
 		"boards":        testBoards,
 		"seats":         testSeats,
+		"waiting list":  testWaiting,
+		"invites":       testInvites,
 		"paused teams":  testPausedTeams,
 		"codes":         testCodes,
 		"card order":    testCardOrder,
@@ -73,6 +75,9 @@ func Run(t *testing.T, open func(testing.TB) DB) {
 		"people":        testPeople,
 		"teams":         testTeams,
 		"team sizes":    testTeamSizes,
+		"depart":        testDepart,
+		"delete team":   testDeleteTeam,
+		"whole board":   testWhole,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

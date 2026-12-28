@@ -34,6 +34,8 @@ type Visitor struct {
 	// Paused is set for somebody whose team is, and then Actor and Person are empty: nothing
 	// works for them but what works for everybody.
 	Paused *access.Pause
+	// Held is that person. They can still get their data, see whilePaused.
+	Held access.Person
 	// Local says whether a browser is on the local network, and NotLocal why not.
 	Local    bool
 	NotLocal string
@@ -149,14 +151,19 @@ func (s *Server) browser(r *http.Request) (v Visitor, err error) {
 		}
 		return v, s.known(ctx, &v)
 	}
-	if v.Paused, err = s.Access.Paused(ctx, p.OwnerID); err != nil || v.Paused != nil {
+	if v.Paused, err = s.Access.Paused(ctx, p.OwnerID); err != nil {
 		return v, err
 	}
-	if err := s.Access.Active(ctx, p); err != nil {
-		return v, err
+	paused := v.Paused != nil
+	if paused {
+		v.Held = p
+	} else {
+		if err := s.Access.Active(ctx, p); err != nil {
+			return v, err
+		}
+		v.Person, v.Actor = p, p.Actor()
 	}
 	token := s.sessions.Token(ctx)
-	v.Person, v.Actor = p, p.Actor()
 	v.Still = func(context.Context) bool {
 		// A fresh context, because the request's holds the session as it was.
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -169,7 +176,7 @@ func (s *Server) browser(r *http.Request) (v Visitor, err error) {
 			return false
 		}
 		pause, err := s.Access.Paused(ctx, p.OwnerID)
-		return err == nil && pause == nil
+		return err == nil && (paused || pause == nil)
 	}
 	return v, nil
 }
@@ -216,6 +223,9 @@ var public = map[string]any{"public": true}
 // Those marked known also work for somebody the browser remembers, who has no way to sign in.
 var known = map[string]any{"known": true}
 
+// Those marked held also work for somebody whose team is paused.
+var held = map[string]any{"held": true}
+
 // open marks a call as public.
 func open(op huma.Operation) huma.Operation {
 	op.Metadata = public
@@ -229,12 +239,22 @@ func remembered(op huma.Operation) huma.Operation {
 	return op
 }
 
+// whilePaused marks a call as held. It is only for people to get their data out.
+func whilePaused(op huma.Operation) huma.Operation {
+	op.Metadata = held
+	return op
+}
+
 // guard refuses everything that isn't public to those not signed in, and every
 // change to agents with read-only access. The modules check again.
 func (s *Server) guard(ctx huma.Context, next func(huma.Context)) {
 	v := visitor(ctx.Context())
 	err := v.Failed
 	m := ctx.Operation().Metadata
+	if v.Paused != nil && m["held"] != nil {
+		v.Person, v.Actor = v.Held, v.Held.Actor()
+		ctx = huma.WithContext(ctx, access.WithRound(core.WithActor(context.WithValue(ctx.Context(), visitorKey{}, v), v.Actor), v.Person))
+	}
 	if err == nil && v.Actor.OwnerID == "" && m["public"] == nil && (m["known"] == nil || v.Known.ID == "") {
 		err = core.Unauthorized("Sign in, or use a valid key.")
 		if v.Paused != nil {

@@ -86,7 +86,7 @@ func (s *Site) addresses(at string) map[string]string {
 	return out
 }
 
-var pages = []string{"/", "/b/{code}", "/for-you", "/archive", "/settings", "/settings/{tab}", "/setup", "/sign-in", "/reset", "/approve", "/join/{invite}"}
+var pages = []string{"/", "/b/{code}", "/for-you", "/archive", "/settings", "/settings/{tab}", "/setup", "/sign-in", "/reset", "/approve", "/join/{invite}", "/waiting", "/waiting/leave"}
 
 // Mount adds the pages and files of the web app to a router.
 func (s *Site) Mount(r chi.Router) {
@@ -212,7 +212,7 @@ func (s *Site) load(ctx context.Context, at, code string) (b boot, name string, 
 // parts names the pieces of the app a page needs, besides the main one.
 func parts(b boot, at string) []string {
 	switch {
-	case b.Session.State != "open" || b.Session.AskLocal || b.Session.Person != nil && !b.Session.Person.Named || at == "/reset" || at == "/approve" || strings.HasPrefix(at, "/join/"):
+	case b.Session.State != "open" || b.Session.AskLocal || b.Session.Person != nil && !b.Session.Person.Named || at == "/reset" || at == "/approve" || strings.HasPrefix(at, "/join/") || strings.HasPrefix(at, "/waiting"):
 		return []string{"pages"}
 	case b.Card != nil || at == "/archive" || at == "/for-you":
 		return []string{"rest"}

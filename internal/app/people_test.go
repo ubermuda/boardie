@@ -326,7 +326,7 @@ func TestInvitesEnd(t *testing.T) {
 	noor := in.from(home)
 	noor.ok("GET", "/api/v1/invites/"+code, nil, nil)
 	key, past := sha256.Sum256([]byte(code)), core.Now().Add(-time.Second)
-	if err := in.app.DB.SetInvite(t.Context(), core.ID(id), key[:], &past); err != nil {
+	if err := in.app.DB.SetInvite(t.Context(), core.ID(id), key[:], &past, ""); err != nil {
 		t.Fatal(err)
 	}
 	noor.fails(404, "GET", "/api/v1/invites/"+code, nil)

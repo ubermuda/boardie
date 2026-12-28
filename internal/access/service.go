@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ubermuda/boardie/internal/boards"
 	"github.com/ubermuda/boardie/internal/core"
 	"github.com/ubermuda/boardie/internal/limits"
 )
@@ -37,8 +38,12 @@ type Service struct {
 	// Teams is for an install that several teams share, each with its own owner. See ADR-019.
 	Teams bool
 	Door  Door
+	// Terms are what people agree to when they come in, if there are any.
+	Terms Terms
 	// Text is for everything that a team writes. nil is no limit.
 	Text *limits.Limit
+	// Files are what a team has besides the database.
+	Files Files
 
 	guesses, wrongCodes, mails tally
 
@@ -52,6 +57,16 @@ type Boards interface {
 	Leave(ctx context.Context, person core.ID) error
 	// TakeBack leaves the cards that an agent or script has with nobody.
 	TakeBack(ctx context.Context, agent core.ID) error
+	// Fates says what Depart does to each board of a person. Depart is for the actor.
+	Fates(ctx context.Context, person core.ID) ([]boards.Fate, error)
+	Depart(ctx context.Context, admins map[core.ID]core.ID) error
+	// Rename replaces the actor's name where they did something, or are named.
+	Rename(ctx context.Context, name string) error
+}
+
+// Files is what this module needs from the attachments.
+type Files interface {
+	DeleteTeam(ctx context.Context, owner core.ID) error
 }
 
 func NewService(store Store, tx core.Transactor, journal core.Journal, boards Boards, mailer Mailer, baseURL string) *Service {
@@ -194,6 +209,9 @@ func (s *Service) addPassword(ctx context.Context, email, code, hash string) (Pe
 			return err
 		}
 		p.Email, p.PasswordHash = email, hash
+		if err := s.Door.Came(ctx, email); err != nil {
+			return err
+		}
 		if err := s.store.DeleteResetLinks(ctx, p.ID); err != nil {
 			return err
 		}
@@ -271,7 +289,7 @@ func (s *Service) update(ctx context.Context, id core.ID, fn func(ctx context.Co
 				return err
 			}
 			// A link they didn't use would replace how they sign in now.
-			if err := s.store.SetInvite(ctx, p.ID, nil, nil); err != nil {
+			if err := s.store.SetInvite(ctx, p.ID, nil, nil, ""); err != nil {
 				return err
 			}
 		}

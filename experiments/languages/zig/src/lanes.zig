@@ -117,6 +117,43 @@ pub const Lanes = struct {
     }
 };
 
+/// Things that each person does one at a time, and where they wait until the one before is done.
+pub const Turns = struct {
+    gpa: Allocator,
+    io: Io,
+    all: std.AutoHashMapUnmanaged(Key, *Turn) = .empty,
+    lock: Io.Mutex = .init,
+
+    pub const Turn = struct { key: Key, users: usize = 0, busy: Io.Mutex = .init };
+
+    pub fn wait(l: *Turns, key: Key) Allocator.Error!*Turn {
+        const mine = mine: {
+            l.lock.lockUncancelable(l.io);
+            defer l.lock.unlock(l.io);
+            const found = try l.all.getOrPut(l.gpa, key);
+            if (!found.found_existing) {
+                errdefer _ = l.all.remove(key);
+                found.value_ptr.* = try l.gpa.create(Turn);
+                found.value_ptr.*.* = .{ .key = key };
+            }
+            found.value_ptr.*.users += 1;
+            break :mine found.value_ptr.*;
+        };
+        mine.busy.lockUncancelable(l.io);
+        return mine;
+    }
+
+    pub fn done(l: *Turns, mine: *Turn) void {
+        mine.busy.unlock(l.io);
+        l.lock.lockUncancelable(l.io);
+        defer l.lock.unlock(l.io);
+        mine.users -= 1;
+        if (mine.users > 0) return;
+        _ = l.all.remove(mine.key);
+        l.gpa.destroy(mine);
+    }
+};
+
 /// What one request has of the share of whoever sent it, and the memory it takes.
 pub const Part = struct {
     lanes: *Lanes,
@@ -265,5 +302,18 @@ test Part {
         p.done();
         p.end();
     }
+    try t.expectEqual(0, l.all.count());
+}
+
+test Turns {
+    const t = std.testing;
+    var l: Turns = .{ .gpa = t.allocator, .io = t.io };
+    defer l.all.deinit(t.allocator);
+    const one, const other = .{ try l.wait(@splat('a')), try l.wait(@splat('b')) };
+    // Somebody's second waits, and nobody else's.
+    var second = try t.io.concurrent(Turns.wait, .{ &l, @as(Key, @splat('a')) });
+    l.done(other);
+    l.done(one);
+    l.done(try second.await(t.io));
     try t.expectEqual(0, l.all.count());
 }

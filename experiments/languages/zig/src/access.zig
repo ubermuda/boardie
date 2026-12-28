@@ -114,14 +114,13 @@ const Tally = struct {
     }
 };
 
-/// Has a say in who can be invited and come in. Without one, the owner of a team invites as many people as
-/// they like, and everybody with an invite gets in.
+/// Has a say in who can be invited. Without one, the owner of a team invites as many people as they like.
+/// Everybody with an invite gets in.
 pub const Door = struct {
     of: *const anyopaque,
-    /// Why nobody else can come in now, if that is so.
-    closed: *const fn (*store.Connection, R) E!?[]const u8,
-    /// Makes others who come in, also to other teams, wait until the transaction ends.
-    wait: *const fn (*store.Connection, R) E!void,
+    /// Refuses when there is no room for somebody who is invited with the rest of the transaction. They keep
+    /// their place as long as the invite works.
+    take: *const fn (*Tx) E!void,
     /// Whether everybody on a team can invite people, and not only its owner.
     invites: bool,
     /// Refuses somebody who invited this many and can't invite another.
@@ -436,20 +435,6 @@ pub const Access = struct {
         return out;
     }
 
-    /// Refuses when nobody else can come in now.
-    fn room(x: *const Access, c: *store.Connection, r: R) E!void {
-        if (x.door) |d| if (try d.closed(c, r)) |why| return r.fail(409, "{s}", .{why});
-    }
-
-    /// Whether somebody with an invite can't come in now.
-    pub fn full(x: *Access, r: R, p: store.Person) E!bool {
-        const d = x.door orelse return false;
-        if (p.canSignIn()) return false; // they were in already
-        const c = try x.b.db.read(r);
-        defer x.b.db.done(r, c);
-        return try d.closed(c, r) != null;
-    }
-
     fn isOwner(a: boards.Actor) bool {
         return !a.automated() and eql(u8, a.person, a.owner);
     }
@@ -482,12 +467,12 @@ pub const Access = struct {
     pub fn invite(t: *Tx, x: *Access, name: []const u8) E!Invited {
         const r = t.r;
         try x.mayInvite(t);
-        try x.room(t.c, r);
         if (x.door != null) try store.lockTeam(t.c, r, t.actor.owner);
         const owner = t.actor.owner;
         const code = try newInvite(r);
         const p: store.Person = .{ .ref = try cleanFace(t, owner, .{ .name = name }, try r.newId()), .owner = owner, .invite_until = .{ .us = r.now().us + invite_time * 1_000_000 }, .invited_by = t.actor.person, .created_at = r.now() };
         try x.inviteLeft(t);
+        if (x.door) |d| try d.take(t);
         try store.insertPerson(t.c, r, p, &hash(code));
         try tellOf(t, "person.added", p.ref);
         return .{ .person = p, .code = code };
@@ -502,9 +487,9 @@ pub const Access = struct {
 
     fn beginTeam(t: *Tx, x: *Access, name: []const u8) E!Invited {
         const r = t.r;
-        try x.room(t.c, r);
         const code, const id = .{ try newInvite(r), try r.newId() };
         const p: store.Person = .{ .ref = try cleanFace(t, id, .{ .name = name }, id), .owner = id, .invite_until = .{ .us = r.now().us + invite_time * 1_000_000 }, .created_at = r.now() };
+        if (x.door) |d| try d.take(t);
         try store.insertPerson(t.c, r, p, &hash(code));
         return .{ .person = p, .code = code };
     }
@@ -526,7 +511,7 @@ pub const Access = struct {
         var p = try store.personOf(t.c, r, owner, try rules.clean(r.a, id));
         try mayManage(t, p);
         if (p.owns() or (p.canSignIn() and !lockedOut(p, x.issuer))) return r.fail(409, "{s} can already sign in.", .{p.ref.name});
-        if (!p.canSignIn()) try x.room(t.c, r);
+        if (!p.canSignIn() and (p.invite_until == null or p.invite_until.?.us < r.now().us)) if (x.door) |d| try d.take(t);
         const code = try newInvite(r);
         p.invite_until = .{ .us = r.now().us + invite_time * 1_000_000 };
         try store.setInvite(t.c, r, p.ref.id, &hash(code), p.invite_until);
@@ -667,17 +652,10 @@ pub const Access = struct {
             try store.lockTeam(t.c, t.r, p.owner);
             p = try invited(t.c, t.r, issuer, code);
         }
-        const new = !p.canSignIn();
-        // Before an email is sent, which would be for nothing.
-        if (new) try x.room(t.c, t.r);
         t.actor = .of(p);
         const a = try open(t);
         p.ref = try cleanFace(t, p.owner, .{ .name = if (j.name.len > 0) j.name else p.ref.name, .color = j.color orelse std.meta.stringToEnum(PersonColor, p.ref.color) }, p.ref.id);
         if (j.email.len > 0) try confirm(j.proof.?, t, p, j.email);
-        if (new) if (x.door) |d| {
-            try d.wait(t.c, t.r);
-            try x.room(t.c, t.r);
-        };
         p.named = true;
         p.email = j.email;
         p.password_hash = j.password_hash;

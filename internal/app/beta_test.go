@@ -129,19 +129,31 @@ func (in *install) second() *app.App {
 	return a
 }
 
+// full says whether somebody wasn't invited because there is no seat left. Another program only
+// prints that.
+func full(err error) bool {
+	return core.KindOf(err) == core.KindConflict || err != nil && strings.Contains(err.Error(), "no spots left")
+}
+
 // People of different teams are invited at the same moment, on two servers.
 func TestLastSeatGoesToOne(t *testing.T) {
 	in := shared(t)
 	in.seats(3)
-	servers := []*app.App{in.app, in.second()}
+	second := in.second()
 	var wg sync.WaitGroup
 	var got atomic.Int32
 	for i := range 16 {
 		wg.Go(func() {
-			_, _, err := servers[i%2].Access.AddTeam(t.Context(), string(rune('A'+i))+"da")
+			name := string(rune('A'+i)) + "da"
+			var err error
+			if i%2 == 0 {
+				_, err = in.addTeam(name)
+			} else {
+				_, _, err = second.Access.AddTeam(t.Context(), name)
+			}
 			if err == nil {
 				got.Add(1)
-			} else if core.KindOf(err) != core.KindConflict {
+			} else if !full(err) {
 				t.Error(err)
 			}
 		})
@@ -159,7 +171,7 @@ func TestInvitingWaitsForTheSeats(t *testing.T) {
 	// Such as "boardie seats", or a second server.
 	err := in.second().Beta.SetSeats(t.Context(), func(*int) (*int, error) {
 		go func() {
-			_, _, err := in.app.Access.AddTeam(t.Context(), "Ann")
+			_, err := in.addTeam("Ann")
 			done <- err
 		}()
 		select {
@@ -173,7 +185,7 @@ func TestInvitingWaitsForTheSeats(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := <-done; core.KindOf(err) != core.KindConflict {
+	if err := <-done; !full(err) {
 		t.Fatal("invited without a seat: ", err)
 	}
 	same(t, in.left(), seats{0, 0})

@@ -105,7 +105,7 @@ const Program = struct {
         var r: Request = .{ .io = p.io, .a = p.a };
         if (to) |x| app.beta.setSeats(&r, x) catch |e| return p.told(&r, e);
         const s = app.beta.seats(&r) catch |e| return p.told(&r, e);
-        if (s) |x| return p.say("Seats: {d}. Taken: {d}. Left: {d}.\n", .{ x.total, x.taken, x.left() });
+        if (s) |x| return p.say("Seats: {d}. In: {d}. Invited: {d}. Left: {d}.\n", .{ x.total, x.in, x.invited, x.left() });
         try p.say("There is no limit on how many people can come in.\n", .{});
     }
 
@@ -118,29 +118,36 @@ const Program = struct {
         if (args.len != 1) return fail("give the address of the database to copy from, such as postgres://user:password@host/name or sqlite:/path/to/file", .{});
         const config = try p.settings();
         var r: Request = .{ .io = p.io, .a = p.a };
+        if (std.mem.cutPrefix(u8, args[0], "sqlite:")) |path| try p.mustExist(path);
         var from = App.openDatabase(&r, p.gpa, args[0]) catch |e| return p.told(&r, e);
         var to = App.openDatabase(&r, p.gpa, config.database) catch |e| return p.told(&r, e);
         const n = copy.run(&r, &from.writer, &to.writer) catch |e| return p.told(&r, e);
         try p.say("Copied everything, {d} rows. The other database is still there.\n", .{n});
     }
 
-    fn file(p: Program) ![:0]const u8 {
-        const path = std.mem.cutPrefix(u8, (try p.settings()).database, "sqlite:") orelse
-            return fail("this is only for SQLite, use pg_dump and pg_restore for PostgreSQL", .{});
-        return sqlite.prepare(p.io, p.a, path);
+    fn mustExist(p: Program, path: []const u8) !void {
+        if (!sqlite.exists(p.io, path)) return fail("there is no database at {s}", .{path});
     }
 
-    /// The server can keep running.
+    fn file(p: Program) ![]const u8 {
+        return std.mem.cutPrefix(u8, (try p.settings()).database, "sqlite:") orelse
+            fail("this is only for SQLite, use pg_dump and pg_restore for PostgreSQL", .{});
+    }
+
+    /// The server can keep running, also one of another version, because nothing is brought up to date.
     fn backup(p: Program) !void {
-        const path = try p.file();
+        const given = try p.file();
+        try p.mustExist(given);
+        const path = try sqlite.prepare(p.io, p.a, given);
         const cwd = Io.Dir.cwd();
         const temporary = try p.beside(path, "backup");
         // SQLite accepts a file that exists as long as it is empty.
         (try cwd.createFile(p.io, temporary, .{ .exclusive = true, .permissions = .fromMode(0o600) })).close(p.io);
         defer cwd.deleteFile(p.io, temporary) catch {};
         var r: Request = .{ .io = p.io, .a = p.a };
-        var d = try App.openDatabase(&r, p.gpa, try r.print("sqlite:{s}", .{path}));
-        _ = d.writer.texts(&r, "VACUUM INTO ?1", &.{temporary}) catch |e| return p.told(&r, e);
+        var d: sqlite.Connection = try .open(p.gpa, path, true);
+        defer d.close();
+        _ = d.texts(&r, "VACUUM INTO ?1", &.{temporary}) catch |e| return p.told(&r, e);
         const f = try cwd.openFile(p.io, temporary, .{});
         defer f.close(p.io);
         try pour(p.io, f, .stdout());
@@ -148,7 +155,7 @@ const Program = struct {
 
     /// The copy is read and checked completely before anything is replaced.
     fn restore(p: Program) !void {
-        const path = try p.file();
+        const path = try sqlite.prepare(p.io, p.a, try p.file());
         try sqlite.claim(p.io, p.a, path, .zero);
         const cwd = Io.Dir.cwd();
         const temporary = try p.beside(path, "restore");

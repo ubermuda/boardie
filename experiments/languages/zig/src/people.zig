@@ -127,7 +127,7 @@ pub fn useGravatar(c: *Call) E!Reply {
     if (given.len > 254) return r.unfit(422, "expected length <= 254");
     try signin.person(c);
     const email = try access.cleanEmail(r, if (given.len > 0) given else (try c.app.access.person(r, c.v.actor.?.person)).email);
-    const small = try c.app.attachments.squareOf(r, try gravatar.picture(&c.app.fetch, r, c.app.config.gravatar, email));
+    const small = try c.app.attachments.squareOf(r, c.v.actor.?, try gravatar.picture(&c.app.fetch, r, c.app.config.gravatar, email));
     return c.save(Access.setPicture, .{@as(?[]const u8, small)});
 }
 
@@ -157,7 +157,7 @@ pub fn whoseInvite(c: *Call, code: []const u8) E!Reply {
     const p, const by = try c.app.access.whoseInvite(c.r, code);
     // The first person of a team joins nobody.
     const whose: ?[]const u8 = if (p.owns()) null else by.ref.name;
-    return main.json(c.r, .{ .name = p.ref.name, .color = p.ref.color, .by = whose, .full = if (try c.app.access.full(c.r, p)) @as(?bool, true) else null, .needsPassword = Access.needsPassword(p, try c.app.trusts(c.r, c.v)) });
+    return main.json(c.r, .{ .name = p.ref.name, .color = p.ref.color, .by = whose, .needsPassword = Access.needsPassword(p, try c.app.trusts(c.r, c.v)) });
 }
 
 pub fn join(c: *Call, code: []const u8) E!Reply {

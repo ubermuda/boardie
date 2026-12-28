@@ -1350,7 +1350,7 @@ pub const App = struct {
         var body = Body.init(request.http, room, most + (1 << 20)) catch return error.Gone;
         var form = upload.read(r, &body.reader, h.@"content-type", &app.attachments.files, most) catch |e| return if (e == error.TooLarge or body.too_large) r.fail(413, "The request is too large.", .{}) else if (request.from.late) stopped(r) else e;
         defer form.file.drop(r.io);
-        var reply = try c.save(access.Access.setPicture, .{@as(?[]const u8, try app.attachments.square(r, &form.file))});
+        var reply = try c.save(access.Access.setPicture, .{@as(?[]const u8, try app.attachments.square(r, c.v.actor.?, &form.file))});
         reply.seq = r.seq;
         return reply;
     }

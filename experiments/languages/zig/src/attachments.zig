@@ -13,6 +13,7 @@ const m = @import("model.zig");
 const rules = @import("rules.zig");
 const store = @import("store.zig");
 const boards = @import("boards.zig");
+const lanes = @import("lanes.zig");
 const image = @import("image.zig");
 const storage = @import("storage.zig");
 const Files = @import("files.zig").Files;
@@ -51,6 +52,8 @@ pub const Attachments = struct {
     /// For all files of a team, and for what they removed.
     team: storage.Limit,
     removed: storage.Passing,
+    /// So that nobody has more than one picture waiting for its turn.
+    mine: lanes.Turns,
     /// Only one image is opened at a time.
     turn: Io.Mutex = .init,
     /// Those that take little don't wait for the others.
@@ -69,6 +72,7 @@ pub const Attachments = struct {
             .most_mb = most_mb,
             .team = .init(gpa, team_mb, try std.fmt.allocPrint(a, "There is no room for this file. All files together can take {s}. Remove some first.", .{try storage.size(a, team_mb)})),
             .removed = .init(gpa, team_mb),
+            .mine = .{ .gpa = gpa, .io = r.io },
         };
     }
 
@@ -95,7 +99,7 @@ pub const Attachments = struct {
         const taken = try x.team.take(r, actor.owner, @as(i64, @intCast(size)) + per_file + if (picture != null) @as(i64, per_preview) else 0, x, measure);
         var kept = false;
         defer if (taken) |t| t.done(r.io, kept);
-        const small = if (picture) |k| x.smaller(r.io, k, d.file, size, false) else null;
+        const small = if (picture) |k| try x.smaller(r.io, actor, k, d.file, size, false) else null;
         defer if (small) |s| x.gpa.free(s);
         errdefer x.undo(r, key);
         try x.files.put(r, key, d, kind);
@@ -106,14 +110,16 @@ pub const Attachments = struct {
         return a;
     }
 
-    fn smaller(x: *Attachments, io: Io, kind: image.Kind, file: Io.File, size: u64, square_it: bool) ?[]u8 {
+    fn smaller(x: *Attachments, io: Io, actor: boards.Actor, kind: image.Kind, file: Io.File, size: u64, square_it: bool) E!?[]u8 {
         // Not read, but looked at where it is.
         const bytes = std.posix.mmap(null, @intCast(size), .{ .READ = true }, .{ .TYPE = .PRIVATE }, file.handle, 0) catch return null;
         defer std.posix.munmap(bytes);
-        return x.shrink(io, kind, bytes, square_it);
+        return x.shrink(io, actor, kind, bytes, square_it);
     }
 
-    fn shrink(x: *Attachments, io: Io, kind: image.Kind, bytes: []const u8, square_it: bool) ?[]u8 {
+    fn shrink(x: *Attachments, io: Io, actor: boards.Actor, kind: image.Kind, bytes: []const u8, square_it: bool) E!?[]u8 {
+        const mine = try x.mine.wait(lanes.keyOf(actor.person, actor.automated()));
+        defer x.mine.done(mine);
         const turn = if (image.quick(kind, bytes)) &x.quick_turn else &x.turn;
         turn.lockUncancelable(io);
         defer turn.unlock(io);
@@ -121,16 +127,16 @@ pub const Attachments = struct {
     }
 
     /// Makes a small square version of a picture, for somebody's face.
-    pub fn square(x: *Attachments, r: R, d: *const Draft) E![]const u8 {
+    pub fn square(x: *Attachments, r: R, actor: boards.Actor, d: *const Draft) E![]const u8 {
         const size = d.file.length(r.io) catch |e| return r.internal("reading a file: {t}", .{e});
         var head: [512]u8 = undefined;
         const n = d.file.readPositionalAll(r.io, &head, 0) catch |e| return r.internal("reading a file: {t}", .{e});
-        return x.face(r, x.smaller(r.io, try kindOf(r, head[0..n]), d.file, size, true));
+        return x.face(r, try x.smaller(r.io, actor, try kindOf(r, head[0..n]), d.file, size, true));
     }
 
     /// The same, for one that is in memory.
-    pub fn squareOf(x: *Attachments, r: R, bytes: []const u8) E![]const u8 {
-        return x.face(r, x.shrink(r.io, try kindOf(r, bytes[0..@min(bytes.len, 512)]), bytes, true));
+    pub fn squareOf(x: *Attachments, r: R, actor: boards.Actor, bytes: []const u8) E![]const u8 {
+        return x.face(r, try x.shrink(r.io, actor, try kindOf(r, bytes[0..@min(bytes.len, 512)]), bytes, true));
     }
 
     fn kindOf(r: R, head: []const u8) E!image.Kind {

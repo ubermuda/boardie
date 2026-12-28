@@ -18,14 +18,16 @@ const R = *rules.Request;
 const C = *store.Connection;
 const E = rules.Request.Error;
 
-/// How many people fit on the server, and how many can sign in there.
+/// How many people fit on the server, how many are in, and how many more have an invite that still works.
+/// Both take a seat.
 pub const Seats = struct {
     total: i64,
-    taken: i64,
+    in: i64,
+    invited: i64,
 
     /// Never below 0, also when there are more people than seats, because the total was lowered.
     pub fn left(s: Seats) i64 {
-        return @max(0, s.total - s.taken);
+        return @max(0, s.total - s.in - s.invited);
     }
 };
 
@@ -45,10 +47,18 @@ pub fn follows(path: []const u8) bool {
     return eql(u8, path, live_path);
 }
 
-/// Nothing when there is no limit. Somebody takes a seat once they can sign in, so an invite that wasn't used
-/// doesn't count.
+/// How long a seat is kept after an invite ran out, for whoever is coming in with it at that moment.
+/// Otherwise somebody else could get the same seat.
+const late = std.time.us_per_min;
+
+/// Nothing when there is no limit.
 fn count(c: C, r: R) E!?Seats {
-    return c.maybe(r, Seats, "SELECT CAST(total AS bigint), (SELECT count(*) FROM people WHERE removed_at IS NULL AND (password_hash <> '' OR oidc_subject <> '')) FROM seats", .{});
+    return c.maybe(r, Seats,
+        \\SELECT CAST(total AS bigint),
+        \\  (SELECT count(*) FROM people WHERE removed_at IS NULL AND (password_hash <> '' OR oidc_subject <> '')),
+        \\  (SELECT count(*) FROM people WHERE removed_at IS NULL AND password_hash = '' AND oidc_subject = '' AND invite_until > ?1)
+        \\FROM seats
+    , .{m.Time{ .us = r.now().us - late }});
 }
 
 /// A new number of seats: none is no limit, and more is added to those from before.
@@ -84,18 +94,26 @@ pub const Beta = struct {
 
     pub fn door(x: *const Beta) ?access.Door {
         if (!x.teams) return null;
-        return .{ .of = x, .closed = closed, .wait = wait, .invites = x.each > 0, .left = left };
+        return .{ .of = x, .take = take, .invites = x.each > 0, .left = left };
     }
 
-    /// Why nobody else can come in now. No seat is kept for whoever asks.
-    fn closed(c: C, r: R) E!?[]const u8 {
-        const s = try count(c, r) orelse return null;
-        return if (s.left() == 0) "There are no spots left on this Boardie right now." else null;
+    /// Gives a seat to somebody who is invited with the rest of the transaction. Until that ends, whoever
+    /// invites somebody in another team waits here, so two of them can't take the last seat.
+    fn take(t: *boards.Tx) E!void {
+        try store.lockTeam(t.c, t.r, everyone);
+        const s = try count(t.c, t.r) orelse return;
+        if (s.left() == 0) return t.r.fail(409, "There are no spots left on this Boardie right now.", .{});
+        try moved(t);
     }
 
-    /// Until the transaction ends, people of other teams wait here, so two of them can't get the last seat.
-    fn wait(c: C, r: R) E!void {
-        return store.lockTeam(c, r, everyone);
+    /// Says that there may be another number of seats, or that others are left.
+    fn moved(t: *boards.Tx) E!void {
+        const r = t.r;
+        const seq, const at = .{ try store.nextSeq(t.c, r, everyone), r.now() };
+        const none: []const u8 = "";
+        const payload = try rules.json(r.a, .{ .seq = seq, .type = seats_changed, .at = at, .actor = .{ .name = none, .automated = false }, .changes = &[0]m.Change{} });
+        try store.insertEvent(t.c, r, everyone, seq, payload, at);
+        try t.said.append(r.a, .{ .about = .{ .owner = everyone, .seq = seq, .type = seats_changed }, .payload = payload, .happened = .{ .type = seats_changed, .at = at, .who = none, .card = none, .board = none } });
     }
 
     fn left(of: *const anyopaque, r: R, invited: usize) E!void {
@@ -112,7 +130,7 @@ pub const Beta = struct {
         return count(c, r);
     }
 
-    /// Nobody who is in has to leave.
+    /// Nobody who is in has to leave, and invites that were sent still work.
     pub fn setSeats(x: *Beta, r: R, to: Change) E!void {
         if (!x.teams) return r.fail(422, "This Boardie is for one team. Seats are for several, with BOARDIE_TEAMS=true.", .{});
         return x.b.write(r, putSeats, .{to});
@@ -120,7 +138,7 @@ pub const Beta = struct {
 
     fn putSeats(t: *boards.Tx, to: Change) E!void {
         const c, const r = .{ t.c, t.r };
-        try wait(c, r);
+        try store.lockTeam(c, r, everyone);
         const total = switch (to) {
             .none => null,
             .to => |n| n,
@@ -130,10 +148,7 @@ pub const Beta = struct {
             if (n > std.math.maxInt(i32)) return r.fail(422, wrong_number, .{});
             _ = try c.run(r, "INSERT INTO seats (total) VALUES (?1) ON CONFLICT (only_one) DO UPDATE SET total = excluded.total", .{n});
         } else _ = try c.run(r, "DELETE FROM seats", .{});
-        // Servers hear of it by this event. Nobody follows in this program, which only does this.
-        const seq, const at = .{ try store.nextSeq(c, r, everyone), r.now() };
-        const none: []const u8 = "";
-        try store.insertEvent(c, r, everyone, seq, try rules.json(r.a, .{ .seq = seq, .type = seats_changed, .at = at, .actor = .{ .name = none, .automated = false }, .changes = &[0]m.Change{} }), at);
+        try moved(t);
     }
 
     /// Begins to tell those who follow the seats. most is how many connections there can be.
@@ -195,9 +210,7 @@ pub const Watch = struct {
     fn hear(of: *anyopaque, about: ?live.About) void {
         const w: *Watch = @ptrCast(@alignCast(of));
         if (about) |a| if (a.type.len > 0) {
-            for ([_][]const u8{ "person.changed", "person.removed", seats_changed }) |x| {
-                if (eql(u8, a.type, x)) break;
-            } else return;
+            if (!eql(u8, a.type, "person.removed") and !eql(u8, a.type, seats_changed)) return;
         };
         if (!w.changed.swap(true, .acq_rel)) w.ring();
     }
@@ -289,7 +302,7 @@ pub const Watch = struct {
             const first = last == null;
             var counted = false;
             // "boardie seats" is another program, and with SQLite its changes aren't heard. So it also counts
-            // when the last time is long ago.
+            // when the last time is long ago, also for invites that ran out.
             if (first or time - at >= beat or (w.changed.load(.acquire) and time - at >= gap)) {
                 w.changed.store(false, .release);
                 last = w.look() catch null;

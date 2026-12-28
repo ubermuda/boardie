@@ -29,6 +29,8 @@ fn steps(comptime files: anytype, comptime extra: []const Step) []const Step {
     };
 }
 
+const newer = "a newer version of Boardie updated this database, and this version doesn't know it. Use that version again, or restore the backup from before the update";
+
 /// Only one server does this at a time: SQLite is claimed before, and here is a lock for PostgreSQL.
 pub fn run(c: C, r: R) E!void {
     const postgres = c.* == .postgres;
@@ -59,6 +61,12 @@ pub fn run(c: C, r: R) E!void {
     var last: i64 = 0;
     for (done) |d| last = @max(last, d.version);
     const all = if (postgres) steps(@import("postgres_migrations").files, &.{give_codes}) else steps(@import("sqlite_migrations").files, &.{});
+    if (last > all[all.len - 1].version) {
+        // Later versions can have changed anything, so this one could fail or do damage.
+        std.log.err("{s}", .{newer});
+        r.status, r.message = .{ 500, newer };
+        return error.Known;
+    }
     for (all) |s| {
         const was = for (done) |d| {
             if (d.version == s.version) break true;

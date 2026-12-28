@@ -77,6 +77,12 @@ pub fn prepare(io: Io, a: Allocator, given: []const u8) error{ Closed, OutOfMemo
     };
 }
 
+/// Whether there is a database at a path. Opening it would make one.
+pub fn exists(io: Io, path: []const u8) bool {
+    const is = Io.Dir.cwd().statFile(io, path, .{}) catch return false;
+    return is.kind == .file and is.size > 0;
+}
+
 /// Keeps other servers off the database until this program ends. One that is just stopping gets
 /// some time for that.
 pub fn claim(io: Io, a: Allocator, path: []const u8, patience: Io.Duration) error{ Closed, OutOfMemory }!void {

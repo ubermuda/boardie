@@ -1,4 +1,4 @@
-//! All SQL, on the tables that the Go server made. The columns of a query are in the order of the
+//! All SQL except that of beta.zig, on the tables that the Go server made. The columns of a query are in the order of the
 //! fields of what it returns.
 const std = @import("std");
 const Io = std.Io;
@@ -214,8 +214,9 @@ fn withoutChanges(comptime rest: [:0]const u8) struct { sqlite: [:0]const u8, po
     return comptime .{ .sqlite = "SELECT json_remove(e.payload, '$.changes')" ++ rest, .postgres = db.post("SELECT e.payload - 'changes'" ++ rest) };
 }
 
+/// With a CAST around the board, SQLite goes by the number of the events, which has only a few to look at.
 pub fn eventsTold(c: C, r: R, owner: Id, on: Id, after: i64, before: i64, limit: i64) E![][]const u8 {
-    const rest = " FROM events e WHERE owner_id = ?1 AND seq > ?2 AND seq < ?3 AND payload ->> 'boardId' = ?4 AND payload ->> 'did' IS NOT NULL ORDER BY seq DESC LIMIT ?5";
+    const rest = " FROM events e WHERE owner_id = ?1 AND seq > ?2 AND seq < ?3 AND payload ->> 'boardId' = CAST(?4 AS text) AND payload ->> 'did' IS NOT NULL ORDER BY seq DESC LIMIT ?5";
     return allInOrder(c, r, try c.all(r, []const u8, withoutChanges(rest), .{ owner, after, before, on, limit }));
 }
 

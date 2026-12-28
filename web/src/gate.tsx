@@ -304,9 +304,9 @@ function Join() {
   return (
     <form onSubmit={(e) => { e.preventDefault(); if (!agrees) return setError(mustAgree); submit(link.codeFor(email)) }}>
       <Meet name={name} color={ask.color} /><div><h1>{title}</h1><p class="hint big">{link.code ? chooseAgain : text}</p></div>
-      <div><label class="l" for="wn">Name</label><input class="field" id="wn" autocomplete="given-name" maxLength={80} value={name} onInput={(e) => setName(e.currentTarget.value)} /></div>
-      <Email value={email} set={setEmail} first={!link.code && !ask.email} />
-      <Password value={password} set={setPassword} fresh first={!!link.code || !!ask.email} />
+      <div><label class="l" for="wn">Name</label><input class="field" id="wn" autocomplete="given-name" maxLength={80} ref={ask.name ? undefined : focus} value={name} onInput={(e) => setName(e.currentTarget.value)} /></div>
+      <Email value={email} set={setEmail} first={!link.code && !ask.email && !!ask.name} />
+      <Password value={password} set={setPassword} fresh first={!!link.code || !!ask.email && !!ask.name} />
       <Agree on={agrees} set={setAgrees} />
       {alert || other}
       <End><button class="btn" type="submit" {...saving(busy)}>{label}</button></End>

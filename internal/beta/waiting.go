@@ -234,7 +234,7 @@ func (s *Service) RemoveWaiting(ctx context.Context, id core.ID) error {
 func ready(_ access.Person, link, no string) core.Email {
 	return core.Email{
 		Subject: "Your spot on Boardie is ready",
-		Text:    "Thank you for waiting. Set up your boards, and invite somebody to share them with if you like.",
+		Text:    "You can come in now. Set up your boards, and share them with somebody if you like.",
 		Button:  "Set up your boards",
 		Link:    link,
 		Note:    "We hold your spot for 7 days. After that, it goes to somebody else.",

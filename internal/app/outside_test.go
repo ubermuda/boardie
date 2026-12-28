@@ -333,6 +333,18 @@ func mailbox(t *testing.T) (int, <-chan string) {
 	return l.Addr().(*net.TCPAddr).Port, got
 }
 
+// nextMail waits for an email.
+func nextMail(t *testing.T, mails <-chan string) string {
+	t.Helper()
+	select {
+	case m := <-mails:
+		return strings.NewReplacer("=\r\n..", ".", "=\r\n", "", "=3D", "=", "=2E", ".").Replace(m) // two dots at the start of a line are one
+	case <-time.After(5 * time.Second):
+		t.Fatal("no email came")
+	}
+	return ""
+}
+
 func TestForgottenPassword(t *testing.T) {
 	port, mails := mailbox(t)
 	in := start(t, func(c *config.Config) {
@@ -343,13 +355,7 @@ func TestForgottenPassword(t *testing.T) {
 	// The answer is the same for an address that has no account.
 	c.ok("POST", "/api/v1/password/forgot", obj{"email": "nobody@example.com"}, nil)
 	c.ok("POST", "/api/v1/password/forgot", obj{"email": email}, nil)
-	var m string
-	select {
-	case m = <-mails:
-	case <-time.After(5 * time.Second):
-		t.Fatal("no email came")
-	}
-	m = strings.NewReplacer("=\r\n", "", "=3D", "=").Replace(m)
+	m := nextMail(t, mails)
 	token := regexp.MustCompile(regexp.QuoteMeta(in.url) + `\S*#(\S+)`).FindStringSubmatch(m)
 	if !strings.Contains(m, "<"+email+">") || token == nil {
 		t.Fatal(m)

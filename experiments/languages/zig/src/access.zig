@@ -12,6 +12,8 @@ const rules = @import("rules.zig");
 const store = @import("store.zig");
 const boards = @import("boards.zig");
 const browsers = @import("browsers.zig");
+const mail = @import("mail.zig");
+const oidc = @import("oidc.zig");
 const R = *rules.Request;
 const E = rules.Request.Error;
 const Tx = boards.Tx;
@@ -75,34 +77,36 @@ test isKey {
 
 const most_wrong = 100;
 
-/// Counts wrong passwords for each email address for an hour, wherever they come from. Many computers
-/// together could try far more than each of them alone.
-const Wrong = struct {
+/// Counts something for each email address, such as wrong passwords, wherever they come from. Many
+/// computers together could try far more than each of them alone.
+const Tally = struct {
+    /// After how many seconds it starts again.
+    every: i64,
     since: i64 = 0,
-    all: std.AutoHashMapUnmanaged([32]u8, u32) = .empty,
+    all: std.AutoHashMapUnmanaged([32]u8, i32) = .empty,
     lock: Io.Mutex = .init,
 
     fn key(r: R, email: []const u8) E![32]u8 {
         return hash(try rules.lower(r.a, rules.trim(email)));
     }
 
-    /// How many there are, with one more if there is.
-    fn count(w: *Wrong, gpa: std.mem.Allocator, r: R, email: []const u8, more: bool) E!u32 {
+    /// Adds some, and returns how many there are.
+    fn count(w: *Tally, gpa: std.mem.Allocator, r: R, email: []const u8, by: i32) E!i32 {
         const k = try key(r, email);
         const now = Io.Clock.awake.now(r.io).toSeconds();
         w.lock.lockUncancelable(r.io);
         defer w.lock.unlock(r.io);
-        if (now - w.since > 60 * 60) {
+        if (now - w.since > w.every) {
             w.since = now;
             w.all.clearAndFree(gpa);
         }
-        if (!more) return w.all.get(k) orelse 0;
+        if (by == 0) return w.all.get(k) orelse 0;
         const n = try w.all.getOrPutValue(gpa, k, 0);
-        n.value_ptr.* += 1;
+        n.value_ptr.* += by;
         return n.value_ptr.*;
     }
 
-    fn forget(w: *Wrong, r: R, email: []const u8) void {
+    fn forget(w: *Tally, r: R, email: []const u8) void {
         const k = key(r, email) catch return;
         w.lock.lockUncancelable(r.io);
         defer w.lock.unlock(r.io);
@@ -119,7 +123,14 @@ pub const Access = struct {
     /// Whether several teams share the install, each with its own owner. See ADR-019.
     teams: bool,
     /// Wrong passwords for each email address.
-    wrong: Wrong = .{},
+    wrong: Tally = .{ .every = 60 * 60 },
+    /// Wrong codes and emails to confirm an address, for each team, so that nobody can stop another team from
+    /// using an address.
+    wrong_codes: Tally = .{ .every = 24 * 60 * 60 },
+    mails: Tally = .{ .every = 24 * 60 * 60 },
+    /// What the codes are made with, when there are several teams.
+    codes: [32]u8 = undefined,
+    mailer: ?*const mail.Mailer = null,
     /// Two at a time, so a burst of attempts can't take all the memory.
     hashing: Io.Semaphore = .{ .permits = 2 },
     /// Strangers only get one of the two, and not all of them can wait, so that a crowd of them can't keep
@@ -472,7 +483,7 @@ pub const Access = struct {
     }
 
     /// How somebody who was invited will sign in: an email and password, or the sign-in they just used.
-    pub const Joining = struct { name: []const u8 = "", color: ?PersonColor = null, email: []const u8 = "", password_hash: []const u8 = "", issuer: []const u8 = "", subject: []const u8 = "" };
+    pub const Joining = struct { name: []const u8 = "", color: ?PersonColor = null, email: []const u8 = "", password_hash: []const u8 = "", issuer: []const u8 = "", subject: []const u8 = "", proof: ?Proof = null };
 
     /// Whether somebody has to choose a password to come in with their invite. Not from where people pick
     /// who they are. Whoever was here before only gets a link to be able to sign in, so they always do.
@@ -480,8 +491,92 @@ pub const Access = struct {
         return !trusted or !p.invited();
     }
 
-    /// Lets somebody in with an invite, which then stops working.
-    pub fn joinWithPassword(x: *Access, r: R, code: []const u8, how: Joining, password: []const u8, trusted: bool) E!store.Person {
+    // With several teams, an email address counts only once whoever adds it has typed the code that was sent
+    // there, or opened the link above it. Otherwise anybody could take the address of somebody else, who then
+    // couldn't use it any more. See ADR-022.
+
+    /// What somebody gave to confirm an address, and whether they still have to.
+    const Proof = struct { x: *Access, code: []const u8, missing: *bool };
+
+    /// A code works at least this long, in seconds, and at most twice as long.
+    const code_time = 30 * 60;
+
+    /// Ends the transaction unless the address needs no code, or this is the right one.
+    fn confirm(proof: Proof, t: *Tx, p: store.Person, email: []const u8) E!void {
+        const x, const r = .{ proof.x, t.r };
+        if (!x.teams) return;
+        var given: std.ArrayList(u8) = .empty;
+        var parts = std.mem.tokenizeAny(u8, proof.code, " \t\r\n");
+        while (parts.next()) |part| try given.appendSlice(r.a, part);
+        if (given.items.len == 0) {
+            proof.missing.* = true;
+            return r.fail(422, "The address isn’t confirmed yet.", .{});
+        }
+        const key = try r.print("{s} {s}", .{ p.owner, email });
+        if (try x.wrong_codes.count(x.b.db.gpa, r, key, 1) > 10) return r.fail(429, "Too many wrong codes for this address. Try again tomorrow.", .{});
+        for (0..2) |ago| {
+            const right = try x.codeFor(r, p, email, @intCast(ago));
+            if (given.items.len == right.len and std.crypto.timing_safe.eql([6]u8, given.items[0..6].*, right)) {
+                _ = try x.wrong_codes.count(x.b.db.gpa, r, key, -1);
+                return;
+            }
+        }
+        // Forbidden, so that the web app can tell it from a problem with the rest.
+        return r.fail(403, "That code isn’t right, or it is too old. Check the last email, or send it again.", .{});
+    }
+
+    /// Made from who it is for and the time, so there is nothing to keep, and every server on the same database
+    /// knows it. ago is how many times code_time has passed since it was new.
+    fn codeFor(x: *const Access, r: R, p: store.Person, email: []const u8, ago: i64) E![6]u8 {
+        const about = try r.print("{s}\n{s}\n{d}", .{ p.ref.id, try rules.lower(r.a, email), @divFloor(Io.Clock.real.now(r.io).toSeconds(), code_time) - ago });
+        var made: [Hmac.mac_length]u8 = undefined;
+        Hmac.create(&made, about, &x.codes);
+        var out: [6]u8 = undefined;
+        _ = std.mem.print(&out, "{d:0>6}", .{std.mem.readInt(u64, made[0..8], .big) % 1_000_000}) catch unreachable;
+        return out;
+    }
+
+    /// Sends a code to an address, also when somebody already has it: only the email there says that. at is
+    /// where the link in the email leads.
+    fn sendCode(x: *Access, r: R, p: store.Person, email: []const u8, at: []const u8) E!void {
+        const mailer = x.mailer orelse return r.fail(422, "This install can’t send email, which is needed to add an address.", .{});
+        const gpa = x.b.db.gpa;
+        const key = try r.print("{s} {s}", .{ p.owner, email });
+        if (try x.mails.count(gpa, r, key, 1) > 5) return r.fail(429, "Too many emails were sent to this address. Try again tomorrow.", .{});
+        if (try x.mails.count(gpa, r, p.owner, 1) > 50) return r.fail(429, "Your team asked for too many emails. Try again tomorrow.", .{});
+        const code = try x.codeFor(r, p, email, 0);
+        const taken = taken: {
+            const c = try x.b.db.read(r);
+            defer x.b.db.done(r, c);
+            break :taken try store.personByEmail(c, r, email) != null;
+        };
+        // Nothing that somebody typed is in here, or anybody could write to others through this.
+        const e: mail.Email = if (taken) .{
+            .subject = "You already use this address",
+            .text = "Somebody asked to add this email address, but you already sign in with it.",
+            .button = "Sign in",
+            .link = try r.print("{s}/sign-in", .{mailer.home}),
+            .note = "An address can be in one team only. To join another one, use a different address. If this wasn’t you, you can ignore this email.",
+        } else .{
+            .subject = "Confirm your email address",
+            .text = "Somebody, probably you, wants to sign in to Boardie with this address.",
+            .button = "Confirm my address",
+            // Opening it saves nothing by itself, see ADR-022. What is after the # stays in the browser.
+            .link = try r.print("{s}{s}#code={s}&email={s}", .{ mailer.home, at, code, try oidc.escaped(r, email) }),
+            .code = &code,
+            .note = "Both work for 30 minutes. Don’t give them to anybody. If you didn’t ask for this, you can ignore this email.",
+        };
+        mailer.send(gpa, r.io, email, e, 20) catch |why| {
+            _ = try x.mails.count(gpa, r, key, -1);
+            _ = try x.mails.count(gpa, r, p.owner, -1);
+            std.log.err("sending the code for an email address failed: {t}", .{why});
+            return r.fail(424, "The email couldn’t be sent. Check the address, or try again later.", .{});
+        };
+    }
+
+    /// Lets somebody in with an invite, which then stops working. Nobody, when the address has to be confirmed
+    /// first: then a code was sent there.
+    pub fn joinWithPassword(x: *Access, r: R, code: []const u8, how: Joining, password: []const u8, email_code: []const u8, trusted: bool) E!?store.Person {
         // First, because a wrong link is no reason to spend time on the password.
         const p = (try x.whoseInvite(r, code))[0];
         var j = how;
@@ -489,7 +584,13 @@ pub const Access = struct {
             j.email = try cleanEmail(r, how.email);
             j.password_hash = try x.hashPassword(r, password);
         }
-        return x.b.write(r, join, .{ x.issuer, code, j });
+        var missing = false;
+        j.proof = .{ .x = x, .code = email_code, .missing = &missing };
+        return x.b.write(r, join, .{ x.issuer, code, j }) catch |e| {
+            if (!missing) return e;
+            try x.sendCode(r, p, j.email, try r.print("/join/{s}", .{code}));
+            return null;
+        };
     }
 
     pub fn join(t: *Tx, issuer: []const u8, code: []const u8, j: Joining) E!store.Person {
@@ -497,6 +598,7 @@ pub const Access = struct {
         t.actor = .of(p);
         const a = try open(t);
         p.ref = try cleanFace(t, p.owner, .{ .name = if (j.name.len > 0) j.name else p.ref.name, .color = j.color orelse std.meta.stringToEnum(PersonColor, p.ref.color) }, p.ref.id);
+        if (j.email.len > 0) try confirm(j.proof.?, t, p, j.email);
         p.named = true;
         p.email = j.email;
         p.password_hash = j.password_hash;
@@ -527,16 +629,24 @@ pub const Access = struct {
 
     /// Gives the actor an email and password.
     /// The owner can change how people sign in with it: it is both or neither.
-    pub fn addPassword(x: *Access, r: R, a: boards.Actor, email: []const u8, password: []const u8, sign_in: SignInPatch) E!store.Person {
+    /// Nobody, when the address has to be confirmed first.
+    pub fn addPassword(x: *Access, r: R, a: boards.Actor, email: []const u8, email_code: []const u8, password: []const u8, sign_in: SignInPatch) E!?store.Person {
         const clean = try cleanEmail(r, email);
-        return x.b.change(r, a, "", putPassword, .{ clean, try x.hashPassword(r, password), sign_in });
+        var missing = false;
+        const proof: Proof = .{ .x = x, .code = email_code, .missing = &missing };
+        return x.b.change(r, a, "", putPassword, .{ clean, try x.hashPassword(r, password), sign_in, proof }) catch |e| {
+            if (!missing) return e;
+            try x.sendCode(r, try x.person(r, a.person), clean, "/settings");
+            return null;
+        };
     }
 
-    fn putPassword(t: *Tx, email: []const u8, hashed: []const u8, sign_in: SignInPatch) E!store.Person {
+    fn putPassword(t: *Tx, email: []const u8, hashed: []const u8, sign_in: SignInPatch, proof: Proof) E!store.Person {
         const a = try open(t);
         var p = try myself(t);
         if (p.password_hash.len > 0) return t.r.fail(409, "There is already an email and password. Sign in with them.", .{});
         try browsers.mustKnow(t.c, t.r, p);
+        try confirm(proof, t, p, email);
         p.email = email;
         p.password_hash = hashed;
         try store.deleteResetLinks(t.c, t.r, p.ref.id);
@@ -559,13 +669,13 @@ pub const Access = struct {
         // A browser where this person signed in before can always try, so that nobody can lock them out. The
         // answer is the same for an address that nobody has.
         if (r.familiar.len == 0 or p == null or !eql(u8, r.familiar, p.?.ref.id)) {
-            if (try x.wrong.count(x.b.db.gpa, r, email, false) >= most_wrong) return r.fail(429, "Too many wrong passwords for this address. Try again in an hour, choose a new password, or use a browser where you signed in before.", .{});
+            if (try x.wrong.count(x.b.db.gpa, r, email, 0) >= most_wrong) return r.fail(429, "Too many wrong passwords for this address. Try again in an hour, choose a new password, or use a browser where you signed in before.", .{});
         }
         // Takes as long for nobody, so that it doesn't show whether somebody is known.
         const known = p != null and p.?.password_hash.len > 0;
         const right = try x.checkPassword(r, password, if (known) p.?.password_hash else try x.nobodysHash(r));
         if (!known or !right) {
-            _ = try x.wrong.count(x.b.db.gpa, r, email, true);
+            _ = try x.wrong.count(x.b.db.gpa, r, email, 1);
             return r.fail(401, "That email and password don’t match.", .{});
         }
         return p.?;

@@ -153,6 +153,8 @@ pub const Write = struct {
     did: std.ArrayList([]const u8) = .empty,
     changes: std.ArrayList(m.Change) = .empty,
     seen: ?m.Seen = null,
+    /// Bytes that were saved and aren't in the changes.
+    unsaid: usize = 0,
     /// Whether it also works when the team has no room left.
     always: bool = false,
 
@@ -255,7 +257,7 @@ pub const Write = struct {
     pub fn save(w: *Write) E!void {
         if (w.changes.items.len == 0 and w.seen == null) return;
         const t = w.t;
-        if (w.needsRoom()) try t.b.text.add(t.r, t.actor.owner, w.size(), t.c, textSize);
+        if (w.needsRoom()) try t.b.text.add(t.r, t.actor.owner, w.size() + @as(i64, @intCast(w.unsaid)), t.c, textSize);
         const seq = try store.nextSeq(t.c, t.r, t.actor.owner);
         const at = t.r.now();
         if (w.board.len > 0 and w.role == null) return t.r.internal("{s} didn't check who may change the board", .{w.type});
@@ -678,6 +680,7 @@ pub const Tx = struct {
         x.assignee = try t.somebody(l.boardId, n.assignee);
         x.code = try store.insertCard(t.c, r, x, n.description);
         if (n.id != null) try unused(r, try store.cardLeftovers(t.c, r, id));
+        w.unsaid = n.description.len; // the event only tells that there is one
         try w.setCard(x);
         try w.history(x.id, null, "added this card", .{});
         if (x.assignee) |to| try w.history(x.id, null, "{s}", .{try t.assigned(null, to)});

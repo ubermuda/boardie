@@ -68,8 +68,9 @@ in your browser then starts with that choice. With a key, choose it when you cre
 boardie login https://boardie.example.com --read-only
 ```
 
-`boardie status` says which access you have. A change that isn't allowed fails with exit
-code 1. So does everything while you have [paused](agents.md#pausing-one) it in Settings.
+`boardie status` says whose boards you see and which access you have. A change that
+isn't allowed fails with exit code 1. So does everything while you have
+[paused](agents.md#pausing-one) it in Settings.
 
 The sign-in is kept in `~/.config/boardie/login.json`, which only you can read.
 `boardie logout` ends it. The name stays taken until you disconnect it in Settings,

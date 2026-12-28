@@ -36,6 +36,8 @@ type install struct {
 	url string
 	// other is the server when it isn't the app.
 	other *exec.Cmd
+	// mails is what it sends, with several teams.
+	mails <-chan string
 }
 
 func start(t *testing.T, change ...func(*config.Config)) *install {

@@ -15,7 +15,7 @@ const Reply = main.Reply;
 const E = rules.Request.Error;
 
 const Credentials = struct { email: []const u8, password: []const u8 };
-const First = struct { email: []const u8, password: []const u8, localSignIn: ?access.LocalSignIn = null, hiddenIsLocal: ?bool = null };
+const First = struct { email: []const u8, password: []const u8, emailCode: []const u8 = "", localSignIn: ?access.LocalSignIn = null, hiddenIsLocal: ?bool = null };
 const Forgot = struct { email: []const u8 };
 const Reset = struct { token: []const u8, email: []const u8 = "", password: []const u8, pauseAgents: bool = false };
 const Change = struct { current: []const u8, password: []const u8, pauseAgents: []const m.Id = &.{} };
@@ -51,6 +51,16 @@ pub fn owner(c: *Call) E!void {
 /// they are them: they signed in, came with their invite, or are new.
 pub fn enter(c: *Call, p: store.Person) E!Reply {
     return enterAs(c, p, browsers.trust);
+}
+
+pub fn shortCode(c: *Call, code: []const u8) E!void {
+    if ((std.unicode.utf8CountCodepoints(code) catch 21) > 20) return c.r.unfit(422, "expected length <= 20");
+}
+
+/// Lets somebody in, unless their email address has to be confirmed first.
+pub fn enterConfirmed(c: *Call, p: ?store.Person) E!Reply {
+    if (p) |x| _ = try enter(c, x);
+    return main.json(c.r, .{ .emailed = p == null });
 }
 
 /// Lets somebody in who only said who they are.
@@ -118,7 +128,8 @@ pub fn addPassword(c: *Call) E!Reply {
     try slow(c);
     const me = try known(c);
     const in = try c.take(First);
-    return enter(c, try c.app.access.addPassword(c.r, me, in.email, in.password, .{ .localSignIn = in.localSignIn, .hiddenIsLocal = in.hiddenIsLocal }));
+    try shortCode(c, in.emailCode);
+    return enterConfirmed(c, try c.app.access.addPassword(c.r, me, in.email, in.emailCode, in.password, .{ .localSignIn = in.localSignIn, .hiddenIsLocal = in.hiddenIsLocal }));
 }
 
 /// Asks the owner to trust this browser.

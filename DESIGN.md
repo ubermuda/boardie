@@ -48,6 +48,9 @@ feature does isn't design. If the reason for it isn't obvious, it gets a record 
   chose pale tiles on 2026-12-26, and wanted no gray or brown among them. In dark they are deep, with
   light text. There are eight colors, given in turn, and picked so that color-blind people can
   tell them apart too.
+- The button that archives a board is at the top right of its tile, only for its admins. It shows
+  when the pointer is over the tile or the keyboard is on the button, and always on a touch
+  screen. Its space is always there, so nothing moves.
 - What is small or only a tint, such as the dot in a menu and the background of a board, uses
   the stronger `--g`, because a pale dot can't be seen.
 - ★ Corners are only slightly round. The owner tried rounder ones first, and
@@ -755,6 +758,8 @@ sharp corner on the faces in comments was tried and dropped.
   one filled button as wide as the text, in light and dark.
 - Under the button are smaller gray text and the whole link, for when the button doesn't work.
   The last line says which install sent it.
+- An email can also have a code to type instead. It is large and in a gray box under the button,
+  and takes the place of the whole link.
 - Nothing loads from a server, so the font is the device's own unless it has Figtree. The bird
   comes with the email, once for light and once for dark. Without it nothing is lost.
 - The plain text says the same. Both are made from the same words in `internal/mail`, so a

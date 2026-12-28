@@ -258,7 +258,9 @@ func TestCommandLineSignIn(t *testing.T) {
 		})
 	}
 	all.Wait()
-	worked(t, "", "status")
+	if s := worked(t, "", "status", "--json"); !strings.Contains(s, `"person": "`+you.session().Person.Name+`"`) {
+		t.Error(s)
+	}
 
 	// The sign-in is only for the address it was made for.
 	t.Setenv("BOARDIE_URL", "http://127.0.0.1:1")

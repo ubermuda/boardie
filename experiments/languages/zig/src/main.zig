@@ -735,6 +735,8 @@ pub const App = struct {
         app.boards.events = .init(gpa, config.team_text_mb);
         app.boards.signs = .{ .gpa = gpa, .hub = &app.boards.hub };
         app.access = .{ .b = &app.boards, .cookies = try access.Access.secret(&app.boards, &r, "browsers"), .issuer = if (config.oidc) |o| o.issuer else "", .teams = config.teams };
+        if (app.mailer) |*x| app.access.mailer = x;
+        if (config.teams) app.access.codes = try access.Access.secret(&app.boards, &r, "email-codes");
         if (try app.access.misfit(&r)) |why| {
             std.log.err("{s}", .{why});
             return error.WrongSetting;
@@ -1533,7 +1535,7 @@ pub const App = struct {
             .button = "Choose a password",
             .link = link,
             .note = "The link works once, for one hour. If you didn’t ask for it, you can ignore this email.",
-        }) catch |e| {
+        }, 60) catch |e| {
             // They can try again.
             app.mailedAt(id, before);
             std.log.err("sending the password reset email failed: {t}", .{e});

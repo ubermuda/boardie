@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"mime/multipart"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -29,14 +30,45 @@ type team struct {
 }
 
 func shared(t *testing.T, change ...func(*config.Config)) *install {
-	return start(t, append([]func(*config.Config){func(c *config.Config) { c.Teams = true }}, change...)...)
+	port, mails := mailbox(t)
+	in := start(t, append([]func(*config.Config){func(c *config.Config) {
+		c.Teams, c.SMTP = true, config.SMTP{Host: "127.0.0.1", Port: port, From: "Boardie <boardie@example.com>"}
+	}}, change...)...)
+	in.mails = mails
+	return in
+}
+
+var sixDigits = regexp.MustCompile(`(?m)^(\d{6})\r?$`)
+
+// code waits for the next email, which has to have a code, and be for this address.
+func (in *install) code(to string) string {
+	in.t.Helper()
+	m := nextMail(in.t, in.mails)
+	code := sixDigits.FindStringSubmatch(m)
+	if code == nil || !strings.Contains(m, "To: <"+to+">") || !regexp.MustCompile(regexp.QuoteMeta(in.url)+`/(join/[\w-]+|settings)#code=`+code[1]+`&email=`+regexp.QuoteMeta(url.QueryEscape(to))).MatchString(m) {
+		in.t.Fatalf("no code for %s in %s", to, m)
+	}
+	return code[1]
+}
+
+// confirm does what adds an email address, twice: the second time with the code from the email.
+func (c *client) confirm(method, path string, body obj) {
+	c.in.t.Helper()
+	var v struct{ Emailed bool }
+	if c.ok(method, "/api/v1"+path, body, &v); !v.Emailed {
+		c.in.t.Fatal("the address wasn't asked to be confirmed")
+	}
+	body["emailCode"] = c.in.code(body["email"].(string))
+	if c.ok(method, "/api/v1"+path, body, &v); v.Emailed {
+		c.in.t.Fatal("the code didn't work")
+	}
 }
 
 // come uses an invite.
 func (in *install) come(code, name string) *client {
 	in.t.Helper()
 	c := in.from(outside)
-	c.ok("POST", "/api/v1/invites/"+code+"/join", obj{"name": name, "email": strings.ReplaceAll(name, " ", ".") + "@example.com", "password": password}, nil)
+	c.confirm("POST", "/invites/"+code+"/join", obj{"name": name, "email": strings.ReplaceAll(name, " ", ".") + "@example.com", "password": password})
 	return c
 }
 
@@ -410,7 +442,11 @@ func TestTeamsLiveSideBySide(t *testing.T) {
 	}
 	// An address signs in to one team.
 	_, code := bob.invite("Noor")
-	in.from(outside).fails(409, "POST", "/api/v1/invites/"+code+"/join", obj{"name": "Noor", "email": "Ann@example.com", "password": password})
+	noor := in.from(outside)
+	noor.ok("POST", "/api/v1/invites/"+code+"/join", obj{"name": "Noor", "email": "Ann@example.com", "password": password}, nil)
+	if m := nextMail(t, in.mails); sixDigits.MatchString(m) || !strings.Contains(m, "already sign in") {
+		t.Fatal(m)
+	}
 
 	// Whose invite it is. The first person of a team joins nobody.
 	var v struct{ Name, By string }
@@ -428,7 +464,7 @@ func TestTeamsLiveSideBySide(t *testing.T) {
 		t.Fatalf("%+v", v)
 	}
 	// Removing somebody gives their boards to the owner of their own team.
-	noor := in.come(code, "Noor")
+	noor = in.come(code, "Noor")
 	noor.ok("POST", "/api/v1/boards", obj{"name": "Hers", "code": "HERS"}, nil)
 	bob.ok("DELETE", "/api/v1/people/"+noor.session().Person.ID, nil, nil)
 	bob.ok("GET", "/api/v1/boards/HERS", nil, nil)
@@ -477,6 +513,7 @@ func TestTeamsAreChosenAtTheStart(t *testing.T) {
 		c := in.app.Config
 		c.Teams = teams
 		if in.other != nil {
+			c.SMTP = config.SMTP{Host: "127.0.0.1", Port: 25, From: "boardie@example.com"} // needed with teams
 			_, err := in.command(c, "reset-password", "nobody@example.com")
 			if err == nil || strings.Contains(err.Error(), "Nobody here") {
 				return nil

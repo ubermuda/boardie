@@ -7,5 +7,6 @@ type Email struct {
 	Text    string
 	Button  string
 	Link    string // where the button goes
+	Code    string // to type instead of using the button
 	Note    string // smaller, under the button
 }

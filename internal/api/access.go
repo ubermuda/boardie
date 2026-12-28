@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"time"
@@ -45,6 +46,27 @@ type Session struct {
 	Asks  []string `json:"asks,omitempty" doc:"Names of those who ask the owner to be trusted. Only in a trusted browser of the owner"`
 	// Update is a new version nobody has been told about yet.
 	Update *updates.Notice `json:"update,omitempty" doc:"A new version to tell the owner about"`
+}
+
+// EmailCode is what confirms an email address, where several teams use the server.
+type EmailCode struct {
+	Code string `json:"emailCode,omitempty" maxLength:"20" doc:"What was sent to the address, when the answer without it said emailed. It works for 30 minutes"`
+}
+
+// confirming is the answer to adding an email address.
+type confirming struct {
+	Emailed bool `json:"emailed" doc:"Nothing was saved yet: a code was sent to the address, to be sure that it is yours. Send the same again with that code. Only when several teams use the server"`
+}
+
+// startConfirmed starts a session, unless the email address has to be confirmed first.
+func (s *Server) startConfirmed(ctx context.Context, p access.Person, err error) (confirming, error) {
+	if errors.Is(err, access.ErrEmailed) {
+		return confirming{Emailed: true}, nil
+	}
+	if err != nil {
+		return confirming{}, err
+	}
+	return confirming{}, s.startSession(ctx, p)
 }
 
 // Me is what somebody knows about themselves.
@@ -243,24 +265,22 @@ func (s *Server) accessRoutes(api huma.API) {
 			}
 			return s.startSession(ctx, p)
 		})
-	do(api, slow(remembered(operation("PUT", "/password", "add-password", inSession, "Add an email and password", "For somebody who had no password until now, also where they don't get in without one. Signs out every other browser. A browser that only picked the name has to be allowed by the owner first."))),
+	add(api, slow(remembered(operation("PUT", "/password", "add-password", inSession, "Add an email and password", "For somebody who had no password until now, also where they don't get in without one. Signs out every other browser. A browser that only picked the name has to be allowed by the owner first."))),
 		func(ctx context.Context, in *struct {
 			Body struct {
-				Email         string              `json:"email" maxLength:"254"`
-				Password      string              `json:"password" maxLength:"1000"`
+				Email    string `json:"email" maxLength:"254"`
+				Password string `json:"password" maxLength:"1000"`
+				EmailCode
 				LocalSignIn   *access.LocalSignIn `json:"localSignIn,omitempty" enum:"ask,skip" doc:"Also change this, as with update-sign-in-settings. Only for the owner"`
 				HiddenIsLocal *bool               `json:"hiddenIsLocal,omitempty" doc:"Also change this, as with update-sign-in-settings. Only for the owner"`
 			}
-		}) error {
+		}) (confirming, error) {
 			ctx, err := asKnown(ctx)
 			if err != nil {
-				return err
+				return confirming{}, err
 			}
-			p, err := s.Access.AddPassword(ctx, in.Body.Email, in.Body.Password, in.Body.LocalSignIn, in.Body.HiddenIsLocal)
-			if err != nil {
-				return err
-			}
-			return s.startSession(ctx, p)
+			p, err := s.Access.AddPassword(ctx, in.Body.Email, in.Body.Code, in.Body.Password, in.Body.LocalSignIn, in.Body.HiddenIsLocal)
+			return s.startConfirmed(ctx, p, err)
 		})
 	do(api, slow(remembered(operation("POST", "/me/ask", "ask-owner", inSession, "Ask the owner to trust this browser", "For a browser that only picked a name, before it can add that person's email and password. The answer shows in the session."))),
 		func(ctx context.Context, _ *none) error {

@@ -5,7 +5,10 @@ const Allocator = std.mem.Allocator;
 const eql = std.mem.eql;
 const Smtp = @import("config.zig").Config.Smtp;
 
-pub const Email = struct { subject: []const u8, text: []const u8, button: []const u8, link: []const u8, note: []const u8 };
+pub const Email = struct { subject: []const u8, text: []const u8, button: []const u8, link: []const u8, code: []const u8 = "", note: []const u8 };
+
+/// What is above a code, to type instead of using the button.
+const or_type = "Or type this code where you asked for it:";
 
 pub const Mailer = struct {
     smtp: Smtp,
@@ -14,12 +17,12 @@ pub const Mailer = struct {
     host: []const u8,
 
     /// Sends an email, and waits a limited time for the mail server.
-    pub fn send(x: *const Mailer, gpa: Allocator, io: Io, to: []const u8, email: Email) !void {
+    pub fn send(x: *const Mailer, gpa: Allocator, io: Io, to: []const u8, email: Email, seconds: i64) !void {
         var arena: std.heap.ArenaAllocator = .init(gpa);
         defer arena.deinit();
         var job: Job = .{ .x = x, .a = arena.allocator(), .io = io, .to = to, .text = try x.message(arena.allocator(), io, to, email) };
         var future = try io.concurrent(Job.run, .{&job});
-        job.done.waitTimeout(io, .{ .duration = .{ .raw = .fromSeconds(60), .clock = .awake } }) catch {};
+        job.done.waitTimeout(io, .{ .duration = .{ .raw = .fromSeconds(seconds), .clock = .awake } }) catch {};
         return future.cancel(io);
     }
 
@@ -100,7 +103,7 @@ pub const Mailer = struct {
         try out.print(a, "Content-Type: multipart/alternative;\r\n boundary=\"a{x}\"\r\n\r\n--a{x}\r\n", .{ random, random });
         const text = "Content-Type: text/{s}; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n";
         try out.print(a, text, .{"plain"});
-        try quoted(a, &out, try std.fmt.allocPrint(a, "{s}\n\n{s}:\n{s}\n\n{s}\n\nSent by Boardie at {s}\n", .{ e.text, e.button, e.link, e.note, x.home }));
+        try quoted(a, &out, try std.fmt.allocPrint(a, "{s}\n\n{s}:\n{s}{s}\n\n{s}\n\nSent by Boardie at {s}\n", .{ e.text, e.button, e.link, if (e.code.len > 0) try std.mem.concat(a, u8, &.{ "\n\n" ++ or_type ++ "\n", e.code }) else "", e.note, x.home }));
         try out.print(a, "\r\n--a{x}\r\n" ++ text, .{ random, "html" });
         try quoted(a, &out, try page(a, .{
             .Subject = e.subject,
@@ -108,6 +111,8 @@ pub const Mailer = struct {
             .Button = e.button,
             .Link = e.link,
             .Note = e.note,
+            .Code = e.code,
+            .OrType = @as([]const u8, or_type),
             .Home = x.home,
             .Bird = try std.mem.concat(a, u8, &.{ "bird@", domain }),
             .BirdDark = try std.mem.concat(a, u8, &.{ "bird-dark@", domain }),
@@ -215,10 +220,21 @@ const Session = struct {
 fn page(a: Allocator, values: anytype) ![]const u8 {
     var out: std.ArrayList(u8) = .empty;
     var rest: []const u8 = @embedFile("email.html");
-    while (std.mem.find(u8, rest, "{{.")) |at| {
+    while (std.mem.find(u8, rest, "{{")) |at| {
         try out.appendSlice(a, rest[0..at]);
         const end = std.mem.findPos(u8, rest, at, "}}").?;
-        const name = rest[at + 3 .. end];
+        const what = rest[at + 2 .. end];
+        // The one question that the page asks is whether there is a code.
+        if (eql(u8, what, "end")) {
+            rest = rest[end + 2 ..];
+            continue;
+        }
+        if (eql(u8, what, "if .Code") or eql(u8, what, "if not .Code")) {
+            const wanted = eql(u8, what, "if .Code") == (values.Code.len > 0);
+            rest = rest[if (wanted) end + 2 else std.mem.findPos(u8, rest, end, "{{end}}").?..];
+            continue;
+        }
+        const name = what[1..];
         inline for (@typeInfo(@TypeOf(values)).@"struct".field_names) |f| {
             if (eql(u8, f, name)) for (@as([]const u8, @field(values, f))) |c| switch (c) {
                 '<' => try out.appendSlice(a, "&lt;"),
@@ -289,5 +305,11 @@ test "an email" {
         try t.expect(!std.mem.startsWith(u8, l, "."));
     }
     try t.expect(std.mem.find(u8, plain, "{{") == null);
+    try t.expect(std.mem.find(u8, plain, "If the button") != null and std.mem.find(u8, plain, or_type) == null);
+    var with = e;
+    with.code = "012345";
+    const coded = try std.mem.replaceOwned(u8, a, try x.message(a, t.io, "sam@example.com", with), "=\r\n", "");
+    for ([_][]const u8{ link ++ "\r\n\r\n" ++ or_type ++ "\r\n012345\r\n\r\nIt", ">012345</p>" }) |s| try t.expect(std.mem.find(u8, coded, s) != null);
+    try t.expect(std.mem.find(u8, coded, "If the button") == null and std.mem.find(u8, coded, "{{") == null);
     try t.expectError(error.WrongAddress, x.message(a, t.io, "sam@example.com>\r\nBcc: <x@y.z", e));
 }

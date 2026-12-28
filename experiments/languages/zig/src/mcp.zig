@@ -37,6 +37,8 @@ const instructions =
     \\
     \\When a card needs the person to try, decide, or do more than one thing, add a checklist with create_checklist, not a list in a comment: one thing per item, with what should happen. They tick the items.
     \\
+    \\When a card waits for the person, assign it to them, in the same update_cards that comments on it or moves it. A list such as "Waiting" doesn't tell them that it is theirs. Their name is the person in what list_boards and get_board answer. If somebody else has the card, leave it with them. When you go on with it after the answer, assign it to "me", which is you.
+    \\
     \\Prefer archiving to deleting: the archive can be undone, deleting can't. Only things in the archive can be deleted.
     \\
     \\You can also notice soon when the person comments, ticks an item, or moves a card, and react to it. This needs the boardie command line, signed in on their computer, and something there that keeps running "boardie watch" and wakes you. The person may not know this, so offer it when it would help, and set it up only after they say yes. How to do it: {[url]s}/agents.md
@@ -443,6 +445,7 @@ const Agent = struct {
 
 // What tools answer with. Shorter than the API's answers, and nested, because agents read it all.
 const Id = m.Id;
+const who_connected = "who connected you. Assign a card to them by this name when it waits for them";
 const only_look = "you can only look at this one";
 const who_is_on = "everyone on it, when it is shared";
 const who_gets_it = "who gets it: somebody on the board or an agent of the same person, by name. me is you";
@@ -457,10 +460,11 @@ const WholeBoard = struct {
     url: []const u8,
     archived: ?bool,
     readOnly: ?bool,
+    person: []const u8,
     people: ?[]const []const u8,
     lists: []const List,
 
-    pub const about = .{ .code = as_id, .url = its_page, .readOnly = only_look, .people = who_is_on, .lists = "in the order shown, from left to right" };
+    pub const about = .{ .code = as_id, .url = its_page, .readOnly = only_look, .person = who_connected, .people = who_is_on, .lists = "in the order shown, from left to right" };
 };
 const List = struct {
     id: Id,
@@ -571,20 +575,24 @@ fn names(r: R, all: []const m.Member) E!?[]const []const u8 {
     return out;
 }
 
-const Boards = struct { boards: []const struct {
-    id: Id,
-    code: []const u8,
-    name: []const u8,
-    color: []const u8,
-    url: []const u8,
-    lists: i64,
-    cards: i64,
-    archived: ?bool = null,
-    readOnly: ?bool = null,
-    people: ?[]const []const u8 = null,
+const Boards = struct {
+    person: []const u8,
+    boards: []const struct {
+        id: Id,
+        code: []const u8,
+        name: []const u8,
+        color: []const u8,
+        url: []const u8,
+        lists: i64,
+        cards: i64,
+        archived: ?bool = null,
+        readOnly: ?bool = null,
+        people: ?[]const []const u8 = null,
 
-    pub const about = .{ .code = as_id, .url = its_page, .readOnly = only_look, .people = who_is_on };
-} };
+        pub const about = .{ .code = as_id, .url = its_page, .readOnly = only_look, .people = who_is_on };
+    },
+    pub const about = .{ .person = who_connected };
+};
 
 fn listBoards(x: Agent, _: struct {}) E!Boards {
     const all = try x.app.boards.boards(x.r, x.actor);
@@ -595,7 +603,7 @@ fn listBoards(x: Agent, _: struct {}) E!Boards {
         for (counts) |n| cards += n;
         o.* = .{ .id = b.id, .code = b.code, .name = b.name, .color = b.color, .url = try x.url(b.code), .lists = @intCast(counts.len), .cards = cards, .readOnly = truth(b.role == .read), .people = try names(x.r, b.people) };
     }
-    return .{ .boards = out };
+    return .{ .person = x.actor.person_name, .boards = out };
 }
 
 fn wholeBoard(x: Agent, v: m.BoardView) E!WholeBoard {
@@ -623,7 +631,7 @@ fn wholeBoard(x: Agent, v: m.BoardView) E!WholeBoard {
             l.olderCards = o.count;
         };
     }
-    return .{ .id = b.id, .code = b.code, .name = b.name, .color = b.color, .url = try x.url(b.code), .archived = truth(b.archivedAt != null), .readOnly = truth(v.role == .read), .people = try names(r, v.people), .lists = out };
+    return .{ .id = b.id, .code = b.code, .name = b.name, .color = b.color, .url = try x.url(b.code), .archived = truth(b.archivedAt != null), .readOnly = truth(v.role == .read), .person = x.actor.person_name, .people = try names(r, v.people), .lists = out };
 }
 
 fn getBoard(x: Agent, in: struct {

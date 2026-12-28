@@ -67,6 +67,7 @@ pub const Config = struct {
         const teams = on(env, "BOARDIE_TEAMS");
         if (teams and only_local) return wrong("BOARDIE_ONLY_LOCAL can't be used with BOARDIE_TEAMS, where everybody signs in", .{});
         const mail = env.get("BOARDIE_SMTP_HOST") orelse "";
+        if (teams and mail.len == 0) return wrong("BOARDIE_SMTP_HOST is needed with BOARDIE_TEAMS, to check that an email address belongs to whoever adds it", .{});
         const from = env.get("BOARDIE_SMTP_FROM") orelse "";
         if (mail.len > 0 and from.len == 0) return wrong("BOARDIE_SMTP_FROM is needed to send email", .{});
         return .{

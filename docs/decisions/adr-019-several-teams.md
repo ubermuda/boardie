@@ -38,7 +38,7 @@ see the names of all others.
 
 - `TestTeamsCantReachEachOther` calls the whole API, and every MCP tool, with IDs of another
   team. It reads the lists of both, so it fails when a new one takes an ID it doesn't know.
-- Somebody can be in one team only, because an email address finds one person. Whoever has an
-  invite can find out that an address is already used, but not by which team.
+- Somebody can be in one team only, because an email address finds one person. So it
+  has to be confirmed first (ADR-022).
 - The ID in front of the files is still shared by the whole server. Requests and memory have a
   share for each person (ADR-021).

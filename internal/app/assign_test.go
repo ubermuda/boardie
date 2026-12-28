@@ -108,9 +108,28 @@ func TestAssigning(t *testing.T) {
 	owner.ok("POST", at+"/move", obj{"listId": "Done"}, nil)
 	has("Linda")
 
-	// Over MCP.
+	// Over MCP. An agent knows who its person is, also on a board that isn't shared.
 	m := codex.mcp("2026-07-28")
+	alone := linda.board("Garden").Board.ID
+	var whose struct {
+		Person string
+		People []string
+	}
+	m.call("list_boards", nil, &whose)
+	if whose.Person != "Linda" {
+		t.Error(whose)
+	}
+	whose.Person = ""
+	m.call("get_board", obj{"boardId": alone}, &whose)
+	if whose.Person != "Linda" || whose.People != nil {
+		t.Error(whose)
+	}
 	var seen struct{ Assignee string }
+	m.call("update_cards", obj{"cards": []obj{{"cardId": c.Code, "assignee": whose.Person, "comment": "Which color?"}}}, nil)
+	m.call("get_card", obj{"cardId": c.Code}, &seen)
+	if seen.Assignee != "Linda" {
+		t.Error(seen)
+	}
 	m.call("update_card", obj{"cardId": c.Code, "assignee": "me"}, nil)
 	m.call("get_card", obj{"cardId": c.Code}, &seen)
 	if seen.Assignee != "Codex" {

@@ -157,7 +157,8 @@ pub fn whoseInvite(c: *Call, code: []const u8) E!Reply {
 
 pub fn join(c: *Call, code: []const u8) E!Reply {
     try slow(c);
-    const in = try c.take(struct { name: []const u8 = "", color: ?Access.PersonColor = null, email: []const u8 = "", password: []const u8 = "" });
+    const in = try c.take(struct { name: []const u8 = "", color: ?Access.PersonColor = null, email: []const u8 = "", password: []const u8 = "", emailCode: []const u8 = "" });
+    try signin.shortCode(c, in.emailCode);
     const trusted = try c.app.trusts(c.r, c.v);
-    return signin.enter(c, try c.app.access.joinWithPassword(c.r, code, .{ .name = in.name, .color = in.color, .email = in.email }, in.password, trusted));
+    return signin.enterConfirmed(c, try c.app.access.joinWithPassword(c.r, code, .{ .name = in.name, .color = in.color, .email = in.email }, in.password, in.emailCode, trusted));
 }

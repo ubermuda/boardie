@@ -15,6 +15,9 @@ import (
 	"runtime"
 	"slices"
 	"testing"
+
+	"github.com/ubermuda/boardie/internal/core"
+	"github.com/ubermuda/boardie/internal/room"
 )
 
 func size(t *testing.T, small []byte) image.Point {
@@ -179,9 +182,9 @@ func TestVeryWideImages(t *testing.T) {
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
 		preview := shrink(file, pictures["image/png"], nil)
-		s := &Service{turn: make(chan struct{}, 1)}
+		s := &Service{turn: make(chan struct{}, 1), mine: room.Lanes{Most: 1}}
 		file.Seek(0, io.SeekStart)
-		face, err := s.Square(t.Context(), file)
+		face, err := s.Square(core.WithActor(t.Context(), core.Actor{OwnerID: "sam", PersonID: "sam"}), file)
 		runtime.ReadMemStats(&after)
 		if (preview != nil) != c.opens || (face != nil) != c.opens || (err == nil) != c.opens {
 			t.Errorf("%d by %d: preview %v, face %v, %v", c.w, c.h, preview != nil, face != nil, err)

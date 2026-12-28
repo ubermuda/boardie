@@ -9,7 +9,7 @@ import (
 )
 
 // Boardie can email an invite. Whoever invites then never sees the link, so opening it shows
-// that the address is theirs, and it needs no code. See ADR-024.
+// that the address is theirs, and it needs no code. See ADR-025.
 
 // keepInvites is how long the address of an invite stays after it ran out.
 const keepInvites = 30 * 24 * time.Hour

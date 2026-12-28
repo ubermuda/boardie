@@ -3,6 +3,7 @@ package access
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/ubermuda/boardie/internal/core"
@@ -65,9 +66,20 @@ func (s *Service) email(ctx context.Context, a core.Actor, p Person, code string
 
 func (s *Service) declineLink(code string) string { return s.inviteLink(code) + "?no" }
 
+// Mailbox is for counting emails: most mail servers deliver noor+boards@ to noor@, so any number
+// of addresses can be one person.
+func Mailbox(email string) string {
+	at := strings.LastIndexByte(email, '@')
+	if at < 0 {
+		return sameAddress(email)
+	}
+	name, _, _ := strings.Cut(email[:at], "+")
+	return sameAddress(name + email[at:])
+}
+
 // send sends an email that a team asked for, unless that was too many.
 func (s *Service) send(ctx context.Context, team core.ID, email string, e core.Email) error {
-	address := string(team) + " " + email
+	address := string(team) + " " + Mailbox(email)
 	if s.mails.count(address, 1) > mostMails {
 		return core.TooMany("Too many emails were sent to this address. Try again tomorrow.")
 	}

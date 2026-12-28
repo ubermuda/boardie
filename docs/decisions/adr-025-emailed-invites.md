@@ -27,7 +27,8 @@ several teams. Only the waiting list belongs to the beta ([ADR-023](adr-023-seat
   again. The same happens when somebody makes a new link to send by hand.
 - With several teams, the email says the confirmed address of whoever invites, and not their name.
   Anybody can call themselves anything, and could use that to write to strangers.
-- A team can send 5 emails a day to one address, and 50 in all.
+- A team can send 5 emails a day to one address, and 50 in all. What is after a `+` in an address
+  doesn't count, or any number of them would reach one mailbox.
 - With several teams, whoever gets an invite can say no. That deletes their address, and gives the
   seat back.
 

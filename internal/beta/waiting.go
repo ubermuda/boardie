@@ -63,7 +63,7 @@ func (l *List) may(email string) error {
 	if time.Since(l.since) > 24*time.Hour {
 		l.since, l.sent = time.Now(), map[string]int{}
 	}
-	email = strings.ToLower(email)
+	email = access.Mailbox(email)
 	if l.sent[email] >= mostToAddress {
 		return core.TooMany("Too many emails were sent to this address. Try again tomorrow.")
 	}

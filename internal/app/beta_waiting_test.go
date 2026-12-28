@@ -157,7 +157,7 @@ func TestManyOnTheWaitingList(t *testing.T) {
 		in.from(fmt.Sprintf("203.0.113.%d", i)).ok("POST", "/api/v1/waiting", obj{"email": "noor@example.com"}, nil)
 		in.listed("noor@example.com")
 	}
-	in.from("203.0.113.9").fails(429, "POST", "/api/v1/waiting", obj{"email": "NOOR@example.com"})
+	in.from("203.0.113.9").fails(429, "POST", "/api/v1/waiting", obj{"email": "NOOR+more@example.com"})
 	for i := range 10 {
 		email := fmt.Sprintf("noor%d@example.com", i)
 		in.from(outside).ok("POST", "/api/v1/waiting", obj{"email": email}, nil)

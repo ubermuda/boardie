@@ -758,6 +758,8 @@ sharp corner on the faces in comments was tried and dropped.
   one filled button as wide as the text, in light and dark.
 - Under the button are smaller gray text and the whole link, for when the button doesn't work.
   The last line says which install sent it.
+- An email can also have a code to type instead. It is large and in a gray box under the button,
+  and takes the place of the whole link.
 - Nothing loads from a server, so the font is the device's own unless it has Figtree. The bird
   comes with the email, once for light and once for dark. Without it nothing is lost.
 - The plain text says the same. Both are made from the same words in `internal/mail`, so a

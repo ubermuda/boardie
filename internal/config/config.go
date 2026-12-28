@@ -122,6 +122,9 @@ func (c *Config) Finish() error {
 	if c.Teams && c.OnlyLocal {
 		return fmt.Errorf("%sONLY_LOCAL can't be used with %sTEAMS, where everybody signs in", Prefix, Prefix)
 	}
+	if c.Teams && c.SMTP.Host == "" {
+		return fmt.Errorf("%sSMTP_HOST is needed with %sTEAMS, to check that an email address belongs to whoever adds it", Prefix, Prefix)
+	}
 	if c.SMTP.Host != "" && c.SMTP.From == "" {
 		return fmt.Errorf("%sSMTP_FROM is needed to send email", Prefix)
 	}

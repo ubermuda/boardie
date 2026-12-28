@@ -41,32 +41,33 @@ const (
 	guessTime   = time.Hour
 )
 
-// guesses counts wrong passwords for each email address, wherever they come from. Many
-// computers together could try far more than each of them alone.
-type guesses struct {
+// tally counts something for each email address, such as wrong passwords, wherever they come from.
+// Many computers together could try far more than each of them alone.
+type tally struct {
+	every time.Duration // when it starts again
 	mu    sync.Mutex
 	since time.Time
-	wrong map[[32]byte]int
+	many  map[[32]byte]int
 }
 
 // count adds some, and returns how many there are.
-func (g *guesses) count(email string, by int) int {
+func (g *tally) count(email string, by int) int {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if time.Since(g.since) > guessTime {
-		g.since, g.wrong = time.Now(), map[[32]byte]int{}
+	if time.Since(g.since) > g.every {
+		g.since, g.many = time.Now(), map[[32]byte]int{}
 	}
 	k := sha256.Sum256([]byte(strings.ToLower(email)))
-	if by > 0 {
-		g.wrong[k] += by
+	if by != 0 {
+		g.many[k] += by
 	}
-	return g.wrong[k]
+	return g.many[k]
 }
 
-func (g *guesses) forget(email string) {
+func (g *tally) forget(email string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	delete(g.wrong, sha256.Sum256([]byte(strings.ToLower(email))))
+	delete(g.many, sha256.Sum256([]byte(strings.ToLower(email))))
 }
 
 // nobodys is the hash of a password that nobody knows.

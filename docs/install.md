@@ -188,7 +188,7 @@ why:
 | `BOARDIE_MAX_UPLOAD_MB` | `25` | Largest attachment |
 | `BOARDIE_REQUESTS_PER_MINUTE` | `3000` | Limit for each agent, script, or browser, counting everything it asks for. Browsers that never signed in are counted by address, so without an account all browsers behind one proxy share it. One person with all their browsers, agents, and scripts can ask for four times as much |
 | `BOARDIE_TEAM_FILES_MB`, `BOARDIE_TEAM_TEXT_MB` | `0` | The most that a team can store, see below. `0` is no limit |
-| `BOARDIE_SMTP_HOST`, `_PORT`, `_USERNAME`, `_PASSWORD`, `_FROM` | port `587` | To email a link when you forget your password |
+| `BOARDIE_SMTP_HOST`, `_PORT`, `_USERNAME`, `_PASSWORD`, `_FROM` | port `587` | To email a link when you forget your password. Needed with several teams |
 | `BOARDIE_ASSETS_URL` | | Another address with the files of the web app, see below |
 | `BOARDIE_RELEASES_URL` | this project on GitHub | Where to ask for the latest release, such as for a fork |
 | `BOARDIE_GRAVATAR_URL` | `https://gravatar.com/avatar/` | Where to get somebody's picture by the hash of their email address, when they ask for it |
@@ -208,6 +208,8 @@ boards, and codes, and sees nothing of the others.
   ```sh
   docker compose exec app boardie add-team Linda
   ```
+- It needs a mail server, see `BOARDIE_SMTP_HOST` above. Whoever adds an email address gets a
+  link and a code there to confirm it, so nobody can take the address of somebody else.
 - Everybody signs in, also on a local network. The sign-in settings and updates aren't in
   the app, because they are about the whole server.
 - An email address, or an account of an OpenID Connect provider, can be in one team.

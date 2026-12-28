@@ -680,7 +680,7 @@ export interface paths {
         put?: never;
         /**
          * Come in with an invite
-         * @description The link stops working. Starts a browser session.
+         * @description The link stops working. Starts a browser session, unless the email address has to be confirmed first.
          */
         post: operations["join"];
         delete?: never;
@@ -1305,6 +1305,8 @@ export interface components {
         };
         "Add-passwordRequest": {
             email: string;
+            /** @description What was sent to the address, when the answer without it said emailed. It works for 30 minutes */
+            emailCode?: string;
             /** @description Also change this, as with update-sign-in-settings. Only for the owner */
             hiddenIsLocal?: boolean;
             /**
@@ -1577,6 +1579,10 @@ export interface components {
             id: string;
             text: string;
         };
+        Confirming: {
+            /** @description Nothing was saved yet: a code was sent to the address, to be sure that it is yours. Send the same again with that code. Only when several teams use the server */
+            emailed: boolean;
+        };
         "Create-boardRequest": {
             /** @description 2 to 10 letters and digits, starting with a letter. Made from the name when left out */
             code?: string;
@@ -1839,6 +1845,8 @@ export interface components {
             color?: "blue" | "rose" | "green" | "violet" | "teal" | "orange" | "amber" | "lime";
             /** @description Not needed when needsPassword is false, and neither is the password */
             email?: string;
+            /** @description What was sent to the address, when the answer without it said emailed. It works for 30 minutes */
+            emailCode?: string;
             name?: string;
             password?: string;
         };
@@ -2288,6 +2296,7 @@ export type ChangePasswordRequest = components['schemas']['Change-passwordReques
 export type ChangedCard = components['schemas']['ChangedCard'];
 export type Checklist = components['schemas']['Checklist'];
 export type Comment = components['schemas']['Comment'];
+export type Confirming = components['schemas']['Confirming'];
 export type CreateBoardRequest = components['schemas']['Create-boardRequest'];
 export type CreateCardRequest = components['schemas']['Create-cardRequest'];
 export type CreateChecklistRequest = components['schemas']['Create-checklistRequest'];
@@ -3884,12 +3893,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description No Content */
-            204: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Confirming"];
+                };
             };
             /** @description Error */
             default: {
@@ -4423,12 +4434,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description No Content */
-            204: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Confirming"];
+                };
             };
             /** @description Error */
             default: {

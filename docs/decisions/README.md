@@ -63,6 +63,7 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [PDR-024](pdr-024-gravatar.md) | The server gets a Gravatar once, when its owner asks |
 | [PDR-025](pdr-025-first-password.md) | Picking a name isn't proof, so a first password can need the owner's yes |
 | [PDR-026](pdr-026-who-is-writing.md) | Who is writing shows in the open card, and is never saved |
+| [PDR-027](pdr-027-links.md) | The server gets the title of a page that somebody links to |
 
 ## When to write one
 

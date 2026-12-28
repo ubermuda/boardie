@@ -284,7 +284,8 @@ sharp corner on the faces in comments was tried and dropped.
   the shape from `lucide` and wrap it in `icon()` from `web/src/ui.tsx`, which keeps the
   lines equally thick at every size. They are 16 px next to text, and 18 to 20 px alone.
   The one in `style.css`, the tick, is a copy.
-- One meaning per icon: the speech bubble is always comments.
+- One meaning per icon: the speech bubble is always comments. A discussion elsewhere has two
+  bubbles.
 - In titles and history they are gray, so that the text comes first.
 - A button with only an icon needs a label for screen readers.
 
@@ -364,10 +365,27 @@ sharp corner on the faces in comments was tried and dropped.
   together with that key. The number is at the right, where the list has its arrow, and in
   the corner of an icon. It shows and goes at once, like a tooltip. A button keeps its number
   when others are missing, so that it can be learned.
-- On a phone there is no sidebar. The list and the icons are in a row under the title.
-- What a button adds out of sight scrolls into view.
+- On a phone there is no sidebar. The list is under the title, and the icons are in a row
+  under the list.
+- ★ The buttons in the sidebar are in the same order as the sections of the card. A new
+  section gets its button there, and the numbers behind it move along.
+- ★ A click in the sidebar scrolls to its section, unless all of that is in view. The title of
+  the section goes to the top. With less motion it jumps.
 - Where a file can be dropped, the whole window takes it, so a near miss doesn't
   make the browser open the file.
+
+## Links on a card
+
+- ★ They have a section of their own, under the description, also when that is long. Without
+  links there is no section.
+- A link is one line: an icon for what it leads to, its name, and in gray where that is, such
+  as "Claude" or "boardie #131". Both come from the address.
+- The newest is first. Five or more show the first three, and "Show 2 more".
+- ★ Removing one asks first, as for a file.
+- ★ When a link is pasted, its name is the title of the page. What somebody typed as a name
+  is never replaced. While the server asks, a line under the name says so, and it keeps its
+  room so that the buttons don't move.
+- The form has Cancel, because the button that opens it is in the sidebar and stays as it is.
 
 ## Long text
 

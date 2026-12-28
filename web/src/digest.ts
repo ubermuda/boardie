@@ -33,6 +33,8 @@ const counted: [RegExp, (n: number) => string][] = [
   [/^added the checklist /, (n) => n_(n, 'checklist') + ' added'],
   [/^renamed the checklist /, (n) => n_(n, 'checklist') + ' renamed'],
   [/^removed the checklist /, (n) => n_(n, 'checklist') + ' removed'],
+  [/^added the link /, (n) => n_(n, 'link') + ' added'],
+  [/^removed the link /, (n) => n_(n, 'link') + ' removed'],
   [/^attached /, (n) => n_(n, 'file') + ' attached'],
   [/^removed (?!the description|.* from this card$)/s, (n) => n_(n, 'file') + ' removed'],
   [/^(added a|changed the|removed the|restored an earlier) description/, () => ''],

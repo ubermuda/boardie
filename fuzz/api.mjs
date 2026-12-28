@@ -5,12 +5,12 @@ import { World } from './world.mjs'
 
 // These would end the round for everybody: they take away access, or answer with what is new outside.
 const left = new Set(['follow-events', 'follow-seats', 'sign-out', 'sign-in', 'create-account', 'skip-account', 'change-password', 'add-password', 'forgot-password', 'reset-password', 'update-sign-in-settings', 'start-oidc', 'unlink-oidc', 'check-for-updates', 'use-my-gravatar', 'add-yourself', 'pick-person', 'join', 'ask-owner', 'attach-file', 'set-my-picture'])
-const kinds = { boardId: 'board', cardId: 'card', listId: 'list', checklistId: 'checklist', itemId: 'item', commentId: 'comment', historyId: 'history', attachmentId: 'attachment', person: 'person' }
+const kinds = { boardId: 'board', cardId: 'card', listId: 'list', checklistId: 'checklist', itemId: 'item', linkId: 'link', commentId: 'comment', historyId: 'history', attachmentId: 'attachment', person: 'person' }
 
 export async function round(r, servers) {
   const w = await new World(r, servers).begin()
   const calls = Object.entries(servers.api.paths).flatMap(([path, all]) => Object.entries(all).map(([method, o]) => ({ path, method: method.toUpperCase(), o }))).filter((c) => !left.has(c.o.operationId))
-  const usual = calls.filter((c) => /\/(cards|lists|checklists|items|comments|history)/.test(c.path))
+  const usual = calls.filter((c) => /\/(cards|lists|checklists|items|links|comments|history)/.test(c.path))
   const form = '--x\r\nContent-Disposition: form-data; name="id"\r\n\r\n' + r.id() + '\r\n--x\r\nContent-Disposition: form-data; name="file"; filename="a.txt"\r\n\r\nhi\r\n--x--\r\n'
   const file = `/api/v1/cards/${w.ids.card[0]}/attachments`
   w.see(file, await servers.ask('attach a file', { method: 'POST', path: file, body: Buffer.from(form), headers: { 'Content-Type': 'multipart/form-data; boundary=x' } }))
@@ -19,6 +19,7 @@ export async function round(r, servers) {
   const make = async (what, path, body, who, method = 'POST') => w.see(path, await servers.ask(what, { method, path, body, who }))
   await make('create a checklist', card + '/checklists', { id: r.id(), name: 'Steps' })
   await make('add an item', `/api/v1/checklists/${w.ids.checklist[0]}/items`, { id: r.id(), text: 'Step' })
+  await make('add a link', card + '/links', { id: r.id(), url: 'https://example.com/' + r.id() })
   await make('comment', card + '/comments', { id: r.id(), text: 'Said' })
   await make('save a description', card, { description: 'Something else' }, 'agent', 'PATCH')
   await make('add an agent', '/api/v1/agents', { name: 'Agent ' + r.id() }, 'person')
@@ -47,6 +48,7 @@ const known = (w, chosen, about) => (name, schema) => {
   if (name === 'code') return r.pick(['ab', 'A1', 'TOOLONGCODE', '1A', ' x9 ', 'É2', 'ı1', 'F' + r.int(1e6)])
   if (name === 'list') return w.ref('list')
   if (name === 'old') return r.pick(['one', 'two', 'three', '\n\n', 'e'])
+  if (name === 'url') return r.pick(['https://example.com/' + r.int(9), 'http://a', 'HTTPS://EXAMPLE.COM', 'https://é.example/ é?é#é', 'https://a:b@c', 'codex://threads/a-1', 'codex://threads/' + r.id(), 'codex://settings', 'javascript:alert(1)', '//a', 'https://', 'https://[::1', 'https://a/%zz', ' https://a/ '])
   if (name === 'text' && about.search) return r.pick(['card', 'one', 'É', 'TWO three', '%', '_', '\\', "'"])
 }
 
@@ -55,7 +57,7 @@ async function call(r, servers, w, { path, method, o }) {
   const parts = path.split('/')
   let at = parts.map((p, i) => {
     if (p[0] !== '{') return p
-    const kind = { boards: 'board', cards: 'card', lists: 'list', checklists: 'checklist', items: 'item', comments: 'comment', history: 'history', attachments: 'attachment', people: 'person', agents: 'agent', asks: 'ask' }[parts[i - 1]]
+    const kind = { boards: 'board', cards: 'card', lists: 'list', checklists: 'checklist', items: 'item', links: 'link', comments: 'comment', history: 'history', attachments: 'attachment', people: 'person', agents: 'agent', asks: 'ask' }[parts[i - 1]]
     return encodeURIComponent(w.ref(kind).toWellFormed()) || '%20'
   }).join('/')
   const values = { known: known(w, chosen, about), schemas: servers.api.components.schemas }

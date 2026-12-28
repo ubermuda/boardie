@@ -61,6 +61,26 @@ boardie card show WEB-42
 `card show` prints the checklist, what is ticked, and the IDs. Leave their items for them to
 tick. If something didn't work, they can say so in a comment.
 
+## Leave a link to your discussion
+
+When you work on a card, put a link to your discussion with the user on it, so that they can open
+it from there. Name it after what you do in it, because its page needs a sign-in and gives no
+title.
+
+```sh
+boardie link add WEB-42 https://claude.ai/code/session_0123 --name "Fixing the login"
+boardie link add WEB-42 https://github.com/example/website/pull/12
+```
+
+- **Claude Code:** `https://claude.ai/code/` and the ID of the session, which starts with
+  `session_`. It is in `CLAUDE_CODE_REMOTE_SESSION_ID` on the web, where you replace `cse_` at its
+  start with `session_`, and in `CLAUDE_CODE_BRIDGE_SESSION_ID` with Remote Control. Without
+  either, the discussion has no address.
+- **Codex:** `codex://threads/` and the ID in `CODEX_THREAD_ID`. It opens in the ChatGPT app.
+
+Don't guess an address. Add your pull request in the same way. Without `--name`, a link gets
+the title of its page.
+
 ## Assign a card to the user when it waits for them
 
 When you can't go on with a card until the user answers, decides, tries, or approves something,

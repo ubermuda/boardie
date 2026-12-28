@@ -59,6 +59,7 @@ func fill(t *testing.T, d database.DB) {
 		{"cards (id, board_id, list_id, title, description, position, items_done, items_total, comment_count, attachment_count, created_at, archived_at, number, in_list_since)", []any{card, board, list, text, text, "a0", 1, 2, 3, 4, at, at, 42, at}},
 		{"checklists (id, card_id, name, position)", []any{checklist, card, text, "a0"}},
 		{"checklist_items (id, checklist_id, card_id, text, done, position)", []any{id[6], checklist, card, text, false, "a1"}},
+		{"links (id, card_id, url, name, created_at)", []any{id[7], card, "https://example.com", text, at}},
 		{"comments (id, card_id, author_name, author_automated, text, created_at, edited_at, author_agent, author_color, author_icon, author_person)", []any{id[7], card, text, true, text, at, at, agent, "rose", "claude", owner}},
 		{"card_history (id, card_id, actor_name, actor_automated, text, at, previous_description, actor_person)", []any{id[8], card, text, false, text, at, text, owner}},
 		{"attachments (id, card_id, name, size, type, has_preview, file_key, created_at)", []any{id[6], card, text, int64(5_000_000_000), "image/png", true, "file", at}},

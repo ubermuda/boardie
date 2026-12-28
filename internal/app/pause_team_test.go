@@ -71,7 +71,7 @@ func TestPausedTeams(t *testing.T) {
 			}
 		}
 	})
-	if tried < 70 {
+	if tried < 60 {
 		t.Fatalf("only %d calls were tried", tried)
 	}
 

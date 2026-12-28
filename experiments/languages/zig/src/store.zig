@@ -126,11 +126,21 @@ fn nextEvents(comptime text: []const u8) [:0]const u8 {
     return "SELECT seq, payload FROM (SELECT seq, payload, sum(size) OVER (ORDER BY seq) - size AS ahead FROM (SELECT seq, payload, octet_length(" ++ text ++ ") AS size FROM events WHERE owner_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3) e) f WHERE ahead < ?4 ORDER BY seq";
 }
 
-/// The events with a value of one of some things, or on one of these as a card. ids is a JSON list.
+/// Keeps what an event holds texts of next to it, to find it quickly once one of them is deleted. ids is
+/// a JSON list, with each once.
+pub fn insertEventThings(c: C, r: R, owner: Id, seq: i64, ids: []const u8) E!void {
+    _ = try c.run(r, .{
+        .sqlite = "INSERT INTO event_things (owner_id, seq, thing_id) SELECT ?1, ?2, value FROM json_each(?3)",
+        .postgres = "INSERT INTO event_things (owner_id, seq, thing_id) SELECT $1::uuid, $2::bigint, value::uuid FROM jsonb_array_elements_text($3::jsonb)",
+    }, .{ owner, seq, ids });
+}
+
+/// The events that hold one of some things. ids is a JSON list. The + keeps SQLite from reading all
+/// events of the owner instead of using the index on things.
 pub fn eventsAbout(c: C, r: R, owner: Id, before: i64, ids: []const u8) E![]i64 {
     return c.all(r, i64, .{
-        .sqlite = "SELECT seq FROM events WHERE owner_id = ?1 AND seq < ?2 AND (payload ->> 'cardId' IN (SELECT value FROM json_each(?3)) OR EXISTS (SELECT 1 FROM json_each(payload, '$.changes') c WHERE c.value ->> 'id' IN (SELECT value FROM json_each(?3)))) ORDER BY seq",
-        .postgres = "SELECT seq FROM events WHERE owner_id = $1 AND seq < $2 AND (payload ->> 'cardId' IN (SELECT jsonb_array_elements_text($3::jsonb)) OR EXISTS (SELECT 1 FROM jsonb_array_elements(payload -> 'changes') c WHERE c ->> 'id' IN (SELECT jsonb_array_elements_text($3::jsonb)))) ORDER BY seq",
+        .sqlite = "SELECT DISTINCT seq FROM event_things WHERE thing_id IN (SELECT value FROM json_each(?3)) AND +owner_id = ?1 AND seq < ?2",
+        .postgres = "SELECT DISTINCT seq FROM event_things WHERE thing_id = ANY(ARRAY(SELECT jsonb_array_elements_text($3::jsonb)::uuid)) AND owner_id = $1 AND seq < $2",
     }, .{ owner, before, ids });
 }
 

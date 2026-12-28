@@ -261,6 +261,11 @@ pub const Change = struct {
     pub fn gone(x: Change) bool {
         return x.value == null and among(x.kind, &.{ "card", "checklist", "item", "comment", "attachment" });
     }
+
+    /// Whether it has texts that go when the thing is deleted.
+    pub fn holds(x: Change) bool {
+        return x.value != null and among(x.kind, &.{ "card", "description", "checklist", "item", "comment", "attachment" });
+    }
 };
 
 fn among(s: []const u8, all: []const []const u8) bool {

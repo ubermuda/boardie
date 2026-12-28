@@ -258,6 +258,15 @@ func (d *DB) Append(ctx context.Context, owner core.ID, e core.Event) (core.Even
 	if err := q.InsertEvent(ctx, db.InsertEventParams{OwnerID: owner, Seq: seq, Payload: string(payload), CreatedAt: e.At}); err != nil {
 		return e, err
 	}
+	if ids := e.Things(); len(ids) > 0 {
+		list, err := json.Marshal(ids)
+		if err != nil {
+			return e, err
+		}
+		if err := q.InsertEventThings(ctx, db.InsertEventThingsParams{OwnerID: owner, Seq: seq, Ids: string(list)}); err != nil {
+			return e, err
+		}
+	}
 	if e.Unseen() {
 		if err := q.InsertUnseen(ctx, db.InsertUnseenParams{OwnerID: owner, Seq: seq, BoardID: e.BoardID, ExceptPerson: e.SeenBy()}); err != nil {
 			return e, err
@@ -269,7 +278,7 @@ func (d *DB) Append(ctx context.Context, owner core.ID, e core.Event) (core.Even
 
 func (d *DB) Forget(ctx context.Context, owner core.ID, e core.Event) error {
 	q := d.q(ctx)
-	ids, err := json.Marshal(e.About())
+	ids, err := json.Marshal(e.Gone())
 	if err != nil {
 		return err
 	}

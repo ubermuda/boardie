@@ -204,6 +204,15 @@ pub const Write = struct {
         }
     }
 
+    /// Keeps what the event holds texts of, so that forget finds it.
+    fn things(w: *Write, seq: i64) E!void {
+        const a = w.t.r.a;
+        var ids: std.ArrayList(Id) = .empty;
+        if (w.card) |x| try ids.append(a, x.id);
+        for (w.changes.items) |x| if (x.holds() and !among(ids.items, x.id)) try ids.append(a, x.id);
+        if (ids.items.len > 0) try store.insertEventThings(w.t.c, w.t.r, w.t.actor.owner, seq, try rules.json(a, ids.items));
+    }
+
     /// Takes the values and texts of what is deleted out of the events before, so that nobody can read them
     /// back.
     fn forget(w: *Write, seq: i64) E!void {
@@ -253,6 +262,7 @@ pub const Write = struct {
         // It is needed until the change is saved, which is after the caller is done.
         e.to = if (w.to.len > 0) try t.r.a.dupe(Id, w.to) else null;
         try store.insertEvent(t.c, t.r, t.actor.owner, seq, if (w.to.len > 0) try rules.json(t.r.a, e) else payload, at);
+        try w.things(seq);
         try w.forget(seq);
         // The one who did it needs no telling, on any device. What their agents and scripts did, they do
         // want to know.

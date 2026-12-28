@@ -58,6 +58,7 @@ func fill(t *testing.T, d database.DB) {
 		{"attachments (id, card_id, name, size, type, has_preview, file_key, created_at)", []any{id[6], card, text, int64(5_000_000_000), "image/png", true, "file", at}},
 		{"streams (owner_id, seq)", []any{owner, 7}},
 		{"events (owner_id, seq, payload, created_at)", []any{owner, 7, js, at}},
+		{"event_things (owner_id, seq, thing_id)", []any{owner, 7, board}},
 		{"unseen (person_id, board_id, owner_id, seq)", []any{owner, board, owner, 7}},
 		{"oauth_clients (id, metadata, approved, created_at)", []any{"client", js, true, at}},
 		{"oauth_documents (id, domain, record, expires_at)", []any{"doc", "example.com", js, at}},

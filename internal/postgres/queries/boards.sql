@@ -25,12 +25,14 @@ SELECT payload FROM (
     FROM (SELECT payload, seq FROM events WHERE owner_id = $1 AND seq > $2 ORDER BY seq LIMIT $3) e
 ) s WHERE s.before < sqlc.arg(size)::bigint ORDER BY s.seq;
 
+-- name: InsertEventThings :exec
+INSERT INTO event_things (owner_id, seq, thing_id)
+SELECT sqlc.arg(owner_id), sqlc.arg(seq), unnest(sqlc.arg(ids)::uuid[]);
+
 -- name: EventsAbout :many
--- Those with a value of one of some things, or on one of these as a card.
-SELECT seq FROM events
-WHERE owner_id = sqlc.arg(owner_id) AND seq < sqlc.arg(before)
-  AND (payload->>'cardId' = ANY(sqlc.arg(ids)::text[])
-    OR EXISTS (SELECT 1 FROM jsonb_array_elements(payload->'changes') c WHERE c->>'id' = ANY(sqlc.arg(ids)::text[])));
+-- Those that hold one of some things.
+SELECT DISTINCT seq FROM event_things
+WHERE thing_id = ANY(sqlc.arg(ids)::uuid[]) AND owner_id = sqlc.arg(owner_id) AND seq < sqlc.arg(before);
 
 -- name: Event :one
 SELECT payload FROM events WHERE owner_id = sqlc.arg(owner_id) AND seq = sqlc.arg(seq);

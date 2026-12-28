@@ -36,6 +36,7 @@ type Person struct {
 	Round int
 	// InviteUntil is there while they have a link to come in with.
 	InviteUntil  *time.Time
+	InvitedBy    *core.ID // nobody for the owner, and for those from before it was kept
 	CreatedAt    time.Time
 	LastActiveAt *time.Time
 	Quiet        bool // no message about what changed while they were away
@@ -46,6 +47,9 @@ func (p Person) CanSignIn() bool { return p.PasswordHash != "" || p.OIDCSubject 
 
 // Invited says whether they have a link, and never came in yet.
 func (p Person) Invited() bool { return p.InviteUntil != nil && p.LastActiveAt == nil }
+
+// By says whether this person invited them.
+func (p Person) By(id core.ID) bool { return p.InvitedBy != nil && *p.InvitedBy == id }
 
 // Owner says whether the install, or the team they are in, is theirs.
 func (p Person) Owner() bool { return p.ID == p.OwnerID }

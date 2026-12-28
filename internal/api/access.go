@@ -20,6 +20,8 @@ import (
 // Session is what the web app needs to know before anything else.
 type Session struct {
 	Teams       bool   `json:"teams,omitempty" doc:"Several teams use this server, and nobody sees anything of another one. Its own settings can't be changed here"`
+	InvitesEach int    `json:"invitesEach,omitempty" doc:"How many people everybody on a team can invite to it. Left out when only the owner can, without a limit"`
+	BoardPeople int    `json:"boardPeople,omitempty" doc:"How many people can be on one board. Left out when there is no limit"`
 	State       string `json:"state" enum:"setup,signed-out,who,open" doc:"setup: nobody uses this install yet. who: people here can pick who they are, without signing in. open: the boards can be used."`
 	Person      *Me    `json:"person,omitempty" doc:"Who you are, or whose agent or script"`
 	People      []Who  `json:"people,omitempty" doc:"With who: those to pick from"`
@@ -100,7 +102,7 @@ func (s *Server) me(ctx context.Context, p access.Person) (*Me, error) {
 
 func (s *Server) Session(ctx context.Context) (Session, error) {
 	v := visitor(ctx)
-	out := Session{Teams: s.Config.Teams, State: "signed-out", ReadOnly: v.Actor.ReadOnly, Version: s.Version, Released: build.IsRelease(s.Version), CanEmail: s.Access.CanEmail(), MaxUploadMB: s.Config.MaxUploadMB}
+	out := Session{Teams: s.Config.Teams, InvitesEach: s.Config.BetaInvitesEach, BoardPeople: s.Config.BoardPeople, State: "signed-out", ReadOnly: v.Actor.ReadOnly, Version: s.Version, Released: build.IsRelease(s.Version), CanEmail: s.Access.CanEmail(), MaxUploadMB: s.Config.MaxUploadMB}
 	if s.Config.OIDC.Issuer != "" {
 		out.OIDCName = s.Config.OIDC.Name
 	}

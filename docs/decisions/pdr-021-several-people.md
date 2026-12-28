@@ -26,6 +26,9 @@ they can't share a board.
 - **Agents and scripts belong to a person.** On each board they can do what that person can
   do there, except sharing. Names are unique for each person, and others read "Codex for
   Linda".
+- **A board can have a limit on its people** (`BOARDIE_BOARD_PEOPLE`, off by default, added
+  2026-12-28). Somebody who is invited and on the board counts. Whoever is on a full board can
+  still share their other ones.
 - People edit only their own comments. An admin of the board can delete any.
 - An invite is a link that works once, for 7 days, and is sent by hand, so that it also
   works without a mail server. It asks for an email and password, except where people pick

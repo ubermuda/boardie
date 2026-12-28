@@ -223,6 +223,7 @@ type Person struct {
 	LastActiveAt *time.Time
 	RemovedAt    *time.Time
 	Quiet        bool
+	InvitedBy    *core.ID
 }
 
 type Picture struct {
@@ -234,6 +235,11 @@ type ResetLink struct {
 	Hash     []byte
 	PersonID core.ID
 	Until    time.Time
+}
+
+type Seat struct {
+	OnlyOne bool
+	Total   int64
 }
 
 type Secret struct {

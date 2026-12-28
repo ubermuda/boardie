@@ -640,7 +640,7 @@ export interface paths {
         put?: never;
         /**
          * Invite somebody
-         * @description Only for the owner. Answers with a link, which Boardie doesn't send by itself.
+         * @description Only for the owner, unless everybody has invites. Answers with a link, which Boardie doesn't send by itself.
          */
         post: operations["invite"];
         delete?: never;
@@ -1021,7 +1021,7 @@ export interface paths {
         post?: never;
         /**
          * Remove somebody
-         * @description Only for the owner. They and their agents and scripts lose access right away. Their comments and changes stay, under the same name. Boards that only they were an admin of go to the owner.
+         * @description Only for the owner, or for whoever invited them while they haven't come in yet. They and their agents and scripts lose access right away. Their comments and changes stay, under the same name. Boards that only they were an admin of go to the owner.
          */
         delete: operations["remove-person"];
         options?: never;
@@ -1040,7 +1040,7 @@ export interface paths {
         put?: never;
         /**
          * Make a new link for somebody
-         * @description Only for the owner, and for somebody who can't sign in. The link they had stops working.
+         * @description For somebody who can't sign in. Only for the owner, or for whoever invited them while they haven't come in yet. The link they had stops working.
          */
         post: operations["invite-again"];
         delete?: never;
@@ -1123,6 +1123,51 @@ export interface paths {
          * @description Whoever uses it can then add an email and password as the person they picked. Only for the owner, in a browser that is trusted itself.
          */
         post: operations["answer-ask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/seats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * See how many seats are left
+         * @description How many people can still come in. It works without signing in, also from pages on other sites. The answer is 404 when there is no limit.
+         */
+        get: operations["get-seats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/seats/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow the seats
+         * @description Follow the seats as [server-sent events](https://developer.mozilla.org/docs/Web/API/Server-sent_events).
+         *
+         *     - `seats`: how many there are, and how many are left. It comes at once, and again after each change.
+         *     - `ping`: nothing changed for 15 seconds.
+         *
+         *     It works without signing in, also from pages on other sites. When too many people watch, the answer is 503. The other address still works then.
+         */
+        get: operations["follow-seats"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1824,6 +1869,8 @@ export interface components {
             /** @description Whose Boardie it is. Left out when it will be their own */
             by?: string;
             color: string;
+            /** @description Nobody else can come in now, because there are no spots left. The link still works, for when there is one */
+            full?: boolean;
             name: string;
             /** @description They have to choose an email and password. Not on a local network where nobody signs in */
             needsPassword: boolean;
@@ -2016,6 +2063,18 @@ export interface components {
             pauseAgents?: boolean;
             token: string;
         };
+        Seats: {
+            /**
+             * Format: int64
+             * @description How many more can come in now. 0 when it is full
+             */
+            left: number;
+            /**
+             * Format: int64
+             * @description How many people can be on this Boardie
+             */
+            seats: number;
+        };
         Seen: {
             /** Format: int64 */
             after: number;
@@ -2027,6 +2086,11 @@ export interface components {
             askLocal?: boolean;
             /** @description Names of those who ask the owner to be trusted. Only in a trusted browser of the owner */
             asks?: string[];
+            /**
+             * Format: int64
+             * @description How many people can be on one board. Left out when there is no limit
+             */
+            boardPeople?: number;
             /** @description Password resets can be sent by email */
             canEmail: boolean;
             /** @description Setup can go without an account from here, because this visit counts as local */
@@ -2035,6 +2099,11 @@ export interface components {
             commit?: string;
             /** @description The owner hasn’t said their name yet, and has boards from before that was asked */
             hadBoards?: boolean;
+            /**
+             * Format: int64
+             * @description How many people everybody on a team can invite to it. Left out when only the owner can, without a limit
+             */
+            invitesEach?: number;
             /** @description Who this browser remembers, when they have to add an email and password to get in */
             known?: components["schemas"]["Me"];
             /** Format: int64 */
@@ -2126,9 +2195,11 @@ export interface components {
             id: string;
             /** @description They have a link, and haven't come in yet */
             invited?: boolean;
+            /** @description You invited them. Only where everybody has a number of invites */
+            invitedByYou?: boolean;
             /**
              * Format: date-time
-             * @description How long their link works. Only for the owner
+             * @description How long their link works. Only for the owner, and whoever invited them
              */
             inviteUntil?: string;
             /**
@@ -2335,6 +2406,7 @@ export type Release = components['schemas']['Release'];
 export type RenameAgentRequest = components['schemas']['Rename-agentRequest'];
 export type Replacement = components['schemas']['Replacement'];
 export type ResetPasswordRequest = components['schemas']['Reset-passwordRequest'];
+export type Seats = components['schemas']['Seats'];
 export type Seen = components['schemas']['Seen'];
 export type Session = components['schemas']['Session'];
 export type ShareBoardRequest = components['schemas']['Share-boardRequest'];
@@ -4782,6 +4854,64 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-seats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Seats"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "follow-seats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A stream that stays open */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["Seats"];
+                };
             };
             /** @description Error */
             default: {

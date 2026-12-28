@@ -28,6 +28,12 @@ type Config struct {
 	// Teams is for a server that several teams share, each with its own owner and people.
 	// Nobody sees anything of another team, and new ones are added from the command line.
 	Teams bool `env:"TEAMS"`
+	// BoardPeople is how many people can be on one board, with whoever made it. 0 is no limit.
+	BoardPeople int `env:"BOARD_PEOPLE" envDefault:"0"`
+
+	// BetaInvitesEach is only for a hosted beta (ADR-023): how many people everybody on a team
+	// can invite. With 0, only its owner can, without a limit.
+	BetaInvitesEach int `env:"BETA_INVITES_EACH" envDefault:"0"`
 
 	// Files is where attachments go: a folder, or s3://bucket?region=...
 	Files       string `env:"FILES" envDefault:"/data/files"`
@@ -118,6 +124,12 @@ func (c *Config) Finish() error {
 	}
 	if c.TeamFilesMB < 0 || c.TeamTextMB < 0 {
 		return errors.New("the limits for a team can't be below 0, which is no limit")
+	}
+	if c.BoardPeople < 0 {
+		return fmt.Errorf("%sBOARD_PEOPLE can't be below 0, which is no limit", Prefix)
+	}
+	if c.BetaInvitesEach < 0 || c.BetaInvitesEach > 0 && !c.Teams {
+		return fmt.Errorf("%sBETA_INVITES_EACH is for %sTEAMS, and can't be below 0", Prefix, Prefix)
 	}
 	if c.Teams && c.OnlyLocal {
 		return fmt.Errorf("%sONLY_LOCAL can't be used with %sTEAMS, where everybody signs in", Prefix, Prefix)

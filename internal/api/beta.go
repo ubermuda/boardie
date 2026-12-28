@@ -53,6 +53,7 @@ func (s *Server) watchSeats() {
 			s.seats.stir()
 		}
 	})
+	s.Hub.OnGap(s.seats.stir)
 }
 
 func (c *seatCount) stir() {

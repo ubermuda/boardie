@@ -29,6 +29,7 @@ type Hub struct {
 	mu       sync.Mutex
 	topics   map[core.ID]*topic
 	handlers []func(ctx context.Context, owner core.ID, e core.Event)
+	gaps     []func()
 	access   context.Context // see Access
 	doubt    context.CancelFunc
 
@@ -64,6 +65,12 @@ func (h *Hub) On(fn func(ctx context.Context, owner core.ID, e core.Event)) {
 	h.handlers = append(h.handlers, fn)
 }
 
+// OnGap calls fn whenever events may have been missed: once the database is followed, also
+// after it was lost. Call it before Run.
+func (h *Hub) OnGap(fn func()) {
+	h.gaps = append(h.gaps, fn)
+}
+
 // Run follows the feed until ctx ends.
 func (h *Hub) Run(ctx context.Context) {
 	for ctx.Err() == nil {
@@ -90,6 +97,9 @@ func (h *Hub) notify(ctx context.Context, owner core.ID, seq int64) {
 		h.mu.Unlock()
 		for id, t := range all {
 			h.pull(ctx, id, t)
+		}
+		for _, fn := range h.gaps {
+			fn()
 		}
 		return
 	}

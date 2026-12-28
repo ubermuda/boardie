@@ -50,3 +50,8 @@ func (s *Service) MustAgree(ctx context.Context, person core.ID) (bool, error) {
 func (s *Service) AcceptedTerms(ctx context.Context) ([]Accepted, error) {
 	return s.store.AcceptedTerms(ctx)
 }
+
+// TermsOf returns what one person agreed to, the oldest first.
+func (s *Service) TermsOf(ctx context.Context, person core.ID) ([]Accepted, error) {
+	return s.store.TermsOf(ctx, person)
+}

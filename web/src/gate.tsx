@@ -5,6 +5,7 @@ import type { ComponentChildren } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { call, get } from './api'
 import { Drift } from './drift'
+import { Download } from './leaving'
 import { fromCli } from './router'
 import { Waiting } from './waiting'
 import { session } from './store'
@@ -273,6 +274,7 @@ const Paused = () => (
     <Bird /><h1>Your team is paused</h1>
     <p>Nobody on your team can open your boards for now, and your agents and scripts have stopped. Nothing was deleted.</p>
     {session.value.paused!.message && <p class="addr words">{session.value.paused!.message}</p>}
+    <Download all />
     <SignOut />
   </section>
 )

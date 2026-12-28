@@ -68,6 +68,7 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [PDR-026](pdr-026-who-is-writing.md) | Who is writing shows in the open card, and is never saved |
 | [PDR-027](pdr-027-links.md) | The server gets the title of a page that somebody links to |
 | [PDR-028](pdr-028-for-you.md) | "For you" has every card assigned to you, except in lists that mean done |
+| [PDR-029](pdr-029-leaving.md) | Everybody can download their data and delete their account |
 
 ## When to write one
 

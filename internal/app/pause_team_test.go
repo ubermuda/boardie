@@ -58,6 +58,13 @@ func TestPausedTeams(t *testing.T) {
 		if strings.HasSuffix(path, "/seats/live") {
 			return // it never ends, and is for everybody
 		}
+		if path == "/api/v1/me/export" { // only for people, who can always get their data
+			us.bot.fails(403, method, path, nil)
+			if all := us.other.download(); !strings.Contains(all["account.json"], secret+".Bo@example.com") || len(all) < 3 {
+				t.Errorf("%v", all)
+			}
+			return
+		}
 		if text := us.bot.fails(403, method, path, body); !strings.Contains(text, isPaused) {
 			t.Errorf("%s %s: %s", method, path, text)
 		}

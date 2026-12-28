@@ -119,6 +119,14 @@ func (s *Service) SetSeats(ctx context.Context, fn func(was *int) (*int, error))
 	})
 }
 
+// Left tells those who watch the seats that a team is gone, whose own events are gone too.
+func (s *Service) Left(ctx context.Context) error {
+	if !s.teams {
+		return nil
+	}
+	return s.moved(ctx)
+}
+
 func (s *Service) moved(ctx context.Context) error {
 	return core.Publish(ctx, s.journal, core.Actor{OwnerID: everyone}, core.Event{Type: seatsChanged})
 }

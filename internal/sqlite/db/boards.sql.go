@@ -70,6 +70,46 @@ func (q *Queries) AllBoardPeople(ctx context.Context, personID core.ID) ([]AllBo
 	return items, nil
 }
 
+const allLists = `-- name: AllLists :many
+SELECT id, board_id, name, color, card_limit, collapsed, position, archived_at, show_last, show_days, done FROM lists WHERE board_id = ?1 ORDER BY archived_at IS NOT NULL, position, id
+`
+
+// Archived ones too.
+func (q *Queries) AllLists(ctx context.Context, boardID core.ID) ([]List, error) {
+	rows, err := q.db.QueryContext(ctx, allLists, boardID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []List
+	for rows.Next() {
+		var i List
+		if err := rows.Scan(
+			&i.ID,
+			&i.BoardID,
+			&i.Name,
+			&i.Color,
+			&i.CardLimit,
+			&i.Collapsed,
+			&i.Position,
+			&i.ArchivedAt,
+			&i.ShowLast,
+			&i.ShowDays,
+			&i.Done,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const archived = `-- name: Archived :many
 SELECT CAST('card' AS text) AS kind, c.id, CAST(b.code || '-' || c.number AS text) AS code, c.title AS name, b.id AS board_id, b.name AS board_name, l.name AS list_name,
        CAST(0 AS integer) AS count, CAST(0 AS integer) AS earlier, CAST('[]' AS text) AS earlier_names, c.archived_at
@@ -797,7 +837,7 @@ func (q *Queries) Cards(ctx context.Context, boardID core.ID) ([]CardsRow, error
 }
 
 const cardsIn = `-- name: CardsIn :many
-SELECT id FROM cards WHERE list_id = ?1 ORDER BY id
+SELECT id FROM cards WHERE list_id = ?1 ORDER BY archived_at IS NOT NULL, position, id
 `
 
 func (q *Queries) CardsIn(ctx context.Context, listID core.ID) ([]core.ID, error) {
@@ -2301,6 +2341,58 @@ type RemoveBoardPersonParams struct {
 
 func (q *Queries) RemoveBoardPerson(ctx context.Context, arg RemoveBoardPersonParams) error {
 	_, err := q.db.ExecContext(ctx, removeBoardPerson, arg.BoardID, arg.PersonID)
+	return err
+}
+
+const renameAuthor = `-- name: RenameAuthor :exec
+UPDATE comments SET author_name = ?2 WHERE author_person = ?1 AND NOT author_automated
+`
+
+type RenameAuthorParams struct {
+	AuthorPerson *core.ID
+	AuthorName   string
+}
+
+func (q *Queries) RenameAuthor(ctx context.Context, arg RenameAuthorParams) error {
+	_, err := q.db.ExecContext(ctx, renameAuthor, arg.AuthorPerson, arg.AuthorName)
+	return err
+}
+
+const renameInHistory = `-- name: RenameInHistory :exec
+UPDATE card_history SET actor_name = ?2 WHERE actor_person = ?1 AND NOT actor_automated
+`
+
+type RenameInHistoryParams struct {
+	ActorPerson *core.ID
+	ActorName   string
+}
+
+func (q *Queries) RenameInHistory(ctx context.Context, arg RenameInHistoryParams) error {
+	_, err := q.db.ExecContext(ctx, renameInHistory, arg.ActorPerson, arg.ActorName)
+	return err
+}
+
+const renameInTexts = `-- name: RenameInTexts :exec
+UPDATE card_history SET text = substr(text, 1, length(text) - length(?1)) || ?2
+WHERE substr(text, 1, length(?3)) = ?3 AND substr(text, -length(?1)) = ?1
+AND card_id IN (SELECT c.id FROM cards c JOIN boards b ON b.id = c.board_id WHERE b.owner_id = ?4)
+`
+
+type RenameInTextsParams struct {
+	Tail    string
+	Now     string
+	Head    string
+	OwnerID core.ID
+}
+
+// Gives lines of the history another end, on the boards of one owner.
+func (q *Queries) RenameInTexts(ctx context.Context, arg RenameInTextsParams) error {
+	_, err := q.db.ExecContext(ctx, renameInTexts,
+		arg.Tail,
+		arg.Now,
+		arg.Head,
+		arg.OwnerID,
+	)
 	return err
 }
 

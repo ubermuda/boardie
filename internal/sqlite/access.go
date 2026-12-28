@@ -117,6 +117,21 @@ func (d *DB) RemovePerson(ctx context.Context, id core.ID, at time.Time) error {
 	})
 }
 
+func (d *DB) RenameRemoved(ctx context.Context, id core.ID, name string) error {
+	return d.q(ctx).RenameRemoved(ctx, db.RenameRemovedParams{ID: id, Name: name})
+}
+
+func (d *DB) DeleteTeam(ctx context.Context, owner core.ID) error {
+	return d.ending(ctx, func(q *db.Queries) (int64, error) {
+		for _, fn := range []func(context.Context, core.ID) error{q.DeleteTeamBoards, q.DeleteTeamEvents, q.DeleteTeamStream, q.DeleteTeamAgents, q.DeleteTeamPeople, q.ResumeTeam} {
+			if err := fn(ctx, owner); err != nil {
+				return 0, err
+			}
+		}
+		return 1, nil
+	})
+}
+
 func (d *DB) PauseTeam(ctx context.Context, owner core.ID, p access.Pause) error {
 	return d.ending(ctx, func(q *db.Queries) (int64, error) {
 		return 1, q.PauseTeam(ctx, db.PauseTeamParams{OwnerID: owner, Message: p.Message, PausedAt: p.At})
@@ -331,7 +346,14 @@ func (d *DB) HasAccepted(ctx context.Context, person core.ID, version string) (b
 
 func (d *DB) AcceptedTerms(ctx context.Context) ([]access.Accepted, error) {
 	rows, err := d.q(ctx).AcceptedTerms(ctx)
-	return each(rows, err, func(r db.AcceptedTerm) access.Accepted {
-		return access.Accepted{Person: r.PersonID, Version: r.Version, At: r.At}
-	})
+	return each(rows, err, accepted)
+}
+
+func (d *DB) TermsOf(ctx context.Context, person core.ID) ([]access.Accepted, error) {
+	rows, err := d.q(ctx).TermsOf(ctx, person)
+	return each(rows, err, accepted)
+}
+
+func accepted(r db.AcceptedTerm) access.Accepted {
+	return access.Accepted{Person: r.PersonID, Version: r.Version, At: r.At}
 }

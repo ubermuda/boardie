@@ -83,6 +83,44 @@ func (d *DB) RemoveBoardPerson(ctx context.Context, board, person core.ID) error
 	})
 }
 
+func (d *DB) RenameEverywhere(ctx context.Context, owner, person core.ID, name string, lines []boards.Line) error {
+	return d.InTx(ctx, func(ctx context.Context) error {
+		q := d.q(ctx)
+		if err := q.RenameAuthor(ctx, db.RenameAuthorParams{AuthorPerson: &person, AuthorName: name}); err != nil {
+			return err
+		}
+		if err := q.RenameInHistory(ctx, db.RenameInHistoryParams{ActorPerson: &person, ActorName: name}); err != nil {
+			return err
+		}
+		for _, l := range lines {
+			if err := q.RenameInTexts(ctx, db.RenameInTextsParams{OwnerID: owner, Head: l.Head, Tail: l.Tail, Now: l.Now}); err != nil {
+				return err
+			}
+		}
+		// Also in the events of the last days, a few at a time because some can be large.
+		for seq, more := int64(0), true; more; {
+			rows, err := q.EventsSince(ctx, db.EventsSinceParams{OwnerID: owner, Seq: seq, Limit: 500, Size: 1 << 20})
+			if err != nil {
+				return err
+			}
+			more = len(rows) > 0
+			for _, p := range rows {
+				var now []byte
+				if now, seq, err = boards.RenameEvent(p, person, name, lines); err != nil {
+					return err
+				}
+				if now == nil {
+					continue
+				}
+				if err := q.UpdateEvent(ctx, db.UpdateEventParams{Payload: now, OwnerID: owner, Seq: seq}); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+}
+
 func (d *DB) PersonRef(ctx context.Context, owner, id core.ID) (core.PersonRef, error) {
 	r, err := d.q(ctx).PersonOf(ctx, db.PersonOfParams{ID: id, OwnerID: owner})
 	return personRef(r), translate(err, "person")
@@ -125,6 +163,11 @@ func list(r db.List) boards.List {
 
 func (d *DB) Lists(ctx context.Context, board core.ID) ([]boards.List, error) {
 	rows, err := d.q(ctx).Lists(ctx, board)
+	return each(rows, err, list)
+}
+
+func (d *DB) AllLists(ctx context.Context, board core.ID) ([]boards.List, error) {
+	rows, err := d.q(ctx).AllLists(ctx, board)
 	return each(rows, err, list)
 }
 

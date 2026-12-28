@@ -47,7 +47,7 @@ UPDATE people SET round = round + 1 WHERE id = $1;
 UPDATE people SET last_active_at = $2 WHERE id = $1;
 
 -- name: RemovePerson :exec
-UPDATE people SET removed_at = $2, round = round + 1, email = '', password_hash = '', oidc_issuer = '', oidc_subject = '', invite_hash = NULL, invite_until = NULL, invite_email = '' WHERE id = $1;
+UPDATE people SET removed_at = $2, round = round + 1, picture = '', last_active_at = NULL, email = '', password_hash = '', oidc_issuer = '', oidc_subject = '', invite_hash = NULL, invite_until = NULL, invite_email = '' WHERE id = $1;
 
 -- name: Picture :one
 SELECT data FROM pictures WHERE person_id = $1 AND EXISTS (SELECT 1 FROM people p WHERE p.id = person_id AND p.owner_id = $2);
@@ -135,6 +135,25 @@ UPDATE agents SET paused = $2 WHERE id = $1;
 -- name: RenameAgent :exec
 UPDATE agents SET name = $2 WHERE id = $1;
 
+-- name: RenameRemoved :exec
+UPDATE people SET name = $2 WHERE id = $1;
+
+-- name: DeleteTeamBoards :exec
+DELETE FROM boards WHERE owner_id = $1;
+
+-- name: DeleteTeamEvents :exec
+DELETE FROM events WHERE owner_id = $1;
+
+-- name: DeleteTeamStream :exec
+DELETE FROM streams WHERE owner_id = $1;
+
+-- name: DeleteTeamAgents :exec
+DELETE FROM agents WHERE person_id IN (SELECT p.id FROM people p WHERE p.owner_id = $1);
+
+-- name: DeleteTeamPeople :exec
+-- Also those who were removed. Their pictures, links, and browsers go with them.
+DELETE FROM people WHERE owner_id = $1;
+
 -- name: DeleteInvited :execrows
 -- Only for the owner of a team that nobody came into yet, so there is nothing else to delete.
 DELETE FROM people WHERE id = $1 AND owner_id = $1 AND last_active_at IS NULL AND password_hash = '' AND oidc_subject = '' AND invite_hash IS NOT NULL;
@@ -153,6 +172,9 @@ SELECT EXISTS (SELECT 1 FROM accepted_terms WHERE person_id = $1 AND version = $
 
 -- name: AcceptedTerms :many
 SELECT * FROM accepted_terms ORDER BY at, person_id;
+
+-- name: TermsOf :many
+SELECT * FROM accepted_terms WHERE person_id = $1 ORDER BY at;
 
 -- name: ForgetTerms :exec
 DELETE FROM accepted_terms WHERE person_id = $1;

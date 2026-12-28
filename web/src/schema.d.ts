@@ -927,6 +927,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete your account
+         * @description For good, and at once: your email address, password, picture, agents and scripts, and the boards that nobody else is on. What you wrote on the boards of others stays. When nobody else is on your team, everything goes. Only for people.
+         */
+        post: operations["delete-me"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download your data
+         * @description A zip with everything you can see: each board you are on, archived ones too, as JSON and as text, with all files, and what Boardie knows about you. Only for people, and one at a time. It also works while their team is paused.
+         */
+        get: operations["export-my-data"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/leaving": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * See what deleting your account does
+         * @description Changes nothing. The owner can't delete their account, unless several teams use the server.
+         */
+        get: operations["preview-delete-me"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/picture": {
         parameters: {
             query?: never;
@@ -1956,6 +2016,16 @@ export interface components {
             email: string;
             password: string;
         };
+        "Delete-meRequest": {
+            /** @description Who becomes the admin of a board that only you are an admin of: the ID of the board, and that of the person */
+            admins?: {
+                [key: string]: string;
+            };
+            /** @description Also replace your name next to what stays */
+            forgetName?: boolean;
+            /** @description Needed when you have one */
+            password?: string;
+        };
         Description: {
             cardId: string;
             /** @description Markdown */
@@ -2115,6 +2185,10 @@ export interface components {
         "Get-link-titleRequest": {
             url: string;
         };
+        Heir: {
+            id: string;
+            name: string;
+        };
         HistoryEntry: {
             actor: components["schemas"]["ActorRef"];
             /** Format: date-time */
@@ -2181,6 +2255,19 @@ export interface components {
              * @description Last event included
              */
             seq: number;
+        };
+        Leaving: {
+            /** @description Names of the boards that nobody else is on. They are deleted */
+            deleted: string[];
+            /** @description Those who haven't come in yet, and whose link stops working */
+            invited: string[];
+            /** @description Boards that only you are an admin of. Somebody else on them becomes one */
+            passed: components["schemas"]["Passed"][];
+            /**
+             * Format: int64
+             * @description How many other boards you are on. They stay as they are, without you
+             */
+            stay: number;
         };
         Link: {
             cardId: string;
@@ -2294,6 +2381,13 @@ export interface components {
             /** @description Where they start. Pass it on to get them */
             from: string;
             listId: string;
+        };
+        Passed: {
+            board: string;
+            /** @description Of the board */
+            id: string;
+            /** @description Who can become an admin. It is the first one, unless you choose another */
+            to: components["schemas"]["Heir"][];
         };
         Pause: {
             /** Format: date-time */
@@ -2690,6 +2784,7 @@ export type CreateItemRequest = components['schemas']['Create-itemRequest'];
 export type CreateLinkRequest = components['schemas']['Create-linkRequest'];
 export type CreateListRequest = components['schemas']['Create-listRequest'];
 export type CredentialsBody = components['schemas']['CredentialsBody'];
+export type DeleteMeRequest = components['schemas']['Delete-meRequest'];
 export type Description = components['schemas']['Description'];
 export type DismissUpdateRequest = components['schemas']['Dismiss-updateRequest'];
 export type DoneCards = components['schemas']['DoneCards'];
@@ -2702,6 +2797,7 @@ export type Found = components['schemas']['Found'];
 export type FoundCard = components['schemas']['FoundCard'];
 export type FromEmailBody = components['schemas']['FromEmailBody'];
 export type GetLinkTitleRequest = components['schemas']['Get-link-titleRequest'];
+export type Heir = components['schemas']['Heir'];
 export type HistoryEntry = components['schemas']['HistoryEntry'];
 export type Invite = components['schemas']['Invite'];
 export type InviteAgainRequest = components['schemas']['Invite-againRequest'];
@@ -2710,6 +2806,7 @@ export type InviteRequest = components['schemas']['InviteRequest'];
 export type Item = components['schemas']['Item'];
 export type JoinRequest = components['schemas']['JoinRequest'];
 export type LatestCards = components['schemas']['LatestCards'];
+export type Leaving = components['schemas']['Leaving'];
 export type Link = components['schemas']['Link'];
 export type LinkTitle = components['schemas']['LinkTitle'];
 export type List = components['schemas']['List'];
@@ -2720,6 +2817,7 @@ export type MoveCardRequest = components['schemas']['Move-cardRequest'];
 export type Next = components['schemas']['Next'];
 export type Notice = components['schemas']['Notice'];
 export type Older = components['schemas']['Older'];
+export type Passed = components['schemas']['Passed'];
 export type Pause = components['schemas']['Pause'];
 export type PersonRef = components['schemas']['PersonRef'];
 export type PickPersonRequest = components['schemas']['Pick-personRequest'];
@@ -4810,6 +4908,95 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Delete-meRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "export-my-data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The zip */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": unknown;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "preview-delete-me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Leaving"];
+                };
             };
             /** @description Error */
             default: {

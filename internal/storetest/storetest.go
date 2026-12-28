@@ -75,6 +75,9 @@ func Run(t *testing.T, open func(testing.TB) DB) {
 		"people":        testPeople,
 		"teams":         testTeams,
 		"team sizes":    testTeamSizes,
+		"depart":        testDepart,
+		"delete team":   testDeleteTeam,
+		"whole board":   testWhole,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

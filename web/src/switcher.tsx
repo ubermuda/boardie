@@ -3,16 +3,19 @@
 import { Bar } from './bar'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { signal } from '@preact/signals'
-import { Archive, ArrowLeft, LayoutGrid } from 'lucide'
+import { Archive, ArrowLeft, LayoutGrid, SquareUserRound } from 'lucide'
 import { newBoard } from './boards'
 import { Menu } from './cardmenu'
 import { drag } from './drag'
 import { isShortcut } from './keyboard'
 import { go, path } from './router'
-import { boardPath, canEdit, loadBoard, loadBoards, shownBoards, until, watchBoards } from './store'
+import { boardPath, canEdit, loadBoard, loadBoards, loadMine, shownBoards, shownMine, until, watchBoards } from './store'
 import { Down, icon, Logo, Plus } from './ui'
 
-const All = icon(LayoutGrid), Box = icon(Archive), Left = icon(ArrowLeft, 18)
+const All = icon(LayoutGrid), Box = icon(Archive), Left = icon(ArrowLeft, 18), You = icon(SquareUserRound)
+
+/** How many cards wait for the person. */
+export const Waiting = () => { const n = shownMine.value?.cards.length; return n ? <> <span class="n">{n}{shownMine.value!.more && '+'}</span></> : null }
 
 /** The last board that was open in this tab. */
 const last = signal(sessionStorage.getItem('board'))
@@ -24,12 +27,12 @@ function Back() {
 }
 
 export function Switcher({ board, at }: { board: string | undefined; at: string }) {
-  const away = at === 'settings' || at === 'archive'
+  const away = at === 'settings' || at === 'archive' || at === 'for-you'
   const [open, setOpen] = useState<{ keys: boolean } | null>(null)
   const bird = useRef<HTMLAnchorElement>(null), from = useRef<Element | null>(null)
   const show = (keys: boolean) => { from.current = keys ? document.activeElement : null; setOpen({ keys }) }
   // Known before the menu opens, so that it opens with the boards in it.
-  useEffect(() => { until(loadBoards) }, [])
+  useEffect(() => { until(loadBoards); until(loadMine) }, [])
   useLayoutEffect(() => setOpen(null), [path.value])
   useLayoutEffect(() => { if (board) { last.value = board; try { sessionStorage.setItem('board', board) } catch { /* full, or not allowed */ } } }, [board])
   useEffect(() => {
@@ -65,6 +68,7 @@ function Boards({ board, at, keys, close, leave }: { board: string | undefined; 
           return <a key={b.id} class="item" role="menuitem" href={boardPath(b.id)} data-first={b.id === next ? '' : undefined} aria-current={b.id === board ? 'page' : undefined} onClick={leave} onPointerEnter={early} onFocus={early}><span class="dot" data-c={b.color} /><span class="cut">{b.name}</span></a>
         })}</div><hr /><Bar /></>}
         <button class="item" role="menuitem" onClick={() => { leave(); if (canEdit()) { newBoard.value = true; go('/') } }}><Plus />New board</button>
+        <a class="item" role="menuitem" href="/for-you" aria-current={path.value === '/for-you' ? 'page' : undefined} onClick={leave}><You />For you<Waiting /></a>
         <a class="item" role="menuitem" href="/" onClick={leave}><All />All boards</a>
         <a class="item" role="menuitem" href="/archive" aria-current={path.value === '/archive' ? 'page' : undefined} onClick={leave}><Box />Archive</a>
       </Menu>

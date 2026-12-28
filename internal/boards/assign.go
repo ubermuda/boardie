@@ -25,6 +25,9 @@ func (s *Service) Assign(ctx context.Context, id core.ID, to string) (c Card, er
 		if same(was, c.Assignee) {
 			return nil
 		}
+		if c.AssignedAt = nil; c.Assignee != nil {
+			c.AssignedAt = ptr(core.Now())
+		}
 		w.assignee = c.Assignee
 		if err := s.store.UpdateCard(ctx, c); err != nil {
 			return err
@@ -111,7 +114,7 @@ func (w *write) takeBack(ctx context.Context, as core.ID, a core.ActorRef) error
 			return err
 		}
 		h := HistoryEntry{ID: core.NewID(), CardID: c.ID, Actor: w.actor.Ref(), Text: w.assigned(c.Assignee, nil), At: core.Now()}
-		c.Assignee = nil
+		c.Assignee, c.AssignedAt = nil, nil
 		if err := w.s.store.UpdateCard(ctx, c); err != nil {
 			return err
 		}

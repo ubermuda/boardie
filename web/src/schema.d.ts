@@ -552,6 +552,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cards/assigned": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get your cards
+         * @description What is assigned to you, from all your boards, and nothing from the archive. What was assigned or commented on last is first, at most 500. Cards in lists that mean done are only counted, unless you ask for one of those lists. An agent or script gets what is assigned to itself, or with person what is assigned to whoever connected it.
+         */
+        get: operations["assigned-cards"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/checklists/{id}": {
         parameters: {
             query?: never;
@@ -783,7 +803,7 @@ export interface paths {
         head?: never;
         /**
          * Change a list
-         * @description Its name, color, card limit, how many cards show, or whether it starts collapsed.
+         * @description Its name, color, card limit, how many cards show, whether those in it are done, or whether it starts collapsed.
          */
         patch: operations["update-list"];
         trace?: never;
@@ -1504,6 +1524,62 @@ export interface components {
             /** @description Where the browser goes afterwards */
             site: string;
         };
+        Assigned: {
+            /** @description What was assigned or commented on last comes first */
+            cards: components["schemas"]["AssignedCard"][];
+            /** @description How many more there are in lists that mean done */
+            done: components["schemas"]["DoneCards"][];
+            /** @description True when there are others, older than these */
+            more?: boolean;
+            /**
+             * Format: int64
+             * @description Last event included
+             */
+            seq: number;
+        };
+        AssignedCard: {
+            /** Format: date-time */
+            archivedAt?: string;
+            /**
+             * Format: date-time
+             * @description When its assignee got it
+             */
+            assignedAt?: string;
+            /** @description Who has this card: a person, or an agent or script. Left out when nobody does */
+            assignee?: components["schemas"]["ActorRef"];
+            /** Format: int64 */
+            attachments: number;
+            boardId: string;
+            boardName: string;
+            /** @description Code of its board and its number there, such as HOME-42. Works wherever the ID does. Its page is /b/HOME-42 */
+            code: string;
+            /** Format: int64 */
+            comments: number;
+            /** Format: date-time */
+            createdAt: string;
+            hasDescription: boolean;
+            id: string;
+            /**
+             * Format: date-time
+             * @description When it came into its list
+             */
+            inListSince: string;
+            /**
+             * Format: int64
+             * @description Ticked checklist items
+             */
+            itemsDone: number;
+            /** Format: int64 */
+            itemsTotal: number;
+            /** @description The last comment, with only the start of its text and without Markdown. Left out when whoever has the card wrote it */
+            lastComment?: components["schemas"]["Comment"];
+            listColor: string;
+            listId: string;
+            listName: string;
+            /** @description Sorts the cards of a list, compared byte by byte */
+            position: string;
+            title: string;
+        };
         Attachment: {
             cardId: string;
             /** Format: date-time */
@@ -1579,6 +1655,11 @@ export interface components {
         Card: {
             /** Format: date-time */
             archivedAt?: string;
+            /**
+             * Format: date-time
+             * @description When its assignee got it
+             */
+            assignedAt?: string;
             /** @description Who has this card: a person, or an agent or script. Left out when nobody does */
             assignee?: components["schemas"]["ActorRef"];
             /** Format: int64 */
@@ -1762,6 +1843,8 @@ export interface components {
             cardLimit?: number;
             /** @enum {string} */
             color?: "none" | "sky" | "lime" | "amber" | "rose" | "lilac";
+            /** @description The cards in it are done */
+            done?: boolean;
             /** @description Put it first. Without after or first, it goes last. */
             first?: boolean;
             /**
@@ -1789,6 +1872,15 @@ export interface components {
         };
         "Dismiss-updateRequest": {
             version: string;
+        };
+        DoneCards: {
+            boardId: string;
+            boardName: string;
+            /** Format: int64 */
+            count: number;
+            listColor: string;
+            listId: string;
+            listName: string;
         };
         ErrorDetail: {
             /** @description Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
@@ -1887,6 +1979,11 @@ export interface components {
         FoundCard: {
             /** Format: date-time */
             archivedAt?: string;
+            /**
+             * Format: date-time
+             * @description When its assignee got it
+             */
+            assignedAt?: string;
             /** @description Who has this card: a person, or an agent or script. Left out when nobody does */
             assignee?: components["schemas"]["ActorRef"];
             /** Format: int64 */
@@ -2004,6 +2101,8 @@ export interface components {
             collapsed: boolean;
             /** @enum {string} */
             color: "none" | "sky" | "lime" | "amber" | "rose" | "lilac";
+            /** @description The cards in it are done, so they are left out of what people still have to do */
+            done: boolean;
             id: string;
             name: string;
             /** @description Sorts the lists of a board, compared byte by byte */
@@ -2361,6 +2460,8 @@ export interface components {
             collapsed?: boolean;
             /** @enum {string} */
             color?: "none" | "sky" | "lime" | "amber" | "rose" | "lilac";
+            /** @description The cards in it are done, so they are left out of what people still have to do */
+            done?: boolean;
             name?: string;
             /** @description Count days instead of cards */
             showDays?: boolean;
@@ -2438,6 +2539,8 @@ export type AnswerAskRequest = components['schemas']['Answer-askRequest'];
 export type ArchivedItem = components['schemas']['ArchivedItem'];
 export type Ask = components['schemas']['Ask'];
 export type Asking = components['schemas']['Asking'];
+export type Assigned = components['schemas']['Assigned'];
+export type AssignedCard = components['schemas']['AssignedCard'];
 export type Attachment = components['schemas']['Attachment'];
 export type Board = components['schemas']['Board'];
 export type BoardSummary = components['schemas']['BoardSummary'];
@@ -2461,6 +2564,7 @@ export type CreateListRequest = components['schemas']['Create-listRequest'];
 export type CredentialsBody = components['schemas']['CredentialsBody'];
 export type Description = components['schemas']['Description'];
 export type DismissUpdateRequest = components['schemas']['Dismiss-updateRequest'];
+export type DoneCards = components['schemas']['DoneCards'];
 export type ErrorDetail = components['schemas']['ErrorDetail'];
 export type ErrorModel = components['schemas']['ErrorModel'];
 export type Event = components['schemas']['Event'];
@@ -3772,6 +3876,40 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "assigned-cards": {
+        parameters: {
+            query?: {
+                /** @description Only those in this list, by ID, also when it means done */
+                list?: string;
+                /** @description For an agent or script: what is assigned to whoever connected it */
+                person?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Assigned"];
+                };
             };
             /** @description Error */
             default: {

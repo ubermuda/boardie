@@ -192,6 +192,15 @@ export const updateComment = (id: string, text: string) => change('The comment',
 export const deleteComment = (cardId: string, id: string) =>
   remove('Comment deleted', 'Deleting the comment', [{ kind: 'comment', id, gone: true }, comments(cardId, -1)], '/comments/' + id)
 
+/* Links */
+
+/** Without a name, the server finds one. The site stands in for it until then. */
+export function createLink(cardId: string, url: string, name: string) {
+  const id = newId()
+  return change('The link', [{ kind: 'link', id, make: { id, cardId, url, name: name || new URL(url).hostname, createdAt: now() } }], () => call('POST', `/cards/${cardId}/links`, { id, url, name }))
+}
+export const deleteLink = (id: string) => remove('Link removed', 'Removing the link', [{ kind: 'link', id, gone: true }], '/links/' + id)
+
 /* Attachments */
 
 const files = (cardId: string, by: number): Edit => ({ kind: 'card', id: cardId, set: { attachments: (shownCard(cardId).peek()?.attachments.length ?? 0) + by } })

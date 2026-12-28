@@ -103,6 +103,7 @@ boardie card edit WEB-42 --assign Linda
 boardie card assigned
 boardie list edit Done --show-last 7d
 boardie checklist add "Fix login" Steps --item Reproduce --item Fix
+boardie link add "Fix login" https://github.com/example/website/pull/12
 boardie comment add "Fix login" "It only happens on Safari."
 boardie file add "Fix login" screenshot.png
 boardie card show WEB-42
@@ -166,7 +167,7 @@ Without a board, it watches all of them.
 
 | Option | Shows |
 |---|---|
-| `--only` | changes to `boards`, `lists`, `cards`, `checklists`, `comments`, or `files`, or one exact type, such as `comment.created` |
+| `--only` | changes to `boards`, `lists`, `cards`, `links`, `checklists`, `comments`, or `files`, or one exact type, such as `comment.created` |
 | `--into` | a card that is added to this list, moved there from another one, or restored there |
 | `--out-of` | a card that is moved from this list to another one, or archived |
 | `--by` | only what `people` did, or `agents`, which includes scripts |

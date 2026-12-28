@@ -38,7 +38,7 @@ to do those well:
 - Short codes and links for boards and cards, such as `HOME-42`
 - List colors, card limits, and collapsible lists
 - Lists that show only their last cards, such as those of the last 7 days
-- Markdown descriptions, checklists, comments, and file attachments
+- Markdown descriptions, links, checklists, comments, and file attachments
 - A history of every change to a card
 - An archive for cards, lists, and boards
 - Live updates in every open window

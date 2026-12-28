@@ -20,14 +20,18 @@ type Service struct {
 	signs   Signs
 	// Finding cards reads all text on the boards of a person.
 	searches *room.Lanes
+	// Titles of links come from other servers, which can be slow.
+	asks *room.Lanes
 	// Text is for everything that a team writes. nil is no limit.
 	Text *limits.Limit
+	// Titles names links after their pages. nil names them after their site.
+	Titles Titles
 	// MostPeople is how many can be on one board. 0 is no limit.
 	MostPeople int
 }
 
 func NewService(store Store, tx core.Transactor, journal core.Journal, signs Signs) *Service {
-	return &Service{store: store, tx: tx, journal: journal, signs: signs, searches: &room.Lanes{
+	return &Service{store: store, tx: tx, journal: journal, signs: signs, asks: newAsks(), searches: &room.Lanes{
 		Most: 2, Wait: 15 * time.Second, Full: core.Busy("You’re searching for too much at the same time. Wait a moment and try again."),
 	}}
 }

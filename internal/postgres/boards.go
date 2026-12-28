@@ -353,6 +353,22 @@ func (d *DB) UpdateItem(ctx context.Context, i boards.Item) error {
 
 func (d *DB) DeleteItem(ctx context.Context, id core.ID) error { return d.q(ctx).DeleteItem(ctx, id) }
 
+func (d *DB) Links(ctx context.Context, card core.ID) ([]boards.Link, error) {
+	rows, err := d.q(ctx).Links(ctx, card)
+	return each(rows, err, func(r db.Link) boards.Link { return boards.Link(r) })
+}
+
+func (d *DB) Link(ctx context.Context, person, id core.ID) (boards.Link, error) {
+	r, err := d.q(ctx).Link(ctx, db.LinkParams{PersonID: person, ID: id})
+	return boards.Link(r), translate(err, "link")
+}
+
+func (d *DB) InsertLink(ctx context.Context, l boards.Link) error {
+	return translate(d.q(ctx).InsertLink(ctx, db.InsertLinkParams(l)), "link")
+}
+
+func (d *DB) DeleteLink(ctx context.Context, id core.ID) error { return d.q(ctx).DeleteLink(ctx, id) }
+
 func comment(r db.CommentsRow) boards.Comment {
 	c := r.Comment
 	author := core.ActorRef{Name: c.AuthorName, Automated: c.AuthorAutomated, AgentID: c.AuthorAgent, Color: c.AuthorColor, Icon: c.AuthorIcon}

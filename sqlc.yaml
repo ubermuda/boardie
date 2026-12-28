@@ -9,6 +9,7 @@ sql:
         out: internal/postgres/db
         sql_package: pgx/v5
         emit_pointers_for_null_types: true
+        rename: {url: URL}
         overrides:
           - {db_type: uuid, go_type: github.com/ubermuda/boardie/internal/core.ID}
           - {db_type: uuid, nullable: true, go_type: {import: github.com/ubermuda/boardie/internal/core, type: ID, pointer: true}}
@@ -22,6 +23,7 @@ sql:
         package: db
         out: internal/sqlite/db
         emit_pointers_for_null_types: true
+        rename: {url: URL}
         overrides:
           - {db_type: uuid_text, go_type: github.com/ubermuda/boardie/internal/core.ID}
           - {db_type: uuid_text, nullable: true, go_type: {import: github.com/ubermuda/boardie/internal/core, type: ID, pointer: true}}

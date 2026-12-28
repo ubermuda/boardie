@@ -7,7 +7,7 @@ import { ApiError, call, get, Unreachable, type Answer, changing } from './api'
 import { numberOf } from './codes'
 import { folded } from './folds'
 import { path } from './router'
-import type { ActorRef, Agent, Assigned, Attachment, Board, BoardSummary, BoardView, Card, CardView, Checklist, Comment, Event, HistoryEntry, Item, LatestCards, List, Me, Member, Older, PersonRef, Role, Session, Sign, Somebody } from './types'
+import type { ActorRef, Agent, Assigned, Attachment, Board, BoardSummary, BoardView, Card, CardView, Checklist, Comment, Event, HistoryEntry, Item, LatestCards, Link, List, Me, Member, Older, PersonRef, Role, Session, Sign, Somebody } from './types'
 
 type Row = { id: string }
 type Table<T extends Row> = Map<string, T>
@@ -17,7 +17,7 @@ export interface BoardBase { seq: number; board: Board; role: Role; people: Memb
   away: Map<string, Older> }
 export interface CardBase {
   seq: number; card: Card; description: string; moreHistory: boolean
-  checklists: Table<Checklist>; items: Table<Item>; comments: Table<Comment>; history: Table<HistoryEntry>; attachments: Table<Attachment>
+  checklists: Table<Checklist>; items: Table<Item>; links: Table<Link>; comments: Table<Comment>; history: Table<HistoryEntry>; attachments: Table<Attachment>
 }
 
 /** One part of an unconfirmed change, in the same terms as events. */
@@ -63,7 +63,7 @@ let summariesStale = false
 const boardBase = (v: BoardView): BoardBase => ({ seq: v.seq, board: v.board, role: v.role, people: v.people, lists: table(v.lists), cards: table(v.cards), away: new Map(v.older?.map((o) => [o.listId, o])) })
 const cardBase = (v: CardView): CardBase => ({
   seq: v.seq, card: v.card, description: v.description, moreHistory: v.history.length >= 50,
-  checklists: table(v.checklists), items: table(v.items), comments: table(v.comments), history: table(v.history), attachments: table(v.attachments),
+  checklists: table(v.checklists), items: table(v.items), links: table(v.links), comments: table(v.comments), history: table(v.history), attachments: table(v.attachments),
 })
 
 /* Codes. Everything here goes by ID. A code in an address is looked up once: HOME for a
@@ -242,7 +242,7 @@ function toBoard(b: BoardBase, e: Event) {
   }
 }
 
-const parts = { checklist: 'checklists', item: 'items', comment: 'comments', history: 'history', attachment: 'attachments' } as const
+const parts = { checklist: 'checklists', item: 'items', link: 'links', comment: 'comments', history: 'history', attachment: 'attachments' } as const
 function toCard(d: CardBase, e: Event) {
   if (e.seq <= d.seq) return
   d.seq = e.seq
@@ -624,7 +624,7 @@ export interface ShownBoard { board: Board; role: Role; people: Member[]; lists:
   counts: Map<string, { all: number; older: number; away: number }> }
 export interface ShownCard {
   card: Card; description: string; checklists: { checklist: Checklist; items: Item[] }[]
-  comments: Comment[]; history: HistoryEntry[]; attachments: Attachment[]; moreHistory: boolean
+  links: Link[]; comments: Comment[]; history: HistoryEntry[]; attachments: Attachment[]; moreHistory: boolean
 }
 
 function cached<T>(make: (id: string) => T | null): (id: string) => ReadonlySignal<T | null> {
@@ -676,6 +676,7 @@ export const shownCard = cached((id): ShownCard | null => {
   return {
     card: one(d.card, 'card', pending), description, moreHistory: d.moreHistory,
     checklists: [...layer(d.checklists, 'checklist', pending, mine).values()].sort(byPosition).map((checklist) => ({ checklist, items: items.filter((i) => i.checklistId === checklist.id) })),
+    links: [...layer(d.links, 'link', pending, mine).values()].sort((a, b) => a.createdAt < b.createdAt ? 1 : -1),
     comments: [...layer(d.comments, 'comment', pending, mine).values()].sort((a, b) => a.createdAt < b.createdAt ? -1 : 1),
     history: [...d.history.values()].sort((a, b) => a.id < b.id ? 1 : -1),
     attachments: [...layer(d.attachments, 'attachment', pending, mine).values()].sort((a, b) => a.createdAt < b.createdAt ? -1 : 1),

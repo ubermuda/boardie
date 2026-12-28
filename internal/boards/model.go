@@ -86,6 +86,16 @@ type Item struct {
 	Position    string  `json:"position"`
 }
 
+// Link leads from a card to something elsewhere, such as a discussion with an agent, a pull
+// request, or a page.
+type Link struct {
+	ID        core.ID   `json:"id"`
+	CardID    core.ID   `json:"cardId"`
+	URL       string    `json:"url"`
+	Name      string    `json:"name"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
 type Comment struct {
 	ID        core.ID       `json:"id"`
 	CardID    core.ID       `json:"cardId"`
@@ -125,6 +135,7 @@ type CardView struct {
 	Description string         `json:"description" doc:"Markdown"`
 	Checklists  []Checklist    `json:"checklists"`
 	Items       []Item         `json:"items"`
+	Links       []Link         `json:"links" doc:"Newest first"`
 	Comments    []Comment      `json:"comments"`
 	History     []HistoryEntry `json:"history" doc:"Newest first, at most 50. Older entries have their own address."`
 }

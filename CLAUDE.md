@@ -53,6 +53,8 @@ accepts: they read the API and the MCP tools themselves, so new ones are include
   or columns.
 - `internal/beta`: what only a hosted beta needs (ADR-023). Its parts elsewhere are in files
   called `beta`, and nothing of it goes in the rest.
+- `internal/admin`, `cmd/admin`: the page for whoever runs the hosted beta, a program of its own
+  that isn't in the image (ADR-026).
 - `internal/limits`: how much a team may store (ADR-020).
 - `internal/storetest`: what any database must pass.
 - `internal/api`, `internal/mcpserver`: thin layers over the modules. A new

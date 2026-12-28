@@ -140,6 +140,12 @@ func (d *DB) Close() {
 	d.write.Close()
 }
 
+// Size is what the database takes on the disk, in bytes.
+func (d *DB) Size(ctx context.Context) (n int64, err error) {
+	err = d.read.QueryRowContext(ctx, "SELECT page_count * page_size FROM pragma_page_count, pragma_page_size").Scan(&n)
+	return n, err
+}
+
 func (d *DB) Ping(ctx context.Context) error { return d.read.PingContext(ctx) }
 
 type txKey struct{}

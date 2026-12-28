@@ -22,7 +22,6 @@ type Leaving struct {
 	Passed  []Passed `json:"passed" doc:"Boards that only you are an admin of. Somebody else on them becomes one"`
 	Stay    int      `json:"stay" doc:"How many other boards you are on. They stay as they are, without you"`
 	Invited []string `json:"invited" doc:"Those who haven't come in yet, and whose link stops working"`
-	Team    bool     `json:"team" doc:"Nobody else is on your team, so all of it is deleted"`
 }
 
 type Passed struct {
@@ -68,7 +67,7 @@ func (s *Server) leavingRoutes(api huma.API) {
 	add(api, operation("GET", "/me/leaving", "preview-delete-me", inPeople, "See what deleting your account does", "Changes nothing. The owner can't delete their account, unless several teams use the server."),
 		func(ctx context.Context, _ *none) (Leaving, error) {
 			v, err := s.Access.Leaving(ctx)
-			out := Leaving{Deleted: []string{}, Passed: []Passed{}, Stay: v.Stay, Invited: []string{}, Team: v.Team}
+			out := Leaving{Deleted: []string{}, Passed: []Passed{}, Stay: v.Stay, Invited: []string{}}
 			for _, b := range v.Deleted {
 				out.Deleted = append(out.Deleted, b.Name)
 			}

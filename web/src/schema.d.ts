@@ -1984,8 +1984,6 @@ export interface components {
              * @description How many other boards you are on. They stay as they are, without you
              */
             stay: number;
-            /** @description Nobody else is on your team, so all of it is deleted */
-            team: boolean;
         };
         List: {
             /** Format: date-time */

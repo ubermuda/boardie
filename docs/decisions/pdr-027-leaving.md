@@ -1,4 +1,4 @@
-# PDR-027: Everybody can download their data and delete their account, but not their team
+# PDR-027: Everybody can download their data and delete their account
 
 - Status: Accepted
 - Date: 2026-12-28
@@ -22,6 +22,9 @@ could get their boards out in one go.
   person was the only admin, somebody else on the board becomes one, those who can write first.
 - **What the person wrote on the boards of others stays**, because it is part of the work of
   those people. The person can have their name replaced there with "Someone who left".
+- **The form is about boards and never about teams.** People share boards. A team, where a server
+  has several ([ADR-019](adr-019-several-teams.md)), is only what keeps those who invited each
+  other apart from the rest, and nobody has to know that it exists to leave.
 - **A team goes on without its owner.** Nobody takes their place, so nobody can remove people
   after that. When nobody else ever came in, the team is deleted with the last account.
 - **Only whoever runs the server can delete a team with people in it**, with

@@ -29,7 +29,7 @@ function Delete({ close }: { close: () => void }) {
   useEffect(() => { get<Leaving>('/me/leaving').then(set, () => setError('This couldn’t be loaded. Close it and try again.')) }, [])
   if (!trusted) return <Box close={close}><Vouch /></Box>
   if (!is) return <Box close={close}>{alert || <Wait />}</Box>
-  const { deleted, passed, invited, team } = is, stays = is.stay + passed.length > 0
+  const { deleted, passed, invited } = is, stays = is.stay + passed.length > 0
   const go = async (e: Event) => {
     e.preventDefault()
     if (await send(() => call('POST', '/me/delete', { password, forgetName }))) { forget(); location.assign('/') }
@@ -38,8 +38,7 @@ function Delete({ close }: { close: () => void }) {
     <Box close={close}>
       <div class="md"><ul>
         <li>Your {hasPassword && 'email address, password, '}picture, agents, and scripts are deleted right away. There is no way back.</li>
-        {team ? <li>Nobody else is on your team, so everything on it is deleted too{deleted.length > 0 && <>: <strong>{list(deleted)}</strong></>}.</li>
-          : deleted.length > 0 && <li>{deleted.length > 1 ? 'These boards are' : 'This board is'} deleted, because nobody else is on {deleted.length > 1 ? 'them' : 'it'}: <strong>{list(deleted)}</strong>.</li>}
+        {deleted.length > 0 && <li>{deleted.length > 1 ? 'These boards are' : 'This board is'} deleted, because nobody else is on {deleted.length > 1 ? 'them' : 'it'}: <strong>{list(deleted)}</strong>.</li>}
         {passed.map((p, i) => <li key={i}>{p.to} becomes an admin of <strong>{p.board}</strong>.</li>)}
         {stays && <li>What you wrote on the boards of others stays there.</li>}
         {invited.length > 0 && <li>{list(invited)} can’t come in with your link any more.</li>}
@@ -48,7 +47,7 @@ function Delete({ close }: { close: () => void }) {
         {stays && <Tick on={forgetName} set={setForget} label="Take my name off what stays" hint="It says “Someone who left” instead." />}
         {hasPassword && <><input type="text" autocomplete="username" hidden /><Password value={password} set={setPassword} first /></>}
         {alert}
-        <div class="acts wraps"><button class="btn danger" type="submit" {...saving(busy)}>{team ? 'Delete everything' : 'Delete your account'}</button><Download all /></div>
+        <div class="acts wraps"><button class="btn danger" type="submit" {...saving(busy)}>Delete your account</button><Download all /></div>
       </form>
     </Box>
   )

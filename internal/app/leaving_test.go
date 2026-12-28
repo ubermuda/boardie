@@ -142,7 +142,6 @@ type leaving struct {
 	Deleted, Invited []string
 	Passed           []struct{ Board, To string }
 	Stay             int
-	Team             bool
 }
 
 func TestDeleteYourAccount(t *testing.T) {
@@ -157,7 +156,7 @@ func TestDeleteYourAccount(t *testing.T) {
 
 	var is leaving
 	v.other.ok("GET", "/api/v1/me/leaving", nil, &is)
-	if is.Team || is.Stay != 1 || !slices.Equal(is.Deleted, []string{"Alone"}) || len(is.Passed) != 1 || is.Passed[0].To != "zebra Ann" || len(is.Invited) != 0 {
+	if is.Stay != 1 || !slices.Equal(is.Deleted, []string{"Alone"}) || len(is.Passed) != 1 || is.Passed[0].To != "zebra Ann" || len(is.Invited) != 0 {
 		t.Fatalf("%+v", is)
 	}
 	v.other.fails(422, "POST", "/api/v1/me/delete", obj{})
@@ -230,9 +229,6 @@ func TestATeamWithoutItsOwner(t *testing.T) {
 	cy.ok("POST", "/api/v1/me/delete", obj{"password": password}, nil)
 	in.from(outside).fails(404, "GET", "/api/v1/invites/"+code, nil)
 	bo.fails(404, "DELETE", "/api/v1/people/"+dee, nil) // gone with Cy, who invited them
-
-	bo.ok("GET", "/api/v1/me/leaving", nil, &is)
-	same(t, is.Team, true)
 }
 
 // rows counts what is in every table, by its name.

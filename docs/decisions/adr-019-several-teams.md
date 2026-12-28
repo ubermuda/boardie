@@ -37,8 +37,7 @@ see the names of all others.
 ## What follows
 
 - `TestTeamsCantReachEachOther` calls the whole API, and every MCP tool, with IDs of another
-  team. It reads the lists of both, so it fails for a
-  new one it knows no ID for.
+  team. It reads the lists of both, so it fails when a new one takes an ID it doesn't know.
 - Somebody can be in one team only, because an email address finds one person. Whoever has an
   invite can find out that an address is already used, but not by which team.
 - The limits on requests, the memory for large answers, and the ID in front of the files are

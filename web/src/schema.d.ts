@@ -454,6 +454,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cards/{id}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a link
+         * @description To a discussion with an agent, a pull request, or any page. A card has each link once, and at most 100.
+         */
+        post: operations["create-link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cards/{id}/links/title": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get the title of a page to link to
+         * @description Saves nothing. The server asks the page and follows redirects, for 5 seconds at most.
+         */
+        post: operations["get-link-title"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cards/{id}/move": {
         parameters: {
             query?: never;
@@ -507,6 +547,26 @@ export interface paths {
         post: operations["show-working"];
         /** Stop showing that you are working on a card */
         delete: operations["stop-working"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cards/assigned": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get your cards
+         * @description What is assigned to you, from all your boards, and nothing from the archive. What was assigned or commented on last is first, at most 500. Cards in lists that mean done are only counted, unless you ask for one of those lists. An agent or script gets what is assigned to itself, or with person what is assigned to whoever connected it.
+         */
+        get: operations["assigned-cards"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -707,6 +767,23 @@ export interface paths {
         patch: operations["update-item"];
         trace?: never;
     };
+    "/api/v1/links/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a link */
+        delete: operations["delete-link"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lists/{id}": {
         parameters: {
             query?: never;
@@ -726,7 +803,7 @@ export interface paths {
         head?: never;
         /**
          * Change a list
-         * @description Its name, color, card limit, how many cards show, or whether it starts collapsed.
+         * @description Its name, color, card limit, how many cards show, whether those in it are done, or whether it starts collapsed.
          */
         patch: operations["update-list"];
         trace?: never;
@@ -1447,6 +1524,62 @@ export interface components {
             /** @description Where the browser goes afterwards */
             site: string;
         };
+        Assigned: {
+            /** @description What was assigned or commented on last comes first */
+            cards: components["schemas"]["AssignedCard"][];
+            /** @description How many more there are in lists that mean done */
+            done: components["schemas"]["DoneCards"][];
+            /** @description True when there are others, older than these */
+            more?: boolean;
+            /**
+             * Format: int64
+             * @description Last event included
+             */
+            seq: number;
+        };
+        AssignedCard: {
+            /** Format: date-time */
+            archivedAt?: string;
+            /**
+             * Format: date-time
+             * @description When its assignee got it
+             */
+            assignedAt?: string;
+            /** @description Who has this card: a person, or an agent or script. Left out when nobody does */
+            assignee?: components["schemas"]["ActorRef"];
+            /** Format: int64 */
+            attachments: number;
+            boardId: string;
+            boardName: string;
+            /** @description Code of its board and its number there, such as HOME-42. Works wherever the ID does. Its page is /b/HOME-42 */
+            code: string;
+            /** Format: int64 */
+            comments: number;
+            /** Format: date-time */
+            createdAt: string;
+            hasDescription: boolean;
+            id: string;
+            /**
+             * Format: date-time
+             * @description When it came into its list
+             */
+            inListSince: string;
+            /**
+             * Format: int64
+             * @description Ticked checklist items
+             */
+            itemsDone: number;
+            /** Format: int64 */
+            itemsTotal: number;
+            /** @description The last comment, with only the start of its text and without Markdown. Left out when whoever has the card wrote it */
+            lastComment?: components["schemas"]["Comment"];
+            listColor: string;
+            listId: string;
+            listName: string;
+            /** @description Sorts the cards of a list, compared byte by byte */
+            position: string;
+            title: string;
+        };
         Attachment: {
             cardId: string;
             /** Format: date-time */
@@ -1522,6 +1655,11 @@ export interface components {
         Card: {
             /** Format: date-time */
             archivedAt?: string;
+            /**
+             * Format: date-time
+             * @description When its assignee got it
+             */
+            assignedAt?: string;
             /** @description Who has this card: a person, or an agent or script. Left out when nobody does */
             assignee?: components["schemas"]["ActorRef"];
             /** Format: int64 */
@@ -1581,6 +1719,8 @@ export interface components {
             /** @description Newest first, at most 50. Older entries have their own address. */
             history: components["schemas"]["HistoryEntry"][];
             items: components["schemas"]["Item"][];
+            /** @description Newest first */
+            links: components["schemas"]["Link"][];
             /** @description Name of the list it is in */
             listName: string;
             /**
@@ -1592,7 +1732,7 @@ export interface components {
         Change: {
             id: string;
             /** @enum {string} */
-            kind: "board" | "list" | "card" | "description" | "checklist" | "item" | "comment" | "history" | "attachment" | "agent" | "update" | "person" | "member" | "asking";
+            kind: "board" | "list" | "card" | "description" | "checklist" | "item" | "link" | "comment" | "history" | "attachment" | "agent" | "update" | "person" | "member" | "asking";
             /** @description The new value. Absent when it is gone. */
             value?: unknown;
         };
@@ -1685,6 +1825,17 @@ export interface components {
             id?: string;
             text: string;
         };
+        "Create-linkRequest": {
+            /**
+             * Format: uuid
+             * @description Choose the ID yourself, so you know it before the answer arrives
+             */
+            id?: string;
+            /** @description Without it, the server asks the page for its title, which can take a few seconds. When the page gives none, it is the name of the site */
+            name?: string;
+            /** @description Starts with https:// or http://, or is a ChatGPT discussion such as codex://threads/ID */
+            url: string;
+        };
         "Create-listRequest": {
             /** @description Put it right after this one, by ID. For cards, a code works too */
             after?: string;
@@ -1692,6 +1843,8 @@ export interface components {
             cardLimit?: number;
             /** @enum {string} */
             color?: "none" | "sky" | "lime" | "amber" | "rose" | "lilac";
+            /** @description The cards in it are done */
+            done?: boolean;
             /** @description Put it first. Without after or first, it goes last. */
             first?: boolean;
             /**
@@ -1719,6 +1872,15 @@ export interface components {
         };
         "Dismiss-updateRequest": {
             version: string;
+        };
+        DoneCards: {
+            boardId: string;
+            boardName: string;
+            /** Format: int64 */
+            count: number;
+            listColor: string;
+            listId: string;
+            listName: string;
         };
         ErrorDetail: {
             /** @description Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
@@ -1817,6 +1979,11 @@ export interface components {
         FoundCard: {
             /** Format: date-time */
             archivedAt?: string;
+            /**
+             * Format: date-time
+             * @description When its assignee got it
+             */
+            assignedAt?: string;
             /** @description Who has this card: a person, or an agent or script. Left out when nobody does */
             assignee?: components["schemas"]["ActorRef"];
             /** Format: int64 */
@@ -1848,6 +2015,9 @@ export interface components {
             /** @description Sorts the cards of a list, compared byte by byte */
             position: string;
             title: string;
+        };
+        "Get-link-titleRequest": {
+            url: string;
         };
         HistoryEntry: {
             actor: components["schemas"]["ActorRef"];
@@ -1906,6 +2076,18 @@ export interface components {
              */
             seq: number;
         };
+        Link: {
+            cardId: string;
+            /** Format: date-time */
+            createdAt: string;
+            id: string;
+            name: string;
+            url: string;
+        };
+        LinkTitle: {
+            /** @description Empty when the page gives none */
+            title: string;
+        };
         List: {
             /** Format: date-time */
             archivedAt?: string;
@@ -1919,6 +2101,8 @@ export interface components {
             collapsed: boolean;
             /** @enum {string} */
             color: "none" | "sky" | "lime" | "amber" | "rose" | "lilac";
+            /** @description The cards in it are done, so they are left out of what people still have to do */
+            done: boolean;
             id: string;
             name: string;
             /** @description Sorts the lists of a board, compared byte by byte */
@@ -2284,6 +2468,8 @@ export interface components {
             collapsed?: boolean;
             /** @enum {string} */
             color?: "none" | "sky" | "lime" | "amber" | "rose" | "lilac";
+            /** @description The cards in it are done, so they are left out of what people still have to do */
+            done?: boolean;
             name?: string;
             /** @description Count days instead of cards */
             showDays?: boolean;
@@ -2361,6 +2547,8 @@ export type AnswerAskRequest = components['schemas']['Answer-askRequest'];
 export type ArchivedItem = components['schemas']['ArchivedItem'];
 export type Ask = components['schemas']['Ask'];
 export type Asking = components['schemas']['Asking'];
+export type Assigned = components['schemas']['Assigned'];
+export type AssignedCard = components['schemas']['AssignedCard'];
 export type Attachment = components['schemas']['Attachment'];
 export type Board = components['schemas']['Board'];
 export type BoardSummary = components['schemas']['BoardSummary'];
@@ -2379,10 +2567,12 @@ export type CreateCardRequest = components['schemas']['Create-cardRequest'];
 export type CreateChecklistRequest = components['schemas']['Create-checklistRequest'];
 export type CreateCommentRequest = components['schemas']['Create-commentRequest'];
 export type CreateItemRequest = components['schemas']['Create-itemRequest'];
+export type CreateLinkRequest = components['schemas']['Create-linkRequest'];
 export type CreateListRequest = components['schemas']['Create-listRequest'];
 export type CredentialsBody = components['schemas']['CredentialsBody'];
 export type Description = components['schemas']['Description'];
 export type DismissUpdateRequest = components['schemas']['Dismiss-updateRequest'];
+export type DoneCards = components['schemas']['DoneCards'];
 export type ErrorDetail = components['schemas']['ErrorDetail'];
 export type ErrorModel = components['schemas']['ErrorModel'];
 export type Event = components['schemas']['Event'];
@@ -2390,6 +2580,7 @@ export type Face = components['schemas']['Face'];
 export type ForgotPasswordRequest = components['schemas']['Forgot-passwordRequest'];
 export type Found = components['schemas']['Found'];
 export type FoundCard = components['schemas']['FoundCard'];
+export type GetLinkTitleRequest = components['schemas']['Get-link-titleRequest'];
 export type HistoryEntry = components['schemas']['HistoryEntry'];
 export type Invite = components['schemas']['Invite'];
 export type Invited = components['schemas']['Invited'];
@@ -2397,6 +2588,8 @@ export type InviteRequest = components['schemas']['InviteRequest'];
 export type Item = components['schemas']['Item'];
 export type JoinRequest = components['schemas']['JoinRequest'];
 export type LatestCards = components['schemas']['LatestCards'];
+export type Link = components['schemas']['Link'];
+export type LinkTitle = components['schemas']['LinkTitle'];
 export type List = components['schemas']['List'];
 export type ListRef = components['schemas']['ListRef'];
 export type Me = components['schemas']['Me'];
@@ -3502,6 +3695,78 @@ export interface operations {
             };
         };
     };
+    "create-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID or code of the card */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Create-linkRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Link"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-link-title": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID or code of the card */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Get-link-titleRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkTitle"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "move-card": {
         parameters: {
             query?: never;
@@ -3620,6 +3885,40 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "assigned-cards": {
+        parameters: {
+            query?: {
+                /** @description Only those in this list, by ID, also when it means done */
+                list?: string;
+                /** @description For an agent or script: what is assigned to whoever connected it */
+                person?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Assigned"];
+                };
             };
             /** @description Error */
             default: {
@@ -4044,6 +4343,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Item"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

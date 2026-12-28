@@ -113,6 +113,39 @@ func (a *app) cards() *cobra.Command {
 		return nil
 	}))
 
+	var person bool
+	mine := command("assigned", "Show the cards that are assigned to you, on all boards", "boardie card assigned\nboardie card assigned --person", cobra.NoArgs, func(ctx context.Context, _ []string) error {
+		path := "/cards/assigned"
+		if person {
+			path += "?person=true"
+		}
+		v, err := call[boards.Assigned](ctx, a, "GET", path, nil)
+		if err != nil || a.json {
+			return a.sayIf(err, v)
+		}
+		me, err := a.me(ctx)
+		if err != nil {
+			return err
+		}
+		if len(v.v.Cards) == 0 {
+			a.line("No card is waiting.")
+		}
+		for _, c := range v.v.Cards {
+			a.line("%s  %s  in %s on %s", c.Code, c.Title, c.ListName, c.BoardName)
+			if m := c.LastComment; m != nil {
+				a.line("  %s, %s: %s", m.Author.To(me), when(m.CreatedAt), m.Text)
+			}
+		}
+		if v.v.More {
+			a.line("There are more, older than these.")
+		}
+		for _, d := range v.v.Done {
+			a.line("and %d in %s on %s", d.Count, d.ListName, d.BoardName)
+		}
+		return nil
+	})
+	mine.Flags().BoolVar(&person, "person", false, "for an agent or script: the cards of whoever connected it")
+
 	var title, newText, old, by, assignee string
 	var edit *cobra.Command
 	edit = a.onBoard(command("edit <card>", "Change a card's title, description, or assignee", "boardie card edit \"Fix login\" --title \"Fix login on Safari\"\nboardie card edit WEB-42 --assign Linda\nboardie card edit \"Fix login\" --replace \"on Safari\" --with \"on Safari 26\"", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
@@ -225,7 +258,7 @@ func (a *app) cards() *cobra.Command {
 
 	all := a.archiving("card", "/cards/", a.findCard)
 	a.onBoard(all[0])
-	return group("card", "Show, find, add, move and change cards", append([]*cobra.Command{show, find, add, edit, move, working}, all...)...)
+	return group("card", "Show, find, add, move and change cards", append([]*cobra.Command{show, find, mine, add, edit, move, working}, all...)...)
 }
 
 // moveAll moves cards together, so that they stay in the order given, and either
@@ -274,6 +307,12 @@ func (a *app) showCard(v cardView, b boards.BoardView, me core.ID) {
 	}
 	if v.Description != "" {
 		a.line("\n%s", v.Description)
+	}
+	if len(v.Links) > 0 {
+		a.line("\nLinks:")
+	}
+	for _, l := range v.Links {
+		a.line("  %s  %s  %s", l.ID, l.Name, l.URL)
 	}
 	for _, c := range v.Checklists {
 		a.line("\nChecklist: %s  %s", c.Name, c.ID)
@@ -362,6 +401,23 @@ func (a *app) items() *cobra.Command {
 	return group("item", "Add, tick, change and delete checklist items", add, edit,
 		tick("check", "Tick an item", "Ticked the item", true), tick("uncheck", "Untick an item", "Unticked the item", false),
 		a.remove("item", "/items/"))
+}
+
+func (a *app) links() *cobra.Command {
+	var name string
+	add := a.onBoard(command("add <card> <address>", "Add a link to a card, such as a pull request or a discussion with an agent", "boardie link add \"Fix login\" https://github.com/example/website/pull/12\nboardie link add WEB-42 codex://threads/0198c0de-0000-7000-8000-000000000000 --name \"Fixing the login\"", cobra.ExactArgs(2), func(ctx context.Context, args []string) error {
+		c, err := a.findCard(ctx, args[0])
+		if err != nil {
+			return err
+		}
+		l, err := call[boards.Link](ctx, a, "POST", "/cards/"+string(c.id)+"/links", some(obj{"url": args[1], "name": name}))
+		if err != nil {
+			return err
+		}
+		return a.say(l, "Added link %s\n%s", l.v.Name, l.v.ID)
+	}))
+	add.Flags().StringVarP(&name, "name", "n", "", "what people read; without it, the title of the page")
+	return group("link", "Add and delete the links on a card", add, a.remove("link", "/links/"))
 }
 
 func (a *app) comments() *cobra.Command {

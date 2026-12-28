@@ -6,6 +6,7 @@ SELECT (sum(s.n))::bigint AS size FROM (
     UNION ALL SELECT count(*) * sqlc.arg(row)::bigint + coalesce(sum(octet_length(l.name)), 0) AS n FROM lists l JOIN boards b ON b.id = l.board_id WHERE b.owner_id = $1
     UNION ALL SELECT count(*) * sqlc.arg(row)::bigint + coalesce(sum(octet_length(c.title) + octet_length(c.description)), 0) AS n FROM cards c JOIN boards b ON b.id = c.board_id WHERE b.owner_id = $1
     UNION ALL SELECT count(*) * sqlc.arg(row)::bigint + coalesce(sum(octet_length(k.name)), 0) AS n FROM checklists k JOIN cards c ON c.id = k.card_id JOIN boards b ON b.id = c.board_id WHERE b.owner_id = $1
+    UNION ALL SELECT count(*) * sqlc.arg(row)::bigint + coalesce(sum(octet_length(k.url) + octet_length(k.name)), 0) AS n FROM links k JOIN cards c ON c.id = k.card_id JOIN boards b ON b.id = c.board_id WHERE b.owner_id = $1
     UNION ALL SELECT count(*) * sqlc.arg(row)::bigint + coalesce(sum(octet_length(i.text)), 0) AS n FROM checklist_items i JOIN cards c ON c.id = i.card_id JOIN boards b ON b.id = c.board_id WHERE b.owner_id = $1
     UNION ALL SELECT count(*) * sqlc.arg(row)::bigint + coalesce(sum(octet_length(m.text)), 0) AS n FROM comments m JOIN cards c ON c.id = m.card_id JOIN boards b ON b.id = c.board_id WHERE b.owner_id = $1
     UNION ALL SELECT count(*) * sqlc.arg(row)::bigint + coalesce(sum(octet_length(h.text) + coalesce(octet_length(h.previous_description), 0)), 0) AS n FROM card_history h JOIN cards c ON c.id = h.card_id JOIN boards b ON b.id = c.board_id WHERE b.owner_id = $1

@@ -112,7 +112,7 @@ func (e Event) Moves(person ID) bool { return slices.Contains(e.Moved(), person)
 
 // Change is the new value of one thing, or its removal.
 type Change struct {
-	Kind  string          `json:"kind" enum:"board,list,card,description,checklist,item,comment,history,attachment,agent,update,person,member,asking"`
+	Kind  string          `json:"kind" enum:"board,list,card,description,checklist,item,link,comment,history,attachment,agent,update,person,member,asking"`
 	ID    ID              `json:"id"`
 	Value json.RawMessage `json:"value,omitempty" doc:"The new value. Absent when it is gone."`
 }
@@ -133,7 +133,7 @@ func (e Event) Deletes() bool {
 }
 
 func (c Change) gone() bool {
-	return c.Value == nil && slices.Contains([]string{"card", "checklist", "item", "comment", "attachment"}, c.Kind)
+	return c.Value == nil && slices.Contains([]string{"card", "checklist", "item", "link", "comment", "attachment"}, c.Kind)
 }
 
 // Gone returns the things that an event deletes.
@@ -158,7 +158,7 @@ func (e Event) Things() []ID {
 	}
 	add(e.CardID)
 	for _, c := range e.Changes {
-		if c.Value != nil && slices.Contains([]string{"card", "description", "checklist", "item", "comment", "attachment"}, c.Kind) {
+		if c.Value != nil && slices.Contains([]string{"card", "description", "checklist", "item", "link", "comment", "attachment"}, c.Kind) {
 			add(c.ID)
 		}
 	}

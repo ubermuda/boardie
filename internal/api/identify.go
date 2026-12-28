@@ -216,6 +216,19 @@ var public = map[string]any{"public": true}
 // Those marked known also work for somebody the browser remembers, who has no way to sign in.
 var known = map[string]any{"known": true}
 
+// open marks a call as public.
+func open(op huma.Operation) huma.Operation {
+	op.Metadata = public
+	op.Security = []map[string][]string{}
+	return op
+}
+
+// remembered marks a call as known.
+func remembered(op huma.Operation) huma.Operation {
+	op.Metadata = known
+	return op
+}
+
 // guard refuses everything that isn't public to those not signed in, and every
 // change to agents with read-only access. The modules check again.
 func (s *Server) guard(ctx huma.Context, next func(huma.Context)) {

@@ -35,7 +35,7 @@ const (
 // watchable are the words for --only, and the start of the event types they mean.
 var watchable = map[string][]string{
 	"boards": {"board"}, "lists": {"list"}, "cards": {"card"}, "checklists": {"checklist", "item"},
-	"comments": {"comment"}, "files": {"attachment"},
+	"links": {"link"}, "comments": {"comment"}, "files": {"attachment"},
 }
 
 // watchTypes are the event types that --only takes as they are.
@@ -43,11 +43,11 @@ var watchTypes = []string{
 	"board.created", "board.updated", "board.archived", "board.restored", "board.deleted",
 	"list.created", "list.updated", "list.moved", "list.archived", "list.restored", "list.deleted",
 	"card.created", "card.updated", "card.moved", "card.assigned", "card.archived", "card.restored", "card.deleted",
-	"checklist.created", "checklist.updated", "checklist.deleted", "item.created", "item.updated", "item.deleted",
+	"checklist.created", "checklist.updated", "checklist.deleted", "item.created", "item.updated", "item.deleted", "link.created", "link.deleted",
 	"comment.created", "comment.updated", "comment.deleted", "attachment.created", "attachment.deleted",
 }
 
-const watchWords = "boards, lists, cards, checklists, comments, files, or a type such as comment.created"
+const watchWords = "boards, lists, cards, links, checklists, comments, files, or a type such as comment.created"
 
 const watchLong = `Show what changes on a board, or on all boards, as it happens. It keeps running,
 and connects again by itself when the connection is lost.

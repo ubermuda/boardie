@@ -157,6 +157,9 @@ func (s *Service) setUp(ctx context.Context, a Account, p Person) (Person, error
 // AddPassword gives the actor an email and password. The caller signs their browser back in.
 // The owner can change the sign-in settings with it, as in SetSignIn: it is both or neither.
 func (s *Service) AddPassword(ctx context.Context, email, code, password string, v *LocalSignIn, hiddenIsLocal *bool) (p Person, err error) {
+	if s.Teams && (v != nil || hiddenIsLocal != nil) {
+		return p, errAlways // before an email is sent
+	}
 	if email, err = CleanEmail(email); err != nil {
 		return p, err
 	}
@@ -310,6 +313,8 @@ func canGetIn(a Account, p Person) error {
 	return nil
 }
 
+var errAlways = core.Forbidden("Everybody signs in here, on every network.")
+
 // SetSignIn changes what happens on the local network, and which visits count
 // as local. What is nil stays as it is.
 func (s *Service) SetSignIn(ctx context.Context, v *LocalSignIn, hiddenIsLocal *bool) error {
@@ -317,7 +322,7 @@ func (s *Service) SetSignIn(ctx context.Context, v *LocalSignIn, hiddenIsLocal *
 		return core.Invalid("Choose whether sign-in is on or off on the local network: ask or skip.")
 	}
 	if s.Teams {
-		return core.Forbidden("Everybody signs in here, on every network.")
+		return errAlways
 	}
 	return s.tx.InTx(ctx, func(ctx context.Context) error {
 		a, err := s.Account(ctx)

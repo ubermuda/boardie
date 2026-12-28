@@ -10,20 +10,21 @@ import { dismiss, fresh, lines, opened, recent, show, watch } from './recap'
 import { fromCli, path, rename } from './router'
 import { boardPath, cardPath, here, installed, isCard, isID, loadBoard, loadCard, notesOf, online, run, session, settled, shownBoard, until } from './store'
 import { season, seasonal, snowing, toggleSnow } from './seasons'
-import { Switcher } from './switcher'
+import { Switcher, Waiting } from './switcher'
 import { edge } from './theme'
 import { type Kind, shownToast } from './toast'
 import { Act, Ask, Close, Dialog, Down, icon, focus, later, list, Logo, plural, question, Said, State, Wait } from './ui'
 
 const CardDialog = later(() => import('./rest').then((m) => m.CardDialog))
 const Archive = later(() => import('./rest').then((m) => m.ArchiveScreen))
+const ForYou = later(() => import('./rest').then((m) => m.ForYou))
 const Settings = later(() => import('./pages').then((m) => m.SettingsScreen))
 const RecapList = later(() => import('./rest').then((m) => m.RecapList))
 const Gate = later(() => import('./pages').then((m) => m.Gate))
 
 /** Gets the rest of the app while nothing else is going on. */
 export function preload() {
-  const go = () => { for (const part of [CardDialog, Archive, Settings, RecapList]) part.preload() }
+  const go = () => { for (const part of [CardDialog, Archive, ForYou, Settings, RecapList]) part.preload() }
   'requestIdleCallback' in window ? requestIdleCallback(go) : setTimeout(go, 300)
 }
 
@@ -48,7 +49,7 @@ export function App() {
     <div class="kb">
       {!online.value && <div role="status" class="lost">Connection lost. Editing is paused, and your unsaved text is still here.</div>}
       <Bar board={board} at={kind ?? ''} />
-      {ref && !board ? <Find key={ref} id={card ?? ref} card={isCard(ref)} /> : board ? <BoardScreen key={board} id={board} card={!!card} /> : kind === 'archive' ? <Archive /> : kind === 'settings' ? <Settings tab={id ?? ''} /> : <BoardsScreen />}
+      {ref && !board ? <Find key={ref} id={card ?? ref} card={isCard(ref)} /> : board ? <BoardScreen key={board} id={board} card={!!card} /> : kind === 'for-you' ? <ForYou /> : kind === 'archive' ? <Archive /> : kind === 'settings' ? <Settings tab={id ?? ''} /> : <BoardsScreen />}
       {card && board && <CardDialog key={card} id={card} board={board} />}
       <Ask />
       <div class="newsat"><Recap board={board} /><News /></div>
@@ -85,6 +86,7 @@ function Bar({ board, at }: { board: string | undefined; at: string }) {
         {board && <BoardPeople key={board} id={board} />}
         <div class="gap" />
         {seasonal.value && !season() && <button class="flake" aria-label="Let it snow" aria-pressed={snowing.value} data-tip="Let it snow" onClick={toggleSnow}><Flake /></button>}
+        <a class="wide" href="/for-you" aria-current={on('for-you')}>For you<Waiting /></a>
         <a class="wide" href="/" aria-current={on('')}>Boards</a>
         <button class="wide" onClick={() => setKeys(true)}>Shortcuts</button>
         <Me here={on('settings')} soon={Settings.preload} />
@@ -128,11 +130,11 @@ async function reload() {
 
 /** Says that the server runs another version than this page, or once that there is a new one. Reading about that counts as seen. When there is nothing to say, it can suggest a window of its own. */
 function News() {
-  const { update, asks } = session.value, there = path.value === '/settings/updates'
+  const { update, asks, teams } = session.value, there = path.value === '/settings/updates'
   const seen = () => { run('POST', '/updates/dismiss', { version: update!.version }); session.value = { ...session.value, update: undefined } }
   useEffect(() => { if (update && there) seen() }, [update, there])
   const other = installed.value, notes = notesOf(other?.version)
-  if (other) return <div role="status"><div class="news"><Version /><p><b>{other.version ? `Boardie ${other.version}` : 'Another version'} is installed</b><span class="both">{notes && <a href={notes} target="_blank" rel="noreferrer">See what’s new</a>}<Act class="link" act={reload}>Reload this page</Act></span></p><button class="ico" onClick={() => { installed.value = null }}><Close size={14} label="Dismiss" /></button></div></div>
+  if (other) return <div role="status"><div class="news"><Version /><p><b>{teams ? 'There is a new version of Boardie' : `${other.version ? `Boardie ${other.version}` : 'Another version'} is installed`}</b><span class="both">{notes && <a href={notes} target="_blank" rel="noreferrer">See what’s new</a>}<Act class="link" act={reload}>Reload this page</Act></span></p><button class="ico" onClick={() => { installed.value = null }}><Close size={14} label="Dismiss" /></button></div></div>
   if (asks && path.value !== '/settings/people') return <div role="status"><div class="news"><Person /><p><b>{list(asks)} {asks.length > 1 ? 'ask' : 'asks'} for your OK</b><a href="/settings/people">Have a look</a></p></div></div>
   return <div role="status">{update && !there && <div class="news"><Version /><p><b>Boardie {update.version} is out</b><a href="/settings/updates">See what’s new</a></p><button class="ico" onClick={seen}><Close size={14} label="Dismiss" /></button></div>}
     {!update && suggest.value && (offer.value || apple) && path.value !== '/settings/appearance' && <div class="news"><Logo size={18} /><p><b>{title}</b><About />{offer.value && <button onClick={install}>Set it up</button>}</p><button class="ico" onClick={answered}><Close size={14} label="Dismiss" /></button></div>}</div>

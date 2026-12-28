@@ -18,6 +18,7 @@ func TestCodesEverywhere(t *testing.T) {
 		"archive-board": nil, "restore-board": nil, "delete-board": nil,
 		"get-card": nil, "update-card": {"title": "New"}, "show-working": obj{}, "stop-working": nil, "archive-card": nil, "restore-card": nil, "delete-card": nil,
 		"move-card": {"after": "-1"}, "get-card-history": nil, "create-checklist": {"name": "Steps"}, "create-comment": {"text": "Hi"},
+		"create-link": {"url": "https://example.com", "name": "Page"}, "get-link-title": {"url": "https://example.com"},
 		"attach-file": nil, "share-board": {"role": "write"}, "unshare-board": nil,
 	}
 	var doc struct {

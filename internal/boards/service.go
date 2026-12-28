@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ubermuda/boardie/internal/core"
+	"github.com/ubermuda/boardie/internal/limits"
 	"github.com/ubermuda/boardie/internal/room"
 )
 
@@ -19,6 +20,8 @@ type Service struct {
 	signs   Signs
 	// Finding cards reads all text on the boards of a person.
 	searches *room.Lanes
+	// Text is for everything that a team writes. nil is no limit.
+	Text *limits.Limit
 }
 
 func NewService(store Store, tx core.Transactor, journal core.Journal, signs Signs) *Service {
@@ -118,6 +121,13 @@ func (s *Service) change(ctx context.Context, needs core.Role, event string, fn 
 		e := core.Event{Type: event, To: w.to, BoardID: w.board, CardID: w.card, ListID: w.list, From: w.from, Did: w.did, Assignee: w.assignee, Comment: w.comment, Excerpt: w.excerpt, Changes: w.changes}
 		if w.card != "" {
 			e.Title, e.Code = w.title, w.code
+		}
+		// Deleting is how a team makes room, and only what is archived can be deleted. Taking
+		// somebody off a board always works too.
+		if !strings.HasSuffix(event, ".archived") && !slices.ContainsFunc(w.changes, func(c core.Change) bool { return c.Value == nil }) {
+			if err := s.Text.Add(ctx, w.owner, limits.Size(e)); err != nil {
+				return err
+			}
 		}
 		return core.Publish(ctx, s.journal, actor, e)
 	})

@@ -41,4 +41,4 @@ see the names of all others.
 - Somebody can be in one team only, because an email address finds one person. Whoever has an
   invite can find out that an address is already used, but not by which team.
 - The ID in front of the files is still shared by the whole server. Requests and memory have a
-  share for each person (ADR-020).
+  share for each person (ADR-021).

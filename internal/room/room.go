@@ -1,6 +1,6 @@
 // Package room keeps large answers from using up the memory of the server. Whoever is
 // about to read much says so first, and waits while they have too much already. See
-// ADR-020.
+// ADR-021.
 package room
 
 import (

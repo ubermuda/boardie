@@ -187,6 +187,7 @@ why:
 | `BOARDIE_FILES` | `/data/files` | Folder for attachments, or an S3 bucket |
 | `BOARDIE_MAX_UPLOAD_MB` | `25` | Largest attachment |
 | `BOARDIE_REQUESTS_PER_MINUTE` | `3000` | Limit for each agent, script, or browser, counting everything it asks for. Browsers that never signed in are counted by address, so without an account all browsers behind one proxy share it. One person with all their browsers, agents, and scripts can ask for four times as much |
+| `BOARDIE_TEAM_FILES_MB`, `BOARDIE_TEAM_TEXT_MB` | `0` | The most that a team can store, see below. `0` is no limit |
 | `BOARDIE_SMTP_HOST`, `_PORT`, `_USERNAME`, `_PASSWORD`, `_FROM` | port `587` | To email a link when you forget your password |
 | `BOARDIE_ASSETS_URL` | | Another address with the files of the web app, see below |
 | `BOARDIE_RELEASES_URL` | this project on GitHub | Where to ask for the latest release, such as for a fork |
@@ -211,6 +212,22 @@ boards, and codes, and sees nothing of the others.
   the app, because they are about the whole server.
 - An email address, or an account of an OpenID Connect provider, can be in one team.
 - `boardie reset-password` needs an email address.
+
+### Limits on what a team stores
+
+With `BOARDIE_TEAM_FILES_MB` and `BOARDIE_TEAM_TEXT_MB`, no team can fill the disk for the
+others. Without teams, they are for everybody on the install together. There is no limit
+unless you set one, and you can change them at any time.
+
+- A file that doesn't fit is refused. Each file counts for 4 KB more than its size, and an
+  image with a small version for 36 KB more.
+- Text is everything on the boards, with the history of the cards and their earlier
+  descriptions. Each card, comment, and line of history counts for 200 bytes more than its
+  text. Once it is full, a team can read, archive, delete, and take people off a board, but
+  not add or change anything.
+- Removed files stay in the trash for 30 days, and events for 7. Those don't count, but the
+  oldest go earlier when they take as much as the limit. So plan for a disk with at least
+  twice both limits for each team, and room for backups.
 
 ### Files on S3
 

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ubermuda/boardie/internal/core"
+	"github.com/ubermuda/boardie/internal/limits"
 )
 
 // OwnerName is how the owner appears until they have said what their name is.
@@ -35,6 +36,8 @@ type Service struct {
 	Issuer string
 	// Teams is for an install that several teams share, each with its own owner. See ADR-019.
 	Teams bool
+	// Text is for everything that a team writes. nil is no limit.
+	Text *limits.Limit
 
 	guesses  guesses
 	mu       sync.Mutex
@@ -795,7 +798,13 @@ func (s *Service) writeAgent(ctx context.Context, event string, fn func(context.
 		if err != nil {
 			return err
 		}
-		return core.Publish(ctx, s.journal, a, core.Event{Type: event, To: []core.ID{a.PersonID}, Changes: []core.Change{c}})
+		e := core.Event{Type: event, To: []core.ID{a.PersonID}, Changes: []core.Change{c}}
+		if event == "agent.connected" {
+			if err := s.Text.Add(ctx, a.OwnerID, limits.Size(e)); err != nil {
+				return err
+			}
+		}
+		return core.Publish(ctx, s.journal, a, e)
 	})
 }
 

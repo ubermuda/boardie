@@ -1,4 +1,4 @@
-# ADR-020: Each person has a share of the server, and large answers take room from it
+# ADR-021: Each person has a share of the server, and large answers take room from it
 
 - Status: Accepted
 - Date: 2026-12-28
@@ -15,7 +15,8 @@ take together needs a limit.
 
 ADR-017 counted agents only, because people open one card at a time. That holds for a few
 people who know each other. With several teams on one server (ADR-019), nobody should be able
-to slow it down for the others, by accident or on purpose.
+to slow it down for the others, by accident or on purpose. What a team can store is in
+[ADR-020](adr-020-limits-per-team.md).
 
 ## Decision
 

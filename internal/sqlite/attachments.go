@@ -52,4 +52,12 @@ func (d *DB) UsedFileKeys(ctx context.Context, keys []string) ([]string, error) 
 	return d.q(ctx).UsedFileKeys(ctx, keys)
 }
 
+func (d *DB) FilesSize(ctx context.Context, owner core.ID, file, preview int64) (int64, error) {
+	return d.q(ctx).FilesSize(ctx, db.FilesSizeParams{OwnerID: owner, File: file, Preview: preview})
+}
+
+func (d *DB) CardsGone(ctx context.Context, prefix string) ([]core.ID, error) {
+	return d.q(ctx).CardsGone(ctx, db.CardsGoneParams{First: prefix, Last: prefix + "\U0010FFFF"})
+}
+
 func (d *DB) InstallID(ctx context.Context) (core.ID, error) { return d.q(ctx).InstallID(ctx) }

@@ -65,6 +65,32 @@ func (q *Queries) Attachments(ctx context.Context, cardID core.ID) ([]Attachment
 	return items, nil
 }
 
+const cardsGone = `-- name: CardsGone :many
+SELECT DISTINCT a.card_id FROM attachments a WHERE starts_with(a.file_key, $1::text)
+AND NOT EXISTS (SELECT 1 FROM cards c WHERE c.id = a.card_id) LIMIT 500
+`
+
+// Some cards that no longer exist, but still have files with such a key.
+func (q *Queries) CardsGone(ctx context.Context, prefix string) ([]core.ID, error) {
+	rows, err := q.db.Query(ctx, cardsGone, prefix)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []core.ID
+	for rows.Next() {
+		var card_id core.ID
+		if err := rows.Scan(&card_id); err != nil {
+			return nil, err
+		}
+		items = append(items, card_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const cardsWithAttachments = `-- name: CardsWithAttachments :many
 SELECT DISTINCT card_id FROM attachments WHERE card_id > $1 ORDER BY card_id LIMIT 500
 `
@@ -108,6 +134,25 @@ DELETE FROM attachments WHERE card_id = $1
 func (q *Queries) DeleteCardAttachments(ctx context.Context, cardID core.ID) error {
 	_, err := q.db.Exec(ctx, deleteCardAttachments, cardID)
 	return err
+}
+
+const filesSize = `-- name: FilesSize :one
+SELECT (coalesce(sum(a.size + $2::bigint + CASE WHEN a.has_preview THEN $3::bigint ELSE 0 END), 0))::bigint AS size
+FROM attachments a JOIN cards c ON c.id = a.card_id JOIN boards b ON b.id = c.board_id WHERE b.owner_id = $1
+`
+
+type FilesSizeParams struct {
+	OwnerID core.ID
+	File    int64
+	Preview int64
+}
+
+// One file counts for more than its size, and its preview for a fixed amount.
+func (q *Queries) FilesSize(ctx context.Context, arg FilesSizeParams) (int64, error) {
+	row := q.db.QueryRow(ctx, filesSize, arg.OwnerID, arg.File, arg.Preview)
+	var size int64
+	err := row.Scan(&size)
+	return size, err
 }
 
 const insertAttachment = `-- name: InsertAttachment :exec

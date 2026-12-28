@@ -12,8 +12,10 @@ import (
 	"time"
 
 	"github.com/ubermuda/boardie/internal/access"
+	"github.com/ubermuda/boardie/internal/attachments"
 	"github.com/ubermuda/boardie/internal/boards"
 	"github.com/ubermuda/boardie/internal/core"
+	"github.com/ubermuda/boardie/internal/limits"
 	"github.com/ubermuda/boardie/internal/live"
 )
 
@@ -24,6 +26,8 @@ type DB interface {
 	core.Transactor
 	core.Journal
 	core.Feed
+	limits.Store
+	attachments.Store
 }
 
 func Run(t *testing.T, open func(testing.TB) DB) {
@@ -61,6 +65,7 @@ func Run(t *testing.T, open func(testing.TB) DB) {
 		"sharing":       testSharing,
 		"people":        testPeople,
 		"teams":         testTeams,
+		"team sizes":    testTeamSizes,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

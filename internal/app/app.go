@@ -19,6 +19,7 @@ import (
 	"github.com/ubermuda/boardie/internal/core"
 	"github.com/ubermuda/boardie/internal/database"
 	"github.com/ubermuda/boardie/internal/gravatar"
+	"github.com/ubermuda/boardie/internal/limits"
 	"github.com/ubermuda/boardie/internal/live"
 	"github.com/ubermuda/boardie/internal/mail"
 	"github.com/ubermuda/boardie/internal/mcpserver"
@@ -58,9 +59,13 @@ func New(ctx context.Context, c config.Config, version string) (*App, error) {
 		}
 	}
 	signs := live.NewSigns()
-	a.Boards = boards.NewService(d, d, d, signs)
-	a.Access = access.NewService(d, d, d, a.Boards, mailer, c.URL)
-	a.Access.Issuer, a.Access.Teams = c.OIDC.Issuer, c.Teams
+	journal := limits.Journal(d, d, c.TeamTextMB<<20)
+	text := limits.New(c.TeamTextMB<<20, core.TooLarge("There is no room for this. All boards together can have %s of text. Archive and delete some cards first.", limits.MB(c.TeamTextMB)),
+		func(ctx context.Context, owner core.ID) (int64, error) { return d.TextSize(ctx, owner, limits.Row) })
+	a.Boards = boards.NewService(d, d, journal, signs)
+	a.Boards.Text = text
+	a.Access = access.NewService(d, d, journal, a.Boards, mailer, c.URL)
+	a.Access.Issuer, a.Access.Teams, a.Access.Text = c.OIDC.Issuer, c.Teams, text
 	if err := a.Access.Fits(ctx); err != nil {
 		d.Close()
 		return nil, err
@@ -70,7 +75,7 @@ func New(ctx context.Context, c config.Config, version string) (*App, error) {
 		d.Close()
 		return nil, err
 	}
-	if a.Files, err = attachments.NewService(ctx, d, d, a.Boards, files, c.MaxUploadMB); err != nil {
+	if a.Files, err = attachments.NewService(ctx, d, d, a.Boards, files, c.MaxUploadMB, c.TeamFilesMB); err != nil {
 		d.Close()
 		return nil, err
 	}
@@ -91,7 +96,7 @@ func New(ctx context.Context, c config.Config, version string) (*App, error) {
 	if !build.Comparable(version) {
 		running = ""
 	}
-	a.Updates = updates.New(d, d, d, func(ctx context.Context) (core.ID, error) {
+	a.Updates = updates.New(d, d, journal, func(ctx context.Context) (core.ID, error) {
 		acc, err := a.Access.Account(ctx)
 		return acc.OwnerID, err
 	}, running, c.Releases)

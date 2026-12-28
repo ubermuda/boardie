@@ -11,7 +11,7 @@ const px = (v: string) => parseFloat(v) || 0
 const ease = (t: number) => t < .5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2
 
 interface Spot { x: number; y: number; w: number; h: number; /** Scrolled away, or in a collapsed list. */ hidden: boolean; shut: boolean }
-interface Start { from: Spot; el: HTMLElement | null; box: Element | null; next: HTMLElement | null; prev: HTMLElement | null; at: number }
+interface Start { from: Spot; el: HTMLElement | null; box: Element | null; next: HTMLElement | null; prev: HTMLElement | null; /** The first one in view, in a list that is scrolled. */ edge: boolean; at: number }
 interface Flight { picture: HTMLElement; now: Spot; stop: () => void }
 
 const starts = new Map<string, Start>()
@@ -38,7 +38,8 @@ aboutToMove.tell = (id, list) => {
   if (drag.peek() || dropped()) return
   const el = cardEl(id), place = el ?? document.querySelector<HTMLElement>(`[data-list="${list}"][data-shut]`)
   if (!place) return
-  starts.set(id, { from: flights.get(id)?.now ?? spot(place), el, box: el?.parentElement ?? null, next: el && near(el, 'nextElementSibling'), prev: el && near(el, 'previousElementSibling'), at: performance.now() })
+  const prev = el && near(el, 'previousElementSibling')
+  starts.set(id, { from: flights.get(id)?.now ?? spot(place), el, box: el?.parentElement ?? null, next: el && near(el, 'nextElementSibling'), prev, edge: !!prev && !seen(prev, el!.parentElement!), at: performance.now() })
 }
 
 export const forget = () => { starts.clear(); for (const f of [...flights.values()]) f.stop() }
@@ -102,7 +103,8 @@ function fly(id: string, s: Start, to: HTMLElement, el: HTMLElement | null) {
   const below = s.next?.isConnected && s.next.parentElement === box ? s.next : null, above = s.prev?.isConnected && s.prev.parentElement === box ? s.prev : null
   const closes = below ?? above
   if (el && seen(el, el.parentElement!)) make(el, 'marginBottom', -el.offsetHeight - gap)
-  if (box && closes && s.el && !s.from.hidden && seen(closes, box)) make(closes, below ? 'marginTop' : 'marginBottom', from.h + gap)
+  // What is below the first one in view holds still, so there is no gap to close.
+  if (box && closes && s.el && !s.from.hidden && !s.edge && seen(closes, box)) make(closes, below ? 'marginTop' : 'marginBottom', from.h + gap)
 
   const hold = el?.animate({ opacity: [0, 0] }, { duration: 1e6 })
   const start = performance.now()

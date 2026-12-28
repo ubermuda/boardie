@@ -888,6 +888,15 @@ func (q *Queries) DeleteItem(ctx context.Context, id core.ID) error {
 	return err
 }
 
+const deleteLink = `-- name: DeleteLink :exec
+DELETE FROM links WHERE id = ?1
+`
+
+func (q *Queries) DeleteLink(ctx context.Context, id core.ID) error {
+	_, err := q.db.ExecContext(ctx, deleteLink, id)
+	return err
+}
+
 const deleteList = `-- name: DeleteList :exec
 DELETE FROM lists WHERE id = ?1
 `
@@ -1567,6 +1576,29 @@ func (q *Queries) InsertItem(ctx context.Context, arg InsertItemParams) error {
 	return err
 }
 
+const insertLink = `-- name: InsertLink :exec
+INSERT INTO links (id, card_id, url, name, created_at) VALUES (?1, ?2, ?3, ?4, ?5)
+`
+
+type InsertLinkParams struct {
+	ID        core.ID
+	CardID    core.ID
+	URL       string
+	Name      string
+	CreatedAt time.Time
+}
+
+func (q *Queries) InsertLink(ctx context.Context, arg InsertLinkParams) error {
+	_, err := q.db.ExecContext(ctx, insertLink,
+		arg.ID,
+		arg.CardID,
+		arg.URL,
+		arg.Name,
+		arg.CreatedAt,
+	)
+	return err
+}
+
 const insertList = `-- name: InsertList :exec
 INSERT INTO lists (id, board_id, name, color, card_limit, collapsed, position, show_last, show_days) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
 `
@@ -1789,6 +1821,62 @@ func (q *Queries) LatestCards(ctx context.Context, arg LatestCardsParams) ([]Lat
 			&i.PersonName,
 			&i.PersonColor,
 			&i.PersonPicture,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const link = `-- name: Link :one
+SELECT l.id, l.card_id, l.url, l.name, l.created_at FROM links l JOIN cards c ON c.id = l.card_id JOIN board_people m ON m.board_id = c.board_id
+WHERE m.person_id = ?1 AND l.id = ?2
+`
+
+type LinkParams struct {
+	PersonID core.ID
+	ID       core.ID
+}
+
+func (q *Queries) Link(ctx context.Context, arg LinkParams) (Link, error) {
+	row := q.db.QueryRowContext(ctx, link, arg.PersonID, arg.ID)
+	var i Link
+	err := row.Scan(
+		&i.ID,
+		&i.CardID,
+		&i.URL,
+		&i.Name,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const links = `-- name: Links :many
+SELECT id, card_id, url, name, created_at FROM links WHERE card_id = ?1 ORDER BY created_at DESC, id DESC
+`
+
+func (q *Queries) Links(ctx context.Context, cardID core.ID) ([]Link, error) {
+	rows, err := q.db.QueryContext(ctx, links, cardID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Link
+	for rows.Next() {
+		var i Link
+		if err := rows.Scan(
+			&i.ID,
+			&i.CardID,
+			&i.URL,
+			&i.Name,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}

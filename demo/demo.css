@@ -1,5 +1,5 @@
 /* Hides what the demo turns off, and says what this is. */
-.top > a:not(.home), .ends > a, .ends > .mine, .newsat, .addl, .file, .bm > .bn svg, .lh > .ico[aria-label^="Options"] { display: none !important }
+.top > a:not(.home), .ends > a, .ends > .mine, .newsat, .addl, .file, [data-tip="Add a link"], .bm > .bn svg, .lh > .ico[aria-label^="Options"] { display: none !important }
 /* Hidden, except for what is in them, so that the keyboard can't reach them either. */
 .bm > .bn, .top .home { pointer-events: none; visibility: hidden } .bn > span, .home > .logo { visibility: visible } .home > :not(.logo) { display: none }
 /* The key B still opens the boards, but the rest of that menu is turned off. */

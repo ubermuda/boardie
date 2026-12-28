@@ -34,5 +34,7 @@ be able to stop one that harms the others, without deleting anything before they
 
 ## What follows
 
+- An invite and a link for a new password still work. Whoever uses one sees only that the team
+  is paused.
 - Each request asks the database for one more row, only with several teams.
 - `TestPausedTeams` calls the whole API as somebody on a paused team, so a new call is tried too.

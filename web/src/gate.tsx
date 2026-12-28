@@ -251,7 +251,7 @@ function Join() {
   if (ask?.full) return <Full next={() => setAsk({ ...ask, full: false })}><Bird /></Full>
   if (!ask) return alert ? <section><Bird /><h1>This link doesn’t work any more</h1><p>An invite works once, for 7 days. Ask for a new one.</p><a class="btn" data-plain href="/">Open Boardie</a></section> : <Wait />
   // The first person of a team joins nobody.
-  const title = ask.by ? `Join ${ask.by}’s Boardie` : 'Set up your boards', text = ask.by ? 'You get your own boards, and see the ones that are shared with you.' : 'Choose how you sign in. You can invite others later.'
+  const title = ask.by ? `Join ${ask.by}’s ${session.value.teams ? 'team' : 'Boardie'}` : 'Set up your boards', text = ask.by ? 'You get your own boards, and see the ones that are shared with you.' : 'Choose how you sign in. You can invite others later.'
   if (!ask.needsPassword) return <Named title={title} text={text} name={ask.name} color={ask.color} label="Join" save={(name, color) => join({ name, color })} />
   const label = ask.by ? 'Join' : 'Continue'
   // Only where several teams share a server.

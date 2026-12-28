@@ -207,9 +207,16 @@ func (s *Service) changeFace(ctx context.Context, fn func(ctx context.Context, p
 func (s *Service) asOwner(ctx context.Context) (core.Actor, error) {
 	a, err := core.ActorFrom(ctx)
 	if err == nil && (a.Automated() || a.PersonID != a.OwnerID) {
-		err = core.Forbidden("Only the owner of this Boardie can do that.")
+		err = s.notOwner()
 	}
 	return a, err
+}
+
+func (s *Service) notOwner() error {
+	if s.Teams {
+		return core.Forbidden("Only the owner of your team can do that.")
+	}
+	return core.Forbidden("Only the owner of this Boardie can do that.")
 }
 
 // Invites
@@ -293,7 +300,7 @@ func (s *Service) InviteAgain(ctx context.Context, id core.ID) (p Person, link s
 		if p, err = s.store.PersonOf(ctx, a.OwnerID, id); err != nil {
 			return err
 		}
-		if err := mayManage(a, p); err != nil {
+		if err := s.mayManage(a, p); err != nil {
 			return err
 		}
 		if p.Owner() || p.CanSignIn() && !s.LockedOut(p) {
@@ -417,10 +424,13 @@ func (s *Service) Remove(ctx context.Context, id core.ID) error {
 		if err != nil {
 			return err
 		}
-		if err := mayManage(a, p); err != nil {
+		if err := s.mayManage(a, p); err != nil {
 			return err
 		}
 		if p.Owner() {
+			if s.Teams {
+				return core.Conflict("This team is yours, so you can’t be removed.")
+			}
 			return core.Conflict("This Boardie is yours, so you can’t be removed.")
 		}
 		if err := s.boards.Leave(ctx, p.ID); err != nil {

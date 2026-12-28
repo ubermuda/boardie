@@ -209,6 +209,8 @@ boards, and codes, and sees nothing of the others.
   ```sh
   docker compose exec app boardie add-team Linda
   ```
+- Everybody signs in, on every network. Teams don't see what is about the server: the setup, the
+  choice for the local network, and new versions. To hear of those, watch the releases on GitHub.
 - It needs a mail server, see `BOARDIE_SMTP_HOST` above. Whoever adds an email address gets a
   link and a code there to confirm it, so nobody can take the address of somebody else.
 - Everybody signs in, also on a local network. The sign-in settings and updates aren't in

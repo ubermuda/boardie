@@ -58,7 +58,7 @@ func (s *Server) oidcLinked(p access.Person) bool {
 	return p.OIDCSubject != "" && p.OIDCIssuer == s.Config.OIDC.Issuer
 }
 
-func (s *Server) oidcRoutes(api huma.API, open func(huma.Operation) huma.Operation) {
+func (s *Server) oidcRoutes(api huma.API) {
 	type start struct {
 		URL string `json:"url" doc:"Send the browser here"`
 	}
@@ -90,6 +90,10 @@ func (s *Server) oidcRoutes(api huma.API, open func(huma.Operation) huma.Operati
 			p, err := s.oidc.find(ctx, s.Config.OIDC)
 			if wrong := (*oidc.IssuerMismatchError)(nil); errors.As(err, &wrong) {
 				warn("BOARDIE_OIDC_ISSUER has to be exactly what the provider calls itself", err)
+				if s.Config.Teams {
+					// Whoever reads this can't change it.
+					return v, core.Invalid("Signing in with %s doesn’t work right now. Try again later.", s.Config.OIDC.Name)
+				}
 				return v, core.Invalid("The address set for %s isn’t exactly the one it gives for itself, so signing in with it can’t work. The server’s log shows both.", s.Config.OIDC.Name)
 			}
 			if err != nil {

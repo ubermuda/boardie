@@ -183,6 +183,7 @@ why:
 | `BOARDIE_LISTEN` | `:8080` | Where the server listens |
 | `BOARDIE_TRUSTED_PROXIES` | | Your reverse proxies, separated by commas |
 | `BOARDIE_ONLY_LOCAL` | `false` | Count visits that Docker hides as local, see above |
+| `BOARDIE_TEAMS` | `false` | Several teams share this server, see below |
 | `BOARDIE_FILES` | `/data/files` | Folder for attachments, or an S3 bucket |
 | `BOARDIE_MAX_UPLOAD_MB` | `25` | Largest attachment |
 | `BOARDIE_REQUESTS_PER_MINUTE` | `3000` | Limit for each agent, script, or browser, counting everything it asks for. Browsers that never signed in are counted by address, so without an account all browsers behind one proxy share it |
@@ -191,6 +192,25 @@ why:
 | `BOARDIE_RELEASES_URL` | this project on GitHub | Where to ask for the latest release, such as for a fork |
 | `BOARDIE_GRAVATAR_URL` | `https://gravatar.com/avatar/` | Where to get somebody's picture by the hash of their email address, when they ask for it |
 | `BOARDIE_OIDC_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_NAME` | | To also sign in with OpenID Connect |
+
+### Several teams
+
+Everyone on an install can normally see who else uses it, and one person owns it. With
+`BOARDIE_TEAMS=true`, a server holds several teams instead. Each has its own owner, people,
+boards, and codes, and sees nothing of the others.
+
+- It has to be on from the start, with an empty database. Boardie doesn't start when an
+  install was set up the other way.
+- Nobody can sign up. Add a team on the server, and send the link to its first person, who
+  becomes its owner. It works once, for 7 days:
+
+  ```sh
+  docker compose exec app boardie add-team Linda
+  ```
+- Everybody signs in, also on a local network. The sign-in settings and updates aren't in
+  the app, because they are about the whole server.
+- An email address, or an account of an OpenID Connect provider, can be in one team.
+- `boardie reset-password` needs an email address.
 
 ### Files on S3
 

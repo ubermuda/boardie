@@ -257,9 +257,37 @@ func TestAgentsOfAPickedNameArePaused(t *testing.T) {
 	}
 }
 
+var param = regexp.MustCompile(`\{(\w+)\}`)
+
 // changes calls everything in the API that isn't a GET, with a body that its schema allows
 // and the ID that fits its path.
 func (in *install) changes(t *testing.T, ids map[string]string, call func(method, path string, body any)) {
+	tried := 0
+	in.operations(t, ids["id"], func(method, path string, body any) {
+		// Two of them contact other servers.
+		if method == "GET" || strings.HasSuffix(path, "/updates/check") || strings.HasSuffix(path, "/gravatar") {
+			return
+		}
+		tried++
+		call(method, param.ReplaceAllStringFunc(path, func(p string) string {
+			name := strings.Trim(p, "{}")
+			if strings.Contains(path, "/people/{id}") && name == "id" {
+				name = "person"
+			}
+			if ids[name] == "" {
+				name = "id"
+			}
+			return ids[name]
+		}), body)
+	})
+	if tried < 40 {
+		t.Fatalf("only %d calls were tried", tried)
+	}
+}
+
+// operations goes through everything in the API, with a body that the schema of each allows.
+// IDs in there are the one given here.
+func (in *install) operations(t *testing.T, id string, call func(method, path string, body any)) {
 	type schema struct {
 		Ref        string `json:"$ref"`
 		Type       any
@@ -278,7 +306,6 @@ func (in *install) changes(t *testing.T, ids map[string]string, call func(method
 	}
 	in.from(home).ok("GET", "/api/openapi.json", nil, &doc)
 	known := obj{"email": "eve@example.com", "password": password, "current": password, "link": false}
-	param, tried := regexp.MustCompile(`\{(\w+)\}`), 0
 	var example func(name string, s schema) any
 	example = func(name string, s schema) any {
 		if s.Ref != "" {
@@ -296,7 +323,7 @@ func (in *install) changes(t *testing.T, ids map[string]string, call func(method
 		case len(s.Enum) > 0:
 			return s.Enum[0]
 		case s.Format == "uuid":
-			return ids["id"]
+			return id
 		case kind == "string":
 			return "x"
 		case kind == "boolean":
@@ -317,29 +344,12 @@ func (in *install) changes(t *testing.T, ids map[string]string, call func(method
 	for _, path := range slices.Sorted(maps.Keys(doc.Paths)) {
 		for _, method := range slices.Sorted(maps.Keys(doc.Paths[path])) {
 			op := doc.Paths[path][method]
-			// Two of them contact other servers.
-			if method == "get" || strings.HasSuffix(path, "/updates/check") || strings.HasSuffix(path, "/gravatar") {
-				continue
-			}
-			tried++
 			var body any
 			if json, ok := op.RequestBody.Content["application/json"]; ok {
 				body = example("", json.Schema)
 			}
-			call(strings.ToUpper(method), param.ReplaceAllStringFunc(path, func(p string) string {
-				name := strings.Trim(p, "{}")
-				if strings.Contains(path, "/people/{id}") && name == "id" {
-					name = "person"
-				}
-				if ids[name] == "" {
-					name = "id"
-				}
-				return ids[name]
-			}), body)
+			call(strings.ToUpper(method), path, body)
 		}
-	}
-	if tried < 40 {
-		t.Fatalf("only %d calls were tried", tried)
 	}
 }
 

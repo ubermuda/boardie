@@ -142,7 +142,7 @@ func (s *Server) peopleRoutes(api huma.API) {
 
 	add(api, operation("GET", "/people", "list-people", inPeople, "List everyone who uses this Boardie", "The owner first. Boards can be shared with any of them, also before they come in with their invite."),
 		func(ctx context.Context, _ *none) ([]Somebody, error) {
-			all, err := s.Access.People(ctx)
+			all, err := s.Access.People(ctx, visitor(ctx).Actor.OwnerID)
 			if err != nil {
 				return nil, err
 			}
@@ -252,12 +252,18 @@ func (s *Server) peopleRoutes(api huma.API) {
 		ByID
 		Version string `path:"version" maxLength:"100"`
 	}) (*huma.StreamResponse, error) {
-		if visitor(ctx).Actor.OwnerID == "" {
+		whose := visitor(ctx).Actor.OwnerID
+		if whose == "" {
 			if err := s.mayPick(ctx); err != nil {
 				return nil, answer(err)
 			}
+			a, err := s.Access.Account(ctx)
+			if err != nil {
+				return nil, answer(err)
+			}
+			whose = a.OwnerID
 		}
-		b, err := s.Access.Picture(ctx, in.ID)
+		b, err := s.Access.Picture(ctx, whose, in.ID)
 		if err != nil {
 			return nil, answer(err)
 		}
@@ -294,7 +300,7 @@ func (s *Server) peopleRoutes(api huma.API) {
 	type invited struct {
 		Name  string `json:"name"`
 		Color string `json:"color"`
-		By    string `json:"by" doc:"Whose Boardie it is"`
+		By    string `json:"by,omitempty" doc:"Whose Boardie it is. Left out when it will be their own"`
 		// NeedsPassword is false where people pick who they are.
 		NeedsPassword bool `json:"needsPassword" doc:"They have to choose an email and password. Not on a local network where nobody signs in"`
 	}
@@ -303,6 +309,9 @@ func (s *Server) peopleRoutes(api huma.API) {
 			p, by, err := s.Access.Invited(ctx, in.Code)
 			if err != nil {
 				return invited{}, err
+			}
+			if p.Owner() {
+				by.Name = ""
 			}
 			trusted, err := s.trusts(ctx, visitor(ctx))
 			return invited{Name: p.Name, Color: p.Color, By: by.Name, NeedsPassword: access.NeedsPassword(p, trusted)}, err

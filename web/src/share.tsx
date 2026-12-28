@@ -60,7 +60,7 @@ export function Share({ id, close }: { id: string; close: () => void }) {
       })}</div>
       {admin ? (more.length > 0 || me.owner) && <div><Opener open={!!inviting && !sent} class="sec" button={add} disabled={sent} aria-haspopup={inviting ? undefined : 'menu'} aria-expanded={!!inviting || !!adding} onClick={(e: MouseEvent) => inviting ? setInviting(null) : setAdding({ keys: !e.detail })}>Add someone</Opener></div>
         : <Act class="btn sec" quiet act={async () => leave()}>Leave this board</Act>}
-      {admin && on.length < 2 && !more.length && !me.owner && <p>Nobody else uses this Boardie yet.</p>}
+      {admin && on.length < 2 && !more.length && !me.owner && <p>Nobody else {session.value.teams ? 'is on your team' : 'uses this Boardie'} yet.</p>}
       {inviting && <Inviting sent={() => setSent(true)} close={() => { setInviting(null); setSent(false); setTimeout(shut) }} leave={() => setInviting(null)} add={(person) => set(person, inviting)}>
         <div><p class="l">Access</p><Choose label="Access" value={inviting} options={roles} pick={(to) => setInviting(to as Role)} /></div>
       </Inviting>}

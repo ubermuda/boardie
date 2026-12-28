@@ -15,10 +15,14 @@ const (
 	maxPerson  = 40
 )
 
-// People are all who use the install, the owner first, with those who were invited.
-func (s *Service) People(ctx context.Context) ([]Person, error) { return s.store.People(ctx) }
+// People are all who use the install, or are in one team, the owner first, with those who
+// were invited.
+func (s *Service) People(ctx context.Context, owner core.ID) ([]Person, error) {
+	return s.store.People(ctx, owner)
+}
 
-// Person returns a core not-found error for somebody who was removed.
+// Person returns a core not-found error for somebody who was removed. It finds people in
+// every team, so the ID has to come from a session or an actor, not from a request.
 func (s *Service) Person(ctx context.Context, id core.ID) (Person, error) {
 	return s.store.Person(ctx, id)
 }
@@ -56,7 +60,7 @@ type Face struct {
 	Color string `json:"color,omitempty" enum:"blue,rose,green,violet,teal,orange,amber,lime" doc:"Without one, they get one that few others have"`
 }
 
-func (f Face) clean(ctx context.Context, s *Service, self core.ID) (core.PersonRef, error) {
+func (f Face) clean(ctx context.Context, s *Service, owner, self core.ID) (core.PersonRef, error) {
 	r := core.PersonRef{ID: self, Name: strings.Join(strings.Fields(f.Name), " "), Color: f.Color}
 	if r.Name == "" {
 		return r, core.Invalid("Enter a name.")
@@ -67,7 +71,7 @@ func (f Face) clean(ctx context.Context, s *Service, self core.ID) (core.PersonR
 	if err := savable(r.Name); err != nil {
 		return r, err
 	}
-	all, err := s.store.People(ctx)
+	all, err := s.store.People(ctx, owner)
 	if err != nil {
 		return r, err
 	}
@@ -90,18 +94,17 @@ func (f Face) clean(ctx context.Context, s *Service, self core.ID) (core.PersonR
 	return r, nil
 }
 
-// add saves a new person. An invited one can't get in yet.
-func (s *Service) add(ctx context.Context, f Face, invite []byte, until *time.Time, by *core.Actor) (p Person, err error) {
+// add saves a new person of an owner. An invited one can't get in yet.
+func (s *Service) add(ctx context.Context, owner core.ID, f Face, invite []byte, until *time.Time, by *core.Actor) (p Person, err error) {
 	err = s.tx.InTx(ctx, func(ctx context.Context) error {
-		a, err := s.lock(ctx)
+		if _, err := s.lock(ctx, owner); err != nil {
+			return err
+		}
+		r, err := f.clean(ctx, s, owner, core.NewID())
 		if err != nil {
 			return err
 		}
-		r, err := f.clean(ctx, s, core.NewID())
-		if err != nil {
-			return err
-		}
-		p = Person{PersonRef: r, OwnerID: a.OwnerID, Named: true, InviteUntil: until, CreatedAt: core.Now()}
+		p = Person{PersonRef: r, OwnerID: owner, Named: true, InviteUntil: until, CreatedAt: core.Now()}
 		if err := s.store.InsertPerson(ctx, p, invite); err != nil {
 			return err
 		}
@@ -121,7 +124,14 @@ func (s *Service) tell(ctx context.Context, by core.Actor, event string, c core.
 // AddMyself is for somebody new on the local network. The caller makes sure that people can
 // come in from there without signing in.
 func (s *Service) AddMyself(ctx context.Context, f Face) (Person, error) {
-	return s.add(ctx, f, nil, nil, nil)
+	if s.Teams {
+		return Person{}, core.Forbidden("Only somebody with an invite can come in here.")
+	}
+	a, err := s.store.Account(ctx)
+	if err != nil {
+		return Person{}, err
+	}
+	return s.add(ctx, a.OwnerID, f, nil, nil, nil)
 }
 
 // ChangeMe changes how others see the actor.
@@ -134,7 +144,7 @@ func (s *Service) ChangeMe(ctx context.Context, name, color *string, recap *bool
 		if color != nil {
 			f.Color = *color
 		}
-		r, err := f.clean(ctx, s, p.ID)
+		r, err := f.clean(ctx, s, p.OwnerID, p.ID)
 		if err != nil {
 			return err
 		}
@@ -165,9 +175,9 @@ func (s *Service) SetPicture(ctx context.Context, data []byte) (Person, error) {
 	})
 }
 
-// Picture returns what somebody looks like.
-func (s *Service) Picture(ctx context.Context, person core.ID) ([]byte, error) {
-	return s.store.Picture(ctx, person)
+// Picture returns what one of an owner's people looks like.
+func (s *Service) Picture(ctx context.Context, owner, person core.ID) ([]byte, error) {
+	return s.store.Picture(ctx, owner, person)
 }
 
 func (s *Service) changeFace(ctx context.Context, fn func(ctx context.Context, p *Person) error) (Person, error) {
@@ -180,7 +190,7 @@ func (s *Service) changeFace(ctx context.Context, fn func(ctx context.Context, p
 	})
 }
 
-// asOwner returns the actor, when the install is theirs.
+// asOwner returns the actor, when the install or the team is theirs.
 func (s *Service) asOwner(ctx context.Context) (core.Actor, error) {
 	a, err := core.ActorFrom(ctx)
 	if err == nil && (a.Automated() || a.PersonID != a.OwnerID) {
@@ -223,8 +233,23 @@ func (s *Service) Invite(ctx context.Context, name string) (p Person, link strin
 		return p, "", err
 	}
 	code, until := newInvite(), core.Now().Add(inviteTime)
-	p, err = s.add(ctx, Face{Name: name}, hash(code), &until, &a)
+	p, err = s.add(ctx, a.OwnerID, Face{Name: name}, hash(code), &until, &a)
 	return p, s.inviteLink(code), err
+}
+
+// AddTeam makes a new team, whose owner can come in with the link, once, for a week. It is for
+// whoever runs an install with several teams.
+func (s *Service) AddTeam(ctx context.Context, name string) (p Person, link string, err error) {
+	if !s.Teams {
+		return p, "", core.Invalid("This Boardie is for one team. BOARDIE_TEAMS=true is for several.")
+	}
+	code, until, id := newInvite(), core.Now().Add(inviteTime), core.NewID()
+	r, err := Face{Name: name}.clean(ctx, s, id, id)
+	if err != nil {
+		return p, "", err
+	}
+	p = Person{PersonRef: r, OwnerID: id, Named: true, InviteUntil: &until, CreatedAt: core.Now()}
+	return p, s.inviteLink(code), s.store.InsertPerson(ctx, p, hash(code))
 }
 
 // LockedOut says whether somebody could sign in once, but only with an OpenID Connect
@@ -236,15 +261,16 @@ func (s *Service) LockedOut(p Person) bool {
 // InviteAgain makes a new link for somebody who can't sign in: they haven't come in yet, or
 // only on the local network, or are locked out. The one before stops working.
 func (s *Service) InviteAgain(ctx context.Context, id core.ID) (p Person, link string, err error) {
-	if err := s.asKnownOwner(ctx); err != nil {
+	a, err := s.asKnownOwner(ctx)
+	if err != nil {
 		return p, "", err
 	}
 	code, until := newInvite(), core.Now().Add(inviteTime)
 	err = s.tx.InTx(ctx, func(ctx context.Context) error {
-		if _, err := s.lock(ctx); err != nil {
+		if _, err := s.lock(ctx, a.OwnerID); err != nil {
 			return err
 		}
-		if p, err = s.store.Person(ctx, id); err != nil {
+		if p, err = s.store.PersonOf(ctx, a.OwnerID, id); err != nil {
 			return err
 		}
 		if p.Owner() || p.CanSignIn() && !s.LockedOut(p) {
@@ -308,7 +334,7 @@ func (s *Service) Join(ctx context.Context, code string, j Joining) (Person, err
 		if j.Color == "" {
 			j.Color = p.Color
 		}
-		r, err := j.clean(ctx, s, p.ID)
+		r, err := j.clean(ctx, s, p.OwnerID, p.ID)
 		if err != nil {
 			return err
 		}
@@ -333,10 +359,10 @@ func (s *Service) Remove(ctx context.Context, id core.ID) error {
 		return err
 	}
 	return s.tx.InTx(ctx, func(ctx context.Context) error {
-		if _, err := s.lock(ctx); err != nil {
+		if _, err := s.lock(ctx, a.OwnerID); err != nil {
 			return err
 		}
-		p, err := s.store.Person(ctx, id)
+		p, err := s.store.PersonOf(ctx, a.OwnerID, id)
 		if err != nil {
 			return err
 		}

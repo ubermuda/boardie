@@ -1815,8 +1815,8 @@ export interface components {
             url: string;
         };
         Invited: {
-            /** @description Whose Boardie it is */
-            by: string;
+            /** @description Whose Boardie it is. Left out when it will be their own */
+            by?: string;
             color: string;
             name: string;
             /** @description They have to choose an email and password. Not on a local network where nobody signs in */
@@ -2057,6 +2057,8 @@ export interface components {
              * @enum {string}
              */
             state: "setup" | "signed-out" | "who" | "open";
+            /** @description Several teams use this server, and nobody sees anything of another one. Its own settings can't be changed here */
+            teams?: boolean;
             /** @description A new version to tell the owner about */
             update?: components["schemas"]["Notice"];
             /** @description Such as 1.2.3, or 1.2.3+4 with 4 changes after that release. dev when that isn’t known. */

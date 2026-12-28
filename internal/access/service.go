@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"log/slog"
 	"net/mail"
 	"slices"
@@ -32,6 +33,8 @@ type Service struct {
 	baseURL string
 	// Issuer is the OpenID Connect provider that is set up, if any.
 	Issuer string
+	// Teams is for an install that several teams share, each with its own owner. See ADR-019.
+	Teams bool
 
 	mu       sync.Mutex
 	mailedAt map[core.ID]time.Time // the last reset link of each person
@@ -52,8 +55,34 @@ func NewService(store Store, tx core.Transactor, journal core.Journal, boards Bo
 // CanEmail says whether password resets can be sent by email.
 func (s *Service) CanEmail() bool { return s.mailer != nil }
 
-// Account returns a core not-found error until the install is set up.
-func (s *Service) Account(ctx context.Context) (Account, error) { return s.store.Account(ctx) }
+// Account returns a core not-found error until the install is set up. With several teams,
+// it is the same for all of them: nobody owns the install, and everybody signs in.
+func (s *Service) Account(ctx context.Context) (Account, error) {
+	if s.Teams {
+		return Account{LocalSignIn: Ask}, nil
+	}
+	return s.store.Account(ctx)
+}
+
+// Fits returns an error when the database was filled with the other choice for Teams. People
+// would be mixed up otherwise, or nobody could get in.
+func (s *Service) Fits(ctx context.Context) error {
+	if !s.Teams {
+		has, err := s.store.HasTeams(ctx)
+		if err == nil && has {
+			err = errors.New("this database is for several teams, so BOARDIE_TEAMS has to be true")
+		}
+		return err
+	}
+	_, err := s.store.Account(ctx)
+	if err == nil {
+		return errors.New("this database already belongs to one owner, so BOARDIE_TEAMS can't be used with it: start with an empty one")
+	}
+	if core.KindOf(err) == core.KindNotFound {
+		return nil
+	}
+	return err
+}
 
 // CleanEmail returns an address without the spaces around it, or an error when it isn’t one.
 func CleanEmail(e string) (string, error) {
@@ -93,7 +122,7 @@ func (s *Service) SkipAccount(ctx context.Context, hiddenIsLocal bool) (Person, 
 var errSetUp = core.Conflict("This install is already set up. Open it again.")
 
 func (s *Service) isNew(ctx context.Context) error {
-	_, err := s.store.Account(ctx)
+	_, err := s.Account(ctx)
 	if err == nil {
 		return errSetUp
 	}
@@ -178,22 +207,21 @@ func (s *Service) checkPassword(ctx context.Context, p Person, password, wrong s
 	return p, nil
 }
 
-// lock starts a change to who is there, so that two of them can't mix.
-func (s *Service) lock(ctx context.Context) (Account, error) {
-	a, err := s.store.Account(ctx)
-	if err != nil {
-		return a, err
+// lock starts a change to who is there with this owner, so that two of them can't mix.
+func (s *Service) lock(ctx context.Context, owner core.ID) (Account, error) {
+	if err := s.journal.Lock(ctx, owner); err != nil {
+		return Account{}, err
 	}
-	if err := s.journal.Lock(ctx, a.OwnerID); err != nil {
-		return a, err
-	}
-	return s.store.Account(ctx)
+	return s.Account(ctx)
 }
 
 // update changes a person.
 func (s *Service) update(ctx context.Context, id core.ID, fn func(ctx context.Context, p *Person) error) (p Person, err error) {
 	err = s.tx.InTx(ctx, func(ctx context.Context) error {
-		a, err := s.lock(ctx)
+		if p, err = s.store.Person(ctx, id); err != nil {
+			return err
+		}
+		a, err := s.lock(ctx, p.OwnerID)
 		if err != nil {
 			return err
 		}
@@ -260,9 +288,15 @@ func (s *Service) SetSignIn(ctx context.Context, v *LocalSignIn, hiddenIsLocal *
 	if v != nil && *v != Ask && *v != Skip {
 		return core.Invalid("Choose whether sign-in is on or off on the local network: ask or skip.")
 	}
+	if s.Teams {
+		return core.Forbidden("Everybody signs in here, on every network.")
+	}
 	return s.tx.InTx(ctx, func(ctx context.Context) error {
-		a, err := s.lock(ctx)
+		a, err := s.Account(ctx)
 		if err != nil {
+			return err
+		}
+		if a, err = s.lock(ctx, a.OwnerID); err != nil {
 			return err
 		}
 		owner, err := s.store.Person(ctx, a.OwnerID)
@@ -345,18 +379,21 @@ func (s *Service) setPassword(ctx context.Context, person core.ID, password stri
 // an hour. Without an address it is for the owner. Others that were made before keep working,
 // until one of them is used.
 func (s *Service) NewResetLink(ctx context.Context, email string) (string, error) {
-	a, err := s.store.Account(ctx)
-	if err != nil {
-		return "", err
-	}
-	var p Person
 	if email == "" {
-		if p, err = s.store.Person(ctx, a.OwnerID); err != nil {
+		if s.Teams {
+			return "", core.Invalid("Give an email address: each team has its own owner.")
+		}
+		a, err := s.store.Account(ctx)
+		if err != nil {
+			return "", err
+		}
+		p, err := s.store.Person(ctx, a.OwnerID)
+		if err != nil {
 			return "", err
 		}
 		return s.resetLink(ctx, p)
 	}
-	p, err = s.store.PersonByEmail(ctx, strings.TrimSpace(email))
+	p, err := s.store.PersonByEmail(ctx, strings.TrimSpace(email))
 	if core.KindOf(err) == core.KindNotFound {
 		return "", core.NotFound("Nobody here has that email address.")
 	}

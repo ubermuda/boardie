@@ -25,6 +25,10 @@ type Config struct {
 	// also when that is a public network.
 	OnlyLocal bool `env:"ONLY_LOCAL"`
 
+	// Teams is for a server that several teams share, each with its own owner and people.
+	// Nobody sees anything of another team, and new ones are added from the command line.
+	Teams bool `env:"TEAMS"`
+
 	// Files is where attachments go: a folder, or s3://bucket?region=...
 	Files         string `env:"FILES" envDefault:"/data/files"`
 	MaxUploadMB   int64  `env:"MAX_UPLOAD_MB" envDefault:"25"`
@@ -107,6 +111,9 @@ func (c *Config) Finish() error {
 	}
 	if c.MaxUploadMB < 1 || c.RequestsLimit < 1 {
 		return errors.New("the upload and request limits must be at least 1")
+	}
+	if c.Teams && c.OnlyLocal {
+		return fmt.Errorf("%sONLY_LOCAL can't be used with %sTEAMS, where everybody signs in", Prefix, Prefix)
 	}
 	if c.SMTP.Host != "" && c.SMTP.From == "" {
 		return fmt.Errorf("%sSMTP_FROM is needed to send email", Prefix)

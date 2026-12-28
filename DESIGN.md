@@ -58,6 +58,9 @@ feature does isn't design. If the reason for it isn't obvious, it gets a record 
 - ★ Figtree for all text. It comes with the app: nothing loads from elsewhere.
 - ★ A list's name sits in a small label in the list's color, never in a colored band
   across the full width of the list.
+- ★ The rest of the list has the same color, much paler than the label. A list without a color
+  stays see-through. The list is always lighter than the page in light, and darker than its cards
+  in dark, so both keep their edges.
 - ★ Every color carries a meaning. It stands for a board, a list, a person, an agent, the main
   action, a change, a success, or a problem.
 - ★ The accent color is dim, with low contrast to what is around it. The owner chose
@@ -515,6 +518,9 @@ sharp corner on the faces in comments was tried and dropped.
   opens. Its highlight shows on arrival. Moves made with the keyboard or the
   list dropdown glide too. A card that was dragged doesn't, because its move was
   already seen.
+- ★ A list doesn't scroll along with a card that is moved from its right-click menu, so that
+  you can go on where you were.
+- With the keyboard it does, because the focus stays on the card.
 - ★ A collapsed list shows that it takes the card held over it. It gets an outline and
   a stronger background in its own color, and the card in the hand shrinks so that
   it doesn't cover the list. After the drop the number of cards grows for a moment.

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Looks for known vulnerabilities in the code here and in the last published version.
-# Usage: scripts/vulnerabilities [go|npm|image]   (default: all three)
+# Usage: scripts/vulnerabilities [go|npm|image|zig]   (default: all)
 set -eu
 cd "$(dirname "$0")/.."
 published=${BOARDIE_IMAGE:-ghcr.io/ubermuda/boardie:latest}
@@ -9,7 +9,7 @@ failed=0
 check() { echo; echo "$1"; shift; "$@" || failed=1; }
 
 part=${1:-all}
-case $part in all | go | npm | image) ;; *) echo "Usage: scripts/vulnerabilities [go|npm|image]" >&2; exit 2 ;; esac
+case $part in all | go | npm | image | zig) ;; *) echo "Usage: scripts/vulnerabilities [go|npm|image|zig]" >&2; exit 2 ;; esac
 if [ "$part" = all ] || [ "$part" = go ]; then
 	# Only reports what the code can reach.
 	check "The server and the command line:" $go ./...
@@ -21,13 +21,22 @@ if [ "$part" = all ] || [ "$part" = npm ]; then
 	check "What builds the web app:" npm --prefix web audit --audit-level=high
 	check "What makes the types of the API:" npm --prefix web/tools audit --audit-level=high
 fi
+if [ "$part" = all ] || [ "$part" = zig ]; then
+	check "Newer versions of what the Zig server is built with:" node scripts/zig-libraries.mjs
+fi
 if [ "$part" = all ] || [ "$part" = image ]; then
 	docker pull -q "$published"
 	mkdir -p bin/published
 	container=$(docker create "$published")
 	docker cp -q "$container:/usr/local/bin/boardie" bin/published/boardie
 	docker rm "$container" >/dev/null
-	check "The program in $published:" $go -mode=binary bin/published/boardie
+	# It only knows programs in Go. For one in Zig, the next check sees the packages in the image, and
+	# nothing looks at the libraries inside the program.
+	if scripts/go version bin/published/boardie | grep -q ' go1'; then
+		check "The program in $published:" $go -mode=binary bin/published/boardie
+	else
+		echo "The program in $published isn't in Go, so it can't be checked here."
+	fi
 	check "The system around it:" docker run --rm "$(scripts/image trivy)" \
 		image --image-src remote --quiet --scanners vuln --pkg-types os --exit-code 1 --ignore-unfixed "$published"
 fi

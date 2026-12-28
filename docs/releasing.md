@@ -52,6 +52,8 @@ the [Actions page](https://github.com/ubermuda/boardie/actions/workflows/release
 - Every Monday, [Known vulnerabilities](https://github.com/ubermuda/boardie/actions/workflows/vulnerabilities.yml)
   checks the code and the last published version. `just vulnerabilities` does the same here.
   If only the published version fails, the fix is already in `main` and needs a release.
+  It also fails when a library inside the Zig server, on the branch `zig-server`, has a newer version.
+  To update one, change its address and checksum in `experiments/languages/zig/libraries`.
 - Dependabot opens one pull request a week with all new versions, except new major ones.
   Versions are pinned in `Dockerfile`, `demo/Dockerfile`, `.github/tools/Dockerfile`, the
   workflows, and the lock files. Three aren't seen by Dependabot: GoReleaser in

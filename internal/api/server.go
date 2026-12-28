@@ -63,6 +63,7 @@ type Server struct {
 	requests  *httprate.RateLimiter
 	persons   *httprate.RateLimiter // everything of one person, see limit
 	turns     room.Lanes            // see turn
+	arriving  room.Lanes
 	streams   room.Lanes
 	asking    *httprate.RateLimiter // agents that ask to connect
 	huma      huma.API
@@ -93,6 +94,7 @@ func New(d Deps) *Server {
 	s.persons = httprate.NewRateLimiter(4*d.Config.RequestsLimit, time.Minute, tooMany, httprate.WithResponseHeaders(httprate.ResponseHeaders{RetryAfter: "Retry-After"}))
 	s.asking = httprate.NewRateLimiter(30, time.Minute, tooMany)
 	s.turns = room.Lanes{Most: 32, Wait: 15 * time.Second, Full: core.Busy("You’re asking for too much at the same time. Wait a moment and try again.")}
+	s.arriving = room.Lanes{Most: 32 << 20, Wait: s.turns.Wait, Full: s.turns.Full}
 	s.streams = room.Lanes{Most: 200, Full: core.TooMany("You’re following the changes in too many places already. Close some of them.")}
 	return s
 }
@@ -257,8 +259,9 @@ func (s *Server) limit(next http.Handler) http.Handler {
 const answerTime = 2 * time.Minute
 
 // turn lets each person have some requests under way at a time, because an answer is in memory
-// until it is read. Files aren't, and take as long as they need. Live updates have a limit of
-// their own.
+// until it is read. What somebody sends is in memory too, and counts by its size, so that a slow
+// connection doesn't keep their other browsers waiting. Files aren't, and take as long as they
+// need. Live updates have a limit of their own.
 func (s *Server) turn(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		a, at := visitor(r.Context()).Actor, r.URL.Path
@@ -266,7 +269,14 @@ func (s *Server) turn(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		leave, err := s.turns.Enter(r.Context(), room.Whose(a), 1)
+		lanes, n := &s.turns, int64(1)
+		if r.ContentLength != 0 {
+			lanes, n = &s.arriving, 1<<20 // the most that is read, when it doesn't say how much it is
+			if r.ContentLength > 0 {
+				n = min(max(r.ContentLength, 16<<10), n)
+			}
+		}
+		leave, err := lanes.Enter(r.Context(), room.Whose(a), n)
 		if err != nil {
 			s.refuse(w, err)
 			return

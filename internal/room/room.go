@@ -1,6 +1,6 @@
 // Package room keeps large answers from using up the memory of the server. Whoever is
-// about to read much says so first, and waits while they, or all agents together, have too
-// much already. See ADR-020.
+// about to read much says so first, and waits while they have too much already. See
+// ADR-020.
 package room
 
 import (
@@ -9,13 +9,11 @@ import (
 	"sync"
 	"time"
 
-	"golang.org/x/sync/semaphore"
-
 	"github.com/ubermuda/boardie/internal/core"
 )
 
 const (
-	// all is what large answers can take together for one person, and for all agents.
+	// all is what large answers can take together for one person, and as much for their agents.
 	all = 192 << 20
 	// each is what one byte takes while it is made into an answer: there are several
 	// copies, some of them longer. The most we measured is 18.
@@ -32,15 +30,11 @@ var (
 
 var errBusy = core.Busy("The server is busy with other large answers. Wait a moment and try again.")
 
-// Room is the memory that the answers of one server share.
-type Room struct {
-	left *semaphore.Weighted
-	// Each person has as much for themselves, so they only ever wait for what they asked for.
-	own Lanes
-}
+// Room is the memory for the answers of one server.
+type Room struct{ own Lanes }
 
 func New() *Room {
-	return &Room{left: semaphore.NewWeighted(all), own: Lanes{Most: all, Wait: patience, Full: errBusy}}
+	return &Room{Lanes{Most: all, Wait: patience, Full: errBusy}}
 }
 
 // share is what one request has.
@@ -84,7 +78,8 @@ func Take(ctx context.Context, size int64) error {
 		return nil
 	}
 	n := min(size*each, all)
-	leave, err := s.room.take(ctx, n)
+	a, _ := core.ActorFrom(ctx) // strangers can't read much, and share a lane
+	leave, err := s.room.own.Enter(ctx, Whose(a), n)
 	if err != nil {
 		return err
 	}
@@ -97,19 +92,4 @@ func Take(ctx context.Context, size int64) error {
 	s.leave = append(s.leave, leave)
 	s.out.SetWriteDeadline(time.Now().Add(transfer))
 	return nil
-}
-
-func (m *Room) take(ctx context.Context, n int64) (leave func(), err error) {
-	if a, err := core.ActorFrom(ctx); err == nil && !a.Automated() {
-		return m.own.Enter(ctx, Whose(a), n) // people never wait for agents, or for each other
-	}
-	wait, cancel := context.WithTimeout(ctx, patience)
-	defer cancel()
-	if m.left.Acquire(wait, n) != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return nil, errBusy
-	}
-	return func() { m.left.Release(n) }, nil
 }

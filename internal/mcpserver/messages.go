@@ -2,16 +2,14 @@ package mcpserver
 
 import (
 	"bufio"
-	"context"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"time"
 
-	"golang.org/x/sync/semaphore"
-
 	"github.com/ubermuda/boardie/internal/core"
+	"github.com/ubermuda/boardie/internal/room"
 )
 
 // MCP has no way to send a file in pieces: it is in memory as a whole, a few times over
@@ -22,7 +20,7 @@ const (
 	mostBody = mostFile*4/3 + 256<<10 // the same file as base64, and what is around it
 	least    = 64 << 10               // a message this small never waits
 
-	// What all agents together can send at once.
+	// What the agents of one person can send at once.
 	allBodies = 4 * mostBody
 )
 
@@ -37,7 +35,7 @@ var errBusy = core.Busy("Other large messages are being sent right now. Wait a m
 // limit keeps large messages from agents from using up the memory. What they get back
 // is counted in the room package.
 func limit(next http.Handler) http.Handler {
-	bodies := semaphore.NewWeighted(allBodies)
+	bodies := &room.Lanes{Most: allBodies, Wait: patience, Full: errBusy}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		size := r.ContentLength
 		if size > mostBody {
@@ -49,15 +47,14 @@ func limit(next http.Handler) http.Handler {
 			size = mostBody
 		}
 		if size > least {
-			ctx, cancel := context.WithTimeout(r.Context(), patience)
-			err := bodies.Acquire(ctx, size)
-			cancel()
+			a, _ := core.ActorFrom(r.Context())
+			leave, err := bodies.Enter(r.Context(), room.Whose(a), size)
 			if err != nil {
 				w.Header().Set("Retry-After", "5")
 				http.Error(w, errBusy.Error(), http.StatusServiceUnavailable)
 				return
 			}
-			defer bodies.Release(size)
+			defer leave()
 			http.NewResponseController(w).SetReadDeadline(time.Now().Add(transfer))
 		}
 		// Several calls in one message are from a version of the protocol that isn't

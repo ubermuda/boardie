@@ -48,26 +48,18 @@ func TestTake(t *testing.T) {
 	everything(t, m)
 }
 
-// Whoever uses the app never waits for agents.
-func TestPeopleDontWait(t *testing.T) {
-	m := New()
-	if !m.left.TryAcquire(all) {
-		t.Fatal("it isn't empty")
-	}
-	m.Share(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		if err := Take(core.WithActor(r.Context(), core.Actor{OwnerID: "0198c0de-1111-7000-8000-000000000001", PersonID: "0198c0de-1111-7000-8000-000000000001"}), 1<<20); err != nil {
-			t.Error(err)
-		}
-	})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
-}
-
 func everything(t *testing.T, m *Room) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	if m.left.Acquire(ctx, all) != nil {
-		t.Fatal("something is still held")
+	for range 500 {
+		m.own.mu.Lock()
+		n := len(m.own.all)
+		m.own.mu.Unlock()
+		if n == 0 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
+	t.Fatal("something is still held")
 }
 
 // Work can go on for a moment after its request ended.
@@ -127,7 +119,8 @@ func TestPeopleWaitForThemselves(t *testing.T) {
 		})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
 		return err
 	}
-	sam, linda := core.Actor{OwnerID: "sam", PersonID: "sam"}, core.Actor{PersonID: "linda"}
+	sam, linda := core.Actor{OwnerID: "sam", PersonID: "sam"}, core.Actor{OwnerID: "linda", PersonID: "linda"}
+	bot := func(a core.Actor) core.Actor { a.AgentID = "bot of " + a.PersonID; return a }
 	if err := ask(sam, func() {
 		if err := ask(sam, nil); err != errBusy {
 			t.Errorf("got %v", err)
@@ -135,13 +128,15 @@ func TestPeopleWaitForThemselves(t *testing.T) {
 		if err := ask(linda, nil); err != nil {
 			t.Errorf("linda waits for sam: %v", err)
 		}
-		if err := ask(core.Actor{OwnerID: "sam", PersonID: "sam", AgentID: "bot"}, nil); err != nil {
+		if err := ask(bot(sam), func() {
+			if err := ask(bot(linda), nil); err != nil {
+				t.Errorf("linda’s agent waits for sam’s: %v", err)
+			}
+		}); err != nil {
 			t.Errorf("an agent waits for its person: %v", err)
 		}
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if len(m.own.all) != 0 {
-		t.Fatal("something is still held")
-	}
+	everything(t, m)
 }

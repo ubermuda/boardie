@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ubermuda/boardie/internal/core"
 )
 
 func TestRoomForMessages(t *testing.T) {
@@ -14,10 +16,11 @@ func TestRoomForMessages(t *testing.T) {
 	t.Cleanup(func() { patience = before })
 	inside, leave := make(chan bool), make(chan bool)
 	h := limit(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { inside <- true; <-leave }))
+	person := core.ID("sam")
 	send := func(size int64) *httptest.ResponseRecorder {
 		w, r := httptest.NewRecorder(), httptest.NewRequest("POST", "/mcp", strings.NewReader("{}"))
 		r.ContentLength = size
-		h.ServeHTTP(w, r)
+		h.ServeHTTP(w, r.WithContext(core.WithActor(r.Context(), core.Actor{OwnerID: person, PersonID: person, AgentID: "bot"})))
 		return w
 	}
 	if w := send(mostBody + 1); w.Code != http.StatusRequestEntityTooLarge || !strings.Contains(w.Body.String(), "boardie file add") {
@@ -33,7 +36,10 @@ func TestRoomForMessages(t *testing.T) {
 	}
 	go send(100) // small ones never wait
 	<-inside
-	for range allBodies/mostBody + 1 {
+	person = "linda" // and neither do the agents of others
+	go send(mostBody)
+	<-inside
+	for range allBodies/mostBody + 2 {
 		leave <- true
 	}
 }

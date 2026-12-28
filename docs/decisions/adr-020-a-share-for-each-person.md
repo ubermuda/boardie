@@ -25,10 +25,10 @@ wait for agents. When a share is used up, only that person or their agents wait,
 answer is to try again.
 
 - **Memory:** whoever is about to read much text or a file first asks the database how much it
-  is, and takes that much room. Each person has 192 MB. All agents of the server share another
-  192 MB. The room is free when the answer is sent, which can take 2 minutes at most. Under
-  16 KB, nothing is counted.
-- **Requests under way:** 32 at a time, and 200 live updates.
+  is, and takes that much room from 192 MB. The room is free when the answer is sent, which can
+  take 2 minutes at most. Under 16 KB, nothing is counted.
+- **Requests under way:** 32 at a time that only read, 32 MB of changes that are being sent,
+  17 MB of messages over MCP, and 200 live updates.
 - **Searches:** 2 at a time, because each reads all cards that somebody can see.
 - **Requests a minute:** four times `BOARDIE_REQUESTS_PER_MINUTE` for a person with all their
   browsers and agents. Each browser and agent still has its own limit.
@@ -48,7 +48,8 @@ of it.
   the same answer.
 - Counting requests instead of bytes: one large answer can take as much as a thousand
   others, so the limit would be too low for one or too high for the other.
-- One limit on memory for all people together: whoever fills it keeps everybody else waiting.
+- One limit on memory for everybody, or for all agents: whoever fills it keeps everybody else
+  waiting.
 - Settings for each of these: they are far above what normal use needs.
 
 ## What follows

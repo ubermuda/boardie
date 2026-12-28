@@ -38,6 +38,7 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [ADR-023](adr-023-seats.md) | Only a hosted beta has seats, and invites for everybody |
 | [ADR-024](adr-024-paused-teams.md) | A paused team is nobody, until it is resumed |
 | [ADR-026](adr-026-admin-page.md) | The admin page for the hosted beta is a separate program |
+| [ADR-027](adr-027-first-download.md) | The first download has only what the first screen needs |
 
 ## Product
 

@@ -239,7 +239,7 @@ includes the font.
 
 The times are with PostgreSQL. SQLite takes about as long or less. The checks fail when
 an answer takes more than 50 ms, the server uses more than 100 MB, or the browser
-downloads more than 76 KB to show a board.
+downloads more than 70 KB to show a board.
 
 ## Work on it
 

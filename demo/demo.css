@@ -1,5 +1,5 @@
 /* Hides what the demo turns off, and says what this is. */
-.top > a:not(.home), .top > .mine, .newsat, .addl, .file, .bm > .bn svg, .lh > .ico[aria-label^="Options"] { display: none !important }
+.top > a:not(.home), .ends > a, .ends > .mine, .newsat, .addl, .file, .bm > .bn svg, .lh > .ico[aria-label^="Options"] { display: none !important }
 /* Hidden, except for what is in them, so that the keyboard can't reach them either. */
 .bm > .bn, .top .home { pointer-events: none; visibility: hidden } .bn > span, .home > .logo { visibility: visible } .home > :not(.logo) { display: none }
 /* The key B still opens the boards, but the rest of that menu is turned off. */
@@ -12,3 +12,5 @@
 .demo > * { white-space: nowrap }
 .demo p { margin: 0; padding: 10px 14px } .demo a { padding: 10px 14px; border-left: 1px solid #fff3; color: #fff; font-weight: 600; text-decoration: none }
 @media (max-width: 700px) { .with { display: none !important } .demo span { display: none } .demo { font-size: 13px } .demo p, .demo a { padding: 10px } }
+/* A phone has the bar at the bottom. */
+@media (max-width: 680px) { .demo { bottom: calc(66px + max(0px, env(safe-area-inset-bottom) - 12px)) } }

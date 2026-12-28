@@ -31,7 +31,7 @@ export function Me({ here, soon }: { here: 'page' | undefined; soon: () => void 
   return <>
     <button class="mine" ref={button} aria-label={`${person!.name}, you`} data-tip={person!.name} aria-haspopup="menu" aria-expanded={!!open} aria-current={here} onPointerEnter={soon} onClick={(e) => setOpen({ keys: !e.detail })}><Mug p={person!} class="s28" /></button>
     {r && <div class="veil" onClick={(e) => { if (e.target === e.currentTarget) close() }}>
-      <Menu x={r.right - 232} other={r.right} y={r.bottom + 6} width={232} label="You" take={open.keys || 'menu'} close={close}>
+      <Menu x={r.right - 232} other={r.right} y={r.bottom + 6} above={r.top - 6} width={232} label="You" take={open.keys || 'menu'} close={close}>
         <div class="whoami"><Mug p={person!} class="s40" /><div><div class="strong">{person!.name}</div><div class="hint">{picks ? 'On this device' : 'Signed in'}</div></div></div>
         <a class="item" role="menuitem" data-apart href="/settings" aria-current={here} onClick={close}><Cog />Settings</a>
         <button class="item" role="menuitem" onClick={() => { close(); leave() }}>{picks ? <><Switch />Switch person</> : <><Out />Sign out</>}</button>

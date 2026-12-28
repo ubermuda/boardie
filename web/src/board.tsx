@@ -282,16 +282,19 @@ function NewList({ board, close, again }: { board: string; close: () => void; ag
   )
 }
 
+/** Whether the window to share the board is open. */
+const sharing = signal(false)
+
 /** The board's name in the bar, with its menu. */
 export function BoardMenu({ id }: { id: string }) {
   const shown = shownBoard(id).value, b = shown?.board
-  const [open, setOpen] = useState(false), [sharing, share] = useState(false)
+  const [open, setOpen] = useState(false)
   if (!b) return null
-  const admin = shown.role === 'admin', rest = others(shown.people)
-  return <>
+  const admin = shown.role === 'admin'
+  return (
     <div class="bm">
       <button class="bn" data-tip={admin ? 'Board settings' : 'About this board'} aria-expanded={open} onClick={() => setOpen(!open)}><span>{b.name}</span>{!reads() && <Cog />}</button>
-      {open && <Pop close={() => setOpen(false)} style="left:0;width:272px">
+      {open && <Pop close={() => setOpen(false)}>
         {admin && <><label class="l" for="bname">Board name</label>
         <Edit id="bname" held={id} value={b.name} maxLength={200} save={(name) => updateBoard(id, { name })} />
         <label class="l" for="bcode" style="margin-top:14px">Code<State id={'code:' + id} /></label>
@@ -299,15 +302,25 @@ export function BoardMenu({ id }: { id: string }) {
         <p class="hint" id="bcodeh" style="margin:6px 0 0">Cards are {b.code || 'HOME'}-1, {b.code || 'HOME'}-2, and so on. After a change, old links keep working.</p>
         <p class="lab" style="margin-top:14px">Color</p>
         <div class="sws wide">{boardColors.map((c) => <button key={c} class="sw" data-c={c} style="background:var(--t)" aria-label={c} aria-pressed={b.color === c} onClick={() => updateBoard(id, { color: c })} />)}</div></>}
-        <button class="item" onPointerEnter={Share.preload} onClick={() => { setOpen(false); share(true) }}>{admin ? <><Give />Share</> : <><Group />Who is on this board</>}</button>
+        <button class="item" onPointerEnter={Share.preload} onClick={() => { setOpen(false); sharing.value = true }}>{admin ? <><Give />Share</> : <><Group />Who is on this board</>}</button>
         <button class="item" onClick={() => { setOpen(false); if (!recent.value) recall() }}><Past />Recent changes</button>
         {admin && <button class="item" onClick={() => { setOpen(false); question.value = { title: `Archive ${b.name}?`, text: 'The board leaves your boards, with everything on it. You can bring it back from the archive.', label: 'Archive', safe: true, yes: () => { history.pushState({ inApp: true }, '', '/'); dispatchEvent(new PopStateEvent('popstate')); archiveBoard(id) } } }}><Box />Archive this board</button>}
       </Pop>}
     </div>
+  )
+}
+
+/** Who else is on the board, on the other side of the bar. */
+export function BoardPeople({ id }: { id: string }) {
+  const shown = shownBoard(id).value
+  useEffect(() => () => { sharing.value = false }, [])
+  if (!shown) return null
+  const rest = others(shown.people)
+  return <>
     <State id={id} />
-    {rest.length > 0 && <button class="with" aria-label={`Shared with ${names(rest.map((p) => p.name))}`} data-tip={`Shared with ${names(rest.map((p) => p.name))}`} onPointerEnter={Share.preload} onClick={() => share(true)}><Heads people={rest} /></button>}
+    {rest.length > 0 && <button class="with" aria-label={`Shared with ${names(rest.map((p) => p.name))}`} data-tip={`Shared with ${names(rest.map((p) => p.name))}`} onPointerEnter={Share.preload} onClick={() => { sharing.value = true }}><Heads people={rest} /></button>}
     {reads() && <span class="tag" role="img" aria-label="Read-only"><Look /><span>Read-only</span></span>}
-    {sharing && <Share id={id} close={() => share(false)} />}
+    {sharing.value && <Share id={id} close={() => { sharing.value = false }} />}
   </>
 }
 

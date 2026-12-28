@@ -59,7 +59,7 @@ function Boards({ board, at, keys, close, leave }: { board: string | undefined; 
   useEffect(watchBoards, [])
   return (
     <div class="veil" onClick={(e) => { if (e.target === e.currentTarget) close() }}>
-      <Menu x={r.left} y={r.bottom + 6} label="Boards" take={keys || 'menu'} close={close}>
+      <Menu x={r.left} y={r.bottom + 6} above={r.top - 6} label="Boards" take={keys || 'menu'} close={close}>
         {all.length > 0 && <><div class="some">{all.map((b) => {
           const early = () => { loadBoard(b.id).catch(() => {}) }
           return <a key={b.id} class="item" role="menuitem" href={boardPath(b.id)} data-first={b.id === next ? '' : undefined} aria-current={b.id === board ? 'page' : undefined} onClick={leave} onPointerEnter={early} onFocus={early}><span class="dot" data-c={b.color} /><span class="cut">{b.name}</span></a>

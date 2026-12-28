@@ -78,35 +78,45 @@ function keep(row: HTMLElement): () => void {
 /** A card, where it was, and the ones before and after it. */
 type Seen = [Element, number, Element | null, Element | null]
 
-const anchors = CSS.supports('overflow-anchor', 'auto')
-
 /**
  * The cards of a list. What somebody is reading stays where it is when a card
- * above it comes or goes. Browsers do that themselves, except some that this is for.
+ * above it comes, goes, or moves. Browsers have scroll anchoring for that, but
+ * Safari's often misses, so it is off until this is done.
  */
 export class Cards extends Component<{ children: ComponentChildren }> {
   box: HTMLElement | null = null
+  frame = 0
 
-  override getSnapshotBeforeUpdate(): Seen[] | null {
-    const box = this.box!
-    if (anchors || !box.scrollTop || drag.peek()) return null
+  override getSnapshotBeforeUpdate(): { from: number; seen: Seen[] } | null {
+    const box = this.box!, from = box.scrollTop
+    if (!from || drag.peek()) return null
     const top = box.getBoundingClientRect().top, seen: Seen[] = []
     for (const x of box.children) {
       const r = x.getBoundingClientRect()
       if (r.bottom > top) seen.push([x, r.top, x.previousElementSibling, x.nextElementSibling])
       if (seen.length === 3) break // the first may be the one that goes, or moves
     }
-    return seen
+    box.style.overflowAnchor = 'none'
+    return { from, seen }
   }
 
-  override componentDidUpdate(_: unknown, __: unknown, seen: Seen[] | null) {
-    const here = seen?.filter(([x]) => x.parentNode === this.box)
+  override componentDidUpdate(_: unknown, __: unknown, was: { from: number; seen: Seen[] } | null) {
+    if (!was) return
+    const box = this.box!, here = was.seen.filter(([x]) => x.parentNode === box)
     // A card that moved within the list has other neighbors on both sides. The others keep at least one.
-    const kept = here?.find(([x, , prev, next]) => x.previousElementSibling === prev || x.nextElementSibling === next) ?? here?.[0]
-    if (!kept) return
-    const hold = () => { if (this.box) this.box.scrollTop += kept[0].getBoundingClientRect().top - kept[1] }
-    hold()
-    requestAnimationFrame(hold) // a new card only has a guessed height until it is drawn
+    const kept = here.find(([x, , prev, next]) => x.previousElementSibling === prev || x.nextElementSibling === next) ?? here[0]
+    let at = box.scrollTop
+    const hold = () => {
+      // Somebody scrolls, or the form for a new card did.
+      if (!kept || box.scrollTop !== at) return
+      box.scrollTop += kept[0].getBoundingClientRect().top - kept[1]
+      at = box.scrollTop
+    }
+    if (at <= was.from) hold()
+    else at = NaN
+    cancelAnimationFrame(this.frame)
+    // A new card only has a guessed height until it is drawn.
+    this.frame = requestAnimationFrame(() => { hold(); this.frame = requestAnimationFrame(() => { hold(); box.style.overflowAnchor = '' }) })
   }
 
   override render() { return <div class="cards" ref={(el) => { this.box = el }}>{this.props.children}</div> }

@@ -37,10 +37,10 @@ type Hub struct {
 
 type topic struct {
 	mu     sync.Mutex
-	events []core.Event  // the most recent ones, without holes
-	last   int64         // sequence number of the newest event seen
-	wake   chan struct{} // closed when events arrive
-	again  *time.Timer   // when to try again after an error, see pull
+	events []core.Event // the most recent ones, without holes
+	last   int64        // sequence number of the newest event seen
+	again  *time.Timer  // when to try again after an error, see pull
+	readers
 }
 
 func NewHub(j core.Journal, f core.Feed) *Hub {
@@ -96,7 +96,7 @@ func (h *Hub) notify(ctx context.Context, owner core.ID, seq int64) {
 	h.mu.Lock()
 	t, ok := h.topics[owner]
 	if !ok {
-		t = &topic{last: seq - 1, wake: make(chan struct{})}
+		t = newTopic(seq - 1)
 		h.topics[owner] = t
 	}
 	h.mu.Unlock()
@@ -136,14 +136,16 @@ func (h *Hub) load(ctx context.Context, owner core.ID, t *topic) error {
 		t.mu.Lock()
 		if !ok {
 			t.events = nil
+			t.missed(last + 1)
 		}
 		t.events = append(forget(t.events, events), events...)
 		if n := tooMany(t.events); n > 0 {
 			t.events = append([]core.Event(nil), t.events[n:]...)
 		}
 		t.last = events[len(events)-1].Seq
-		close(t.wake)
-		t.wake = make(chan struct{})
+		for _, e := range events {
+			t.wake(e)
+		}
 		t.mu.Unlock()
 		for _, e := range events {
 			for _, fn := range h.handlers {
@@ -210,50 +212,7 @@ func (h *Hub) topic(ctx context.Context, owner core.ID) (*topic, error) {
 	if t, ok := h.topics[owner]; ok {
 		return t, nil
 	}
-	t = &topic{last: last, wake: make(chan struct{})}
+	t = newTopic(last)
 	h.topics[owner] = t
 	return t, nil
-}
-
-// Next returns the events after seq, waiting until there is one. ok is false
-// when events after seq are no longer kept, and the reader must start over.
-func (h *Hub) Next(ctx context.Context, owner core.ID, after int64) (events []core.Event, ok bool, err error) {
-	t, err := h.topic(ctx, owner)
-	if err != nil {
-		return nil, false, err
-	}
-	for {
-		t.mu.Lock()
-		last, wake := t.last, t.wake
-		var held []core.Event
-		if n := len(t.events); n > 0 && t.events[0].Seq <= after+1 && after < last {
-			held = t.events[after+1-t.events[0].Seq:]
-		}
-		t.mu.Unlock()
-		if len(held) > 0 {
-			return held, true, nil
-		}
-		if after < last {
-			events, ok, err := h.journal.Since(ctx, owner, after, batch, batchSize)
-			if err != nil || len(events) > 0 || !ok {
-				return events, ok, err
-			}
-		}
-		if after > last {
-			// The reader is ahead, for example after a backup was restored. The
-			// database knows better than this process, which may be behind.
-			now, err := h.journal.LastSeq(ctx, owner)
-			if err != nil {
-				return nil, false, err
-			}
-			if after > now {
-				return nil, false, nil
-			}
-		}
-		select {
-		case <-ctx.Done():
-			return nil, false, ctx.Err()
-		case <-wake:
-		}
-	}
 }

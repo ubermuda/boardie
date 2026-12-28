@@ -98,10 +98,18 @@ func (s *Server) stream(ctx context.Context, w http.ResponseWriter, a core.Actor
 	}
 	// Somebody can be put on a board or taken off it at any time. An event says so, and is
 	// always before the ones that depend on it.
+	f, err := s.Hub.Follow(ctx, a.OwnerID, a.PersonID, board, after)
+	if err != nil {
+		return
+	}
+	defer f.Close()
 	var on map[core.ID]bool
 	look := func() bool {
-		on, err = s.Boards.Sees(ctx, a.PersonID)
-		return err == nil
+		if on, err = s.Boards.Sees(ctx, a.PersonID); err != nil {
+			return false
+		}
+		f.See(on)
+		return true
 	}
 	sees := func(board core.ID) bool { return on[board] }
 	if !look() {
@@ -115,13 +123,9 @@ func (s *Server) stream(ctx context.Context, w http.ResponseWriter, a core.Actor
 	}
 	// told are the signs that the reader has. Only what is different is sent.
 	told := map[live.SignKey]core.Sign{}
-	var signs context.Context
 	signed := func() bool {
-		all, changed := s.Signs.Now()
-		signs = changed
-		shown := func(is core.Sign) bool {
-			return sees(is.BoardID) && (board == "" || is.BoardID == board) && !a.Ref().Is(is.Who)
-		}
+		all := s.Signs.On(func(b core.ID) bool { return sees(b) && (board == "" || b == board) })
+		shown := func(is core.Sign) bool { return !a.Ref().Is(is.Who) }
 		say := func(is core.Sign) bool {
 			b, err := json.Marshal(is)
 			return err == nil && send("event: working\ndata: %s\n\n", b)
@@ -168,10 +172,9 @@ func (s *Server) stream(ctx context.Context, w http.ResponseWriter, a core.Actor
 			return
 		}
 		wait, cancel := context.WithDeadline(ctx, said.Add(s.Heartbeat))
-		unhook, unsign := context.AfterFunc(access, cancel), context.AfterFunc(signs, cancel)
-		events, ok, err := s.Hub.Next(wait, a.OwnerID, after)
+		unhook := context.AfterFunc(access, cancel)
+		events, ok, err := f.Next(wait)
 		unhook()
-		unsign()
 		woken := wait.Err() != nil
 		cancel()
 		if ctx.Err() != nil {
@@ -190,6 +193,7 @@ func (s *Server) stream(ctx context.Context, w http.ResponseWriter, a core.Actor
 			if after, err = s.Journal.LastSeq(ctx, a.OwnerID); err != nil || !send("event: reset\ndata: {\"seq\":%d}\n\n", after) {
 				return
 			}
+			f.Restart(after)
 			// What isn't kept any more may have been about the reader, or about who is on a board.
 			if !check() || !look() {
 				return
@@ -201,19 +205,15 @@ func (s *Server) stream(ctx context.Context, w http.ResponseWriter, a core.Actor
 			events = nil // the reader starts over from the number in the reset
 		}
 		for _, e := range events {
-			after = e.Seq
-			switch e.Type {
-			case "board.created", "board.shared", "board.removed":
-				if !look() {
-					return
-				}
-			}
-			// This may have been about the reader itself.
-			if (strings.HasPrefix(e.Type, "agent.") || e.Type == "person.removed") && !check() {
+			if e.Moves(a.PersonID) && !look() {
 				return
 			}
 			if !e.For(a.PersonID, sees) {
 				continue
+			}
+			// This may have been about the reader itself.
+			if (strings.HasPrefix(e.Type, "agent.") || e.Type == "person.removed") && !check() {
+				return
 			}
 			// Agents and scripts only follow boards.
 			if a.Automated() && e.BoardID == "" {

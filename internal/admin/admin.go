@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/netip"
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -259,6 +260,18 @@ func (t team) In() (n int) {
 // Nearly full, so that somebody has to do something soon.
 func (t team) FilesFull() bool { return percent(t.Files, t.MostFiles) >= 95 }
 func (t team) TextFull() bool  { return percent(t.Text, t.MostText) >= 95 }
+
+// plain is what a shell reads as nothing but text. An email address can have a ; or a $ in it.
+var plain = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+@-]*$`)
+
+// Command deletes the team, once it is run with --yes.
+func (t team) Command() string {
+	who := t.First().Email
+	if !plain.MatchString(who) {
+		who = string(t.Owner)
+	}
+	return "boardie delete-team " + who
+}
 
 // By is the name of whoever invited somebody.
 func (t team) By(p access.Person) string {

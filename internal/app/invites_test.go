@@ -276,7 +276,14 @@ func TestTerms(t *testing.T) {
 	}
 	same(t, at(ann).Terms.Changed, false)
 	same(t, at(bob).Terms.Changed, true)
+	// Whoever doesn't agree can take their data and leave.
+	if a := bob.download()["account.json"]; !strings.Contains(a, `"version": "2027-01-01"`) || strings.Contains(a, "2027-06-01") {
+		t.Error(a)
+	}
 	same(t, accepted(), "2027-01-01 2027-01-01 2027-06-01")
+	bob.ok("POST", "/api/v1/me/delete", obj{}, nil)
+	bob.want("signed-out")
+	same(t, accepted(), "2027-01-01 2027-06-01")
 }
 
 func TestTermsNeedTeams(t *testing.T) {

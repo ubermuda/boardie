@@ -281,3 +281,16 @@ func TestAcceptedTerms(t *testing.T) {
 		t.Fatal(text)
 	}
 }
+
+// The command is made to be pasted into a shell.
+func TestDeleteCommand(t *testing.T) {
+	p := open(t)
+	linda := p.team("Linda")
+	p.has("/teams/"+string(linda.ID), "boardie delete-team linda@example.com<")
+	for _, wrong := range []string{"a;reboot@example.com", "$(reboot)@example.com", "`reboot`@example.com", "--yes@example.com", "a b@example.com", ""} {
+		v := team{Team: access.Team{Owner: "7", People: []access.Person{{Email: wrong}}}}
+		if got := v.Command(); got != "boardie delete-team 7" {
+			t.Error(wrong, got)
+		}
+	}
+}

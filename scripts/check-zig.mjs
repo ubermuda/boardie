@@ -11,7 +11,6 @@ import { build, zigTests } from './servers.mjs'
 // Go's tests that say nothing about the Zig server.
 const goOnly = [
   'TestKnownBrowsersHaveTheirOwnAttempts', // reads the log of the Go program
-  'TestUploadsAreCheckedFirst', // small files are read before they are refused, see experiments/languages/README.md
 ]
 const secondServer = 'TestUpdateMessage' // needs a second server on one SQLite file
 const repo = resolve(import.meta.dirname, '..'), tests = join(repo, 'experiments/languages')

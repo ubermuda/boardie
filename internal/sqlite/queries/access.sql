@@ -146,3 +146,12 @@ DELETE FROM paused_teams WHERE owner_id = sqlc.arg(owner_id);
 
 -- name: TeamPause :one
 SELECT * FROM paused_teams WHERE owner_id = sqlc.arg(owner_id);
+
+-- name: PausedTeams :many
+SELECT * FROM paused_teams;
+
+-- name: Everybody :many
+SELECT * FROM people WHERE removed_at IS NULL ORDER BY created_at, id;
+
+-- name: EveryAgent :many
+SELECT * FROM agents ORDER BY created_at, id;

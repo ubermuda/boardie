@@ -63,6 +63,11 @@ build version=version: web
         -e GOOS={{ if os() == "macos" { "darwin" } else { os() } }} -e GOARCH={{ if arch() == "aarch64" { "arm64" } else { "amd64" } }} \
         {{go}} go build -trimpath -buildvcs=false -ldflags "-s -w -X github.com/ubermuda/boardie/internal/build.Version={{version}} -X github.com/ubermuda/boardie/internal/build.Commit={{commit}}" -o bin/boardie ./cmd/boardie
 
+# Make the admin page for a hosted beta in bin/admin, see cmd/admin/README.md
+admin goos=(if os() == "macos" { "darwin" } else { os() }) goarch=(if arch() == "aarch64" { "arm64" } else { "amd64" }):
+    docker run --rm -v "$PWD":/src -w /src -v boardie-gomod:/go/pkg/mod -v boardie-gocache:/root/.cache/go-build -e CGO_ENABLED=0 -e GOOS={{goos}} -e GOARCH={{goarch}} \
+        {{go}} go build -trimpath -buildvcs=false -ldflags "-s -w -X github.com/ubermuda/boardie/internal/build.Version={{version}} -X github.com/ubermuda/boardie/internal/build.Commit={{commit}}" -o bin/admin ./cmd/admin
+
 # Build the command line tool for this computer and put it in ~/.local/bin
 install-cli to="~/.local/bin" version=version:
     docker run --rm -v "$PWD":/src -w /src -v boardie-gomod:/go/pkg/mod -v boardie-gocache:/root/.cache/go-build -e CGO_ENABLED=0 \

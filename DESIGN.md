@@ -804,6 +804,14 @@ sharp corner on the faces in comments was tried and dropped.
 - The light look is written on each element, because some mail apps drop the styles at the
   top. The dark look is only there, so those apps show the light one.
 
+## Admin page
+
+- The page for whoever runs the hosted beta has the colors, buttons, and boxes of Boardie, but
+  no board behind it.
+- Each page starts with what matters as its title: "34 seats left", "One thing to look at".
+- A red dot next to *Health* shows on every page when something is wrong.
+- What can't be undone has no button, only the command to run on the server.
+
 ## Words
 
 - Short, plain sentences. Say "agents and scripts" and "key", never identity, token,

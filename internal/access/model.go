@@ -130,6 +130,11 @@ type Store interface {
 	PauseTeam(ctx context.Context, owner core.ID, p Pause) error
 	ResumeTeam(ctx context.Context, owner core.ID) error
 	TeamPause(ctx context.Context, owner core.ID) (Pause, error)
+	// Everybody, EveryAgent, and PausedTeams are of all teams, for whoever runs the server. The
+	// agents are by person, and the pauses by owner.
+	Everybody(ctx context.Context) ([]Person, error)
+	EveryAgent(ctx context.Context) (map[core.ID][]Agent, error)
+	PausedTeams(ctx context.Context) (map[core.ID]Pause, error)
 	Picture(ctx context.Context, owner, person core.ID) ([]byte, error)
 	SetPicture(ctx context.Context, person core.ID, data []byte) error // nil removes it
 	// EndSessions signs out every browser of a person, and forgets how each became them.

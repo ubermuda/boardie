@@ -283,6 +283,87 @@ func (q *Queries) EndSessions(ctx context.Context, id core.ID) error {
 	return err
 }
 
+const everyAgent = `-- name: EveryAgent :many
+SELECT id, person_id, name, kind, key_hash, key_ending, created_at, last_active_at, color, icon, read_only, paused, picked FROM agents ORDER BY created_at, id
+`
+
+func (q *Queries) EveryAgent(ctx context.Context) ([]Agent, error) {
+	rows, err := q.db.Query(ctx, everyAgent)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Agent
+	for rows.Next() {
+		var i Agent
+		if err := rows.Scan(
+			&i.ID,
+			&i.PersonID,
+			&i.Name,
+			&i.Kind,
+			&i.KeyHash,
+			&i.KeyEnding,
+			&i.CreatedAt,
+			&i.LastActiveAt,
+			&i.Color,
+			&i.Icon,
+			&i.ReadOnly,
+			&i.Paused,
+			&i.Picked,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const everybody = `-- name: Everybody :many
+SELECT id, owner_id, name, named, color, picture, email, password_hash, oidc_issuer, oidc_subject, round, invite_hash, invite_until, created_at, last_active_at, removed_at, quiet, invited_by FROM people WHERE removed_at IS NULL ORDER BY created_at, id
+`
+
+func (q *Queries) Everybody(ctx context.Context) ([]Person, error) {
+	rows, err := q.db.Query(ctx, everybody)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Person
+	for rows.Next() {
+		var i Person
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerID,
+			&i.Name,
+			&i.Named,
+			&i.Color,
+			&i.Picture,
+			&i.Email,
+			&i.PasswordHash,
+			&i.OidcIssuer,
+			&i.OidcSubject,
+			&i.Round,
+			&i.InviteHash,
+			&i.InviteUntil,
+			&i.CreatedAt,
+			&i.LastActiveAt,
+			&i.RemovedAt,
+			&i.Quiet,
+			&i.InvitedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const findSession = `-- name: FindSession :one
 SELECT data FROM sessions WHERE token = $1 AND expires > now()
 `
@@ -416,6 +497,30 @@ type PauseTeamParams struct {
 func (q *Queries) PauseTeam(ctx context.Context, arg PauseTeamParams) error {
 	_, err := q.db.Exec(ctx, pauseTeam, arg.OwnerID, arg.Message, arg.PausedAt)
 	return err
+}
+
+const pausedTeams = `-- name: PausedTeams :many
+SELECT owner_id, message, paused_at FROM paused_teams
+`
+
+func (q *Queries) PausedTeams(ctx context.Context) ([]PausedTeam, error) {
+	rows, err := q.db.Query(ctx, pausedTeams)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PausedTeam
+	for rows.Next() {
+		var i PausedTeam
+		if err := rows.Scan(&i.OwnerID, &i.Message, &i.PausedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const people = `-- name: People :many

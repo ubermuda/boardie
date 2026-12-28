@@ -1,0 +1,52 @@
+{{define "top"}}<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{.Title}} · Boardie beta</title><link rel="icon" href="/files/bird.svg"><link rel="stylesheet" href="/files/admin.css"><script src="/files/admin.js" defer></script></head>
+<body><header class="top"><span class="home"><img src="/files/bird.svg" width="26" height="26" alt=""><span>Boardie beta</span></span><nav>
+<a href="/"{{if eq .At "seats"}} aria-current="page"{{end}}>{{icon "armchair" 18}}Seats</a>
+<a href="/teams"{{if or (eq .At "teams") (eq .At "team")}} aria-current="page"{{end}}>{{icon "users" 18}}Teams</a>
+<a href="/health"{{if eq .At "health"}} aria-current="page"{{end}}>{{icon "activity" 18}}Health{{if .Wrong}}<i class="dot" role="img" aria-label="Something to look at"></i>{{end}}</a>
+</nav></header><main class="wrap">{{with .Problem}}<p class="problem" role="alert">{{.}}</p>{{end}}{{end}}
+
+{{define "end"}}</main></body></html>{{end}}
+
+{{define "problem"}}{{template "top" .}}<p><a class="btn s" href="/">Back to the start</a></p>{{template "end"}}{{end}}
+
+{{define "seats"}}{{template "top" .}}{{with .Data}}
+<section class="sec">{{if .Limited}}<h1>{{if eq .Left 1}}1 seat{{else}}{{.Left}} seats{{end}} left</h1>
+<div class="box pad stack"><div class="bar" role="img" aria-label="Of {{.Total}} seats, {{.In}} are taken, {{.Invited}} are held by invitations, and {{.Left}} are left"><i class="b1" style="flex: {{.In}}"></i><i class="b2" style="flex: {{.Invited}}"></i><i class="b3" style="flex: {{.Left}}"></i></div>
+<div class="nums"><div><b>{{.In}}</b><span><i class="b1"></i>{{if eq .In 1}}person is{{else}}people are{{end}} in</span></div><div><b>{{.Invited}}</b><span><i class="b2"></i>invited</span></div><div><b>{{.Left}}</b><span><i class="b3"></i>left of {{.Total}}</span></div></div>
+<details class="open"><summary class="btn s">{{icon "plus" 18}}Add seats</summary><form class="formr" method="post" action="/seats"><div class="short"><label class="l" for="add">Seats to add</label><input class="field" id="add" name="seats" type="number" min="1" max="1000000" value="50" required></div><button class="btn">Add seats</button><p class="hint">Everybody who watches the number sees it change.</p></form></details></div>
+{{else}}<h1>No limit on seats</h1><div class="box pad stack"><p>Anybody with an invite can come in. Set how many people there can be, in all teams together.</p><form class="formr" method="post" action="/seats"><div class="short"><label class="l" for="add">Seats</label><input class="field" id="add" name="seats" type="number" min="1" max="1000000" value="100" required></div><button class="btn">Set the seats</button></form></div>{{end}}</section>
+{{end}}{{template "end"}}{{end}}
+
+{{define "teams"}}{{template "top" .}}{{with .Data}}
+<section class="sec"><div class="sect"><h1>Teams</h1><span class="n">{{.All}}</span><form class="end find" action="/teams" role="search"><input class="field" type="search" name="find" value="{{.Find}}" aria-label="Find a person or an email address" placeholder="Find a person or an address"></form></div>
+<p class="soft">{{if and .MostFiles .MostText}}Each can store {{.MostFiles}} MB of files and {{.MostText}} MB of text. {{end}}What is on their boards isn’t shown here.</p>
+{{if .Teams}}<div class="box"><div class="scroll"><table class="t"><thead><tr><th scope="col" style="width: 32%">Owner</th><th scope="col" style="width: 11%">People</th><th scope="col" style="width: 19%">Files</th><th scope="col" style="width: 17%">Text</th><th scope="col" style="width: 21%">Last active</th></tr></thead><tbody>
+{{range .Teams}}<tr><th scope="row"><a class="strong" href="/teams/{{.Owner}}">{{.First.Name}}</a><small>{{.First.Email}}</small></th><td data-l="People">{{.In}}</td>
+<td data-l="Files"><span class="use{{if .FilesFull}} bad{{end}}">{{mb .Files}} MB{{if .MostFiles}}<u><i style="width: {{percent .Files .MostFiles}}%"></i></u>{{end}}</span></td>
+<td data-l="Text"><span class="use{{if .TextFull}} bad{{end}}">{{mb .Text}} MB{{if .MostText}}<u><i style="width: {{percent .Text .MostText}}%"></i></u>{{end}}</span></td>
+<td data-l="Last active">{{if .Pause}}<span class="tag">{{icon "pause" 13}}Paused {{since .Pause.At}}</span>{{else}}<span class="soft">{{day .LastActiveAt}}</span>{{end}}</td></tr>
+{{end}}</tbody></table></div>{{if .More}}<a class="more" href="/teams?find={{.Find}}&amp;show={{.Next}}">Show {{.More}} more</a>{{end}}</div>
+{{else if .Find}}<div class="box pad"><p>Nobody here has “{{.Find}}” in their name or address.</p></div>
+{{else}}<div class="box pad"><p>There are no teams yet. One is here once its first person came in.</p></div>{{end}}</section>
+{{end}}{{template "end"}}{{end}}
+
+{{define "team"}}{{template "top" .}}{{$title := .Title}}{{with .Data}}{{$t := .}}{{$first := .First}}
+<section class="sec"><div><a class="back" href="/teams">{{icon "arrow-left" 18}}All teams</a><h1>{{$title}}</h1><p class="soft">{{with $first.Email}}{{.}} · {{end}}{{if .Pause}}Paused {{since .Pause.At}}{{else}}Last active {{since .LastActiveAt}}{{end}} · {{.Agents}} {{if eq .Agents 1}}agent or script{{else}}agents and scripts{{end}}</p></div></section>
+<section class="sec"><div class="sect">{{icon "users" 20}}<h2>People</h2><span class="n">{{.In}}</span></div><div class="box"><div class="scroll"><table class="t"><thead><tr><th scope="col" style="width: 40%">Name</th><th scope="col" style="width: 24%">Invited by</th><th scope="col" style="width: 18%">Invited</th><th scope="col" style="width: 18%">Last active</th></tr></thead><tbody>
+{{range .People}}{{if .CanSignIn}}<tr><th scope="row"><span class="strong">{{.Name}}</span><small>{{.Email}}</small></th><td data-l="Invited by">{{$t.By .}}</td><td data-l="Invited">{{day .CreatedAt}}</td><td data-l="Last active">{{day .LastActiveAt}}</td></tr>{{end}}{{end}}
+</tbody></table></div>{{range .Invites}}<p class="more">{{.Name}} has an open invitation from {{$t.By .}}, until {{since .InviteUntil}}.</p>{{end}}</div></section>
+<section class="sec"><div class="sect">{{icon "hard-drive" 20}}<h2>Storage</h2></div><div class="box pad two">
+<span class="use big{{if .FilesFull}} bad{{end}}"><span><b>{{mb .Files}} MB</b> {{if .MostFiles}}of {{.MostFiles}} MB {{end}}of files</span>{{if .MostFiles}}<u><i style="width: {{percent .Files .MostFiles}}%"></i></u>{{end}}</span>
+<span class="use big{{if .TextFull}} bad{{end}}"><span><b>{{mb .Text}} MB</b> {{if .MostText}}of {{.MostText}} MB {{end}}of text</span>{{if .MostText}}<u><i style="width: {{percent .Text .MostText}}%"></i></u>{{end}}</span></div></section>
+{{if .Pause}}<section class="sec"><div class="sect">{{icon "pause" 20}}<h2>This team is paused</h2></div><div class="box pad line"><div class="mid"><p>Nobody on it can open their boards, and their agents and scripts stop, until you resume it.</p>{{with .Pause.Message}}<p class="said">{{.}}</p>{{end}}</div><form method="post" action="/teams/{{.Owner}}/resume"><button class="btn">Resume team</button></form></div></section>
+{{else}}<section class="sec"><div class="sect">{{icon "pause" 20}}<h2>Pause this team</h2></div><div class="box pad line"><p class="mid">Nobody on it can open their boards, and their agents and scripts stop, until you resume it. Nothing is deleted.</p><button type="button" class="btn s" popovertarget="pause">Pause team</button></div></section>
+<div class="dlg" id="pause" popover role="dialog" aria-labelledby="pt"><form method="post" action="/teams/{{.Owner}}/pause"><h2 id="pt">Pause {{$title}}?</h2><p>{{if eq .In 1}}1 person{{else}}{{.In}} people{{end}} can’t open their boards{{if .Agents}}, and their {{if eq .Agents 1}}agent or script stops{{else}}{{.Agents}} agents and scripts stop{{end}}{{end}}. Their seats stay taken. You can resume the team at any time.</p><div><label class="l" for="why">What they read <span class="soft">(optional)</span></label><textarea class="field" id="why" name="message" rows="3" maxlength="500" autofocus></textarea></div><div class="acts"><button type="button" class="btn s" popovertarget="pause" popovertargetaction="hide">Cancel</button><button class="btn">Pause team</button></div></form></div>{{end}}
+{{end}}{{template "end"}}{{end}}
+
+{{define "health"}}{{template "top" .}}<section class="sec"><h1>{{if eq .Wrong 0}}Everything works{{else if eq .Wrong 1}}One thing to look at{{else}}{{.Wrong}} things to look at{{end}}</h1><div class="box h">
+{{range .Data.Lines}}<div>{{template "sign" .OK}}<span class="strong">{{.Name}}</span><span>{{.Text}}</span><span class="soft">{{.More}}</span></div>{{end}}
+{{with .Data.Disk}}<div>{{template "sign" .OK}}<span class="strong">Disk</span>{{if .All}}<span class="use big{{if not .OK}} bad{{end}}"><span>{{size .Used}} of {{size .All}} used</span><u><i style="width: {{.Percent}}%"></i></u>{{if .Teams}}<span class="hint">If {{if eq .Teams 1}}the one team was{{else}}all {{.Teams}} teams were{{end}} full: {{size .Full}}</span>{{end}}</span><span class="soft">{{size .Free}} free</span>{{else}}<span>Can’t be read</span><span></span>{{end}}</div>{{end}}
+</div><p class="hint">Checked when you opened this page.</p></section>{{template "end"}}{{end}}
+
+{{define "sign"}}{{if .}}<span class="good" role="img" aria-label="Good">{{icon "circle-check" 22}}</span>{{else}}<span class="bad" role="img" aria-label="Look at this">{{icon "triangle-alert" 22}}</span>{{end}}{{end}}

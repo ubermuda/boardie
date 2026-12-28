@@ -277,6 +277,20 @@ func TestEverybodyInvitesOne(t *testing.T) {
 	ann.ok("PUT", b+dee, obj{"role": "read"}, nil)
 }
 
+func TestNoInvitesForEachUnlessSet(t *testing.T) {
+	in := shared(t)
+	ann := in.newTeam("Ann")
+	ann.invite("Bo")
+	var all []map[string]any
+	ann.ok("GET", "/api/v1/people", nil, &all)
+	same(t, len(all), 2)
+	for _, p := range all {
+		if _, ok := p["invitedByYou"]; ok {
+			t.Fatalf("says who invited %v", p["name"])
+		}
+	}
+}
+
 func TestSeatsNeedTeams(t *testing.T) {
 	in := start(t)
 	in.from(outside).fails(404, "GET", "/api/v1/seats", nil)

@@ -25,7 +25,7 @@ type Somebody struct {
 	core.PersonRef
 	Owner        bool       `json:"owner" doc:"This Boardie is theirs"`
 	Invited      bool       `json:"invited,omitempty" doc:"They have a link, and haven't come in yet"`
-	InvitedByYou bool       `json:"invitedByYou,omitempty" doc:"You invited them"`
+	InvitedByYou bool       `json:"invitedByYou,omitempty" doc:"You invited them. Only where everybody has a number of invites"`
 	InviteUntil  *time.Time `json:"inviteUntil,omitempty" doc:"How long their link works. Only for the owner, and whoever invited them"`
 	Email        string     `json:"email,omitempty" doc:"Only for the owner"`
 	CanSignIn    *bool      `json:"canSignIn,omitempty" doc:"False when they only get in on the local network. Only for the owner"`
@@ -37,7 +37,7 @@ type Somebody struct {
 
 func (s *Server) somebody(ctx context.Context, p access.Person) (v Somebody, err error) {
 	v = Somebody{PersonRef: p.PersonRef, Owner: p.Owner(), Invited: p.Invited()}
-	v.InvitedByYou = p.By(visitor(ctx).Actor.PersonID)
+	v.InvitedByYou = s.Config.InvitesEach > 0 && p.By(visitor(ctx).Actor.PersonID)
 	if owner(ctx) != nil {
 		if v.InvitedByYou {
 			v.InviteUntil = p.InviteUntil

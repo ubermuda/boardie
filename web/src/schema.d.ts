@@ -2195,7 +2195,7 @@ export interface components {
             id: string;
             /** @description They have a link, and haven't come in yet */
             invited?: boolean;
-            /** @description You invited them */
+            /** @description You invited them. Only where everybody has a number of invites */
             invitedByYou?: boolean;
             /**
              * Format: date-time

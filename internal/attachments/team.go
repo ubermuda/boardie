@@ -79,7 +79,7 @@ func (s *Service) DeleteTeam(ctx context.Context, owner core.ID) error {
 func (s *Service) under(ctx context.Context, prefix string) (all []*blob.ListObject, size int64, err error) {
 	list := s.files.List(&blob.ListOptions{Prefix: prefix})
 	for {
-		o, err := list.Next(ctx)
+		o, err := s.next(ctx, list)
 		if errors.Is(err, io.EOF) {
 			return all, size, nil
 		}

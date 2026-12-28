@@ -1198,7 +1198,7 @@ export interface paths {
         };
         /**
          * See how many seats are left
-         * @description How many people can still come in. It works without signing in, also from pages on other sites. The answer is 404 when there is no limit.
+         * @description How many people can still be invited. It works without signing in, also from pages on other sites. The answer is 404 when there is no limit.
          */
         get: operations["get-seats"];
         put?: never;
@@ -1935,8 +1935,6 @@ export interface components {
             /** @description Whose Boardie it is. Left out when it will be their own */
             by?: string;
             color: string;
-            /** @description Nobody else can come in now, because there are no spots left. The link still works, for when there is one */
-            full?: boolean;
             name: string;
             /** @description They have to choose an email and password. Not on a local network where nobody signs in */
             needsPassword: boolean;
@@ -2152,7 +2150,7 @@ export interface components {
         Seats: {
             /**
              * Format: int64
-             * @description How many more can come in now. 0 when it is full
+             * @description How many more can be invited now. An invite has a seat until it runs out
              */
             left: number;
             /**

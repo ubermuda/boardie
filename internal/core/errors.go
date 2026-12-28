@@ -41,6 +41,9 @@ func Unavailable(format string, a ...any) error  { return newError(KindUnavailab
 func TooMany(format string, a ...any) error      { return newError(KindTooMany, format, a) }
 func Busy(format string, a ...any) error         { return newError(KindBusy, format, a) }
 
+// ErrNewer is for a server that is older than its database.
+var ErrNewer = errors.New("a newer version of Boardie updated this database, and this version doesn't know it. Use that version again, or restore the backup from before the update")
+
 // KindOf returns the kind of a core error, or 0 for any other error.
 func KindOf(err error) ErrorKind {
 	var e *Error

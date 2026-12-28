@@ -244,14 +244,14 @@ while Boardie runs:
 ```sh
 docker compose exec app boardie seats 100   # 100 people can be on the server
 docker compose exec app boardie seats +50   # 50 more than before
-docker compose exec app boardie seats       # how many are taken, and how many are left
+docker compose exec app boardie seats       # how many are in, are invited, and are left
 docker compose exec app boardie seats none  # no limit again
 ```
 
-- Somebody takes a seat when they come in, and gives it back when they are removed. An
-  invite keeps no seat. Without a seat left, nobody can be invited or come in. A link that
-  was sent before works again once there is one, for the rest of its 7 days.
-- Nobody has to leave when you set fewer seats than people.
+- An invite takes a seat when it is made, so whoever gets one can always come in with it. The
+  seat is free again when the invite runs out after 7 days, or when the person is removed.
+  Without a seat left, nobody can be invited.
+- Nobody has to leave when you set fewer seats than people, and invites still work.
 - Anybody can ask how many are left, such as for a page where people sign up:
   `/api/v1/seats` answers `{"seats":100,"left":37}`, and `/api/v1/seats/live` tells each
   change as it happens. Both work from pages on other sites.
@@ -347,8 +347,8 @@ It fails when there is no valid signature. This is optional, and Boardie runs wi
 
 ### Go back
 
-The database is brought up to date when the app starts. To go back to an older
-version, restore the backup you made before updating.
+The database is brought up to date when the app starts, and an older version refuses to
+start on it. To go back to that version, restore the backup you made before updating.
 
 A new major version of PostgreSQL can't read the old one's files. Make a
 backup, change the version in `compose.yaml`, remove the old database volume,

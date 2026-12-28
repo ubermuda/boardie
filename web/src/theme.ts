@@ -5,7 +5,8 @@ export type Theme = 'system' | 'light' | 'dark'
 export const theme = signal<Theme>((localStorage.getItem('theme') as Theme) ?? 'system')
 /** What is around an installed app has the color of the bar, in the theme picked here. index.html does the same at the start. */
 const frame = (t: Theme) => { for (const m of document.querySelectorAll<HTMLMetaElement>('[data-theme-color]')) m.media = t === 'system' ? `(prefers-color-scheme: ${m.dataset.themeColor})` : m.dataset.themeColor === t ? 'all' : 'not all' }
-const phone = matchMedia('(max-width: 680px)'), metas = [...document.querySelectorAll<HTMLMetaElement>('[data-theme-color]')], usual = metas.map((m) => m.content)
+export const phone = matchMedia('(max-width: 680px)')
+const metas = [...document.querySelectorAll<HTMLMetaElement>('[data-theme-color]')], usual = metas.map((m) => m.content)
 let low = false
 /** On a phone the bar is at the bottom, so what is above the app has the color of the board. */
 export function edge(bar = low) {

@@ -125,7 +125,9 @@ sharp corner on the faces in comments was tried and dropped.
 - ★ All the links are on the right: Boards and Shortcuts. The archive is only in the menu
   on the bird, also on a phone.
 - ★ An extra for the season is an icon before the links, which turns it on and off. While it
-  is on, the icon has the same background as the page that is open.
+  is on, the icon has the same background as the page that is open. ★ On a phone it is in the
+  menu on the person's face instead, with a switch, because next to the face it made the name in
+  the middle look out of place. That menu stays open after a tap, so that the switch is seen.
 - ★ The board name is close to the bird: 16 px. On a phone it is in the middle.
 - ★ On the page with all boards, "Boardie" is there instead. It looks the same as a board name.
 - ★ In the settings and the archive, "Back to Summer trip" is there, with an arrow. It leads to

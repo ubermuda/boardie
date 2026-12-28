@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.29@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # The demo with the server in Zig, which has no published image yet. It's built from the branch zig-server:
 #   fly deploy --ha=false --dockerfile Dockerfile.zig
-ARG COMMIT=fc2118c1e673c923c6d2b3f72b3e3ecd9966ccca
+ARG COMMIT=de439acfc9908732c08ed8cec193b5d0cc4f834d
 FROM scratch AS source
 ARG COMMIT
 ADD https://github.com/ubermuda/boardie.git#${COMMIT} /
@@ -34,7 +34,7 @@ COPY --from=compiler /zig /zig
 COPY --from=source / /src
 COPY --from=go /src/internal/web/dist /src/internal/web/dist
 WORKDIR /src/experiments/languages/zig
-RUN ./libraries && /zig/ziglang/zig build -Doptimize=safe -Dtarget=x86_64-linux-musl -Dweb=/src/internal/web/dist -Dversion=0.21.1+72 -Dcommit=$COMMIT -p /out
+RUN ./libraries && /zig/ziglang/zig build -Doptimize=safe -Dtarget=x86_64-linux-musl -Dweb=/src/internal/web/dist -Dversion=0.21.1+85 -Dcommit=$COMMIT -p /out
 
 FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 COPY --from=zig /out/bin/boardie /usr/local/bin/boardie

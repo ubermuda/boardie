@@ -128,6 +128,10 @@ func TestManyInvitesToOneAddress(t *testing.T) {
 	if again() == "" {
 		t.Fatal("a sixth email was sent")
 	}
+	ann.ok("POST", "/api/v1/invites", obj{"name": "Nora", "email": "noor+2@example.com"}, &v)
+	if v.URL == "" {
+		t.Fatal("a sixth email was sent to the same mailbox")
+	}
 	in.noMail()
 }
 

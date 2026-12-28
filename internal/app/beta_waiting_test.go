@@ -157,7 +157,7 @@ func TestManyOnTheWaitingList(t *testing.T) {
 		in.from(fmt.Sprintf("203.0.113.%d", i)).ok("POST", "/api/v1/waiting", obj{"email": "noor@example.com"}, nil)
 		in.listed("noor@example.com")
 	}
-	in.from("203.0.113.9").fails(429, "POST", "/api/v1/waiting", obj{"email": "NOOR@example.com"})
+	in.from("203.0.113.9").fails(429, "POST", "/api/v1/waiting", obj{"email": "NOOR+more@example.com"})
 	for i := range 10 {
 		email := fmt.Sprintf("noor%d@example.com", i)
 		in.from(outside).ok("POST", "/api/v1/waiting", obj{"email": email}, nil)
@@ -250,6 +250,18 @@ func TestInvitingFromTheWaitingList(t *testing.T) {
 		t.Fatal(all, err)
 	}
 	same(t, in.left(), seats{3, 0})
+}
+
+// Somebody on the list may be invited by a member too.
+func TestComingInEndsTheWait(t *testing.T) {
+	in := shared(t)
+	in.seats(5)
+	ann := in.newTeam("Ann")
+	in.wait("203.0.113.1", "Noor@example.com")
+	_, code := ann.invite("Noor")
+	same(t, in.waiting(), "Noor@example.com")
+	in.from("203.0.113.2").confirm("POST", "/invites/"+code+"/join", obj{"name": "Noor", "email": "noor@example.com", "password": password})
+	same(t, in.waiting(), "")
 }
 
 // When an email can't be sent, nothing is different from before.

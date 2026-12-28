@@ -1,13 +1,13 @@
 // What a round works on: a board of its own, and what is known about it.
 import { Wrong } from './lib.mjs'
 
-const singular = { boards: 'board', cards: 'card', lists: 'list', checklists: 'checklist', items: 'item', comments: 'comment', history: 'history', attachments: 'attachment', people: 'person', agents: 'agent', asks: 'ask' }
+const singular = { boards: 'board', cards: 'card', lists: 'list', checklists: 'checklist', items: 'item', links: 'link', comments: 'comment', history: 'history', attachments: 'attachment', people: 'person', agents: 'agent', asks: 'ask' }
 
 export class World {
   constructor(r, servers) {
     this.r = r
     this.servers = servers
-    this.ids = { board: [], card: [], list: [], checklist: [], item: [], comment: [], history: [], attachment: [], person: [], agent: [], ask: [] }
+    this.ids = { board: [], card: [], list: [], checklist: [], item: [], link: [], comment: [], history: [], attachment: [], person: [], agent: [], ask: [] }
     this.codes = []
   }
 
@@ -61,7 +61,7 @@ export class World {
     if (a.json.agent?.id) this.add('agent', a.json.agent.id)
     if (a.json.person?.id) this.add('person', a.json.person.id)
     for (const x of [a.json].flat()) if (typeof x?.id === 'string') this.add(singular[last], x.id)
-    for (const [k, kind] of [['comments', 'comment'], ['checklists', 'checklist'], ['attachments', 'attachment'], ['items', 'item'], ['history', 'history']]) for (const x of Array.isArray(a.json[k]) ? a.json[k] : []) this.add(kind, x.id)
+    for (const [k, kind] of [['comments', 'comment'], ['checklists', 'checklist'], ['attachments', 'attachment'], ['items', 'item'], ['links', 'link'], ['history', 'history']]) for (const x of Array.isArray(a.json[k]) ? a.json[k] : []) this.add(kind, x.id)
   }
 
   /** The ID of something here, also written in other ways that mean the same, or the code of a card. */

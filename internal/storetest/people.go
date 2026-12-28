@@ -51,6 +51,8 @@ func testRoles(t *testing.T, f *fixture) {
 			"checklist":    second(f.s.CreateChecklist(ctx, c.ID, nil, "x")),
 			"tick":         second(f.s.UpdateItem(ctx, i.ID, boards.ItemPatch{Done: &yes})),
 			"comment":      second(f.s.CreateComment(ctx, c.ID, nil, "x")),
+			"link":         second(f.s.CreateLink(ctx, c.ID, nil, "https://example.com", "")),
+			"title":        second(f.s.LinkTitle(ctx, c.ID, "https://example.com")),
 			"file":         second(f.s.CheckCard(ctx, c.ID)),
 			"batch":        second(f.s.UpdateCards(ctx, []boards.CardChange{{Card: c.ID, Comment: &name}})),
 			"board":        second(f.s.UpdateBoard(ctx, board, boards.BoardPatch{Name: &name})),

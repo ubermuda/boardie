@@ -131,12 +131,13 @@ func (s *Server) boardRoutes(api huma.API) {
 				CardLimit int    `json:"cardLimit,omitempty" minimum:"0"`
 				ShowLast  int    `json:"showLast,omitempty" minimum:"0" doc:"Show only the last cards, and hide the older ones"`
 				ShowDays  bool   `json:"showDays,omitempty" doc:"Count days instead of cards"`
+				Done      bool   `json:"done,omitempty" doc:"The cards in it are done"`
 			}
 		}) (boards.List, error) {
 			i := in.Body
-			return b().CreateList(ctx, in.ID, boards.NewList{ID: i.ID, Name: i.Name, Color: i.Color, CardLimit: i.CardLimit, ShowLast: i.ShowLast, ShowDays: i.ShowDays, Placement: i.to()})
+			return b().CreateList(ctx, in.ID, boards.NewList{ID: i.ID, Name: i.Name, Color: i.Color, CardLimit: i.CardLimit, ShowLast: i.ShowLast, ShowDays: i.ShowDays, Done: i.Done, Placement: i.to()})
 		})
-	add(api, operation("PATCH", "/lists/{id}", "update-list", inLists, "Change a list", "Its name, color, card limit, how many cards show, or whether it starts collapsed."),
+	add(api, operation("PATCH", "/lists/{id}", "update-list", inLists, "Change a list", "Its name, color, card limit, how many cards show, whether those in it are done, or whether it starts collapsed."),
 		func(ctx context.Context, in *struct {
 			ByID
 			Body struct {
@@ -145,6 +146,7 @@ func (s *Server) boardRoutes(api huma.API) {
 				CardLimit *int    `json:"cardLimit,omitempty" minimum:"0" doc:"0 removes the limit"`
 				ShowLast  *int    `json:"showLast,omitempty" minimum:"0" doc:"Show only the last cards, and hide the older ones. 0 shows all"`
 				ShowDays  *bool   `json:"showDays,omitempty" doc:"Count days instead of cards"`
+				Done      *bool   `json:"done,omitempty" doc:"The cards in it are done, so they are left out of what people still have to do"`
 				Collapsed *bool   `json:"collapsed,omitempty" doc:"For browsers that haven't shown the list yet. The others remember their own."`
 			}
 		}) (boards.List, error) {
@@ -185,6 +187,13 @@ func (s *Server) boardRoutes(api huma.API) {
 			Board core.ID `query:"board" doc:"Only on this board, by ID or code"`
 		}) (boards.Found, error) {
 			return b().FindCards(ctx, in.Board, in.Text)
+		})
+	add(api, operation("GET", "/cards/assigned", "assigned-cards", inCards, "Get your cards", "What is assigned to you, from all your boards, and nothing from the archive. What was assigned or commented on last is first, at most 500. Cards in lists that mean done are only counted, unless you ask for one of those lists. An agent or script gets what is assigned to itself, or with person what is assigned to whoever connected it."),
+		func(ctx context.Context, in *struct {
+			Person bool    `query:"person" doc:"For an agent or script: what is assigned to whoever connected it"`
+			List   core.ID `query:"list" doc:"Only those in this list, by ID, also when it means done"`
+		}) (boards.Assigned, error) {
+			return b().Assigned(ctx, in.Person, in.List)
 		})
 	add(api, operation("PATCH", "/cards", "update-cards", inCards, "Change several cards", "Changes, moves, assigns, and comments on up to 100 cards, in the order given. Either everything is saved or nothing: when one change fails, the message says which card it was. A card can also be changed, moved, and commented on at once this way."),
 		func(ctx context.Context, in *struct {
@@ -311,6 +320,31 @@ func (s *Server) boardRoutes(api huma.API) {
 	do(api, operation("DELETE", "/items/{id}", "delete-item", inCards, "Delete a checklist item", ""),
 		func(ctx context.Context, in *ByID) error { return b().DeleteItem(ctx, in.ID) })
 
+	// Links
+	add(api, operation("POST", "/cards/{id}/links", "create-link", inCards, "Add a link", "To a discussion with an agent, a pull request, or any page. A card has each link once, and at most 100."),
+		func(ctx context.Context, in *struct {
+			ByCard
+			Body struct {
+				ChosenID
+				URL  string `json:"url" doc:"Starts with https:// or http://, or is a ChatGPT discussion such as codex://threads/ID"`
+				Name string `json:"name,omitempty" doc:"Without it, the server asks the page for its title, which can take a few seconds. When the page gives none, it is the name of the site"`
+			}
+		}) (boards.Link, error) {
+			return b().CreateLink(ctx, in.ID, in.Body.ID, in.Body.URL, in.Body.Name)
+		})
+	add(api, operation("POST", "/cards/{id}/links/title", "get-link-title", inCards, "Get the title of a page to link to", "Saves nothing. The server asks the page and follows redirects, for 5 seconds at most."),
+		func(ctx context.Context, in *struct {
+			ByCard
+			Body struct {
+				URL string `json:"url"`
+			}
+		}) (LinkTitle, error) {
+			title, err := b().LinkTitle(ctx, in.ID, in.Body.URL)
+			return LinkTitle{title}, err
+		})
+	do(api, operation("DELETE", "/links/{id}", "delete-link", inCards, "Remove a link", ""),
+		func(ctx context.Context, in *ByID) error { return b().DeleteLink(ctx, in.ID) })
+
 	// Comments
 	add(api, operation("POST", "/cards/{id}/comments", "create-comment", inCards, "Add a comment", ""),
 		func(ctx context.Context, in *struct {
@@ -342,6 +376,10 @@ func (s *Server) boardRoutes(api huma.API) {
 		}) ([]boards.ArchivedItem, error) {
 			return b().Archived(ctx, in.Type, in.Before, 50)
 		})
+}
+
+type LinkTitle struct {
+	Title string `json:"title" doc:"Empty when the page gives none"`
 }
 
 // CardView is the whole card, put together from the modules that own its parts.

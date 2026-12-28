@@ -1,7 +1,7 @@
 # Boardie, for agents
 
 Boardie is a kanban board app, at {{.URL}}. Boards have lists, and lists have cards.
-A card has a title, a description in Markdown, checklists, comments and files.
+A card has a title, a description in Markdown, links, checklists, comments and files.
 A board has a short code, such as HOME, and its cards are HOME-1, HOME-2 and so on.
 A board can be shared: `people` says with whom. What they and their agents write has their
 name, such as "Codex for Linda".
@@ -81,7 +81,8 @@ Ask your person for a key from {{.URL}}/settings/agents, and send it with every 
 curl {{.URL}}/api/v1/boards -H "Authorization: Bearer $BOARDIE_KEY"
 ```
 
-`PATCH /cards` changes several cards in one request, and `GET /cards` finds them.
+`PATCH /cards` changes several cards in one request, `GET /cards` finds them, and
+`GET /cards/assigned` has those assigned to you.
 
 ## Ask your person for several things with a checklist
 
@@ -92,6 +93,26 @@ what should happen. Over MCP that is `create_checklist`, and on the command line
 ```sh
 boardie checklist add HOME-42 "For you to try" --item "Sign in on Safari: your board opens" --item "Use a wrong password: a message says so"
 ```
+
+## Leave a link to your discussion
+
+When you work on a card, put a link to your discussion with your person on it, so that they can open
+it from there. Name it after what you do in it, because its page needs a sign-in and gives no
+title. Over MCP that is `add_link`, and on the command line:
+
+```sh
+boardie link add HOME-42 https://claude.ai/code/session_0123 --name "Fixing the login"
+boardie link add HOME-42 https://github.com/example/website/pull/12
+```
+
+- **Claude Code:** `https://claude.ai/code/` and the ID of the session, which starts with
+  `session_`. It is in `CLAUDE_CODE_REMOTE_SESSION_ID` on the web, where you replace `cse_` at its
+  start with `session_`, and in `CLAUDE_CODE_BRIDGE_SESSION_ID` with Remote Control. Without
+  either, the discussion has no address.
+- **Codex:** `codex://threads/` and the ID in `CODEX_THREAD_ID`. It opens in the ChatGPT app.
+
+Don't guess an address. Add your pull request in the same way. Without `--name`, a link gets
+the title of its page.
 
 ## Assign a card to your person when it waits for them
 
@@ -108,6 +129,10 @@ boardie card move HOME-42 --list Waiting --comment "Which of the two colors do y
 
 A card has one assignee. If somebody else has it, leave it with them and ask in the comment.
 When you go on with it after the answer, take it back by assigning it to `me`, which is you.
+
+`assigned_cards`, or `boardie card assigned`, shows the cards you have on all boards. For your
+person, they are on the page "For you". A list can be marked as one where the cards are done,
+whatever its name is. Your person no longer sees those there, so you can leave them assigned.
 
 ## Notice what people do soon
 

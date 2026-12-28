@@ -135,25 +135,6 @@ UPDATE agents SET paused = $2 WHERE id = $1;
 -- name: RenameAgent :exec
 UPDATE agents SET name = $2 WHERE id = $1;
 
--- name: PauseTeam :exec
-INSERT INTO paused_teams (owner_id, message, paused_at) VALUES (sqlc.arg(owner_id), sqlc.arg(message), sqlc.arg(paused_at))
-ON CONFLICT (owner_id) DO UPDATE SET message = excluded.message, paused_at = excluded.paused_at;
-
--- name: ResumeTeam :exec
-DELETE FROM paused_teams WHERE owner_id = sqlc.arg(owner_id);
-
--- name: TeamPause :one
-SELECT * FROM paused_teams WHERE owner_id = sqlc.arg(owner_id);
-
--- name: PausedTeams :many
-SELECT * FROM paused_teams;
-
--- name: Everybody :many
-SELECT * FROM people WHERE removed_at IS NULL ORDER BY created_at, id;
-
--- name: EveryAgent :many
-SELECT * FROM agents ORDER BY created_at, id;
-
 -- name: DeleteInvited :execrows
 -- Only for the owner of a team that nobody came into yet, so there is nothing else to delete.
 DELETE FROM people WHERE id = $1 AND owner_id = $1 AND last_active_at IS NULL AND password_hash = '' AND oidc_subject = '' AND invite_hash IS NOT NULL;
@@ -175,3 +156,22 @@ SELECT * FROM accepted_terms ORDER BY at, person_id;
 
 -- name: ForgetTerms :exec
 DELETE FROM accepted_terms WHERE person_id = $1;
+
+-- name: PauseTeam :exec
+INSERT INTO paused_teams (owner_id, message, paused_at) VALUES (sqlc.arg(owner_id), sqlc.arg(message), sqlc.arg(paused_at))
+ON CONFLICT (owner_id) DO UPDATE SET message = excluded.message, paused_at = excluded.paused_at;
+
+-- name: ResumeTeam :exec
+DELETE FROM paused_teams WHERE owner_id = sqlc.arg(owner_id);
+
+-- name: TeamPause :one
+SELECT * FROM paused_teams WHERE owner_id = sqlc.arg(owner_id);
+
+-- name: PausedTeams :many
+SELECT * FROM paused_teams;
+
+-- name: Everybody :many
+SELECT * FROM people WHERE removed_at IS NULL ORDER BY created_at, id;
+
+-- name: EveryAgent :many
+SELECT * FROM agents ORDER BY created_at, id;

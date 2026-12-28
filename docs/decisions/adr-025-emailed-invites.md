@@ -27,7 +27,8 @@ several teams. Only the waiting list belongs to the beta ([ADR-023](adr-023-seat
   again. The same happens when somebody makes a new link to send by hand.
 - With several teams, the email says the confirmed address of whoever invites, and not their name.
   Anybody can call themselves anything, and could use that to write to strangers.
-- A team can send 5 emails a day to one address, and 50 in all.
+- A team can send 5 emails a day to one address, and 50 in all. What is after a `+` in an address
+  doesn't count, or any number of them would reach one mailbox.
 - With several teams, whoever gets an invite can say no. That deletes their address, and gives the
   seat back.
 
@@ -49,7 +50,7 @@ several teams. Only the waiting list belongs to the beta ([ADR-023](adr-023-seat
   list, or uses Boardie already.
 - Every email about the list has a link to leave it, which always works.
 - Inviting somebody makes a team of their own. They leave the list once the email is sent. If it
-  can't be, nothing changes.
+  can't be, nothing changes. Somebody who comes in through a member's invite leaves the list too.
 - There is no API to read the list or invite from it, because a server with several teams has no
   account that is above all of them. Whoever runs the server does that on the server.
 - An address is deleted after a year on the list, and 30 days after an invite ran out. So is a team

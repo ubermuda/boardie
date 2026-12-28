@@ -106,6 +106,7 @@ func (in *install) team(word string) *team {
 	v.owner.ok("PATCH", "/api/v1/cards/"+card, obj{"description": word + " second", "assignee": word + " bot"}, nil)
 	id("checklist", "POST", "/cards/"+card+"/checklists", obj{"name": word + " checklist"})
 	id("item", "POST", "/checklists/"+v.ids["checklist"]+"/items", obj{"text": word + " item"})
+	id("link", "POST", "/cards/"+card+"/links", obj{"url": "https://example.com/" + word, "name": word + " link"})
 	id("comment", "POST", "/cards/"+card+"/comments", obj{"text": word + " comment"})
 	status, file := v.owner.upload(card, "", word+".png", picture(400, 300))
 	if status != 201 && status != 200 {
@@ -168,7 +169,7 @@ func (v *team) all() string {
 }
 
 // kinds says what an {id} in a path is, by what comes before it.
-var kinds = map[string]string{"agents": "agent", "attachments": "attachment", "boards": "board", "cards": "card", "checklists": "checklist", "comments": "comment", "history": "history", "items": "item", "lists": "list", "people": "person"}
+var kinds = map[string]string{"agents": "agent", "attachments": "attachment", "boards": "board", "cards": "card", "checklists": "checklist", "comments": "comment", "history": "history", "items": "item", "links": "link", "lists": "list", "people": "person"}
 
 const nothing = "0197b2c4-5d6e-7f80-9a1b-2c3d4e5f6071" // an ID that is nobody's
 
@@ -218,7 +219,7 @@ func TestTeamsCantReachEachOther(t *testing.T) {
 			delete(b, "after") // not together with first
 			delete(b, "replace")
 			delete(b, "color")
-			for k, v := range map[string]any{"code": "XY", "assignee": "me"} {
+			for k, v := range map[string]any{"code": "XY", "assignee": "me", "url": "https://example.com"} {
 				if b[k] != nil {
 					b[k] = v
 				}
@@ -287,6 +288,7 @@ func TestTeamsCantReachEachOther(t *testing.T) {
 			{"POST", "/boards", obj{"name": "x", "id": his["board"]}},
 			{"POST", "/lists/" + mine["list"] + "/cards", obj{"title": "x", "id": his["card"]}},
 			{"POST", "/cards/" + mine["card"] + "/comments", obj{"text": "x", "id": his["comment"]}},
+			{"POST", "/cards/" + mine["card"] + "/links", obj{"url": "https://example.com/x", "name": "x", "id": his["link"]}},
 		} {
 			status, _, answer := c.send(x.method, "/api/v1"+x.path, x.body)
 			if status < 400 || status >= 500 || strings.Contains(strings.ReplaceAll(string(answer), secret+" Bo", ""), secret) {
@@ -333,7 +335,7 @@ func TestTeamsCantReachEachOtherOverMCP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	props := map[string]string{"boardId": "board", "cardId": "card", "listId": "list", "checklistId": "checklist", "itemId": "item", "commentId": "comment", "attachmentId": "attachment", "historyId": "history"}
+	props := map[string]string{"boardId": "board", "cardId": "card", "listId": "list", "checklistId": "checklist", "itemId": "item", "linkId": "link", "commentId": "comment", "attachmentId": "attachment", "historyId": "history"}
 	tried := 0
 	for _, tool := range list.Tools {
 		var schema struct {
@@ -352,6 +354,8 @@ func TestTeamsCantReachEachOtherOverMCP(t *testing.T) {
 					one[name] = id(kind)
 				case name == "cards":
 					one[name] = []any{obj{"cardId": id("card"), "comment": "x"}}
+				case name == "url":
+					one[name] = "https://example.com"
 				default:
 					one[name] = "x"
 				}
@@ -377,7 +381,7 @@ func TestTeamsCantReachEachOtherOverMCP(t *testing.T) {
 				t.Errorf("%s: %s", tool.Name, text)
 			}
 			if fmt.Sprint(real[i]) == fmt.Sprint(none[i]) {
-				if tool.Name != "list_boards" && tool.Name != "list_archive" && tool.Name != "create_board" {
+				if tool.Name != "list_boards" && tool.Name != "list_archive" && tool.Name != "create_board" && tool.Name != "assigned_cards" {
 					t.Errorf("%s takes no ID that this test knows: %v", tool.Name, real[i])
 				}
 				continue

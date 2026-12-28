@@ -37,6 +37,7 @@ type seatCount struct {
 	last     beta.Seats
 	at       time.Time
 	of       <-chan struct{} // what changed was when last was counted
+	heard    context.Context // the same for Hub.Access, which ends when changes may have been missed
 
 	mu      sync.Mutex
 	changed chan struct{} // closed at the next change
@@ -63,20 +64,21 @@ func (c *seatCount) stir() {
 	c.changed = make(chan struct{})
 }
 
-// look returns the seats, and what ends when they may be different. It counts again when the last
-// time is long ago: "boardie seats" is another program, and with SQLite its changes aren't heard.
-func (c *seatCount) look(ctx context.Context, old time.Duration, count func(context.Context) (beta.Seats, error)) (beta.Seats, <-chan struct{}, error) {
+// look returns the seats, and what ends when they may be different. It counts again when heard is
+// another one, because changes may have been missed, and when the last time is long ago: "boardie
+// seats" is another program, and with SQLite its changes aren't heard.
+func (c *seatCount) look(ctx, heard context.Context, old time.Duration, count func(context.Context) (beta.Seats, error)) (beta.Seats, <-chan struct{}, error) {
 	c.counting.Lock()
 	defer c.counting.Unlock()
 	c.mu.Lock()
 	next := c.changed
 	c.mu.Unlock()
-	if c.of != next || time.Since(c.at) >= old {
+	if c.of != next || c.heard != heard || time.Since(c.at) >= old {
 		v, err := count(ctx)
 		if err != nil {
 			return v, next, err
 		}
-		c.last, c.at, c.of = v, time.Now(), next
+		c.last, c.at, c.of, c.heard = v, time.Now(), next, heard
 	}
 	return c.last, next, nil
 }
@@ -199,7 +201,8 @@ func (s *Server) streamSeats(ctx context.Context, w http.ResponseWriter) {
 	beat := time.NewTicker(s.Heartbeat)
 	defer beat.Stop()
 	for quiet := false; ; {
-		v, changed, err := s.seats.look(ctx, s.Heartbeat, s.Beta.Seats)
+		heard := s.Hub.Access()
+		v, changed, err := s.seats.look(ctx, heard, s.Heartbeat, s.Beta.Seats)
 		if err != nil {
 			return // the reader asks again, and is told when there is no limit any more
 		}
@@ -215,6 +218,8 @@ func (s *Server) streamSeats(ctx context.Context, w http.ResponseWriter) {
 		case <-ctx.Done():
 			return
 		case <-changed:
+			quiet = false
+		case <-heard.Done():
 			quiet = false
 		case <-beat.C:
 			quiet = true

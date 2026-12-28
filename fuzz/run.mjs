@@ -29,7 +29,7 @@ for (const n of names) build(n)
 async function ready(server) {
   const s = await start({ server, database: o.database, env: {
     // Nothing goes to other servers.
-    BOARDIE_RELEASES_URL: 'http://127.0.0.1:1/', BOARDIE_GRAVATAR_URL: 'http://127.0.0.1:1/',
+    BOARDIE_RELEASES_URL: 'http://127.0.0.1:1/', BOARDIE_GRAVATAR_URL: 'http://127.0.0.1:1/', BOARDIE_LINK_TITLES: 'off',
   } })
   const jar = new Map(), account = { email: 'fuzz@example.com', password: 'only for fuzz tests' }
   const post = async (method, path, body) => {

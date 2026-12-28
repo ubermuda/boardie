@@ -100,6 +100,7 @@ type Card struct {
 	AssigneePerson  *core.ID
 	AssigneeAgent   *core.ID
 	InListSince     time.Time
+	AssignedAt      *time.Time
 }
 
 type CardHistory struct {
@@ -161,6 +162,14 @@ type Install struct {
 	ID      core.ID
 }
 
+type Link struct {
+	ID        core.ID
+	CardID    core.ID
+	URL       string
+	Name      string
+	CreatedAt time.Time
+}
+
 type List struct {
 	ID         core.ID
 	BoardID    core.ID
@@ -172,6 +181,7 @@ type List struct {
 	ArchivedAt *time.Time
 	ShowLast   int64
 	ShowDays   bool
+	Done       bool
 }
 
 type OauthChallenge struct {

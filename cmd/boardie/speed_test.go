@@ -148,6 +148,15 @@ func TestSpeedAndMemory(t *testing.T) {
 	})
 	measure("finding cards by text", func(i int) { send("GET", "/api/v1/cards?text=normal+"+strconv.Itoa(i), nil, nil) })
 
+	var all500 []map[string]any
+	for _, c := range b.Cards[:500] {
+		all500 = append(all500, map[string]any{"cardId": c.ID, "assignee": "me", "comment": "A comment of a normal length, on each of them."})
+	}
+	for i := range 5 {
+		send("PATCH", "/api/v1/cards", map[string]any{"cards": all500[i*100 : i*100+100]}, nil)
+	}
+	measure("500 cards that are assigned to you", func(int) { send("GET", "/api/v1/cards/assigned", nil, nil) })
+
 	const agents, each = 8, 25
 	all := make([]time.Duration, agents*each)
 	var wg sync.WaitGroup

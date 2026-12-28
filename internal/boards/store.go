@@ -63,6 +63,12 @@ type Store interface {
 	// AssignedCards returns what somebody has on a board, archived cards too. For a
 	// person, that includes what their agents and scripts have.
 	AssignedCards(ctx context.Context, board core.ID, a core.ActorRef) ([]core.ID, error)
+	// Assigned returns what somebody has on the boards that viewer sees, nothing archived.
+	// What was assigned or commented on last comes first, each with its last comment.
+	// Without a list, those in lists for cards that are done are left out, and AssignedDone
+	// counts them.
+	Assigned(ctx context.Context, viewer core.ID, a core.ActorRef, list *core.ID, limit int) ([]AssignedCard, error)
+	AssignedDone(ctx context.Context, viewer core.ID, a core.ActorRef) ([]DoneCards, error)
 	// AgentRefs returns the agents and scripts of a person.
 	AgentRefs(ctx context.Context, person core.ID) ([]core.ActorRef, error)
 	Description(ctx context.Context, card core.ID) (string, error)

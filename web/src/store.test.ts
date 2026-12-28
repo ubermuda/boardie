@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { archiveCard, assignCard, createCard, moveCard, newId, renameCard, spot } from './actions'
-import { aboutToMove, boardID, boardPath, cardID, cardPath, internals, lastCards, loadBoard, loadOlder, online, opened, problem, session, shownBoard, shownCard, signs, until, writing, wrote } from './store'
+import { aboutToMove, boardID, boardPath, cardID, cardPath, internals, lastCards, loadBoard, loadMine, loadOlder, online, opened, problem, session, shownBoard, shownCard, shownMine, signs, until, writing, wrote } from './store'
 import { shownToast } from './toast'
 import type { Card, Event, List } from './types'
 
@@ -398,4 +398,52 @@ it('counts older cards once, whatever happens on them', () => {
   expect(all()).toBe(9)
   internals.apply({ ...event(4, card('new', 'l1', 'a5')), type: 'card.created' })
   expect(all()).toBe(10)
+})
+
+describe('what is assigned to the person', () => {
+  const me = { automated: false, name: 'Sam', personId: 'me' }
+  const mine = (id: string, more = {}) => ({ ...card(id, 'l1', 'a0'), assignee: me, listName: 'One', listColor: 'none', boardName: 'Board', ...more })
+  const answer = (seq: number, ...cards: object[]) => ({ body: { seq, cards, done: [] } })
+  const titles = () => shownMine.value!.cards.map((c) => c.title)
+  beforeEach(async () => {
+    session.value = { state: 'open', person: { id: 'me', name: 'Sam' } } as typeof session.value
+    replies = [answer(1, mine('x'), mine('y'))]
+    await loadMine()
+    sent = []
+  })
+  const later = () => new Promise((r) => setTimeout(r, 230))
+
+  it('changes at once, and is asked for again when something about it changed', async () => {
+    expect(titles()).toEqual(['x', 'y'])
+    replies = [answer(3, mine('y', { title: 'y2', lastComment: { text: 'New' } }))]
+    internals.apply(event(2, { ...card('x', 'l1', 'a0'), archivedAt: 'now' }))
+    internals.apply(event(3, { ...mine('y'), title: 'y2' } as Card))
+    expect(titles()).toEqual(['y2'])
+    await later()
+    expect(sent.map((s) => s.path)).toEqual(['/cards/assigned']) // once for both
+    expect(shownMine.value!.cards[0]!.lastComment!.text).toBe('New')
+  })
+
+  it('leaves the server alone when it is about something else', async () => {
+    internals.apply(event(2, card('z', 'l2', 'a0', 'z2')))
+    await later()
+    expect(sent).toEqual([])
+  })
+
+  it('hears of a card that is new to the person, and of a list that means done now', async () => {
+    replies = [answer(2, mine('z')), answer(3)]
+    internals.apply(event(2, mine('z') as Card))
+    await later()
+    expect(titles()).toEqual(['z'])
+    internals.apply({ seq: 3, type: 'list.updated', boardId: 'b', actor: me, at: '', changes: [{ kind: 'list', id: 'l1', value: { id: 'l1', done: true } }] } as unknown as Event)
+    await later()
+    expect(titles()).toEqual([])
+  })
+
+  it('shows what the person changes before it is saved', async () => {
+    replies = [{ seq: 9 }]
+    archiveCard('b', 'x')
+    expect(titles()).toEqual(['y'])
+    await settle()
+  })
 })

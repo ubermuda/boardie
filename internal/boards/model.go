@@ -39,6 +39,7 @@ type List struct {
 	CardLimit  int        `json:"cardLimit" doc:"0 means no limit"`
 	ShowLast   int        `json:"showLast" doc:"The web app shows only this many cards, the last that came in, and hides the older ones. 0 shows all. The API has all of them, unless you ask for recent ones"`
 	ShowDays   bool       `json:"showDays" doc:"True when showLast is a number of days instead of cards"`
+	Done       bool       `json:"done" doc:"The cards in it are done, so they are left out of what people still have to do"`
 	Collapsed  bool       `json:"collapsed" doc:"How it starts in a browser that hasn't shown it yet"`
 	Position   string     `json:"position" doc:"Sorts the lists of a board, compared byte by byte"`
 	ArchivedAt *time.Time `json:"archivedAt,omitempty"`
@@ -60,6 +61,7 @@ type Card struct {
 	Assignee       *core.ActorRef `json:"assignee,omitempty" doc:"Who has this card: a person, or an agent or script. Left out when nobody does"`
 	CreatedAt      time.Time      `json:"createdAt"`
 	InListSince    time.Time      `json:"inListSince" doc:"When it came into its list"`
+	AssignedAt     *time.Time     `json:"assignedAt,omitempty" doc:"When its assignee got it"`
 	ArchivedAt     *time.Time     `json:"archivedAt,omitempty"`
 }
 

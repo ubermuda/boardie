@@ -10,20 +10,21 @@ import { dismiss, fresh, lines, opened, recent, show, watch } from './recap'
 import { fromCli, path, rename } from './router'
 import { boardPath, cardPath, here, installed, isCard, isID, loadBoard, loadCard, notesOf, online, run, session, settled, shownBoard, until } from './store'
 import { season, seasonal, snowing, toggleSnow } from './seasons'
-import { Switcher } from './switcher'
+import { Switcher, Waiting } from './switcher'
 import { edge } from './theme'
 import { type Kind, shownToast } from './toast'
 import { Act, Ask, Close, Dialog, Down, icon, focus, later, list, Logo, plural, question, Said, State, Wait } from './ui'
 
 const CardDialog = later(() => import('./rest').then((m) => m.CardDialog))
 const Archive = later(() => import('./rest').then((m) => m.ArchiveScreen))
+const ForYou = later(() => import('./rest').then((m) => m.ForYou))
 const Settings = later(() => import('./pages').then((m) => m.SettingsScreen))
 const RecapList = later(() => import('./rest').then((m) => m.RecapList))
 const Gate = later(() => import('./pages').then((m) => m.Gate))
 
 /** Gets the rest of the app while nothing else is going on. */
 export function preload() {
-  const go = () => { for (const part of [CardDialog, Archive, Settings, RecapList]) part.preload() }
+  const go = () => { for (const part of [CardDialog, Archive, ForYou, Settings, RecapList]) part.preload() }
   'requestIdleCallback' in window ? requestIdleCallback(go) : setTimeout(go, 300)
 }
 
@@ -48,7 +49,7 @@ export function App() {
     <div class="kb">
       {!online.value && <div role="status" class="lost">Connection lost. Editing is paused, and your unsaved text is still here.</div>}
       <Bar board={board} at={kind ?? ''} />
-      {ref && !board ? <Find key={ref} id={card ?? ref} card={isCard(ref)} /> : board ? <BoardScreen key={board} id={board} card={!!card} /> : kind === 'archive' ? <Archive /> : kind === 'settings' ? <Settings tab={id ?? ''} /> : <BoardsScreen />}
+      {ref && !board ? <Find key={ref} id={card ?? ref} card={isCard(ref)} /> : board ? <BoardScreen key={board} id={board} card={!!card} /> : kind === 'for-you' ? <ForYou /> : kind === 'archive' ? <Archive /> : kind === 'settings' ? <Settings tab={id ?? ''} /> : <BoardsScreen />}
       {card && board && <CardDialog key={card} id={card} board={board} />}
       <Ask />
       <div class="newsat"><Recap board={board} /><News /></div>
@@ -85,6 +86,7 @@ function Bar({ board, at }: { board: string | undefined; at: string }) {
         {board && <BoardPeople key={board} id={board} />}
         <div class="gap" />
         {seasonal.value && !season() && <button class="flake" aria-label="Let it snow" aria-pressed={snowing.value} data-tip="Let it snow" onClick={toggleSnow}><Flake /></button>}
+        <a class="wide" href="/for-you" aria-current={on('for-you')}>For you<Waiting /></a>
         <a class="wide" href="/" aria-current={on('')}>Boards</a>
         <button class="wide" onClick={() => setKeys(true)}>Shortcuts</button>
         <Me here={on('settings')} soon={Settings.preload} />

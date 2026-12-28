@@ -124,6 +124,9 @@ func (s *Service) CreateCard(ctx context.Context, list core.ID, n NewCard) (c Ca
 		if c.Assignee, err = w.somebody(ctx, c.BoardID, n.Assignee); err != nil {
 			return err
 		}
+		if c.Assignee != nil {
+			c.AssignedAt = &now
+		}
 		w.card = c.ID
 		if c.Code, err = s.store.InsertCard(ctx, c, n.Description); err != nil {
 			return err

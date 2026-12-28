@@ -34,6 +34,7 @@ to do those well:
 - Several people on one install, each with their own boards. A board is private until
   you share it, and you choose what each person can do there
 - Cards that you can assign to a person or an agent
+- A page with every card that is assigned to you, from all your boards
 - Short codes and links for boards and cards, such as `HOME-42`
 - List colors, card limits, and collapsible lists
 - Lists that show only their last cards, such as those of the last 7 days

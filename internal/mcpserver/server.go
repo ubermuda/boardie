@@ -34,7 +34,7 @@ A board can be shared with several people. What they and their agents wrote has 
 
 When a card needs the person to try, decide, or do more than one thing, add a checklist with create_checklist, not a list in a comment: one thing per item, with what should happen. They tick the items.
 
-When a card waits for the person, assign it to them, in the same update_cards that comments on it or moves it. A list such as "Waiting" doesn't tell them that it is theirs. Their name is the person in what list_boards and get_board answer. If somebody else has the card, leave it with them. When you go on with it after the answer, assign it to "me", which is you.
+When a card waits for the person, assign it to them, in the same update_cards that comments on it or moves it. A list such as "Waiting" doesn't tell them that it is theirs. Their name is the person in what list_boards and get_board answer. If somebody else has the card, leave it with them. When you go on with it after the answer, assign it to "me", which is you. assigned_cards has the cards you have on all boards. A list with done is one where the cards are done, whatever its name is.
 
 Prefer archiving to deleting: the archive can be undone, deleting can't. Only things in the archive can be deleted.
 

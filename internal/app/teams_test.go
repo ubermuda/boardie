@@ -377,7 +377,7 @@ func TestTeamsCantReachEachOtherOverMCP(t *testing.T) {
 				t.Errorf("%s: %s", tool.Name, text)
 			}
 			if fmt.Sprint(real[i]) == fmt.Sprint(none[i]) {
-				if tool.Name != "list_boards" && tool.Name != "list_archive" && tool.Name != "create_board" {
+				if tool.Name != "list_boards" && tool.Name != "list_archive" && tool.Name != "create_board" && tool.Name != "assigned_cards" {
 					t.Errorf("%s takes no ID that this test knows: %v", tool.Name, real[i])
 				}
 				continue

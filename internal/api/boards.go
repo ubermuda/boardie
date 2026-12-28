@@ -131,12 +131,13 @@ func (s *Server) boardRoutes(api huma.API) {
 				CardLimit int    `json:"cardLimit,omitempty" minimum:"0"`
 				ShowLast  int    `json:"showLast,omitempty" minimum:"0" doc:"Show only the last cards, and hide the older ones"`
 				ShowDays  bool   `json:"showDays,omitempty" doc:"Count days instead of cards"`
+				Done      bool   `json:"done,omitempty" doc:"The cards in it are done"`
 			}
 		}) (boards.List, error) {
 			i := in.Body
-			return b().CreateList(ctx, in.ID, boards.NewList{ID: i.ID, Name: i.Name, Color: i.Color, CardLimit: i.CardLimit, ShowLast: i.ShowLast, ShowDays: i.ShowDays, Placement: i.to()})
+			return b().CreateList(ctx, in.ID, boards.NewList{ID: i.ID, Name: i.Name, Color: i.Color, CardLimit: i.CardLimit, ShowLast: i.ShowLast, ShowDays: i.ShowDays, Done: i.Done, Placement: i.to()})
 		})
-	add(api, operation("PATCH", "/lists/{id}", "update-list", inLists, "Change a list", "Its name, color, card limit, how many cards show, or whether it starts collapsed."),
+	add(api, operation("PATCH", "/lists/{id}", "update-list", inLists, "Change a list", "Its name, color, card limit, how many cards show, whether those in it are done, or whether it starts collapsed."),
 		func(ctx context.Context, in *struct {
 			ByID
 			Body struct {
@@ -145,6 +146,7 @@ func (s *Server) boardRoutes(api huma.API) {
 				CardLimit *int    `json:"cardLimit,omitempty" minimum:"0" doc:"0 removes the limit"`
 				ShowLast  *int    `json:"showLast,omitempty" minimum:"0" doc:"Show only the last cards, and hide the older ones. 0 shows all"`
 				ShowDays  *bool   `json:"showDays,omitempty" doc:"Count days instead of cards"`
+				Done      *bool   `json:"done,omitempty" doc:"The cards in it are done, so they are left out of what people still have to do"`
 				Collapsed *bool   `json:"collapsed,omitempty" doc:"For browsers that haven't shown the list yet. The others remember their own."`
 			}
 		}) (boards.List, error) {
@@ -185,6 +187,13 @@ func (s *Server) boardRoutes(api huma.API) {
 			Board core.ID `query:"board" doc:"Only on this board, by ID or code"`
 		}) (boards.Found, error) {
 			return b().FindCards(ctx, in.Board, in.Text)
+		})
+	add(api, operation("GET", "/cards/assigned", "assigned-cards", inCards, "Get your cards", "What is assigned to you, from all your boards, and nothing from the archive. What was assigned or commented on last is first, at most 500. Cards in lists that mean done are only counted, unless you ask for one of those lists. An agent or script gets what is assigned to itself, or with person what is assigned to whoever connected it."),
+		func(ctx context.Context, in *struct {
+			Person bool    `query:"person" doc:"For an agent or script: what is assigned to whoever connected it"`
+			List   core.ID `query:"list" doc:"Only those in this list, by ID, also when it means done"`
+		}) (boards.Assigned, error) {
+			return b().Assigned(ctx, in.Person, in.List)
 		})
 	add(api, operation("PATCH", "/cards", "update-cards", inCards, "Change several cards", "Changes, moves, assigns, and comments on up to 100 cards, in the order given. Either everything is saved or nothing: when one change fails, the message says which card it was. A card can also be changed, moved, and commented on at once this way."),
 		func(ctx context.Context, in *struct {

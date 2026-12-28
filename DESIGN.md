@@ -121,7 +121,7 @@ sharp corner on the faces in comments was tried and dropped.
 - At the bottom it disappears while the keyboard of a phone is open, to leave its place to what
   is written. It stays when that is in its own menu.
 - ★ The bird opens a menu to switch boards, which can also start a new one. It ends with
-  "All boards", so "Boards" can disappear on a phone, and "Archive". The bird is still a
+  "For you", "All boards", so both can disappear from the bar of a phone, and "Archive". The bird is still a
   link to all boards, for a new tab.
 - ★ A small arrow next to the bird says that it opens a menu. The owner chose it on 2026-12-28,
   after somebody new found this corner confusing.
@@ -739,6 +739,16 @@ sharp corner on the faces in comments was tried and dropped.
   a line. *Nobody* is last, and only when there is somebody
 - ★ *Assign to* in the menu of a card on the board opens the same list next to it. It is left
   out when there is nobody else to choose. to take off.
+- ★ "For you" has a part for each board, in the order of the boards, with a dot in the board's
+  color. A card there has its list at the right, in the color of the list, and under the title
+  the newest comment: face, name, and at most 2 lines of text, or 3 on a phone. The time is only
+  shown on a computer.
+- "For you" is a link in the bar, with the number of cards next to it. On a phone it is in the
+  menu on the bird, with the same number. Without cards, there is no number.
+- ★ Cards that are done are one quiet line under the others, "4 more in Done", with a clock, like
+  the line for older cards in a list. It opens and closes them.
+- With nothing assigned it says "Nothing is waiting for you", and what comes there.
+- ★ The switch "Cards here are done" is in the menu of a list, under how many cards show.
 - ★ Without any board the bird sings and flutters, as in the README. The build makes that
   picture from `docs/images/bird.svg` and `bird-dark.svg`, so a new bird only has to go there.
 - ★ The form for a new board slides in above what is on the page, also when that is the bird.

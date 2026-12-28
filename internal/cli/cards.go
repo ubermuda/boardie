@@ -113,6 +113,39 @@ func (a *app) cards() *cobra.Command {
 		return nil
 	}))
 
+	var person bool
+	mine := command("assigned", "Show the cards that are assigned to you, on all boards", "boardie card assigned\nboardie card assigned --person", cobra.NoArgs, func(ctx context.Context, _ []string) error {
+		path := "/cards/assigned"
+		if person {
+			path += "?person=true"
+		}
+		v, err := call[boards.Assigned](ctx, a, "GET", path, nil)
+		if err != nil || a.json {
+			return a.sayIf(err, v)
+		}
+		me, err := a.me(ctx)
+		if err != nil {
+			return err
+		}
+		if len(v.v.Cards) == 0 {
+			a.line("No card is waiting.")
+		}
+		for _, c := range v.v.Cards {
+			a.line("%s  %s  in %s on %s", c.Code, c.Title, c.ListName, c.BoardName)
+			if m := c.LastComment; m != nil {
+				a.line("  %s, %s: %s", m.Author.To(me), when(m.CreatedAt), m.Text)
+			}
+		}
+		if v.v.More {
+			a.line("There are more, older than these.")
+		}
+		for _, d := range v.v.Done {
+			a.line("and %d in %s on %s", d.Count, d.ListName, d.BoardName)
+		}
+		return nil
+	})
+	mine.Flags().BoolVar(&person, "person", false, "for an agent or script: the cards of whoever connected it")
+
 	var title, newText, old, by, assignee string
 	var edit *cobra.Command
 	edit = a.onBoard(command("edit <card>", "Change a card's title, description, or assignee", "boardie card edit \"Fix login\" --title \"Fix login on Safari\"\nboardie card edit WEB-42 --assign Linda\nboardie card edit \"Fix login\" --replace \"on Safari\" --with \"on Safari 26\"", cobra.ExactArgs(1), func(ctx context.Context, args []string) error {
@@ -225,7 +258,7 @@ func (a *app) cards() *cobra.Command {
 
 	all := a.archiving("card", "/cards/", a.findCard)
 	a.onBoard(all[0])
-	return group("card", "Show, find, add, move and change cards", append([]*cobra.Command{show, find, add, edit, move, working}, all...)...)
+	return group("card", "Show, find, add, move and change cards", append([]*cobra.Command{show, find, mine, add, edit, move, working}, all...)...)
 }
 
 // moveAll moves cards together, so that they stay in the order given, and either

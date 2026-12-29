@@ -19,7 +19,7 @@ The owner dropped server installs without Docker on 2026-12-29.
 Keep the Go server to record saved answers.
 On 2026-12-29 the owner retired automated tests of Go programs. Keep the
 integration harness written in Go to test Zig, including PostgreSQL 15–19.
-The CLI, demo, and beta admin program remain in Go. The CLI remains available
+The beta admin program and its tests are in Zig. The CLI and demo remain in Go. The CLI remains available
 for Mac, Windows, and Linux.
 
 Edit `web/openapi.json` by hand and test its methods and paths against the actual

@@ -255,7 +255,7 @@ scripts/servers scripts/check-zig.mjs  # Zig checks
 The server is written in Zig and the web app in TypeScript with Preact. See
 [the server guide](docs/server.md). The server runs in Docker on every system.
 The Go server remains to record saved answers.
-The command line tool, demo, and beta admin program remain in Go.
+The beta admin program and its tests are in Zig. The CLI and demo remain in Go.
 [CLAUDE.md](CLAUDE.md) explains how the code is organized, [DESIGN.md](DESIGN.md) how
 things look and behave, and [docs/decisions](docs/decisions/README.md) what was decided
 and why.

@@ -15,6 +15,9 @@ jobs:
   admin:
     uses: ./.github/workflows/check-admin.yml
 
+  cli:
+    uses: ./.github/workflows/check-cli.yml
+
   check:
     name: Web and static checks
     runs-on: ubuntu-24.04
@@ -93,7 +96,7 @@ jobs:
 
   database:
     name: Zig integration, ${{ matrix.database }}
-    needs: integration
+    needs: [integration, cli]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:

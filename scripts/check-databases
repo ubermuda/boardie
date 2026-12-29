@@ -2,7 +2,7 @@
 # Run all groups even when one fails. Each gets its own network and database.
 set -eu
 cd "$(dirname "$0")/.."
-chmod +x .servers/bin/app.test .servers/bin/zig-testing
+chmod +x .servers/bin/boardie-cli .servers/bin/app.test .servers/bin/zig-testing
 image=$(docker build -q - <<EOF
 FROM $(scripts/image web)
 RUN apk add --no-cache libpq

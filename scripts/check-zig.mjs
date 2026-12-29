@@ -6,6 +6,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { startPostgres } from '../load/postgres.mjs'
+import { buildCLI } from './cli.mjs'
 import { build, zigTests } from './servers.mjs'
 
 // Go's tests that say nothing about the Zig server.
@@ -26,10 +27,11 @@ const run = (command, args, { cwd = repo, env = {} } = {}) => new Promise((ok) =
   child.on('close', (code) => ok({ failed: code !== 0, said }))
 })
 const script = (name, ...args) => run('node', [name, ...args], { cwd: tests, env: { OUT: out } })
+let cli
 function goTests(env, ...skip) {
   const exclude = [...goOnly, ...skip]
   const group = process.env.BOARDIE_TEST_GROUP
-  if (!group) return run('go', ['test', '-count=1', './internal/app', '-skip', `^(${exclude.join('|')})$`], { env: { BOARDIE_TEST_SERVER: build('zig-testing'), ...env } })
+  if (!group) return run('go', ['test', '-count=1', './internal/app', '-skip', `^(${exclude.join('|')})$`], { env: { BOARDIE_TEST_SERVER: build('zig-testing'), BOARDIE_TEST_CLI: cli ??= buildCLI(), ...env } })
 
   // CI compiles once. Split the binary's own list, including examples and fuzz seeds.
   // Each group has a separate container and database. Keep subtests with their parent.
@@ -46,7 +48,7 @@ function goTests(env, ...skip) {
   if (!selected.length) throw new Error('Empty integration group')
   console.log(`Group ${group} runs ${selected.length} of ${names.length} tests`)
   return run(app, ['-test.timeout=10m', `-test.run=^(${selected.join('|')})$`], {
-    cwd, env: { BOARDIE_TEST_SERVER: join(bin, 'zig-testing'), ...env },
+    cwd, env: { BOARDIE_TEST_SERVER: join(bin, 'zig-testing'), BOARDIE_TEST_CLI: join(bin, 'boardie-cli'), ...env },
   })
 }
 

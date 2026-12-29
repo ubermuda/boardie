@@ -29,6 +29,7 @@ const Held = struct { event: V, raw: S, only: bool, into: S, out: S, origin: S }
 const Writer = struct { card: [36]u8, person: [36]u8 };
 const Watch = struct {
     persistent: std.mem.Allocator,
+    connection: std.mem.Allocator = undefined,
     after: i64 = -1,
     saved: i64 = -1,
     before: i64 = -1,
@@ -95,10 +96,9 @@ const Watch = struct {
     fn lookup(w: *Watch) !void {
         const ref = c.first(c.arg(), c.env.get("BOARDIE_BOARD") orelse "");
         if (ref.len == 0) {
-            w.names.clearRetainingCapacity();
-            for (c.list(try api.get("/boards"))) |b| try w.names.put(w.persistent, str(b, "id"), str(b, "name"));
-        } else if (w.board.len == 0) w.board = (try find.board(ref)).id;
-        if (w.me.len == 0) w.me = try api.me();
+            for (c.list(try api.get("/boards"))) |b| try w.names.put(w.connection, str(b, "id"), str(b, "name"));
+        } else if (w.board.len == 0) w.board = try w.persistent.dupe(u8, (try find.board(ref)).id);
+        if (w.me.len == 0) w.me = try w.persistent.dupe(u8, try api.me());
         if ((c.has("into") or c.has("out-of")) and w.into.items.len + w.out.items.len == 0) {
             c.board = w.board;
             const lists = try find.allOnBoards("list");
@@ -107,10 +107,10 @@ const Watch = struct {
                     const id = find.uuid(x) orelse x;
                     for (lists) |l| {
                         if (eq(l.id, id)) {
-                            try ids.append(w.persistent, id);
+                            try ids.append(w.persistent, try w.persistent.dupe(u8, id));
                             break;
                         }
-                    } else try ids.append(w.persistent, (try find.pick("list", x, lists)).id);
+                    } else try ids.append(w.persistent, try w.persistent.dupe(u8, (try find.pick("list", x, lists)).id));
                 }
             }
         }
@@ -175,7 +175,7 @@ const Watch = struct {
         w.after = c.num(e, "seq");
         if (w.board.len == 0) for (c.rows(e, "changes")) |ch| {
             if (eq(str(ch, "kind"), "board") and field(ch, "value") == .object) {
-                try w.names.put(w.persistent, try w.persistent.dupe(u8, str(ch, "id")), try w.persistent.dupe(u8, str(field(ch, "value"), "name")));
+                try w.names.put(w.connection, try w.connection.dupe(u8, str(ch, "id")), try w.connection.dupe(u8, str(field(ch, "value"), "name")));
             }
         };
         const kind = str(e, "type");
@@ -345,6 +345,14 @@ pub fn run() !void {
     try w.options();
     var wait: i64 = 1000;
     while (true) {
+        // A watch can reconnect for days. Free each login and board lookup
+        // on disconnect, keeping only filter IDs and the pending events.
+        var connection = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+        defer connection.deinit();
+        w.connection = connection.allocator();
+        w.names = .empty;
+        c.a = w.connection;
+        defer c.a = w.persistent;
         w.received = false;
         w.follow(&arena) catch |err| {
             if (err == error.Done) return;

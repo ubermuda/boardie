@@ -10,15 +10,26 @@ if curl -s -o /dev/null "http://localhost:$port"; then
 	echo "Something else runs on port $port. Choose another one with CHECK_PORT." >&2
 	exit 1
 fi
-export BOARDIE_VERSION=check COMPOSE_PROJECT_NAME=boardie-check BOARDIE_PORT=$port BOARDIE_URL=http://localhost:$port POSTGRES_PASSWORD=only-for-this-check
-tmp=$(mktemp -d)
+export BOARDIE_VERSION=${BOARDIE_CHECK_VERSION:-check} COMPOSE_PROJECT_NAME=boardie-check BOARDIE_PORT=$port BOARDIE_URL=http://localhost:$port POSTGRES_PASSWORD=only-for-this-check
 private=".env.check-install web/.env.check-install scripts/check-install.db"
-clean() { rm -f $private; docker compose -f compose.yaml down -v --remove-orphans; docker compose -f compose.sqlite.yaml down -v; }
+# The Intel checks all use the image built here in the same workflow run.
+case ${1:-} in
+	--load) docker load -i "${2:?image archive}" ;;
+	''|--build)
+		trap 'rm -f $private' EXIT
+		# Files with settings or data must stay out of the source offered by the image.
+		touch $private
+		docker compose build -q app
+		if [ "${1:-}" = --build ]; then
+			docker save -o "${2:?image archive}" "ghcr.io/ubermuda/boardie:$BOARDIE_VERSION"
+			exit
+		fi
+		rm -f $private ;;
+	*) echo "Expected --build or --load and an archive path" >&2; exit 1 ;;
+esac
+tmp=$(mktemp -d)
+clean() { docker compose -f compose.yaml down -v --remove-orphans; docker compose -f compose.sqlite.yaml down -v; }
 trap 'clean >/dev/null 2>&1; rm -rf "$tmp"' EXIT
-# Files that hold settings or data must not end up in the source that the image offers.
-touch $private
-docker compose build -q app
-
 for file in compose.yaml compose.sqlite.yaml; do
 	export COMPOSE_FILE=$file
 	echo "With $file:"

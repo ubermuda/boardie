@@ -1,4 +1,5 @@
 // Sends the same requests to one server or two, checks every answer, and compares them.
+import { unzip } from '../scripts/unzip.mjs'
 import http from 'node:http'
 import net from 'node:net'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -64,7 +65,9 @@ export class Servers {
     this.trace.push(`${who}: ${method} ${path} ${body === undefined ? '' : Buffer.isBuffer(body) ? 'base64:' + body.toString('base64') : body}`)
     this.sent++
     const answers = await Promise.all(this.all.map(async (s) => {
-      const theirs = (t) => typeof t === 'string' && s.names.size ? t.replace(token, (x) => s.names.get(x) ?? x) : t
+      const theirs = (t) => !s.names.size || t === undefined ? t
+        : Buffer.isBuffer(t) ? Buffer.from(theirs(t.toString('latin1')), 'latin1') // damaged JSON can still name a list
+        : t.replace(token, (x) => s.names.get(x) ?? x)
       const began = performance.now()
       const as = who === 'agent' ? { Authorization: `Bearer ${s.key}` } : who === 'person' ? { Cookie: s.cookie } : {}
       const r = await send(s, { method, path: theirs(path), body: theirs(body), headers: { ...(typeof body === 'string' && { 'Content-Type': 'application/json' }), ...as, ...headers } })
@@ -113,6 +116,10 @@ export class Servers {
     const refused = [a, b].every((x) => x.status >= 400 && x.status < 500)
     const signedIn = [a, b].every((x) => x.status !== 401)
     if (refused && (loose || signedIn)) return
+    // Both allow the same number of requests in a while, but one can be a moment ahead.
+    if (a.status === 429 || b.status === 429) return
+    // Zig reads at most 64 KB from whoever isn't signed in.
+    if (a.status === 401 && b.status === 413) return
     // Zig's JSON library takes a few things that the description of the API doesn't.
     if (a.json?.errors && b.status < 300) throw new Looser(`${other.server} takes what ${this.first.server} refuses: ${a.text.slice(0, 200)}`)
     if (a.status !== b.status) throw new Wrong(`${names}: ${a.status} ${a.text?.slice(0, 200) ?? ''}\n  and ${b.status} ${b.text?.slice(0, 200) ?? ''}`)
@@ -136,6 +143,7 @@ export class Servers {
     const seq = (v) => v && typeof v === 'object' ? (Array.isArray(v) ? v.map(seq) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'seq' && typeof x === 'number' ? 0 : k === 'version' && typeof x === 'string' ? '' : k === 'keyEnding' ? '' : seq(x)]))) : v
     // Go writes what somebody sent with escapes, such as \u200b.
     if (r.status >= 400 && r.json?.detail) return r.json.detail.replace(/"(.*)"/s, '""')
+    if (r.headers['content-type'] === 'application/zip') return JSON.stringify(unzip(r.bytes)).replace(/(keyEnding\\":\\")[\w-]{4}/g, '$1').replaceAll(`localhost:${s.port}`, 'HOST')
     const page = r.text === undefined ? r.bytes.toString('latin1') : r.json === undefined ? r.text : JSON.stringify(seq(sorted(r.json)))
     return page.replaceAll(`localhost:${s.port}`, 'HOST')
   }

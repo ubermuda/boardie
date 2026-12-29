@@ -9,7 +9,7 @@ runs the new version next to the last release for about 9 minutes, and fails whe
 clearly slower or larger. [The guide](../load/README.md) says what to do with the answer.
 
 ```sh
-just load short --against last
+just load short zig --against last
 ```
 
 To publish a version, push a tag with its number:

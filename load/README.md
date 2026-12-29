@@ -5,7 +5,7 @@ server and with the experimental one in Zig, on SQLite or PostgreSQL. Only Docke
 `just` are needed.
 
 ```sh
-just load short --against last      # before a release: the Go server next to the last release
+just load short zig --against last  # before a release: the new server next to the last release
 just load short both                # both servers next to each other
 just load both                      # everything, about 35 minutes
 just load growth zig --minutes 60   # one test
@@ -24,7 +24,7 @@ just load growth zig --minutes 60   # one test
 |---|---|
 | `short` | Smaller and shorter, about 3 minutes for each server, and 9 with `--against` |
 | `go`, `zig`, `both`, or a path | Which server, or which program. `go` without one |
-| `--against` | Also runs `last` (the last release), a tag, `go`, `zig`, or a program, and fails when the server is slower or larger than it |
+| `--against` | Also runs `last` (the last release, which is the Zig server since 0.22), a tag, `go`, `zig`, or a program, and fails when the server is slower or larger than it |
 | `--database postgres` | Starts a PostgreSQL of its own. SQLite without it |
 | `--rounds` | How often to repeat, for the median. 3 with `--against` |
 | `--minutes` | How long `growth` runs: 30, or 3 when short |

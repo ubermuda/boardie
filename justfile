@@ -24,7 +24,7 @@ vulnerabilities *part:
 test *args="./...":
     scripts/go test {{args}}
 
-# Put a server under load, for example: just load short --against last. See load/README.md
+# Put a server under load, for example: just load short zig --against last. See load/README.md
 load *args:
     scripts/servers load/run.mjs {{args}}
 

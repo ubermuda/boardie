@@ -55,7 +55,6 @@ function buildGo() {
 
 /** BOARDIE_ZIG_SOURCE is a folder with the branch zig-server, to try changes to it. */
 function buildZig() {
-  if (process.platform !== 'linux') throw new Error('The Zig server only runs on Linux. Start this with scripts/servers, which uses a container.')
   const given = process.env.BOARDIE_ZIG_SOURCE
   let source = given && resolve(given), to = join(cache, 'bin/zig')
   if (!given) {
@@ -72,12 +71,18 @@ function buildZig() {
     }
   }
   console.error('Building the Zig server…')
-  const folder = join(source, 'experiments/languages/zig'), libraries = join(cache, 'libraries'), out = join(cache, `zig-out.${process.pid}`)
+  buildZigFrom(source, to, join(cache, 'libraries'))
+  return to
+}
+
+/** Builds the Zig server that is in a folder with the repository. `libraries` keeps the C libraries, which can differ between versions. */
+export function buildZigFrom(source, to, libraries) {
+  if (process.platform !== 'linux') throw new Error('The Zig server only runs on Linux. Start this with scripts/servers, which uses a container.')
+  const folder = join(source, 'experiments/languages/zig'), out = join(cache, `zig-out.${process.pid}`)
   run(join(folder, 'libraries'), [libraries])
   run(zig(), ['build', '-Doptimize=safe', `-Dweb=${dist}`, `-Dlibraries=${libraries}`, '-p', out], { cwd: folder })
   renameSync(join(out, 'bin/boardie'), to)
   rmSync(out, { recursive: true })
-  return to
 }
 
 /** The newest commit of the branch zig-server, or the one that is here when GitHub can't be reached. */

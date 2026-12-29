@@ -1,7 +1,8 @@
-// The last released version of the Go server, built from its tag.
+// The server of a released version, built from its tag: in Go up to 0.21, in Zig since 0.22.
 import { execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { buildZigFrom } from '../scripts/servers.mjs'
 
 const repo = resolve(import.meta.dirname, '..'), github = 'https://github.com/ubermuda/boardie'
 const run = (command, args, options) => execFileSync(command, args, { cwd: repo, maxBuffer: 1 << 30, stdio: ['pipe', 'pipe', 'inherit'], ...options })
@@ -19,7 +20,7 @@ export function buildRelease(release) {
   const tag = release !== 'last' ? release : Object.keys(tags).filter((t) => tags[t] !== here)
     .sort((a, b) => { const [x, y] = [numbers(a), numbers(b)]; return y[0] - x[0] || y[1] - x[1] || y[2] - x[2] })[0]
   if (!tags[tag]) throw new Error(`There is no release ${tag}.`)
-  const cache = resolve(process.env.BOARDIE_SERVERS ?? join(repo, '.servers')), to = join(cache, 'bin', `go-${tag}`)
+  const cache = resolve(process.env.BOARDIE_SERVERS ?? join(repo, '.servers')), to = join(cache, 'bin', `release-${tag}`)
   if (!existsSync(to)) {
     console.error(`Building ${tag}…`)
     const source = join(cache, 'source', tag)
@@ -29,7 +30,9 @@ export function buildRelease(release) {
     run('tar', ['x', '-C', source], { input: run('git', ['archive', `refs/servers/${tag}`]) })
     // Today's web app is close enough: only its page is part of what is measured.
     cpSync(join(repo, 'internal/web/dist'), join(source, 'internal/web/dist'), { recursive: true })
-    run('go', ['build', '-trimpath', '-buildvcs=false', '-ldflags', '-s -w', '-o', to, './cmd/boardie'], { cwd: source, env: { ...process.env, CGO_ENABLED: '0' } })
+    // The tags with the Zig server also have the Go code, but that isn't what was released.
+    if (existsSync(join(source, 'experiments/languages/zig/build.zig'))) buildZigFrom(source, to, join(source, 'libraries'))
+    else run('go', ['build', '-trimpath', '-buildvcs=false', '-ldflags', '-s -w', '-o', to, './cmd/boardie'], { cwd: source, env: { ...process.env, CGO_ENABLED: '0' } })
     rmSync(source, { recursive: true })
   }
   return { name: tag, program: to }

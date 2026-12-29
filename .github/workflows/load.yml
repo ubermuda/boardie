@@ -4,7 +4,7 @@ name: Load
 on:
   workflow_dispatch:
     inputs:
-      args: { description: "What to run, see load/README.md", default: "short --against last" }
+      args: { description: "What to run, see load/README.md", default: "short zig --against last" }
   pull_request: { paths: [load/**, scripts/servers, scripts/servers.mjs, .github/workflows/load.yml] }
 permissions:
   contents: read
@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        args: ${{ fromJSON(github.event_name == 'pull_request' && '["short --against last", "short zig --database postgres"]' || format('[{0}]', toJSON(inputs.args))) }}
+        args: ${{ fromJSON(github.event_name == 'pull_request' && '["short zig --against last", "short zig --database postgres"]' || format('[{0}]', toJSON(inputs.args))) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }

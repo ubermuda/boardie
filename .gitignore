@@ -18,5 +18,6 @@ compose.override.yaml
 /.zigmain-*/
 /server/out/
 /server/tests/out/
-/server/.zig-cache/
-/server/zig-out/
+.zig-cache/
+zig-out/
+target/

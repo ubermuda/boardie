@@ -13,13 +13,28 @@ just load short --against last
 ```
 
 After 0.24.0, release tags must point to commits on `main`. The image contains the Zig
-server; the command line tool stays in Go. The release workflow checks that ancestry
+server, as published images have since 0.22.0; the command line tool stays in Go. The release workflow checks that ancestry
 before a tagged release; manual builds still publish nothing. These checks run before publishing:
 
 ```sh
 scripts/servers scripts/check-zig.mjs
-node scripts/check-update.mjs v0.24.0
+node scripts/check-update.mjs go
+node scripts/check-update.mjs latest
 ```
+
+The update baselines live only in `scripts/update-releases.json`: `go` is the last
+Go release, and `latest` is the last published stable release. Keep `go` fixed.
+After publishing a stable release, advance `latest` in a follow-up commit (to
+`v0.24.0` once it is published). Do not advance it before publishing. Explicit
+pins avoid treating an unpublished, draft, or prerelease tag as a published release.
+Review this file before releasing; both tags must be present locally. The runner
+rejects a baseline equal to the candidate tag or pointing at the candidate commit.
+
+The reusable check workflow runs `go` and `latest` as independent matrix jobs,
+including before every release. Each tests SQLite and PostgreSQL, retaining all
+backup, restore, data, and agent assertions. Locally, run them sequentially on a
+shared machine. Rollback restores the pre-update backup before starting the old
+server: the 0.24.0 migration prevents 0.23.0 from starting on the updated database.
 
 To publish a version, push a tag with its number:
 
@@ -90,7 +105,7 @@ jobs are unchanged. The workflow still publishes nothing unless its required che
 | Go integration tests against Zig, SQLite and PostgreSQL | Same exclusions, no additional skips |
 | ARM install | Same install checks, plus native ARM Zig unit tests |
 | Install, both backup formats, truncated-backup rejection, restore, cross-database copying | All retained |
-| Manual update from the previous Go release, live agents, data/files, token rejection, refresh/reuse, rollback, old/new backup restores | Same assertions, now also a required workflow job on both databases |
+| Manual update from a previous release, live agents, data/files, token rejection, refresh/reuse, rollback, old/new backup restores | Same assertions, now required from both pinned releases on both databases |
 | Weekly Go vulnerability, npm, published-image, and Zig library freshness checks | Retained; Zig pins now read from the checked-out source |
 | Intel/ARM image build and GitHub attestation; command line checksums and attestations; draft until signed | Unchanged |
 | Release source | New check: the commit must belong to `main` |

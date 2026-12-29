@@ -18,7 +18,8 @@ scripts/servers scripts/check-zig.mjs
 scripts/servers scripts/prove-zig-openapi.mjs
 scripts/servers scripts/check-zig.mjs same-proof
 scripts/servers scripts/check-go.mjs
-node scripts/check-update.mjs v0.24.0
+node scripts/check-update.mjs go
+node scripts/check-update.mjs latest
 scripts/check-install
 ```
 
@@ -153,7 +154,7 @@ The rest is in the server's `src` directory:
 What is not the same:
 
 - It takes over the sessions of people and the access of approved agents from Go, but Go doesn't take them back:
-  after going back without a backup, people sign in and approve agents once more. An agent that was
+  a rollback requires the pre-update backup, which also restores their old access. An agent that was
   just being approved during the update has to ask again.
 - The program for the command line (`boardie list` and so on), and `boardie openapi`, only exist in Go.
 - It only takes keys written as in the description of the API. Go also takes `Name` for `name`.

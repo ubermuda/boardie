@@ -360,6 +360,9 @@ Agents and scripts keep their access when the password changes, unless you
 
 ## Update
 
+Version 0.24.0 migrates the database. After that, 0.23.0 cannot start on it.
+Keep the backup made before updating; going back requires restoring it.
+
 ```sh
 scripts/backup
 git pull    # the compose file can change too
@@ -395,7 +398,9 @@ It fails when there is no valid signature. This is optional, and Boardie runs wi
 ### Go back
 
 The database is brought up to date when the app starts, and an older version refuses to
-start on it. To go back to that version, restore the backup you made before updating.
+start on it. In particular, 0.23.0 cannot use a database migrated by 0.24.0.
+To go back, select the old image version and restore the pre-update backup with
+`scripts/restore` before starting the old server. Changing the image alone is not enough.
 
 A new major version of PostgreSQL can't read the old one's files. Make a
 backup, change the version in `compose.yaml`, remove the old database volume,

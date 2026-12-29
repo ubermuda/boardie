@@ -1,6 +1,6 @@
-// Tries an update from the last Go release to the Zig server, with the compose files that people have: it fills an
+// Tries an update from a published Go or Zig release to the Zig server, with the compose files that people have: it fills an
 // install, updates it, compares everything, goes back to a backup, and updates once more.
-//   node update.mjs <folder with the repository at that release> <its version> <tag of the image with the Zig server>
+//   node update.mjs <folder with the repository at that release> <old image> <new image> <PostgreSQL image>
 // It uses a free loopback port and a unique zigmain- Compose project, and removes what it made.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -9,8 +9,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
 import { join } from 'node:path'
 
-const [, , folder, before, after] = process.argv
-if (!folder || !before?.startsWith('zigmain-') || !after?.startsWith('zigmain-')) throw new Error('Use scripts/check-update.mjs, or supply two zigmain- image names')
+const [, , folder, before, after, postgres] = process.argv
+if (!folder || !before?.startsWith('zigmain-') || !after?.startsWith('zigmain-') || !postgres?.startsWith('zigmain-')) throw new Error('Use scripts/check-update.mjs, or supply three zigmain- image names')
 const port = await new Promise((ok, fail) => {
   const socket = net.createServer().on('error', fail).listen(0, '127.0.0.1', () => {
     const port = socket.address().port
@@ -23,7 +23,7 @@ const env = { ...process.env, COMPOSE_PROJECT_NAME: project, BOARDIE_PORT: `127.
 const override = join(folder, 'zigmain-override.json')
 const sh = (file, version, command, ...args) => {
   const services = { app: { image: version } }
-  if (file === 'compose.yaml') services.db = { image: 'zigmain-postgres:check' }
+  if (file === 'compose.yaml') services.db = { image: postgres }
   writeFileSync(override, JSON.stringify({ services }))
   return execFileSync(command, args, { cwd: folder, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 28, env: { ...env, COMPOSE_FILE: `${file}:${override}` } }).toString()
 }
@@ -140,6 +140,9 @@ for (const file of ['compose.yaml', 'compose.sqlite.yaml']) {
     // The scripts that people have also work with the new one.
     sh(file, after, 'scripts/backup', `${tmp}/${file}-after`)
     const later = await everything(Object.assign({}, s, { kim: s.sam }))
+    // Never start the old server on a migrated database. Stop the new server,
+    // restore the pre-update backup, then let restore start the old version.
+    sh(file, after, 'docker', 'compose', 'stop', 'app')
     sh(file, before, 'scripts/restore', `${tmp}/${file}`, '--yes'); back()
     assert.deepEqual(await everything(s), all); console.log(`  went back to ${before} from a backup`)
     sh(file, after, 'scripts/restore', `${tmp}/${file}`, '--yes'); await kept(s, all); console.log('  restored that backup with the new one')

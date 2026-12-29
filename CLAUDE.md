@@ -3,7 +3,7 @@
 Boardie: a small, fast, self-hosted kanban board for a few people and their agents.
 Zig server, TypeScript web app, PostgreSQL or SQLite, AGPL. After 0.24.0, new server
 features go only in Zig. The server runs in Docker on every system. The Go server
-remains to record saved answers, and `scripts/check` still tests it. The CLI, demo,
+remains to record saved answers. The CLI, demo,
 and beta admin program stay in Go. See `docs/server.md`.
 
 - `docs/decisions` has a short record for each choice that the code can't explain. Look
@@ -27,18 +27,15 @@ when, and with which number: never create a version tag on your own.
 
 ## Commands
 
-While working, select parts with `just check web code` (includes the demo), `just check server` (PostgreSQL),
-`just check sqlite`, or `just check speed`. Go embeds the web app, so each
-selection builds it once. Run `just check` before opening the pull request.
+Use `just check web` or `just check code` for web or static checks.
+Run `just check` before opening the pull request. For server changes select
+parts with `scripts/servers scripts/check-zig.mjs own sqlite postgres`.
 
 Only Docker, Node, and `just` are needed. Go runs in a container through `scripts/go`.
 `just` lists every command.
 
 After changing the Dockerfile, a compose file, a migration, or the backup
-scripts, also run `just check-install`. To try another PostgreSQL version:
-`BOARDIE_TEST_POSTGRES=postgres:15-alpine just test`. The oldest and newest
-supported versions are 15 and 19. Tests that start a whole server use PostgreSQL, or
-SQLite with `BOARDIE_TEST_DATABASE=sqlite just test ./internal/app`.
+scripts, also run `just check-install`.
 
 `just load` puts a server under load, Go or Zig (`load/README.md`). Run `just load short
 --against last` after a change to how requests, live updates, or files are handled.

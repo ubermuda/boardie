@@ -10,10 +10,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   check:
-    name: Check ${{ matrix.parts }}
-    strategy:
-      fail-fast: false
-      matrix: { parts: [web code, sqlite, speed] }
+    name: Web and static checks
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -26,28 +23,67 @@ jobs:
           path: ${{ runner.temp }}/go
           key: go-${{ github.job }}-${{ hashFiles('go.sum') }}
       - run: echo "BOARDIE_GO_CACHE=$RUNNER_TEMP/go" >>"$GITHUB_ENV"
-      - run: scripts/check $PARTS
-        env: { PARTS: "${{ matrix.parts }}" }
+      - run: scripts/check
 
-  postgres:
-    name: PostgreSQL ${{ matrix.version }}
+  integration:
+    name: Build ${{ matrix.program }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix: { version: [15, 16, 17, 18, 19] }
+      matrix: { program: [zig-testing, app.test] }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 26, cache: npm, cache-dependency-path: web/package-lock.json }
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: matrix.program == 'zig-testing'
+        with:
+          path: |
+            ${{ runner.temp }}/servers
+            server/.zig-cache
+          key: zig-test-${{ hashFiles('scripts/servers.mjs', 'server/libraries') }}-${{ hashFiles('server/src/**', 'server/build.zig') }}
+          restore-keys: zig-test-${{ hashFiles('scripts/servers.mjs', 'server/libraries') }}-
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: matrix.program == 'app.test'
         with:
           path: ${{ runner.temp }}/go
-          key: go-${{ github.job }}-${{ hashFiles('go.sum') }}
-      - run: echo "BOARDIE_GO_CACHE=$RUNNER_TEMP/go" >>"$GITHUB_ENV"
-      - run: scripts/check server
-        env: { BOARDIE_TEST_POSTGRES: "postgres:${{ matrix.version }}-alpine" }
+          key: go-app-${{ hashFiles('go.sum', 'go.mod', 'Dockerfile') }}
+      - run: mkdir -p .servers/bin
+      - if: matrix.program == 'zig-testing'
+        env: { BOARDIE_BUILD_CACHE: "${{ runner.temp }}/servers", BOARDIE_ZIG_TARGET: x86_64-linux-musl }
+        run: |
+          scripts/servers --input-type=module -e "import {build} from './scripts/servers.mjs'; import {copyFileSync} from 'node:fs'; copyFileSync(build('zig-testing'), '.servers/bin/zig-testing')"
+      - if: matrix.program == 'app.test'
+        env: { BOARDIE_GO_CACHE: "${{ runner.temp }}/go" }
+        run: |
+          (cd web && npm ci --no-audit --no-fund && npm run -s build)
+          scripts/go test -c -o .servers/bin/app.test ./internal/app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: integration-${{ matrix.program }}
+          path: .servers/bin/${{ matrix.program }}
+          if-no-files-found: error
+          retention-days: 1
+
+  database:
+    name: Zig integration, ${{ matrix.database }}
+    needs: integration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: { database: [sqlite, 15, 16, 17, 18, 19] }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: integration-*
+          merge-multiple: true
+          path: .servers/bin
+      - run: scripts/check-databases "${{ matrix.database }}"
 
   zig:
     name: Zig server, ${{ matrix.parts }}
@@ -55,18 +91,18 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix: { parts: [own same moment answers assets two, broken shares, sqlite, postgres] }
+      matrix: { parts: [own same moment answers assets two, broken shares] }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 26, cache: npm, cache-dependency-path: web/package-lock.json }
-      # The two databases run the same Go test binary. Assets builds the Go server.
+      # Assets uses Go as the reference for this web build.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: matrix.parts != 'broken shares'
         with:
           path: ${{ runner.temp }}/go
-          key: go-zig-${{ contains(matrix.parts, 'assets') && 'assets' || 'app' }}-${{ hashFiles('go.sum', 'go.mod', 'Dockerfile') }}
+          key: go-zig-assets-${{ hashFiles('go.sum', 'go.mod', 'Dockerfile') }}
       - run: scripts/servers scripts/check-zig.mjs $PARTS
         env:
           PARTS: "${{ matrix.parts }}"

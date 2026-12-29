@@ -4,7 +4,7 @@ name: Fuzz
 on:
   workflow_dispatch:
     inputs:
-      args: { description: "What to run, see fuzz/README.md", default: "both --seconds 600" }
+      args: { description: "What to run, see fuzz/README.md", default: "zig --seconds 600" }
   pull_request: { paths: [fuzz/**, scripts/servers, scripts/servers.mjs, .github/workflows/fuzz.yml] }
 permissions:
   contents: read
@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        args: ${{ fromJSON(github.event_name == 'pull_request' && '["go --seconds 120", "both --seconds 120"]' || format('[{0}]', toJSON(inputs.args))) }}
+        args: ${{ fromJSON(github.event_name == 'pull_request' && '["zig --seconds 120"]' || format('[{0}]', toJSON(inputs.args))) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }

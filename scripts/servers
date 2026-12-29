@@ -20,6 +20,6 @@ if [ -n "${BOARDIE_GO_CACHE:-}" ]; then mod=$BOARDIE_GO_CACHE/mod cache=$BOARDIE
 [ -t 1 ] && tty=-t
 exec docker run --rm -i ${tty:-} --init \
 	-v "$mod":/root/go/pkg/mod -v "$cache":/root/.cache/go-build \
-	-v boardie-servers:/servers -e BOARDIE_SERVERS=/servers -e ZIG_GLOBAL_CACHE_DIR=/servers/zig-cache \
-	-e BOARDIE_ANSWERS \
+	-v "${BOARDIE_BUILD_CACHE:-boardie-servers}":/servers -e BOARDIE_SERVERS=/servers -e ZIG_GLOBAL_CACHE_DIR=/servers/zig-cache \
+	-e BOARDIE_ANSWERS -e BOARDIE_ZIG_TARGET \
 	-v "$PWD":/src -w /src boardie-servers node "$@"

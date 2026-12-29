@@ -15,20 +15,4 @@ if [ "$command" != test ] || [ "${BOARDIE_TEST_DATABASE:-}" != postgres ]; then
 		-e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal "$@"
 fi
 
-# Going through a published host port on Docker Desktop can cost more than the
-# operation under test. Keep pgtest's settings and one fresh database per test.
-set -eu
-pg=$(docker run -d --rm -e POSTGRES_PASSWORD=test "${BOARDIE_TEST_POSTGRES:-postgres:18-alpine}" \
-	-c listen_addresses=127.0.0.1 -c fsync=off -c max_connections=300)
-trap 'docker stop "$pg" >/dev/null' EXIT
-left=150
-until docker exec "$pg" pg_isready -h 127.0.0.1 -U postgres >/dev/null; do
-	left=$((left - 1))
-	if [ "$left" = 0 ] || [ "$(docker inspect -f '{{.State.Running}}' "$pg")" != true ]; then
-		docker logs "$pg" >&2
-		exit 1
-	fi
-	sleep 0.2
-done
-docker run --rm -i --network "container:$pg" \
-	-e BOARDIE_TEST_POSTGRES_URL='postgres://postgres:test@127.0.0.1/postgres?sslmode=disable' "$@"
+exec scripts/with-postgres "$@"

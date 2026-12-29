@@ -2,7 +2,7 @@
 
 After 0.24.0, new server features are written only in Zig. Releases come from `main`.
 The server runs in Docker on Linux, Mac, and Windows.
-The Go server remains to record saved answers, and `scripts/check` still tests it.
+The Go server remains to record saved answers.
 The command line tool, demo program, and beta admin program remain in Go.
 
 The source is in `server/`, with integration tests in `server/tests/`.
@@ -17,7 +17,6 @@ once the first has built the server:
 scripts/servers scripts/check-zig.mjs
 scripts/servers scripts/prove-zig-openapi.mjs
 scripts/servers scripts/check-zig.mjs same-proof
-scripts/servers scripts/check-go.mjs
 node scripts/check-update.mjs go
 node scripts/check-update.mjs latest
 scripts/check-install
@@ -26,6 +25,9 @@ scripts/check-install
 The default Zig gate runs its unit and fuzz-seed tests, saved Go answers, first-password
 races (`moment`), broken external answers, broken HTTP, asset URLs, resource isolation
 (`shares`), Go integration tests on SQLite and PostgreSQL, and two-server event delivery.
+On GitHub, `scripts/check-databases` runs the same compiled harness and Zig test
+server on SQLite and PostgreSQL 15 through 19. One container checks the
+5,000-client limit. Two others take alternate entries from the remaining sorted tests.
 The existing Go-only exclusions remain: the log-reading test on both databases, and
 the second-server-on-one-SQLite-file test on SQLite.
 
@@ -52,8 +54,7 @@ The scope is the public `/api/v1` API, including uploads and event streams, as b
 MCP, OAuth, health checks, and web pages are separate protocols or resources.
 
 Run `scripts/servers scripts/check-zig.mjs own` to check route coverage and
-`just check web` to verify the generated types. The Go checks still run the retained
-OpenAPI command and parse its JSON. Its output can differ from the Zig API.
+`just check web` to verify the generated types.
 
 ## Record Go answers once
 

@@ -7,7 +7,7 @@ export BOARDIE_GO_IMAGE := go
 default:
     @just --list
 
-# Run all web and Go checks, or select web, code, server, sqlite, or speed
+# Run web and static checks, or select web or code
 check *parts:
     scripts/check {{parts}}
 

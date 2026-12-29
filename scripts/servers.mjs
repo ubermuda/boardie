@@ -65,7 +65,9 @@ function buildZig(testing = false) {
   console.error(testing ? 'Building the Zig server for tests…' : 'Building the Zig server…')
   const folder = join(source, 'server'), libraries = join(cache, 'libraries'), out = mkdtempSync(join(cache, 'zig-out.'))
   run(join(folder, 'libraries'), [libraries])
-  run(zig(), ['build', '-Doptimize=safe', `-Dweb=${dist}`, `-Dlibraries=${libraries}`, ...(testing ? ['-Dtesting', '-Dversion=test'] : []), '-p', out], { cwd: folder })
+  // A binary shared between runners must not use the build machine's CPU features.
+  const target = process.env.BOARDIE_ZIG_TARGET
+  run(zig(), ['build', '-Doptimize=safe', ...(target ? [`-Dtarget=${target}`, '-Dcpu=baseline'] : []), `-Dweb=${dist}`, `-Dlibraries=${libraries}`, ...(testing ? ['-Dtesting', '-Dversion=test'] : []), '-p', out], { cwd: folder })
   renameSync(join(out, 'bin/boardie'), to)
   rmSync(out, { recursive: true })
   return to

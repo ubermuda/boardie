@@ -1,0 +1,30 @@
+#!/bin/sh
+# BuildKit keeps cache mounts on the builder. Copy just the compiler's folders
+# between the temporary runner and the mount shared with the Dockerfile.
+set -eu
+cd "$(dirname "$0")/.."
+dir=${2:?cache directory}
+# A fresh step reads the mount again. --no-cache would empty the mount itself.
+run=${GITHUB_RUN_ID:-$$}-${GITHUB_RUN_ATTEMPT:-1}
+case "$1" in
+	restore)
+		[ -d "$dir/local" ] || exit 0
+		docker build -q --build-arg "RUN_ID=$run" -f - "$dir" <<EOF
+$(head -1 Dockerfile)
+FROM $(scripts/image zig)
+ARG TARGETARCH RUN_ID
+RUN --mount=type=cache,id=boardie-zig-\$TARGETARCH,target=/zig-cache --mount=type=bind,target=/restore cp -a /restore/. /zig-cache/
+EOF
+		;;
+	save)
+		docker build -q --build-arg "RUN_ID=$run" --output "type=local,dest=$dir" - <<EOF
+$(head -1 Dockerfile)
+FROM $(scripts/image zig) AS cache
+ARG TARGETARCH RUN_ID
+RUN --mount=type=cache,id=boardie-zig-\$TARGETARCH,target=/zig-cache test -d /zig-cache/local && cp -a /zig-cache /saved
+FROM scratch
+COPY --from=cache /saved/ /
+EOF
+		;;
+	*) exit 1 ;;
+esac

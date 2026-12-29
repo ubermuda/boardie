@@ -13,10 +13,12 @@ just load short --against last
 ```
 
 After 0.24.0, release tags must point to commits on `main`. The image contains the Zig
-server, as published images have since 0.22.0; the command line tool stays in Go. The release workflow checks that ancestry
-before a tagged release; manual builds still publish nothing. These checks run before publishing:
+server, as published images have since 0.22.0. GoReleaser builds the Zig CLI for
+Intel and ARM on Linux, macOS, and Windows. The release workflow checks ancestry
+before a tagged release. Manual builds still publish nothing. These checks run before publishing:
 
 ```sh
+scripts/servers scripts/cli.mjs check
 scripts/servers scripts/check-zig.mjs
 node scripts/check-update.mjs go
 node scripts/check-update.mjs latest
@@ -94,7 +96,7 @@ The workflow still publishes nothing unless its required checks pass.
 | --- | --- |
 | Web type regeneration and committed types, TypeScript, unit tests, production build, download-size limits | Run by `scripts/check web` |
 | Formatting, sqlc diff, vet, license notices | Run by `scripts/check code`. Zig checks API routes, and the web job checks generated types. |
-| Tests of Go programs | Retired by the owner. Keep the Go harness that exercises Zig. |
+| Tests of Go programs | Retired by the owner. Keep the Go harness that exercises Zig. Run the CLI, demo, and beta admin suites in Zig. |
 | PostgreSQL 15 through 19 | Run the Zig integration suite on each version |
 | Zig unit tests and fuzz seeds | Same, plus bidirectional OpenAPI route coverage |
 | Go/Zig answer, event, and database comparison | Same comparison against the recorded Go fixture; no running Go reference |

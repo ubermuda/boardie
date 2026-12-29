@@ -3,7 +3,7 @@
 After 0.24.0, new server features are written only in Zig. Releases come from `main`.
 The server runs in Docker on Linux, Mac, and Windows.
 The Go server remains to record saved answers.
-The demo, beta admin program, and their tests are in Zig. The CLI remains in Go.
+The CLI, demo, beta admin program, and their tests are in Zig.
 
 The source is in `server/`, with integration tests in `server/tests/`.
 

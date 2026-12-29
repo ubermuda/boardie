@@ -15,6 +15,7 @@
 !SECURITY.md
 !benchmark
 !cmd
+!cli
 !compose.dev.yaml
 !compose.sqlite.yaml
 !compose.yaml

@@ -35,7 +35,7 @@ pub fn deinit(room: *Room) void {
 /// Gives back everything, except a little for the next request.
 pub fn reset(room: *Room) void {
     room.clear();
-    _ = room.arena.reset(.{ .retain_with_limit = 1 << 20 });
+    _ = room.arena.reset(.{ .retain_with_limit = 128 << 10 });
 }
 
 fn clear(room: *Room) void {

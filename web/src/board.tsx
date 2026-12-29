@@ -100,7 +100,7 @@ function Lists({ b }: { b: ShownBoard }) {
   if (d?.kind === 'list' && hole >= at) out.push(space())
   return (
     <>
-      <Row lists={lists}>{out}{!reads() && <AddList board={b.board.id} />}</Row>
+      <Row lists={lists} hole={hole}>{out}{!reads() && <AddList board={b.board.id} />}</Row>
       <OpenMenu b={b} rename={(id) => { if (canEdit()) renaming.value = id }} follow={(id) => { wantFocus = id }} />
       {d && <div class={'ghost' + (small ? ' small' : '')} ref={(el) => { ghost.el = el }} style={`width:${d.w}px`}>{d.title}</div>}
     </>
@@ -163,7 +163,7 @@ function Column({ list: l, cards, count: { all, older, away }, room, index, last
         <Act class="item" quiet aria-expanded={open} act={async () => { if (!open && older === away) await loadOlder(l.boardId, l.id); opened.value = open ? opened.value.filter((x) => x !== l.id) : [...opened.value, l.id] }}><Past />{open ? 'Hide older cards' : `Show ${away > 100 ? `100 of ${short(older)}` : older} older card${older === 1 ? '' : 's'}`}</Act>
         {open && away > 0 && <Act class="item" quiet act={() => loadOlder(l.boardId, l.id)}>Show more</Act>}
       </div>}
-      <Cards>{items}{isAdding && <AddCard list={l} gone={!!gone} />}</Cards><Bar />
+      <Cards hole={hole}>{items}{isAdding && <AddCard list={l} gone={!!gone} />}</Cards><Bar />
       {!isAdding && !reads() && <button class="item add" onClick={() => { adding.value = l.id }}><Plus />{kept('n' + l.id) ? 'Continue your card' : 'Add a card'}</button>}
     </Panel>
   )

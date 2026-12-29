@@ -549,13 +549,13 @@ func (q *Queries) BoardPeople(ctx context.Context, boardID core.ID) ([]BoardPeop
 }
 
 const boards = `-- name: Boards :many
-SELECT b.id, b.code, b.name, b.color, b.created_at, m.role,
+SELECT b.id, b.code, b.name, b.color, b.created_at, m.role, m.place,
        CAST((SELECT json_group_array(n.cards) FROM (
                 SELECT (SELECT count(*) FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NULL) AS cards
                 FROM lists l WHERE l.board_id = b.id AND l.archived_at IS NULL ORDER BY l.position) n) AS text) AS cards_per_list
 FROM boards b JOIN board_people m ON m.board_id = b.id
 WHERE m.person_id = ?1 AND b.archived_at IS NULL
-ORDER BY b.created_at, b.id
+ORDER BY m.place = 0, m.place, b.created_at, b.id
 `
 
 type BoardsRow struct {
@@ -565,6 +565,7 @@ type BoardsRow struct {
 	Color        string
 	CreatedAt    time.Time
 	Role         string
+	Place        int64
 	CardsPerList string
 }
 
@@ -584,6 +585,7 @@ func (q *Queries) Boards(ctx context.Context, personID core.ID) ([]BoardsRow, er
 			&i.Color,
 			&i.CreatedAt,
 			&i.Role,
+			&i.Place,
 			&i.CardsPerList,
 		); err != nil {
 			return nil, err
@@ -2296,6 +2298,21 @@ func (q *Queries) NextSeq(ctx context.Context, ownerID core.ID) (int64, error) {
 	var seq int64
 	err := row.Scan(&seq)
 	return seq, err
+}
+
+const placeBoard = `-- name: PlaceBoard :exec
+UPDATE board_people SET place = ?3 WHERE board_id = ?1 AND person_id = ?2
+`
+
+type PlaceBoardParams struct {
+	BoardID  core.ID
+	PersonID core.ID
+	Place    int64
+}
+
+func (q *Queries) PlaceBoard(ctx context.Context, arg PlaceBoardParams) error {
+	_, err := q.db.ExecContext(ctx, placeBoard, arg.BoardID, arg.PersonID, arg.Place)
+	return err
 }
 
 const previousDescription = `-- name: PreviousDescription :one

@@ -304,6 +304,8 @@ function apply(e: Event) {
       staleSummaries()
     }
   }
+  // The person put their boards in another order, maybe on another device.
+  for (const c of e.changes) if (c.kind === 'place') summaries = summaries?.map((s) => s.id === c.id ? { ...s, ...c.value as object } : s) ?? null
   if (e.cardId) {
     const c = cards.get(e.cardId)
     if (c) toCard(c, e)
@@ -689,11 +691,12 @@ export const shownBoards = computed((): BoardSummary[] | null => {
   tick.value
   if (!summaries) return null
   return [...layer(table(summaries), 'board', ops.value, () => true).values()].filter((b) => !b.archivedAt)
-    .sort((a, b) => a.createdAt < b.createdAt ? -1 : 1)
+    // One that the person never placed comes after the others.
+    .sort((a, b) => (a.place ?? Infinity) - (b.place ?? Infinity) || (a.createdAt < b.createdAt ? -1 : 1))
     .map((s) => {
       // An open board is more recent than its line in the overview.
       const open = shownBoard(s.id).value
-      return open ? { ...open.board, role: open.role, people: open.people, cardsPerList: open.lists.map((l) => open.counts.get(l.id)!.all) } : s
+      return open ? { ...open.board, place: s.place, role: open.role, people: open.people, cardsPerList: open.lists.map((l) => open.counts.get(l.id)!.all) } : s
     })
 })
 

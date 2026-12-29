@@ -72,6 +72,7 @@ type BoardPerson struct {
 	BoardID  core.ID
 	PersonID core.ID
 	Role     string
+	Place    int64
 }
 
 type Browser struct {

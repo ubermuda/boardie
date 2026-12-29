@@ -642,6 +642,65 @@ func (s *Service) UpdateBoard(ctx context.Context, id core.ID, p BoardPatch) (b 
 	return b, err
 }
 
+// MoveBoard puts a board somewhere else among those of the actor. Everyone has their own
+// order, so this needs no more than seeing the board, and nobody else is told.
+func (s *Service) MoveBoard(ctx context.Context, id core.ID, to Placement) error {
+	if err := to.check(); err != nil {
+		return err
+	}
+	a, err := core.ActorFrom(ctx)
+	if err != nil {
+		return err
+	}
+	if err := a.MayChange(); err != nil {
+		return err
+	}
+	return s.tx.InTx(ctx, func(ctx context.Context) error {
+		if err := s.journal.Lock(ctx, a.OwnerID); err != nil {
+			return err
+		}
+		b, _, err := s.board(ctx, a, id)
+		if err != nil {
+			return err
+		}
+		if b.ArchivedAt != nil {
+			return core.Conflict("This board is archived. Restore it first.")
+		}
+		if to.After != nil && to.After.Clean() == b.ID {
+			return nil
+		}
+		all, err := s.store.Boards(ctx, a.PersonID)
+		if err != nil {
+			return err
+		}
+		was := slices.IndexFunc(all, func(x BoardSummary) bool { return x.ID == b.ID })
+		moved := all[was]
+		all = slices.Delete(all, was, was+1)
+		i := len(all)
+		if to.After != nil {
+			if i = slices.IndexFunc(all, func(x BoardSummary) bool { return x.ID == to.After.Clean() }) + 1; i == 0 {
+				return core.Invalid("The board to place it after isn’t one of yours.")
+			}
+		} else if to.First {
+			i = 0
+		}
+		if i == was {
+			return nil
+		}
+		e := core.Event{Type: "boards.sorted", To: []core.ID{a.PersonID}}
+		for n, x := range slices.Insert(all, i, moved) {
+			if x.Place == n+1 {
+				continue
+			}
+			if err := s.store.PlaceBoard(ctx, x.ID, a.PersonID, n+1); err != nil {
+				return err
+			}
+			e.Changes = append(e.Changes, core.Set("place", x.ID, map[string]int{"place": n + 1}))
+		}
+		return core.Publish(ctx, s.journal, a, e)
+	})
+}
+
 func (s *Service) ArchiveBoard(ctx context.Context, id core.ID) error {
 	return s.manage(ctx, "board.archived", func(ctx context.Context, w *write) error {
 		b, err := w.activeBoard(ctx, id)

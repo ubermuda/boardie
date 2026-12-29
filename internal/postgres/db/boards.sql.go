@@ -527,13 +527,13 @@ func (q *Queries) BoardPeople(ctx context.Context, boardID core.ID) ([]BoardPeop
 }
 
 const boards = `-- name: Boards :many
-SELECT b.id, b.code, b.name, b.color, b.created_at, m.role,
+SELECT b.id, b.code, b.name, b.color, b.created_at, m.role, m.place,
        coalesce((SELECT array_agg(n.cards ORDER BY n.position)
                  FROM (SELECT l.position, (SELECT count(*) FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NULL) AS cards
                        FROM lists l WHERE l.board_id = b.id AND l.archived_at IS NULL) n), '{}')::int[] AS cards_per_list
 FROM boards b JOIN board_people m ON m.board_id = b.id
 WHERE m.person_id = $1 AND b.archived_at IS NULL
-ORDER BY b.created_at, b.id
+ORDER BY m.place = 0, m.place, b.created_at, b.id
 `
 
 type BoardsRow struct {
@@ -543,6 +543,7 @@ type BoardsRow struct {
 	Color        string
 	CreatedAt    time.Time
 	Role         string
+	Place        int32
 	CardsPerList []int32
 }
 
@@ -562,6 +563,7 @@ func (q *Queries) Boards(ctx context.Context, personID core.ID) ([]BoardsRow, er
 			&i.Color,
 			&i.CreatedAt,
 			&i.Role,
+			&i.Place,
 			&i.CardsPerList,
 		); err != nil {
 			return nil, err
@@ -2209,6 +2211,21 @@ SELECT pg_notify('events', $1::text)
 
 func (q *Queries) NotifyEvent(ctx context.Context, payload string) error {
 	_, err := q.db.Exec(ctx, notifyEvent, payload)
+	return err
+}
+
+const placeBoard = `-- name: PlaceBoard :exec
+UPDATE board_people SET place = $3 WHERE board_id = $1 AND person_id = $2
+`
+
+type PlaceBoardParams struct {
+	BoardID  core.ID
+	PersonID core.ID
+	Place    int32
+}
+
+func (q *Queries) PlaceBoard(ctx context.Context, arg PlaceBoardParams) error {
+	_, err := q.db.Exec(ctx, placeBoard, arg.BoardID, arg.PersonID, arg.Place)
 	return err
 }
 

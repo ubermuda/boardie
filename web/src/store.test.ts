@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { archiveBoard, archiveCard, assignCard, createCard, moveCard, newId, renameCard, spot, updateBoard } from './actions'
 import { aboutToMove, boardID, boardPath, cardID, cardPath, internals, lastCards, loadBoard, loadBoards, loadMine, loadOlder, online, opened, problem, session, shownBoard, shownBoards, shownCard, shownMine, signs, until, writing, wrote } from './store'
+import './arrange'
+import { arrange } from './drag'
 import { shownToast } from './toast'
 import type { Card, Event, List } from './types'
 
@@ -30,6 +32,40 @@ beforeEach(() => {
     return new Response(r.body ? JSON.stringify(r.body) : null, { status: r.status ?? (r.body ? 200 : 204), headers: r.seq ? { 'Boardie-Seq': String(r.seq) } : {} })
   })
   internals.keepBoard(view())
+})
+
+describe('the order of the boards', () => {
+  const all = () => shownBoards.value!.map((b) => b.name).join(' ')
+  const moved = (seq: number, places: Record<string, number>) => internals.apply({ seq, type: 'boards.sorted', actor: { name: 'Owner', automated: false }, at: '', changes: Object.entries(places).map(([id, place]) => ({ kind: 'place', id, value: { place } })) } as unknown as Event)
+  beforeEach(async () => {
+    replies = [{ body: ['one', 'two', 'three'].map((name, i) => ({ id: name, name, code: name, color: 'blue', createdAt: '' + i, cardsPerList: [], people: [], role: 'admin' })) }]
+    await loadBoards()
+    sent = []
+  })
+
+  it('shows at once, and stays when the server has it', async () => {
+    replies = [{ seq: 9 }]
+    arrange.move!('three', 1)
+    expect(all()).toBe('one three two')
+    await settle()
+    expect(sent).toEqual([{ method: 'POST', path: '/boards/three/move', body: { after: 'one' } }])
+    expect(all()).toBe('one three two')
+    moved(9, { one: 1, three: 2, two: 3 })
+    expect(all()).toBe('one three two')
+  })
+
+  it('goes back when saving fails', async () => {
+    replies = [{ status: 500 }]
+    arrange.move!('three', 0)
+    expect(all()).toBe('three one two')
+    await settle()
+    expect(all()).toBe('one two three')
+  })
+
+  it('follows another device, and leaves new boards last', () => {
+    moved(9, { three: 1, two: 2 })
+    expect(all()).toBe('three two one')
+  })
 })
 
 describe('changes by the person', () => {

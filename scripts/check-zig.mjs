@@ -1,7 +1,7 @@
 // Everything that must pass for the Zig server before a release: its own tests, the same answers
 // as recorded from Go, broken input and answers, and Go's tests of the app with both databases. In a container:
 //   scripts/servers scripts/check-zig.mjs [part ...]
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -26,7 +26,25 @@ const run = (command, args, { cwd = repo, env = {} } = {}) => new Promise((ok) =
   child.on('close', (code) => ok({ failed: code !== 0, said }))
 })
 const script = (name, ...args) => run('node', [name, ...args], { cwd: tests, env: { OUT: out } })
-const goTests = (env, ...skip) => run('go', ['test', '-count=1', './internal/app', '-skip', `^(${[...goOnly, ...skip].join('|')})$`], { env: { BOARDIE_TEST_SERVER: build('zig-testing'), ...env } })
+function goTests(env, ...skip) {
+  const exclude = [...goOnly, ...skip]
+  const group = process.env.BOARDIE_TEST_GROUP
+  if (!group) return run('go', ['test', '-count=1', './internal/app', '-skip', `^(${exclude.join('|')})$`], { env: { BOARDIE_TEST_SERVER: build('zig-testing'), ...env } })
+
+  // CI compiles once. Split the binary's own list, including examples and fuzz seeds.
+  // Each half has a separate container and database. Keep subtests with their parent.
+  if (!['1', '2'].includes(group)) throw new Error('Expected group 1 or 2')
+  const cwd = join(repo, 'internal/app'), bin = join(repo, '.servers/bin')
+  const app = join(bin, 'app.test')
+  const names = execFileSync(app, ['-test.list=.'], { cwd, encoding: 'utf8' }).trim().split('\n')
+    .filter(n => n && !n.startsWith('Benchmark') && !exclude.includes(n)).sort()
+  const selected = names.filter((_, i) => i % 2 === Number(group) - 1)
+  if (!selected.length) throw new Error('Empty integration group')
+  console.log(`Group ${group} runs ${selected.length} of ${names.length} tests`)
+  return run(app, ['-test.timeout=10m', `-test.run=^(${selected.join('|')})$`], {
+    cwd, env: { BOARDIE_TEST_SERVER: join(bin, 'zig-testing'), ...env },
+  })
+}
 
 // The recorded synthetic install, restored without starting Go.
 let seeded
@@ -46,7 +64,7 @@ const parts = {
   answers: () => script('answers.mjs', 'zig'),
   broken: () => seed('broken.mjs', 'zig', '3000'),
   sqlite: () => goTests({ BOARDIE_TEST_DATABASE: 'sqlite' }, secondServer),
-  postgres: async () => { const p = await database(); return goTests({ BOARDIE_TEST_DATABASE: 'postgres', BOARDIE_TEST_POSTGRES_URL: p.address('postgres') }) },
+  postgres: async () => { const url = process.env.BOARDIE_TEST_POSTGRES_URL ?? (await database()).address('postgres'); return goTests({ BOARDIE_TEST_DATABASE: 'postgres', BOARDIE_TEST_POSTGRES_URL: url }) },
 }
 const chosen = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(parts).filter((name) => name !== 'same-proof')
 for (const c of chosen) if (!parts[c]) throw new Error(`There is no part called ${c}. There are ${Object.keys(parts).join(', ')}.`)

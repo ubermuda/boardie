@@ -1,0 +1,28 @@
+#!/bin/sh
+# Run both halves even when one fails. Each gets its own network and database.
+set -eu
+cd "$(dirname "$0")/.."
+chmod +x .servers/bin/app.test .servers/bin/zig-testing
+image=$(docker build -q - <<EOF
+FROM $(scripts/image web)
+RUN apk add --no-cache libpq
+EOF
+)
+group() {
+	set -- --init -v "$PWD":/src -w /src -e BOARDIE_TEST_GROUP="$1" "$image" node scripts/check-zig.mjs "$database"
+	if [ "$database" = sqlite ]; then
+		docker run --rm "$@"
+	else
+		BOARDIE_PG_FSYNC=on BOARDIE_PG_CONNECTIONS=200 scripts/with-postgres "$@"
+	fi
+}
+case ${1:?sqlite or PostgreSQL version} in
+	sqlite) database=sqlite ;;
+	*) database=postgres; export BOARDIE_TEST_POSTGRES="postgres:$1-alpine" ;;
+esac
+group 1 & first=$!
+group 2 & second=$!
+failed=0
+wait "$first" || failed=1
+wait "$second" || failed=1
+exit "$failed"

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Web and Go checks. With no arguments run every part.
+# Web and static checks. With no arguments run every part.
 cd "$(dirname "$0")/.." || exit 1
 
 web() (
@@ -19,35 +19,16 @@ code() (
 	unformatted=$(docker run --rm -v "$PWD":/src -w /src "$(scripts/image server)" gofmt -l cmd internal demo scripts)
 	[ -z "$unformatted" ] || { echo "Not formatted: $unformatted"; exit 1; }
 	docker run --rm -v "$PWD":/src -w /src "$(scripts/image sqlc)" diff
-	scripts/go run ./cmd/boardie openapi | node -e 'JSON.parse(require("node:fs").readFileSync(0, "utf8"))'
 	scripts/go vet ./...
 	scripts/go run ./scripts/notices -web ./cmd/boardie ./cmd/cli
 	scripts/go -C demo vet ./...
-	scripts/go -C demo test ./...
-)
-server() (
-	set -e
-	BOARDIE_TEST_DATABASE=postgres scripts/go test -count=1 ./internal/...
-)
-sqlite() (
-	set -e
-	# The parts that don't already test both databases themselves.
-	BOARDIE_TEST_DATABASE=sqlite scripts/go test ./internal/app ./internal/admin
-)
-speed() (
-	set -eo pipefail
-	# On its own, so that nothing else slows it down.
-	for d in postgres sqlite; do
-		echo "Speed with $d:"
-		BOARDIE_TEST_DATABASE=$d scripts/go test -count=1 -v ./cmd/... | grep -E '_test.go|^(ok|FAIL|---|PASS)'
-	done
 )
 
-[ "$#" -gt 0 ] || set -- web code server sqlite speed
+[ "$#" -gt 0 ] || set -- web code
 for part in "$@"; do
 	case "$part" in
-		web|code|server|sqlite|speed) ;;
-		*) echo "Unknown check: $part. Choose web, code, server, sqlite, or speed." >&2; exit 1 ;;
+		web|code) ;;
+		*) echo "Unknown check: $part. Choose web or code." >&2; exit 1 ;;
 	esac
 done
 

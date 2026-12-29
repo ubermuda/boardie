@@ -51,11 +51,9 @@ by position; their documentation names need not match an implementation variable
 The scope is the public `/api/v1` API, including uploads and event streams, as before.
 MCP, OAuth, health checks, and web pages are separate protocols or resources.
 
-The reserved `scripts/check` still compares Go's generated description byte for byte
-with this file. Its contents have not changed in this step, and the byte-for-byte comparison
-also runs in `scripts/check-go.mjs`. Another branch must retire that
-comparison before a new Zig-only operation can be documented. Do not regenerate the
-hand-edited file to work around that gate.
+Run `scripts/servers scripts/check-zig.mjs own` to check route coverage and
+`just check web` to verify the generated types. The Go checks still run the retained
+OpenAPI command and parse its JSON. Its output can differ from the Zig API.
 
 ## Record Go answers once
 

@@ -7,9 +7,9 @@ export BOARDIE_GO_IMAGE := go
 default:
     @just --list
 
-# Everything that must pass before a merge
-check:
-    scripts/check
+# Run all web and Go checks, or select web, code, server, sqlite, or speed
+check *parts:
+    scripts/check {{parts}}
 
 # Rebuild the files made from the database queries; edit web/openapi.json by hand
 generate:

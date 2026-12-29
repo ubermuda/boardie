@@ -64,12 +64,12 @@ skill to save, for the version that runs here:
 {{.Skill}}
 
 If the command is missing, ask your person to install it. With Homebrew that is
-`brew install ubermuda/tap/boardie`. With Go it can be built from
+`brew install ubermuda/tap/boardie`. With Zig 0.17.1, build it from
 {{.URL}}/source.tar.gz:
 
 ```sh
 curl -fsS {{.URL}}/source.tar.gz | tar xz
-cd boardie && go build -o ~/.local/bin/boardie ./cmd/cli
+cd boardie/cli && zig build -Doptimize=safe --prefix ~/.local
 ```
 
 ### The API, for anything else

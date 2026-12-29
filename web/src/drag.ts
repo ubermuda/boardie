@@ -86,20 +86,39 @@ function scroll(d: Hold, now: number) {
   else cards.scrollTop += 840 * took * by * Math.min(5, 1 + held / 500)
 }
 
+/** What the others do when the card or list in the hand would go to another place. It looks at
+ *  a list or the board before the page changes, and gives back what to do after. See aside.ts. */
+export const makeRoom: { in?: (box: HTMLElement, held: Drag) => () => void } = {}
+
+/** The cards and lists that slide to their place at the moment. */
+export const slides = new WeakMap<Element, Animation>()
+
+/** How far something still has to slide. */
+export function shift(el: Element) {
+  const [x = 0, y = 0] = slides.has(el) ? getComputedStyle(el).translate.split(' ').map((v) => parseFloat(v) || 0) : []
+  return { x, y }
+}
+
+/** The place something slides to, which is what counts for the next move. Otherwise a card on its way could take the one in the hand back. */
+export function place(el: Element) {
+  const r = el.getBoundingClientRect(), { x, y } = shift(el)
+  return new DOMRect(r.x - x, r.y - y, r.width, r.height)
+}
+
 function where(d: Hold): Over | null {
   const cols = [...document.querySelectorAll<HTMLElement>('[data-list]')]
   if (d.kind === 'list') {
     let index = 0
     for (const c of cols) {
       if (c.dataset.list === d.id) continue
-      const r = c.getBoundingClientRect()
+      const r = place(c)
       if (d.x > r.left + r.width / 2) index++
     }
     return { index }
   }
   let best: HTMLElement | null = null, gap = Infinity
   for (const c of cols) {
-    const r = c.getBoundingClientRect(), g = d.x < r.left ? r.left - d.x : d.x > r.right ? d.x - r.right : 0
+    const r = place(c), g = d.x < r.left ? r.left - d.x : d.x > r.right ? d.x - r.right : 0
     if (g < gap) { gap = g; best = c }
   }
   if (!best) return null
@@ -108,7 +127,7 @@ function where(d: Hold): Over | null {
   const cards = best.querySelectorAll(`[data-card]:not([data-card="${d.id}"])`)
   let lo = 0, hi = cards.length
   while (lo < hi) {
-    const mid = (lo + hi) >> 1, r = cards[mid]!.getBoundingClientRect()
+    const mid = (lo + hi) >> 1, r = place(cards[mid]!)
     if (d.y > r.top + r.height / 2) lo = mid + 1
     else hi = mid
   }

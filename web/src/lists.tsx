@@ -2,36 +2,38 @@
 // These parts look at the page right before and right after Preact changes it.
 import { Component, type ComponentChildren, type HTMLAttributes } from 'preact'
 import { Bar } from './bar'
-import { drag, dropped, loosen, settle } from './drag'
+import { drag, dropped, loosen, makeRoom, place, settle, slides } from './drag'
 
 const time = 380, fold = 260 // the same as for a card that moves
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
 const still = () => calm.matches || document.hidden || !!drag.peek() || dropped()
 
-const glides = new WeakMap<Element, Animation>()
 const columns = (row: Element) => [...row.children].filter((x): x is HTMLElement => x.matches('.list:not(.new, [inert])'))
 
 interface Place { id: string; position: string }
 interface Before { back: () => void; at: Map<HTMLElement, number> | null }
 
 /** The lists next to each other. A list that moves glides, and the others make room. */
-export class Row extends Component<{ lists: Place[]; children: ComponentChildren }> {
+export class Row extends Component<{ lists: Place[]; /** Where the list in the hand would go. */ hole: number; children: ComponentChildren }> {
   row: HTMLElement | null = null
 
-  override getSnapshotBeforeUpdate(old: { lists: Place[] }): Before | null {
+  override getSnapshotBeforeUpdate(old: { lists: Place[]; hole: number }): Before | (() => void) | null {
+    const held = drag.peek()
+    if (held && old.hole !== this.props.hole) return makeRoom.in?.(this.row!, held) ?? null
     const now = this.props.lists, was = old.lists
     if (now === was || now.length === was.length && now.every((l, i) => l.id === was[i]!.id)) return null
     const same = now.length === was.length && now.every((l) => was.some((o) => o.id === l.id))
     return { back: keep(this.row!), at: same && !still() ? new Map(columns(this.row!).map((x) => [x, x.getBoundingClientRect().left])) : null }
   }
 
-  override componentDidUpdate(old: { lists: Place[] }, _: unknown, before: Before | null) {
+  override componentDidUpdate(old: { lists: Place[] }, _: unknown, before: Before | (() => void) | null) {
     if (!before) return
+    if (typeof before === 'function') return before()
     before.back()
     if (!before.at) return
     const moved = new Set(this.props.lists.filter((l) => old.lists.find((o) => o.id === l.id)?.position !== l.position).map((l) => l.id))
     if (moved.size > 4) return
-    for (const x of before.at.keys()) glides.get(x)?.cancel()
+    for (const x of before.at.keys()) slides.get(x)?.cancel()
     const ends = new Map([...before.at.keys()].map((x) => [x, x.getBoundingClientRect()]))
     for (const [x, from] of before.at) {
       const end = ends.get(x)!, off = (left: number) => left + end.width < 0 || left > innerWidth
@@ -40,9 +42,9 @@ export class Row extends Component<{ lists: Place[]; children: ComponentChildren
       const by = Math.max(-end.width, Math.min(from, innerWidth)) - end.left, top = moved.has(x.dataset.list!)
       const shadow = '0 0 0 0 #0000'
       const a = x.animate({ translate: [by + 'px', '0px'], ...(top && { boxShadow: [shadow, '0 10px 26px #00000040', '0 10px 26px #00000040', shadow] }) }, { duration: time, easing: 'cubic-bezier(.65, 0, .35, 1)' })
-      glides.set(x, a)
+      slides.set(x, a)
       x.classList.toggle('going', top)
-      const end_ = () => { if (glides.get(x) === a) { glides.delete(x); x.classList.remove('going') } }
+      const end_ = () => { if (slides.get(x) === a) { slides.delete(x); x.classList.remove('going') } }
       a.finished.then(end_, end_)
     }
   }
@@ -83,40 +85,64 @@ type Seen = [Element, number, Element | null, Element | null]
  * above it comes, goes, or moves. Browsers have scroll anchoring for that, but
  * Safari's often misses, so it is off until this is done.
  */
-export class Cards extends Component<{ children: ComponentChildren }> {
+export class Cards extends Component<{ /** Where the card in the hand would go. */ hole: number; children: ComponentChildren }> {
   box: HTMLElement | null = null
   frame = 0
+  /** Cards drawn for a moment to know their height. */
+  drawn: HTMLElement[] = []
+  hold: (() => void) | null = null
 
-  override getSnapshotBeforeUpdate(): { from: number; seen: Seen[] } | null {
-    const box = this.box!, from = box.scrollTop
-    if (!from || drag.peek()) return null
+  override getSnapshotBeforeUpdate(old: { hole: number }): { from: number; seen: Seen[] } | (() => void) | null {
+    const box = this.box!, held = drag.peek()
+    if (held) return old.hole !== this.props.hole && makeRoom.in?.(box, held) || null
+    // The answer of the server may come right after something above got its height.
+    this.hold?.()
+    const from = box.scrollTop
+    if (!from) return null
     const top = box.getBoundingClientRect().top, seen: Seen[] = []
+    // Less than 8 px of a card doesn't count as in view, the same as in glide.ts.
     for (const x of box.children) {
-      const r = x.getBoundingClientRect()
-      if (r.bottom > top) seen.push([x, r.top, x.previousElementSibling, x.nextElementSibling])
+      const r = place(x)
+      if (r.bottom > top + 8) seen.push([x, r.top, x.previousElementSibling, x.nextElementSibling])
       if (seen.length === 3) break // the first may be the one that goes, or moves
     }
     box.style.overflowAnchor = 'none'
     return { from, seen }
   }
 
-  override componentDidUpdate(_: unknown, __: unknown, was: { from: number; seen: Seen[] } | null) {
+  override componentDidUpdate(_: unknown, __: unknown, was: { from: number; seen: Seen[] } | (() => void) | null) {
     if (!was) return
+    if (typeof was === 'function') return was()
     const box = this.box!, here = was.seen.filter(([x]) => x.parentNode === box)
     // A card that moved within the list has other neighbors on both sides. The others keep at least one.
     const kept = here.find(([x, , prev, next]) => x.previousElementSibling === prev || x.nextElementSibling === next) ?? here[0]
     let at = box.scrollTop
-    const hold = () => {
-      // Somebody scrolls, or the form for a new card did.
-      if (!kept || box.scrollTop !== at) return
-      box.scrollTop += kept[0].getBoundingClientRect().top - kept[1]
+    const hold = this.hold = () => {
+      // Somebody scrolls or drags, or the form for a new card did. A browser may round what was set.
+      if (!kept || !(Math.abs(box.scrollTop - at) <= 1) || drag.peek()) return
+      box.scrollTop += place(kept[0]).top - kept[1]
       at = box.scrollTop
     }
     if (at <= was.from) hold()
     else at = NaN
+    // A card only has a guessed height until it is drawn. The ones that come into view above it are drawn now,
+    // or they would push it away a moment later.
+    const top = box.getBoundingClientRect().top
+    for (let x = kept?.[0].previousElementSibling; x instanceof HTMLElement && place(x).bottom > top; x = x.previousElementSibling) {
+      if (x.style.contentVisibility) continue
+      x.style.contentVisibility = 'visible'
+      this.drawn.push(x)
+      hold()
+    }
     cancelAnimationFrame(this.frame)
-    // A new card only has a guessed height until it is drawn.
-    this.frame = requestAnimationFrame(() => { hold(); this.frame = requestAnimationFrame(() => { hold(); box.style.overflowAnchor = '' }) })
+    // The ones out of view get their height some frames later.
+    const step = (left: number) => {
+      hold()
+      if (left === 10) for (const x of this.drawn.splice(0)) x.style.contentVisibility = ''
+      if (left) this.frame = requestAnimationFrame(() => step(left - 1))
+      else { box.style.overflowAnchor = ''; this.hold = null }
+    }
+    this.frame = requestAnimationFrame(() => step(12))
   }
 
   override render() { return <div class="cards" ref={(el) => { this.box = el }}>{this.props.children}</div> }

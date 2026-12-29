@@ -518,6 +518,10 @@ sharp corner on the faces in comments was tried and dropped.
   opens. Its highlight shows on arrival. Moves made with the keyboard or the
   list dropdown glide too. A card that was dragged doesn't, because its move was
   already seen.
+- ★ While a card is dragged, the others slide aside for it in 200 ms, and close the gap that
+  it left. The list gets taller or shorter along with them. The other lists do the same for a
+  list that is dragged. The gap itself is in its new place at once, because that is where the
+  card would go.
 - ★ A list doesn't scroll along with a card that is moved from its right-click menu, so that
   you can go on where you were.
 - With the keyboard it does, because the focus stays on the card.
@@ -539,7 +543,8 @@ sharp corner on the faces in comments was tried and dropped.
 - Motion never makes anyone wait: what appears can be used from the first frame,
   and what goes away can't be clicked any more.
 - No motion for a whole page except the theme, for more than four things at the same
-  moment, or for a card that was just dropped. At most eight cards glide at a time. A list that scrolls only fades, so that what you read
+  moment, or for a card that was just dropped. What makes room for something dragged can be
+  more than four, because it moves as one. At most eight cards glide at a time. A list that scrolls only fades, so that what you read
   stays where it is.
 - What an extra for the season draws lies over the page and takes no clicks. It can move for
   as long as it is on, because somebody turned it on. Nothing turns itself on.

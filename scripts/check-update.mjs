@@ -42,7 +42,12 @@ try {
       writeFileSync(join(cache, 'id'), id)
     }
   }
-  run('docker', ['build', '-t', after, repo])
+  if (process.env.BOARDIE_CHECK_IMAGE) {
+    run('docker', ['load', '-i', process.env.BOARDIE_CHECK_IMAGE])
+    run('docker', ['tag', 'ghcr.io/ubermuda/boardie:' + (process.env.BOARDIE_CHECK_VERSION || 'check'), after])
+  } else {
+    run('docker', ['build', '-t', after, repo])
+  }
   run('docker', ['build', '-t', postgres, '-'], { input: 'FROM postgres:18-alpine\n', stdio: ['pipe', 'inherit', 'inherit'] })
   // Use the release's compose files and today's backup tools, which must work on
   // both versions. These also name helper containers under the test's project.

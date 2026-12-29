@@ -118,11 +118,17 @@ const cases = {
   'half of an escaped letter': [`GET /api/v1/cards?text=%&board=%f%zz%00 HTTP/1.1\r\n${H}${key}\r\n`, undefined, 'any'],
 }
 
-for (const [about, [sent, ...want]] of Object.entries(cases)) {
-  const got = statuses(await raw(sent))
-  if (!want.includes('any') && got.join() !== want.filter(Boolean).join()) problem(about + ': expected', want.join() || 'nothing', 'and got', got.join() || 'nothing')
-  if (!await alive()) { problem(about + ': the server is gone'); process.exit(1) }
+// Each case has its own socket and quiet period. Keep the health check after each.
+const pending = Object.entries(cases)
+async function checkCases() {
+  while (pending.length) {
+    const [about, [sent, ...want]] = pending.shift()
+    const got = statuses(await raw(sent))
+    if (!want.includes('any') && got.join() !== want.filter(Boolean).join()) problem(about + ': expected', want.join() || 'nothing', 'and got', got.join() || 'nothing')
+    if (!await alive()) { problem(about + ': the server is gone'); process.exit(1) }
+  }
 }
+await Promise.all(Array.from({ length: 8 }, checkCases))
 // The same, but whoever sends it stops at any place.
 let halves = 0
 for (const [sent] of Object.values(cases)) if (sent.length < 2000) {
@@ -180,13 +186,16 @@ const gone = [503, undefined]
 
 // Many who start something and never finish it, and come back when they are sent away.
 const crowd = async (about, n, sent, most, reads = true) => {
+  // Thousands of sockets send the same bytes. Encode once, including for reconnects.
+  const bytes = Buffer.from(sent, 'latin1')
   const all = new Set()
   let over = false, back = 0
   const come = () => {
+    if (over) return // A reconnect can still be scheduled when this crowd leaves.
     const c = net.connect(s.port, '127.0.0.1')
     all.add(c)
     c.on('error', () => {}).on('close', () => { all.delete(c); if (!over) { back++; setTimeout(come, 50) } })
-    c.write(sent, 'latin1')
+    c.write(bytes)
     if (reads) c.resume()
   }
   for (let i = 0; i < n; i++) {
@@ -195,11 +204,14 @@ const crowd = async (about, n, sent, most, reads = true) => {
   }
   await sleep(1500)
   let slowest = 0, failed = 0
-  for (let i = 0; i < 80; i++) {
-    const [ask, want] = visits[i % visits.length], began = Date.now()
-    const [got] = statuses(await raw(typeof ask === 'string' ? ask : ask(), 5000))
-    if (want === 'any' ? gone.includes(got) : got !== want) failed++
-    slowest = Math.max(slowest, Date.now() - began)
+  // Start one of each kind together. Each still opens its own connection.
+  for (let i = 0; i < 80; i += visits.length) {
+    await Promise.all(visits.slice(0, 80 - i).map(async ([ask, want]) => {
+      const began = Date.now()
+      const [got] = statuses(await raw(typeof ask === 'string' ? ask : ask(), 5000))
+      if (want === 'any' ? gone.includes(got) : got !== want) failed++
+      slowest = Math.max(slowest, Date.now() - began)
+    }))
   }
   if (failed) problem(`${about}: ${failed} of 80 visits by somebody else failed`)
   const now = memory()

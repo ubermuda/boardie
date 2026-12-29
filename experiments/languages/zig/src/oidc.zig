@@ -1,13 +1,10 @@
 //! Signing in with an OpenID Connect provider: finding it, and checking what it says.
 const std = @import("std");
 const eql = std.mem.eql;
-const rsa = std.crypto.Certificate.rsa;
-const sha2 = std.crypto.hash.sha2;
-const ecdsa = std.crypto.sign.ecdsa;
-const base64 = std.base64.url_safe_no_pad.Decoder;
 const Config = @import("config.zig").Config;
 const Fetch = @import("outside").fetch.Fetch;
 const main = @import("main.zig");
+const passes = @import("passes");
 const rules = @import("rules.zig");
 const access = @import("access.zig");
 const signin = @import("signin.zig");
@@ -155,7 +152,7 @@ fn check(c: *Call, maybe: ?access.Session.Trip) !void {
     // The keys are read each time, which is how a provider can change them at any moment.
     const keys = try c.app.fetch.get(r.a, .{ .url = found.jwks_uri });
     if (keys.status != 200) return error.NoKeys;
-    const claims = try verify(r, token, (try parse(struct { keys: []const std.json.Value }, r, keys.body)).keys, .{
+    const claims = try passes.token.verify(r.a, token, (try parse(struct { keys: []const std.json.Value }, r, keys.body)).keys, .{
         .issuer = p.issuer,
         .audience = p.id,
         .nonce = trip.nonce,
@@ -171,84 +168,4 @@ fn check(c: *Call, maybe: ?access.Session.Trip) !void {
         break :linked try c.app.boards.change(r, me, "", Access.link, .{ p.issuer, claims.sub });
     } else try c.app.access.linked(r, p.issuer, claims.sub);
     _ = try signin.enter(c, who);
-}
-
-// Checking an ID token
-
-const Key = struct { kty: []const u8, kid: []const u8 = "", use: []const u8 = "sig", alg: []const u8 = "", crv: []const u8 = "", n: []const u8 = "", e: []const u8 = "", x: []const u8 = "", y: []const u8 = "" };
-const Claims = struct { iss: []const u8, sub: []const u8, aud: std.json.Value, exp: f64, nbf: f64 = 0, nonce: []const u8 = "", azp: []const u8 = "" };
-const Want = struct { issuer: []const u8, audience: []const u8, nonce: []const u8, now: i64 };
-/// Never "none", or one with a shared secret.
-const Algorithm = enum { RS256, RS384, RS512, PS256, ES256, ES384 };
-/// How much two clocks may differ, in seconds.
-const slack = 60;
-
-fn decoded(r: R, s: []const u8) ![]const u8 {
-    const out = try r.a.alloc(u8, try base64.calcSizeForSlice(s));
-    try base64.decode(out, s);
-    return out;
-}
-
-fn verify(r: R, token: []const u8, keys: []const std.json.Value, want: Want) !Claims {
-    const last = std.mem.findScalarLast(u8, token, '.') orelse return error.NotAToken;
-    const first = std.mem.findScalar(u8, token, '.').?;
-    if (first >= last or std.mem.findScalar(u8, token[first + 1 .. last], '.') != null) return error.NotAToken;
-    const head = try parse(struct { alg: []const u8, kid: []const u8 = "", crit: ?std.json.Value = null }, r, try decoded(r, token[0..first]));
-    if (head.crit != null) return error.UnknownDemand;
-    const algorithm = std.meta.stringToEnum(Algorithm, head.alg) orelse return error.UnknownAlgorithm;
-    const signature = try decoded(r, token[last + 1 ..]);
-    for (keys) |raw| {
-        // A key of another kind is not a reason to give up.
-        const key = std.json.parseFromValueLeaky(Key, r.a, raw, .{ .ignore_unknown_fields = true }) catch continue;
-        if (head.kid.len > 0 and key.kid.len > 0 and !eql(u8, key.kid, head.kid)) continue;
-        if (!eql(u8, key.use, "sig") or (key.alg.len > 0 and !eql(u8, key.alg, head.alg))) continue;
-        signed(r, algorithm, key, token[0..last], signature) catch continue;
-        break;
-    } else return error.WrongSignature;
-
-    const claims = try parse(Claims, r, try decoded(r, token[first + 1 .. last]));
-    if (!eql(u8, claims.iss, want.issuer)) return error.WrongIssuer;
-    const audiences: []const std.json.Value = switch (claims.aud) {
-        .array => |x| x.items,
-        else => &.{claims.aud},
-    };
-    for (audiences) |x| {
-        if (x == .string and eql(u8, x.string, want.audience)) break;
-    } else return error.WrongAudience;
-    const now: f64 = @floatFromInt(want.now);
-    if (!(claims.exp > now) or claims.nbf > now + slack) return error.TooLate;
-    if (claims.sub.len == 0 or !eql(u8, claims.nonce, want.nonce)) return error.WrongNonce;
-    return claims;
-}
-
-fn signed(r: R, algorithm: Algorithm, key: Key, message: []const u8, signature: []const u8) !void {
-    switch (algorithm) {
-        .RS256 => try withRsa(r, key, message, signature, rsa.PKCS1v1_5Signature, sha2.Sha256),
-        .RS384 => try withRsa(r, key, message, signature, rsa.PKCS1v1_5Signature, sha2.Sha384),
-        .RS512 => try withRsa(r, key, message, signature, rsa.PKCS1v1_5Signature, sha2.Sha512),
-        .PS256 => try withRsa(r, key, message, signature, rsa.PSSSignature, sha2.Sha256),
-        .ES256 => try withCurve(r, key, message, signature, ecdsa.EcdsaP256Sha256, "P-256"),
-        .ES384 => try withCurve(r, key, message, signature, ecdsa.EcdsaP384Sha384, "P-384"),
-    }
-}
-
-fn withRsa(r: R, key: Key, message: []const u8, signature: []const u8, comptime Signature: type, comptime Hash: type) !void {
-    if (!eql(u8, key.kty, "RSA")) return error.WrongKey;
-    const n = std.mem.trimStart(u8, try decoded(r, key.n), &.{0});
-    const public: rsa.PublicKey = try .fromBytes(try decoded(r, key.e), n);
-    switch (n.len) {
-        inline 256, 384, 512 => |size| {
-            if (signature.len != size) return error.WrongSignature;
-            try Signature.verify(size, signature[0..size], message, public, Hash);
-        },
-        else => return error.WrongKey,
-    }
-}
-
-fn withCurve(r: R, key: Key, message: []const u8, signature: []const u8, comptime Curve: type, comptime name: []const u8) !void {
-    const size = Curve.Signature.encoded_length;
-    if (!eql(u8, key.kty, "EC") or !eql(u8, key.crv, name)) return error.WrongKey;
-    const point = try std.mem.concat(r.a, u8, &.{ &.{4}, try decoded(r, key.x), try decoded(r, key.y) });
-    if (signature.len != size or point.len != size + 1) return error.WrongSignature;
-    try Curve.Signature.fromBytes(signature[0..size].*).verify(message, try .fromSec1(point));
 }

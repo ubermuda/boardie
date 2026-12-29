@@ -2174,7 +2174,6 @@ test {
     _ = @import("attachments.zig");
     _ = @import("mail.zig");
     _ = @import("gravatar.zig");
-    _ = @import("description.zig");
     _ = updates;
     _ = beta;
     _ = beta.Change;

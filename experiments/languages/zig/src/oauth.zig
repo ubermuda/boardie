@@ -11,7 +11,9 @@ const store = @import("store.zig");
 const access = @import("access.zig");
 const boards = @import("boards.zig");
 const signin = @import("signin.zig");
-const description = @import("description.zig");
+const description = @import("passes").description;
+const Url = @import("passes").Url;
+const Lasts = @import("passes").Lasts;
 const network = @import("address").network;
 const oidc = @import("oidc.zig");
 const R = *rules.Request;
@@ -106,61 +108,6 @@ const Client = struct {
     redirect_uris: []const []const u8 = &.{},
     /// Whether its description can't be used after its time, even when its server doesn't answer.
     must_ask: bool = false,
-};
-
-/// Schemes that do something in the browser itself, or open files.
-const unsafe_schemes = [_][]const u8{ "javascript", "data", "vbscript", "blob", "file", "filesystem", "about", "view-source", "ws", "wss", "ftp", "chrome", "intent" };
-
-const Url = struct {
-    text: []const u8,
-    uri: std.Uri,
-    host: []const u8,
-
-    /// An address in plain characters only. Browsers read some others in their own way.
-    fn parse(text: []const u8) ?Url {
-        for (text) |c| if (c <= ' ' or c >= 0x7f or c == '\\' or c == '#') return null;
-        const uri = std.Uri.parse(text) catch return null;
-        const host = if (uri.host) |h| switch (h) {
-            inline else => |s| s,
-        } else "";
-        if (std.mem.findScalar(u8, host, '%') != null) return null;
-        return .{ .text = text, .uri = uri, .host = if (startsWith(u8, host, "[")) network.withoutPort(host) else host };
-    }
-
-    fn is(u: Url, scheme: []const u8) bool {
-        return std.ascii.eqlIgnoreCase(u.uri.scheme, scheme);
-    }
-
-    fn loopback(u: Url) bool {
-        if (std.ascii.eqlIgnoreCase(u.host, "localhost")) return true;
-        const a = network.Address.parse(u.host) orelse return false;
-        return a.loopback();
-    }
-
-    /// Whether a browser may be sent there with a code.
-    fn safe(u: Url) bool {
-        if (u.is("https")) return u.host.len > 0 and u.uri.user == null and u.uri.password == null;
-        if (u.is("http")) return u.loopback() and u.uri.user == null and u.uri.password == null;
-        for (unsafe_schemes) |s| if (u.is(s)) return false;
-        // Windows opens its own programs with ms- and search-ms, and passes them what comes after.
-        if (std.ascii.startsWithIgnoreCase(u.uri.scheme, "ms-") or std.ascii.startsWithIgnoreCase(u.uri.scheme, "search")) return false;
-        return u.uri.scheme.len > 0 and startsWith(u8, u.text[u.uri.scheme.len..], ":/");
-    }
-
-    fn part(c: ?std.Uri.Component) []const u8 {
-        return switch (c orelse return "") {
-            inline else => |s| s,
-        };
-    }
-
-    /// Whether this is an address that was registered. A program on the person's own computer
-    /// listens on any port.
-    fn fits(u: Url, registered: []const u8) bool {
-        if (eql(u8, u.text, registered)) return true;
-        const x = parse(registered) orelse return false;
-        return u.is("http") and x.is("http") and u.loopback() and u.uri.user == null and u.uri.password == null and std.ascii.eqlIgnoreCase(u.host, x.host) and
-            eql(u8, part(u.uri.path), part(x.uri.path)) and eql(u8, part(u.uri.query), part(x.uri.query));
-    }
 };
 
 /// Lets any program introduce itself. That gives it nothing yet: the person still has to approve it.
@@ -301,49 +248,6 @@ fn look(app: *App, r: R, id: []const u8, host: []const u8) (E || Trouble)!Client
 fn isJson(kind: []const u8) bool {
     const k = std.mem.trim(u8, kind[0 .. std.mem.findScalar(u8, kind, ';') orelse kind.len], " \t");
     return std.ascii.eqlIgnoreCase(k, "application/json") or (std.ascii.startsWithIgnoreCase(k, "application/") and std.ascii.endsWithIgnoreCase(k, "+json"));
-}
-
-/// How long a description may be kept, from its cache-control header.
-const Lasts = struct {
-    keep: bool = true,
-    must_ask: bool = false,
-    seconds: i64 = 3600,
-
-    fn read(header: []const u8) Lasts {
-        var out: Lasts = .{};
-        var shared = false;
-        var never = false;
-        var it = std.mem.splitScalar(u8, header, ',');
-        while (it.next()) |x| {
-            const part = std.mem.trim(u8, x, " \t");
-            const eq = std.mem.findScalar(u8, part, '=') orelse part.len;
-            const name = part[0..eq];
-            const n = std.fmt.parseInt(u32, std.mem.trim(u8, part[@min(eq + 1, part.len)..], "\" "), 10) catch 0;
-            const is = std.ascii.eqlIgnoreCase;
-            if (is(name, "no-store") or (is(name, "private") and eq == part.len)) out.keep = false;
-            if (is(name, "no-cache") and eq == part.len) never = true;
-            if (is(name, "must-revalidate") or is(name, "proxy-revalidate")) out.must_ask = true;
-            if (is(name, "max-age") and !shared) out.seconds = n;
-            if (is(name, "s-maxage")) {
-                shared = true;
-                out.must_ask = true;
-                out.seconds = n;
-            }
-        }
-        if (never) out = .{ .keep = out.keep, .must_ask = true, .seconds = 0 };
-        out.seconds = @min(out.seconds, 24 * 3600);
-        return out;
-    }
-};
-
-test Lasts {
-    const t = std.testing;
-    try t.expectEqual(Lasts{}, Lasts.read(""));
-    try t.expectEqual(Lasts{ .seconds = 60 }, Lasts.read("public, Max-Age=60"));
-    try t.expectEqual(Lasts{ .seconds = 24 * 3600 }, Lasts.read("max-age=99999999"));
-    try t.expectEqual(Lasts{ .seconds = 5, .must_ask = true }, Lasts.read("s-maxage=5, max-age=60"));
-    try t.expectEqual(Lasts{ .seconds = 0, .must_ask = true }, Lasts.read("no-cache, max-age=60"));
-    try t.expect(!Lasts.read("no-store").keep);
 }
 
 fn saveDocument(t: *Tx, c: Client, domain: []const u8, lasts: Lasts) E!void {
@@ -716,17 +620,4 @@ pub fn check(app: *App, r: R, secret: []const u8, whole_app: bool) E!boards.Acto
         } else return r.fail(401, "This access is only for MCP.", .{});
     }
     return app.access.checkAgent(r, g.?.agent);
-}
-
-test "where a browser may go" {
-    const t = std.testing;
-    for ([_][]const u8{ "https://agent.example/callback", "http://localhost/callback", "http://127.0.0.1:90/x", "http://[::1]:90/x", "cursor://anysphere.cursor-mcp/oauth/callback", "com.example.app:/done" }) |s| try t.expect(Url.parse(s).?.safe());
-    for ([_][]const u8{ "javascript://x/%0aalert(1)", "JavaScript:/x", "data:text/html,x", "http://evil.example/callback", "file:///etc/passwd", "https://", "https://a@evil.example/", "mailto:x", "http://localhost@evil.example/", "http://127.0.0.1.evil.example/" }) |s| {
-        if (Url.parse(s)) |u| try t.expect(!u.safe());
-    }
-    for ([_][]const u8{ "/callback", "https://good.example\\@evil.example/", "https://a.example/\n", "https://a.example/#x" }) |s| try t.expectEqual(null, Url.parse(s));
-    try t.expect(Url.parse("http://localhost:4567/callback").?.fits("http://localhost/callback"));
-    try t.expect(!Url.parse("http://localhost:4567/other").?.fits("http://localhost/callback"));
-    try t.expect(!Url.parse("http://127.0.0.1:4567/callback").?.fits("http://localhost/callback"));
-    try t.expect(!Url.parse("https://agent.example:8443/callback").?.fits("https://agent.example/callback"));
 }

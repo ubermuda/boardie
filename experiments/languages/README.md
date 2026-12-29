@@ -42,7 +42,7 @@ Build the web app first (`npm run build` in `web/`). Programs go in `out/bin/<na
     ./libraries && zig build -Doptimize=safe -Dweb=<path to internal/web/dist>                # in zig/, Zig 0.17.1
     zig build test -Dweb=<the same>                                                          # all tests
     zig build test-outside                                                                   # those of one module
-    zig build test-outside --fuzz=1M                                                         # with a million odd inputs
+    zig build test-outside --fuzz=1M                                                         # with a million odd inputs. For passes, 10K
     node planted.mjs
     node seed.mjs zig
     node check.mjs zig
@@ -83,6 +83,9 @@ has fuzz tests in its `fuzz.zig`:
 - `request/`: the headers, address, and form of a request, where it ends, and how long it may take to come.
 - `pictures/`: makes small versions of pictures. PNG and GIF are read in Zig, and JPEG, WebP, and the colors in photos with
   C libraries, whose paths the fuzzer can't see, so it damages the small pictures in `seeds/`.
+- `passes/`: what says who somebody is. `token.zig` checks the tokens of a sign-in provider, `gob.zig` reads sessions
+  from the Go server, `description.zig` what a program says about itself at its web address, and `url.zig` where a
+  browser may be sent.
 - `outside/`: asks other servers. `apart.zig` does that in a small process of its own for each question,
   so the server doesn't depend on what they answer. In it, `fetch.zig` has a time limit and no way into
   the private network, `titles.zig` asks a page that a card links to for its title, with the same rules as
@@ -105,10 +108,9 @@ The rest is in `src`:
 - `cdn.zig`: lets pages load their files from another address.
 - `old.zig` and `stat.c`: what Linux before 4.11 needs, which the standard library doesn't run on.
 - `postgres.zig`: talks to PostgreSQL through libpq, which it loads when it starts.
-- `oidc.zig`: OpenID Connect, with the check of signatures. The cryptography is the standard library's.
+- `oidc.zig`: OpenID Connect. The cryptography is the standard library's.
 - `oauth.zig`: gives agents their codes and tokens.
 - `mcp.zig`: the protocol, and the descriptions of the tools, made from the types of their functions.
-- `description.zig`: what a program says about itself at its web address.
 - `files.zig`: attachments in a folder or S3.
 - `storage.zig`: how much a team may store, added up in memory.
 - `beta.zig`: everything that only a hosted beta needs. The rest only knows it as a `Door`, as in Go.

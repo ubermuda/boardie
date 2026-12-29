@@ -66,6 +66,7 @@ fn parts(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.
         .{ "body", &.{} },
         .{ "request", &.{ "text", "address", "body" } },
         .{ "pictures", &.{} },
+        .{ "passes", &.{"address"} },
         .{ "outside", &.{ "text", "address", "body" } },
     };
     // Only their tests use it.

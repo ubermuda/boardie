@@ -96,7 +96,7 @@ The workflow still publishes nothing unless its required checks pass.
 | --- | --- |
 | Web type regeneration and committed types, TypeScript, unit tests, production build, download-size limits | Run by `scripts/check web` |
 | Formatting, sqlc diff, vet, license notices | Run by `scripts/check code`. Zig checks API routes, and the web job checks generated types. |
-| Tests of Go programs | Retired by the owner. Keep the Go harness that exercises Zig. |
+| Tests of Go programs | Retired by the owner. Keep the Go harness that exercises Zig. Run the CLI, demo, and beta admin suites in Zig. |
 | PostgreSQL 15 through 19 | Run the Zig integration suite on each version |
 | Zig unit tests and fuzz seeds | Same, plus bidirectional OpenAPI route coverage |
 | Go/Zig answer, event, and database comparison | Same comparison against the recorded Go fixture; no running Go reference |

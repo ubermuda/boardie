@@ -3,7 +3,7 @@
 Boardie: a small, fast, self-hosted kanban board for a few people and their agents.
 Zig server, TypeScript web app, PostgreSQL or SQLite, AGPL. After 0.24.0, new server
 features go only in Zig. The server runs in Docker on every system. The Go server
-remains to record saved answers. The demo, beta admin program, and their tests are in Zig. The CLI remains in Go. See `docs/server.md`.
+remains to record saved answers. The CLI, demo, beta admin program, and their tests are in Zig. See `docs/server.md`.
 
 - `docs/decisions` has a short record for each choice that the code can't explain. Look
   through the list in its `README.md` before changing how something works. What the owner
@@ -81,7 +81,7 @@ a place out is a choice: say which and why in the pull request.
   Run `scripts/servers scripts/check-zig.mjs own` for route coverage and `npm run types` in `web/`.
 - **MCP** (the Zig server's `mcp.zig`): the tool, what it answers, and the descriptions that
   agents read.
-- **Command line** (`internal/cli`): the command, its help, and `--json`.
+- **Command line** (`cli/`): the command, its help, and `--json`.
 - **Guides for agents**: `/agents.md` (`internal/api/agents.md`), the skill
   (`skills/boardie/SKILL.md`), and `docs/agents.md`.
 - **Live updates and what is told**: the event, the card history, and the message about

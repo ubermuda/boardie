@@ -176,7 +176,9 @@ jobs:
 
   candidate:
     name: Build the install and update image
-    runs-on: ubuntu-24.04
+    # Cross-compile as in the multi-platform release. Install and update on Intel.
+    runs-on: ubuntu-24.04-arm
+    env: { DOCKER_DEFAULT_PLATFORM: linux/amd64 }
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -185,10 +187,12 @@ jobs:
         id: compiler
         with:
           path: ${{ runner.temp }}/image-cache
-          key: image-${{ runner.arch }}-${{ hashFiles('Dockerfile', 'server/libraries', 'server/build.zig') }}-${{ hashFiles('server/src/**') }}
-          restore-keys: image-${{ runner.arch }}-${{ hashFiles('Dockerfile', 'server/libraries', 'server/build.zig') }}-
+          key: image-arm-to-amd64-${{ hashFiles('Dockerfile', 'server/libraries', 'server/build.zig') }}-${{ hashFiles('server/src/**') }}
+          restore-keys: image-arm-to-amd64-${{ hashFiles('Dockerfile', 'server/libraries', 'server/build.zig') }}-
       - run: scripts/image-cache restore "$RUNNER_TEMP/image-cache"
-      - run: scripts/check-install --build "$RUNNER_TEMP/candidate.tar"
+      - run: |
+          scripts/check-install --build "$RUNNER_TEMP/candidate.tar"
+          test "$(docker image inspect --format '{{.Architecture}}' ghcr.io/ubermuda/boardie:check)" = amd64
       - if: steps.compiler.outputs.cache-hit != 'true'
         run: scripts/image-cache save "$RUNNER_TEMP/image-cache"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

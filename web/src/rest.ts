@@ -1,5 +1,6 @@
 // What loads quietly once the first screen is there. It is one file, because that
 // compresses better than several. The settings aren't in it: signing in needs them alone, see pages.ts.
+import './arrange'
 import './aside'
 import './motion'
 import './tip'

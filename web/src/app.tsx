@@ -5,6 +5,7 @@ import { BoardMenu, BoardPeople, BoardScreen } from './board'
 import { BoardsScreen } from './boards'
 import { About, answered, apple, install, offer, suggest, title } from './install'
 import { isTyping, letters } from './keyboard'
+import { InHand } from './order'
 import { Me } from './me'
 import { dismiss, fresh, lines, opened, recent, show, watch } from './recap'
 import { fromCli, path, rename } from './router'
@@ -52,6 +53,7 @@ export function App() {
       <Bar board={board} at={kind ?? ''} />
       {ref && !board ? <Find key={ref} id={card ?? ref} card={isCard(ref)} /> : board ? <BoardScreen key={board} id={board} card={!!card} /> : kind === 'for-you' ? <ForYou /> : kind === 'archive' ? <Archive /> : kind === 'settings' ? <Settings tab={id ?? ''} /> : <BoardsScreen />}
       {card && board && <CardDialog key={card} id={card} board={board} />}
+      <InHand />
       <Ask />
       <div class="newsat"><Recap board={board} /><News /></div>
       <Toast />

@@ -36,6 +36,7 @@ type DB interface {
 func Run(t *testing.T, open func(testing.TB) DB) {
 	for name, fn := range map[string]func(*testing.T, *fixture){
 		"boards":        testBoards,
+		"board order":   testBoardOrder,
 		"seats":         testSeats,
 		"waiting list":  testWaiting,
 		"invites":       testInvites,
@@ -264,6 +265,63 @@ func testBoards(t *testing.T, f *fixture) {
 	must(f.s.CreateBoard(f.ctx, boards.NewBoard{ID: &id, Name: "Chosen ID"}))(t)
 	_, err := f.s.CreateBoard(f.ctx, boards.NewBoard{ID: &id, Name: "Again"})
 	fails(t, err, core.KindConflict)
+}
+
+func testBoardOrder(t *testing.T, f *fixture) {
+	add := func(name string) core.ID {
+		return must(f.s.CreateBoard(f.ctx, boards.NewBoard{Name: name}))(t).ID
+	}
+	order := func(ctx context.Context) string {
+		var names []string
+		for _, b := range must(f.s.Boards(ctx))(t) {
+			names = append(names, b.Name)
+		}
+		return strings.Join(names, " ")
+	}
+	a, b, c := add("a"), add("b"), add("c")
+	linda := f.person(t, f.owner, core.NewID(), "Linda")
+	her := must(core.ActorFrom(linda))(t).PersonID
+	for _, id := range []core.ID{a, b, c} {
+		must(f.s.SetPerson(f.ctx, id, her, core.Read))(t)
+	}
+	equal(t, order(f.ctx), "a b c")
+
+	ok(t, f.s.MoveBoard(f.ctx, c, boards.Placement{First: true}))
+	equal(t, order(f.ctx), "c a b")
+	events, _, err := f.db.Since(f.ctx, f.owner, must(f.db.LastSeq(f.ctx, f.owner))(t)-1, 1, 1<<20)
+	ok(t, err)
+	me := must(core.ActorFrom(f.ctx))(t).PersonID
+	equal(t, fmt.Sprint(events[0].Type, len(events[0].Changes), len(events[0].Did), events[0].For(me, nil), events[0].For(her, nil)), "boards.sorted3 0 true false")
+
+	// Everyone has their own, also of boards they can only look at.
+	equal(t, order(linda), "a b c")
+	ok(t, f.s.MoveBoard(linda, a, boards.Placement{After: &b}))
+	equal(t, order(linda), "b a c")
+	equal(t, order(f.ctx), "c a b")
+
+	ok(t, f.s.MoveBoard(f.ctx, c, boards.Placement{}))
+	equal(t, order(f.ctx), "a b c")
+	ok(t, f.s.MoveBoard(f.ctx, b, boards.Placement{First: true}))
+	d := add("d") // a new one is last
+	equal(t, order(f.ctx), "b a c d")
+	must(f.s.SetPerson(f.ctx, b, her, core.Admin))(t)
+	equal(t, order(linda), "b a c")
+
+	seq := must(f.db.LastSeq(f.ctx, f.owner))(t)
+	ok(t, f.s.MoveBoard(f.ctx, a, boards.Placement{After: &a}))
+	ok(t, f.s.MoveBoard(f.ctx, a, boards.Placement{After: &b}))
+	equal(t, must(f.db.LastSeq(f.ctx, f.owner))(t), seq) // nothing changed
+
+	fails(t, f.s.MoveBoard(f.ctx, a, boards.Placement{After: &b, First: true}), core.KindInvalid)
+	fails(t, f.s.MoveBoard(linda, d, boards.Placement{First: true}), core.KindNotFound)
+	fails(t, f.s.MoveBoard(linda, a, boards.Placement{After: &d}), core.KindInvalid)
+
+	// It comes back from the archive where it was.
+	ok(t, f.s.ArchiveBoard(f.ctx, a))
+	equal(t, order(f.ctx), "b c d")
+	fails(t, f.s.MoveBoard(f.ctx, a, boards.Placement{First: true}), core.KindConflict)
+	ok(t, f.s.RestoreBoard(f.ctx, a))
+	equal(t, order(f.ctx), "b a c d")
 }
 
 func testCardOrder(t *testing.T, f *fixture) {

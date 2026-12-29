@@ -32,6 +32,9 @@ const calls = [
   ['GET', `/api/v1/boards/${big.code}?list=nothing`], ['GET', `/api/v1/boards/${big.code}?list=${id(1)}`],
   ['GET', '/api/v1/boards/NOPE'], ['GET', '/api/v1/boards/' + id(9)], ['GET', '/api/v1/boards/no-pe!'],
   ['GET', '/api/v1/cards/' + k.full], ['GET', '/api/v1/cards/' + big.codes[7].toLowerCase()], ['GET', '/api/v1/cards/' + id(9)], ['GET', '/api/v1/cards/BO5-9999'], ['GET', '/api/v1/cards/x'],
+  // The order of the boards
+  ['POST', `/api/v1/boards/${big.id}/move`, { first: true }], ['GET', '/api/v1/boards'], ['POST', `/api/v1/boards/${B.code.toLowerCase()}/move`, { after: big.id.toUpperCase() }], ['POST', `/api/v1/boards/${B.id}/move`, { after: big.id }], ['POST', `/api/v1/boards/${big.id}/move`, {}], ['GET', '/api/v1/boards'],
+  ['POST', `/api/v1/boards/${B.id}/move`, { after: B.id }], ['POST', `/api/v1/boards/${B.id}/move`, { after: id(9) }], ['POST', `/api/v1/boards/${B.id}/move`, { after: big.id, first: true }], ['POST', `/api/v1/boards/${id(9)}/move`, { first: true }], ['POST', '/api/v1/boards/NOPE/move', {}], ['POST', `/api/v1/boards/${B.id}/move`, { after: 'x' }], ['POST', `/api/v1/boards/${B.id}/move`],
   // Lists
   ['POST', `/api/v1/boards/${B.id}/lists`, { id: id(100), name: '  New   list ', color: 'sky', cardLimit: 3, after: B.lists[1] }],
   ['POST', `/api/v1/boards/${B.id}/lists`, { id: id(100), name: 'Again' }], ['POST', `/api/v1/boards/${B.id}/lists`, { id: id(101), name: ' ' }],
@@ -125,7 +128,7 @@ const calls = [
     ['sam', 'GET', `/boards/${id(78)}`], ['sam', 'DELETE', '/people/{lea}'], ['sam', 'GET', `/boards/${id(78)}`], ['sam', 'GET', '/boards'],
     // Max and Ivy delete their accounts. Max wants the name gone too.
     ['max', 'POST', '/people', { name: 'Max' }], ['ivy', 'POST', '/people', { name: 'Ivy' }], ['max', 'GET', '/session'], ['ivy', 'GET', '/session'], ['max', 'POST', '/boards', { id: id(80), name: 'Shared, <b>"&"</b>' }], ['max', 'POST', '/boards', { id: id(81), name: 'Alone' }],
-    ['max', 'PUT', `/boards/${id(80)}/people/{ivy}`, { role: 'write' }], ['max', 'POST', '/invites', { name: 'Pat' }], ['max', 'PUT', `/boards/${id(80)}/people/{person}`, { role: 'admin' }], ['max', 'POST', `/boards/${id(80)}/lists`, { id: id(82), name: 'A list' }],
+    ['max', 'PUT', `/boards/${id(80)}/people/{ivy}`, { role: 'write' }], ['max', 'POST', `/boards/${id(81)}/move`, { first: true }], ['ivy', 'POST', `/boards/${id(81)}/move`, { first: true }], ['ivy', 'POST', `/boards/${id(80)}/move`, { first: true }], ['ivy', 'GET', '/boards'], ['max', 'GET', '/boards'], ['max', 'POST', '/invites', { name: 'Pat' }], ['max', 'PUT', `/boards/${id(80)}/people/{person}`, { role: 'admin' }], ['max', 'POST', `/boards/${id(80)}/lists`, { id: id(82), name: 'A list' }],
     ['max', 'POST', `/lists/${id(82)}/cards`, { id: id(83), title: 'By Max', description: 'Max wrote this', assignee: 'me' }], ['ivy', 'POST', `/cards/${id(83)}/comments`, { text: 'Thanks, Max' }], ['max', 'POST', `/cards/${id(83)}/comments`, { text: 'Max again\n\nand more' }], ['ivy', 'PATCH', `/cards/${id(83)}`, { assignee: 'me' }], ['ivy', 'PATCH', `/cards/${id(83)}`, { assignee: 'Max', description: 'Ivy wrote that' }], ['ivy', 'PATCH', `/cards/${id(83)}`, { assignee: '' }],
     ['max', 'GET', '/me/leaving'], ['ivy', 'GET', '/me/leaving'], ['sam', 'GET', '/me/leaving'], ['', 'GET', '/me/leaving'], ['nobody', 'GET', '/me/leaving'],
     ['sam', 'POST', '/me/delete', {}], ['sam', 'POST', '/me/delete', { password: 'correct horse battery' }], ['', 'POST', '/me/delete', {}], ['nobody', 'POST', '/me/delete', {}], ['max', 'POST', '/me/delete', { admins: { [id(80)]: id(9) } }], ['max', 'POST', '/me/delete', { admins: { [id(80)]: 7 } }], ['max', 'POST', '/me/delete', { admins: [] }],

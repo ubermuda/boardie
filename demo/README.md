@@ -64,7 +64,7 @@ visit slower, 0.6 instead of 0.3 s in Lighthouse, because browsers need a second
 The names in `DEMO_ALSO` lead to the demo for now, with a temporary redirect. Each needs a
 certificate (`fly certs add <name>`), and DNS records that point to the app.
 
-`fly ssh console -C "demo visitors"` shows how many came in the last 30 days. Checks of your own
+`fly ssh console -u nonroot -C "demo visitors"` shows how many came in the last 30 days. Checks of your own
 don't count when they send the header `X-Demo-Check: 1`. To leave out your own browsers, choose a
 long random word, set it with `fly secrets set DEMO_UNCOUNTED=<word>`, and open
 `https://<your demo>/<word>` once in each. A cookie remembers it for 400 days.

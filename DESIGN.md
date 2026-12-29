@@ -513,6 +513,8 @@ sharp corner on the faces in comments was tried and dropped.
   away fades out over 200 ms, and then the space closes. Lists, checklist items,
   comments, and rows do the same. The messages at the bottom, which need no space, fade in
   over 180 ms.
+- A board that leaves *Your boards* fades out where it was, on top of the one that takes its
+  place.
 - ★ A card that moves is seen moving. It glides from its old place to its new one
   in 380 ms, on top of the others, while the old gap closes and the new one
   opens. Its highlight shows on arrival. Moves made with the keyboard or the

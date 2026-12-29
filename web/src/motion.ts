@@ -150,7 +150,11 @@ function vanish({ el, next, prev }: Gone, box: HTMLElement, heir?: HTMLElement):
   const style = getComputedStyle(box), gap = px(flat ? style.columnGap : style.rowGap)
   const b = box.getBoundingClientRect(), a = after?.getBoundingClientRect(), p = before?.getBoundingClientRect()
   if (line) Object.assign(el.style, { position: 'absolute', top: '0', left: '0', margin: '0', ...(!flat && { width: b.width - px(style.paddingLeft) - px(style.paddingRight) + 'px' }) })
+  // The next board has already moved up to where this one was, so it fades on top of that.
+  const over = el.matches('.spot') && a
+  if (over) Object.assign(el.style, { position: 'absolute', top: '0', left: '0', width: a.width + 'px', height: a.height + 'px' })
   box.append(el)
+  if (over) { const r = el.getBoundingClientRect(); el.style.left = a.left - r.left + 'px'; el.style.top = a.top - r.top + 'px' }
   if (el.matches('.toast')) el.showPopover()
   for (const x of [el, ...el.querySelectorAll('.cards, .body')]) x.scrollTop = scrolled.get(x) ?? 0
   if (line) {

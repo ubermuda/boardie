@@ -6,7 +6,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import { availableParallelism, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-const here = join(import.meta.dirname, 'zig')
+const here = join(import.meta.dirname, '..')
 /** The module, the fuzz test that has to find it, the file, what is there, and the mistake. */
 const mistakes = [
   ['text', 'fuzz text', 'text.zig', '    if (n > s.len) return 0;\n', ''],
@@ -56,7 +56,7 @@ const look = async ([module, test, file, was, now]) => {
     })
     writeFileSync(path, text)
     const start = Date.now()
-    const zig = spawn('zig', ['build', `test-${module}`, `-Donly=${test}`, `-Dlibraries=${join(here, '../out/libraries')}`, '--fuzz=1M'], { cwd: to })
+    const zig = spawn('zig', ['build', `test-${module}`, `-Donly=${test}`, `-Dlibraries=${join(here, 'out/libraries')}`, '--fuzz=1M'], { cwd: to })
     let said = ''
     for (const s of [zig.stdout, zig.stderr]) s.on('data', (x) => (said += x))
     await new Promise((ok) => zig.on('close', ok))

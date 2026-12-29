@@ -1,17 +1,32 @@
 // Tries an update from the last Go release to the Zig server, with the compose files that people have: it fills an
 // install, updates it, compares everything, goes back to a backup, and updates once more.
 //   node update.mjs <folder with the repository at that release> <its version> <tag of the image with the Zig server>
-// It uses port 8098, and removes what it made.
+// It uses a free loopback port and a unique zigmain- Compose project, and removes what it made.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import net from 'node:net'
+import { join } from 'node:path'
 
 const [, , folder, before, after] = process.argv
-const port = 8098, base = `http://localhost:${port}`
-const env = { ...process.env, COMPOSE_PROJECT_NAME: 'boardie-update', BOARDIE_PORT: String(port), BOARDIE_URL: base, POSTGRES_PASSWORD: 'only-for-this-check' }
-const sh = (file, version, command, ...args) => execFileSync(command, args, { cwd: folder, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 28, env: { ...env, COMPOSE_FILE: file, BOARDIE_VERSION: version } }).toString()
+if (!folder || !before?.startsWith('zigmain-') || !after?.startsWith('zigmain-')) throw new Error('Use scripts/check-update.mjs, or supply two zigmain- image names')
+const port = await new Promise((ok, fail) => {
+  const socket = net.createServer().on('error', fail).listen(0, '127.0.0.1', () => {
+    const port = socket.address().port
+    socket.close(() => ok(port))
+  })
+})
+const base = `http://localhost:${port}`
+const project = `zigmain-update-${process.pid}-${randomBytes(4).toString('hex')}`
+const env = { ...process.env, COMPOSE_PROJECT_NAME: project, BOARDIE_PORT: `127.0.0.1:${port}`, BOARDIE_URL: base, POSTGRES_PASSWORD: 'only-for-this-check' }
+const override = join(folder, 'zigmain-override.json')
+const sh = (file, version, command, ...args) => {
+  const services = { app: { image: version } }
+  if (file === 'compose.yaml') services.db = { image: 'zigmain-postgres:check' }
+  writeFileSync(override, JSON.stringify({ services }))
+  return execFileSync(command, args, { cwd: folder, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 28, env: { ...env, COMPOSE_FILE: `${file}:${override}` } }).toString()
+}
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
 const account = { email: 'sam@example.com', password: 'only-for-this-check' }
@@ -114,11 +129,11 @@ async function kept(s, all) {
   await s.kim.ok('DELETE', '/api/v1/session'); assert.equal((await s.kim.send('GET', '/api/v1/boards')).status, 401)
 }
 
-const tmp = mkdtempSync(tmpdir() + '/boardie-update-')
+const tmp = mkdtempSync(join(folder, 'zigmain-backups-'))
 for (const file of ['compose.yaml', 'compose.sqlite.yaml']) {
   const up = (v) => sh(file, v, 'docker', 'compose', 'up', '-d', '--wait', '--no-build'), down = () => sh(file, before, 'docker', 'compose', 'down', '-v')
   try {
-    console.log(file); down(); up(before)
+    console.log(file); up(before)
     const s = await fill(), all = await everything(s), jars = [{ ...s.sam.jar }, { ...s.kim.jar }], back = () => { Object.assign(s.sam.jar, jars[0]); Object.assign(s.kim.jar, jars[1]) }
     sh(file, before, 'scripts/backup', `${tmp}/${file}`)
     up(after); await kept(s, all); console.log(`  updated from ${before}`)

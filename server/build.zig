@@ -3,7 +3,7 @@ const std = @import("std");
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
-    const libraries: std.Build.LazyPath = .{ .cwd_relative = b.option([]const u8, "libraries", "Folder that the script called libraries fills") orelse "../out/libraries" };
+    const libraries: std.Build.LazyPath = .{ .cwd_relative = b.option([]const u8, "libraries", "Folder that the script called libraries fills") orelse "out/libraries" };
     const given = b.option([]const u8, "web", "Folder with the built web app");
 
     // Parts that know nothing of the rest, so they can be tested without it. Each is a folder in src.
@@ -21,7 +21,7 @@ pub fn build(b: *std.Build) void {
     m.addOptions("build_options", options);
     m.addCSourceFile(.{
         .file = libraries.path(b, "sqlite/sqlite3/sqlite3.c"),
-        // The same as in the Rust server.
+        // SQLite features used by the server and its migrations.
         .flags = &.{
             "-DSQLITE_CORE",               "-DSQLITE_DEFAULT_FOREIGN_KEYS=1",  "-DSQLITE_ENABLE_API_ARMOR",        "-DSQLITE_ENABLE_COLUMN_METADATA",
             "-DSQLITE_ENABLE_DBSTAT_VTAB", "-DSQLITE_ENABLE_FTS3",             "-DSQLITE_ENABLE_FTS3_PARENTHESIS", "-DSQLITE_ENABLE_FTS5",
@@ -37,7 +37,7 @@ pub fn build(b: *std.Build) void {
     }
     m.addAnonymousImport("dist", .{ .root_source_file = folder(b, web) catch @panic("reading the built web app") });
     // The same migrations, emails, and guides as the Go server.
-    const go = b.option([]const u8, "go", "Folder with the Go server's packages, which has the migrations, the emails, and the guide for agents") orelse "../../../internal";
+    const go = b.option([]const u8, "go", "Folder with the Go server's packages, which has the migrations, the emails, and the guide for agents") orelse "../internal";
     for ([_][]const u8{ "mail/email.html", "mail/bird.png", "mail/bird-dark.png", "api/docs.html", "api/agents.md", "../web/openapi.json" }) |f| {
         m.addAnonymousImport(std.fs.path.basename(f), .{ .root_source_file = .{ .cwd_relative = b.pathJoin(&.{ go, f }) } });
     }

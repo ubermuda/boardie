@@ -1,5 +1,5 @@
-//! Boardie's server in Zig, for the same databases, API, and web app as the Go server. An
-//! experiment, see ../../README.md. This is where the program starts, with its commands.
+//! Boardie's server in Zig, for the same databases, API, and web app as the Go server. See
+//! docs/server.md. This is where the program starts, with its commands.
 const std = @import("std");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;

@@ -1,5 +1,5 @@
 //! The core of Boardie's server in Zig: boards, cards, what is on them, and live updates, for the
-//! same database, API, and web app as the Go server. An experiment, see ../../README.md.
+//! same database, API, and web app as the Go server. See docs/server.md.
 const std = @import("std");
 const linux = std.os.linux;
 const Io = std.Io;
@@ -321,6 +321,10 @@ const Zip = struct {
 const File = struct { from: Io.File, about: m.Attachment, small: bool };
 
 pub const Route = enum {
+    @"GET /events",
+    @"GET /seats/live",
+    @"PUT /me/picture",
+    @"POST /cards/*/attachments",
     @"GET /session",
     @"POST /session",
     @"DELETE /session",
@@ -1094,14 +1098,15 @@ pub const App = struct {
             // It counts as a visit from nobody, whatever the browser sent.
             h.cookie, h.origin, h.@"sec-fetch-site" = .{ "", "", "" };
         }
-        if (method == .GET and beta.follows(path)) {
+        const api_route = if (std.mem.cutPrefix(u8, path, "/api/v1")) |rest| Route.find(@tagName(method), rest) else Route.Found{};
+        if (api_route.route == .@"GET /seats/live") {
             var c = app.enter(&r, "GET", query, h, "", peer) catch |e| return failure(&r, &request, e);
             const f = app.beta.watch.follow(&c) catch |e| return failure(&r, &request, e);
             request.leaveUnread();
             try app.beta.watch.greet(f, &r, http, request.safe, out.c);
             return error.Taken;
         }
-        if (method == .GET and eql(u8, path, exporting.path)) {
+        if (api_route.route == .@"GET /me/export") {
             const d = exporting.Download.begin(app, &r, h, query, peer) catch |e| return failure(&r, &request, e);
             {
                 errdefer d.leave();
@@ -1111,7 +1116,7 @@ pub const App = struct {
             }
             return error.Taken;
         }
-        if (method == .GET and eql(u8, path, "/api/v1/events")) {
+        if (api_route.route == .@"GET /events") {
             const s = app.follow(&r, h, query, peer) catch |e| return failure(&r, &request, e);
             request.leaveUnread();
             s.greet(http, request.safe, out.c) catch |e| {
@@ -1122,7 +1127,8 @@ pub const App = struct {
             app.streams.adopt(s);
             return error.Taken;
         }
-        if (method == .POST) if (uploadTo(path)) |card| {
+        if (api_route.route == .@"POST /cards/*/attachments") {
+            const card = api_route.id;
             const reply = app.receive(&r, &request, card, query, h, peer) catch |e| {
                 if (e == error.Gone) return error.ReadFailed;
                 // What is still on its way isn't waited for.
@@ -1130,8 +1136,8 @@ pub const App = struct {
                 return failure(&r, &request, if (e == error.OutOfMemory) error.OutOfMemory else error.Known);
             };
             return app.send(&r, &request, reply, h);
-        };
-        if (method == .PUT and eql(u8, path, "/api/v1/me/picture")) {
+        }
+        if (api_route.route == .@"PUT /me/picture") {
             const reply = app.receiveFace(&r, &request, query, h, peer) catch |e| {
                 if (e == error.Gone) return error.ReadFailed;
                 request.http.head.keep_alive = false;
@@ -1263,13 +1269,6 @@ pub const App = struct {
                 app.network.gateways = all.items;
             }
         }
-    }
-
-    /// The card in the address that files are sent to.
-    fn uploadTo(path: []const u8) ?[]const u8 {
-        const rest = std.mem.cutPrefix(u8, path, "/api/v1/cards/") orelse return null;
-        const card = std.mem.cutSuffix(u8, rest, "/attachments") orelse return null;
-        return if (std.mem.findScalar(u8, card, '/') == null) card else null;
     }
 
     /// Takes a file. Who sends it is known before anything of it is read.
@@ -1797,6 +1796,8 @@ pub const App = struct {
         const change = c;
         switch (found orelse return nothing(r)) {
             .@"GET /session" => unreachable,
+            // Streaming calls are dispatched before their bodies are buffered.
+            .@"GET /events", .@"GET /seats/live", .@"PUT /me/picture", .@"POST /cards/*/attachments" => unreachable,
             .@"POST /session" => return signin.signIn(c),
             .@"DELETE /session" => return signin.signOut(c),
             .@"POST /setup" => return signin.setup(c),

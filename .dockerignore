@@ -19,7 +19,7 @@
 !compose.sqlite.yaml
 !compose.yaml
 !docs
-!experiments
+!server
 !fuzz
 !go.mod
 !go.sum
@@ -41,7 +41,8 @@
 **/*.db-*
 **/compose.override.yaml
 benchmark/out
-experiments/languages/out
+server/out
+server/tests/out
 **/.zig-cache
 **/zig-out
 **/target

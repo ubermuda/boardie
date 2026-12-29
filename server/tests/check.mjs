@@ -1,14 +1,18 @@
-// Makes the same calls to the Go server and to another one, and compares every answer, the live
-// stream, and what is in the database afterwards.
-//   node check.mjs rust
+// Compares every answer, the live stream, and database rows with recorded Go answers.
+//   node check.mjs zig
+// Recording is explicit and only used by scripts/record-zig-answers.mjs.
 import { createHash } from 'node:crypto'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { fixturePath, readFixture, seedTimeNormalizer } from './fixture.mjs'
 import { createServer } from 'node:http'
 import { DatabaseSync } from 'node:sqlite'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { unzip } from '../../scripts/unzip.mjs'
-import { follow, known, start } from './lib.mjs'
+import { follow, known, out, start } from './lib.mjs'
 
-const other = process.argv[2], k = known(), began = new Date().toISOString()
+const recording = process.argv[2] === '--record', other = recording ? 'go' : (process.argv[2] ?? 'zig')
+const expected = recording ? undefined : readFixture().expected
+const k = known(), began = new Date().toISOString(), seedTime = seedTimeNormalizer(k)
 const B = k.boards[50], big = k.boards[1000]
 const id = (n) => `0190a000-0000-7000-8000-${String(n).padStart(12, '0')}`
 const long = 'Naïve “quotes” <b>&amp;</b> 日本語 🐦 \\ / \u2028 tab\tend'
@@ -151,7 +155,7 @@ const time = /\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?Z/g
 const sorted = (v) => Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((x) => [x, sorted(v[x])])) : v
 /** The same for both, apart from new IDs and the time. */
 function plain(seen, text) {
-  return text.replace(time, (t) => t > began ? 'NOW' : t).replace(/"picture":"[\w-]{12}"/g, '"picture":"KEY"').replace(/kb_[\w-]{40}/g, 'KEY').replace(/"keyEnding":"[\w-]{4}"/g, '"keyEnding":"KEY"').replace(uuid, (u) => u.startsWith('0190a000') || u < k.edge ? u : (seen.get(u) ?? (seen.set(u, `new-${seen.size}`), seen.get(u))))
+  return text.replace(time, (t) => seedTime.text(t) ?? (t > began ? 'NOW' : t)).replace(/"picture":"[\w-]{12}"/g, '"picture":"KEY"').replace(/kb_[\w-]{40}/g, 'KEY').replace(/"keyEnding":"[\w-]{4}"/g, '"keyEnding":"KEY"').replace(uuid, (u) => u.startsWith('0190a000') || u < k.edge ? u : (seen.get(u) ?? (seen.set(u, `new-${seen.size}`), seen.get(u))))
 }
 k.edge = new Date().getTime().toString(16).padStart(12, '0').replace(/^(.{8})(.{4})$/, '$1-$2')
 
@@ -194,19 +198,27 @@ async function run(name, port) {
   const db = new DatabaseSync(s.data + '/boardie.db'), rows = []
   for (const t of ['boards', 'board_codes', 'lists', 'cards', 'checklists', 'checklist_items', 'comments', 'links', 'card_history', 'streams', 'events', 'people', 'board_people', 'unseen', 'agents', 'browsers']) for (const r of db.prepare(`SELECT * FROM ${t} ORDER BY ${t === 'events' ? 'seq' : 'rowid'}`.replace(/(streams|board_people|unseen) ORDER BY rowid/, '$1')).all()) {
     if (r.payload) r.payload = sorted(JSON.parse(r.payload))
-    for (const c of ['created_at', 'at', 'archived_at', 'in_list_since', 'assigned_at', 'edited_at', 'last_active_at', 'invite_until', 'removed_at']) if (typeof r[c] === 'number' && r[c] / 1000 > Date.parse(began)) r[c] = 'NOW'
+    for (const c of ['created_at', 'at', 'archived_at', 'in_list_since', 'assigned_at', 'edited_at', 'last_active_at', 'invite_until', 'removed_at']) if (typeof r[c] === 'number') r[c] = seedTime.number(r[c]) ?? (r[c] / 1000 > Date.parse(began) ? 'NOW' : r[c])
     for (const c of ['password_hash', 'invite_hash', 'key_hash', 'key_ending', 'browser']) if (r[c]) r[c] = 'SECRET'
     if (r.picture) r.picture = 'KEY'
     rows.push(plain(seen, t + ' ' + JSON.stringify(r)))
   }
   if (db.prepare('PRAGMA integrity_check').get().integrity_check !== 'ok') throw new Error('the database is damaged')
+  db.close()
   return { answers: log, events, rows }
 }
 
-const [a, b] = await Promise.all([run('go', 8210), run(other, 8211)])
+const b = await run(other, 8211)
+if (recording) {
+  const fixture = JSON.parse(readFileSync(out + '/recording.json', 'utf8'))
+  writeFileSync(fixturePath, JSON.stringify({ ...fixture, expected: b }, null, 2) + '\n')
+  console.log(`Recorded ${b.answers.length} answers, ${b.events.length} events, ${b.rows.length} rows from Go at ${fixture.commit}`)
+  process.exit(0)
+}
+const a = expected
 let wrong = 0
 for (const part of Object.keys(a)) {
-  if (a[part].length !== b[part].length) { wrong++; console.log(`${part}: ${a[part].length} from go, ${b[part].length} from ${other}`) }
+  if (a[part].length !== b[part].length) { wrong++; console.log(`${part}: ${a[part].length} from saved Go answers, ${b[part].length} from ${other}`) }
   a[part].forEach((x, i) => {
     if (x === b[part][i]) return
     if (++wrong > Number(process.env.SHOW ?? 8)) return
@@ -214,6 +226,5 @@ for (const part of Object.keys(a)) {
     console.log(`\n${part} ${i} ${x.slice(0, 160)}\n  go    …${x.slice(at, at + 260)}\n  ${other}  …${y.slice(at, at + 260)}`)
   })
 }
-console.log(wrong ? `${wrong} differences` : `${other} does the same as go: ${a.answers.length} answers, ${a.events.length} events, ${a.rows.length} rows`)
-if (process.env.DUMP) { const { writeFileSync } = await import("node:fs"); writeFileSync(process.env.DUMP, a.answers.join("\n")) }
+console.log(wrong ? `${wrong} differences` : `${other} matches saved Go answers: ${a.answers.length} answers, ${a.events.length} events, ${a.rows.length} rows`)
 process.exit(wrong ? 1 : 0)

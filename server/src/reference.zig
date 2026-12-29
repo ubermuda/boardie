@@ -1,5 +1,5 @@
-//! The API reference, made from the description that programs get, openapi.json. The Go server makes
-//! that from its code, and both servers answer the same calls.
+//! The API reference, made from the hand-edited web/openapi.json.
+//! Its operations must match the server's route table in both directions.
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Value = std.json.Value;
@@ -331,4 +331,49 @@ test html {
     try t.expectEqual(@as(usize, 9), v.object.get("paths").?.object.count() - w.object.get("paths").?.object.count());
     for ([_][]const u8{ "New versions", "/setup", "/asks", "/pick", "\"Updates\"" }) |s| try t.expect(std.mem.find(u8, theirs, s) == null);
     try t.expect(std.mem.find(u8, theirs, "\"Session\"") != null and std.mem.find(u8, try html(a, true), "New versions") == null);
+}
+
+/// Uses the same enum that dispatches requests, including uploads and live streams.
+fn checkRoutes(a: Allocator, description: Value) !void {
+    var seen: std.ArrayList(Route) = .empty;
+    const paths = description.object.get("paths").?.object;
+    var entries = paths.iterator();
+    while (entries.next()) |entry| {
+        var operations = entry.value_ptr.object.iterator();
+        while (operations.next()) |operation| {
+            const method = operation.key_ptr.*;
+            // A Path Item may also have parameters, a summary, or extensions.
+            const verbs = [_][]const u8{ "get", "put", "post", "delete", "patch", "head", "options", "trace" };
+            const is_method = for (verbs) |verb| {
+                if (eql(u8, method, verb)) break true;
+            } else false;
+            if (!is_method) continue;
+            if (!std.mem.startsWith(u8, entry.key_ptr.*, "/api/v1/")) return error.UnknownOperation;
+            const route = try Route.described(a, method, entry.key_ptr.*) orelse return error.UnknownOperation;
+            if (std.mem.findScalar(Route, seen.items, route) != null) return error.DuplicateOperation;
+            try seen.append(a, route);
+        }
+    }
+    for (std.enums.values(Route)) |route| {
+        if (std.mem.findScalar(Route, seen.items, route) == null) return error.MissingOperation;
+    }
+}
+
+test "OpenAPI routes match the server in both directions" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const description = try std.json.parseFromSliceLeaky(Value, a, described, .{});
+    try checkRoutes(a, description);
+
+    // A documented call that nobody implements must fail.
+    var extra = try std.json.parseFromSliceLeaky(Value, a, described, .{});
+    const operation = try std.json.parseFromSliceLeaky(Value, a, "{\"get\":{}}", .{});
+    try extra.object.getPtr("paths").?.object.put("/api/v1/no-such-operation", operation);
+    try std.testing.expectError(error.UnknownOperation, checkRoutes(a, extra));
+
+    // Leaving out a real call must also fail.
+    var missing = try std.json.parseFromSliceLeaky(Value, a, described, .{});
+    _ = missing.object.getPtr("paths").?.object.getPtr("/api/v1/session").?.object.swapRemove("get");
+    try std.testing.expectError(error.MissingOperation, checkRoutes(a, missing));
 }

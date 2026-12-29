@@ -48,10 +48,6 @@ pub fn tells(path: []const u8) bool {
     return eql(u8, path, live_path) or eql(u8, path, "/api/v1/seats");
 }
 
-pub fn follows(path: []const u8) bool {
-    return eql(u8, path, live_path);
-}
-
 /// How long a seat is kept after an invite ran out, for whoever is coming in with it at that moment.
 /// Otherwise somebody else could get the same seat.
 const late = std.time.us_per_min;

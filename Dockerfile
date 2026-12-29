@@ -29,8 +29,8 @@ RUN case $BUILDARCH in \
 	*) echo "There is no Zig here for $BUILDARCH" >&2; exit 1 ;; esac \
 	&& wget -q -O /zig.whl "https://files.pythonhosted.org/packages/$wheel" && echo "$sum  /zig.whl" | sha256sum -c && unzip -q /zig.whl -d /zig && rm /zig.whl && chmod +x /zig/ziglang/zig
 RUN apk add --no-cache curl
-WORKDIR /src/experiments/languages/zig
-COPY experiments/languages/zig/libraries .
+WORKDIR /src/server
+COPY server/libraries .
 RUN sh ./libraries /libraries
 # What the server needs at runtime, for the other kind of processor too: nothing of it is started here.
 RUN case $TARGETARCH in amd64) arch=x86_64 ;; arm64) arch=aarch64 ;; *) exit 1 ;; esac \
@@ -49,7 +49,7 @@ COPY --from=zig /out/ /
 COPY --from=zig --chown=65532:65532 /out/data /data
 COPY --from=zig /program/bin/boardie /usr/local/bin/boardie
 COPY --from=server /src/internal/web/dist/licenses.txt /usr/share/doc/boardie/licenses.txt
-COPY experiments/languages/zig/licenses-image.txt /usr/share/doc/boardie/licenses-image.txt
+COPY server/licenses-image.txt /usr/share/doc/boardie/licenses-image.txt
 ENV PATH=/usr/local/bin
 USER 65532:65532
 VOLUME /data/files

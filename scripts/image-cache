@@ -11,7 +11,7 @@ case "$1" in
 		[ -d "$dir/local" ] || exit 0
 		docker build -q --build-arg "RUN_ID=$run" -f - "$dir" <<EOF
 $(head -1 Dockerfile)
-FROM $(scripts/image zig)
+FROM --platform=\$BUILDPLATFORM $(scripts/image zig)
 ARG TARGETARCH RUN_ID
 RUN --mount=type=cache,id=boardie-zig-\$TARGETARCH,target=/zig-cache --mount=type=bind,target=/restore cp -a /restore/. /zig-cache/
 EOF
@@ -19,7 +19,7 @@ EOF
 	save)
 		docker build -q --build-arg "RUN_ID=$run" --output "type=local,dest=$dir" - <<EOF
 $(head -1 Dockerfile)
-FROM $(scripts/image zig) AS cache
+FROM --platform=\$BUILDPLATFORM $(scripts/image zig) AS cache
 ARG TARGETARCH RUN_ID
 RUN --mount=type=cache,id=boardie-zig-\$TARGETARCH,target=/zig-cache test -d /zig-cache/local && cp -a /zig-cache /saved
 FROM scratch

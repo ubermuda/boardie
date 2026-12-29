@@ -1,7 +1,7 @@
 # The public demo
 
-What runs at [demo.boardie.net](https://demo.boardie.net): a small program in front of an
-unchanged, published Boardie. Everybody shares one board, which starts again every hour. It
+The [public demo](https://demo.boardie.net) runs in front of an unchanged, published
+Boardie. Everybody shares one board, which starts again every hour. It
 isn't part of the app, and nobody needs it for their own Boardie.
 
 - **Visitors can** add, edit, move, assign, and archive cards, and use checklists and comments.
@@ -19,8 +19,7 @@ isn't part of the app, and nobody needs it for their own Boardie.
   Each address gets at most a hundredth of that in a day, which is enough for hundreds of
   visits. Whoever asks for too much for too long gets no answer at all, and that isn't counted.
 - **Memory:** Boardie sends each change once, and the program passes it on to all visitors.
-  In a test with 256 MB it held 16,000 of them. Answers can take 24 MB together until they
-  are sent.
+  Answers can take 24 MB together until they are sent.
 
 - **Visitors are counted** without a script or the cookie above, and only totals are kept, by day: how
   many came, how many changed something, the most pages open at once, the region where they came
@@ -32,14 +31,15 @@ isn't part of the app, and nobody needs it for their own Boardie.
 
 | File | What it does |
 |---|---|
-| `filter.go` | What visitors can do |
-| `guests.go` | Gives visitors their names |
-| `personal.go` | Puts the name in a page that is otherwise the same for everybody |
-| `live.go` | Passes live updates on to everybody |
-| `cache.go` | Keeps answers until something changes |
-| `boardie.go` | Starts Boardie, makes the board, and puts it back |
-| `traffic.go` | Counts what was sent, and what it costs |
-| `visitors.go` | Counts who comes |
+| `main.zig` | Starts the demo, handles connections, and schedules resets |
+| `app.zig`, `http.zig` | Serve visitors and send requests to Boardie |
+| `filter.zig` | Checks what visitors can do and counts traffic |
+| `guests.zig` | Gives visitors their names |
+| `live.zig` | Passes live updates on to everybody |
+| `cache.zig` | Keeps answers until something changes and fills in each visitor's name |
+| `boardie.zig` | Starts Boardie, makes the board, and puts it back |
+| `visitors.zig` | Counts who comes |
+| `tests.zig`, `proxy_test.zig` | Check the counts, limits, and what visitors see |
 | `board.json` | The board |
 | `demo.css` | Hides what is turned off, and says that it is a demo |
 | `demo.js` | Keeps the shortcut for attaching a file from opening a window |
@@ -48,9 +48,13 @@ isn't part of the app, and nobody needs it for their own Boardie.
 
 ## Change or update it
 
-Test with `scripts/go -C demo test ./...` from the top of the repository, which `just check`
-does too. For another version of Boardie, change `BOARDIE` in the `Dockerfile`. Then, in this
-folder:
+Run `docker build --target demo demo` from the top of the repository to build the
+Zig program with safety checks and run its tests. Docker supplies the pinned Zig
+compiler, musl, and zlib. The Go files remain for comparison. The separate
+`load/` benchmark still runs in Go.
+
+The image uses the same traffic and visitor totals as before. For another version
+of Boardie, change `BOARDIE` in the `Dockerfile`. Then, in this folder, run
 
 ```sh
 fly deploy --ha=false   # two servers would each have their own board

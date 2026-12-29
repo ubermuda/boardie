@@ -52,7 +52,7 @@ jobs:
           path: |
             ${{ runner.temp }}/servers
             server/.zig-cache
-          key: ${{ matrix.cache }}-${{ hashFiles('scripts/servers.mjs', 'server/libraries') }}-${{ hashFiles('server/src/**', 'server/build.zig') }}
+          key: ${{ matrix.cache }}-${{ hashFiles('scripts/servers.mjs', 'server/libraries') }}-${{ hashFiles('server/src/**', 'server/build.zig', 'scripts/build-check.mjs', 'web/**', 'docs/images/bird*.svg', 'internal/mail/**', 'internal/api/**', 'internal/*/migrations/**') }}
           restore-keys: ${{ matrix.cache }}-${{ hashFiles('scripts/servers.mjs', 'server/libraries') }}-
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: ${{ !startsWith(matrix.program, 'zig') }}

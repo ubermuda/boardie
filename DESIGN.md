@@ -344,6 +344,9 @@ sharp corner on the faces in comments was tried and dropped.
 
 ## Dialogs and sections
 
+- ★ The buttons at the end of a dialog or a gray box are at its right edge, Cancel first
+  and the main one outermost. ★ Under something edited or added in place, Save, Add, or
+  Post and then Cancel stay on the left, also in an open card.
 - ★ What is in a section is indented by its icon, so it lines up with the title.
   Only the icon is in the left margin. ★ On a phone nothing is indented: all of it starts
   at the left edge.
@@ -664,7 +667,6 @@ sharp corner on the faces in comments was tried and dropped.
   into each other and only the height moves.
 - The button of an open box is highlighted and says "Close", see [Forms](#forms).
   One box is open at a time.
-- The buttons of such a box are at its right edge, with the main one outermost.
 - Forms open in place, in a gray box where they were asked for, not in a
   dialog. A box that opens scrolls into view and has the focus. Escape closes it
   and the focus goes back to its button. A new key is the exception: it can't be

@@ -181,3 +181,7 @@ test "the body of an answer" {
         if (x[2]) |right| try t.expectEqualStrings(right, try got) else try t.expectError(error.ReadFailed, got);
     }
 }
+
+test {
+    _ = @import("fuzz.zig");
+}

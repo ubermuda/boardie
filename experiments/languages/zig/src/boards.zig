@@ -7,8 +7,8 @@ const store = @import("store.zig");
 const live = @import("live.zig");
 const signs = @import("signs.zig");
 const storage = @import("storage.zig");
-const titles = @import("titles.zig");
-const url = @import("url.zig");
+const titles = @import("outside").titles;
+const url = @import("address").url;
 const R = *rules.Request;
 const C = *store.Connection;
 const E = rules.Request.Error;
@@ -1766,7 +1766,7 @@ pub const Boards = struct {
         if (b.titles.gate.which == .off or eql(u8, u.scheme, "codex")) return "";
         try r.enter(.titles, "You’re adding too many links at the same time. Wait a moment and try again.");
         defer if (r.part) |p| p.give(.titles);
-        var name = try rules.joined(r.a, try b.titles.title(r, u));
+        var name = try rules.joined(r.a, b.titles.title(r.a, u) catch |e| return if (e == error.Busy) r.busy() else error.OutOfMemory);
         if (rules.nth(name, rules.max_name) != null) name = try r.print("{s}…", .{rules.trim(name[0..rules.nth(name, rules.max_name - 1).?])});
         return if (rules.savable(name)) name else "";
     }

@@ -4,6 +4,7 @@ const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const eql = std.mem.eql;
 const Smtp = @import("config.zig").Config.Smtp;
+const smtp = @import("outside").smtp;
 
 pub const Email = struct {
     subject: []const u8,
@@ -31,71 +32,14 @@ pub const Mailer = struct {
     pub fn send(x: *const Mailer, gpa: Allocator, io: Io, to: []const u8, email: Email, seconds: i64) !void {
         var arena: std.heap.ArenaAllocator = .init(gpa);
         defer arena.deinit();
-        var job: Job = .{ .x = x, .a = arena.allocator(), .io = io, .to = to, .text = try x.message(arena.allocator(), io, to, email) };
-        var future = try io.concurrent(Job.run, .{&job});
-        job.done.waitTimeout(io, .{ .duration = .{ .raw = .fromSeconds(seconds), .clock = .awake } }) catch {};
-        return future.cancel(io);
-    }
-
-    const Job = struct {
-        x: *const Mailer,
-        a: Allocator,
-        io: Io,
-        to: []const u8,
-        text: []const u8,
-        done: Io.Event = .unset,
-
-        fn run(j: *Job) anyerror!void {
-            defer j.done.set(j.io);
-            try j.x.deliver(j.a, j.io, j.to, j.text);
-        }
-    };
-
-    fn deliver(x: *const Mailer, a: Allocator, io: Io, to: []const u8, text: []const u8) !void {
-        const stream = if (Io.net.IpAddress.parse(x.smtp.host, x.smtp.port)) |ip|
-            try ip.connect(io, .{ .mode = .stream })
-        else |_|
-            try (try Io.net.HostName.init(x.smtp.host)).connect(io, x.smtp.port, .{ .mode = .stream });
-        defer stream.close(io);
-        const size = std.crypto.tls.max_ciphertext_record_len;
-        var reader = stream.reader(io, try a.alloc(u8, size));
-        var writer = stream.writer(io, try a.alloc(u8, size));
-        var s: Session = .{ .a = a, .in = &reader.interface, .out = &writer.interface };
-        if (x.smtp.port == 465) try s.secure(io, x.smtp.host);
-        _ = try s.answer(220);
-        var can = try s.hello(x.host);
-        if (!s.safe) {
-            if (can.tls) {
-                try s.say("STARTTLS", .{});
-                _ = try s.answer(220);
-                try s.secure(io, x.smtp.host);
-                can = try s.hello(x.host);
-            } else if (x.smtp.username.len > 0) return error.NoEncryption; // a password never goes in plain text
-        }
-        if (x.smtp.username.len > 0) {
-            const encoder = std.base64.standard.Encoder;
-            const name, const password = .{ x.smtp.username, x.smtp.password };
-            if (can.plain) {
-                const both = try std.mem.concat(a, u8, &.{ "\x00", name, "\x00", password });
-                try s.say("AUTH PLAIN {s}", .{encoder.encode(try a.alloc(u8, encoder.calcSize(both.len)), both)});
-            } else if (can.login) {
-                try s.say("AUTH LOGIN", .{});
-                for ([_][]const u8{ name, password }) |v| {
-                    _ = try s.answer(334);
-                    try s.say("{s}", .{encoder.encode(try a.alloc(u8, encoder.calcSize(v.len)), v)});
-                }
-            } else return error.NoKnownWayToSignIn;
-            _ = try s.answer(235);
-        }
-        try s.say("MAIL FROM:<{s}>", .{(try Person.parse(x.smtp.from)).address});
-        _ = try s.answer(250);
-        try s.say("RCPT TO:<{s}>", .{to});
-        _ = try s.answer(250);
-        try s.say("DATA", .{});
-        _ = try s.answer(354);
-        try s.say("{s}.", .{text});
-        _ = try s.answer(250);
-        s.say("QUIT", .{}) catch {}; // it is sent already
+        const a = arena.allocator();
+        return smtp.send(gpa, io, a, .{
+            .server = .{ .host = x.smtp.host, .port = x.smtp.port, .username = x.smtp.username, .password = x.smtp.password },
+            .host = x.host,
+            .from = (try Person.parse(x.smtp.from)).address,
+            .to = to,
+            .seconds = seconds,
+        }, try x.message(a, io, to, email));
     }
 
     /// The whole email. No line of it starts with a dot, which would mean the end.
@@ -160,79 +104,6 @@ const Person = struct {
         const open = std.mem.findScalar(u8, s, '<') orelse return .{ .name = "", .address = std.mem.trim(u8, s, " ") };
         const close = std.mem.findScalarPos(u8, s, open, '>') orelse return error.WrongAddress;
         return .{ .name = std.mem.trim(u8, s[0..open], " \""), .address = s[open + 1 .. close] };
-    }
-};
-
-/// A conversation with a mail server.
-const Session = struct {
-    a: Allocator,
-    in: *Io.Reader,
-    out: *Io.Writer,
-    under: ?*Io.Writer = null,
-    safe: bool = false,
-
-    fn say(s: *Session, comptime format: []const u8, args: anytype) !void {
-        try s.out.print(format ++ "\r\n", args);
-        try s.out.flush();
-        if (s.under) |w| try w.flush();
-    }
-
-    /// Reads a whole answer. Any other code than the one that is hoped for is a mistake.
-    fn answer(s: *Session, code: u16) ![]const u8 {
-        var all: std.ArrayList(u8) = .empty;
-        while (all.items.len < 64 << 10) {
-            const line = try s.in.takeDelimiterInclusive('\n');
-            if (line.len < 4) return error.WrongAnswer;
-            if (try std.fmt.parseInt(u16, line[0..3], 10) != code) {
-                std.log.err("the mail server said: {s}", .{std.mem.trimEnd(u8, line, "\r\n")});
-                return error.Refused;
-            }
-            try all.appendSlice(s.a, line[4..]);
-            if (line[3] != '-') return all.items;
-        }
-        return error.WrongAnswer;
-    }
-
-    fn hello(s: *Session, host: []const u8) !struct { tls: bool, plain: bool, login: bool } {
-        try s.say("EHLO {s}", .{host});
-        var out: @typeInfo(@typeInfo(@TypeOf(hello)).@"fn".return_type.?).error_union.payload = .{ .tls = false, .plain = false, .login = false };
-        var lines = std.mem.tokenizeAny(u8, try s.answer(250), "\r\n");
-        while (lines.next()) |line| {
-            var words = std.mem.tokenizeAny(u8, line, " =");
-            const first = words.next() orelse continue;
-            if (std.ascii.eqlIgnoreCase(first, "STARTTLS")) out.tls = true;
-            if (std.ascii.eqlIgnoreCase(first, "AUTH")) while (words.next()) |w| {
-                if (std.ascii.eqlIgnoreCase(w, "PLAIN")) out.plain = true;
-                if (std.ascii.eqlIgnoreCase(w, "LOGIN")) out.login = true;
-            };
-        }
-        return out;
-    }
-
-    /// Goes on over TLS. What came before that is forgotten, because anyone can have sent it.
-    fn secure(s: *Session, io: Io, host: []const u8) !void {
-        s.in.tossBuffered();
-        const Tls = struct { client: std.crypto.tls.Client, bundle: std.crypto.Certificate.Bundle, lock: Io.RwLock };
-        const t = try s.a.create(Tls);
-        t.bundle = .empty;
-        t.lock = .init;
-        const now = Io.Clock.real.now(io);
-        try t.bundle.rescan(s.a, io, now);
-        var random: [std.crypto.tls.Client.Options.entropy_len]u8 = undefined;
-        try io.randomSecure(&random);
-        const size = std.crypto.tls.max_ciphertext_record_len;
-        t.client = try .init(s.in, s.out, .{
-            .host = .{ .explicit = host },
-            .ca = .{ .bundle = .{ .gpa = s.a, .io = io, .lock = &t.lock, .bundle = &t.bundle } },
-            .read_buffer = try s.a.alloc(u8, size),
-            .write_buffer = try s.a.alloc(u8, size),
-            .entropy = &random,
-            .realtime_now = now,
-        });
-        s.under = s.out;
-        s.in = &t.client.reader;
-        s.out = &t.client.writer;
-        s.safe = true;
     }
 };
 

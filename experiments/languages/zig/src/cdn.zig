@@ -4,7 +4,7 @@ const std = @import("std");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const dist = @import("dist");
-const fetch = @import("fetch.zig");
+const fetch = @import("outside").fetch;
 const rules = @import("rules.zig");
 const web = @import("web.zig");
 
@@ -119,7 +119,7 @@ pub const Watch = struct {
         const end = Io.Clock.awake.now(r.io).toSeconds() + 30;
         for (names[0..if (only_main) @min(1, names.len) else names.len]) |name| {
             const own = bytesOf(name);
-            const answer = w.fetch.get(r, .{
+            const answer = w.fetch.get(r.a, .{
                 .url = try r.print("{s}/{s}", .{ w.at, name }),
                 .accept = "*/*",
                 .origin = w.url,

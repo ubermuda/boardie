@@ -10,7 +10,7 @@ const App = main.App;
 const rules = @import("rules.zig");
 const lanes = @import("lanes.zig");
 const Patient = @import("patient.zig").Patient;
-const Body = @import("body.zig").Body;
+const Body = @import("body").Body;
 
 /// What the lines before a request take at most.
 pub const max_head = 16 << 10;

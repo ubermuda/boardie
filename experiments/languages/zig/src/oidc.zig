@@ -6,7 +6,7 @@ const sha2 = std.crypto.hash.sha2;
 const ecdsa = std.crypto.sign.ecdsa;
 const base64 = std.base64.url_safe_no_pad.Decoder;
 const Config = @import("config.zig").Config;
-const Fetch = @import("fetch.zig").Fetch;
+const Fetch = @import("outside").fetch.Fetch;
 const main = @import("main.zig");
 const rules = @import("rules.zig");
 const access = @import("access.zig");
@@ -35,7 +35,7 @@ fn parse(comptime T: type, r: R, text: []const u8) !T {
 /// Asks the provider for its addresses, which also shows whether it is there.
 fn find(f: *Fetch, r: R, p: Config.Oidc) !Provider {
     const at = try std.mem.concat(r.a, u8, &.{ std.mem.trimEnd(u8, p.issuer, "/"), "/.well-known/openid-configuration" });
-    const answer = try f.get(r, .{ .url = at });
+    const answer = try f.get(r.a, .{ .url = at });
     if (answer.status != 200) return error.ProviderRefused;
     const found = try parse(Provider, r, answer.body);
     if (!eql(u8, found.issuer, p.issuer)) {
@@ -148,12 +148,12 @@ fn check(c: *Call, maybe: ?access.Session.Trip) !void {
         try form.print(r.a, "&client_id={s}", .{try escaped(r, p.id)});
         if (p.secret.len > 0) try form.print(r.a, "&client_secret={s}", .{try escaped(r, p.secret)});
     }
-    const answer = try c.app.fetch.get(r, .{ .url = found.token_endpoint, .form = form.items, .authorization = authorization });
+    const answer = try c.app.fetch.get(r.a, .{ .url = found.token_endpoint, .form = form.items, .authorization = authorization });
     if (answer.status != 200) return error.CodeRefused;
     const token = (try parse(struct { id_token: []const u8 }, r, answer.body)).id_token;
 
     // The keys are read each time, which is how a provider can change them at any moment.
-    const keys = try c.app.fetch.get(r, .{ .url = found.jwks_uri });
+    const keys = try c.app.fetch.get(r.a, .{ .url = found.jwks_uri });
     if (keys.status != 200) return error.NoKeys;
     const claims = try verify(r, token, (try parse(struct { keys: []const std.json.Value }, r, keys.body)).keys, .{
         .issuer = p.issuer,

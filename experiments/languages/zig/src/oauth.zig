@@ -12,7 +12,7 @@ const access = @import("access.zig");
 const boards = @import("boards.zig");
 const signin = @import("signin.zig");
 const description = @import("description.zig");
-const network = @import("network.zig");
+const network = @import("address").network;
 const oidc = @import("oidc.zig");
 const R = *rules.Request;
 const E = rules.Request.Error;
@@ -276,7 +276,7 @@ test plain {
 /// Reads what a program says about itself.
 fn look(app: *App, r: R, id: []const u8, host: []const u8) (E || Trouble)!Client {
     // As long as the Go server's library waits, and as much as it reads.
-    const got = app.fetch.get(r, .{ .url = id, .stranger = true, .limit = 5 << 10, .seconds = 5 }) catch |e| {
+    const got = app.fetch.get(r.a, .{ .url = id, .stranger = true, .limit = 5 << 10, .seconds = 5 }) catch |e| {
         std.log.warn("an agent’s description at {s} can't be read: {t}", .{ id, e });
         return if (e == error.TooLarge) error.NoProgram else error.NotNow;
     };

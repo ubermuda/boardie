@@ -17,7 +17,7 @@ const Stream = following.Stream;
 const boards = @import("boards.zig");
 const web = @import("web.zig");
 const cdn = @import("cdn.zig");
-const network = @import("network.zig");
+const network = @import("address").network;
 const postgres = @import("postgres.zig");
 const sqlite = @import("sqlite.zig");
 const migrate = @import("migrate.zig");
@@ -31,7 +31,7 @@ const oidc = @import("oidc.zig");
 const oauth = @import("oauth.zig");
 const mcp = @import("mcp.zig");
 const upload = @import("upload.zig");
-const Body = @import("body.zig").Body;
+const Body = @import("body").Body;
 const image = @import("image.zig");
 const Patient = @import("patient.zig").Patient;
 const lobby = @import("lobby.zig");
@@ -45,7 +45,7 @@ const Mailer = @import("mail.zig").Mailer;
 const Files = @import("files.zig").Files;
 const Attachments = @import("attachments.zig").Attachments;
 const disposition = @import("attachments.zig").disposition;
-const Fetch = @import("fetch.zig").Fetch;
+const Fetch = @import("outside").fetch.Fetch;
 const build = @import("build_options");
 const Config = @import("config.zig").Config;
 const Limit = @import("limits.zig").Limit;
@@ -2301,7 +2301,6 @@ fn isPage(p: []const u8) bool {
 
 test {
     _ = rules;
-    _ = network;
     _ = access;
     _ = @import("limits.zig");
     _ = oidc;
@@ -2316,7 +2315,6 @@ test {
     _ = image;
     _ = @import("files.zig");
     _ = upload;
-    _ = Body;
     _ = @import("old.zig");
     _ = cdn;
     _ = lobby;
@@ -2329,10 +2327,6 @@ test {
     _ = @import("mail.zig");
     _ = @import("gravatar.zig");
     _ = @import("description.zig");
-    _ = @import("fetch.zig");
-    _ = @import("url.zig");
-    _ = @import("page.zig");
-    _ = @import("titles.zig");
     _ = updates;
     _ = beta;
     _ = beta.Change;

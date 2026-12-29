@@ -3,10 +3,9 @@ const std = @import("std");
 const builtin = @import("builtin");
 const Io = std.Io;
 const net = Io.net;
-const rules = @import("rules.zig");
 const apart = @import("apart.zig");
-const Body = @import("body.zig").Body;
-const network = @import("network.zig");
+const Body = @import("body").Body;
+const network = @import("address").network;
 const Address = network.Address;
 
 pub const Ask = struct {
@@ -134,28 +133,25 @@ pub const Fetch = struct {
         fn run(j: *Job) anyerror!Answer {
             defer j.done.set(j.io);
             if (j.here) return direct(j.gpa, j.io, j.a, j.ask);
-            return apart.ask(j.gpa, j.io, j.a, .{ .page = j.ask });
+            return apart.ask(j.gpa, j.io, j.a, .{ .page = j.ask }, .{ .limit = j.ask.limit });
         }
     };
 
     /// Asks, and waits a limited time for the whole answer.
-    pub fn get(f: *Fetch, r: *rules.Request, ask: Ask) !Answer {
-        const site = if (ask.stranger) std.hash.Wyhash.hash(0, network.site(try std.ascii.allocLowerString(r.a, ask.url))) | 1 else 0;
+    pub fn get(f: *Fetch, a: std.mem.Allocator, ask: Ask) !Answer {
+        const site = if (ask.stranger) std.hash.Wyhash.hash(0, network.site(try std.ascii.allocLowerString(a, ask.url))) | 1 else 0;
         const place = try f.enter(site);
         defer f.leave(site, place);
-        var job: Job = .{ .gpa = f.gpa, .io = f.io, .a = r.a, .ask = ask, .here = f.here };
-        var future = try r.io.concurrent(Job.run, .{&job});
-        job.done.waitTimeout(r.io, .{ .duration = .{ .raw = .fromSeconds(ask.seconds), .clock = .awake } }) catch {};
+        var job: Job = .{ .gpa = f.gpa, .io = f.io, .a = a, .ask = ask, .here = f.here };
+        var future = try f.io.concurrent(Job.run, .{&job});
+        job.done.waitTimeout(f.io, .{ .duration = .{ .raw = .fromSeconds(ask.seconds), .clock = .awake } }) catch {};
         // Stops it when it is still busy.
-        return future.cancel(r.io);
+        return future.cancel(f.io);
     }
 };
 
 /// Asks in this process, however long it takes.
 pub fn direct(gpa: std.mem.Allocator, io: Io, a: std.mem.Allocator, asked: Ask) anyerror!Answer {
-    // Nothing is read past the limit.
-    const room = try a.alloc(u8, asked.limit);
-    var out: Io.Writer = .fixed(room);
     const uri: std.Uri = try .parse(asked.url);
     var c = try client(gpa, io);
     defer c.deinit();
@@ -181,6 +177,12 @@ pub fn direct(gpa: std.mem.Allocator, io: Io, a: std.mem.Allocator, asked: Ask) 
     if (asked.form) |form| try request.sendBodyComplete(try a.dupe(u8, form)) else try request.sendBodiless();
     var redirects: [4096]u8 = undefined;
     var response = try request.receiveHead(&redirects);
+    return read(a, &response, asked.limit);
+}
+
+/// Reads an answer from its head on, and nothing past the limit.
+pub fn read(a: std.mem.Allocator, response: *std.http.Client.Response, limit: usize) !Answer {
+    var out: Io.Writer = .fixed(try a.alloc(u8, limit));
     // What the head holds is gone once the rest is read.
     var answer: Answer = .{ .status = @backingInt(response.head.status), .body = "" };
     if (response.head.location) |l| answer.location = try a.dupe(u8, l);
@@ -192,7 +194,7 @@ pub fn direct(gpa: std.mem.Allocator, io: Io, a: std.mem.Allocator, asked: Ask) 
         }
     }
     var transfer: [1024]u8 = undefined;
-    var body: Body = .of(&response, &transfer, std.math.maxInt(u64));
+    var body: Body = .of(response, &transfer, std.math.maxInt(u64));
     _ = body.reader.streamRemaining(&out) catch |e| return if (e == error.WriteFailed) error.TooLarge else e;
     answer.body = out.buffered();
     return answer;

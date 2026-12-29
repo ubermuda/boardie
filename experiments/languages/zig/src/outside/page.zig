@@ -3,7 +3,7 @@ const std = @import("std");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const eql = std.mem.eql;
-const rules = @import("rules.zig");
+const texts = @import("text");
 
 /// How much of a page is read, because a title can come late.
 pub const largest = 1 << 20;
@@ -375,7 +375,7 @@ pub fn title(a: Allocator, from: *Io.Reader, kind: []const u8) Allocator.Error![
             if (try z.next() != .text) return "";
             var s = try encoding.decode(a, z.slice(z.data)) orelse return "";
             s = try std.mem.replaceOwned(u8, a, s, "\x00", "\u{fffd}");
-            return rules.joined(a, try unescape(a, s, false));
+            return texts.joined(a, try unescape(a, s, false));
         } else if (z.called("body")) return "",
         else => {},
     };
@@ -529,7 +529,7 @@ const Encoding = union(enum) {
     unknown,
 
     fn of(a: Allocator, label: []const u8) Allocator.Error!?Encoding {
-        const name = try rules.lower(a, rules.trim(label));
+        const name = try texts.lower(a, texts.trim(label));
         if (name.len == 0) return null;
         var lines = std.mem.splitScalar(u8, labels, '\n');
         while (lines.next()) |line| {

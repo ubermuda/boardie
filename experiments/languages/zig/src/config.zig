@@ -1,8 +1,8 @@
 //! The server's settings, from the environment. The names are those of the Go server.
 const std = @import("std");
 const Allocator = std.mem.Allocator;
-const network = @import("network.zig");
-const Titles = @import("titles.zig").Which;
+const network = @import("address").network;
+const Titles = @import("outside").titles.Which;
 
 pub const Config = struct {
     /// The address people open, without a slash at the end.

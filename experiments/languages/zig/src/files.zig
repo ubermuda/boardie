@@ -2,11 +2,10 @@
 const std = @import("std");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
-const Sha256 = std.crypto.hash.sha2.Sha256;
-const Hmac = std.crypto.auth.hmac.sha2.HmacSha256;
 const eql = std.mem.eql;
 const rules = @import("rules.zig");
-const Body = @import("body.zig").Body;
+const m = @import("model.zig");
+const s3 = @import("outside").s3;
 const R = *rules.Request;
 const E = rules.Request.Error;
 
@@ -47,7 +46,7 @@ pub const Files = union(enum) {
                 try x.rename(r, d.name, key);
                 d.kept = true;
             },
-            .s3 => |*x| _ = try x.send(r, .{ .method = .PUT, .key = key, .kind = kind, .file = d.file }),
+            .s3 => |*x| _ = try x.send(r, .{ .method = .PUT, .key = key, .kind = kind, .file = d.file }, false),
         }
     }
 
@@ -59,7 +58,7 @@ pub const Files = union(enum) {
                 d.file.writeStreamingAll(r.io, bytes) catch |e| return r.internal("saving a file: {t}", .{e});
                 try f.put(r, key, &d, kind);
             },
-            .s3 => |*x| _ = try x.send(r, .{ .method = .PUT, .key = key, .kind = kind, .bytes = bytes }),
+            .s3 => |*x| _ = try x.send(r, .{ .method = .PUT, .key = key, .kind = kind, .bytes = bytes }, false),
         }
     }
 
@@ -77,7 +76,7 @@ pub const Files = union(enum) {
                 var d = try f.draft(r);
                 errdefer d.file.close(r.io);
                 d.dir.deleteFile(r.io, d.name) catch {}; // it stays there as long as it is open
-                if (try x.send(r, .{ .key = key, .to = d.file, .may_miss = true }) == null) {
+                if (try x.send(r, .{ .key = key, .to = d.file }, true) == null) {
                     d.file.close(r.io);
                     return null;
                 }
@@ -96,7 +95,7 @@ pub const Files = union(enum) {
                 try x.rename(r, from, to);
             },
             .s3 => |*x| {
-                if (try x.send(r, .{ .method = .PUT, .key = to, .copy = from, .may_miss = true }) == null) return;
+                if (try x.send(r, .{ .method = .PUT, .key = to, .copy = from }, true) == null) return;
                 try f.delete(r, from);
             },
         }
@@ -105,7 +104,7 @@ pub const Files = union(enum) {
     pub fn delete(f: *Files, r: R, key: []const u8) E!void {
         switch (f.*) {
             .folder => |x| x.dir.deleteFile(r.io, key) catch |e| if (e != error.FileNotFound) return r.internal("deleting {s}: {t}", .{ key, e }),
-            .s3 => |*x| _ = try x.send(r, .{ .method = .DELETE, .key = key, .may_miss = true }),
+            .s3 => |*x| _ = try x.send(r, .{ .method = .DELETE, .key = key }, true),
         }
     }
 
@@ -180,33 +179,7 @@ const Folder = struct {
 };
 
 const S3 = struct {
-    /// How many requests may wait for it at a time.
-    const most = 64;
-
-    gpa: Allocator,
-    waiting: std.atomic.Value(u32) = .init(0),
-    /// Such as https://bucket.s3.us-east-1.amazonaws.com, with the bucket at the end for some services.
-    base: []const u8,
-    host: []const u8,
-    path: []const u8,
-    region: []const u8,
-    id: []const u8,
-    secret: []const u8,
-    token: []const u8,
-
-    const Ask = struct {
-        method: std.http.Method = .GET,
-        key: []const u8 = "",
-        /// The names have to be in order.
-        query: []const u8 = "",
-        kind: []const u8 = "",
-        copy: []const u8 = "",
-        bytes: []const u8 = "",
-        file: ?Io.File = null,
-        /// Where the answer goes, when it isn't short.
-        to: ?Io.File = null,
-        may_miss: bool = false,
-    };
+    s: s3.S3,
 
     fn init(a: Allocator, gpa: Allocator, where: []const u8, env: *const std.process.Environ.Map) !S3 {
         const mark = std.mem.findScalar(u8, where, '?') orelse where.len;
@@ -235,7 +208,7 @@ const S3 = struct {
             return error.Closed;
         });
         const host = if (in_path) endpoint[at..] else try std.fmt.allocPrint(a, "{s}.{s}", .{ bucket, endpoint[at..] });
-        return .{
+        return .{ .s = .{
             .gpa = gpa,
             .base = try std.mem.concat(a, u8, &.{ endpoint[0..at], host }),
             .host = host,
@@ -244,166 +217,35 @@ const S3 = struct {
             .id = id,
             .secret = secret,
             .token = env.get("AWS_SESSION_TOKEN") orelse "",
+        } };
+    }
+
+    /// Returns nothing when there is no such file, and that may be.
+    fn send(x: *S3, r: R, ask: s3.Ask, may_miss: bool) E!?[]const u8 {
+        const answer = x.s.send(r.io, r.a, ask) catch |e| return switch (e) {
+            error.Busy => r.busy(),
+            error.OutOfMemory => error.OutOfMemory,
+            else => r.internal("asking S3: {t}", .{e}),
         };
+        if (answer.status / 100 == 2) return answer.body;
+        if (answer.status == 404 and may_miss) return null;
+        return r.internal("S3 answered {d}: {s}", .{ answer.status, answer.body[0..@min(answer.body.len, 500)] });
     }
 
-    const Job = struct {
-        s: *S3,
-        r: R,
-        ask: Ask,
-        done: Io.Event = .unset,
-
-        fn run(j: *Job) anyerror!struct { u16, []const u8 } {
-            defer j.done.set(j.r.io);
-            return j.s.exchange(j.r, j.ask);
-        }
-    };
-
-    /// Asks, and waits a limited time for the whole answer. Returns nothing when there is no such file.
-    fn send(s: *S3, r: R, ask: Ask) E!?[]const u8 {
-        // Each of them keeps a thread, and S3 may not answer.
-        if (s.waiting.fetchAdd(1, .acq_rel) >= most) {
-            _ = s.waiting.fetchSub(1, .acq_rel);
-            return r.busy();
-        }
-        defer _ = s.waiting.fetchSub(1, .acq_rel);
-        var job: Job = .{ .s = s, .r = r, .ask = ask };
-        var future = r.io.concurrent(Job.run, .{&job}) catch return error.OutOfMemory;
-        job.done.waitTimeout(r.io, .{ .duration = .{ .raw = .fromSeconds(300), .clock = .awake } }) catch {};
-        const status, const body = future.cancel(r.io) catch |e| return r.internal("asking S3: {t}", .{e});
-        if (status / 100 == 2) return body;
-        if (status == 404 and ask.may_miss) return null;
-        return r.internal("S3 answered {d}: {s}", .{ status, body[0..@min(body.len, 500)] });
-    }
-
-    fn exchange(s: *S3, r: R, ask: Ask) !struct { u16, []const u8 } {
-        const io = r.io;
-        // Everything is signed: what is asked, when, and what is sent along.
-        var sum: Sha256 = .init(.{});
-        var length: u64 = ask.bytes.len;
-        sum.update(ask.bytes);
-        var room: [32 << 10]u8 = undefined;
-        if (ask.file) |f| {
-            length = 0;
-            while (true) {
-                const n = try f.readPositionalAll(io, &room, length);
-                sum.update(room[0..n]);
-                length += n;
-                if (n < room.len) break;
-            }
-        }
-        const content = std.fmt.bytesToHex(sum.finalResult(), .lower);
-        const now = Io.Clock.real.now(io).toSeconds();
-        const day = std.time.epoch.EpochSeconds{ .secs = @intCast(now) };
-        const date = day.getEpochDay().calculateYearDay();
-        const month = date.calculateMonthDay();
-        const time = day.getDaySeconds();
-        const at = try r.print("{d:0>4}{d:0>2}{d:0>2}T{d:0>2}{d:0>2}{d:0>2}Z", .{ date.year, month.month.numeric(), @as(u8, month.day_index) + 1, time.getHoursIntoDay(), time.getMinutesIntoHour(), time.getSecondsIntoMinute() });
-
-        var headers: std.ArrayList(std.http.Header) = .empty; // in the order of their names
-        try headers.append(r.a, .{ .name = "x-amz-content-sha256", .value = &content });
-        if (ask.copy.len > 0) try headers.append(r.a, .{ .name = "x-amz-copy-source", .value = try r.print("{s}/{s}", .{ if (s.path.len > 0) s.path else try r.print("/{s}", .{s.host[0..std.mem.findScalar(u8, s.host, '.').?]}), ask.copy }) });
-        try headers.append(r.a, .{ .name = "x-amz-date", .value = at });
-        if (s.token.len > 0) try headers.append(r.a, .{ .name = "x-amz-security-token", .value = s.token });
-        var names: std.ArrayList(u8) = .empty;
-        try names.appendSlice(r.a, "host");
-        var said: std.ArrayList(u8) = .empty;
-        const path = try r.print("{s}/{s}", .{ s.path, ask.key });
-        try said.print(r.a, "{t}\n{s}\n{s}\nhost:{s}\n", .{ ask.method, path, ask.query, s.host });
-        for (headers.items) |h| {
-            try names.print(r.a, ";{s}", .{h.name});
-            try said.print(r.a, "{s}:{s}\n", .{ h.name, h.value });
-        }
-        try said.print(r.a, "\n{s}\n{s}", .{ names.items, content });
-        const scope = try r.print("{s}/{s}/s3/aws4_request", .{ at[0..8], s.region });
-        var hash: [32]u8 = undefined;
-        Sha256.hash(said.items, &hash, .{});
-        const to_sign = try r.print("AWS4-HMAC-SHA256\n{s}\n{s}\n{x}", .{ at, scope, hash });
-        var key: [32]u8 = undefined;
-        Hmac.create(&key, at[0..8], try r.print("AWS4{s}", .{s.secret}));
-        for ([_][]const u8{ s.region, "s3", "aws4_request", to_sign }) |part| {
-            const before = key;
-            Hmac.create(&key, part, &before);
-        }
-        const authorization = try r.print("AWS4-HMAC-SHA256 Credential={s}/{s}, SignedHeaders={s}, Signature={x}", .{ s.id, scope, names.items, key });
-
-        const address = try r.print("{s}{s}{s}{s}", .{ s.base, path, if (ask.query.len > 0) "?" else "", ask.query });
-        var client = try @import("fetch.zig").client(s.gpa, io);
-        defer client.deinit();
-        var request = try client.request(ask.method, try .parse(address), .{
-            .redirect_behavior = .unhandled,
-            .keep_alive = false,
-            .headers = .{
-                .host = .{ .override = s.host },
-                .accept_encoding = .omit,
-                .user_agent = .{ .override = "Boardie" },
-                .authorization = .{ .override = authorization },
-                .content_type = if (ask.kind.len > 0) .{ .override = ask.kind } else .omit,
-            },
-            .extra_headers = headers.items,
-        });
-        defer request.deinit();
-        if (ask.method == .PUT) {
-            request.transfer_encoding = .{ .content_length = length };
-            var out: [16 << 10]u8 = undefined;
-            var body = try request.sendBody(&out);
-            if (ask.file) |f| {
-                var sent: u64 = 0;
-                while (sent < length) {
-                    const n = try f.readPositionalAll(io, &room, sent);
-                    if (n == 0) return error.EndOfStream;
-                    try body.writer.writeAll(room[0..n]);
-                    sent += n;
-                }
-            } else try body.writer.writeAll(ask.bytes);
-            try body.end();
-            try request.connection.?.flush();
-        } else try request.sendBodiless();
-        var response = try request.receiveHead(&.{});
-        const status = @backingInt(response.head.status);
-        var transfer: [4096]u8 = undefined;
-        var body: Body = .of(&response, &transfer, std.math.maxInt(u64));
-        const answer = &body.reader;
-        if (ask.to) |f| if (status == 200) {
-            var out: [32 << 10]u8 = undefined;
-            var w = f.writer(io, &out);
-            _ = try answer.streamRemaining(&w.interface);
-            try w.interface.flush();
-            return .{ status, "" };
-        };
-        return .{ status, try answer.allocRemaining(r.a, .limited(4 << 20)) };
-    }
-
-    fn list(s: *S3, r: R, prefix: []const u8) E![]const Item {
+    fn list(x: *S3, r: R, prefix: []const u8) E![]const Item {
+        const no_list = "S3 gave a list that isn't one";
         var out: std.ArrayList(Item) = .empty;
         var next: []const u8 = "";
         while (true) {
-            var query: std.ArrayList(u8) = .empty;
-            if (next.len > 0) try query.print(r.a, "continuation-token={s}&", .{try escaped(r.a, next)});
-            try query.print(r.a, "list-type=2&prefix={s}", .{try escaped(r.a, prefix)});
-            const xml = (try s.send(r, .{ .query = query.items })).?;
-            var rest = xml;
-            while (within(rest, "Contents")) |x| {
-                const key = try std.mem.replaceOwned(u8, r.a, within(x, "Key") orelse return r.internal("S3 gave a list that isn't one", .{}), "&amp;", "&");
-                const changed = @import("model.zig").Time.parse(within(x, "LastModified") orelse "") orelse return r.internal("S3 gave a list that isn't one", .{});
-                const size = std.fmt.parseInt(u64, within(x, "Size") orelse "", 10) catch return r.internal("S3 gave a list that isn't one", .{});
-                try out.append(r.a, .{ .key = key, .changed = .{ .nanoseconds = @as(i96, changed.us) * 1000 }, .size = size });
-                rest = rest[@intFromPtr(x.ptr) + x.len - @intFromPtr(rest.ptr) ..];
+            const xml = (try x.send(r, .{ .query = try s3.listing(r.a, prefix, next) }, false)).?;
+            const page = s3.read(r.a, xml) catch |e| return if (e == error.OutOfMemory) error.OutOfMemory else r.internal(no_list, .{});
+            for (page.items) |f| {
+                const changed = m.Time.parse(f.changed) orelse return r.internal(no_list, .{});
+                try out.append(r.a, .{ .key = f.key, .changed = .{ .nanoseconds = @as(i96, changed.us) * 1000 }, .size = f.size });
             }
-            if (!eql(u8, within(xml, "IsTruncated") orelse "", "true")) return out.items;
-            next = within(xml, "NextContinuationToken") orelse return out.items;
+            if (page.next.len == 0) return out.items;
+            next = page.next;
         }
-    }
-
-    fn within(xml: []const u8, comptime name: []const u8) ?[]const u8 {
-        const from = (std.mem.find(u8, xml, "<" ++ name ++ ">") orelse return null) + name.len + 2;
-        return xml[from .. std.mem.findPos(u8, xml, from, "</" ++ name ++ ">") orelse return null];
-    }
-
-    fn escaped(a: Allocator, s: []const u8) Allocator.Error![]const u8 {
-        var out: std.ArrayList(u8) = .empty;
-        for (s) |x| if (std.ascii.isAlphanumeric(x) or std.mem.findScalar(u8, "-._~", x) != null) try out.append(a, x) else try out.print(a, "%{X:0>2}", .{x});
-        return out.items;
     }
 };
 

@@ -2,7 +2,7 @@
 //! wants that, and browsers never do it themselves.
 const std = @import("std");
 const rules = @import("rules.zig");
-const Fetch = @import("fetch.zig").Fetch;
+const Fetch = @import("outside").fetch.Fetch;
 const R = *rules.Request;
 const E = rules.Request.Error;
 
@@ -17,7 +17,7 @@ pub fn picture(fetch: *Fetch, r: R, at: []const u8, email: []const u8, teams: bo
     const until = std.Io.Clock.awake.now(r.io).addDuration(.fromSeconds(10));
     for (0..4) |_| {
         const left = std.Io.Clock.awake.now(r.io).durationTo(until).toSeconds();
-        const answer = fetch.get(r, .{ .url = url, .accept = "image/*", .follow = false, .limit = 5 << 20, .seconds = @max(left, 1) }) catch |e| switch (e) {
+        const answer = fetch.get(r.a, .{ .url = url, .accept = "image/*", .follow = false, .limit = 5 << 20, .seconds = @max(left, 1) }) catch |e| switch (e) {
             error.TooLarge => return r.fail(422, "That Gravatar is too large.", .{}),
             else => return silent(r, teams),
         };

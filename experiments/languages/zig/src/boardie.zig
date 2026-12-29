@@ -11,7 +11,7 @@ const Request = @import("rules.zig").Request;
 const sqlite = @import("sqlite.zig");
 const copy = @import("copy.zig");
 const beta = @import("beta.zig");
-const apart = @import("apart.zig");
+const apart = @import("outside").apart;
 
 pub const panic = std.debug.FullPanic(apart.crash);
 
@@ -286,10 +286,10 @@ const Program = struct {
         const listen = p.env.get("BOARDIE_LISTEN") orelse "";
         const at = if (listen.len > 0) listen else ":8080";
         const port = at[(std.mem.findScalarLast(u8, at, ':') orelse return fail("BOARDIE_LISTEN has no port", .{})) + 1 ..];
-        var fetch: @import("fetch.zig").Fetch = .init(p.gpa, p.io);
+        var fetch: @import("outside").fetch.Fetch = .init(p.gpa, p.io);
         fetch.here = true;
         var r: Request = .{ .io = p.io, .a = p.a };
-        const answer = fetch.get(&r, .{ .url = try r.print("http://127.0.0.1:{s}/healthz", .{port}), .follow = false, .seconds = 5 }) catch |e| return fail("the server doesn't answer: {t}", .{e});
+        const answer = fetch.get(r.a, .{ .url = try r.print("http://127.0.0.1:{s}/healthz", .{port}), .follow = false, .seconds = 5 }) catch |e| return fail("the server doesn't answer: {t}", .{e});
         if (answer.status != 200) return fail("the server answered {d}", .{answer.status});
     }
 };

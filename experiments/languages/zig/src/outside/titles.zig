@@ -5,13 +5,12 @@ const builtin = @import("builtin");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const eql = std.mem.eql;
-const rules = @import("rules.zig");
 const apart = @import("apart.zig");
-const Body = @import("body.zig").Body;
+const Body = @import("body").Body;
 const fetch = @import("fetch.zig");
-const network = @import("network.zig");
+const network = @import("address").network;
 const page = @import("page.zig");
-const url = @import("url.zig");
+const url = @import("address").url;
 const Url = url.Url;
 const Address = network.Address;
 const Range = network.Range;
@@ -39,19 +38,19 @@ pub const Titles = struct {
 
     /// What a page says it is called, or nothing. It never says why, because that would tell what the
     /// server can reach.
-    pub fn title(t: *Titles, r: *rules.Request, u: Url) rules.Request.Error![]const u8 {
+    pub fn title(t: *Titles, a: Allocator, u: Url) error{ Busy, OutOfMemory }![]const u8 {
         if (!t.gate.page(u)) return "";
         defer _ = t.waiting.fetchSub(1, .acq_rel);
-        if (t.waiting.fetchAdd(1, .acq_rel) >= most) return r.busy();
-        var job: Job = .{ .t = t, .a = r.a, .url = u };
-        var future = t.io.concurrent(Job.run, .{&job}) catch return r.busy();
+        if (t.waiting.fetchAdd(1, .acq_rel) >= most) return error.Busy;
+        var job: Job = .{ .t = t, .a = a, .url = u };
+        var future = t.io.concurrent(Job.run, .{&job}) catch return error.Busy;
         job.done.waitTimeout(t.io, .{ .duration = .{ .raw = t.patience, .clock = .awake } }) catch {};
         // Stops it when it is still busy.
         return future.cancel(t.io) catch |e| if (e == error.OutOfMemory) error.OutOfMemory else "";
     }
 };
 
-const Job = struct {
+pub const Job = struct {
     t: *Titles,
     a: Allocator,
     url: Url,
@@ -60,7 +59,7 @@ const Job = struct {
     fn run(j: *Job) anyerror![]const u8 {
         defer j.done.set(j.t.io);
         if (builtin.is_test) return j.look();
-        return (try apart.ask(j.t.gpa, j.t.io, j.a, .{ .title = .{ .url = j.url, .which = j.t.gate.which, .own = j.t.gate.own } })).body;
+        return (try apart.ask(j.t.gpa, j.t.io, j.a, .{ .title = .{ .url = j.url, .which = j.t.gate.which, .own = j.t.gate.own } }, .{ .limit = 1 << 20 })).body;
     }
 
     fn look(j: *Job) anyerror![]const u8 {
@@ -117,6 +116,11 @@ const Job = struct {
         defer request.deinit();
         try request.sendBodiless();
         var response = try request.receiveHead(&.{});
+        return read(a, &response);
+    }
+
+    /// Reads an answer from its head on, as far as the title.
+    pub fn read(a: Allocator, response: *std.http.Client.Response) !Answer {
         const status = @backingInt(response.head.status);
         switch (status) {
             301, 302, 303, 307, 308 => if (response.head.location) |l| if (l.len > 0) return .{ .elsewhere = try a.dupe(u8, l) },
@@ -125,7 +129,7 @@ const Job = struct {
         const kind = try a.dupe(u8, response.head.content_type orelse "");
         const about = try page.mediaType(a, kind) orelse return .{ .title = "" };
         if (status >= 400 or !eql(u8, about.type, "text/html") and !eql(u8, about.type, "application/xhtml+xml")) return .{ .title = "" };
-        var body: Body = .of(&response, try a.alloc(u8, 4096), std.math.maxInt(u64));
+        var body: Body = .of(response, try a.alloc(u8, 4096), std.math.maxInt(u64));
         switch (response.head.content_encoding) {
             .identity => return .{ .title = try page.title(a, &body.reader, kind) },
             .gzip => {
@@ -468,7 +472,6 @@ test "titles of pages" {
     var t: Titles = .init(testing.allocator, testing.io, .public, "boardie.example.org");
     t.gate.ours = &.{};
     t.internet = pages.server.socket.address.getPort();
-    var r: rules.Request = .{ .io = testing.io, .a = a };
     for ([_][2][]const u8{
         // The test has no certificate.
         .{ "https://example.org", "" },
@@ -506,7 +509,7 @@ test "titles of pages" {
         .{ "codex://threads/1", "" },
     }) |x| {
         errdefer std.debug.print("{s}\n", .{x[0]});
-        try testing.expectEqualStrings(x[1], try t.title(&r, try .parse(a, x[0])));
+        try testing.expectEqualStrings(x[1], try t.title(a, try .parse(a, x[0])));
     }
     // Nothing of what it was told goes on to the next, and nobody inside a network was asked.
     for ([_][]const u8{ "referer", "cookie", "host: inside", "host: own", "host: 169", "host: boardie", "zig" }) |s| {
@@ -536,9 +539,8 @@ test "a page that never ends" {
     t.gate.ours = &.{};
     t.internet = pages.server.socket.address.getPort();
     t.patience = .fromMilliseconds(200);
-    var r: rules.Request = .{ .io = testing.io, .a = arena.allocator() };
     const start = Io.Clock.awake.now(testing.io);
-    try testing.expectEqualStrings("", try t.title(&r, try .parse(arena.allocator(), "http://example.com/")));
+    try testing.expectEqualStrings("", try t.title(arena.allocator(), try .parse(arena.allocator(), "http://example.com/")));
     try testing.expect(start.durationTo(Io.Clock.awake.now(testing.io)).toMilliseconds() < 2000);
 }
 
@@ -551,11 +553,10 @@ test "this computer is never asked" {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    var r: rules.Request = .{ .io = testing.io, .a = a };
     for ([_]Which{ .off, .public, .all }) |which| for ([_][]const u8{ "127.0.0.1", "localhost", "[::1]", "0.0.0.0", "2130706433", "[::ffff:127.0.0.1]" }) |host| {
         var t: Titles = .init(testing.allocator, testing.io, which, "example.com");
         const at = try std.fmt.allocPrint(a, "http://{s}:{d}/", .{ host, pages.server.socket.address.getPort() });
-        try testing.expectEqualStrings("", try t.title(&r, try .parse(a, at)));
+        try testing.expectEqualStrings("", try t.title(a, try .parse(a, at)));
     };
     try testing.expectEqual(0, pages.seen.items.len);
 }

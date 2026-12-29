@@ -7,7 +7,7 @@ const same = std.ascii.eqlIgnoreCase;
 const Allocator = std.mem.Allocator;
 const Value = std.json.Value;
 const Object = std.json.ObjectMap;
-const Address = @import("network.zig").Address;
+const Address = @import("address").network.Address;
 
 pub const Description = struct {
     client_name: []const u8 = "",

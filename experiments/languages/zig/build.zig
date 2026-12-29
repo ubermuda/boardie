@@ -4,7 +4,14 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
     const libraries: std.Build.LazyPath = .{ .cwd_relative = b.option([]const u8, "libraries", "Folder that the script called libraries fills") orelse "../out/libraries" };
-    const web = b.option([]const u8, "web", "Folder with the built web app") orelse @panic("say where the built web app is with -Dweb=folder");
+    const given = b.option([]const u8, "web", "Folder with the built web app") ;
+
+    // Parts that know nothing of the rest, so they can be tested without it. Each is a folder in src.
+    const modules = parts(b, target, optimize);
+    const web = given orelse {
+        b.getInstallStep().dependOn(&b.addFail("say where the built web app is with -Dweb=folder").step);
+        return;
+    };
 
     const m = b.createModule(.{ .root_source_file = b.path("src/boardie.zig"), .target = target, .optimize = optimize, .link_libc = true, .strip = optimize != .debug });
     const options = b.addOptions();
@@ -24,6 +31,7 @@ pub fn build(b: *std.Build) void {
         },
     });
     images(b, m, libraries);
+    for (modules) |x| m.addImport(x.name, x.module);
     for ([_][]const u8{ "jpeg/LICENSE.md", "jpeg/README.ijg", "webp/COPYING", "webp/PATENTS", "lcms/LICENSE" }) |f| {
         m.addAnonymousImport(f, .{ .root_source_file = libraries.path(b, f) });
     }
@@ -42,7 +50,41 @@ pub fn build(b: *std.Build) void {
     const exe = b.addExecutable(.{ .name = "boardie", .root_module = m, .linkage = if (target.result.isMuslLibC()) .dynamic else null });
     b.installArtifact(exe);
     const tests = b.addTest(.{ .root_module = m });
-    b.step("test", "Run the tests").dependOn(&b.addRunArtifact(tests).step);
+    const step = b.step("test", "Run all tests");
+    step.dependOn(&b.addRunArtifact(tests).step);
+    for (modules) |x| step.dependOn(x.tests);
+}
+
+const Part = struct { name: []const u8, module: *std.Build.Module, tests: *std.Build.Step };
+
+/// Whoever reads something from outside has fuzz tests: zig build test-outside --fuzz=1M
+fn parts(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) []const Part {
+    const wanted = b.option([]const u8, "only", "Run only the tests with this in their name");
+    const all = [_]struct { []const u8, []const []const u8 }{
+        .{ "text", &.{} },
+        .{ "address", &.{} },
+        .{ "body", &.{} },
+        .{ "outside", &.{ "text", "address", "body" } },
+    };
+    // Only their tests use it.
+    const odd = b.createModule(.{ .root_source_file = b.path("src/odd/odd.zig"), .target = target, .optimize = optimize });
+    const out = b.allocator.alloc(Part, all.len) catch @panic("out of memory");
+    for (all, out, 0..) |x, *part, i| {
+        const name, const uses = x;
+        const module = b.createModule(.{ .root_source_file = b.path(b.fmt("src/{s}/{s}.zig", .{ name, name })), .target = target, .optimize = optimize, .link_libc = true });
+        for (uses) |u| {
+            for (out[0..i]) |y| {
+                if (std.mem.eql(u8, y.name, u)) module.addImport(u, y.module);
+            }
+        }
+        module.addImport("odd", odd);
+        // Zig's own compiler can't tell the fuzzer which paths were taken.
+        const tests = b.addTest(.{ .name = name, .root_module = module, .use_llvm = true, .filters = if (wanted) |w| b.dupeStrings(&.{w}) else &.{} });
+        const step = b.step(b.fmt("test-{s}", .{name}), b.fmt("Run the tests of src/{s}. With --fuzz=1M, also give each fuzz test a million odd inputs", .{name}));
+        step.dependOn(&b.addRunArtifact(tests).step);
+        part.* = .{ .name = name, .module = module, .tests = step };
+    }
+    return out;
 }
 
 /// The libraries for small versions of images: JPEG, WebP, and the colors in photos. PNG and GIF are

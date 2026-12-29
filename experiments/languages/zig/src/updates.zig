@@ -7,7 +7,7 @@ const m = @import("model.zig");
 const rules = @import("rules.zig");
 const store = @import("store.zig");
 const boards = @import("boards.zig");
-const Fetch = @import("fetch.zig").Fetch;
+const Fetch = @import("outside").fetch.Fetch;
 const Tx = boards.Tx;
 const R = *rules.Request;
 const E = rules.Request.Error;
@@ -132,7 +132,7 @@ pub const Updates = struct {
     }
 
     fn ask(x: *Updates, r: R) E!?Release {
-        const answer = x.fetch.get(r, .{ .url = x.url, .accept = "application/vnd.github+json" }) catch |e| {
+        const answer = x.fetch.get(r.a, .{ .url = x.url, .accept = "application/vnd.github+json" }) catch |e| {
             std.log.info("looking for a new version failed: {t}", .{e});
             return r.fail(424, "GitHub can’t be reached. Check the server’s internet connection, or try again later.", .{});
         };

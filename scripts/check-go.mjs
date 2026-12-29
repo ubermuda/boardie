@@ -18,10 +18,12 @@ try {
   assert.deepEqual(generated, readFileSync(join(repo, 'web/openapi.json')), 'The reserved Go OpenAPI gate must still pass')
   run('vet', './...')
   run('test', './internal/...')
+  run('test', './cmd/...', '-skip', '^TestSpeedAndMemory$')
   run('-C', 'demo', 'vet', './...')
   run('-C', 'demo', 'test', './...')
   env.BOARDIE_TEST_DATABASE = 'sqlite'
   run('test', './internal/app', './internal/admin')
 } finally {
+  await postgres.stop()
   rmSync(folder, { recursive: true, force: true })
 }

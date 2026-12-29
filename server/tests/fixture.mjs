@@ -2,14 +2,18 @@
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
-import { gzipSync, gunzipSync } from 'node:zlib'
+import { brotliCompressSync, brotliDecompressSync, constants } from 'node:zlib'
 import { known, out, remember } from './lib.mjs'
 
-export const fixturePath = new URL('./go-answers.json', import.meta.url)
+export const fixturePath = new URL('./go-answers.json.br', import.meta.url)
+// Compressed, because every recording stays in the repository's history: 33 MB of JSON, or 2.5.
+const squeeze = (data) => brotliCompressSync(data, { params: { [constants.BROTLI_PARAM_QUALITY]: 9, [constants.BROTLI_PARAM_LGWIN]: 24 } })
+export const packFixture = (fixture) => squeeze(Buffer.from(JSON.stringify(fixture)))
+const parse = (data) => JSON.parse(data[0] === 0x7b ? data : brotliDecompressSync(data)) // the recorder's own copy is plain JSON
 export function readFixture() {
   const file = process.env.BOARDIE_ANSWERS ?? fixturePath
   let fixture
-  try { fixture = JSON.parse(readFileSync(file, 'utf8')) } catch (e) {
+  try { fixture = parse(readFileSync(file)) } catch (e) {
     throw new Error('Cannot read Go answers. Record them with scripts/servers scripts/record-zig-answers.mjs.', { cause: e })
   }
   if (fixture.format !== 1 || !fixture.expected || !fixture.seed || !fixture.known) throw new Error('Invalid Go answers fixture')
@@ -19,7 +23,8 @@ export function readFixture() {
 const quote = (name) => '"' + name.replaceAll('"', '""') + '"'
 const tables = (db) => db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map((x) => x.name)
 const timeColumns = (db, table) => db.prepare(`PRAGMA table_info(${quote(table)})`).all().filter((x) => x.type.toLowerCase() === 'timestamp').map((x) => x.name)
-// SQLite stores microseconds. Keep the precision and spelling used by the API.
+// Application timestamps are integer microseconds; the migration ledger also has
+// a textual timestamp. Keep that metadata unchanged, and preserve API precision.
 const iso = (us) => new Date(Math.floor(us / 1000)).toISOString().slice(0, 19) + (us % 1_000_000 ? '.' + String(us % 1_000_000).padStart(6, '0').replace(/0+$/, '') : '') + 'Z'
 
 export function captureSeed(commit) {
@@ -33,18 +38,18 @@ export function captureSeed(commit) {
   db.exec('PRAGMA wal_checkpoint(TRUNCATE); VACUUM;')
   const times = new Set()
   for (const table of tables(db)) for (const column of timeColumns(db, table)) {
-    for (const row of db.prepare(`SELECT DISTINCT ${quote(column)} AS t FROM ${quote(table)} WHERE ${quote(column)} IS NOT NULL AND ${quote(column)} != 0`).all()) times.add(row.t)
+    for (const row of db.prepare(`SELECT DISTINCT ${quote(column)} AS t FROM ${quote(table)} WHERE typeof(${quote(column)}) = 'integer' AND ${quote(column)} != 0`).all()) times.add(row.t)
   }
   db.close()
   remember(k)
-  return { format: 1, commit, recordedAt: new Date().toISOString(), known: k, times: [...times].sort((a, b) => a - b), seed: gzipSync(readFileSync(path)).toString('base64') }
+  return { format: 1, commit, recordedAt: new Date().toISOString(), known: k, times: [...times].sort((a, b) => a - b), seed: squeeze(readFileSync(path)).toString('base64') }
 }
 
 export function restoreSeed(fixture) {
   rmSync(out + '/seed', { recursive: true, force: true })
   mkdirSync(out + '/seed/files', { recursive: true })
   const path = out + '/seed/boardie.db'
-  writeFileSync(path, gunzipSync(Buffer.from(fixture.seed, 'base64')))
+  writeFileSync(path, brotliDecompressSync(Buffer.from(fixture.seed, 'base64')))
   // Keep seed ages and ordering relative to new changes as they were at recording.
   // Undo exactly this shift when comparing; zero timestamp sentinels stay zero.
   const shift = (Date.now() - Date.parse(fixture.recordedAt)) * 1000
@@ -53,7 +58,7 @@ export function restoreSeed(fixture) {
   const timestamp = /\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?Z/g
   db.exec('BEGIN')
   for (const table of names) for (const column of timeColumns(db, table)) {
-    db.prepare(`UPDATE ${quote(table)} SET ${quote(column)} = ${quote(column)} + ? WHERE ${quote(column)} IS NOT NULL AND ${quote(column)} != 0`).run(shift)
+    db.prepare(`UPDATE ${quote(table)} SET ${quote(column)} = ${quote(column)} + ? WHERE typeof(${quote(column)}) = 'integer' AND ${quote(column)} != 0`).run(shift)
   }
   for (const row of db.prepare('SELECT owner_id, seq, payload FROM events').all()) {
     db.prepare('UPDATE events SET payload = ? WHERE owner_id = ? AND seq = ?').run(row.payload.replace(timestamp, (t) => forward.get(t) ?? t), row.owner_id, row.seq)

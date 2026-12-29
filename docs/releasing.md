@@ -24,8 +24,8 @@ node scripts/check-update.mjs latest
 
 The update baselines live only in `scripts/update-releases.json`: `go` is the last
 Go release, and `latest` is the last published stable release. Keep `go` fixed.
-After publishing a stable release, advance `latest` in a follow-up commit (to
-`v0.24.0` once it is published). Do not advance it before publishing. Explicit
+After publishing a stable release, advance `latest` in a follow-up commit.
+Do not advance it before publishing. Explicit
 pins avoid treating an unpublished, draft, or prerelease tag as a published release.
 Review this file before releasing; both tags must be present locally. The runner
 rejects a baseline equal to the candidate tag or pointing at the candidate commit.
@@ -111,7 +111,8 @@ jobs are unchanged. The workflow still publishes nothing unless its required che
 | Release source | New check: the commit must belong to `main` |
 | Additional Zig gates | Asset URL behavior, per-person resource isolation, and two-server event delivery |
 
-The saved answers must be recorded and committed before this branch can pass the gate.
-See [the server guide](server.md). Never skip a missing fixture. The database update job
+The saved answers are committed with the tests. Record them from Go again only
+when the comparison workload changes; see [the server guide](server.md). Never skip
+a missing fixture. The database update job
 uses the old release's compose files and current backup tools with both old and new images.
 The earlier manual real-MCP-client update check remains required as well.

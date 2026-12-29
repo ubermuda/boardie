@@ -369,7 +369,7 @@ test "OpenAPI routes match the server in both directions" {
     // A documented call that nobody implements must fail.
     var extra = try std.json.parseFromSliceLeaky(Value, a, described, .{});
     const operation = try std.json.parseFromSliceLeaky(Value, a, "{\"get\":{}}", .{});
-    try extra.object.getPtr("paths").?.object.put("/api/v1/no-such-operation", operation);
+    try extra.object.getPtr("paths").?.object.put(a, "/api/v1/no-such-operation", operation);
     try std.testing.expectError(error.UnknownOperation, checkRoutes(a, extra));
 
     // Leaving out a real call must also fail.

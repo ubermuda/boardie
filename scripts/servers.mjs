@@ -10,7 +10,7 @@
 // The Zig server only runs on Linux. scripts/servers runs a script in a container that has
 // everything, so only Docker and Node have to be installed.
 import { execFileSync, spawn } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
@@ -47,7 +47,7 @@ function make(server) {
 }
 
 function buildGo() {
-  const to = join(cache, 'bin/go'), part = `${to}.${process.pid}`
+  const to = join(cache, 'bin/go'), part = `${to}.${randomUUID()}`
   run('go', ['build', '-trimpath', '-buildvcs=false', '-ldflags', '-s -w', '-o', part, './cmd/boardie'], { env: { ...process.env, CGO_ENABLED: '0' } })
   renameSync(part, to)
   return to
@@ -59,7 +59,7 @@ function buildZig(testing = false) {
   const source = resolve(process.env.BOARDIE_ZIG_SOURCE ?? repo)
   const to = join(cache, testing ? 'bin/zig-testing' : 'bin/zig')
   console.error(testing ? 'Building the Zig server for tests…' : 'Building the Zig server…')
-  const folder = join(source, 'server'), libraries = join(cache, 'libraries'), out = join(cache, `zig-out.${process.pid}`)
+  const folder = join(source, 'server'), libraries = join(cache, 'libraries'), out = mkdtempSync(join(cache, 'zig-out.'))
   run(join(folder, 'libraries'), [libraries])
   run(zig(), ['build', '-Doptimize=safe', `-Dweb=${dist}`, `-Dlibraries=${libraries}`, ...(testing ? ['-Dtesting', '-Dversion=test'] : []), '-p', out], { cwd: folder })
   renameSync(join(out, 'bin/boardie'), to)

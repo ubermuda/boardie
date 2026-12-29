@@ -3,7 +3,7 @@
 // Recording is explicit and only used by scripts/record-zig-answers.mjs.
 import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
-import { fixturePath, readFixture, seedTimeNormalizer } from './fixture.mjs'
+import { fixturePath, packFixture, readFixture, seedTimeNormalizer } from './fixture.mjs'
 import { createServer } from 'node:http'
 import { DatabaseSync } from 'node:sqlite'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -211,7 +211,7 @@ async function run(name, port) {
 const b = await run(other, 8211)
 if (recording) {
   const fixture = JSON.parse(readFileSync(out + '/recording.json', 'utf8'))
-  writeFileSync(fixturePath, JSON.stringify({ ...fixture, expected: b }, null, 2) + '\n')
+  writeFileSync(fixturePath, packFixture({ ...fixture, expected: b }))
   console.log(`Recorded ${b.answers.length} answers, ${b.events.length} events, ${b.rows.length} rows from Go at ${fixture.commit}`)
   process.exit(0)
 }

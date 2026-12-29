@@ -52,14 +52,15 @@ The scope is the public `/api/v1` API, including uploads and event streams, as b
 MCP, OAuth, health checks, and web pages are separate protocols or resources.
 
 The reserved `scripts/check` still compares Go's generated description byte for byte
-with this file. Its contents have not changed in this step, so the existing comparison
-is expected to remain valid; running it is pending. Another branch must retire that
+with this file. Its contents have not changed in this step, and the byte-for-byte comparison
+also runs in `scripts/check-go.mjs`. Another branch must retire that
 comparison before a new Zig-only operation can be documented. Do not regenerate the
 hand-edited file to work around that gate.
 
 ## Record Go answers once
 
-The fixture is deliberately absent until a real recording can run. The command is:
+The committed fixture records the Go server from this checkout at the commit
+named in the file. To record it again from a fresh synthetic install:
 
 ```sh
 scripts/servers scripts/record-zig-answers.mjs
@@ -68,7 +69,7 @@ scripts/servers scripts/record-zig-answers.mjs
 It builds the current checkout's Go server and creates a fresh synthetic install with
 the original seed workload. It records all calls in `check.mjs`, all three live streams,
 and all database rows checked previously, including the integrity check. It writes
-`server/tests/go-answers.json`. Review and commit that file; never construct it
+`server/tests/go-answers.json.br` (JSON compressed with Brotli). Review and commit that file; never construct it
 by hand. The recording command is never part of a release check.
 
 The file contains a compressed SQLite seed, seed IDs and timestamps, the source commit,
@@ -90,15 +91,15 @@ that difference instead of hiding asset names or arbitrary response fields.
 temporary copy and requires exactly one difference. `prove-zig-openapi.mjs` first runs
 the positive test, temporarily removes a call from the actual JSON file, then adds an
 unknown call, requiring the corresponding failure each time. It restores the file
-and reruns the positive test. Neither proof has been run during quiet mode.
+and reruns the positive test. Run both proofs after changing the comparison tests.
 
 The historical Go/Zig measurements are kept in [the benchmark guide](benchmarks.md#go-and-zig-comparison-december-2026).
 
 ## How the server works
 
 The architecture and compatibility notes below were retained from the earlier Zig
-implementation guide. The relocated server and the new tests have not yet been
-built or run; these notes are not a validation report for this transition.
+implementation guide. These notes describe the implementation and historical differences; use the
+checks above to validate a change.
 
 It does what the Go server does, several people and several teams (`BOARDIE_TEAMS`) with their limits and confirmed email addresses (ADR-022), and the seats and invites of a hosted beta (ADR-023), links, "For you", and pausing a team included: signing in, OpenID Connect, agents that are
 approved in the browser, MCP, attachments in a folder or S3 with previews, email, the check for

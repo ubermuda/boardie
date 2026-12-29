@@ -1,8 +1,8 @@
 #!/bin/sh
-# Test this run's binaries without installing either compiler again.
+# Test this run's binaries without installing the compiler again.
 set -eu
 cd "$(dirname "$0")/.."
-chmod +x .servers/bin/*
+chmod +x .servers/bin/zig
 image=$(docker build -q - <<END
 FROM $(scripts/image web)
 RUN apk add --no-cache libpq postgresql18 postgresql18-client

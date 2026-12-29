@@ -59,11 +59,11 @@ pub const Server = struct {
         const exe = u.env("DEMO_BOARDIE", "/usr/local/bin/boardie");
         const argv = [_][*c]const u8{ exe, "serve", null };
         const env = [_][*c]const u8{
-            "BOARDIE_LISTEN=" ++ http.inside,                                       "BOARDIE_URL=http://" ++ http.inside,
-            "BOARDIE_REQUESTS_PER_MINUTE=1000000",                                  "BOARDIE_LINK_TITLES=off",
-            "GOMEMLIMIT=110MiB",                                                    try z(a, "BOARDIE_DATABASE_URL=sqlite:{s}/board.db", .{self.dir}, 0),
-            try z(a, "BOARDIE_FILES={s}/files", .{self.dir}, 0),                    try z(a, "TMPDIR={s}", .{self.dir}, 0),
-            try z(a, "BOARDIE_ASSETS_URL={s}", .{u.env("DEMO_ASSETS_URL", "")}, 0), null,
+            "BOARDIE_LISTEN=" ++ http.inside,                                     "BOARDIE_URL=http://" ++ http.inside,
+            "BOARDIE_REQUESTS_PER_MINUTE=1000000",                                "BOARDIE_LINK_TITLES=off",
+            try z(a, "BOARDIE_DATABASE_URL=sqlite:{s}/board.db", .{self.dir}, 0), try z(a, "BOARDIE_FILES={s}/files", .{self.dir}, 0),
+            try z(a, "TMPDIR={s}", .{self.dir}, 0),                               try z(a, "BOARDIE_ASSETS_URL={s}", .{u.env("DEMO_ASSETS_URL", "")}, 0),
+            null,
         };
         const pid = c.fork();
         if (pid < 0) return error.Fork;

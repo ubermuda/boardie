@@ -16,12 +16,7 @@ web() (
 )
 code() (
 	set -eo pipefail
-	unformatted=$(docker run --rm -v "$PWD":/src -w /src "$(scripts/image server)" gofmt -l cmd internal demo scripts)
-	[ -z "$unformatted" ] || { echo "Not formatted: $unformatted"; exit 1; }
-	docker run --rm -v "$PWD":/src -w /src "$(scripts/image sqlc)" diff
-	scripts/go vet ./...
-	scripts/go run ./scripts/notices -web ./cmd/boardie ./cmd/cli
-	scripts/go -C demo vet ./...
+	scripts/servers scripts/static.mjs
 )
 
 [ "$#" -gt 0 ] || set -- web code
@@ -32,7 +27,7 @@ for part in "$@"; do
 	esac
 done
 
-# Go embeds the built app. Even a partial check starts with a fresh build.
+# The server embeds the built app. Even a partial check starts with a fresh build.
 # Avoid "part || ..." because that disables errexit inside the function.
 ok=0
 case " $* " in

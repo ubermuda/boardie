@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+mkdir -p .zig-cache
+zig translate-c -lc $(pkg-config --cflags libcurl) system.h > .zig-cache/system.zig
+zig fmt --check main.zig
+zig test main.zig -lc -lcurl
+zig build-exe main.zig -lc -lcurl -OReleaseSafe -femit-bin="${1:-/tmp/load}"

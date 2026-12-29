@@ -1317,7 +1317,7 @@ pub const Tx = struct {
         // Every line that names somebody who didn't do it: see assigned and ActorRef.to. An agent or script is
         // there as "Codex for Linda".
         for ([_][2][]const u8{
-            .{ "assigned this card to ", "" },   .{ "removed ", " from this card" },       .{ "edited a comment by ", "" },   .{ "deleted a comment by ", "" },
+            .{ "assigned this card to ", "" },  .{ "removed ", " from this card" },   .{ "edited a comment by ", "" },     .{ "deleted a comment by ", "" },
             .{ "shared this board with ", "" }, .{ "changed what ", " can do here" }, .{ "removed ", " from this board" },
         }) |l| {
             const whole = try r.print("{s}{s}{s}", .{ l[0], was, l[1] });

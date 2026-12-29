@@ -40,7 +40,7 @@ cards also opens a little slower every week.
 
 - Every card keeps the moment it came into its list. For cards from before this, it is taken
   from their history.
-- The rule is in two places that have to agree: `internal/boards/recent.go` and
+- The rule is in two places that have to agree: `server/src/boards.zig` and
   `web/src/store.ts`. The web app follows live events about cards it doesn't have, to keep
   the count right. When a recent card leaves, it asks for the next older one.
 - A list without the setting still loads all of its cards.

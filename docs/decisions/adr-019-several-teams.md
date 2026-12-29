@@ -23,7 +23,7 @@ see the names of all others.
 - **What is about the install isn't there**: setting it up, the local network, picking who you
   are, and new versions. The app doesn't show it, the API answers as for an address that doesn't
   exist, and the reference and `/agents.md` leave it out. All of that is in
-  `internal/api/install.go`, so a new call about the install goes there. MCP never had any.
+  `server/src/main.zig`, so a new call about the install goes there. MCP never had any.
 - **Something of another team doesn't exist.** The answer is the same as for an ID that
   nobody has.
 - Teams are added on the server with `boardie add-team`. There is no sign-up.

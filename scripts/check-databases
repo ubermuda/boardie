@@ -2,10 +2,10 @@
 # Run all groups even when one fails. Each gets its own network and database.
 set -eu
 cd "$(dirname "$0")/.."
-chmod +x .servers/bin/boardie-cli .servers/bin/app.test .servers/bin/zig-testing
+chmod +x .servers/bin/boardie-cli .servers/bin/integration .servers/bin/admin .servers/bin/zig-testing
 image=$(docker build -q - <<EOF
 FROM $(scripts/image web)
-RUN apk add --no-cache libpq
+RUN apk add --no-cache libpq curl unzip sqlite postgresql18-client openssl imagemagick imagemagick-jpeg
 EOF
 )
 group() {
@@ -20,10 +20,11 @@ case ${1:?sqlite or PostgreSQL version} in
 	sqlite) database=sqlite ;;
 	*) database=postgres; export BOARDIE_TEST_POSTGRES="postgres:$1-alpine" ;;
 esac
+failed=0
+group speed || failed=1
 group 1 & first=$!
 group 2 & second=$!
 group 3 & third=$!
-failed=0
 wait "$first" || failed=1
 wait "$second" || failed=1
 wait "$third" || failed=1

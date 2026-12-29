@@ -709,7 +709,7 @@ pub const App = struct {
             std.log.err("{s}", .{why});
             return error.WrongSetting;
         }
-        app.updates = .{ .b = &app.boards, .fetch = &app.fetch, .url = config.releases, .version = version };
+        app.updates = .{ .b = &app.boards, .fetch = &app.fetch, .url = config.releases, .version = if (build.testing) env.get("BOARDIE_TEST_VERSION") orelse version else version };
         const files: Files = try .init(a, gpa, io, config.files, env);
         app.attachments = try .init(a, gpa, &r, &app.boards, files, config.max_upload_mb, config.team_files_mb);
         return app;

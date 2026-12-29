@@ -5,10 +5,10 @@ import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { build, memory, start } from '../scripts/servers.mjs'
 import { Looser, Servers, Wrong, send } from './lib.mjs'
-import { Random, strangeKeys } from './random.mjs'
+import { Random } from './random.mjs'
 
 const parts = ['api', 'text', 'links', 'uploads', 'http']
-const help = `Usage: just fuzz [go|zig|both] [${parts.join('|')}] [options]
+const help = `Usage: just fuzz [reference|zig|both] [${parts.join('|')}] [options]
 
   both            sends the same to both servers, and compares their answers
   --seconds 60    how long, for all parts together
@@ -19,10 +19,9 @@ const help = `Usage: just fuzz [go|zig|both] [${parts.join('|')}] [options]
 const { values: o, positionals } = parseArgs({ allowPositionals: true, options: { seconds: { type: 'string', default: '60' }, seed: { type: 'string' }, round: { type: 'string' }, database: { type: 'string', default: 'sqlite' }, help: { type: 'boolean' } } })
 const which = positionals.find((x) => !parts.includes(x)) ?? 'zig', chosen = positionals.filter((x) => parts.includes(x))
 if (o.help || !(Number(o.seconds) > 0) || which === 'both' && o.database !== 'sqlite') { console.log(help); process.exit(o.help ? 0 : 2) }
-const seed = o.seed ?? String(Date.now() % 1e6), names = which === 'both' ? ['go', 'zig'] : [which]
+const seed = o.seed ?? String(Date.now() % 1e6), names = which === 'both' ? ['reference', 'zig'] : [which]
 const most = 300 // MB that a server may use
 
-if (which === 'both') strangeKeys.splice(3)
 for (const n of names) build(n)
 
 /** Starts a server with an account and an agent. */

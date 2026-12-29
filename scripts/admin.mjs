@@ -38,7 +38,9 @@ function check(database, create) {
   console.log(`ok, ${names.length} admin tests on ${database}`)
 }
 
-if (command === 'build') {
+if (command === 'integration') {
+  build(resolve('.servers'), ['-Dcpu=baseline'])
+} else if (command === 'build') {
   const os = { darwin: 'macos', linux: 'linux-gnu', alpine: 'linux-musl' }[system]
   const cpu = { amd64: 'x86_64', arm64: 'aarch64' }[arch]
   if (!os || !cpu) throw new Error('Choose linux, alpine, or darwin and amd64 or arm64')

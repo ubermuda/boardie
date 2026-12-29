@@ -6,7 +6,7 @@ import { logos, pictures } from './faces'
 const letters = ['letter', 'grok']
 
 test('has a file for every icon the server knows', () => {
-  const go = readFileSync(new URL('../../internal/access/icons.go', import.meta.url), 'utf8')
-  const known = [...go.match(/var Icons = \[\]string\{([^}]+)\}/)![1]!.matchAll(/"(\w+)"/g)].map((m) => m[1]!)
-  expect([...letters, ...Object.keys(logos), ...Object.keys(pictures)].sort()).toEqual(['letter', ...known].sort())
+  const zig = readFileSync(new URL('../../server/src/access.zig', import.meta.url), 'utf8')
+  const known = [...zig.match(/const icons = [^{]+\{([^}]+)\}/)![1]!.matchAll(/"(\w+)"/g)].map((m) => m[1]!)
+  expect([...letters, ...Object.keys(logos), ...Object.keys(pictures)].sort()).toEqual([...known].sort())
 })

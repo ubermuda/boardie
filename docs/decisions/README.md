@@ -40,6 +40,7 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [ADR-026](adr-026-admin-page.md) | The admin page for the hosted beta is a separate program |
 | [ADR-027](adr-027-first-download.md) | The first download has only what the first screen needs |
 | [ADR-028](adr-028-zig-server.md) | New server features are written only in Zig after 0.24.0 |
+| [ADR-029](adr-029-zig-tests.md) | Run integration tests and tooling without a Go toolchain |
 
 ## Product
 

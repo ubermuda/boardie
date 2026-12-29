@@ -12,7 +12,7 @@ const sql = (db, text) => execFileSync('psql', [`${address}/${db}?sslmode=disabl
 sql('postgres', `DROP DATABASE IF EXISTS ${db} WITH (FORCE);\nCREATE DATABASE ${db} TEMPLATE ${process.env.SEED ?? 'hosted_seed'};`)
 const uuid = (k, n) => createHash('md5').update(k + n).digest('hex').replace(/(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-')
 const key = (i) => ({ Authorization: `Bearer kb_person${String(i).padStart(36, '0')}` })
-const s = await start(name, +(process.env.PORT ?? 8421), { env: { GOMEMLIMIT: '1000MiB', BOARDIE_DATABASE_URL: `${address}/${db}?sslmode=disable` } })
+const s = await start(name, +(process.env.PORT ?? 8421), { env: { BOARDIE_DATABASE_URL: `${address}/${db}?sslmode=disable` } })
 const must = async (...x) => { const r = await s.send(...x); if (r.status >= 300) throw new Error(`${x[0]} ${x[1]}: ${r.status} ${r.text}`); return r }
 const login = await must('POST', '/api/v1/session', { email: 'sam@example.com', password: 'correct horse battery' })
 const sam = { headers: { Cookie: login.headers['set-cookie'].map((c) => c.split(';')[0]).join('; '), 'Sec-Fetch-Site': 'same-origin' } }

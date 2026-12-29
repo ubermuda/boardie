@@ -1558,3 +1558,53 @@ test "emails and icons" {
     try std.testing.expectEqualStrings("claude", (try iconOfName(&r, "Claude Code")).?);
     try std.testing.expectEqual(null, try iconOfName(&r, "Pi backups"));
 }
+
+// Stop just before committing each change. HTTP timing cannot reliably put a
+// password change between authenticating a request and committing its writes.
+test "TestAResetWinsOverAChangeUnderWay" {
+    const t = std.testing;
+    var dir = t.tmpDir(.{});
+    defer dir.cleanup();
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var r: rules.Request = .{ .io = t.io, .a = a, .browser = .{ .key = "first" } };
+    const path = try r.print("sqlite:.zig-cache/tmp/{s}/board.db", .{dir.sub_path});
+    var b: boards.Boards = .{ .db = try @import("main.zig").App.openDatabase(&r, a, path), .hub = .{ .gpa = a, .bell = -1 } };
+    defer b.db.close(r.io);
+    b.signs = .{ .gpa = a, .hub = &b.hub };
+    b.text = .init(a, 0, "full");
+    b.events = .init(a, 0);
+    var x = Access{ .b = &b, .teams = false, .issuer = "", .cookies = @splat(0) };
+    const original = try x.skip(&r, false);
+    const actor = boards.Actor.of(original);
+    try b.change(&r, actor, "", browsers.trust, .{original});
+    var late: rules.Request = .{ .io = t.io, .a = a, .browser = .{ .person = actor.person, .round = original.round } };
+    const email = "sam@example.com";
+    const before = (try x.addPassword(&r, actor, email, "", "the old password", .{})).?;
+
+    // An already authenticated request must be rejected after the first password.
+    try t.expectError(error.Known, b.change(&late, actor, "", Access.addAgent, .{NewAgent{ .name = "Late" }}));
+    try t.expectEqual(401, late.status);
+    try t.expectError(error.Known, b.change(&late, actor, "", Access.approveAgent, .{ "Later", "", false }));
+    try t.expectEqual(401, late.status);
+    try t.expectError(error.Known, b.change(&late, actor, "", Access.changeMe, .{Access.FacePatch{ .name = "Eve's" }}));
+    try t.expectEqual(401, late.status);
+    try t.expectError(error.Known, b.change(&late, actor, "", Access.unlink, .{}));
+    try t.expectEqual(401, late.status);
+    try t.expectError(error.Known, x.mayLink(&late, actor.person));
+    try t.expectEqual(403, late.status);
+    try t.expectEqual(0, (try store.agents(&b.db.writer, &r, actor.person)).len);
+    try t.expectEqualStrings(original.ref.name, (try x.person(&r, actor.person)).ref.name);
+
+    // A password change read the old hash. A reset wins before it writes.
+    try t.expect(try x.checkPassword(&r, "the old password", before.password_hash));
+    const link = try x.resetLink(&r, "", before);
+    try x.reset(&r, link[std.mem.findScalar(u8, link, '#').? + 1 ..], "", "from the reset", false);
+    try t.expectError(error.Known, b.change(&r, actor, "", Access.putChanged, .{ before.password_hash, try x.hashPassword(&r, "from the old one"), &.{} }));
+    try t.expectEqual(422, r.status);
+    try t.expectError(error.Known, x.signIn(&r, email, "from the old one"));
+    try t.expectEqual(401, r.status);
+    const after = try x.signIn(&r, email, "from the reset");
+    try t.expect(before.round != after.round);
+}

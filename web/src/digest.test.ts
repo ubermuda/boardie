@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { historyLines as lines } from './historyLines'
 import { expect, it } from 'vitest'
 import { actorsOf, byKind, digest, span, told, type Fact } from './digest'
 import type { Line, Place } from './recap'
@@ -35,8 +35,6 @@ it('counts links apart from files', () => {
 })
 
 it('knows every line the server writes about a card, and shows others as they are', () => {
-  const go = ['boards/cards.go', 'boards/links.go', 'attachments/attachments.go'].map((f) => readFileSync(`../internal/${f}`, 'utf8')).join('\n')
-  const lines = [...go.matchAll(/"((?:added|renamed|changed|removed|moved|archived|restored|ticked|unticked|commented|edited|deleted|attached)\b[^"]*)"/g)].map((m) => m[1]!)
   expect(lines.length).toBeGreaterThan(18)
   expect(lines.filter((l) => !told(l + ' “x”') && !told(l + '“x”'))).toEqual([])
   expect(facts('painted it blue')).toEqual(['painted it blue'])

@@ -580,9 +580,9 @@ test clean {
     defer arena.deinit();
     const a = arena.allocator();
     for ([_][2][]const u8{
-        .{ "a.txt", "a.txt" },         .{ "../../etc/passwd", "-..-etc-passwd" }, .{ "C:\\x", "C--x" },           .{ "con", "_con" },
-        .{ "NUL.txt", "_NUL.txt" },    .{ "lpt9.a.b", "_lpt9.a.b" },              .{ "Console", "Console" },      .{ "", "_" },
-        .{ "...", "_" },               .{ "end. ", "end" },                       .{ "a\u{202e}gnp.exe", "agnp.exe" }, .{ "a\x00\nb", "ab" },
+        .{ "a.txt", "a.txt" },      .{ "../../etc/passwd", "-..-etc-passwd" }, .{ "C:\\x", "C--x" },                .{ "con", "_con" },
+        .{ "NUL.txt", "_NUL.txt" }, .{ "lpt9.a.b", "_lpt9.a.b" },              .{ "Console", "Console" },           .{ "", "_" },
+        .{ "...", "_" },            .{ "end. ", "end" },                       .{ "a\u{202e}gnp.exe", "agnp.exe" }, .{ "a\x00\nb", "ab" },
         .{ many("é", 300) ++ ".pdf", many("é", 80) ++ ".pdf" },
         .{ "a\xffb\xc3", "ab" },
     }) |x| try t.expectEqualStrings(x[1], try clean(a, x[0]));

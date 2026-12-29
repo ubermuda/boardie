@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { goodCode, numberOf, suggestCode } from './codes'
 
-// The same names as in internal/boards/codes_test.go.
+// The same names as in the server code tests.
 test('suggests what the server would', () => {
   const names = { 'Boardie': 'BOARDIE', 'Groceries': 'GROC', 'Home renovation': 'HR', 'Économie d’énergie': 'ED', "It's fine": 'IF', '2027 plans': 'PLANS', 'Plans 2027': 'P2', 'X': 'BOARD', 'Дом': 'BOARD', '': 'BOARD', 'a b c d e f g': 'ABCDE', 'R2-D2': 'RD', 'Test: long lists': 'TLL' }
   for (const [name, code] of Object.entries(names)) expect(suggestCode(name, []), name).toBe(code)

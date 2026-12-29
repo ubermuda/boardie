@@ -1,8 +1,5 @@
 commit := `git rev-parse HEAD`
 version := `scripts/version`
-go := `scripts/image server`
-export BOARDIE_GO_IMAGE := go
-
 # List the commands
 default:
     @just --list
@@ -10,10 +7,6 @@ default:
 # Run web and static checks, or select web or code
 check *parts:
     scripts/check {{parts}}
-
-# Rebuild the files made from the database queries; edit web/openapi.json by hand
-generate:
-    docker run --rm -v "$PWD":/src -w /src "$(scripts/image sqlc)" generate
 
 # Look for known vulnerabilities, here and in the last published version. Runs every week on GitHub
 vulnerabilities *part:
@@ -52,30 +45,28 @@ fuzz-code seconds="20":
 web:
     cd web && ([ -d node_modules ] || npm ci --no-audit --no-fund) && npm run -s build
     git archive --prefix=boardie/ -o internal/web/dist/source.tar.gz HEAD
-    scripts/go run ./scripts/notices -web -o internal/web/dist/licenses.txt ./cmd/boardie
+    scripts/servers scripts/static.mjs --write
 
-# Run the retained Go server with a database at http://localhost:8090
-dev: web
+# Run the Zig server in Docker at http://localhost:8090
+dev: build
     docker compose -f compose.dev.yaml up -d
     docker compose -f compose.dev.yaml restart app
     docker compose -f compose.dev.yaml logs -f app
 
 # Delete everything in the app at http://localhost:8090 and open it on the first-time setup
 [confirm("Delete all boards, files, connections and the account at http://localhost:8090? (y/N)")]
-start-over: web
+start-over: build
     docker compose -f compose.dev.yaml down -v
     docker compose -f compose.dev.yaml up -d
     @for i in $(seq 90); do curl -sf -o /dev/null http://localhost:8090/ && echo "Ready: http://localhost:8090" && exit; sleep 1; done; echo "It didn't start"; exit 1
 
-# Build the retained Go server for comparison in bin/boardie, with the web app inside
-build version=version: web
-    docker run --rm -v "$PWD":/src -w /src -v boardie-gomod:/go/pkg/mod -v boardie-gocache:/root/.cache/go-build -e CGO_ENABLED=0 \
-        -e GOOS={{ if os() == "macos" { "darwin" } else { os() } }} -e GOARCH={{ if arch() == "aarch64" { "arm64" } else { "amd64" } }} \
-        {{go}} go build -trimpath -buildvcs=false -ldflags "-s -w -X github.com/ubermuda/boardie/internal/build.Version={{version}} -X github.com/ubermuda/boardie/internal/build.Commit={{commit}}" -o bin/boardie ./cmd/boardie
+# Build the Linux server image with the web app inside
+build version=version:
+    docker build --build-arg VERSION={{version}} --build-arg COMMIT={{commit}} -t boardie:dev .
 
 # Make the admin page for a hosted beta in bin/admin, see cmd/admin/README.md
-admin goos=(if os() == "macos" { "darwin" } else { os() }) goarch=(if arch() == "aarch64" { "arm64" } else { "amd64" }):
-    scripts/servers scripts/admin.mjs build {{goos}} {{goarch}} {{version}} {{commit}}
+admin system=(if os() == "macos" { "darwin" } else { os() }) cpu=(if arch() == "aarch64" { "arm64" } else { "amd64" }):
+    scripts/servers scripts/admin.mjs build {{system}} {{cpu}} {{version}} {{commit}}
 
 # Build the command line tool for this computer and put it in ~/.local/bin
 install-cli to="~/.local/bin" version=version:

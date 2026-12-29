@@ -22,6 +22,8 @@ does all that the Go server does, for a comparison of two complete servers: see 
   memory. `DATABASE` makes it use a copy of the data in PostgreSQL.
 - `answers.mjs`: broken answers of another server that the server asks, over HTTP and with broken
   certificates, and hundreds with random damage. The server has to go on.
+- `planted.mjs`: puts one mistake at a time in a copy of the Zig server, and checks that its fuzz test
+  finds it. A new fuzz test needs a mistake here.
 - `assets.mjs`: pages that load their files from another address (`BOARDIE_ASSETS_URL`).
 - `bench.mjs` and `report.mjs`: the measurements.
 - `two.mjs`: two servers on one PostgreSQL. Whoever follows one hears what happens on the other.
@@ -38,6 +40,10 @@ Build the web app first (`npm run build` in `web/`). Programs go in `out/bin/<na
     go build -trimpath -ldflags "-s -w" -o experiments/languages/out/bin/go ./cmd/boardie   # in the repository
     cargo build --release                                                                    # in rust/ and load/
     ./libraries && zig build -Doptimize=safe -Dweb=<path to internal/web/dist>                # in zig/, Zig 0.17.1
+    zig build test -Dweb=<the same>                                                          # all tests
+    zig build test-outside                                                                   # those of one module
+    zig build test-outside --fuzz=1M                                                         # with a million odd inputs
+    node planted.mjs
     node seed.mjs zig
     node check.mjs zig
     node broken.mjs zig 20000
@@ -66,7 +72,22 @@ It does what the Go server does, several people and several teams (`BOARDIE_TEAM
 approved in the browser, MCP, attachments in a folder or S3 with previews, email, the check for
 updates, pictures from Gravatar, the reference at `/api`, `/agents.md`, both databases with their migrations, and the server's
 own commands. It takes over a database that the Go server made. It uses no Zig library but the standard
-one, so what a library does in Go had to be written here:
+one, so what a library does in Go had to be written here.
+
+What reads something from outside is in modules of its own, which don't know the rest of the server. Each
+has fuzz tests in its `fuzz.zig`:
+
+- `text/`: words, trimming, and lengths, as Go counts them.
+- `address/`: `url.zig` reads addresses the way Go does. `network.zig` says which are private.
+- `body/`: reads what a request sends along, or an answer. The standard library's reader can be made to crash.
+- `outside/`: asks other servers. `apart.zig` does that in a small process of its own for each question,
+  so the server doesn't depend on what they answer. In it, `fetch.zig` has a time limit and no way into
+  the private network, `titles.zig` asks a page that a card links to for its title, with the same rules as
+  Go, `s3.zig` keeps files in S3, and `smtp.zig` gives emails to a mail server. `page.zig` finds the title in a
+  page, whatever letters it is written in. `entities.txt` has the names of characters in HTML, from Go's library.
+- `odd/`: numbers and pieces of text at the edges, for the fuzz tests.
+
+The rest is in `src`:
 
 - `stream.zig`: live updates for everybody with one thread, through epoll, so it only runs on Linux. An
   event only goes through those who are on its board. What another server saved is read from the database
@@ -78,23 +99,18 @@ one, so what a library does in Go had to be written here:
 - `spares.zig`: threads that wait for the next request, and give back their memory when none comes.
 - `lanes.zig`: what each person can have under way at a time, and whose picture is next.
 - `room.zig`: the memory of a request, which gives back large pieces early.
-- `body.zig`: reads what a request sends along. The standard library's reader can be made to crash.
 - `cdn.zig`: lets pages load their files from another address.
 - `old.zig` and `stat.c`: what Linux before 4.11 needs, which the standard library doesn't run on.
 - `postgres.zig`: talks to PostgreSQL through libpq, which it loads when it starts.
 - `oidc.zig`: OpenID Connect, with the check of signatures. The cryptography is the standard library's.
 - `oauth.zig`: gives agents their codes and tokens.
 - `mcp.zig`: the protocol, and the descriptions of the tools, made from the types of their functions.
-- `fetch.zig`: requests to other servers, with a time limit and no way into the private network. Only a few
-  wait for one at a time. `description.zig`: what a program says about itself at its web address.
-- `titles.zig`: asks a page that a card links to for its title, with the same rules as Go. `url.zig` reads
-  addresses the way Go does, and `page.zig` finds the title in a page, whatever letters it is written in.
-  `entities.txt` has the names of characters in HTML, from Go's library.
+- `description.zig`: what a program says about itself at its web address.
 - `files.zig`: attachments in a folder or S3. `image.zig`: previews.
 - `storage.zig`: how much a team may store, added up in memory.
 - `beta.zig`: everything that only a hosted beta needs. The rest only knows it as a `Door`, as in Go.
 - `gravatar.zig`: the picture that somebody keeps at Gravatar.
-- `mail.zig`: email over SMTP.
+- `mail.zig`: writes the emails.
 - `reference.zig`: the description of the API, made from the same types.
 - `migrate.zig`: runs the Go server's migrations.
 
@@ -138,9 +154,6 @@ What is not the same:
   everybody wait. They are fixed, and `broken.mjs` tests what came from outside. `shares.mjs` tests that nobody can slow down somebody else. The program is built with safety checks (`safe`): a wrong index or a number that
   gets too large stops it, instead of going on with the wrong memory. That doesn't catch everything. The
   image can't be built from a program without them.
-- Pages behind links, programs known by a web address, sign-in providers, and the like are asked by a
-  small process of its own for each question (`apart.zig`), so the server doesn't depend on what they
-  answer.
 
 The fuzz tests (`just fuzz both`, `fuzz/README.md`) send the same random and broken input to
 both servers and compare the answers. They found about 15 small differences, all fixed but the ones above.

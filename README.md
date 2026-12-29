@@ -243,11 +243,13 @@ downloads more than 70 KB to show a board.
 
 ## Work on it
 
-You need Docker, Node 26, and [just](https://just.systems). Go runs in a container.
+You need Docker, Node 26, and [just](https://just.systems). To run Zig locally, follow
+[the install guide](docs/install.md) with a fresh database and use `docker compose up --build`.
 
 ```sh
-just dev      # http://localhost:8090, with a database of its own
-just check    # everything that must pass before a merge
+just dev      # retained Go server on http://localhost:8090, with its own database
+just check    # web and Go checks
+scripts/servers scripts/check-zig.mjs  # Zig checks
 ```
 
 The server is written in Zig and the web app in TypeScript with Preact. See

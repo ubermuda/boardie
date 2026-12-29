@@ -17,9 +17,9 @@ and beta admin program stay in Go. See `docs/server.md`.
 
 ## Git
 
-Work on a branch and open a pull request to `main`. Run `just check` first; the
-same checks run on GitHub (`.github/workflows/check.yml`), also against every
-supported PostgreSQL and SQLite. All must pass before a merge. The title of a pull request
+Work on a branch and open a pull request to `main`. Run `just check` first. The
+GitHub workflow (`.github/workflows/check.yml`) adds Zig checks and tests every
+supported PostgreSQL version and SQLite. All must pass before a merge. The title of a pull request
 becomes a line in the release notes, so write it for the people who use the app.
 
 `docs/releasing.md` explains how a version is published. Only the owner decides
@@ -86,7 +86,7 @@ a place out is a choice: say which and why in the pull request.
 - **Guides for agents**: `/agents.md` (`internal/api/agents.md`), the skill
   (`skills/boardie/SKILL.md`), and `docs/agents.md`.
 - **Live updates and what is told**: the event, the card history, and the message about
-  what changed while someone was away (`tell` in `internal/boards`). What agents
+  what changed while someone was away (`tell` in `server/src/boards.zig`). What agents
   do is told until a device of the person has seen it (`activity.seen`, PDR-018).
 - **Archive, restore, and delete**: what happens to it there.
 - **Existing installs**: a migration that keeps all data in both databases
@@ -96,12 +96,12 @@ a place out is a choice: say which and why in the pull request.
 - **What it replaces**: the old way goes, also in the API, MCP, and command line (see
   Rules). List what stops working in the pull request, for the release notes. An agent
   that connected over MCP before the update keeps working.
-- **Settings**: a new one goes in `internal/config`, both compose files, `.env.example`, and
+- **Settings**: a new one goes in `server/src/config.zig`, both compose files, `.env.example`, and
   the table in `docs/install.md`.
 - **Docs**: a record in `docs/decisions` if the reason isn't obvious, `DESIGN.md` for how
   it looks, and `README.md`, `docs/install.md`, and `docs/cli.md` where they mention it.
-- **Tests and speed**: `internal/storetest` for the database, `internal/app` for the API,
-  MCP, and command line, `web/src/*.test.ts`, and `cmd/boardie/speed_test.go` for
+- **Tests and speed**: Zig module tests and `server/tests/` for the server,
+  `internal/app` for shared behavior and the command line, `web/src/*.test.ts`, and `cmd/boardie/speed_test.go` for
   anything that runs when a board or card opens or changes.
 
 ## Rules
@@ -116,11 +116,11 @@ a place out is a choice: say which and why in the pull request.
   What it loads after that stays under 60 KB (ADR-027). Lower the first limit when that download
   shrinks. Only the owner raises these limits.
 - Nothing loads from other servers unless the owner of an install sets one up, such as a
-  CDN for the files (ADR-015), and no usage data is sent. Three other requests go to
-  the outside, both from the server. The check for updates (`internal/updates`) runs only
+  CDN for the files (ADR-015), and no usage data is sent. The server can make three other
+  kinds of requests. The check for updates (`server/src/updates.zig`) runs only
   when asked for or turned on, and says nothing about the install. Getting somebody's
-  Gravatar (`internal/gravatar`) runs only when that person asks, each time (PDR-024).
-  Getting the title of a page (`internal/titles`) runs when somebody adds a link to it, and
+  Gravatar (`server/src/gravatar.zig`) runs only when that person asks, each time (PDR-024).
+  Getting the title of a page (`server/src/outside/titles.zig`) runs when somebody adds a link to it, and
   never reaches a private network unless the owner of the install allows that (PDR-027).
 - The interface says "agents and scripts" and "key", never identity, token, or account
   for them.

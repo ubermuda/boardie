@@ -23,7 +23,7 @@ just load growth zig --minutes 60   # one test
 | Option | |
 |---|---|
 | `short` | Smaller and shorter, about 3 minutes for each server, and 9 with `--against` |
-| `go`, `zig`, `both`, or a path | Which server, or which program. `go` without one |
+| `go`, `zig`, `both`, or a path | Which server, or which program. `zig` without one |
 | `--against` | Also runs `last` (the last release), a tag, `go`, `zig`, or a program, and fails when the server is slower or larger than it |
 | `--database postgres` | Starts a PostgreSQL of its own. SQLite without it |
 | `--rounds` | How often to repeat, for the median. 3 with `--against` |

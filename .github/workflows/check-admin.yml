@@ -1,0 +1,28 @@
+name: Beta admin
+on: workflow_call
+permissions:
+  contents: read
+jobs:
+  admin:
+    name: Zig admin, SQLite and PostgreSQL 15–19
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 26, cache: npm, cache-dependency-path: web/package-lock.json }
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/servers
+          key: admin-${{ hashFiles('scripts/servers.mjs', 'server/libraries', 'server/build.zig') }}
+      - run: scripts/servers scripts/admin.mjs test
+        env: { BOARDIE_BUILD_CACHE: "${{ runner.temp }}/servers" }
+      # The container above has PostgreSQL 18. Reuse the same test program on the others.
+      - run: |
+          failed=0
+          for version in 15 16 17 19; do
+            BOARDIE_TEST_POSTGRES="postgres:$version-alpine" scripts/with-postgres \
+              --init -v "$PWD":/src:ro -w /src boardie-servers node scripts/admin.mjs postgres "$version" || failed=1
+          done
+          exit "$failed"

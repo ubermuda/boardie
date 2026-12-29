@@ -73,8 +73,9 @@ pub fn ask(gpa: Allocator, io: Io, a: Allocator, question: Question, more: More)
     // Nothing of what the server knows goes along, such as the password of its database.
     var nothing: std.process.Environ.Map = .init(gpa);
     defer nothing.deinit();
+    const self = if (@import("builtin").os.tag == .linux) "/proc/self/exe" else try std.process.executablePathAlloc(io, a);
     var child = try std.process.spawn(io, .{
-        .argv = &.{ "/proc/self/exe", command },
+        .argv = &.{ self, command },
         .environ_map = &nothing,
         .stdin = .pipe,
         .stdout = .pipe,
@@ -184,6 +185,11 @@ pub const Sender = struct {
 
 /// What the new process does.
 pub fn main(gpa: Allocator, io: Io, a: Allocator) !void {
+    return answerOne(gpa, io, a, true);
+}
+
+/// The admin program only checks the public address and sends mail.
+pub fn answerOne(gpa: Allocator, io: Io, a: Allocator, comptime all: bool) !void {
     only_asks = true;
     // In case the server is gone before it can end this.
     _ = alarm(60);
@@ -198,8 +204,8 @@ pub fn main(gpa: Allocator, io: Io, a: Allocator) !void {
     var reply: Reply = .{};
     if (switch (question) {
         .page => |x| fetch.direct(gpa, io, a, x),
-        .title => |x| titles.direct(gpa, io, a, x.which, x.own, x.url),
-        .file => |x| if (s3.direct(gpa, io, x, in, to)) return to.end() else |e| e,
+        .title => |x| if (all) titles.direct(gpa, io, a, x.which, x.own, x.url) else error.Unsupported,
+        .file => |x| if (!all) error.Unsupported else if (s3.direct(gpa, io, x, in, to)) return to.end() else |e| e,
         .email => |x| if (smtp.direct(io, a, x, in, &reply.said)) @as(fetch.Answer, .{ .status = 200, .body = "" }) else |e| e,
     }) |answer| reply.answer = answer else |e| reply.problem = @errorName(e);
     const body = reply.answer.body;

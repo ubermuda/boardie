@@ -7,13 +7,14 @@ pub fn build(b: *std.Build) void {
     const given = b.option([]const u8, "web", "Folder with the built web app");
 
     // Parts that know nothing of the rest, so they can be tested without it. Each is a folder in src.
-    const modules = parts(b, target, optimize, libraries);
-    const web = given orelse {
+    const admin = b.option(bool, "admin", "Build the separate beta admin program") orelse false;
+    const modules = parts(b, target, optimize, libraries, admin);
+    const web = given orelse if (admin) "" else {
         b.getInstallStep().dependOn(&b.addFail("say where the built web app is with -Dweb=folder").step);
         return;
     };
 
-    const m = b.createModule(.{ .root_source_file = b.path("src/boardie.zig"), .target = target, .optimize = optimize, .link_libc = true, .strip = optimize != .debug });
+    const m = b.createModule(.{ .root_source_file = b.path(if (admin) "src/admin.zig" else "src/boardie.zig"), .target = target, .optimize = optimize, .link_libc = true, .strip = optimize != .debug });
     const options = b.addOptions();
     options.addOption([]const u8, "version", b.option([]const u8, "version", "Such as 1.2.3 for a release, or 1.2.3+4 for 4 changes after it") orelse "dev");
     options.addOption([]const u8, "commit", b.option([]const u8, "commit", "The full hash of the commit") orelse "");
@@ -30,14 +31,16 @@ pub fn build(b: *std.Build) void {
             "-DHAVE_ISNAN",                "-D_POSIX_THREAD_SAFE_FUNCTIONS",   "-DHAVE_LOCALTIME_R",               "-fno-sanitize=undefined",
         },
     });
-    m.addCSourceFile(.{ .file = b.path("src/stat.c") });
+    if (admin) m.addCSourceFile(.{ .file = b.path("src/admin.c") });
+    if (target.result.os.tag == .linux) m.addCSourceFile(.{ .file = b.path("src/stat.c") });
     for (modules) |x| m.addImport(x.name, x.module);
     for ([_][]const u8{ "jpeg/LICENSE.md", "jpeg/README.ijg", "webp/COPYING", "webp/PATENTS", "lcms/LICENSE" }) |f| {
         m.addAnonymousImport(f, .{ .root_source_file = libraries.path(b, f) });
     }
-    m.addAnonymousImport("dist", .{ .root_source_file = folder(b, web) catch @panic("reading the built web app") });
+    if (!admin) m.addAnonymousImport("dist", .{ .root_source_file = folder(b, web) catch @panic("reading the built web app") });
     // The same migrations, emails, and guides as the Go server.
     const go = b.option([]const u8, "go", "Folder with the Go server's packages, which has the migrations, the emails, and the guide for agents") orelse "../internal";
+    if (admin) m.addAnonymousImport("admin_files", .{ .root_source_file = folder(b, b.pathJoin(&.{ go, "admin/files" })) catch @panic("reading the admin files") });
     for ([_][]const u8{ "mail/email.html", "mail/bird.png", "mail/bird-dark.png", "api/docs.html", "api/agents.md", "../web/openapi.json" }) |f| {
         m.addAnonymousImport(std.fs.path.basename(f), .{ .root_source_file = .{ .cwd_relative = b.pathJoin(&.{ go, f }) } });
     }
@@ -47,8 +50,9 @@ pub fn build(b: *std.Build) void {
 
     // With musl, a program is on its own unless it's told not to be. Then it can't load the library for
     // PostgreSQL.
-    const exe = b.addExecutable(.{ .name = "boardie", .root_module = m, .linkage = if (target.result.isMuslLibC()) .dynamic else null });
+    const exe = b.addExecutable(.{ .name = if (admin) "admin" else "boardie", .root_module = m, .linkage = if (target.result.isMuslLibC()) .dynamic else null });
     b.installArtifact(exe);
+    if (admin) return;
     const tests = b.addTest(.{ .root_module = m });
     const step = b.step("test", "Run all tests");
     step.dependOn(&b.addRunArtifact(tests).step);
@@ -58,7 +62,7 @@ pub fn build(b: *std.Build) void {
 const Part = struct { name: []const u8, module: *std.Build.Module, tests: *std.Build.Step };
 
 /// Whoever reads something from outside has fuzz tests: zig build test-outside --fuzz=1M
-fn parts(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, libraries: std.Build.LazyPath) []const Part {
+fn parts(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, libraries: std.Build.LazyPath, admin: bool) []const Part {
     const wanted = b.option([]const u8, "only", "Run only the tests with this in their name");
     const all = [_]struct { []const u8, []const []const u8 }{
         .{ "text", &.{} },
@@ -81,7 +85,7 @@ fn parts(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.
             }
         }
         module.addImport("odd", odd);
-        if (std.mem.eql(u8, name, "pictures")) {
+        if (!admin and std.mem.eql(u8, name, "pictures")) {
             // The fuzzer can only follow what is written in Zig.
             const c = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true, .strip = optimize != .debug, .fuzz = false });
             images(b, c, libraries);

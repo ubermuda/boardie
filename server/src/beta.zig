@@ -1,7 +1,7 @@
 //! What only a hosted Boardie in beta needs: a number of seats for the whole server, a number of invites for
 //! each person, and a waiting list. Everything of it is here, also its SQL, and the rest only knows it as an
 //! access.Door. Nothing here applies without several teams. See ADR-023 and
-//! ADR-025. Whoever runs the beta invites those on the list with the admin program, which is only there in Go.
+//! ADR-025. Whoever runs the beta invites those on the list with the separate admin program.
 const std = @import("std");
 const linux = std.os.linux;
 const Io = std.Io;
@@ -67,6 +67,8 @@ pub const Change = union(enum) {
     none,
     to: i64,
     more: i64,
+    /// The admin page can set the first limit or raise it, under the same lock.
+    add: i64,
 
     /// What somebody typed, such as 150, +50, or none.
     pub fn parse(s: []const u8) ?Change {
@@ -148,6 +150,11 @@ pub const Beta = struct {
         const total = switch (to) {
             .none => null,
             .to => |n| n,
+            .add => |n| add: {
+                const total = n + if (try count(c, r)) |s| s.total else 0;
+                if (total > 1_000_000) return r.fail(422, "There can’t be more than 1000000 seats.", .{});
+                break :add total;
+            },
             .more => |n| n + (try count(c, r) orelse return r.fail(422, "there is no limit to add to, so give the number of seats, such as 150", .{})).total,
         };
         if (total) |n| {
@@ -264,7 +271,7 @@ pub const Beta = struct {
     }
 
     /// Takes somebody off the list who doesn't need it any more, also when somebody else invited them.
-    fn came(t: *boards.Tx, email: []const u8) E!void {
+    pub fn came(t: *boards.Tx, email: []const u8) E!void {
         const w = try waiting(t.c, t.r, email) orelse return;
         _ = try t.c.run(t.r, "DELETE FROM waiting WHERE id = ?1", .{w.id});
     }

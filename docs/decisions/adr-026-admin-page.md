@@ -12,7 +12,7 @@ waiting list, the teams, and whether everything works, and to pause a team ([ADR
 
 ## Decision
 
-- **It is a program of its own**, in `cmd/admin` and `internal/admin`. It isn't in the image, so
+- **It is a program of its own**, built from `server/src/admin.zig`. It isn't in the image, so
   nobody who installs Boardie gets it.
 - **It has no public address.** It only listens on the computer it runs on, and is opened over a
   private connection. There is no sign-in, because whoever can reach it could also run commands

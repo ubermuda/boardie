@@ -14,8 +14,11 @@ This replaces [ADR-002](archive/adr-002-go-server.md).
 
 Put the Zig server in `server/` and its integration tests in `server/tests/`. Build
 release images from `main`, with safety checks enabled. New server features go only
-in Zig. Keep the Go server for now, including the native Mac and Windows build.
-The CLI, demo, and beta admin program remain in Go.
+in Zig. The server runs in Docker on every system, including Mac and Windows.
+The owner dropped server installs without Docker on 2026-12-29.
+Keep the Go server to record saved answers; `scripts/check` still tests it.
+The CLI, demo, and beta admin program remain in Go. The CLI remains available
+for Mac, Windows, and Linux.
 
 Edit `web/openapi.json` by hand and test its methods and paths against the actual
 Zig route table, in both directions. Save the current Go answers once, with a
@@ -25,8 +28,9 @@ synthetic seed, so compatibility checks do not need a running Go reference serve
 
 - Continuing to implement server features in both languages: the owner requested
   a single implementation after 0.24.0.
-- Deleting the Go server in this step: it is explicitly retained, including its
-  native build and integration tests.
+- Keeping server installs without Docker: the owner chose Docker on every system.
+- Deleting the Go server in this step: saved answers are recorded from it, and
+  `scripts/check` still tests it.
 
 ## What follows
 

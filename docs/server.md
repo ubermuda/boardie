@@ -1,7 +1,8 @@
 # The Zig server
 
 After 0.24.0, new server features are written only in Zig. Releases come from `main`.
-The Go server remains for the native Mac and Windows build and compatibility tests.
+The server runs in Docker on Linux, Mac, and Windows.
+The Go server remains to record saved answers, and `scripts/check` still tests it.
 The command line tool, demo program, and beta admin program remain in Go.
 
 The source is in `server/`, with integration tests in `server/tests/`.
@@ -33,7 +34,7 @@ the PostgreSQL seed for `churn.mjs`; it no longer runs the Rust load program or 
 speed. Use these on an otherwise idle machine. The initial Rust server, Rust load driver,
 patches, and comparison reports remain available on the remote comparison branches.
 
-From `server/`, `zig build -Doptimize=safe -Dweb=<absolute web build directory> -Dlibraries=<absolute library directory>`
+Inside the container, from `server/`, `zig build -Doptimize=safe -Dweb=<absolute web build directory> -Dlibraries=<absolute library directory>`
 builds the server on Linux; `zig build test` with the same paths runs its tests.
 The `server/libraries` script downloads the pinned C sources. `-Dversion` and `-Dcommit`
 identify a release; `-Dtesting` enables the settings used by Go integration tests.

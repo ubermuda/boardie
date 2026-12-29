@@ -1,5 +1,7 @@
 # Install, settings, and backups
 
+The server runs in Docker on Linux, Mac, and Windows.
+
 ## Install with Docker Compose
 
 1. `cp .env.example .env`, and fill in:
@@ -59,13 +61,6 @@ the app creates and updates its own tables when it starts.
 In both compose files of the repository, the containers can only write to their volumes, and run without the
 special rights that Docker gives by default. If you change `BOARDIE_FILES` to another folder,
 mount a volume there.
-
-### Without Docker
-
-The Zig server runs on Linux. For a native Mac or Windows install, the retained Go
-server is still available. `just build` makes one program for this computer's system in `./bin/boardie`, with the
-web app inside. It needs `BOARDIE_URL`, `BOARDIE_DATABASE_URL`, and `BOARDIE_FILES`. With
-`BOARDIE_DATABASE_URL=sqlite:/path/to/boardie.db` it needs no other program.
 
 ## Behind a reverse proxy
 
@@ -430,9 +425,6 @@ These scripts cover the setups in `compose.yaml` and `compose.sqlite.yaml`. With
 PostgreSQL, use its `pg_dump` and `pg_restore`; with S3, use your provider's copies.
 When you restore only the database, attachments that were removed in the last 30 days come
 back with it.
-Without Docker, `boardie backup >boardie.db` writes a copy of the SQLite database, also
-while the server runs. `boardie restore <boardie.db` puts it back, once the server is
-stopped.
 
 If you write your own backup command, use `docker compose exec -T`, as `scripts/backup` does:
 

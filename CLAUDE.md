@@ -2,8 +2,9 @@
 
 Boardie: a small, fast, self-hosted kanban board for a few people and their agents.
 Zig server, TypeScript web app, PostgreSQL or SQLite, AGPL. After 0.24.0, new server
-features go only in Zig. The Go server remains for native builds and compatibility
-tests; the CLI, demo, and beta admin program stay in Go. See `docs/server.md`.
+features go only in Zig. The server runs in Docker on every system. The Go server
+remains to record saved answers, and `scripts/check` still tests it. The CLI, demo,
+and beta admin program stay in Go. See `docs/server.md`.
 
 - `docs/decisions` has a short record for each choice that the code can't explain. Look
   through the list in its `README.md` before changing how something works. What the owner

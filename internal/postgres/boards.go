@@ -34,7 +34,7 @@ func (d *DB) Boards(ctx context.Context, person core.ID) ([]boards.BoardSummary,
 		for i, c := range r.CardsPerList {
 			n[i] = int(c)
 		}
-		return boards.BoardSummary{Board: boards.Board{ID: r.ID, Code: r.Code, Name: r.Name, Color: r.Color, CreatedAt: r.CreatedAt}, Role: core.Role(r.Role), CardsPerList: n}
+		return boards.BoardSummary{Board: boards.Board{ID: r.ID, Code: r.Code, Name: r.Name, Color: r.Color, CreatedAt: r.CreatedAt}, Role: core.Role(r.Role), CardsPerList: n, Place: int(r.Place)}
 	})
 }
 
@@ -72,6 +72,10 @@ func (d *DB) BoardsOf(ctx context.Context, person core.ID) (map[core.ID]bool, er
 
 func (d *DB) SetBoardPerson(ctx context.Context, board, person core.ID, role core.Role) error {
 	return d.q(ctx).SetBoardPerson(ctx, db.SetBoardPersonParams{BoardID: board, PersonID: person, Role: string(role)})
+}
+
+func (d *DB) PlaceBoard(ctx context.Context, board, person core.ID, place int) error {
+	return d.q(ctx).PlaceBoard(ctx, db.PlaceBoardParams{BoardID: board, PersonID: person, Place: int32(place)})
 }
 
 func (d *DB) RemoveBoardPerson(ctx context.Context, board, person core.ID) error {

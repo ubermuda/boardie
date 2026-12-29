@@ -1,11 +1,13 @@
-// Dragging cards and lists. A mouse drags at once, a finger after a short
+// Dragging cards, lists, and boards. A mouse drags at once, a finger after a short
 // hold, so that swiping still scrolls. A finger that then lets go without having
 // moved asks for the menu instead.
 import { signal } from '@preact/signals'
 import { moveCard, moveList } from './actions'
 import { canEdit } from './store'
 
-export interface Drag { kind: 'card' | 'list'; id: string; title: string; w: number; h: number }
+export interface Drag { kind: 'card' | 'list' | 'board'; id: string; title: string; w: number; h: number
+  /** For a board: what it is in, the page or a menu, and a picture of it. */
+  box?: HTMLElement; copy?: Node }
 export interface Over { list?: string; index: number }
 export const drag = signal<Drag | null>(null)
 export const over = signal<Over | null>(null)
@@ -32,16 +34,29 @@ export const missed = (e: MouseEvent) => !!touched.on && e.timeStamp - touched.a
 export function press(e: PointerEvent, kind: Drag['kind'], board: string, menu?: Menu) {
   // On a Mac, a click with Control is a right click.
   if (e.button || e.ctrlKey || held) return
-  if (kind === 'list' && (e.target as Element).closest('.ico, input')) return
-  const el = (e.currentTarget as Element).closest<HTMLElement>(`[data-${kind}]`)!
+  const on = e.target as Element, inBox = kind === 'board'
+  if (kind !== 'card' && on.closest('.ico, input')) return
+  if (inBox && !arrange.where) return
+  const el = (inBox ? on : e.currentTarget as Element).closest<HTMLElement>(`[data-${kind}]`)
+  if (!el) return
   const r = el.getBoundingClientRect()
-  held = { kind, board, id: el.dataset[kind]!, title: el.dataset.title ?? '', x: e.clientX, y: e.clientY, ox: e.clientX - r.left, oy: e.clientY - r.top, w: r.width, h: r.height, touch: e.pointerType === 'touch', live: false, moved: false, sx: e.clientX, sy: e.clientY, menu }
+  held = { kind, board, id: el.dataset[kind]!, title: el.dataset.title ?? '', x: e.clientX, y: e.clientY, ox: e.clientX - r.left, oy: e.clientY - r.top, w: r.width, h: r.height, touch: e.pointerType === 'touch', live: false, moved: false, sx: e.clientX, sy: e.clientY, menu, ...(inBox && { box: el.parentElement!, copy: el.cloneNode(true) }) }
   if (held.touch) timer = window.setTimeout(lift, 260)
   addEventListener('pointermove', move)
   addEventListener('pointerup', up)
   addEventListener('pointercancel', cancel)
   addEventListener('touchmove', still, { passive: false })
   addEventListener('contextmenu', still)
+  addEventListener('keydown', escape, true)
+}
+
+/** Escape puts it back, and does nothing else then. */
+const escape = (e: KeyboardEvent) => {
+  if (!held?.live || e.key !== 'Escape') return
+  e.stopImmediatePropagation(); e.preventDefault()
+  end()
+  // Letting go after that isn't a click.
+  addEventListener('pointerup', () => { justDropped = performance.now() }, { once: true })
 }
 
 const still = (e: Event) => { if (held?.live || e.type === 'contextmenu' && held?.touch) e.preventDefault() }
@@ -53,9 +68,9 @@ function lift() {
   d.live = true
   // The first place is worked out before anything moves on the page.
   over.value = where(d)
-  drag.value = { kind: d.kind, id: d.id, title: d.title, w: d.w, h: d.h }
+  drag.value = { kind: d.kind, id: d.id, title: d.title, w: d.w, h: d.h, ...(d.box && { box: d.box, copy: d.copy! }) }
   document.body.classList.add('dragging')
-  loosen()
+  if (!d.box) loosen()
   frame = requestAnimationFrame(step)
 }
 
@@ -77,9 +92,9 @@ function scroll(d: Hold, now: number) {
   last = now
   const near = (from: number, to: number, at: number) => at > to - 48 ? Math.min(1, (at - to + 48) / 48) : at < from + 48 ? -Math.min(1, (from + 48 - at) / 48) : 0
   const lists = document.querySelector('.lists')
-  if (lists) { const r = lists.getBoundingClientRect(); lists.scrollLeft += 960 * took * near(r.left, r.right, d.x) }
+  if (lists && !d.box) { const r = lists.getBoundingClientRect(); lists.scrollLeft += 960 * took * near(r.left, r.right, d.x) }
   const at = over.peek()?.list
-  const cards = at && document.querySelector(`[data-list="${at}"] .cards`)
+  const cards = d.box ? d.box.closest('.some, .page') : at && document.querySelector(`[data-list="${at}"] .cards`)
   if (!cards) { since = now; return }
   const r = cards.getBoundingClientRect(), by = near(r.top, r.bottom, d.y)
   if (!by) since = now
@@ -88,7 +103,10 @@ function scroll(d: Hold, now: number) {
 
 /** What the others do when the card or list in the hand would go to another place. It looks at
  *  a list or the board before the page changes, and gives back what to do after. See aside.ts. */
-export const makeRoom: { in?: (box: HTMLElement, held: Drag) => () => void } = {}
+export const makeRoom: { in?: (box: HTMLElement, held: Drag | null) => () => void } = {}
+
+/** What only boards need, see arrange.ts. It loads later. */
+export const arrange: { where?: (box: HTMLElement, x: number, y: number) => Over; move?: (id: string, index: number) => void; key?: (e: KeyboardEvent, all: { id: string; name: string }[]) => string | undefined } = {}
 
 /** The cards and lists that slide to their place at the moment. */
 export const slides = new WeakMap<Element, Animation>()
@@ -106,6 +124,7 @@ export function place(el: Element) {
 }
 
 function where(d: Hold): Over | null {
+  if (d.box) return arrange.where?.(d.box, d.x, d.y) ?? null
   const cols = [...document.querySelectorAll<HTMLElement>('[data-list]')]
   if (d.kind === 'list') {
     let index = 0
@@ -159,7 +178,7 @@ function up() {
     return
   }
   // One render: the card leaves the hand and lands in the same frame.
-  if (o) { if (d.kind === 'card') { moveCard(d.board, d.id, o.list!, o.index, o.index < 0); if (o.index < 0) landed(o.list!) } else moveList(d.board, d.id, o.index) }
+  if (o) { if (d.kind === 'card') { moveCard(d.board, d.id, o.list!, o.index, o.index < 0); if (o.index < 0) landed(o.list!) } else if (d.box) arrange.move!(d.id, o.index); else moveList(d.board, d.id, o.index) }
   end()
 }
 
@@ -196,7 +215,7 @@ export function settle(list: string, after = 0) {
 export function cancel() { end() }
 
 function end() {
-  if (held?.live) settle(over.peek()?.list ?? held.id)
+  if (held?.live && !held.box) settle(over.peek()?.list ?? held.id)
   clearTimeout(timer)
   cancelAnimationFrame(frame)
   held = null
@@ -208,4 +227,5 @@ function end() {
   removeEventListener('pointercancel', cancel)
   removeEventListener('touchmove', still)
   removeEventListener('contextmenu', still)
+  removeEventListener('keydown', escape, true)
 }

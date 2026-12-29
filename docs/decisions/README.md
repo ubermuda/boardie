@@ -69,6 +69,7 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [PDR-027](pdr-027-links.md) | The server gets the title of a page that somebody links to |
 | [PDR-028](pdr-028-for-you.md) | "For you" has every card assigned to you, except in lists that mean done |
 | [PDR-029](pdr-029-leaving.md) | Everybody can download their data and delete their account |
+| [PDR-030](pdr-030-own-order-of-boards.md) | Each person has their own order of boards |
 
 ## When to write one
 

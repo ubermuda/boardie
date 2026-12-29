@@ -838,3 +838,7 @@ test "wide and high images" {
         try t.expectError(x[2], png(arena.allocator(), &b));
     }
 }
+
+test {
+    _ = @import("fuzz.zig");
+}

@@ -32,7 +32,7 @@ const oauth = @import("oauth.zig");
 const mcp = @import("mcp.zig");
 const upload = @import("upload.zig");
 const Body = @import("body").Body;
-const image = @import("image.zig");
+const image = @import("pictures");
 const Patient = @import("request").Patient;
 pub const Headers = @import("request").Headers;
 pub const Query = @import("request").Query;
@@ -2161,7 +2161,6 @@ test {
     _ = @import("copy.zig");
     _ = @import("sqlite.zig");
     _ = following;
-    _ = image;
     _ = @import("files.zig");
     _ = upload;
     _ = @import("old.zig");

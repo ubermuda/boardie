@@ -23,6 +23,11 @@ const mistakes = [
   ['request', 'fuzz the end of a request', 'scan.zig', 'if (std.mem.findPos(u8, got, line, "\\r\\n\\r\\n") != null) return .ready;', 'if (got.len > line) return .ready;'],
   ['request', 'fuzz forms', 'form.zig', 'at orelse (b.len + 1) -| mark.len;', 'at orelse b.len;'],
   ['request', 'fuzz broken forms', 'form.zig', ' and to + 1 < header.len and ', ' and '],
+  ['pictures', 'fuzz PNG', 'pictures.zig', 'if (at > b.len - 2) return null;', 'if (at > b.len) return null;'],
+  ['pictures', 'fuzz PNG', 'pictures.zig', '                if (x.data.len > 256) return error.BadImage;\n', ''],
+  ['pictures', 'fuzz GIF', 'pictures.zig', 'if (@as(usize, i) * 3 >= list.len)', 'if (@as(usize, i) * 3 > list.len)'],
+  ['pictures', 'fuzz GIF', 'pictures.zig', '                if (x > clear) return error.BadImage;\n', ''],
+  ['pictures', 'fuzz damaged pictures', 'pictures.zig', 'while (i + 9 <= b.len)', 'while (i + 4 <= b.len)'],
   ['outside', 'fuzz answers', 'fetch.zig', 'if (e == error.WriteFailed) error.TooLarge else e;', 'if (e == error.WriteFailed) unreachable else e;'],
   ['outside', 'fuzz titles in answers', 'titles.zig', 'else => return .{ .title = "" },\n        }', 'else => unreachable,\n        }'],
   ['outside', 'fuzz pages', 'page.zig', 'if (s.len > 2 and s[1] == \'#\')', 'if (s.len > 1 and s[1] == \'#\')'],
@@ -45,7 +50,7 @@ const look = async ([module, test, file, was, now]) => {
     })
     writeFileSync(path, text)
     const start = Date.now()
-    const zig = spawn('zig', ['build', `test-${module}`, `-Donly=${test}`, '--fuzz=1M'], { cwd: to })
+    const zig = spawn('zig', ['build', `test-${module}`, `-Donly=${test}`, `-Dlibraries=${join(here, '../out/libraries')}`, '--fuzz=1M'], { cwd: to })
     let said = ''
     for (const s of [zig.stdout, zig.stderr]) s.on('data', (x) => (said += x))
     await new Promise((ok) => zig.on('close', ok))

@@ -81,6 +81,8 @@ has fuzz tests in its `fuzz.zig`:
 - `address/`: `url.zig` reads addresses the way Go does. `network.zig` says which are private.
 - `body/`: reads what a request sends along, or an answer. The standard library's reader can be made to crash.
 - `request/`: the headers, address, and form of a request, where it ends, and how long it may take to come.
+- `pictures/`: makes small versions of pictures. PNG and GIF are read in Zig, and JPEG, WebP, and the colors in photos with
+  C libraries, whose paths the fuzzer can't see, so it damages the small pictures in `seeds/`.
 - `outside/`: asks other servers. `apart.zig` does that in a small process of its own for each question,
   so the server doesn't depend on what they answer. In it, `fetch.zig` has a time limit and no way into
   the private network, `titles.zig` asks a page that a card links to for its title, with the same rules as
@@ -107,7 +109,7 @@ The rest is in `src`:
 - `oauth.zig`: gives agents their codes and tokens.
 - `mcp.zig`: the protocol, and the descriptions of the tools, made from the types of their functions.
 - `description.zig`: what a program says about itself at its web address.
-- `files.zig`: attachments in a folder or S3. `image.zig`: previews.
+- `files.zig`: attachments in a folder or S3.
 - `storage.zig`: how much a team may store, added up in memory.
 - `beta.zig`: everything that only a hosted beta needs. The rest only knows it as a `Door`, as in Go.
 - `gravatar.zig`: the picture that somebody keeps at Gravatar.

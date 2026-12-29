@@ -4,10 +4,10 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
     const libraries: std.Build.LazyPath = .{ .cwd_relative = b.option([]const u8, "libraries", "Folder that the script called libraries fills") orelse "../out/libraries" };
-    const given = b.option([]const u8, "web", "Folder with the built web app") ;
+    const given = b.option([]const u8, "web", "Folder with the built web app");
 
     // Parts that know nothing of the rest, so they can be tested without it. Each is a folder in src.
-    const modules = parts(b, target, optimize);
+    const modules = parts(b, target, optimize, libraries);
     const web = given orelse {
         b.getInstallStep().dependOn(&b.addFail("say where the built web app is with -Dweb=folder").step);
         return;
@@ -23,14 +23,14 @@ pub fn build(b: *std.Build) void {
         .file = libraries.path(b, "sqlite/sqlite3/sqlite3.c"),
         // The same as in the Rust server.
         .flags = &.{
-            "-DSQLITE_CORE",                 "-DSQLITE_DEFAULT_FOREIGN_KEYS=1", "-DSQLITE_ENABLE_API_ARMOR",       "-DSQLITE_ENABLE_COLUMN_METADATA",
-            "-DSQLITE_ENABLE_DBSTAT_VTAB",   "-DSQLITE_ENABLE_FTS3",            "-DSQLITE_ENABLE_FTS3_PARENTHESIS", "-DSQLITE_ENABLE_FTS5",
-            "-DSQLITE_ENABLE_JSON1",         "-DSQLITE_ENABLE_LOAD_EXTENSION=1", "-DSQLITE_ENABLE_RTREE",           "-DSQLITE_ENABLE_STAT4",
-            "-DSQLITE_SOUNDEX",              "-DSQLITE_THREADSAFE=1",           "-DSQLITE_USE_URI",                "-DHAVE_USLEEP=1",
-            "-DHAVE_ISNAN",                  "-D_POSIX_THREAD_SAFE_FUNCTIONS",  "-DHAVE_LOCALTIME_R",              "-fno-sanitize=undefined",
+            "-DSQLITE_CORE",               "-DSQLITE_DEFAULT_FOREIGN_KEYS=1",  "-DSQLITE_ENABLE_API_ARMOR",        "-DSQLITE_ENABLE_COLUMN_METADATA",
+            "-DSQLITE_ENABLE_DBSTAT_VTAB", "-DSQLITE_ENABLE_FTS3",             "-DSQLITE_ENABLE_FTS3_PARENTHESIS", "-DSQLITE_ENABLE_FTS5",
+            "-DSQLITE_ENABLE_JSON1",       "-DSQLITE_ENABLE_LOAD_EXTENSION=1", "-DSQLITE_ENABLE_RTREE",            "-DSQLITE_ENABLE_STAT4",
+            "-DSQLITE_SOUNDEX",            "-DSQLITE_THREADSAFE=1",            "-DSQLITE_USE_URI",                 "-DHAVE_USLEEP=1",
+            "-DHAVE_ISNAN",                "-D_POSIX_THREAD_SAFE_FUNCTIONS",   "-DHAVE_LOCALTIME_R",               "-fno-sanitize=undefined",
         },
     });
-    images(b, m, libraries);
+    m.addCSourceFile(.{ .file = b.path("src/stat.c") });
     for (modules) |x| m.addImport(x.name, x.module);
     for ([_][]const u8{ "jpeg/LICENSE.md", "jpeg/README.ijg", "webp/COPYING", "webp/PATENTS", "lcms/LICENSE" }) |f| {
         m.addAnonymousImport(f, .{ .root_source_file = libraries.path(b, f) });
@@ -58,13 +58,14 @@ pub fn build(b: *std.Build) void {
 const Part = struct { name: []const u8, module: *std.Build.Module, tests: *std.Build.Step };
 
 /// Whoever reads something from outside has fuzz tests: zig build test-outside --fuzz=1M
-fn parts(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) []const Part {
+fn parts(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, libraries: std.Build.LazyPath) []const Part {
     const wanted = b.option([]const u8, "only", "Run only the tests with this in their name");
     const all = [_]struct { []const u8, []const []const u8 }{
         .{ "text", &.{} },
         .{ "address", &.{} },
         .{ "body", &.{} },
         .{ "request", &.{ "text", "address", "body" } },
+        .{ "pictures", &.{} },
         .{ "outside", &.{ "text", "address", "body" } },
     };
     // Only their tests use it.
@@ -79,6 +80,12 @@ fn parts(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.
             }
         }
         module.addImport("odd", odd);
+        if (std.mem.eql(u8, name, "pictures")) {
+            // The fuzzer can only follow what is written in Zig.
+            const c = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true, .strip = optimize != .debug, .fuzz = false });
+            images(b, c, libraries);
+            module.linkLibrary(b.addLibrary(.{ .name = "pictures", .root_module = c, .linkage = .static, .use_llvm = true }));
+        }
         // Zig's own compiler can't tell the fuzzer which paths were taken.
         const tests = b.addTest(.{ .name = name, .root_module = module, .use_llvm = true, .filters = if (wanted) |w| b.dupeStrings(&.{w}) else &.{} });
         const step = b.step(b.fmt("test-{s}", .{name}), b.fmt("Run the tests of src/{s}. With --fuzz=1M, also give each fuzz test a million odd inputs", .{name}));
@@ -121,31 +128,34 @@ fn images(b: *std.Build, m: *std.Build.Module, libraries: std.Build.LazyPath) vo
     const about = b.addConfigHeader(.{ .style = .{ .cmake = jpeg.path(b, "src/jversion.h.in") }, .include_path = "jversion.h" }, .{ .COPYRIGHT_YEAR = .@"1991-2026" });
     for ([_]*std.Build.Step.ConfigHeader{ config, internal, about }) |h| m.addConfigHeader(h);
     m.addIncludePath(jpeg.path(b, "src"));
-    m.addCSourceFiles(.{ .files = &.{ "src/image.c", "src/stat.c" } });
+    m.addCSourceFiles(.{ .files = &.{"src/pictures/image.c"} });
     m.addCSourceFiles(.{ .root = jpeg, .flags = &.{"-fno-sanitize=undefined"}, .files = &.{
-        "src/jcapimin.c", "src/wrapper/jcapistd-8.c", "src/wrapper/jcapistd-12.c", "src/wrapper/jcapistd-16.c",
-        "src/wrapper/jccoefct-8.c", "src/wrapper/jccoefct-12.c", "src/wrapper/jccolor-8.c", "src/wrapper/jccolor-12.c",
-        "src/wrapper/jccolor-16.c", "src/wrapper/jcdctmgr-8.c", "src/wrapper/jcdctmgr-12.c", "src/wrapper/jcdiffct-8.c",
-        "src/wrapper/jcdiffct-12.c", "src/wrapper/jcdiffct-16.c", "src/jchuff.c", "src/jcicc.c", "src/jcinit.c", "src/jclhuff.c",
-        "src/wrapper/jclossls-8.c", "src/wrapper/jclossls-12.c", "src/wrapper/jclossls-16.c", "src/wrapper/jcmainct-8.c",
-        "src/wrapper/jcmainct-12.c", "src/wrapper/jcmainct-16.c", "src/jcmarker.c", "src/jcmaster.c", "src/jcomapi.c",
-        "src/jcparam.c", "src/jcphuff.c", "src/wrapper/jcprepct-8.c", "src/wrapper/jcprepct-12.c", "src/wrapper/jcprepct-16.c",
-        "src/wrapper/jcsample-8.c", "src/wrapper/jcsample-12.c", "src/wrapper/jcsample-16.c", "src/jctrans.c", "src/jdapimin.c",
-        "src/wrapper/jdapistd-8.c", "src/wrapper/jdapistd-12.c", "src/wrapper/jdapistd-16.c", "src/jdatadst.c", "src/jdatasrc.c",
-        "src/wrapper/jdcoefct-8.c", "src/wrapper/jdcoefct-12.c", "src/wrapper/jdcolor-8.c", "src/wrapper/jdcolor-12.c",
-        "src/wrapper/jdcolor-16.c", "src/wrapper/jddctmgr-8.c", "src/wrapper/jddctmgr-12.c", "src/wrapper/jddiffct-8.c",
-        "src/wrapper/jddiffct-12.c", "src/wrapper/jddiffct-16.c", "src/jdhuff.c", "src/jdicc.c", "src/jdinput.c",
-        "src/jdlhuff.c", "src/wrapper/jdlossls-8.c", "src/wrapper/jdlossls-12.c", "src/wrapper/jdlossls-16.c",
-        "src/wrapper/jdmainct-8.c", "src/wrapper/jdmainct-12.c", "src/wrapper/jdmainct-16.c", "src/jdmarker.c", "src/jdmaster.c",
-        "src/wrapper/jdmerge-8.c", "src/wrapper/jdmerge-12.c", "src/jdphuff.c", "src/wrapper/jdpostct-8.c",
-        "src/wrapper/jdpostct-12.c", "src/wrapper/jdpostct-16.c", "src/wrapper/jdsample-8.c", "src/wrapper/jdsample-12.c",
-        "src/wrapper/jdsample-16.c", "src/jdtrans.c", "src/jerror.c", "src/jfdctflt.c", "src/wrapper/jfdctfst-8.c",
-        "src/wrapper/jfdctfst-12.c", "src/wrapper/jfdctint-8.c", "src/wrapper/jfdctint-12.c", "src/wrapper/jidctflt-8.c",
-        "src/wrapper/jidctflt-12.c", "src/wrapper/jidctfst-8.c", "src/wrapper/jidctfst-12.c", "src/wrapper/jidctint-8.c",
-        "src/wrapper/jidctint-12.c", "src/wrapper/jidctred-8.c", "src/wrapper/jidctred-12.c", "src/jmemmgr.c", "src/jmemnobs.c",
-        "src/jpeg_nbits.c", "src/wrapper/jquant1-8.c", "src/wrapper/jquant1-12.c", "src/wrapper/jquant2-8.c",
-        "src/wrapper/jquant2-12.c", "src/wrapper/jutils-8.c", "src/wrapper/jutils-12.c", "src/wrapper/jutils-16.c",
-        "src/jaricom.c", "src/jcarith.c", "src/jdarith.c",
+        "src/jcapimin.c",            "src/wrapper/jcapistd-8.c",  "src/wrapper/jcapistd-12.c", "src/wrapper/jcapistd-16.c",
+        "src/wrapper/jccoefct-8.c",  "src/wrapper/jccoefct-12.c", "src/wrapper/jccolor-8.c",   "src/wrapper/jccolor-12.c",
+        "src/wrapper/jccolor-16.c",  "src/wrapper/jcdctmgr-8.c",  "src/wrapper/jcdctmgr-12.c", "src/wrapper/jcdiffct-8.c",
+        "src/wrapper/jcdiffct-12.c", "src/wrapper/jcdiffct-16.c", "src/jchuff.c",              "src/jcicc.c",
+        "src/jcinit.c",              "src/jclhuff.c",             "src/wrapper/jclossls-8.c",  "src/wrapper/jclossls-12.c",
+        "src/wrapper/jclossls-16.c", "src/wrapper/jcmainct-8.c",  "src/wrapper/jcmainct-12.c", "src/wrapper/jcmainct-16.c",
+        "src/jcmarker.c",            "src/jcmaster.c",            "src/jcomapi.c",             "src/jcparam.c",
+        "src/jcphuff.c",             "src/wrapper/jcprepct-8.c",  "src/wrapper/jcprepct-12.c", "src/wrapper/jcprepct-16.c",
+        "src/wrapper/jcsample-8.c",  "src/wrapper/jcsample-12.c", "src/wrapper/jcsample-16.c", "src/jctrans.c",
+        "src/jdapimin.c",            "src/wrapper/jdapistd-8.c",  "src/wrapper/jdapistd-12.c", "src/wrapper/jdapistd-16.c",
+        "src/jdatadst.c",            "src/jdatasrc.c",            "src/wrapper/jdcoefct-8.c",  "src/wrapper/jdcoefct-12.c",
+        "src/wrapper/jdcolor-8.c",   "src/wrapper/jdcolor-12.c",  "src/wrapper/jdcolor-16.c",  "src/wrapper/jddctmgr-8.c",
+        "src/wrapper/jddctmgr-12.c", "src/wrapper/jddiffct-8.c",  "src/wrapper/jddiffct-12.c", "src/wrapper/jddiffct-16.c",
+        "src/jdhuff.c",              "src/jdicc.c",               "src/jdinput.c",             "src/jdlhuff.c",
+        "src/wrapper/jdlossls-8.c",  "src/wrapper/jdlossls-12.c", "src/wrapper/jdlossls-16.c", "src/wrapper/jdmainct-8.c",
+        "src/wrapper/jdmainct-12.c", "src/wrapper/jdmainct-16.c", "src/jdmarker.c",            "src/jdmaster.c",
+        "src/wrapper/jdmerge-8.c",   "src/wrapper/jdmerge-12.c",  "src/jdphuff.c",             "src/wrapper/jdpostct-8.c",
+        "src/wrapper/jdpostct-12.c", "src/wrapper/jdpostct-16.c", "src/wrapper/jdsample-8.c",  "src/wrapper/jdsample-12.c",
+        "src/wrapper/jdsample-16.c", "src/jdtrans.c",             "src/jerror.c",              "src/jfdctflt.c",
+        "src/wrapper/jfdctfst-8.c",  "src/wrapper/jfdctfst-12.c", "src/wrapper/jfdctint-8.c",  "src/wrapper/jfdctint-12.c",
+        "src/wrapper/jidctflt-8.c",  "src/wrapper/jidctflt-12.c", "src/wrapper/jidctfst-8.c",  "src/wrapper/jidctfst-12.c",
+        "src/wrapper/jidctint-8.c",  "src/wrapper/jidctint-12.c", "src/wrapper/jidctred-8.c",  "src/wrapper/jidctred-12.c",
+        "src/jmemmgr.c",             "src/jmemnobs.c",            "src/jpeg_nbits.c",          "src/wrapper/jquant1-8.c",
+        "src/wrapper/jquant1-12.c",  "src/wrapper/jquant2-8.c",   "src/wrapper/jquant2-12.c",  "src/wrapper/jutils-8.c",
+        "src/wrapper/jutils-12.c",   "src/wrapper/jutils-16.c",   "src/jaricom.c",             "src/jcarith.c",
+        "src/jdarith.c",
     } });
 
     // Only what reads an image.
@@ -153,27 +163,25 @@ fn images(b: *std.Build, m: *std.Build.Module, libraries: std.Build.LazyPath) vo
     m.addIncludePath(webp);
     m.addIncludePath(webp.path(b, "src"));
     m.addCSourceFiles(.{ .root = webp, .flags = &.{"-fno-sanitize=undefined"}, .files = &.{
-        "src/dec/alpha_dec.c", "src/dec/buffer_dec.c", "src/dec/frame_dec.c", "src/dec/idec_dec.c", "src/dec/io_dec.c",
-        "src/dec/quant_dec.c", "src/dec/tree_dec.c", "src/dec/vp8_dec.c", "src/dec/vp8l_dec.c", "src/dec/webp_dec.c",
-        "src/dsp/alpha_processing.c", "src/dsp/alpha_processing_neon.c", "src/dsp/alpha_processing_sse2.c",
-        "src/dsp/alpha_processing_sse41.c", "src/dsp/cpu.c", "src/dsp/dec.c", "src/dsp/dec_clip_tables.c", "src/dsp/dec_neon.c",
-        "src/dsp/dec_sse2.c", "src/dsp/dec_sse41.c", "src/dsp/filters.c", "src/dsp/filters_neon.c", "src/dsp/filters_sse2.c",
-        "src/dsp/lossless.c", "src/dsp/lossless_avx2.c", "src/dsp/lossless_neon.c", "src/dsp/lossless_sse2.c",
-        "src/dsp/lossless_sse41.c", "src/dsp/rescaler.c", "src/dsp/rescaler_neon.c", "src/dsp/rescaler_sse2.c",
-        "src/dsp/upsampling.c", "src/dsp/upsampling_neon.c", "src/dsp/upsampling_sse2.c", "src/dsp/upsampling_sse41.c",
-        "src/dsp/yuv.c", "src/dsp/yuv_neon.c", "src/dsp/yuv_sse2.c", "src/dsp/yuv_sse41.c", "src/utils/bit_reader_utils.c",
-        "src/utils/color_cache_utils.c", "src/utils/filters_utils.c", "src/utils/huffman_utils.c", "src/utils/palette.c",
-        "src/utils/quant_levels_dec_utils.c", "src/utils/random_utils.c", "src/utils/rescaler_utils.c",
-        "src/utils/thread_utils.c", "src/utils/utils.c",
+        "src/dec/alpha_dec.c",           "src/dec/buffer_dec.c",            "src/dec/frame_dec.c",             "src/dec/idec_dec.c",               "src/dec/io_dec.c",
+        "src/dec/quant_dec.c",           "src/dec/tree_dec.c",              "src/dec/vp8_dec.c",               "src/dec/vp8l_dec.c",               "src/dec/webp_dec.c",
+        "src/dsp/alpha_processing.c",    "src/dsp/alpha_processing_neon.c", "src/dsp/alpha_processing_sse2.c", "src/dsp/alpha_processing_sse41.c", "src/dsp/cpu.c",
+        "src/dsp/dec.c",                 "src/dsp/dec_clip_tables.c",       "src/dsp/dec_neon.c",              "src/dsp/dec_sse2.c",               "src/dsp/dec_sse41.c",
+        "src/dsp/filters.c",             "src/dsp/filters_neon.c",          "src/dsp/filters_sse2.c",          "src/dsp/lossless.c",               "src/dsp/lossless_avx2.c",
+        "src/dsp/lossless_neon.c",       "src/dsp/lossless_sse2.c",         "src/dsp/lossless_sse41.c",        "src/dsp/rescaler.c",               "src/dsp/rescaler_neon.c",
+        "src/dsp/rescaler_sse2.c",       "src/dsp/upsampling.c",            "src/dsp/upsampling_neon.c",       "src/dsp/upsampling_sse2.c",        "src/dsp/upsampling_sse41.c",
+        "src/dsp/yuv.c",                 "src/dsp/yuv_neon.c",              "src/dsp/yuv_sse2.c",              "src/dsp/yuv_sse41.c",              "src/utils/bit_reader_utils.c",
+        "src/utils/color_cache_utils.c", "src/utils/filters_utils.c",       "src/utils/huffman_utils.c",       "src/utils/palette.c",              "src/utils/quant_levels_dec_utils.c",
+        "src/utils/random_utils.c",      "src/utils/rescaler_utils.c",      "src/utils/thread_utils.c",        "src/utils/utils.c",
     } });
 
     const lcms = libraries.path(b, "lcms");
     m.addIncludePath(lcms.path(b, "include"));
     m.addCSourceFiles(.{ .root = lcms, .flags = &.{ "-fno-sanitize=undefined", "-DCMS_NO_REGISTER_KEYWORD" }, .files = &.{
-        "src/cmsalpha.c", "src/cmscam02.c", "src/cmscgats.c", "src/cmscnvrt.c", "src/cmserr.c", "src/cmsgamma.c", "src/cmsgmt.c",
-        "src/cmshalf.c", "src/cmsintrp.c", "src/cmsio0.c", "src/cmsio1.c", "src/cmslut.c", "src/cmsmd5.c", "src/cmsmtrx.c",
-        "src/cmsnamed.c", "src/cmsopt.c", "src/cmspack.c", "src/cmspcs.c", "src/cmsplugin.c", "src/cmsps2.c", "src/cmssamp.c",
-        "src/cmssm.c", "src/cmstypes.c", "src/cmsvirt.c", "src/cmswtpnt.c", "src/cmsxform.c",
+        "src/cmsalpha.c", "src/cmscam02.c", "src/cmscgats.c", "src/cmscnvrt.c", "src/cmserr.c",    "src/cmsgamma.c", "src/cmsgmt.c",
+        "src/cmshalf.c",  "src/cmsintrp.c", "src/cmsio0.c",   "src/cmsio1.c",   "src/cmslut.c",    "src/cmsmd5.c",   "src/cmsmtrx.c",
+        "src/cmsnamed.c", "src/cmsopt.c",   "src/cmspack.c",  "src/cmspcs.c",   "src/cmsplugin.c", "src/cmsps2.c",   "src/cmssamp.c",
+        "src/cmssm.c",    "src/cmstypes.c", "src/cmsvirt.c",  "src/cmswtpnt.c", "src/cmsxform.c",
     } });
 }
 

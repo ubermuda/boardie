@@ -88,15 +88,14 @@ the [Actions page](https://github.com/ubermuda/boardie/actions/workflows/release
 
 ## Checks before and after the transition
 
-No existing release check is removed or given a success fallback. The two reserved Go
-jobs are unchanged. The workflow still publishes nothing unless its required checks pass.
+No existing release check is removed or given a success fallback. The workflow still publishes nothing unless its required checks pass.
 
 | Check before | Check after |
 | --- | --- |
-| Web type regeneration and committed types, TypeScript, unit tests, production build, download-size limits | Unchanged in `scripts/check` |
-| Go formatting, sqlc diff, generated OpenAPI comparison, vet, license notices | Unchanged in `scripts/check` |
-| Go internal tests, demo vet/tests, SQLite app/admin tests, PostgreSQL and SQLite command speed tests | Unchanged in `scripts/check` |
-| PostgreSQL 15, 16, 17, 19 internal tests (18 in the main job) | Unchanged reserved PostgreSQL job |
+| Web type regeneration and committed types, TypeScript, unit tests, production build, download-size limits | Run by `scripts/check web` |
+| Go formatting, sqlc diff, generated OpenAPI comparison, vet, license notices | `scripts/check code` parses Go output separately. Zig checks the hand-edited API routes, and the web job checks generated types. |
+| Go internal tests, demo vet/tests, SQLite app/admin tests, PostgreSQL and SQLite command speed tests | Run by `scripts/check code`, `server`, `sqlite`, and `speed` |
+| PostgreSQL 15 through 19 internal tests | One job per version |
 | Zig unit tests and fuzz seeds | Same, plus bidirectional OpenAPI route coverage |
 | Go/Zig answer, event, and database comparison | Same comparison against the recorded Go fixture; no running Go reference |
 | First-password races (`moment`) | Unchanged |

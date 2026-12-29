@@ -10,7 +10,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   check:
-    name: Everything in just check
+    name: Check ${{ matrix.parts }}
+    strategy:
+      fail-fast: false
+      matrix: { parts: [web code, sqlite, speed] }
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -23,7 +26,8 @@ jobs:
           path: ${{ runner.temp }}/go
           key: go-${{ github.job }}-${{ hashFiles('go.sum') }}
       - run: echo "BOARDIE_GO_CACHE=$RUNNER_TEMP/go" >>"$GITHUB_ENV"
-      - run: scripts/check
+      - run: scripts/check $PARTS
+        env: { PARTS: "${{ matrix.parts }}" }
 
   postgres:
     name: PostgreSQL ${{ matrix.version }}
@@ -31,7 +35,7 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix: { version: [15, 16, 17, 19] } # 18 is in the job above
+      matrix: { version: [15, 16, 17, 18, 19] }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -42,9 +46,7 @@ jobs:
           path: ${{ runner.temp }}/go
           key: go-${{ github.job }}-${{ hashFiles('go.sum') }}
       - run: echo "BOARDIE_GO_CACHE=$RUNNER_TEMP/go" >>"$GITHUB_ENV"
-      - run: npm ci --no-audit --no-fund && npm run -s build
-        working-directory: web
-      - run: scripts/go test ./internal/...
+      - run: scripts/check server
         env: { BOARDIE_TEST_POSTGRES: "postgres:${{ matrix.version }}-alpine" }
 
   zig:

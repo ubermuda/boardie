@@ -27,6 +27,10 @@ when, and with which number: never create a version tag on your own.
 
 ## Commands
 
+While working, select parts with `just check web code` (includes the demo), `just check server` (PostgreSQL),
+`just check sqlite`, or `just check speed`. Go embeds the web app, so each
+selection builds it once. Run `just check` before opening the pull request.
+
 Only Docker, Node, and `just` are needed. Go runs in a container through `scripts/go`.
 `just` lists every command.
 
@@ -78,8 +82,7 @@ a place out is a choice: say which and why in the pull request.
   the keyboard and its list of shortcuts (`shortcuts.tsx`), light and dark, and the loading,
   success, and offline states in `DESIGN.md`.
 - **API**: add the operation to Zig's route table and edit `web/openapi.json` by hand.
-  Run the route coverage test and `npm run types` in `web/`. The Go OpenAPI comparison
-  in the reserved check still needs to be retired on the separate gate branch.
+  Run `scripts/servers scripts/check-zig.mjs own` for route coverage and `npm run types` in `web/`.
 - **MCP** (the Zig server's `mcp.zig`): the tool, what it answers, and the descriptions that
   agents read.
 - **Command line** (`internal/cli`): the command, its help, and `--json`.

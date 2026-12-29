@@ -235,6 +235,8 @@ fn signed(r: R, algorithm: Algorithm, key: Key, message: []const u8, signature: 
 fn withRsa(r: R, key: Key, message: []const u8, signature: []const u8, comptime Signature: type, comptime Hash: type) !void {
     if (!eql(u8, key.kty, "RSA")) return error.WrongKey;
     const n = std.mem.trimStart(u8, try decoded(r, key.n), &.{0});
+    // The standard library stops the program at one bit more than whole bytes. No real key has that size.
+    if (n.len > 0 and n[0] == 1) return error.WrongKey;
     const public: rsa.PublicKey = try .fromBytes(try decoded(r, key.e), n);
     switch (n.len) {
         inline 256, 384, 512 => |size| {

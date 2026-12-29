@@ -34,8 +34,8 @@ const keep_trash = 30 * day;
 const small_end = ".preview.jpg";
 /// What a file and a preview take besides the size of the file. The disk gives out blocks of 4 KB, and most
 /// previews are smaller than this.
-const per_file = 4 << 10;
-const per_preview = 32 << 10;
+pub const per_file = 4 << 10;
+pub const per_preview = 32 << 10;
 
 /// An attachment, and where its file is.
 pub const Kept = struct { about: m.Attachment, key: []const u8 };

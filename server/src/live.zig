@@ -110,6 +110,7 @@ pub const Hub = struct {
     }
 
     pub fn ring(h: *Hub) void {
+        if (@import("builtin").os.tag != .linux or h.bell < 0) return; // No live connections in the admin program.
         const one: u64 = 1;
         _ = linux.write(h.bell, std.mem.asBytes(&one), 8);
     }

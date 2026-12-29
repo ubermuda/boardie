@@ -88,7 +88,7 @@ const wheels = {
 }
 
 /** The path of Zig 0.17.1, which is downloaded the first time. */
-function zig() {
+export function zig() {
   const folder = join(cache, 'zig-0.17.1'), program = join(folder, 'ziglang/zig')
   if (existsSync(program)) return program
   if (!wheels[process.arch]) throw new Error(`There is no Zig here for ${process.arch}.`)

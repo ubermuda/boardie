@@ -9,6 +9,9 @@ concurrency:
   group: check-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  admin:
+    uses: ./.github/workflows/check-admin.yml
+
   check:
     name: Web and static checks
     runs-on: ubuntu-24.04

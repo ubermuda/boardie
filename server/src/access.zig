@@ -292,7 +292,7 @@ pub const Access = struct {
     // People
 
     /// What people can pick. The web app has a light and a dark version of each.
-    const person_colors = [_][]const u8{ "blue", "rose", "green", "violet", "teal", "orange", "amber", "lime" };
+    pub const person_colors = [_][]const u8{ "blue", "rose", "green", "violet", "teal", "orange", "amber", "lime" };
     pub const PersonColor = enum { blue, rose, green, violet, teal, orange, amber, lime };
     pub const Face = struct { name: []const u8, color: ?PersonColor = null };
     pub const FacePatch = struct { name: ?[]const u8 = null, color: ?PersonColor = null, recap: ?bool = null };
@@ -431,12 +431,12 @@ pub const Access = struct {
 
     /// No code when it was sent to them.
     pub const Invited = struct { person: store.Person, code: ?[]const u8 };
-    const invite_time = 7 * 86_400;
+    pub const invite_time = 7 * 86_400;
     /// How long the address of an invite stays after it ran out.
     const keep_invites = 30 * 86_400;
 
     /// A code such as h7Qw-2mXv-9Rk4-tB81, without the letters and digits that are easy to mix up.
-    fn newInvite(r: R) E![]const u8 {
+    pub fn newInvite(r: R) E![]const u8 {
         const letters = "23456789abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ";
         const out = try r.a.alloc(u8, 19);
         for (out, 0..) |*o, i| o.* = if (i % 5 == 4) '-' else letter: while (true) {
@@ -679,7 +679,7 @@ pub const Access = struct {
         try tellGone(t, p);
     }
 
-    fn tellGone(t: *Tx, p: store.Person) E!void {
+    pub fn tellGone(t: *Tx, p: store.Person) E!void {
         var w = t.begin("person.removed");
         try w.gone("person", p.ref.id);
         try w.save();

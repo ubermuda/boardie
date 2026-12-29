@@ -39,7 +39,7 @@ aboutToMove.tell = (id, list) => {
   const el = cardEl(id), place = el ?? document.querySelector<HTMLElement>(`[data-list="${list}"][data-shut]`)
   if (!place) return
   const prev = el && near(el, 'previousElementSibling')
-  starts.set(id, { from: flights.get(id)?.now ?? spot(place), el, box: el?.parentElement ?? null, next: el && near(el, 'nextElementSibling'), prev, edge: !!prev && !seen(prev, el!.parentElement!), at: performance.now() })
+  starts.set(id, { from: flights.get(id)?.now ?? spot(place), el, box: el?.parentElement ?? null, next: el && near(el, 'nextElementSibling'), prev, edge: !!prev && !seen(prev, el!.parentElement!, 8), at: performance.now() })
 }
 
 export const forget = () => { starts.clear(); for (const f of [...flights.values()]) f.stop() }
@@ -76,10 +76,10 @@ function shutHome(id: string) {
   return list ? document.querySelector<HTMLElement>(`[data-list="${list}"][data-shut]`) : null
 }
 
-const seen = (el: Element, box: Element) => {
+const seen = (el: Element, box: Element, least = 0) => {
   if (box.scrollHeight <= box.clientHeight + 1) return true
   const r = el.getBoundingClientRect(), b = box.getBoundingClientRect()
-  return r.bottom > b.top && r.top < b.bottom
+  return r.bottom > b.top + least && r.top < b.bottom
 }
 
 function fly(id: string, s: Start, to: HTMLElement, el: HTMLElement | null) {

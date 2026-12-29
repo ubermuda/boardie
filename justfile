@@ -11,10 +11,9 @@ default:
 check:
     scripts/check
 
-# Rebuild the files made from the database queries and the API
+# Rebuild the files made from the database queries; edit web/openapi.json by hand
 generate:
     docker run --rm -v "$PWD":/src -w /src "$(scripts/image sqlc)" generate
-    scripts/go run ./cmd/boardie openapi > web/openapi.json
 
 # Look for known vulnerabilities, here and in the last published version. Runs every week on GitHub
 vulnerabilities *part:

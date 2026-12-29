@@ -1,7 +1,9 @@
 # CLAUDE.md
 
 Boardie: a small, fast, self-hosted kanban board for a few people and their agents.
-Go server, TypeScript web app, PostgreSQL or SQLite, AGPL.
+Zig server, TypeScript web app, PostgreSQL or SQLite, AGPL. After 0.24.0, new server
+features go only in Zig. The Go server remains for native builds and compatibility
+tests; the CLI, demo, and beta admin program stay in Go. See `docs/server.md`.
 
 - `docs/decisions` has a short record for each choice that the code can't explain. Look
   through the list in its `README.md` before changing how something works. What the owner
@@ -40,7 +42,7 @@ SQLite with `BOARDIE_TEST_DATABASE=sqlite just test ./internal/app`.
 the functions that read text (`fuzz/README.md`). Run them after a change to what the server
 accepts: they read the API and the MCP tools themselves, so new ones are included.
 
-## How the server is built
+## How the retained Go programs are built
 
 - `internal/core`: IDs, errors, actors, events, and the interfaces modules share.
 - `internal/boards`, `attachments`, `access`, `live`, `updates`: the modules. Each
@@ -74,9 +76,10 @@ a place out is a choice: say which and why in the pull request.
 - **Web** (`web/src`): computer and phone, where there is no hover or right click. Also
   the keyboard and its list of shortcuts (`shortcuts.tsx`), light and dark, and the loading,
   success, and offline states in `DESIGN.md`.
-- **API** (`internal/api`): the descriptions there become the reference at `/api`. Run
-  `just generate` and `npm run types` in `web/`.
-- **MCP** (`internal/mcpserver`): the tool, what it answers, and the descriptions that
+- **API**: add the operation to Zig's route table and edit `web/openapi.json` by hand.
+  Run the route coverage test and `npm run types` in `web/`. The Go OpenAPI comparison
+  in the reserved check still needs to be retired on the separate gate branch.
+- **MCP** (the Zig server's `mcp.zig`): the tool, what it answers, and the descriptions that
   agents read.
 - **Command line** (`internal/cli`): the command, its help, and `--json`.
 - **Guides for agents**: `/agents.md` (`internal/api/agents.md`), the skill

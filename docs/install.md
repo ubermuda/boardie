@@ -62,7 +62,8 @@ mount a volume there.
 
 ### Without Docker
 
-`just build` makes one program for this computer's system in `./bin/boardie`, with the
+The Zig server runs on Linux. For a native Mac or Windows install, the retained Go
+server is still available. `just build` makes one program for this computer's system in `./bin/boardie`, with the
 web app inside. It needs `BOARDIE_URL`, `BOARDIE_DATABASE_URL`, and `BOARDIE_FILES`. With
 `BOARDIE_DATABASE_URL=sqlite:/path/to/boardie.db` it needs no other program.
 

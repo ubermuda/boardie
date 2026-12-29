@@ -7,18 +7,19 @@ cd "$(dirname "$0")/.." || exit 1
 if [ ! -f internal/web/dist/index.html ]; then
 	(cd web && { [ -d node_modules ] || npm ci --no-audit --no-fund; } && npm run -s build) || exit 1
 fi
-docker build -q -t boardie-servers - >/dev/null <<END || exit 1
+docker build -q -t zigmain-servers - >/dev/null <<END || exit 1
 FROM $(scripts/image server) AS go
 FROM $(scripts/image web)
 RUN apk add --no-cache curl git libpq postgresql18 postgresql18-client unzip && git config --system safe.directory '*'
 COPY --from=go /usr/local/go /usr/local/go
 ENV PATH=/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin GOTOOLCHAIN=local
 END
-mod=boardie-gomod cache=boardie-gocache
+mod=zigmain-gomod cache=zigmain-gocache
 if [ -n "${BOARDIE_GO_CACHE:-}" ]; then mod=$BOARDIE_GO_CACHE/mod cache=$BOARDIE_GO_CACHE/build; fi
 # What the script writes is in the folder itself, so results stay.
 [ -t 1 ] && tty=-t
-exec docker run --rm -i ${tty:-} --init --network host \
+exec docker run --rm -i ${tty:-} --name "zigmain-servers-$$" --init \
 	-v "$mod":/root/go/pkg/mod -v "$cache":/root/.cache/go-build \
-	-v boardie-servers:/servers -e BOARDIE_SERVERS=/servers \
-	-v "$PWD":/src -w /src boardie-servers node "$@"
+	-v zigmain-servers:/servers -e BOARDIE_SERVERS=/servers \
+	-e BOARDIE_ANSWERS \
+	-v "$PWD":/src -w /src zigmain-servers node "$@"

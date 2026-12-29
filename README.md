@@ -250,7 +250,9 @@ just dev      # http://localhost:8090, with a database of its own
 just check    # everything that must pass before a merge
 ```
 
-The server is written in Go and the web app in TypeScript with Preact.
+The server is written in Zig and the web app in TypeScript with Preact. See
+[the server guide](docs/server.md). The Go server remains available for native builds;
+the command line tool, demo, and beta admin program also remain in Go.
 [CLAUDE.md](CLAUDE.md) explains how the code is organized, [DESIGN.md](DESIGN.md) how
 things look and behave, and [docs/decisions](docs/decisions/README.md) what was decided
 and why.

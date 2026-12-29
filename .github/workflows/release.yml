@@ -1,4 +1,4 @@
-# Pushing a tag such as v1.2.3 publishes the image, the command line tool and a
+# Pushing a tag on main, such as v1.2.3, publishes the image, the command line tool and a
 # release. Started by hand, or by a pull request that changes how this works, it
 # builds the same things and publishes nothing.
 name: Release
@@ -14,7 +14,18 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  source:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false }
+      - name: Release commits belong to main
+        if: github.event_name == 'push'
+        run: git merge-base --is-ancestor HEAD origin/main
+
   check:
+    needs: source
     if: github.event_name != 'pull_request' # runs on its own there
     uses: ./.github/workflows/check.yml
 

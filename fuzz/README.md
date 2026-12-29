@@ -3,15 +3,15 @@
 They send random and broken input to a running server, and check that it copes.
 
 ```sh
-just fuzz                            # the Go server, for a minute
+just fuzz                            # the Zig server, for a minute
 just fuzz zig --seconds 600          # the Zig server, for 10 minutes
 just fuzz both                       # the same to both, and compares their answers
 just fuzz go uploads links           # only some parts
 just fuzz-code                       # the functions that read text, without a server
 ```
 
-Only Docker, Node, and `just` are needed. The Zig server comes from the newest commit of the
-branch `zig-server`, and building it takes a few minutes the first time.
+Only Docker, Node, and `just` are needed. The Zig server comes from this checkout,
+and building it takes a few minutes the first time.
 `BOARDIE_ZIG_SOURCE` takes a folder with another version of it. That has to be without the
 container, on Linux: `node fuzz/run.mjs zig`.
 

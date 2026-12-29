@@ -15,7 +15,6 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 
 | | Decision |
 |---|---|
-| [ADR-002](adr-002-go-server.md) | The server is written in Go |
 | [ADR-003](adr-003-one-implementation.md) | Each feature is written once, in a module |
 | [ADR-004](adr-004-push-and-optimistic.md) | The server pushes, and changes show at once |
 | [ADR-005](adr-005-skill-at-running-version.md) | The skill is a file in the repository, linked at the running version |
@@ -40,6 +39,8 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [ADR-025](adr-025-emailed-invites.md) | Boardie can email invites, ask people to agree to terms, and keep a waiting list |
 | [ADR-026](adr-026-admin-page.md) | The admin page for the hosted beta is a separate program |
 | [ADR-027](adr-027-first-download.md) | The first download has only what the first screen needs |
+
+| [ADR-028](adr-028-zig-server.md) | New server features are written only in Zig after 0.24.0 |
 
 ## Product
 

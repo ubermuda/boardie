@@ -23,13 +23,13 @@ else
 	docker compose create app
 	docker compose stop app
 	# This also checks the whole copy before it replaces anything.
-	docker compose run --rm -T app restore <"$database"
+	docker compose run --rm --name "${COMPOSE_PROJECT_NAME:-boardie}-restore-$$" -T app restore <"$database"
 fi
 docker compose create app
 # Nothing can be copied next to the folder in the app itself, because it can only write to
 # its volumes. This one has the same volumes, and never starts.
 app=$(docker compose ps -aq app)
-copy=$(docker create --volumes-from "$app" "$(docker inspect -f '{{.Image}}' "$app")")
+copy=$(docker create --name "${COMPOSE_PROJECT_NAME:-boardie}-copy-$$" --volumes-from "$app" "$(docker inspect -f '{{.Image}}' "$app")")
 trap 'docker rm "$copy" >/dev/null' EXIT
 docker cp -a - "$copy":/data <"$from/files.tar"
 docker compose up -d --wait

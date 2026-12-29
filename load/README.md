@@ -1,11 +1,11 @@
 # Load tests
 
 They start a server, fill it with boards, and put it under load. Every test works with the Go
-server and with the experimental one in Zig, on SQLite or PostgreSQL. Only Docker, Node, and
+server and with the Zig server, on SQLite or PostgreSQL. Only Docker, Node, and
 `just` are needed.
 
 ```sh
-just load short --against last      # before a release: the Go server next to the last release
+just load short --against last      # before a release: the Zig server next to the last release
 just load short both                # both servers next to each other
 just load both                      # everything, about 35 minutes
 just load growth zig --minutes 60   # one test

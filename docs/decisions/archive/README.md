@@ -5,6 +5,7 @@ The current ones are in [the list](../README.md).
 
 | | Decision | Replaced by |
 |---|---|---|
+| [ADR-002](adr-002-go-server.md) | The server is written in Go | [ADR-028](../adr-028-zig-server.md) |
 | [ADR-001](adr-001-postgresql-only.md) | PostgreSQL is the only database | [ADR-006](../adr-006-sqlite-too.md) |
 | [ADR-017](adr-017-room-for-large-answers.md) | Large answers share a fixed part of the memory | [ADR-021](../adr-021-a-share-for-each-person.md) |
 | [PDR-001](pdr-001-one-person.md) | One person and their agents | [PDR-021](../pdr-021-several-people.md) |

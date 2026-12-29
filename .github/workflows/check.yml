@@ -53,7 +53,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix: { parts: [own same moment answers, broken, sqlite, postgres] }
+      matrix: { parts: [own same moment answers assets, broken shares, sqlite, postgres two] }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -64,7 +64,7 @@ jobs:
 
   # The image is made for both kinds of processors on one of them, so it also has to run on the other.
   arm:
-    name: Install on ARM
+    name: Zig tests and install on ARM
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:
@@ -72,6 +72,7 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 26 }
+      - run: scripts/servers scripts/check-zig.mjs own
       - run: scripts/check-install
 
   install:
@@ -84,3 +85,14 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 26 }
       - run: scripts/check-install
+
+  update:
+    name: Update from the last Go release and restore both databases
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 26 }
+      - run: node scripts/check-update.mjs v0.24.0

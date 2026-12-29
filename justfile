@@ -19,9 +19,21 @@ generate:
 vulnerabilities *part:
     scripts/vulnerabilities {{part}}
 
-# Run Go tests, for example: just test ./internal/app -run TestAgents
-test *args="./...":
-    scripts/go test {{args}}
+# Run the Zig server tests, or select parts such as own, sqlite, postgres, or broken
+test *parts:
+    scripts/servers scripts/check-zig.mjs {{parts}}
+
+# Test and compile the Zig CLI
+test-cli:
+    scripts/servers scripts/cli.mjs check
+
+# Run the admin suite on SQLite and PostgreSQL
+test-admin:
+    scripts/servers scripts/admin.mjs test
+
+# Compile the demo and run its Zig tests
+test-demo:
+    docker run --rm -v "$PWD/demo:/src" -v boardie-demo-zig:/root/.cache/zig "$(docker build -q --target compiler demo)" ./build
 
 # Put a server under load, for example: just load short --against last. See load/README.md
 load *args:
@@ -34,8 +46,7 @@ fuzz *args:
 # Give random text to the functions that read it, without a server
 fuzz-code seconds="20":
     cd web && ([ -d node_modules ] || npm ci --no-audit --no-fund) && FUZZ_SEED=$(date +%s) FUZZ_ROUNDS=5000 npx vitest run src/fuzz.test.ts
-    scripts/go test ./internal/boards -run '^$' -fuzz '^FuzzExcerpt$' -fuzztime {{seconds}}s
-    scripts/go test ./internal/boards -run '^$' -fuzz '^FuzzCode$' -fuzztime {{seconds}}s
+    scripts/servers scripts/fuzz-rules.mjs {{seconds}}
 
 # Build the web app into the server
 web:

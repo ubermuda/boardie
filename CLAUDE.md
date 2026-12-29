@@ -28,7 +28,7 @@ when, and with which number: never create a version tag on your own.
 
 Use `just check web` or `just check code` for web or static checks.
 Run `just check` before opening the pull request. For server changes select
-parts with `scripts/servers scripts/check-zig.mjs own sqlite postgres`.
+parts with `just test own sqlite postgres`. Run `just test-cli`, `just test-admin`, or `just test-demo` for the other programs.
 
 Only Docker, Node, and `just` are needed. Go runs in a container through `scripts/go`.
 `just` lists every command.

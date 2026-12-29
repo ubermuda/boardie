@@ -5,7 +5,7 @@ import { signal, useComputed } from '@preact/signals'
 import { Clock, Eye } from 'lucide'
 import { archiveCard, createCard, createList, moveCard, renameCard, updateList } from './actions'
 import { cardContext, cardMenu, held, menuAt } from './cardmenu'
-import { cancel, drag, dropped, ghost, missed, over, press } from './drag'
+import { cancel, drag, dropped, missed, over, press } from './drag'
 import { kept } from './drafts'
 import { fold, settle } from './folds'
 import { isTyping, letters } from './keyboard'
@@ -72,7 +72,6 @@ function useRoom(most: number, all: boolean): number {
 
 function Lists({ b }: { b: ShownBoard }) {
   const d = drag.value
-  const small = useComputed(() => drag.value?.kind === 'card' && (over.value?.index ?? 0) < 0).value
   const hole = useComputed(() => drag.value?.kind === 'list' ? over.value?.index ?? -1 : -1).value
   const out: JSX.Element[] = []
   let at = 0
@@ -86,7 +85,7 @@ function Lists({ b }: { b: ShownBoard }) {
   before.current = lists
   useEffect(() => settle(b.board.id, b.lists), [b])
   // What is in the hand can be archived by somebody else.
-  const lost = !!d && (d.kind === 'list' ? !b.lists.some((l) => l.id === d.id) : ![...b.cards.values()].some((cs) => cs.some((c) => c.id === d.id)))
+  const lost = !!d && !d.box && (d.kind === 'list' ? !b.lists.some((l) => l.id === d.id) : ![...b.cards.values()].some((cs) => cs.some((c) => c.id === d.id)))
   useEffect(() => { if (lost) { toast(`${d!.title} was archived meanwhile`, 'archived'); cancel() } }, [lost])
   const space = () => <div key="hole" class="hole" style={`width:${d!.w}px;height:${Math.min(d!.h, 260)}px`} />
   for (const l of lists) {
@@ -102,7 +101,6 @@ function Lists({ b }: { b: ShownBoard }) {
     <>
       <Row lists={lists} hole={hole}>{out}{!reads() && <AddList board={b.board.id} />}</Row>
       <OpenMenu b={b} rename={(id) => { if (canEdit()) renaming.value = id }} follow={(id) => { wantFocus = id }} />
-      {d && <div class={'ghost' + (small ? ' small' : '')} ref={(el) => { ghost.el = el }} style={`width:${d.w}px`}>{d.title}</div>}
     </>
   )
 }
@@ -290,7 +288,6 @@ export function BoardPeople({ id }: { id: string }) {
 /* Keyboard */
 
 function keys(e: KeyboardEvent, id: string) {
-  if (e.key === 'Escape' && drag.peek()) return cancel()
   const t = e.target as HTMLElement
   if (isTyping(e) || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('dialog[open]')) return
   const b = shownBoard(id).peek()

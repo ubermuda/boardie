@@ -45,7 +45,7 @@ func (s *Server) boardRoutes(api huma.API) {
 	b := func() *boards.Service { return s.Boards }
 
 	// Boards
-	add(api, operation("GET", "/boards", "list-boards", inBoards, "List boards", "Boards that are not archived, oldest first."),
+	add(api, operation("GET", "/boards", "list-boards", inBoards, "List boards", "Boards that are not archived, in the order that you gave them. Those you haven’t placed come last, oldest first."),
 		func(ctx context.Context, _ *none) ([]boards.BoardSummary, error) { return b().Boards(ctx) })
 	add(api, operation("POST", "/boards", "create-board", inBoards, "Create a board", "It starts with the lists To do, Doing and Done, unless you name others. Done then shows only its last 20 cards."),
 		func(ctx context.Context, in *struct {
@@ -104,6 +104,13 @@ func (s *Server) boardRoutes(api huma.API) {
 			}
 		}) (boards.Board, error) {
 			return b().UpdateBoard(ctx, in.ID, boards.BoardPatch(in.Body))
+		})
+	do(api, operation("POST", "/boards/{id}/move", "move-board", inBoards, "Move a board among yours", "Everyone has their own order, which is the same on all their devices. It changes nothing for the others on the board, so being able to see it is enough. For an agent or script, it is the order of whoever connected it."),
+		func(ctx context.Context, in *struct {
+			ByBoard
+			Body Placement
+		}) error {
+			return b().MoveBoard(ctx, in.ID, in.Body.to())
 		})
 	do(api, operation("POST", "/boards/{id}/archive", "archive-board", inArch, "Archive a board", ""),
 		func(ctx context.Context, in *ByBoard) error { return b().ArchiveBoard(ctx, in.ID) })

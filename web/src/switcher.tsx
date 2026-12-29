@@ -6,8 +6,9 @@ import { signal } from '@preact/signals'
 import { Archive, ArrowLeft, LayoutGrid, SquareUserRound } from 'lucide'
 import { newBoard } from './boards'
 import { Menu } from './cardmenu'
-import { drag } from './drag'
+import { drag, dropped } from './drag'
 import { isShortcut } from './keyboard'
+import { Ordered } from './order'
 import { go, path } from './router'
 import { boardPath, canEdit, loadBoard, loadBoards, loadMine, shownBoards, shownMine, until, watchBoards } from './store'
 import { Down, icon, Logo, Plus } from './ui'
@@ -61,12 +62,12 @@ function Boards({ board, at, keys, close, leave }: { board: string | undefined; 
   const next = all[(all.findIndex((b) => b.id === board) + 1) % all.length]?.id
   useEffect(watchBoards, [])
   return (
-    <div class="veil" onClick={(e) => { if (e.target === e.currentTarget) close() }}>
+    <div class="veil" onClick={(e) => { if (e.target === e.currentTarget && !dropped()) close() }}>
       <Menu x={r.left} y={r.bottom + 6} above={r.top - 6} label="Boards" take={keys || 'menu'} close={close}>
-        {all.length > 0 && <><div class="some">{all.map((b) => {
+        {all.length > 0 && <><Ordered class="some" all={all}>{(b, at) => {
           const early = () => { loadBoard(b.id).catch(() => {}) }
-          return <a key={b.id} class="item" role="menuitem" href={boardPath(b.id)} data-first={b.id === next ? '' : undefined} aria-current={b.id === board ? 'page' : undefined} onClick={leave} onPointerEnter={early} onFocus={early}><span class="dot" data-c={b.color} /><span class="cut">{b.name}</span></a>
-        })}</div><hr /><Bar /></>}
+          return <a key={b.id} {...at} class={'item' + at.class} draggable={false} role="menuitem" href={boardPath(b.id)} data-first={b.id === next ? '' : undefined} aria-current={b.id === board ? 'page' : undefined} onClick={(e) => { dropped() ? e.preventDefault() : leave() }} onPointerEnter={early} onFocus={early}><span class="dot" data-c={b.color} /><span class="cut">{b.name}</span></a>
+        }}</Ordered><hr /><Bar /></>}
         <button class="item" role="menuitem" onClick={() => { leave(); if (canEdit()) { newBoard.value = true; go('/') } }}><Plus />New board</button>
         <a class="item" role="menuitem" href="/for-you" aria-current={path.value === '/for-you' ? 'page' : undefined} onClick={leave}><You />For you<Waiting /></a>
         <a class="item" role="menuitem" href="/" onClick={leave}><All />All boards</a>

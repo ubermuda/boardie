@@ -29,6 +29,7 @@ type BoardSummary struct {
 	Role         core.Role `json:"role" enum:"read,write,admin" doc:"What you may do on it"`
 	People       []Member  `json:"people" doc:"Everyone on it, you included"`
 	CardsPerList []int     `json:"cardsPerList" doc:"Number of cards in each list, in list order"`
+	Place        int       `json:"place,omitempty" doc:"Where you put it among your boards, from 1. Left out for a board that you haven’t placed, which comes after the others"`
 }
 
 type List struct {

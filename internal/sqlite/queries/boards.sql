@@ -59,13 +59,13 @@ DELETE FROM unseen WHERE person_id = sqlc.arg(person_id) AND board_id = sqlc.arg
 DELETE FROM events WHERE created_at < ?1;
 
 -- name: Boards :many
-SELECT b.id, b.code, b.name, b.color, b.created_at, m.role,
+SELECT b.id, b.code, b.name, b.color, b.created_at, m.role, m.place,
        CAST((SELECT json_group_array(n.cards) FROM (
                 SELECT (SELECT count(*) FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NULL) AS cards
                 FROM lists l WHERE l.board_id = b.id AND l.archived_at IS NULL ORDER BY l.position) n) AS text) AS cards_per_list
 FROM boards b JOIN board_people m ON m.board_id = b.id
 WHERE m.person_id = ?1 AND b.archived_at IS NULL
-ORDER BY b.created_at, b.id;
+ORDER BY m.place = 0, m.place, b.created_at, b.id;
 
 -- name: Board :one
 SELECT b.id, b.code, b.name, b.color, b.created_at, b.archived_at, m.role FROM boards b JOIN board_people m ON m.board_id = b.id
@@ -90,6 +90,9 @@ FROM board_people m WHERE m.person_id = ?1 ORDER BY m.board_id;
 -- name: SetBoardPerson :exec
 INSERT INTO board_people (board_id, person_id, role) VALUES (?1, ?2, ?3)
 ON CONFLICT (board_id, person_id) DO UPDATE SET role = excluded.role;
+
+-- name: PlaceBoard :exec
+UPDATE board_people SET place = ?3 WHERE board_id = ?1 AND person_id = ?2;
 
 -- name: RemoveBoardPerson :exec
 DELETE FROM board_people WHERE board_id = ?1 AND person_id = ?2;

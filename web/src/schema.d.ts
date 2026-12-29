@@ -153,7 +153,7 @@ export interface paths {
         };
         /**
          * List boards
-         * @description Boards that are not archived, oldest first.
+         * @description Boards that are not archived, in the order that you gave them. Those you haven’t placed come last, oldest first.
          */
         get: operations["list-boards"];
         put?: never;
@@ -264,6 +264,26 @@ export interface paths {
         put?: never;
         /** Add a list */
         post: operations["create-list"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/boards/{id}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move a board among yours
+         * @description Everyone has their own order, which is the same on all their devices. It changes nothing for the others on the board, so being able to see it is enough. For an agent or script, it is the order of whoever connected it.
+         */
+        post: operations["move-board"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1775,6 +1795,11 @@ export interface components {
             /** @description Everyone on it, you included */
             people: components["schemas"]["Member"][];
             /**
+             * Format: int64
+             * @description Where you put it among your boards, from 1. Left out for a board that you haven’t placed, which comes after the others
+             */
+            place?: number;
+            /**
              * @description What you may do on it
              * @enum {string}
              */
@@ -1883,7 +1908,7 @@ export interface components {
         Change: {
             id: string;
             /** @enum {string} */
-            kind: "board" | "list" | "card" | "description" | "checklist" | "item" | "link" | "comment" | "history" | "attachment" | "agent" | "update" | "person" | "member" | "asking";
+            kind: "board" | "list" | "card" | "description" | "checklist" | "item" | "link" | "comment" | "history" | "attachment" | "agent" | "update" | "person" | "member" | "asking" | "place";
             /** @description The new value. Absent when it is gone. */
             value?: unknown;
         };
@@ -3463,6 +3488,40 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["List"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "move-board": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID or code of the board */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Placement"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

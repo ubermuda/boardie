@@ -48,6 +48,8 @@ feature does isn't design. If the reason for it isn't obvious, it gets a record 
   chose pale tiles on 2026-12-26, and wanted no gray or brown among them. In dark they are deep, with
   light text. There are eight colors, given in turn, and picked so that color-blind people can
   tell them apart too.
+- ★ The boards can be dragged into another order, there and in the menu on the bird. What is in
+  the hand is a picture of the tile or of the line in the menu, a little turned.
 - The button that archives a board is at the top right of its tile, only for its admins. It shows
   when the pointer is over the tile or the keyboard is on the button, and always on a touch
   screen. Its space is always there, so nothing moves.
@@ -524,6 +526,9 @@ sharp corner on the faces in comments was tried and dropped.
   it left. The list gets taller or shorter along with them. The other lists do the same for a
   list that is dragged. The gap itself is in its new place at once, because that is where the
   card would go.
+- ★ Boards do the same, in rows: one that has to go to another row slides there. In the menu that
+  takes 200 ms, and tiles take 280 ms because they go further. They also slide when the order was
+  changed with the keyboard or on another device.
 - ★ A list doesn't scroll along with a card that is moved from its right-click menu, so that
   you can go on where you were.
 - With the keyboard it does, because the focus stays on the card.

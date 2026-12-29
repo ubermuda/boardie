@@ -12,6 +12,7 @@ import (
 // matches, and take part in the transaction carried by ctx. The codes of boards are
 // the same for everybody, so those go by the owner of the install.
 type Store interface {
+	// Boards returns them in the order that the person gave them.
 	Boards(ctx context.Context, person core.ID) ([]BoardSummary, error)
 	// Board also returns what the person may do there.
 	Board(ctx context.Context, person, id core.ID) (Board, core.Role, error)
@@ -22,6 +23,8 @@ type Store interface {
 	// else is an admin there. Somebody who hasn't come in yet doesn't count.
 	BoardsOf(ctx context.Context, person core.ID) (map[core.ID]bool, error)
 	SetBoardPerson(ctx context.Context, board, person core.ID, role core.Role) error
+	// PlaceBoard says where a board is among those of a person.
+	PlaceBoard(ctx context.Context, board, person core.ID, place int) error
 	RemoveBoardPerson(ctx context.Context, board, person core.ID) error
 	// RenameEverywhere changes the name next to what a person did, and the lines of the
 	// history that name them.

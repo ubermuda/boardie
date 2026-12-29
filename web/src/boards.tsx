@@ -6,6 +6,8 @@ import { ApiError } from './api'
 import { Page } from './bar'
 import { goodCode, suggestCode } from './codes'
 import { keep, kept } from './drafts'
+import { dropped } from './drag'
+import { Ordered } from './order'
 import { go } from './router'
 import { boardPath, canEdit, here, loadBoard, shownBoards, watchBoards } from './store'
 import { focus, Heads, icon, others, Opener, plural, question, saving, State, useDraft, useLeave, Wait } from './ui'
@@ -33,12 +35,12 @@ export function BoardsScreen() {
       {making && <NewBoard close={close} leave={() => setMaking(false)} />}
       {!all && <Wait />}
       {all?.length === 0 && <div class="empty"><img src={bird} width="210" height="150" alt="" /><h2>Create your first board</h2><p class="hint big">Only you see it, until you share it.<br />Boards that others share with you show up here too.</p></div>}
-      <div class="tiles">{all?.map((b) => {
+      {all && <Ordered class="tiles" all={all}>{(b, at) => {
         const n = b.cardsPerList.reduce((t, c) => t + c, 0), early = () => { loadBoard(b.id).catch(() => {}) }
         return (
-          <div key={b.id} class="spot"><a class="tile" data-c={b.color} href={boardPath(b.id)} onPointerEnter={early} onFocus={early}>
-            <span><span class="thead"><span class="tn">{b.name}</span>{b.people.length > 1 && <Heads people={others(b.people)} />}</span><span class="ts">{plural(b.cardsPerList.length, 'list')}, {plural(n, 'card')}</span>{b.role === 'read' && <span class="tag"><Look />Read-only</span>}</span>
-            <State id={b.id} /><span class="bars" aria-hidden="true">{b.cardsPerList.slice(0, 6).map((c, i) => <span key={i} style={`height:${Math.min(76, 12 + c * 17)}px`} />)}</span>
+          <div key={b.id} {...at} class={'spot' + at.class}><a class="tile" draggable={false} data-c={b.color} href={boardPath(b.id)} onClick={(e) => { if (dropped()) e.preventDefault() }} onPointerEnter={early} onFocus={early}>
+            <span><span class="thead"><span class="tn">{b.name}</span>{b.people.length > 1 && <Heads people={others(b.people)} />}</span><span class="ts">{plural(b.cardsPerList.length, 'list')}, {plural(n, 'card')}<State id={b.id} /></span>{b.role === 'read' && <span class="tag"><Look />Read-only</span>}</span>
+            <span class="bars" aria-hidden="true">{b.cardsPerList.slice(0, 6).map((c, i) => <span key={i} style={`height:${Math.min(76, 12 + c * 17)}px`} />)}</span>
           </a>
             {b.role === 'admin' && <button class="ico" aria-label={`Archive ${b.name}`} data-tip="Archive this board" onClick={(e) => {
               // After a key, the focus goes on to the board next to it.
@@ -47,7 +49,7 @@ export function BoardsScreen() {
             }}><Box /></button>}
           </div>
         )
-      })}</div>
+      }}</Ordered>}
     </div></Page>
   )
 }

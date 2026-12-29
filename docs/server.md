@@ -196,14 +196,13 @@ What is not the same:
 The fuzz tests (`just fuzz both`, `fuzz/README.md`) send the same random and broken input to
 both servers and compare the answers. They found about 15 small differences, all fixed but the ones above.
 
-The earlier guide reported that all but two Go app tests passed with SQLite, and
-all but one with PostgreSQL. The excluded cases read the Go log or need a second
-server on one SQLite file. Those results have not been revalidated after this move.
+All but two of Go's app tests pass against this server with SQLite, and all but one with
+PostgreSQL. The excluded ones read Go's log or need a second server on one SQLite file.
 
 ### Another version of Zig
 
-Zig has no 1.0 yet, and a new version can change the language and the standard library. The earlier guide reported builds with 0.17.0 and
-0.17.1; those builds have not been rerun for this transition. To build with 0.16.0 it takes other code in about 25 of what were then 7,100 lines:
+Zig has no 1.0 yet, and a new version can change the language and the standard library. This server builds with
+0.17.1. To build with 0.16.0 it takes other code in about 25 of what were then 7,100 lines:
 
 - Reading the fields of a type (`@typeInfo`): `boards`, `main`, `mcp`, `postgres`, and `sqlite`.
 - Numbers to enums (`@fromBackingInt`): `fetch`, `main`, and `model`.

@@ -1,0 +1,19 @@
+name: Demo
+on: workflow_call
+permissions:
+  contents: read
+jobs:
+  demo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/demo
+          key: demo-${{ hashFiles('demo/Dockerfile', 'demo/system.h') }}-${{ hashFiles('demo/*.zig', 'demo/build') }}
+          restore-keys: demo-${{ hashFiles('demo/Dockerfile', 'demo/system.h') }}-
+      - run: |
+          docker build --target compiler -t demo-compiler demo
+          docker run --rm -v "$RUNNER_TEMP/demo:/root/.cache/zig" -v "$PWD/demo:/src" demo-compiler ./build

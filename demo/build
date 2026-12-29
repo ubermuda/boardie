@@ -1,0 +1,11 @@
+#!/bin/sh
+# Inside the Alpine build stage, for the target processor.
+set -eu
+mkdir -p .zig-cache
+zig translate-c -lc -I/usr/include system.h > .zig-cache/system.tmp
+mv .zig-cache/system.tmp .zig-cache/system.zig
+zig fmt --check ./*.zig
+# Both commands populate the same musl cache on a fresh machine.
+set -- -lc /usr/lib/libz.a -static main.zig
+zig test "$@"
+zig build-exe "$@" -mcpu baseline -OReleaseSafe -femit-bin=/demo

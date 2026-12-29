@@ -69,7 +69,7 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
   const file = d?.attachments.find((a) => a.id === viewing.value)
   // Removed meanwhile by an agent, or on another device.
   useEffect(() => { if (d && viewing.value && !file) window.history.back() }, [d, file])
-  if (!front) return missing ? <Dialog label="Card" width={420} close={close}><h2>This card doesn’t exist</h2><p>It may have been deleted.</p><button class="btn sec" onClick={close}>Close</button></Dialog> : null
+  if (!front) return missing ? <Dialog label="Card" width={420} close={close}><h2>This card doesn’t exist</h2><p>It may have been deleted.</p><div class="acts"><button class="btn sec" onClick={close}>Close</button></div></Dialog> : null
   const c = front, archived = !!c.archivedAt, reads = role.value === 'read', noList = !archived && !!b && !b.lists.some((l) => l.id === c.listId)
   const restore = async () => { const ok = await run('POST', `/cards/${id}/restore`); if (ok) toast(`${c.title} is back`, 'back'); return ok }
   const add = (files: Iterable<File>) => { if (!d || archived || reads) return; show(false); added.current = '.ft'; for (const f of files) attach(id, f, session.value.maxUploadMb) }

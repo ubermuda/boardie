@@ -1,4 +1,4 @@
 {
-  "legacy": { "tag": "v0.21.1", "digest": "sha256:5475eb839812ef8916e7ba01c3c82bee0939b6ae05d7843805b2bd19850d0701" },
-  "latest": { "tag": "v0.24.0", "digest": "sha256:6b47fe5456359e3a9f99d42f851a1a6b984b95d6f4a072623aec893b6311a244" }
+  "legacy": { "tag": "v0.21.1", "commit": "2a97ed9b71cc5010f33b70fa1f00e5b8611a8eab", "digest": "sha256:5475eb839812ef8916e7ba01c3c82bee0939b6ae05d7843805b2bd19850d0701" },
+  "latest": { "tag": "v0.24.0", "commit": "e31ddda5eafaffe761ef187f32b19a508bc2bf3b", "digest": "sha256:6b47fe5456359e3a9f99d42f851a1a6b984b95d6f4a072623aec893b6311a244" }
 }

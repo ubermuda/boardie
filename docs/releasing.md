@@ -26,7 +26,7 @@ node scripts/check-update.mjs latest
 
 The update baselines live only in `scripts/update-releases.json`: `legacy` is the last
 Go release, and `latest` is the last published stable release. Keep `legacy` fixed.
-After publishing a stable release, advance the tag and image digest in `latest` in a follow-up commit.
+After publishing a stable release, advance the tag, commit, and image digest in `latest` in a follow-up commit.
 Do not advance it before publishing. Explicit
 pins avoid treating an unpublished, draft, or prerelease tag as a published release.
 Review this file before releasing; both tags must be present locally. The runner

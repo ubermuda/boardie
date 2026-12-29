@@ -27,4 +27,4 @@ baselines. Existing historical data formats still have to work.
 
 Exercise the same scenarios on SQLite and PostgreSQL 15 through 19. Keep
 private helper tests with their Zig modules. Test fixtures are available only
-in testing builds. Update the latest release tag and digest together.
+in testing builds. Update the latest release tag, commit, and digest together.

@@ -15,6 +15,7 @@ const run = (command, args, options = {}) => execFileSync(command, args, { cwd: 
 const commit = (ref) => execFileSync('git', ['rev-parse', '--verify', `${ref}^{commit}`], { cwd: repo, encoding: 'utf8' }).trim()
 // A baseline must already exist locally, and must not be the candidate being released.
 const revision = commit(`refs/tags/${release}`)
+if (revision !== releases[baseline].commit) throw new Error('Baseline tag does not match its pinned commit')
 if (release === process.env.GITHUB_REF_NAME || revision === commit('HEAD')) throw new Error('The update baseline is the candidate release itself')
 const prefix = `boardie-update-${baseline}-${process.pid}`
 const before = `${prefix}-before:check`, after = `${prefix}-after:check`, postgres = `${prefix}-postgres:check`

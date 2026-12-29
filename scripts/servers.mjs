@@ -11,6 +11,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import net from 'node:net'
+import releases from './update-releases.json' with { type: 'json' }
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -30,13 +31,13 @@ const built = new Map()
 
 function make(server) {
   if (server === 'reference') return join(repo, '.servers/bin/reference')
-  if (!['zig', 'zig-testing'].includes(server)) {
+  if (!['zig', 'zig-testing', 'zig-compare'].includes(server)) {
     if (!existsSync(server)) throw new Error(`There is no server called ${server}. Say zig, reference, or the path to a program.`)
     return resolve(server)
   }
   prepareWeb()
   mkdirSync(join(cache, 'bin'), { recursive: true })
-  return buildZig(server === 'zig-testing')
+  return buildZig(server)
 }
 
 function prepareWeb() {
@@ -49,16 +50,21 @@ function prepareWeb() {
 }
 
 /** Builds this checkout's Zig server. BOARDIE_ZIG_SOURCE may name another source folder. */
-function buildZig(testing = false) {
+function buildZig(server) {
   if (process.platform !== 'linux') throw new Error('The Zig server only runs on Linux. Start this with scripts/servers, which uses a container.')
   const source = resolve(process.env.BOARDIE_ZIG_SOURCE ?? repo)
-  const to = join(cache, testing ? 'bin/zig-testing' : 'bin/zig')
+  const testing = server === 'zig-testing'
+  const to = join(cache, 'bin', server)
+  // Only the disposable differential fuzzer needs matching release metadata.
+  const metadata = server === 'zig-compare'
+    ? ['-Dversion=' + releases.latest.tag.slice(1), '-Dcommit=' + releases.latest.commit]
+    : testing ? ['-Dtesting', '-Dversion=test'] : []
   console.error(testing ? 'Building the Zig server for tests…' : 'Building the Zig server…')
   const folder = join(source, 'server'), libraries = join(cache, 'libraries'), out = mkdtempSync(join(cache, 'zig-out.'))
   run(join(folder, 'libraries'), [libraries])
   // A binary shared between runners must not use the build machine's CPU features.
   const target = process.env.BOARDIE_ZIG_TARGET
-  run(zig(), ['build', '-Doptimize=safe', ...(target ? [`-Dtarget=${target}`, '-Dcpu=baseline'] : []), `-Dweb=${dist}`, `-Dlibraries=${libraries}`, ...(testing ? ['-Dtesting', '-Dversion=test'] : []), '-p', out], { cwd: folder })
+  run(zig(), ['build', '-Doptimize=safe', ...(target ? [`-Dtarget=${target}`, '-Dcpu=baseline'] : []), `-Dweb=${dist}`, `-Dlibraries=${libraries}`, ...metadata, '-p', out], { cwd: folder })
   renameSync(join(out, 'bin/boardie'), to)
   rmSync(out, { recursive: true })
   return to

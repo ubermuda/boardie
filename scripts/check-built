@@ -1,0 +1,11 @@
+#!/bin/sh
+# Test this run's binaries without installing either compiler again.
+set -eu
+cd "$(dirname "$0")/.."
+chmod +x .servers/bin/*
+image=$(docker build -q - <<END
+FROM $(scripts/image web)
+RUN apk add --no-cache libpq postgresql18 postgresql18-client
+END
+)
+exec docker run --rm --init -v "$PWD":/src -w /src -e BOARDIE_CHECK_BIN=1 "$image" node scripts/check-zig.mjs "$@"

@@ -26,8 +26,8 @@ The default Zig gate runs its unit and fuzz-seed tests, saved Go answers, first-
 races (`moment`), broken external answers, broken HTTP, asset URLs, resource isolation
 (`shares`), Go integration tests on SQLite and PostgreSQL, and two-server event delivery.
 On GitHub, `scripts/check-databases` runs the same compiled harness and Zig test
-server on SQLite and PostgreSQL 15 through 19. Two isolated containers take
-alternate entries from the sorted test list on each database.
+server on SQLite and PostgreSQL 15 through 19. One container checks the
+5,000-client limit. Two others take alternate entries from the remaining sorted tests.
 The existing Go-only exclusions remain: the log-reading test on both databases, and
 the second-server-on-one-SQLite-file test on SQLite.
 

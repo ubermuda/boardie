@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run both halves even when one fails. Each gets its own network and database.
+# Run all groups even when one fails. Each gets its own network and database.
 set -eu
 cd "$(dirname "$0")/.."
 chmod +x .servers/bin/app.test .servers/bin/zig-testing
@@ -22,7 +22,9 @@ case ${1:?sqlite or PostgreSQL version} in
 esac
 group 1 & first=$!
 group 2 & second=$!
+group 3 & third=$!
 failed=0
 wait "$first" || failed=1
 wait "$second" || failed=1
+wait "$third" || failed=1
 exit "$failed"

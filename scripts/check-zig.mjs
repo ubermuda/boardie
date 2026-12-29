@@ -32,13 +32,17 @@ function goTests(env, ...skip) {
   if (!group) return run('go', ['test', '-count=1', './internal/app', '-skip', `^(${exclude.join('|')})$`], { env: { BOARDIE_TEST_SERVER: build('zig-testing'), ...env } })
 
   // CI compiles once. Split the binary's own list, including examples and fuzz seeds.
-  // Each half has a separate container and database. Keep subtests with their parent.
-  if (!['1', '2'].includes(group)) throw new Error('Expected group 1 or 2')
+  // Each group has a separate container and database. Keep subtests with their parent.
+  if (!['1', '2', '3'].includes(group)) throw new Error('Expected group 1, 2, or 3')
   const cwd = join(repo, 'internal/app'), bin = join(repo, '.servers/bin')
   const app = join(bin, 'app.test')
+  if (execFileSync(join(bin, 'zig-testing'), ['version'], { encoding: 'utf8' }).trim() !== 'test') throw new Error('Expected the test server')
   const names = execFileSync(app, ['-test.list=.'], { cwd, encoding: 'utf8' }).trim().split('\n')
     .filter(n => n && !n.startsWith('Benchmark') && !exclude.includes(n)).sort()
-  const selected = names.filter((_, i) => i % 2 === Number(group) - 1)
+  // Inserting and pruning 5,000 clients and requests takes as long as a whole group.
+  const slow = 'TestWhatIsKeptOfARequest'
+  const selected = group === '3' ? names.filter(n => n === slow)
+    : names.filter(n => n !== slow).filter((_, i) => i % 2 === Number(group) - 1)
   if (!selected.length) throw new Error('Empty integration group')
   console.log(`Group ${group} runs ${selected.length} of ${names.length} tests`)
   return run(app, ['-test.timeout=10m', `-test.run=^(${selected.join('|')})$`], {

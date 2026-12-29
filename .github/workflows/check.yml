@@ -52,7 +52,7 @@ jobs:
           key: go-app-${{ hashFiles('go.sum', 'go.mod', 'Dockerfile') }}
       - run: mkdir -p .servers/bin
       - if: matrix.program == 'zig-testing'
-        env: { BOARDIE_BUILD_CACHE: "${{ runner.temp }}/servers" }
+        env: { BOARDIE_BUILD_CACHE: "${{ runner.temp }}/servers", BOARDIE_ZIG_TARGET: x86_64-linux-musl }
         run: |
           scripts/servers --input-type=module -e "import {build} from './scripts/servers.mjs'; import {copyFileSync} from 'node:fs'; copyFileSync(build('zig-testing'), '.servers/bin/zig-testing')"
       - if: matrix.program == 'app.test'

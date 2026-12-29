@@ -385,6 +385,8 @@ test short {
 const Pages = struct {
     server: Io.net.Server,
     seen: std.ArrayList(u8) = .empty,
+    receiving: Io.Event = .unset,
+    responding: Io.Event = .unset,
     future: Io.Future(void) = undefined,
 
     fn start(p: *Pages, answer: *const fn (*Pages, []const u8, *Io.Writer) anyerror!void) !void {
@@ -405,17 +407,65 @@ const Pages = struct {
             var rb: [8192]u8, var wb: [4096]u8 = .{ undefined, undefined };
             var input = stream.reader(testing.io, &rb);
             var out = stream.writer(testing.io, &wb);
+            p.receiving.set(testing.io);
             const head = while (true) {
                 if (std.mem.find(u8, input.interface.buffered(), "\r\n\r\n")) |i| break input.interface.buffered()[0..i];
-                input.interface.fillMore() catch break "";
+                input.interface.fillMore() catch {
+                    // Readers wrap cancellation in ReadFailed. It is delivered only once.
+                    if (input.err) |e| if (e == error.Canceled) return;
+                    break "";
+                };
             };
             if (head.len == 0) continue;
             p.seen.appendSlice(testing.allocator, head) catch {};
-            answer(p, head, &out.interface) catch |e| if (e == error.Canceled) return;
-            out.interface.flush() catch {};
+            answer(p, head, &out.interface) catch |e| {
+                // Writers wrap it in WriteFailed; sleep can return Canceled directly.
+                if (e == error.Canceled) return;
+                if (out.err) |cause| if (cause == error.Canceled) return;
+            };
+            out.interface.flush() catch {
+                if (out.err) |e| if (e == error.Canceled) return;
+            };
         }
     }
 };
+
+test "stopping a page server while it reads" {
+    var pages: Pages = undefined;
+    try pages.start(struct {
+        fn answer(_: *Pages, _: []const u8, _: *Io.Writer) !void {
+            return error.UnexpectedRequest;
+        }
+    }.answer);
+    defer pages.stop();
+    const stream = try pages.server.socket.address.connect(testing.io, .{ .mode = .stream });
+    defer stream.close(testing.io);
+    try pages.receiving.waitTimeout(testing.io, .{ .duration = .{ .raw = .fromSeconds(2), .clock = .awake } });
+    // Keep the connection open without a head while canceling the reader.
+    pages.future.cancel(testing.io);
+    try testing.expectEqual(0, pages.seen.items.len);
+}
+
+test "stopping a page server while it writes" {
+    var pages: Pages = undefined;
+    try pages.start(struct {
+        fn answer(p: *Pages, _: []const u8, w: *Io.Writer) !void {
+            p.responding.set(testing.io);
+            // The client does not read. Cancellation must also pass through WriteFailed.
+            while (true) try w.splatByteAll('x', 4096);
+        }
+    }.answer);
+    defer pages.stop();
+    const stream = try pages.server.socket.address.connect(testing.io, .{ .mode = .stream });
+    defer stream.close(testing.io);
+    var buffer: [128]u8 = undefined;
+    var out = stream.writer(testing.io, &buffer);
+    try out.interface.writeAll("GET / HTTP/1.1\r\nHost: example.com\r\n\r\n");
+    try out.interface.flush();
+    try pages.responding.waitTimeout(testing.io, .{ .duration = .{ .raw = .fromSeconds(2), .clock = .awake } });
+    pages.future.cancel(testing.io);
+    try testing.expect(std.mem.startsWith(u8, pages.seen.items, "GET / HTTP/1.1"));
+}
 
 test "titles of pages" {
     const f = struct {

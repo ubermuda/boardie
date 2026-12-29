@@ -57,11 +57,13 @@ const seed = (...then) => (seeded ??= script('seed.mjs')).then((r) => r.failed ?
 let postgres
 const database = () => (postgres ??= startPostgres())
 
+// Only CI asks for the binaries downloaded from this run. Local checks always rebuild.
+const program = name => process.env.BOARDIE_CHECK_BIN ? join(repo, '.servers/bin', name) : build(name)
 const parts = {
   own: () => zigTests(run),
   same: () => seed('check.mjs', 'zig'),
   'same-proof': () => seed('prove-answers.mjs'),
-  assets: () => { copyFileSync(build('go'), join(out, 'bin/go')); return script('assets.mjs', 'zig') },
+  assets: () => { copyFileSync(program('go'), join(out, 'bin/go')); return script('assets.mjs', 'zig') },
   shares: () => seed('shares.mjs', 'zig'),
   two: async () => { const p = await database(); return run('node', ['two.mjs', 'zig'], { cwd: tests, env: { OUT: out, POSTGRES: p.address('postgres').replace('/postgres?sslmode=disable', '') } }) },
   moment: () => script('moment.mjs', 'zig'),
@@ -76,7 +78,7 @@ for (const c of chosen) if (!parts[c]) throw new Error(`There is no part called 
 mkdirSync(join(out, 'bin'))
 // Unit tests build their own programs. The Go integration suites use zig-testing.
 if (chosen.some((part) => !['own', 'sqlite', 'postgres'].includes(part))) {
-  copyFileSync(build('zig'), join(out, 'bin/zig'))
+  copyFileSync(program('zig'), join(out, 'bin/zig'))
 }
 let wrong = 0
 for (const name of chosen) {

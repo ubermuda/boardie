@@ -10,6 +10,10 @@ just fuzz go uploads links           # only some parts
 just fuzz-code                       # the functions that read text, without a server
 ```
 
+`just fuzz-code` runs the web text tests and the Zig fuzzers for board codes,
+excerpts, and edits. Pass a duration in seconds, for example `just fuzz-code 30`.
+Zig finishes the current batch of inputs before stopping.
+
 Only Docker, Node, and `just` are needed. The Zig server comes from this checkout,
 and building it takes a few minutes the first time.
 `BOARDIE_ZIG_SOURCE` takes a folder with another version of it. That has to be without the

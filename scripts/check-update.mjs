@@ -1,7 +1,7 @@
 // Build one pinned published release and this checkout, then exercise both database updates
 // and every backup/restore assertion in update.mjs. No publishing or remote refs.
 //   node scripts/check-update.mjs <go|latest>
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
@@ -29,4 +29,6 @@ try {
   run(process.execPath, ['server/tests/update.mjs', folder, before, after, postgres])
 } finally {
   rmSync(folder, { recursive: true, force: true })
+  // Each run has names of its own, so they would pile up. The layers stay in the build cache.
+  spawnSync('docker', ['image', 'rm', before, after, postgres], { stdio: 'ignore' })
 }

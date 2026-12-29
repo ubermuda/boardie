@@ -293,6 +293,8 @@ function apply(e: Event) {
     const b = boards.get(e.boardId)
     if (b) toBoard(b, e)
     if (!e.cardId) for (const c of cards.values()) if (c.card.boardId === e.boardId) toCard(c, e)
+    // The overview is loaded again a moment later, and would show the board as it was until then.
+    for (const c of e.changes) if (c.kind === 'board' && c.value) summaries = summaries?.map((s) => s.id === c.id ? { ...s, archivedAt: undefined, ...c.value as Board } : s) ?? null
     if (!b || e.type.startsWith('board.')) staleSummaries()
     // Deleted, or not shared with the person any more.
     if (/^board\.(deleted|removed)$/.test(e.type)) {

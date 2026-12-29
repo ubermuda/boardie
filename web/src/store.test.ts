@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { archiveCard, assignCard, createCard, moveCard, newId, renameCard, spot } from './actions'
-import { aboutToMove, boardID, boardPath, cardID, cardPath, internals, lastCards, loadBoard, loadMine, loadOlder, online, opened, problem, session, shownBoard, shownCard, shownMine, signs, until, writing, wrote } from './store'
+import { archiveBoard, archiveCard, assignCard, createCard, moveCard, newId, renameCard, spot, updateBoard } from './actions'
+import { aboutToMove, boardID, boardPath, cardID, cardPath, internals, lastCards, loadBoard, loadBoards, loadMine, loadOlder, online, opened, problem, session, shownBoard, shownBoards, shownCard, shownMine, signs, until, writing, wrote } from './store'
 import { shownToast } from './toast'
 import type { Card, Event, List } from './types'
 
@@ -68,6 +68,25 @@ describe('changes by the person', () => {
     expect(who()).toBeUndefined()
     await settle()
     expect(sent[1]!.body).toEqual({ assignee: '' })
+  })
+
+  it('stay on the overview while that is loaded again', async () => {
+    const other = { id: 'c', code: 'C', name: 'Other', color: 'plum', createdAt: '1' }, all = [{ ...view().board, code: 'B' }, other].map((b) => ({ ...b, role: 'admin', people: [], cardsPerList: [] }))
+    const names = () => shownBoards.value!.map((b) => b.name)
+    const told = (seq: number, type: string, board: object) => internals.apply({ seq, type, boardId: 'c', actor: { name: 'Owner', automated: false }, at: '', changes: [{ kind: 'board', id: 'c', value: board }] } as unknown as Event)
+    replies = [{ body: all }, { seq: 5 }, { seq: 6 }]
+    await loadBoards()
+    updateBoard('c', { name: 'New' })
+    await settle()
+    told(5, 'board.updated', { ...other, name: 'New' })
+    expect(names()).toEqual(['Board', 'New'])
+    archiveBoard('c')
+    expect(names()).toEqual(['Board'])
+    await settle()
+    told(6, 'board.archived', { ...other, name: 'New', archivedAt: '2' })
+    expect(names()).toEqual(['Board'])
+    told(7, 'board.restored', { ...other, name: 'New' })
+    expect(names()).toEqual(['Board', 'New'])
   })
 
   it('keep what others changed on the same card meanwhile', async () => {

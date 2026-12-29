@@ -41,8 +41,9 @@ RUN case $TARGETARCH in amd64) arch=x86_64 ;; arm64) arch=aarch64 ;; *) exit 1 ;
 COPY . /src
 COPY --from=server /src/internal/web/dist /src/internal/web/dist
 # With safety checks: a wrong index ends the program, and doesn't read what is somebody else's.
-RUN case $TARGETARCH in amd64) arch=x86_64 ;; arm64) arch=aarch64 ;; esac \
-	&& /zig/ziglang/zig build -Doptimize=safe -Dtarget=$arch-linux-musl -Dlibraries=/libraries -Dweb=/src/internal/web/dist -Dversion="$VERSION" -Dcommit="$COMMIT" -p /program
+RUN --mount=type=cache,id=boardie-zig-$TARGETARCH,target=/zig-cache \
+	case $TARGETARCH in amd64) arch=x86_64 ;; arm64) arch=aarch64 ;; esac \
+	&& ZIG_GLOBAL_CACHE_DIR=/zig-cache/global /zig/ziglang/zig build --cache-dir /zig-cache/local -Doptimize=safe -Dtarget=$arch-linux-musl -Dlibraries=/libraries -Dweb=/src/internal/web/dist -Dversion="$VERSION" -Dcommit="$COMMIT" -p /program
 
 FROM scratch
 COPY --from=zig /out/ /

@@ -322,8 +322,10 @@ func TestAgentsKnownByAnAddress(t *testing.T) {
 	in := start(t)
 	owner := in.setUp()
 	const id = "https://agent.example/client.json"
-	record, _ := json.Marshal(obj{"id": id, "expires_at": time.Now().Add(time.Hour), "fetched_at": time.Now(), "metadata": obj{
-		"client_id": id, "client_name": "Claude Code", "redirect_uris": []string{"http://localhost/callback"}, "application_type": "native",
+	redirects := []string{"http://localhost/callback"}
+	// The first two are what the Zig server keeps, which has its own way.
+	record, _ := json.Marshal(obj{"client_name": "Claude Code", "redirect_uris": redirects, "id": id, "expires_at": time.Now().Add(time.Hour), "fetched_at": time.Now(), "metadata": obj{
+		"client_id": id, "client_name": "Claude Code", "redirect_uris": redirects, "application_type": "native",
 		"token_endpoint_auth_method": "none", "grant_types": []string{"authorization_code", "refresh_token"}, "response_types": []string{"code"},
 	}})
 	if err := in.app.DB.SaveDocument(t.Context(), oauth.Document{ID: id, Domain: "agent.example", Record: record, Expires: time.Now().Add(time.Hour)}); err != nil {

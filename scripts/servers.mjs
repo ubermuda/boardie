@@ -1,5 +1,5 @@
 // Builds and starts a server for the tests that talk to a running one: the Go server from this
-// folder, or the experimental one in Zig from the branch zig-server.
+// folder, or the Zig server in this checkout.
 //
 //   import { build, start } from '../scripts/servers.mjs'
 //   build('zig')
@@ -10,7 +10,7 @@
 // The Zig server only runs on Linux. scripts/servers runs a script in a container that has
 // everything, so only Docker and Node have to be installed.
 import { execFileSync, spawn } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
@@ -23,7 +23,7 @@ const dist = join(repo, 'internal/web/dist')
 
 const run = (command, args, options = {}) => execFileSync(command, args, { cwd: repo, stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 1 << 30, ...options })
 
-/** Builds a server, 'go' or 'zig', and returns the path of its program. A path to a program stays as it is. */
+/** Builds a server, 'go' or 'zig' ('zig-testing' listens to what Go's tests set), and returns the path of its program. A path to a program stays as it is. */
 export function build(server) {
   if (!built.has(server)) built.set(server, make(server))
   return built.get(server)
@@ -32,7 +32,7 @@ export function build(server) {
 const built = new Map()
 
 function make(server) {
-  if (server !== 'go' && server !== 'zig') {
+  if (!['go', 'zig', 'zig-testing'].includes(server)) {
     if (!existsSync(server)) throw new Error(`There is no server called ${server}. Say go, zig, or the path to a program.`)
     return resolve(server)
   }
@@ -43,51 +43,34 @@ function make(server) {
     run('npm', ['run', '-s', 'build'], web)
   }
   mkdirSync(join(cache, 'bin'), { recursive: true })
-  return server === 'go' ? buildGo() : buildZig()
+  return server === 'go' ? buildGo() : buildZig(server === 'zig-testing')
 }
 
 function buildGo() {
-  const to = join(cache, 'bin/go'), part = `${to}.${process.pid}`
+  const to = join(cache, 'bin/go'), part = `${to}.${randomUUID()}`
   run('go', ['build', '-trimpath', '-buildvcs=false', '-ldflags', '-s -w', '-o', part, './cmd/boardie'], { env: { ...process.env, CGO_ENABLED: '0' } })
   renameSync(part, to)
   return to
 }
 
-/** BOARDIE_ZIG_SOURCE is a folder with the branch zig-server, to try changes to it. */
-function buildZig() {
+/** Builds this checkout's Zig server. BOARDIE_ZIG_SOURCE may name another source folder. */
+function buildZig(testing = false) {
   if (process.platform !== 'linux') throw new Error('The Zig server only runs on Linux. Start this with scripts/servers, which uses a container.')
-  const given = process.env.BOARDIE_ZIG_SOURCE
-  let source = given && resolve(given), to = join(cache, 'bin/zig')
-  if (!given) {
-    const commit = newestZig()
-    source = join(cache, 'source', commit)
-    to += '-' + commit.slice(0, 12)
-    if (existsSync(to)) return to
-    if (!existsSync(source)) {
-      const part = source + '.part'
-      rmSync(part, { recursive: true, force: true })
-      mkdirSync(part, { recursive: true })
-      run('tar', ['x', '-C', part], { input: run('git', ['archive', commit]), stdio: ['pipe', 'pipe', 'inherit'] })
-      renameSync(part, source)
-    }
-  }
-  console.error('Building the Zig server…')
-  const folder = join(source, 'experiments/languages/zig'), libraries = join(cache, 'libraries'), out = join(cache, `zig-out.${process.pid}`)
+  const source = resolve(process.env.BOARDIE_ZIG_SOURCE ?? repo)
+  const to = join(cache, testing ? 'bin/zig-testing' : 'bin/zig')
+  console.error(testing ? 'Building the Zig server for tests…' : 'Building the Zig server…')
+  const folder = join(source, 'server'), libraries = join(cache, 'libraries'), out = mkdtempSync(join(cache, 'zig-out.'))
   run(join(folder, 'libraries'), [libraries])
-  run(zig(), ['build', '-Doptimize=safe', `-Dweb=${dist}`, `-Dlibraries=${libraries}`, '-p', out], { cwd: folder })
+  run(zig(), ['build', '-Doptimize=safe', `-Dweb=${dist}`, `-Dlibraries=${libraries}`, ...(testing ? ['-Dtesting', '-Dversion=test'] : []), '-p', out], { cwd: folder })
   renameSync(join(out, 'bin/boardie'), to)
   rmSync(out, { recursive: true })
   return to
 }
 
-/** The newest commit of the branch zig-server, or the one that is here when GitHub can't be reached. */
-function newestZig() {
-  try {
-    run('git', ['fetch', '-q', '--depth=1', 'https://github.com/ubermuda/boardie', '+refs/heads/zig-server:refs/servers/zig'])
-  } catch {
-    console.error('The branch zig-server could not be fetched, so this uses the one from last time.')
-  }
-  return run('git', ['rev-parse', '--verify', 'refs/servers/zig']).toString().trim()
+/** The Zig server's own tests, from this folder. `run` starts a program. */
+export function zigTests(run) {
+  build('zig') // gets Zig and the libraries
+  return run(zig(), ['build', 'test', `-Dweb=${dist}`, `-Dlibraries=${join(cache, 'libraries')}`], { cwd: join(repo, 'server') })
 }
 
 // The Zig project also publishes on PyPI, and those files never change.

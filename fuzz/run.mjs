@@ -17,7 +17,7 @@ const help = `Usage: just fuzz [go|zig|both] [${parts.join('|')}] [options]
   --database URL  a PostgreSQL database, instead of SQLite. Not with both`
 
 const { values: o, positionals } = parseArgs({ allowPositionals: true, options: { seconds: { type: 'string', default: '60' }, seed: { type: 'string' }, round: { type: 'string' }, database: { type: 'string', default: 'sqlite' }, help: { type: 'boolean' } } })
-const which = positionals.find((x) => !parts.includes(x)) ?? 'go', chosen = positionals.filter((x) => parts.includes(x))
+const which = positionals.find((x) => !parts.includes(x)) ?? 'zig', chosen = positionals.filter((x) => parts.includes(x))
 if (o.help || !(Number(o.seconds) > 0) || which === 'both' && o.database !== 'sqlite') { console.log(help); process.exit(o.help ? 0 : 2) }
 const seed = o.seed ?? String(Date.now() % 1e6), names = which === 'both' ? ['go', 'zig'] : [which]
 const most = 300 // MB that a server may use
@@ -111,7 +111,7 @@ for (const part of chosen.length ? chosen : parts) {
   console.log(`${part}: ${o.round ? 1 : n - 1} rounds, ${servers.sent - before} requests`)
 }
 // These need somebody else, or never may.
-const hopeless = ['get-seats', 'get-invite', 'decline-invite', 'accept-terms', 'ask-for-seat', 'join-waiting-list', 'leave-waiting-list', 'unshare-board', 'answer-ask', 'get-approval', 'answer-approval', 'get-attachment-preview', 'get-picture', 'trade a code', 'sign in']
+const hopeless = ['preview-delete-me', 'get-seats', 'get-invite', 'decline-invite', 'accept-terms', 'ask-for-seat', 'join-waiting-list', 'leave-waiting-list', 'unshare-board', 'answer-ask', 'get-approval', 'answer-approval', 'get-attachment-preview', 'get-picture', 'trade a code', 'sign in']
 const never = [...servers.worked].filter(([k, [asked, ok]]) => asked > 20 && !ok && !hopeless.includes(k)).map(([k]) => k)
 await end()
 if (never.length) console.log(`Never worked: ${never.join(', ')}`)

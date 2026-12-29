@@ -10,7 +10,7 @@ fi
 docker build -q -t boardie-servers - >/dev/null <<END || exit 1
 FROM $(scripts/image server) AS go
 FROM $(scripts/image web)
-RUN apk add --no-cache curl git libpq postgresql18 postgresql18-client unzip && git config --system safe.directory '*'
+RUN apk add --no-cache bash curl git libpq postgresql18 postgresql18-client unzip && git config --system safe.directory '*'
 COPY --from=go /usr/local/go /usr/local/go
 ENV PATH=/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin GOTOOLCHAIN=local
 END
@@ -18,7 +18,8 @@ mod=boardie-gomod cache=boardie-gocache
 if [ -n "${BOARDIE_GO_CACHE:-}" ]; then mod=$BOARDIE_GO_CACHE/mod cache=$BOARDIE_GO_CACHE/build; fi
 # What the script writes is in the folder itself, so results stay.
 [ -t 1 ] && tty=-t
-exec docker run --rm -i ${tty:-} --init --network host \
+exec docker run --rm -i ${tty:-} --init \
 	-v "$mod":/root/go/pkg/mod -v "$cache":/root/.cache/go-build \
-	-v boardie-servers:/servers -e BOARDIE_SERVERS=/servers \
+	-v boardie-servers:/servers -e BOARDIE_SERVERS=/servers -e ZIG_GLOBAL_CACHE_DIR=/servers/zig-cache \
+	-e BOARDIE_ANSWERS \
 	-v "$PWD":/src -w /src boardie-servers node "$@"

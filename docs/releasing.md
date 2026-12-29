@@ -12,6 +12,30 @@ clearly slower or larger. [The guide](../load/README.md) says what to do with th
 just load short --against last
 ```
 
+After 0.24.0, release tags must point to commits on `main`. The image contains the Zig
+server, as published images have since 0.22.0; the command line tool stays in Go. The release workflow checks that ancestry
+before a tagged release; manual builds still publish nothing. These checks run before publishing:
+
+```sh
+scripts/servers scripts/check-zig.mjs
+node scripts/check-update.mjs go
+node scripts/check-update.mjs latest
+```
+
+The update baselines live only in `scripts/update-releases.json`: `go` is the last
+Go release, and `latest` is the last published stable release. Keep `go` fixed.
+After publishing a stable release, advance `latest` in a follow-up commit.
+Do not advance it before publishing. Explicit
+pins avoid treating an unpublished, draft, or prerelease tag as a published release.
+Review this file before releasing; both tags must be present locally. The runner
+rejects a baseline equal to the candidate tag or pointing at the candidate commit.
+
+The reusable check workflow runs `go` and `latest` as independent matrix jobs,
+including before every release. Each tests SQLite and PostgreSQL, retaining all
+backup, restore, data, and agent assertions. Locally, run them sequentially on a
+shared machine. Rollback restores the pre-update backup before starting the old
+server: the 0.24.0 migration prevents 0.23.0 from starting on the updated database.
+
 To publish a version, push a tag with its number:
 
 ```sh
@@ -52,8 +76,8 @@ the [Actions page](https://github.com/ubermuda/boardie/actions/workflows/release
 - Every Monday, [Known vulnerabilities](https://github.com/ubermuda/boardie/actions/workflows/vulnerabilities.yml)
   checks the code and the last published version. `just vulnerabilities` does the same here.
   If only the published version fails, the fix is already in `main` and needs a release.
-  It also fails when a library inside the Zig server, on the branch `zig-server`, has a newer version.
-  To update one, change its address and checksum in `experiments/languages/zig/libraries`.
+  It also fails when a library inside this checkout's Zig server has a newer version.
+  Update its address and checksum in the server's `libraries` script (see [the server guide](server.md)).
 - Dependabot opens one pull request a week with all new versions, except new major ones.
   Versions are pinned in `Dockerfile`, `demo/Dockerfile`, `.github/tools/Dockerfile`, the
   workflows, and the lock files. Three aren't seen by Dependabot: GoReleaser in
@@ -61,3 +85,34 @@ the [Actions page](https://github.com/ubermuda/boardie/actions/workflows/release
   Dockerfiles. To update sqlc, change it in `.github/tools/Dockerfile` and run `just generate`.
 - PostgreSQL isn't pinned further than its major version, in the compose files, so
   that an install gets its fixes with `docker compose pull`.
+
+## Checks before and after the transition
+
+No existing release check is removed or given a success fallback. The two reserved Go
+jobs are unchanged. The workflow still publishes nothing unless its required checks pass.
+
+| Check before | Check after |
+| --- | --- |
+| Web type regeneration and committed types, TypeScript, unit tests, production build, download-size limits | Unchanged in `scripts/check` |
+| Go formatting, sqlc diff, generated OpenAPI comparison, vet, license notices | Unchanged in `scripts/check` |
+| Go internal tests, demo vet/tests, SQLite app/admin tests, PostgreSQL and SQLite command speed tests | Unchanged in `scripts/check` |
+| PostgreSQL 15, 16, 17, 19 internal tests (18 in the main job) | Unchanged reserved PostgreSQL job |
+| Zig unit tests and fuzz seeds | Same, plus bidirectional OpenAPI route coverage |
+| Go/Zig answer, event, and database comparison | Same comparison against the recorded Go fixture; no running Go reference |
+| First-password races (`moment`) | Unchanged |
+| Broken upstream HTTP/TLS answers (`answers`) | Unchanged |
+| Broken requests and random damage (`broken`, 3,000 rounds) | Unchanged |
+| Go integration tests against Zig, SQLite and PostgreSQL | Same exclusions, no additional skips |
+| ARM install | Same install checks, plus native ARM Zig unit tests |
+| Install, both backup formats, truncated-backup rejection, restore, cross-database copying | All retained |
+| Manual update from a previous release, live agents, data/files, token rejection, refresh/reuse, rollback, old/new backup restores | Same assertions, now required from both pinned releases on both databases |
+| Weekly Go vulnerability, npm, published-image, and Zig library freshness checks | Retained; Zig pins now read from the checked-out source |
+| Intel/ARM image build and GitHub attestation; command line checksums and attestations; draft until signed | Unchanged |
+| Release source | New check: the commit must belong to `main` |
+| Additional Zig gates | Asset URL behavior, per-person resource isolation, and two-server event delivery |
+
+The saved answers are committed with the tests. Record them from Go again only
+when the comparison workload changes; see [the server guide](server.md). Never skip
+a missing fixture. The database update job
+uses the old release's compose files and current backup tools with both old and new images.
+The earlier manual real-MCP-client update check remains required as well.

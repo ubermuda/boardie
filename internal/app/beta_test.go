@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -28,6 +29,12 @@ func same[T comparable](t *testing.T, got, want T) {
 
 func (in *install) seats(total int) {
 	in.t.Helper()
+	if in.other != nil {
+		if _, err := in.command(in.app.Config, "seats", strconv.Itoa(total)); err != nil {
+			in.t.Fatal(err)
+		}
+		return
+	}
 	if err := in.app.Beta.SetSeats(in.t.Context(), func(*int) (*int, error) { return &total, nil }); err != nil {
 		in.t.Fatal(err)
 	}
@@ -43,7 +50,7 @@ func (in *install) left() seats {
 // link makes the invite of a new team, and returns its code.
 func (in *install) link(name string) string {
 	in.t.Helper()
-	_, link, err := in.app.Access.AddTeam(in.t.Context(), name)
+	link, err := in.addTeam(name)
 	if err != nil {
 		in.t.Fatal(err)
 	}
@@ -74,7 +81,7 @@ func TestSeats(t *testing.T) {
 	eve := in.newTeam("Eve")
 	same(t, in.left(), seats{3, 0})
 	eve.fails(409, "POST", "/api/v1/invites", obj{"name": "Flo"})
-	if _, _, err := in.app.Access.AddTeam(t.Context(), "Gus"); err == nil {
+	if _, err := in.addTeam("Gus"); err == nil {
 		t.Fatal("a team was added without a seat")
 	}
 
@@ -123,19 +130,31 @@ func (in *install) second() *app.App {
 	return a
 }
 
+// full says whether somebody wasn't invited because there is no seat left. Another program only
+// prints that.
+func full(err error) bool {
+	return core.KindOf(err) == core.KindConflict || err != nil && strings.Contains(err.Error(), "no spots left")
+}
+
 // People of different teams are invited at the same moment, on two servers.
 func TestLastSeatGoesToOne(t *testing.T) {
 	in := shared(t)
 	in.seats(3)
-	servers := []*app.App{in.app, in.second()}
+	second := in.second()
 	var wg sync.WaitGroup
 	var got atomic.Int32
 	for i := range 16 {
 		wg.Go(func() {
-			_, _, err := servers[i%2].Access.AddTeam(t.Context(), string(rune('A'+i))+"da")
+			name := string(rune('A'+i)) + "da"
+			var err error
+			if i%2 == 0 {
+				_, err = in.addTeam(name)
+			} else {
+				_, _, err = second.Access.AddTeam(t.Context(), name)
+			}
 			if err == nil {
 				got.Add(1)
-			} else if core.KindOf(err) != core.KindConflict {
+			} else if !full(err) {
 				t.Error(err)
 			}
 		})
@@ -153,7 +172,7 @@ func TestInvitingWaitsForTheSeats(t *testing.T) {
 	// Such as "boardie seats", or a second server.
 	err := in.second().Beta.SetSeats(t.Context(), func(*int) (*int, error) {
 		go func() {
-			_, _, err := in.app.Access.AddTeam(t.Context(), "Ann")
+			_, err := in.addTeam("Ann")
 			done <- err
 		}()
 		select {
@@ -167,7 +186,7 @@ func TestInvitingWaitsForTheSeats(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := <-done; core.KindOf(err) != core.KindConflict {
+	if err := <-done; !full(err) {
 		t.Fatal("invited without a seat: ", err)
 	}
 	same(t, in.left(), seats{0, 0})
@@ -175,6 +194,9 @@ func TestInvitingWaitsForTheSeats(t *testing.T) {
 
 func TestSeatsAreLive(t *testing.T) {
 	in := shared(t)
+	if in.other != nil {
+		in.heartbeat(time.Second) // with SQLite, it doesn't hear of what another program changes
+	}
 	in.seats(2)
 	ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
 	defer stop()

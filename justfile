@@ -11,10 +11,9 @@ default:
 check:
     scripts/check
 
-# Rebuild the files made from the database queries and the API
+# Rebuild the files made from the database queries; edit web/openapi.json by hand
 generate:
     docker run --rm -v "$PWD":/src -w /src "$(scripts/image sqlc)" generate
-    scripts/go run ./cmd/boardie openapi > web/openapi.json
 
 # Look for known vulnerabilities, here and in the last published version. Runs every week on GitHub
 vulnerabilities *part:
@@ -44,7 +43,7 @@ web:
     git archive --prefix=boardie/ -o internal/web/dist/source.tar.gz HEAD
     scripts/go run ./scripts/notices -web -o internal/web/dist/licenses.txt ./cmd/boardie
 
-# Run the app with a database at http://localhost:8090
+# Run the retained Go server with a database at http://localhost:8090
 dev: web
     docker compose -f compose.dev.yaml up -d
     docker compose -f compose.dev.yaml restart app
@@ -57,7 +56,7 @@ start-over: web
     docker compose -f compose.dev.yaml up -d
     @for i in $(seq 90); do curl -sf -o /dev/null http://localhost:8090/ && echo "Ready: http://localhost:8090" && exit; sleep 1; done; echo "It didn't start"; exit 1
 
-# Make one program for this computer in bin/boardie, with the web app inside
+# Build the retained Go server for comparison in bin/boardie, with the web app inside
 build version=version: web
     docker run --rm -v "$PWD":/src -w /src -v boardie-gomod:/go/pkg/mod -v boardie-gocache:/root/.cache/go-build -e CGO_ENABLED=0 \
         -e GOOS={{ if os() == "macos" { "darwin" } else { os() } }} -e GOARCH={{ if arch() == "aarch64" { "arm64" } else { "amd64" } }} \

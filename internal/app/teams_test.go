@@ -72,9 +72,24 @@ func (in *install) come(code, name string) *client {
 	return c
 }
 
+func (in *install) addTeam(name string) (link string, err error) {
+	if in.other != nil {
+		return in.command(in.app.Config, "add-team", name)
+	}
+	_, link, err = in.app.Access.AddTeam(in.t.Context(), name)
+	return link, err
+}
+
+func (in *install) resetLink(email string) (string, error) {
+	if in.other != nil {
+		return in.command(in.app.Config, "reset-password", email)
+	}
+	return in.app.Access.NewResetLink(in.t.Context(), email)
+}
+
 func (in *install) newTeam(name string) *client {
 	in.t.Helper()
-	_, link, err := in.app.Access.AddTeam(in.t.Context(), name)
+	link, err := in.addTeam(name)
 	if err != nil {
 		in.t.Fatal(err)
 	}
@@ -443,7 +458,7 @@ func TestTeamsLiveSideBySide(t *testing.T) {
 	if v.Name != "Noor" || v.By != "Bob" {
 		t.Fatalf("%+v", v)
 	}
-	_, link, err := in.app.Access.AddTeam(t.Context(), "Cleo")
+	link, err := in.addTeam("Cleo")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -511,10 +526,10 @@ func TestSharedInstallIsNobodys(t *testing.T) {
 	}
 
 	// A link for a password is for one person.
-	if _, err := in.app.Access.NewResetLink(t.Context(), ""); core.KindOf(err) != core.KindInvalid {
+	if _, err := in.resetLink(""); core.KindOf(err) != core.KindInvalid {
 		t.Fatal(err)
 	}
-	link, err := in.app.Access.NewResetLink(t.Context(), "ann@example.com")
+	link, err := in.resetLink("ann@example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -528,6 +543,14 @@ func TestTeamsAreChosenAtTheStart(t *testing.T) {
 	again := func(in *install, teams bool) error {
 		c := in.app.Config
 		c.Teams = teams
+		if in.other != nil {
+			c.SMTP = config.SMTP{Host: "127.0.0.1", Port: 25, From: "boardie@example.com"} // needed with teams
+			_, err := in.command(c, "reset-password", "nobody@example.com")
+			if err == nil || strings.Contains(err.Error(), "Nobody here") {
+				return nil
+			}
+			return err
+		}
 		a, err := app.New(t.Context(), c, "test")
 		if err == nil {
 			a.Close()
@@ -540,7 +563,7 @@ func TestTeamsAreChosenAtTheStart(t *testing.T) {
 			t.Fatal("an empty database works with both:", err)
 		}
 	}
-	if _, _, err := one.app.Access.AddTeam(t.Context(), "Ann"); core.KindOf(err) != core.KindInvalid {
+	if _, err := one.addTeam("Ann"); core.KindOf(err) != core.KindInvalid {
 		t.Fatal(err)
 	}
 	owner := one.setUp()

@@ -374,7 +374,7 @@ func TestLockedOut(t *testing.T) {
 	}
 	owner.fails(409, "POST", "/api/v1/people/"+id+"/invite", nil)
 
-	in.app.Access.Issuer = "https://another.example"
+	in.issuer("https://another.example")
 	if n := owner.people()["Noor"]; !n.LockedOut || !*n.CanSignIn {
 		t.Fatalf("%+v", n)
 	}

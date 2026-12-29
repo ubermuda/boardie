@@ -3,27 +3,54 @@ package app_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ubermuda/boardie/internal/core"
 )
 
 const teamPaused = "team is paused"
 
+// pause and resume are for the team of whoever has an email address.
+func (in *install) pause(email, message string) error {
+	if in.other != nil {
+		_, err := in.command(in.app.Config, "pause-team", email, message)
+		return err
+	}
+	owner, err := in.app.Access.TeamOf(in.t.Context(), email)
+	if err != nil {
+		return err
+	}
+	return in.app.Access.PauseTeam(in.t.Context(), owner, message)
+}
+
+func (in *install) resume(email string) error {
+	if in.other != nil {
+		_, err := in.command(in.app.Config, "resume-team", email)
+		return err
+	}
+	owner, err := in.app.Access.TeamOf(in.t.Context(), email)
+	if err != nil {
+		return err
+	}
+	return in.app.Access.ResumeTeam(in.t.Context(), owner)
+}
+
 // Whoever is on a paused team gets nowhere, in every call there is, also with those that are
 // added later. The other teams go on.
 func TestPausedTeams(t *testing.T) {
 	in := shared(t)
+	if in.other != nil {
+		in.heartbeat(time.Second) // with SQLite, it doesn't hear of what another program changes
+	}
 	us, them := in.team(secret), in.team("yak")
 	before := us.all()
-	access, ctx := in.app.Access, t.Context()
-	id := core.ID(us.ids["owner"])
 	streams := map[string]<-chan sent{"owner": us.owner.follow(""), "other": us.other.follow(""), "agent": us.bot.follow("")}
 	theirs := them.owner.follow("")
 
-	if err := access.PauseTeam(ctx, id, strings.Repeat("x", 501)); core.KindOf(err) != core.KindInvalid {
+	if err := in.pause(secret+".ann@example.com", strings.Repeat("x", 501)); core.KindOf(err) != core.KindInvalid {
 		t.Fatal(err)
 	}
-	if err := access.PauseTeam(ctx, id, " Write to us. \n"); err != nil {
+	if err := in.pause(secret+".ann@example.com", " Write to us. \n"); err != nil {
 		t.Fatal(err)
 	}
 	for _, ch := range streams {
@@ -94,12 +121,8 @@ func TestPausedTeams(t *testing.T) {
 		t.Fatal(e)
 	}
 
-	owner, err := access.TeamOf(ctx, secret+".bo@example.com")
-	if err != nil || owner != id {
-		t.Fatal(owner, err)
-	}
 	for range 2 {
-		if err := access.ResumeTeam(ctx, owner); err != nil {
+		if err := in.resume(secret + ".bo@example.com"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -113,11 +136,11 @@ func TestPausedTeams(t *testing.T) {
 func TestOnlyTeamsCanBePaused(t *testing.T) {
 	in := start(t)
 	owner := in.setUp()
-	if err := in.app.Access.PauseTeam(t.Context(), in.owner(), ""); core.KindOf(err) != core.KindInvalid {
+	if err := in.pause(email, ""); core.KindOf(err) != core.KindInvalid || !strings.Contains(err.Error(), "one team") {
 		t.Fatal(err)
 	}
 	owner.want("open")
-	if _, err := in.app.Access.TeamOf(t.Context(), "nobody@example.com"); core.KindOf(err) != core.KindNotFound {
+	if err := in.pause("nobody@example.com", ""); err == nil || !strings.Contains(err.Error(), "Nobody here") {
 		t.Fatal(err)
 	}
 }

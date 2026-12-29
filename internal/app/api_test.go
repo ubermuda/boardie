@@ -184,7 +184,7 @@ func TestBoardsOverTheAPI(t *testing.T) {
 // A quiet board must not look like a lost connection because others are busy.
 func TestQuietBoardWhileOthersAreBusy(t *testing.T) {
 	in := start(t)
-	in.app.API.Heartbeat = 200 * time.Millisecond
+	in.heartbeat(200 * time.Millisecond)
 	owner := in.setUp()
 	var quiet, busy struct{ ID string }
 	owner.ok("POST", "/api/v1/boards", obj{"name": "Quiet"}, &quiet)

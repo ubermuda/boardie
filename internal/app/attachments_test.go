@@ -190,7 +190,7 @@ func TestAttachments(t *testing.T) {
 			age(t, f, 48*time.Hour)
 		}
 	}
-	if err := in.app.Files.Sweep(t.Context()); err != nil {
+	if err := in.sweep(); err != nil {
 		t.Fatal(err)
 	}
 	count(6, 4)
@@ -199,7 +199,7 @@ func TestAttachments(t *testing.T) {
 		t.Fatalf("on an archived card: %d", status)
 	}
 	owner.ok("DELETE", "/api/v1/cards/"+card, nil, nil)
-	if err := in.app.Files.Sweep(t.Context()); err != nil {
+	if err := in.sweep(); err != nil {
 		t.Fatal(err)
 	}
 	count(2, 8) // fresh and unknown are left
@@ -208,7 +208,7 @@ func TestAttachments(t *testing.T) {
 	for i, f := range stored(trash) {
 		age(t, f, time.Duration(29+2*(i%2))*24*time.Hour)
 	}
-	if err := in.app.Files.Sweep(t.Context()); err != nil {
+	if err := in.sweep(); err != nil {
 		t.Fatal(err)
 	}
 	count(2, 4)
@@ -414,7 +414,7 @@ func TestFilesOfAnotherDatabase(t *testing.T) {
 		for _, f := range stored(dir) {
 			age(t, f, 48*time.Hour)
 		}
-		if err := in.app.Files.Sweep(t.Context()); err != nil {
+		if err := in.sweep(); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -531,7 +531,7 @@ func TestUploadsAreCheckedFirst(t *testing.T) {
 		r, w := io.Pipe()
 		t.Cleanup(func() { w.Close() })
 		req := c.request("POST", "/api/v1/cards/"+id+"/attachments", nil)
-		req.Body, req.ContentLength = r, 1000
+		req.Body, req.ContentLength = r, 100_000 // more than a server reads before it asks
 		req.Header.Set("Content-Type", "multipart/form-data; boundary=x")
 		go io.WriteString(w, "--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.txt\"\r\n\r\nhalf")
 		got := make(chan int, 1)

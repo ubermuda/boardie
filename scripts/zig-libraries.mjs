@@ -1,14 +1,13 @@
-// Says when there is a newer version of something that the Zig server on the branch zig-server is
+// Says when there is a newer version of something that the Zig server in this checkout is
 // built with. It has its libraries inside, where checks for known vulnerabilities don't see them,
 // and databases of vulnerabilities miss many in C. So being behind is what counts.
-//   node scripts/zig-libraries.mjs [file]   (default: the script `libraries` on that branch)
+//   node scripts/zig-libraries.mjs [file]   (default: this checkout's script `libraries`)
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 
-const branch = 'https://raw.githubusercontent.com/ubermuda/boardie/zig-server/'
 const text = async (url) => { const r = await fetch(url); if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.text() }
-const pinned = process.argv[2] ? readFileSync(process.argv[2], 'utf8') : await text(branch + 'experiments/languages/zig/libraries')
-const zig = /The path of Zig ([\d.]+)/.exec(process.argv[2] ? readFileSync(new URL('servers.mjs', import.meta.url), 'utf8') : await text(branch + 'scripts/servers.mjs'))?.[1]
+const pinned = readFileSync(process.argv[2] ?? new URL('../server/libraries', import.meta.url), 'utf8')
+const zig = /The path of Zig ([\d.]+)/.exec(readFileSync(new URL('servers.mjs', import.meta.url), 'utf8'))?.[1]
 
 const numbers = (v) => v.split('.').map(Number)
 const later = (a, b) => { const [x, y] = [numbers(a), numbers(b)]; for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) - (y[i] ?? 0); return 0 }

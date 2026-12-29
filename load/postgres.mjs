@@ -17,14 +17,24 @@ export async function startPostgres(port = 54329) {
   const as = process.getuid() === 0 ? { uid: 65534, gid: 65534 } : {}
   const run = (command, ...args) => execFileSync(command, args, { env, cwd: '/', stdio: ['ignore', 'ignore', 'pipe'] })
   if (as.uid) chownSync(folder, as.uid, as.gid)
-  execFileSync('initdb', ['-D', folder, '-U', 'postgres', '-A', 'trust', '--no-sync'], { env, cwd: '/', ...as, stdio: ['ignore', 'ignore', 'pipe'] })
+  execFileSync('initdb', ['-D', folder, '-U', 'postgres', '-A', 'trust', '--encoding=UTF8', '--locale=C.UTF-8', '--no-sync'], { env, cwd: '/', ...as, stdio: ['ignore', 'ignore', 'pipe'] })
   const child = spawn('postgres', ['-D', folder, '-p', String(port), '-c', 'listen_addresses=127.0.0.1', '-c', 'unix_socket_directories=', '-c', 'max_connections=200'], { env, cwd: '/', ...as, stdio: 'ignore' })
-  process.on('exit', () => { child.kill('SIGQUIT'); rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }) })
+  const clean = () => { child.kill('SIGQUIT'); rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }) }
+  process.on('exit', clean)
   for (let i = 0; ; i++) {
     try { run('psql', '-c', 'SELECT 1'); break } catch (e) { if (i > 100 || child.exitCode !== null) throw e }
     await sleep(100)
   }
   return {
+    stop: async () => {
+      if (child.exitCode === null && child.signalCode === null) {
+        const ended = new Promise((ok) => child.once('close', ok))
+        child.kill('SIGQUIT')
+        await ended
+      }
+      clean()
+      process.off('exit', clean)
+    },
     address: (name) => `postgres://postgres@127.0.0.1:${port}/${name}?sslmode=disable`,
     create: (name, from = 'template1') => run('createdb', '-T', from, name),
     drop: (name) => run('dropdb', '--force', name),

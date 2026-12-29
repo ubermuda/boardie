@@ -1,6 +1,6 @@
 # ADR-002: The server is written in Go
 
-- Status: Accepted
+- Status: Replaced by [ADR-028](../adr-028-zig-server.md)
 - Date: 2026-12-23
 - Decided by: the owner
 

@@ -19,6 +19,7 @@
 !compose.sqlite.yaml
 !compose.yaml
 !docs
+!server
 !fuzz
 !go.mod
 !go.sum
@@ -40,6 +41,11 @@
 **/*.db-*
 **/compose.override.yaml
 benchmark/out
+server/out
+server/tests/out
+**/.zig-cache
+**/zig-out
+**/target
 fuzz/out
 internal/web/dist/*
 !internal/web/dist/.gitkeep

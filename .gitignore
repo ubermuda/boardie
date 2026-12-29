@@ -15,7 +15,7 @@ compose.override.yaml
 /dist/
 /.servers/
 /fuzz/out/
-/.zigmain-*/
+/.boardie-*/
 /server/out/
 /server/tests/out/
 .zig-cache/

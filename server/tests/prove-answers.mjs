@@ -12,7 +12,7 @@ const replay = (file) => spawnSync(process.execPath, ['check.mjs', 'zig'], {
 })
 const good = replay()
 assert.equal(good.status, 0, good.stdout + good.stderr)
-const folder = mkdtempSync(join(tmpdir(), 'zigmain-wrong-answer-'))
+const folder = mkdtempSync(join(tmpdir(), 'boardie-wrong-answer-'))
 try {
   const fixture = readFixture(), first = JSON.parse(fixture.expected.answers[0])
   first.status = first.status === 200 ? 503 : 200

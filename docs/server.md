@@ -8,10 +8,9 @@ The source is in `server/`, with integration tests in `server/tests/`.
 
 ## Build and check
 
-Use Linux in Docker. `scripts/servers` names its image, container, and cache volumes
-with `zigmain-`, uses an isolated container network, and publishes no ports.
-Builds run one at a time on a shared machine. These commands must wait while another
-program is measuring speed:
+The server runs only on Linux, so build and check it in Docker. `scripts/servers` starts a
+container with a network of its own and publishes no ports, so several can run side by side
+once the first has built the server:
 
 ```sh
 scripts/servers scripts/check-zig.mjs

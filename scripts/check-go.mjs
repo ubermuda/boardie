@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { startPostgres } from '../load/postgres.mjs'
 
-const repo = resolve(import.meta.dirname, '..'), folder = mkdtempSync(join(tmpdir(), 'zigmain-go-'))
+const repo = resolve(import.meta.dirname, '..'), folder = mkdtempSync(join(tmpdir(), 'boardie-go-'))
 const postgres = await startPostgres()
 const env = { ...process.env, CGO_ENABLED: '0', GOFLAGS: '-buildvcs=false', BOARDIE_TEST_POSTGRES_URL: postgres.address('postgres') }
 const run = (...args) => execFileSync('go', args, { cwd: repo, env, stdio: 'inherit' })

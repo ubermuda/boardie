@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path'
 import { build } from './servers.mjs'
 
 const repo = resolve(import.meta.dirname, '..')
-const out = mkdtempSync(join(tmpdir(), 'zigmain-record-'))
+const out = mkdtempSync(join(tmpdir(), 'boardie-record-'))
 process.env.OUT = out
 try {
   const { captureSeed, restoreSeed } = await import('../server/tests/fixture.mjs')

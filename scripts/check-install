@@ -1,31 +1,26 @@
 #!/bin/sh
 # Tries the install, backup, and restore as the guide describes them, with both
-# databases, and moving from one to the other. It uses a copy of its own on
-# a free loopback port, or the one in CHECK_PORT, and removes it afterwards.
+# databases, and moving from one to the other. It uses a copy of its own at
+# port 8097, or the one in CHECK_PORT, and removes it afterwards.
 set -eu
 cd "$(dirname "$0")/.."
-port=${CHECK_PORT:-$(node --input-type=module -e 'import net from "node:net"; const s=net.createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')}
+port=${CHECK_PORT:-8097}
 # Otherwise the steps below would change the app that is already there.
 if curl -s -o /dev/null "http://localhost:$port"; then
 	echo "Something else runs on port $port. Choose another one with CHECK_PORT." >&2
 	exit 1
 fi
-export BOARDIE_VERSION=check COMPOSE_PROJECT_NAME=zigmain-install-$$ BOARDIE_PORT=127.0.0.1:$port BOARDIE_URL=http://localhost:$port POSTGRES_PASSWORD=only-for-this-check
-tmp=$(mktemp -d "$PWD/.zigmain-install-XXXXXX")
-pg="$tmp/postgres.json"
-sqlite="$tmp/sqlite.json"
-printf '{"services":{"app":{"image":"zigmain-install:check"},"db":{"image":"zigmain-postgres:check"}}}\n' >"$pg"
-printf '{"services":{"app":{"image":"zigmain-install:check"}}}\n' >"$sqlite"
+export BOARDIE_VERSION=check COMPOSE_PROJECT_NAME=boardie-check BOARDIE_PORT=$port BOARDIE_URL=http://localhost:$port POSTGRES_PASSWORD=only-for-this-check
+tmp=$(mktemp -d)
 private=".env.check-install web/.env.check-install scripts/check-install.db"
 clean() { rm -f $private; docker compose -f compose.yaml down -v --remove-orphans; docker compose -f compose.sqlite.yaml down -v; }
 trap 'clean >/dev/null 2>&1; rm -rf "$tmp"' EXIT
 # Files that hold settings or data must not end up in the source that the image offers.
 touch $private
-docker build -q -t zigmain-install:check .
-printf 'FROM postgres:18-alpine\n' | docker build -q -t zigmain-postgres:check -
+docker compose build -q app
 
 for file in compose.yaml compose.sqlite.yaml; do
-	case $file in compose.yaml) export COMPOSE_FILE=$file:$pg ;; *) export COMPOSE_FILE=$file:$sqlite ;; esac
+	export COMPOSE_FILE=$file
 	echo "With $file:"
 	docker compose up -d --wait --quiet-pull
 	node scripts/check-install.mjs fill "$tmp/$file.json"
@@ -49,29 +44,29 @@ for file in compose.yaml compose.sqlite.yaml; do
 done
 
 echo "Moving from PostgreSQL to SQLite and back:"
-export COMPOSE_FILE=compose.yaml:$pg
+export COMPOSE_FILE=compose.yaml
 postgres="postgres://boardie:$POSTGRES_PASSWORD@db/boardie?sslmode=disable"
 docker compose up -d --wait 2>/dev/null
 scripts/restore "$tmp/compose.yaml" --yes
 # Forgetting to copy first starts an empty database with the same files. They are old
 # enough to be cleaned up, and have to be there afterwards.
-docker run --rm --name "$COMPOSE_PROJECT_NAME-age" -v "${COMPOSE_PROJECT_NAME}_files:/files" "$(docker compose config --images db)" find /files -type f -exec touch -d 2020-01-01 {} +
+docker run --rm -v boardie-check_files:/files "$(docker compose config --images db)" find /files -type f -exec touch -d 2020-01-01 {} +
 docker compose stop app
-COMPOSE_FILE=compose.sqlite.yaml:$sqlite docker compose up -d --wait
-COMPOSE_FILE=compose.sqlite.yaml:$sqlite node scripts/check-install.mjs empty "$tmp/compose.yaml.json"
+COMPOSE_FILE=compose.sqlite.yaml docker compose up -d --wait
+COMPOSE_FILE=compose.sqlite.yaml node scripts/check-install.mjs empty "$tmp/compose.yaml.json"
 sleep 2 # it cleans up right after the start
 docker compose up -d --wait
 node scripts/check-install.mjs kept "$tmp/compose.yaml.json"
 docker compose stop app
-export COMPOSE_FILE=compose.sqlite.yaml:$sqlite
-docker compose run --rm --name "$COMPOSE_PROJECT_NAME-copy" app copy "$postgres"
+export COMPOSE_FILE=compose.sqlite.yaml
+docker compose run --rm app copy "$postgres"
 docker compose up -d --wait --remove-orphans
 node scripts/check-install.mjs same "$tmp/compose.yaml.json"
 scripts/restore "$tmp/compose.sqlite.yaml" --yes
 docker compose stop app
-docker volume rm "${COMPOSE_PROJECT_NAME}_db"
-export COMPOSE_FILE=compose.yaml:$pg
-docker compose run --rm --name "$COMPOSE_PROJECT_NAME-copy-back" -v "${COMPOSE_PROJECT_NAME}_data:/data/db" app copy sqlite:/data/db/boardie.db
+docker volume rm boardie-check_db
+export COMPOSE_FILE=compose.yaml
+docker compose run --rm -v boardie-check_data:/data/db app copy sqlite:/data/db/boardie.db
 docker compose up -d --wait
 node scripts/check-install.mjs same "$tmp/compose.sqlite.yaml.json"
 echo "Install, backup, restore, and moving work."

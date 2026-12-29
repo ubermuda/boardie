@@ -14,9 +14,9 @@ const run = (command, args, options = {}) => execFileSync(command, args, { cwd: 
 const commit = (ref) => execFileSync('git', ['rev-parse', '--verify', `${ref}^{commit}`], { cwd: repo, encoding: 'utf8' }).trim()
 // A baseline must already exist locally, and must not be the candidate being released.
 if (release === process.env.GITHUB_REF_NAME || commit(`refs/tags/${release}`) === commit('HEAD')) throw new Error('The update baseline is the candidate release itself')
-const prefix = `zigmain-update-${baseline}-${process.pid}`
+const prefix = `boardie-update-${baseline}-${process.pid}`
 const before = `${prefix}-before:check`, after = `${prefix}-after:check`, postgres = `${prefix}-postgres:check`
-const folder = mkdtempSync(join(repo, '.zigmain-update-'))
+const folder = mkdtempSync(join(repo, '.boardie-update-'))
 try {
   const archive = execFileSync('git', ['archive', `refs/tags/${release}`], { cwd: repo, maxBuffer: 100 << 20 })
   run('tar', ['-x', '-C', folder], { input: archive, stdio: ['pipe', 'inherit', 'inherit'] })

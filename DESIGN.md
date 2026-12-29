@@ -347,7 +347,7 @@ sharp corner on the faces in comments was tried and dropped.
 - ★ The buttons at the end of a dialog or a gray box are at its right edge, Cancel first
   and the main one outermost. ★ Under something edited or added in place, Save, Add, or
   Post and then Cancel stay on the left, also in an open card.
-- A dialog leaves 24 px above its last row of buttons.
+- ★ A dialog or a gray box leaves 24 px above its last row of buttons.
 - ★ What is in a section is indented by its icon, so it lines up with the title.
   Only the icon is in the left margin. ★ On a phone nothing is indented: all of it starts
   at the left edge.

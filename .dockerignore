@@ -22,14 +22,11 @@
 !docs
 !server
 !fuzz
-!go.mod
-!go.sum
 !internal
 !justfile
 !load
 !scripts
 !skills
-!sqlc.yaml
 !web
 
 # And never these, wherever they are.

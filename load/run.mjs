@@ -18,9 +18,9 @@ const { values: o, positionals } = parseArgs({
 })
 const stop = (text) => { console.error(text); process.exit(2) }
 const short = positionals.includes('short'), wanted = positionals.filter((p) => names.includes(p))
-// What is left are servers: go, zig, or paths to programs.
-const chosen = positionals.filter((p) => p !== 'short' && !names.includes(p)).flatMap((p) => (p === 'both' ? ['go', 'zig'] : p))
-for (const c of chosen) if (!['go', 'zig'].includes(c) && !c.includes('/')) stop(`There is no test or server ${c}. Tests: ${names.join(', ')}. Servers: go, zig, both, or the path to a program.`)
+// What is left are servers: reference, zig, or paths to programs.
+const chosen = positionals.filter((p) => p !== 'short' && !names.includes(p)).flatMap((p) => (p === 'both' ? ['reference', 'zig'] : p))
+for (const c of chosen) if (!['reference', 'zig'].includes(c) && !c.includes('/')) stop(`There is no test or server ${c}. Tests: ${names.join(', ')}. Servers: reference, zig, both, or the path to a program.`)
 if (!chosen.length) chosen.push('zig')
 if (!['sqlite', 'postgres'].includes(o.database)) stop('The database is sqlite or postgres.')
 if (process.platform !== 'linux') stop('This reads the memory of the server from Linux. Use: just load')

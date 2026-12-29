@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+mkdir -p .zig-cache
+"$1" translate-c -lc -I/usr/include system.h > .zig-cache/system.$$
+mv .zig-cache/system.$$ .zig-cache/system.zig
+"$1" build-exe -mcpu baseline main.zig -lc -lcurl -lz -femit-bin=../../.servers/bin/integration

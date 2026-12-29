@@ -2,10 +2,9 @@
 
 After 0.24.0, new server features are written only in Zig. Releases come from `main`.
 The server runs in Docker on Linux, Mac, and Windows.
-The Go server remains to record saved answers.
 The CLI, demo, beta admin program, and their tests are in Zig.
 
-The source is in `server/`, with integration tests in `server/tests/`.
+The source is in `server/`, with integration tests in `server/tests/` and `server/integration/`.
 
 ## Build and check
 
@@ -17,19 +16,18 @@ once the first has built the server:
 scripts/servers scripts/check-zig.mjs
 scripts/servers scripts/prove-zig-openapi.mjs
 scripts/servers scripts/check-zig.mjs same-proof
-node scripts/check-update.mjs go
+node scripts/check-update.mjs legacy
 node scripts/check-update.mjs latest
 scripts/check-install
 ```
 
 The default Zig gate runs its unit and fuzz-seed tests, saved Go answers, first-password
 races (`moment`), broken external answers, broken HTTP, asset URLs, resource isolation
-(`shares`), Go integration tests on SQLite and PostgreSQL, and two-server event delivery.
+(`shares`), Zig integration tests on SQLite and PostgreSQL, and two-server event delivery.
 On GitHub, `scripts/check-databases` runs the same compiled harness and Zig test
-server on SQLite and PostgreSQL 15 through 19. One container checks the
-5,000-client limit. Two others take alternate entries from the remaining sorted tests.
-The existing Go-only exclusions remain: the log-reading test on both databases, and
-the second-server-on-one-SQLite-file test on SQLite.
+server on SQLite and PostgreSQL 15 through 19. Each job measures speed and memory first, on an idle runner. Three groups then split the sorted integration test names evenly.
+The gateway parser and the race between a password change and a reset have
+direct unit tests. All other cases run through the Zig integration runner.
 
 `planted.mjs` checks the fuzzers by changing a copy of the code. `hosted.mjs` only fills
 the PostgreSQL seed for `churn.mjs`; it no longer runs the Rust load program or measures
@@ -39,14 +37,14 @@ patches, and comparison reports remain available on the remote comparison branch
 Inside the container, from `server/`, `zig build -Doptimize=safe -Dweb=<absolute web build directory> -Dlibraries=<absolute library directory>`
 builds the server on Linux; `zig build test` with the same paths runs its tests.
 The `server/libraries` script downloads the pinned C sources. `-Dversion` and `-Dcommit`
-identify a release; `-Dtesting` enables the settings used by Go integration tests.
+identify a release; `-Dtesting` enables the settings used by Zig integration tests.
 Keep production safety checks enabled. The standalone server Dockerfile also rejects
 an executable built without them.
 
 ## API description
 
 Edit `web/openapi.json` by hand, then regenerate TypeScript types with `npm run types`
-in `web/`. `just generate` only regenerates SQL. The OpenAPI test compares every
+in `web/`. The OpenAPI test compares every
 method and path with `Route`, the same enum used to dispatch buffered and streaming
 requests. It rejects missing, unknown, and duplicate calls. Placeholders are matched
 by position; their documentation names need not match an implementation variable.
@@ -58,14 +56,14 @@ Run `scripts/servers scripts/check-zig.mjs own` to check route coverage and
 
 ## Record Go answers once
 
-The committed fixture records the Go server from this checkout at the commit
-named in the file. To record it again from a fresh synthetic install:
+The committed fixture records the historical server at the commit
+named in the file. For an intentional change to the comparison workload, supply the matching archived Linux executable and its full source commit. The last published Go release predates this fixture.
 
 ```sh
-scripts/servers scripts/record-zig-answers.mjs
+scripts/servers scripts/record-zig-answers.mjs .servers/bin/historical COMMIT
 ```
 
-It builds the current checkout's Go server and creates a fresh synthetic install with
+The recorder creates a fresh synthetic install with
 the original seed workload. It records all calls in `check.mjs`, all three live streams,
 and all database rows checked previously, including the integrity check. It writes
 `server/tests/go-answers.json.br` (JSON compressed with Brotli). Review and commit that file; never construct it
@@ -156,7 +154,7 @@ What is not the same:
 - It takes over the sessions of people and the access of approved agents from Go, but Go doesn't take them back:
   a rollback requires the pre-update backup, which also restores their old access. An agent that was
   just being approved during the update has to ask again.
-- The program for the command line (`boardie list` and so on), and `boardie openapi`, only exist in Go.
+- The CLI is built separately from `cli/`.
 - It only takes keys written as in the description of the API. Go also takes `Name` for `name`.
 - Codes for boards from names in other than Western and Central European letters.
 - With several servers on one PostgreSQL, a comment that comes in through another server doesn't end the sign
@@ -167,7 +165,7 @@ What is not the same:
   of this install has such letters, no page with an `xn--` address is asked. Broken text in Chinese,
   Japanese, or Korean encodings can look different. At most 4 pages are asked at a time for each person, and 32 for everybody.
 - Email: only the usual ways to sign in to a mail server.
-- `licenses.txt` lists what is in the Go server, followed by what is only in this one.
+- `licenses.txt` lists the web and server dependencies.
 - It has limits that Go doesn't have, to keep its memory small: 10,000 connections that wait, 10,000 that
   follow, 256 requests at a time, and 192 MB for all of them together. Too large for that moment means
   waiting up to 15 seconds, and then the answer to try again. When too many wait, the oldest have to go.
@@ -194,9 +192,6 @@ What is not the same:
 
 The fuzz tests (`just fuzz both`, `fuzz/README.md`) send the same random and broken input to
 both servers and compare the answers. They found about 15 small differences, all fixed but the ones above.
-
-All but two of Go's app tests pass against this server with SQLite, and all but one with
-PostgreSQL. The excluded ones read Go's log or need a second server on one SQLite file.
 
 ### Another version of Zig
 

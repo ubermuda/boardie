@@ -23,7 +23,7 @@ The hosted version starts with a limited number of people, see
 | | How many people can be on a board (`BOARDIE_BOARD_PEOPLE`, [PDR-021](pdr-021-several-people.md)) |
 
 The rules for the beta are in `internal/beta`. What it needs elsewhere is in files called
-`beta`: in `internal/api`, `internal/postgres`, `internal/sqlite`, `cmd/boardie`, and `web/src`.
+`beta`: in `server/src`, the two migration trees, and `web/src`.
 The rest of Boardie only knows that something may have a say in who comes in (`access.Door`),
 and who invited somebody.
 

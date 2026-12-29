@@ -7,17 +7,6 @@ COPY web .
 COPY docs/images/bird.svg docs/images/bird-dark.svg /src/docs/images/
 RUN npm run -s build
 
-FROM --platform=$BUILDPLATFORM golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS server
-WORKDIR /src
-COPY go.mod go.sum ./
-RUN --mount=type=cache,target=/go/pkg/mod go mod download
-COPY . .
-# The license asks to offer the source of the running version, changes included.
-RUN tar czf /tmp/source.tar.gz --transform 's,^\.,boardie,' . && mv /tmp/source.tar.gz internal/web/dist/
-COPY --from=web /src/internal/web/dist internal/web/dist
-RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build --mount=type=bind,from=web,source=/src/web/node_modules,target=web/node_modules \
-	go run ./scripts/notices -web -o internal/web/dist/licenses.txt ./cmd/boardie
-
 FROM --platform=$BUILDPLATFORM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS zig
 ARG BUILDARCH TARGETARCH VERSION=dev COMMIT
 # The Zig project also publishes on PyPI, and those files never change. Also in scripts/servers.mjs.
@@ -28,7 +17,7 @@ RUN case $BUILDARCH in \
 		sum=b7c5f02fccd40f89b999ee16a1f5ddced56e6182370f8affe494bcf8a28cf07e ;; \
 	*) echo "There is no Zig here for $BUILDARCH" >&2; exit 1 ;; esac \
 	&& wget -q -O /zig.whl "https://files.pythonhosted.org/packages/$wheel" && echo "$sum  /zig.whl" | sha256sum -c && unzip -q /zig.whl -d /zig && rm /zig.whl && chmod +x /zig/ziglang/zig
-RUN apk add --no-cache curl
+RUN apk add --no-cache curl tar
 WORKDIR /src/server
 COPY server/libraries .
 RUN sh ./libraries /libraries
@@ -39,7 +28,14 @@ RUN case $TARGETARCH in amd64) arch=x86_64 ;; arm64) arch=aarch64 ;; *) exit 1 ;
 	&& mkdir -p /out/data/files /out/data/db /out/tmp && chmod 1777 /out/tmp \
 	&& echo 'nonroot:x:65532:65532:nonroot:/:/sbin/nologin' >/out/etc/passwd && echo 'nonroot:x:65532:' >/out/etc/group
 COPY . /src
-COPY --from=server /src/internal/web/dist /src/internal/web/dist
+WORKDIR /src
+# Offer exactly the sources of this build, including local changes.
+RUN tar czf /tmp/source.tar.gz --transform 's,^\.,boardie,' . && mv /tmp/source.tar.gz internal/web/dist/
+COPY --from=web /src/internal/web/dist internal/web/dist
+RUN --mount=type=cache,id=boardie-notices,target=/root/.cache/zig --mount=type=bind,from=web,source=/src/web/node_modules,target=web/node_modules \
+    /zig/ziglang/zig build-exe scripts/notices/main.zig -lc -femit-bin=/tmp/notices \
+    && /tmp/notices -web -o internal/web/dist/licenses.txt
+WORKDIR /src/server
 # With safety checks: a wrong index ends the program, and doesn't read what is somebody else's.
 RUN --mount=type=cache,id=boardie-zig-$TARGETARCH,target=/zig-cache \
 	case $TARGETARCH in amd64) arch=x86_64 ;; arm64) arch=aarch64 ;; esac \
@@ -49,7 +45,7 @@ FROM scratch
 COPY --from=zig /out/ /
 COPY --from=zig --chown=65532:65532 /out/data /data
 COPY --from=zig /program/bin/boardie /usr/local/bin/boardie
-COPY --from=server /src/internal/web/dist/licenses.txt /usr/share/doc/boardie/licenses.txt
+COPY --from=zig /src/internal/web/dist/licenses.txt /usr/share/doc/boardie/licenses.txt
 COPY server/licenses-image.txt /usr/share/doc/boardie/licenses-image.txt
 ENV PATH=/usr/local/bin
 USER 65532:65532

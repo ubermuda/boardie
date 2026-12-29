@@ -1,25 +1,25 @@
 #!/bin/sh
 # Runs a script that starts servers, in a Linux container with all it takes to build them:
 #   scripts/servers fuzz/run.mjs zig
-# Without a container it needs Linux, Go, Node, git, curl, and unzip: node fuzz/run.mjs zig
+# Without a container it needs Linux, Node, git, curl, and unzip: node fuzz/run.mjs zig
 cd "$(dirname "$0")/.." || exit 1
 # Built here, because the packages in web/node_modules are for this computer.
 if [ ! -f internal/web/dist/index.html ]; then
 	(cd web && { [ -d node_modules ] || npm ci --no-audit --no-fund; } && npm run -s build) || exit 1
 fi
+# Differential fuzzing and old release comparisons use a published binary.
+# Keep old compilers and dependencies out of the development image.
+case " $* " in
+    *" both "*|*" reference "*|*" --against v"*|*" --against last "*|*" --against="*)
+        node scripts/reference.mjs "$@" || exit 1 ;;
+esac
 docker build -q -t boardie-servers - >/dev/null <<END || exit 1
-FROM $(scripts/image server) AS go
 FROM $(scripts/image web)
-RUN apk add --no-cache bash curl git libpq postgresql18 postgresql18-client unzip && git config --system safe.directory '*'
-COPY --from=go /usr/local/go /usr/local/go
-ENV PATH=/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin GOTOOLCHAIN=local
+RUN apk add --no-cache bash curl curl-dev pkgconf zlib-dev musl-dev sqlite openssl imagemagick imagemagick-jpeg git libpq postgresql18 postgresql18-client unzip && git config --system safe.directory '*'
 END
-mod=boardie-gomod cache=boardie-gocache
-if [ -n "${BOARDIE_GO_CACHE:-}" ]; then mod=$BOARDIE_GO_CACHE/mod cache=$BOARDIE_GO_CACHE/build; fi
 # What the script writes is in the folder itself, so results stay.
 [ -t 1 ] && tty=-t
 exec docker run --rm -i ${tty:-} --init \
-	-v "$mod":/root/go/pkg/mod -v "$cache":/root/.cache/go-build \
 	-v "${BOARDIE_BUILD_CACHE:-boardie-servers}":/servers -e BOARDIE_SERVERS=/servers -e ZIG_GLOBAL_CACHE_DIR=/servers/zig-cache \
 	-e BOARDIE_ANSWERS -e BOARDIE_ZIG_TARGET \
 	-v "$PWD":/src -w /src boardie-servers node "$@"

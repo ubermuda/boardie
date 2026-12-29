@@ -1,13 +1,18 @@
-// Compile one executable for the current workflow. Only the asset comparison needs Go.
+// Compile one executable for the current workflow.
 import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { build } from './servers.mjs'
+import { execFileSync } from 'node:child_process'
+import { build, zig } from './servers.mjs'
 
 const program = process.argv[2]
-if (!['go', 'zig', 'zig-testing'].includes(program)) throw new Error('Unknown program')
+if (!['integration', 'admin', 'zig', 'zig-testing'].includes(program)) throw new Error('Unknown program')
 const to = '.servers/bin/' + program
-if (program === 'go' || !process.env.BOARDIE_SERVERS || !process.env.BOARDIE_ZIG_TARGET || process.env.BOARDIE_ZIG_SOURCE) {
+if (program === 'integration') {
+  execFileSync('server/integration/build', [zig()], { stdio: 'inherit' })
+} else if (program === 'admin') {
+  execFileSync(process.execPath, ['scripts/admin.mjs', 'integration'], { stdio: 'inherit' })
+} else if (!process.env.BOARDIE_SERVERS || !process.env.BOARDIE_ZIG_TARGET || process.env.BOARDIE_ZIG_SOURCE) {
   copyFileSync(build(program), to)
 } else {
   // Zig can recompile after unpacking its cache on another runner. Reuse a

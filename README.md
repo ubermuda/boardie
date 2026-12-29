@@ -234,7 +234,7 @@ The memory is of the server and its database together, and comes from the
 
 The rest ran on a GitHub Actions machine with Ubuntu 24.04. The times are how long the
 server takes to answer, without the network: the median and the 95th percentile of 40
-requests, from [this test](cmd/boardie/speed_test.go). The download is compressed, and
+requests, from [this test](server/integration/speed.zig). The download is compressed, and
 includes the font.
 
 The times are with PostgreSQL. SQLite takes about as long or less. The checks fail when
@@ -247,14 +247,14 @@ You need Docker, Node 26, and [just](https://just.systems). To run Zig locally, 
 [the install guide](docs/install.md) with a fresh database and use `docker compose up --build`.
 
 ```sh
-just dev      # retained Go server on http://localhost:8090, with its own database
+just dev      # Zig server on http://localhost:8090, with its own database
 just check    # web and static checks
 scripts/servers scripts/check-zig.mjs  # Zig checks
 ```
 
 The server is written in Zig and the web app in TypeScript with Preact. See
 [the server guide](docs/server.md). The server runs in Docker on every system.
-The Go server remains to record saved answers.
+The integration tests run against the Zig server.
 The CLI, demo, beta admin program, and their tests are in Zig.
 [CLAUDE.md](CLAUDE.md) explains how the code is organized, [DESIGN.md](DESIGN.md) how
 things look and behave, and [docs/decisions](docs/decisions/README.md) what was decided

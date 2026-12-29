@@ -20,19 +20,19 @@ before a tagged release. Manual builds still publish nothing. These checks run b
 ```sh
 scripts/servers scripts/cli.mjs check
 scripts/servers scripts/check-zig.mjs
-node scripts/check-update.mjs go
+node scripts/check-update.mjs legacy
 node scripts/check-update.mjs latest
 ```
 
-The update baselines live only in `scripts/update-releases.json`: `go` is the last
-Go release, and `latest` is the last published stable release. Keep `go` fixed.
-After publishing a stable release, advance `latest` in a follow-up commit.
+The update baselines live only in `scripts/update-releases.json`: `legacy` is the last
+Go release, and `latest` is the last published stable release. Keep `legacy` fixed.
+After publishing a stable release, advance the tag, commit, and image digest in `latest` in a follow-up commit.
 Do not advance it before publishing. Explicit
 pins avoid treating an unpublished, draft, or prerelease tag as a published release.
 Review this file before releasing; both tags must be present locally. The runner
 rejects a baseline equal to the candidate tag or pointing at the candidate commit.
 
-The reusable check workflow runs `go` and `latest` as independent matrix jobs,
+The reusable check workflow runs `legacy` and `latest` as independent matrix jobs,
 including before every release. Each tests SQLite and PostgreSQL, retaining all
 backup, restore, data, and agent assertions. Locally, run them sequentially on a
 shared machine. Rollback restores the pre-update backup before starting the old
@@ -82,9 +82,7 @@ the [Actions page](https://github.com/ubermuda/boardie/actions/workflows/release
   Update its address and checksum in the server's `libraries` script (see [the server guide](server.md)).
 - Dependabot opens one pull request a week with all new versions, except new major ones.
   Versions are pinned in `Dockerfile`, `demo/Dockerfile`, `.github/tools/Dockerfile`, the
-  workflows, and the lock files. Three aren't seen by Dependabot: GoReleaser in
-  `release.yml`, `govulncheck` in `scripts/vulnerabilities`, and the first line of both
-  Dockerfiles. To update sqlc, change it in `.github/tools/Dockerfile` and run `just generate`.
+  workflows, and the lock files. Check the pins for GoReleaser and the Dockerfile syntax separately.
 - PostgreSQL isn't pinned further than its major version, in the compose files, so
   that an install gets its fixes with `docker compose pull`.
 
@@ -95,19 +93,19 @@ The workflow still publishes nothing unless its required checks pass.
 | Check before | Check after |
 | --- | --- |
 | Web type regeneration and committed types, TypeScript, unit tests, production build, download-size limits | Run by `scripts/check web` |
-| Formatting, sqlc diff, vet, license notices | Run by `scripts/check code`. Zig checks API routes, and the web job checks generated types. |
-| Tests of Go programs | Retired by the owner. Keep the Go harness that exercises Zig. Run the CLI, demo, and beta admin suites in Zig. |
+| Zig formatting and license notices | Run by `scripts/check code`. Zig checks API routes, and the web job checks generated types. |
+| Tests of Go programs | Retired by the owner. Run the CLI, demo, and beta admin suites in Zig. |
 | PostgreSQL 15 through 19 | Run the Zig integration suite on each version |
 | Zig unit tests and fuzz seeds | Same, plus bidirectional OpenAPI route coverage |
 | Go/Zig answer, event, and database comparison | Same comparison against the recorded Go fixture; no running Go reference |
 | First-password races (`moment`) | Unchanged |
 | Broken upstream HTTP/TLS answers (`answers`) | Unchanged |
 | Broken requests and random damage (`broken`, 3,000 rounds) | Unchanged |
-| Go integration tests against Zig, SQLite and PostgreSQL | Same exclusions, no additional skips |
+| Zig integration tests, SQLite and PostgreSQL | Run every case across the matrix |
 | ARM install | Same install checks, plus native ARM Zig unit tests |
 | Install, both backup formats, truncated-backup rejection, restore, cross-database copying | All retained |
 | Manual update from a previous release, live agents, data/files, token rejection, refresh/reuse, rollback, old/new backup restores | Same assertions, now required from both pinned releases on both databases |
-| Weekly Go vulnerability, npm, published-image, and Zig library freshness checks | Retained; Zig pins now read from the checked-out source |
+| Weekly npm, published-image, and Zig library freshness checks | Retained; Zig pins now read from the checked-out source |
 | Intel/ARM image build and GitHub attestation; command line checksums and attestations; draft until signed | Unchanged |
 | Release source | New check: the commit must belong to `main` |
 | Additional Zig gates | Asset URL behavior, per-person resource isolation, and two-server event delivery |

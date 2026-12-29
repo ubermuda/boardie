@@ -7,7 +7,7 @@ export const numberOf = (code: string) => code.slice(code.lastIndexOf('-') + 1)
 /**
  * Suggests a code for a new board: the first letter of each word, or all of one
  * short word. The server does the same when none is given, in
- * internal/boards/codes.go, and it has the last word.
+ * server/src/boards.zig, and it has the last word.
  */
 export function suggestCode(name: string, used: string[]): string {
   const words = name.normalize('NFD').replace(/[\p{M}'’]/gu, '').toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean)

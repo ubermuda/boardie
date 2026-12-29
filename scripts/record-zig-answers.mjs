@@ -1,10 +1,12 @@
-// Record once from this checkout's Go server. Never used automatically by a check.
-//   scripts/servers scripts/record-zig-answers.mjs
+// Record once from an explicitly supplied historical server. Never used automatically by a check.
+//   scripts/servers scripts/record-zig-answers.mjs .servers/bin/historical COMMIT
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { build } from './servers.mjs'
+
+const [, , binary, commit] = process.argv
+if (!binary || !/^[a-f0-9]{40}$/.test(commit)) throw new Error('Provide a historical server binary and its full commit ID')
 
 const repo = resolve(import.meta.dirname, '..')
 const out = mkdtempSync(join(tmpdir(), 'boardie-record-'))
@@ -12,10 +14,9 @@ process.env.OUT = out
 try {
   const { captureSeed, restoreSeed } = await import('../server/tests/fixture.mjs')
   mkdirSync(join(out, 'bin'))
-  copyFileSync(build('go'), join(out, 'bin/go'))
+  copyFileSync(binary, join(out, 'bin/go'))
   const run = (...args) => execFileSync(process.execPath, args, { cwd: repo, env: process.env, stdio: 'inherit' })
   run('server/tests/seed.mjs', '--record')
-  const commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim()
   const fixture = captureSeed(commit)
   // The recorder and replay both use a seed without live credentials.
   restoreSeed(fixture)

@@ -27,11 +27,6 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 26, cache: npm, cache-dependency-path: web/package-lock.json }
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/go
-          key: go-${{ github.job }}-${{ hashFiles('go.sum') }}
-      - run: echo "BOARDIE_GO_CACHE=$RUNNER_TEMP/go" >>"$GITHUB_ENV"
       - run: scripts/check
 
   integration:
@@ -43,41 +38,31 @@ jobs:
       matrix:
         include:
           - { program: zig-testing, cache: zig-test }
-          - { program: app.test, cache: go-app }
+          - { program: integration, cache: integration }
+          - { program: admin, cache: admin }
     steps: &compile
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 26, cache: npm, cache-dependency-path: web/package-lock.json }
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: startsWith(matrix.program, 'zig')
         with:
           path: |
             ${{ runner.temp }}/servers
             server/.zig-cache
-          key: ${{ matrix.cache }}-${{ hashFiles('scripts/servers.mjs', 'server/libraries') }}-${{ hashFiles('server/src/**', 'server/build.zig', 'scripts/build-check.mjs', 'web/**', 'docs/images/bird*.svg', 'internal/mail/**', 'internal/api/**', 'internal/*/migrations/**') }}
+          key: ${{ matrix.cache }}-${{ hashFiles('scripts/servers.mjs', 'server/libraries') }}-${{ hashFiles('server/integration/**', 'server/src/**', 'server/build.zig', 'scripts/build-check.mjs', 'web/**', 'docs/images/bird*.svg', 'internal/mail/**', 'internal/api/**', 'internal/*/migrations/**') }}
           restore-keys: ${{ matrix.cache }}-${{ hashFiles('scripts/servers.mjs', 'server/libraries') }}-
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ !startsWith(matrix.program, 'zig') }}
-        with:
-          path: ${{ runner.temp }}/go
-          key: ${{ matrix.cache }}-${{ hashFiles('go.sum', 'go.mod', 'Dockerfile') }}
       - run: mkdir -p .servers/bin
-      - if: matrix.program != 'app.test'
+      - run: scripts/servers scripts/build-check.mjs "${{ matrix.program }}"
         env:
           BOARDIE_ZIG_TARGET: x86_64-linux-musl
           BOARDIE_BUILD_CACHE: ${{ runner.temp }}/servers
-          BOARDIE_GO_CACHE: ${{ runner.temp }}/go
-        run: scripts/servers scripts/build-check.mjs "${{ matrix.program }}"
-      - if: matrix.program == 'app.test'
-        env: { BOARDIE_GO_CACHE: "${{ runner.temp }}/go" }
-        run: |
-          (cd web && npm ci --no-audit --no-fund && npm run -s build)
-          scripts/go test -c -o .servers/bin/app.test ./internal/app
+      - if: startsWith(matrix.program, 'zig')
+        run: tar cf .servers/bin/web.tar internal/web/dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ github.job }}-${{ matrix.program }}
-          path: .servers/bin/${{ matrix.program }}
+          path: .servers/bin/*
           if-no-files-found: error
           retention-days: 1
 
@@ -90,8 +75,6 @@ jobs:
       matrix:
         include:
           - { program: zig, cache: zig }
-          # Only the asset check uses Go as a reference for this web build.
-          - { program: go, cache: go-zig-assets }
     steps: *compile
 
   database:
@@ -110,6 +93,7 @@ jobs:
           pattern: integration-*
           merge-multiple: true
           path: .servers/bin
+      - run: tar xf .servers/bin/web.tar
       - run: scripts/check-databases "${{ matrix.database }}"
 
   unit:
@@ -139,6 +123,8 @@ jobs:
           pattern: servers-*
           merge-multiple: true
           path: .servers/bin
+      - if: contains(matrix.parts, 'assets')
+        run: tar xf .servers/bin/web.tar
       - run: scripts/check-built $PARTS
         env: { PARTS: "${{ matrix.parts }}" }
 
@@ -220,7 +206,7 @@ jobs:
     needs: candidate
     strategy:
       fail-fast: false
-      matrix: { baseline: [go, latest] }
+      matrix: { baseline: [legacy, latest] }
     name: Update from ${{ matrix.baseline }} and restore both databases
     env:
       BASELINE: ${{ matrix.baseline }}
@@ -233,15 +219,6 @@ jobs:
         with: { node-version: 26 }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: candidate, path: "${{ runner.temp }}" }
-      - id: release
-        run: |
-          key=$(node scripts/check-update.mjs "$BASELINE" --cache-key)
-          echo "key=$key" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/baseline
-          key: update-v1-${{ steps.release.outputs.key }}
       - run: node scripts/check-update.mjs "$BASELINE"
         env:
-          BOARDIE_UPDATE_CACHE: ${{ runner.temp }}/baseline
           BOARDIE_CHECK_IMAGE: ${{ runner.temp }}/candidate.tar

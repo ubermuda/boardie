@@ -2,8 +2,7 @@
 
 Boardie: a small, fast, self-hosted kanban board for a few people and their agents.
 Zig server, TypeScript web app, PostgreSQL or SQLite, AGPL. After 0.24.0, new server
-features go only in Zig. The server runs in Docker on every system. The Go server
-remains to record saved answers. The CLI, demo, beta admin program, and their tests are in Zig. See `docs/server.md`.
+features go only in Zig. The server runs in Docker on every system. The CLI, demo, beta admin program, and their tests are in Zig. See `docs/server.md`.
 
 - `docs/decisions` has a short record for each choice that the code can't explain. Look
   through the list in its `README.md` before changing how something works. What the owner
@@ -30,44 +29,27 @@ Use `just check web` or `just check code` for web or static checks.
 Run `just check` before opening the pull request. For server changes select
 parts with `just test own sqlite postgres`. Run `just test-cli`, `just test-admin`, or `just test-demo` for the other programs.
 
-Only Docker, Node, and `just` are needed. Go runs in a container through `scripts/go`.
+Only Docker, Node, and `just` are needed.
 `just` lists every command.
 
 After changing the Dockerfile, a compose file, a migration, or the backup
 scripts, also run `just check-install`.
 
-`just load` puts a server under load, Go or Zig (`load/README.md`). Run `just load short
+`just load` puts a server under load (`load/README.md`). Run `just load short
 --against last` after a change to how requests, live updates, or files are handled.
 
-`just fuzz` sends random and broken input to a server, Go or Zig, and `just fuzz-code` to
+`just fuzz` sends random and broken input to a server, and `just fuzz-code` to
 the functions that read text (`fuzz/README.md`). Run them after a change to what the server
 accepts: they read the API and the MCP tools themselves, so new ones are included.
 
-## How the retained Go programs are built
+## Server and tests
 
-- `internal/core`: IDs, errors, actors, events, and the interfaces modules share.
-- `internal/boards`, `attachments`, `access`, `live`, `updates`: the modules. Each
-  holds its own rules and defines the store it needs. They don't import the database,
-  the API, or MCP, and use each other only through public functions and events.
-- `internal/postgres` and `internal/sqlite`: the only places with SQL. Every migration
-  and query exists in both. Edit `migrations/` and `queries/`, then run `just generate`.
-- `internal/database`: picks one of them, and copies everything from one to the other. A
-  new table goes in the list in `copy.go`, except `install` (ADR-012). Its test fails when the two differ in tables
-  or columns.
-- `internal/beta`: what only a hosted beta needs (ADR-023). Its parts elsewhere are in files
-  called `beta`, and nothing of it goes in the rest.
-- `server/src/admin.zig`, `cmd/admin/README.md`: the page for whoever runs the hosted beta, a program of its own
-  that isn't in the image (ADR-026).
-- `internal/limits`: how much a team may store (ADR-020).
-- `internal/storetest`: what any database must pass.
-- `internal/api`, `internal/mcpserver`: thin layers over the modules. A new
-  feature goes in the module first, then gets one API operation and one MCP tool. The
-  other places are listed below.
-- `internal/web`: serves the built web app from `web/`.
-- `demo`: a separate program for the public demo, not part of the app (ADR-009).
-
-Every change goes through a module's `write`: the change, its card history, and one
-event are saved in one transaction. Live updates are those events.
+- The server is in `server/src/`. Keep both migration trees in `internal/`.
+  Include new tables in `server/src/copy.zig` where appropriate (ADR-012).
+- Put integration tests in `server/integration/`. Export a function named
+  `Test...` and add its name to `cases`. The runner discovers public tests
+  automatically and fails when a listed test disappears.
+- The beta admin program is separate (ADR-026), as is the demo (ADR-009).
 
 ## Where a new feature has to go
 
@@ -100,7 +82,7 @@ a place out is a choice: say which and why in the pull request.
 - **Docs**: a record in `docs/decisions` if the reason isn't obvious, `DESIGN.md` for how
   it looks, and `README.md`, `docs/install.md`, and `docs/cli.md` where they mention it.
 - **Tests and speed**: Zig module tests and `server/tests/` for the server,
-  `internal/app` for shared behavior and the command line, `web/src/*.test.ts`, and `cmd/boardie/speed_test.go` for
+  `server/integration` for shared behavior and the command line, `web/src/*.test.ts`, and `server/integration/speed.zig` for
   anything that runs when a board or card opens or changes.
 
 ## Rules
@@ -125,5 +107,5 @@ a place out is a choice: say which and why in the pull request.
   for them.
 - Board and card titles never appear in pages served without signing in.
 - No end-to-end browser tests for now.
-- `cmd/boardie/speed_test.go` fails when an answer takes over 50 ms with 1,000
+- `server/integration/speed.zig` fails when a median takes over 50 ms with 1,000
   cards, or the server uses over 100 MB. `web/size.mjs` guards the download size.

@@ -306,3 +306,20 @@ test site {
         .{ "https://[2606:4700::1]/x", "[2606:4700::1]" },
     }) |x| try t.expectEqualStrings(x[1], site(x[0]));
 }
+
+test "TestGateways" {
+    const a = std.testing.allocator;
+    var out: std.ArrayList(Address) = .empty;
+    defer out.deinit(a);
+    try gateways4(a, &out, "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\neth0\t00000000\t010011AC\t0003\t0\t0\t0\t00000000\t0\t0\t0\neth0\t000011AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n");
+    try std.testing.expectEqual(1, out.items.len);
+    try std.testing.expect(out.items[0].eql(Address.parse("172.17.0.1").?));
+    out.clearRetainingCapacity();
+    try gateways6(a, &out, "fd4d7c1e2a3b00010000000000000000 40 00000000000000000000000000000000 00 00000000000000000000000000000000 00000100 00000001 00000000 00000001     eth0\nfe800000000000000000000000000000 40 00000000000000000000000000000000 00 00000000000000000000000000000000 00000100 00000001 00000000 00000001     eth0\n00000000000000000000000000000000 00 00000000000000000000000000000000 00 fd4d7c1e2a3b00010000000000000001 00000400 00000001 00000000 00000003     eth0\n00000000000000000000000000000000 00 00000000000000000000000000000000 00 00000000000000000000000000000000 ffffffff 00000001 00000000 00200200       lo\n");
+    try std.testing.expectEqual(1, out.items.len);
+    try std.testing.expect(out.items[0].eql(Address.parse("fd4d:7c1e:2a3b:1::1").?));
+    out.clearRetainingCapacity();
+    try gateways4(a, &out, "");
+    try gateways6(a, &out, "");
+    try std.testing.expectEqual(0, out.items.len);
+}

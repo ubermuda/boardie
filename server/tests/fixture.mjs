@@ -14,7 +14,7 @@ export function readFixture() {
   const file = process.env.BOARDIE_ANSWERS ?? fixturePath
   let fixture
   try { fixture = parse(readFileSync(file)) } catch (e) {
-    throw new Error('Cannot read Go answers. Record them with scripts/servers scripts/record-zig-answers.mjs.', { cause: e })
+    throw new Error('Cannot read Go answers. Restore the committed fixture. See docs/server.md.', { cause: e })
   }
   if (fixture.format !== 1 || !fixture.expected || !fixture.seed || !fixture.known) throw new Error('Invalid Go answers fixture')
   return fixture

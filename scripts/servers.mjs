@@ -1,6 +1,4 @@
-// Builds and starts a server for the tests that talk to a running one: the Go server from this
-// folder, or the Zig server in this checkout.
-//
+// Build the Zig server or start an existing Linux binary.
 //   import { build, start } from '../scripts/servers.mjs'
 //   build('zig')
 //   const s = await start({ server: 'zig' })
@@ -10,9 +8,10 @@
 // The Zig server only runs on Linux. scripts/servers runs a script in a container that has
 // everything, so only Docker and Node have to be installed.
 import { execFileSync, spawn } from 'node:child_process'
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import net from 'node:net'
+import releases from './update-releases.json' with { type: 'json' }
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -23,7 +22,6 @@ const dist = join(repo, 'internal/web/dist')
 
 const run = (command, args, options = {}) => execFileSync(command, args, { cwd: repo, stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 1 << 30, ...options })
 
-/** Builds a server, 'go' or 'zig' ('zig-testing' listens to what Go's tests set), and returns the path of its program. A path to a program stays as it is. */
 export function build(server) {
   if (!built.has(server)) built.set(server, make(server))
   return built.get(server)
@@ -32,13 +30,14 @@ export function build(server) {
 const built = new Map()
 
 function make(server) {
-  if (!['go', 'zig', 'zig-testing'].includes(server)) {
-    if (!existsSync(server)) throw new Error(`There is no server called ${server}. Say go, zig, or the path to a program.`)
+  if (server === 'reference') return join(repo, '.servers/bin/reference')
+  if (!['zig', 'zig-testing', 'zig-compare'].includes(server)) {
+    if (!existsSync(server)) throw new Error(`There is no server called ${server}. Say zig, reference, or the path to a program.`)
     return resolve(server)
   }
   prepareWeb()
   mkdirSync(join(cache, 'bin'), { recursive: true })
-  return server === 'go' ? buildGo() : buildZig(server === 'zig-testing')
+  return buildZig(server)
 }
 
 function prepareWeb() {
@@ -50,24 +49,22 @@ function prepareWeb() {
   }
 }
 
-function buildGo() {
-  const to = join(cache, 'bin/go'), part = `${to}.${randomUUID()}`
-  run('go', ['build', '-trimpath', '-buildvcs=false', '-ldflags', '-s -w', '-o', part, './cmd/boardie'], { env: { ...process.env, CGO_ENABLED: '0' } })
-  renameSync(part, to)
-  return to
-}
-
 /** Builds this checkout's Zig server. BOARDIE_ZIG_SOURCE may name another source folder. */
-function buildZig(testing = false) {
+function buildZig(server) {
   if (process.platform !== 'linux') throw new Error('The Zig server only runs on Linux. Start this with scripts/servers, which uses a container.')
   const source = resolve(process.env.BOARDIE_ZIG_SOURCE ?? repo)
-  const to = join(cache, testing ? 'bin/zig-testing' : 'bin/zig')
+  const testing = server === 'zig-testing'
+  const to = join(cache, 'bin', server)
+  // Only the disposable differential fuzzer needs matching release metadata.
+  const metadata = server === 'zig-compare'
+    ? ['-Dversion=' + releases.latest.tag.slice(1), '-Dcommit=' + releases.latest.commit]
+    : testing ? ['-Dtesting', '-Dversion=test'] : []
   console.error(testing ? 'Building the Zig server for tests…' : 'Building the Zig server…')
   const folder = join(source, 'server'), libraries = join(cache, 'libraries'), out = mkdtempSync(join(cache, 'zig-out.'))
   run(join(folder, 'libraries'), [libraries])
   // A binary shared between runners must not use the build machine's CPU features.
   const target = process.env.BOARDIE_ZIG_TARGET
-  run(zig(), ['build', '-Doptimize=safe', ...(target ? [`-Dtarget=${target}`, '-Dcpu=baseline'] : []), `-Dweb=${dist}`, `-Dlibraries=${libraries}`, ...(testing ? ['-Dtesting', '-Dversion=test'] : []), '-p', out], { cwd: folder })
+  run(zig(), ['build', '-Doptimize=safe', ...(target ? [`-Dtarget=${target}`, '-Dcpu=baseline'] : []), `-Dweb=${dist}`, `-Dlibraries=${libraries}`, ...metadata, '-p', out], { cwd: folder })
   renameSync(join(out, 'bin/boardie'), to)
   rmSync(out, { recursive: true })
   return to
@@ -111,7 +108,7 @@ const freePort = () => new Promise((ok, fail) => {
 
 /**
  * Starts a server and waits until it answers.
- *   server    'go', 'zig', or the path to a program
+ *   server    'zig', or the path to a program
  *   data      a folder to use as it is, for the files and SQLite. Without one it is a new folder,
  *             which goes away with stop()
  *   database  the address of a PostgreSQL database, used as given. SQLite without one
@@ -120,7 +117,7 @@ const freePort = () => new Promise((ok, fail) => {
  *   command   what goes in front of the program, such as ['taskset', '-c', '0,1']
  *   onLog     gets what the server logs. The end of it is always in log()
  */
-export async function start({ server = 'go', data, database = 'sqlite', port, env = {}, command = [], onLog } = {}) {
+export async function start({ server = 'zig', data, database = 'sqlite', port, env = {}, command = [], onLog } = {}) {
   const [program, ...args] = [...command, build(server)], own = !data
   data = data ? resolve(data) : mkdtempSync(join(tmpdir(), 'boardie-'))
   port ??= await freePort()
@@ -130,7 +127,6 @@ export async function start({ server = 'go', data, database = 'sqlite', port, en
     stdio: ['ignore', 'pipe', 'pipe'],
     env: {
       PATH: process.env.PATH, TMPDIR: tmpdir(),
-      GOMEMLIMIT: '32MiB', // as in the image
       BOARDIE_URL: `http://localhost:${port}`,
       BOARDIE_LISTEN: `127.0.0.1:${port}`,
       BOARDIE_DATABASE_URL: database === 'sqlite' ? `sqlite:${data}/boardie.db` : database,

@@ -646,7 +646,7 @@ function one<T extends Row>(row: T, kind: string, pending: Op[]): T {
 
 /** Lists whose older cards are shown too, until the page is loaded again. */
 export const opened = signal<readonly string[]>([])
-/** The last cards that came into a list, when it shows only those. The server has the same rule in recent.go, and sends no others. */
+/** The last cards that came into a list, when it shows only those. The server has the same rule in server/src/boards.zig, and sends no others. */
 export function lastCards(l: List, cards: Card[]): Card[] {
   if (!l.showLast) return cards
   const since = (c: Card) => Date.parse(c.inListSince)

@@ -4,11 +4,9 @@ const Allocator = std.mem.Allocator;
 const dist = @import("dist");
 const cdn = @import("cdn.zig");
 
-/// What the licenses ask to say about what only this server contains. The list that comes with the web app
-/// is made for the Go server.
+/// The server's notices follow the generated list of web dependencies.
 const licenses = notices: {
-    var all: []const u8 = "\n\nThis server is written in Zig. Of the parts in Go above, it only contains what is in the web app. It also\n" ++
-        "contains SQLite, which is in the public domain, and the software below.\n";
+    var all: []const u8 = "\nSQLite is in the public domain. This server also includes the software below.\n";
     for ([_][2][]const u8{
         .{ "Zig, its standard library", @embedFile("licenses/zig.txt") },
         .{ "libjpeg-turbo", @embedFile("jpeg/LICENSE.md") },

@@ -6,7 +6,7 @@ They send random and broken input to a running server, and check that it copes.
 just fuzz                            # the Zig server, for a minute
 just fuzz zig --seconds 600          # the Zig server, for 10 minutes
 just fuzz both                       # the same to both, and compares their answers
-just fuzz go uploads links           # only some parts
+just fuzz zig uploads links           # only some parts
 just fuzz-code                       # the functions that read text, without a server
 ```
 
@@ -29,8 +29,7 @@ container, on Linux: `node fuzz/run.mjs zig`.
 
 It is wrong when a server stops, answers 500, takes too long, uses over 300 MB, logs an error,
 leaves a damaged database, lets somebody in, or gives an answer that the API doesn't
-describe. With `both`, also when the answers differ. "Looser" is only shown: Zig's JSON
-library takes a few things that Go refuses, such as a list of numbers for a text.
+describe. With `both`, the same requests go to this checkout and the pinned stable release. The test compares their answers.
 
 ## When something is wrong
 

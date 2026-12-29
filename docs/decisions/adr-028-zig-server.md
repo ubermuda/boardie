@@ -1,6 +1,6 @@
 # ADR-028: New server features are written only in Zig
 
-- Status: Accepted
+- Status: Accepted. [ADR-029](adr-029-zig-tests.md) replaces the decisions to keep the Go reference server and integration harness.
 - Date: 2026-12-28
 - Decided by: the owner
 

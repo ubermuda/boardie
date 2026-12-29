@@ -55,14 +55,22 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix: { parts: [own same moment answers assets, broken shares, sqlite, postgres two] }
+      matrix: { parts: [own same moment answers assets two, broken shares, sqlite, postgres] }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 26, cache: npm, cache-dependency-path: web/package-lock.json }
+      # The two databases run the same Go test binary. Assets builds the Go server.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: matrix.parts != 'broken shares'
+        with:
+          path: ${{ runner.temp }}/go
+          key: go-zig-${{ contains(matrix.parts, 'assets') && 'assets' || 'app' }}-${{ hashFiles('go.sum', 'go.mod', 'Dockerfile') }}
       - run: scripts/servers scripts/check-zig.mjs $PARTS
-        env: { PARTS: "${{ matrix.parts }}" }
+        env:
+          PARTS: "${{ matrix.parts }}"
+          BOARDIE_GO_CACHE: ${{ runner.temp }}/go
 
   # The image is made for both kinds of processors on one of them, so it also has to run on the other.
   arm:

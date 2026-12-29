@@ -88,15 +88,22 @@ type Seen = [Element, number, Element | null, Element | null]
 export class Cards extends Component<{ /** Where the card in the hand would go. */ hole: number; children: ComponentChildren }> {
   box: HTMLElement | null = null
   frame = 0
+  /** Cards drawn for a moment to know their height. */
+  drawn: HTMLElement[] = []
+  hold: (() => void) | null = null
 
   override getSnapshotBeforeUpdate(old: { hole: number }): { from: number; seen: Seen[] } | (() => void) | null {
-    const box = this.box!, from = box.scrollTop, held = drag.peek()
+    const box = this.box!, held = drag.peek()
     if (held) return old.hole !== this.props.hole && makeRoom.in?.(box, held) || null
+    // The answer of the server may come right after something above got its height.
+    this.hold?.()
+    const from = box.scrollTop
     if (!from) return null
     const top = box.getBoundingClientRect().top, seen: Seen[] = []
+    // Less than 8 px of a card doesn't count as in view, the same as in glide.ts.
     for (const x of box.children) {
       const r = place(x)
-      if (r.bottom > top) seen.push([x, r.top, x.previousElementSibling, x.nextElementSibling])
+      if (r.bottom > top + 8) seen.push([x, r.top, x.previousElementSibling, x.nextElementSibling])
       if (seen.length === 3) break // the first may be the one that goes, or moves
     }
     box.style.overflowAnchor = 'none'
@@ -110,17 +117,32 @@ export class Cards extends Component<{ /** Where the card in the hand would go. 
     // A card that moved within the list has other neighbors on both sides. The others keep at least one.
     const kept = here.find(([x, , prev, next]) => x.previousElementSibling === prev || x.nextElementSibling === next) ?? here[0]
     let at = box.scrollTop
-    const hold = () => {
-      // Somebody scrolls, or the form for a new card did.
-      if (!kept || box.scrollTop !== at) return
+    const hold = this.hold = () => {
+      // Somebody scrolls or drags, or the form for a new card did. A browser may round what was set.
+      if (!kept || !(Math.abs(box.scrollTop - at) <= 1) || drag.peek()) return
       box.scrollTop += place(kept[0]).top - kept[1]
       at = box.scrollTop
     }
     if (at <= was.from) hold()
     else at = NaN
+    // A card only has a guessed height until it is drawn. The ones that come into view above it are drawn now,
+    // or they would push it away a moment later.
+    const top = box.getBoundingClientRect().top
+    for (let x = kept?.[0].previousElementSibling; x instanceof HTMLElement && place(x).bottom > top; x = x.previousElementSibling) {
+      if (x.style.contentVisibility) continue
+      x.style.contentVisibility = 'visible'
+      this.drawn.push(x)
+      hold()
+    }
     cancelAnimationFrame(this.frame)
-    // A new card only has a guessed height until it is drawn.
-    this.frame = requestAnimationFrame(() => { hold(); this.frame = requestAnimationFrame(() => { hold(); box.style.overflowAnchor = '' }) })
+    // The ones out of view get their height some frames later.
+    const step = (left: number) => {
+      hold()
+      if (left === 10) for (const x of this.drawn.splice(0)) x.style.contentVisibility = ''
+      if (left) this.frame = requestAnimationFrame(() => step(left - 1))
+      else { box.style.overflowAnchor = ''; this.hold = null }
+    }
+    this.frame = requestAnimationFrame(() => step(12))
   }
 
   override render() { return <div class="cards" ref={(el) => { this.box = el }}>{this.props.children}</div> }

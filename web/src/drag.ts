@@ -59,7 +59,9 @@ const escape = (e: KeyboardEvent) => {
   addEventListener('pointerup', () => { justDropped = performance.now() }, { once: true })
 }
 
-const still = (e: Event) => { if (held?.live || e.type === 'contextmenu' && held?.touch) e.preventDefault() }
+/** Keeps the page still under a finger that holds something. Safari on iPhones can ignore a listener that is added
+ *  once the finger is down, so what holds boards listens from the start. */
+export const still = (e: Event) => { if (held?.live || e.type === 'contextmenu' && held?.touch) e.preventDefault() }
 
 function lift() {
   const d = held

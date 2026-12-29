@@ -4,7 +4,7 @@
 import { Component, createRef, type JSX } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { useComputed } from '@preact/signals'
-import { arrange, cancel, drag, ghost, makeRoom, over, press } from './drag'
+import { arrange, cancel, drag, ghost, makeRoom, over, press, still } from './drag'
 import type { BoardSummary } from './types'
 
 /** What goes on the element of a board. */
@@ -32,7 +32,7 @@ export function Ordered({ class: name, all, children }: Props) {
 /** Slides them to their places when the order changes, whoever changed it. */
 class Places extends Component<{ class: string; order: string; box: { current: HTMLElement | null }; down: (e: PointerEvent) => void; keys: (e: KeyboardEvent) => void }> {
   el = createRef<HTMLDivElement>()
-  override componentDidMount() { this.props.box.current = this.el.current }
+  override componentDidMount() { const el = this.props.box.current = this.el.current; el!.addEventListener('touchmove', still, { passive: false }) }
   override getSnapshotBeforeUpdate(old: { order: string }) {
     const now = this.props.order, box = this.el.current!, on = document.activeElement as HTMLElement
     // A board that came or left isn't another order.

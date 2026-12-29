@@ -65,7 +65,9 @@ export class Servers {
     this.trace.push(`${who}: ${method} ${path} ${body === undefined ? '' : Buffer.isBuffer(body) ? 'base64:' + body.toString('base64') : body}`)
     this.sent++
     const answers = await Promise.all(this.all.map(async (s) => {
-      const theirs = (t) => typeof t === 'string' && s.names.size ? t.replace(token, (x) => s.names.get(x) ?? x) : t
+      const theirs = (t) => !s.names.size || t === undefined ? t
+        : Buffer.isBuffer(t) ? Buffer.from(theirs(t.toString('latin1')), 'latin1') // damaged JSON can still name a list
+        : t.replace(token, (x) => s.names.get(x) ?? x)
       const began = performance.now()
       const as = who === 'agent' ? { Authorization: `Bearer ${s.key}` } : who === 'person' ? { Cookie: s.cookie } : {}
       const r = await send(s, { method, path: theirs(path), body: theirs(body), headers: { ...(typeof body === 'string' && { 'Content-Type': 'application/json' }), ...as, ...headers } })
@@ -114,6 +116,8 @@ export class Servers {
     const refused = [a, b].every((x) => x.status >= 400 && x.status < 500)
     const signedIn = [a, b].every((x) => x.status !== 401)
     if (refused && (loose || signedIn)) return
+    // Both allow the same number of requests in a while, but one can be a moment ahead.
+    if (a.status === 429 || b.status === 429) return
     // Zig reads at most 64 KB from whoever isn't signed in.
     if (a.status === 401 && b.status === 413) return
     // Zig's JSON library takes a few things that the description of the API doesn't.

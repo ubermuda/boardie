@@ -52,7 +52,10 @@ const chosen = process.argv.slice(2).length ? process.argv.slice(2) : Object.key
 for (const c of chosen) if (!parts[c]) throw new Error(`There is no part called ${c}. There are ${Object.keys(parts).join(', ')}.`)
 
 mkdirSync(join(out, 'bin'))
-copyFileSync(build('zig'), join(out, 'bin/zig'))
+// Unit tests build their own programs. The Go integration suites use zig-testing.
+if (chosen.some((part) => !['own', 'sqlite', 'postgres'].includes(part))) {
+  copyFileSync(build('zig'), join(out, 'bin/zig'))
+}
 let wrong = 0
 for (const name of chosen) {
   const began = Date.now(), { failed, said } = await parts[name]()

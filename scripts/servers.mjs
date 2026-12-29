@@ -36,14 +36,18 @@ function make(server) {
     if (!existsSync(server)) throw new Error(`There is no server called ${server}. Say go, zig, or the path to a program.`)
     return resolve(server)
   }
+  prepareWeb()
+  mkdirSync(join(cache, 'bin'), { recursive: true })
+  return server === 'go' ? buildGo() : buildZig(server === 'zig-testing')
+}
+
+function prepareWeb() {
   if (!existsSync(join(dist, 'index.html'))) {
     console.error('Building the web app…')
     const web = { cwd: join(repo, 'web') }
     if (!existsSync(join(repo, 'web/node_modules'))) run('npm', ['ci', '--no-audit', '--no-fund'], web)
     run('npm', ['run', '-s', 'build'], web)
   }
-  mkdirSync(join(cache, 'bin'), { recursive: true })
-  return server === 'go' ? buildGo() : buildZig(server === 'zig-testing')
 }
 
 function buildGo() {
@@ -67,10 +71,12 @@ function buildZig(testing = false) {
   return to
 }
 
-/** The Zig server's own tests, from this folder. `run` starts a program. */
-export function zigTests(run) {
-  build('zig') // gets Zig and the libraries
-  return run(zig(), ['build', 'test', `-Dweb=${dist}`, `-Dlibraries=${join(cache, 'libraries')}`], { cwd: join(repo, 'server') })
+/** The Zig server's own tests, from this folder. `execute` starts a program. */
+export function zigTests(execute) {
+  // Unit tests compile their own executables. They only need the compiler and C sources.
+  prepareWeb()
+  run(join(repo, 'server/libraries'), [join(cache, 'libraries')])
+  return execute(zig(), ['build', 'test', `-Dweb=${dist}`, `-Dlibraries=${join(cache, 'libraries')}`], { cwd: join(repo, 'server') })
 }
 
 // The Zig project also publishes on PyPI, and those files never change.

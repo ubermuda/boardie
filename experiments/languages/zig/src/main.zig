@@ -465,6 +465,7 @@ pub const Route = enum {
     @"GET /cards/*/history",
     @"PATCH /boards/*",
     @"POST /boards/*/activity/seen",
+    @"POST /boards/*/move",
     @"POST /boards/*/lists",
     @"PATCH /lists/*",
     @"POST /lists/*/move",
@@ -2033,6 +2034,7 @@ pub const App = struct {
                 if (actor.automated()) return r.fail(403, "Only a person can do this.", .{});
                 return change.save(Tx.see, .{ id, seen });
             },
+            .@"POST /boards/*/move" => return change.save(Tx.moveBoard, .{ id, try take(m.Placement, r, body) }),
             .@"POST /boards/*/lists" => return change.save(Tx.createList, .{ id, try take(m.NewList, r, body) }),
             .@"PATCH /lists/*" => return change.save(Tx.updateList, .{ id, try take(m.ListPatch, r, body) }),
             .@"POST /lists/*/move" => return change.save(Tx.moveList, .{ id, try take(m.Placement, r, body) }),

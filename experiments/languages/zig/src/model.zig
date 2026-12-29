@@ -111,7 +111,8 @@ pub const PersonRef = struct { id: Id, name: []const u8, color: []const u8, pict
 /// Somebody on a board. invited is true or left out.
 pub const Member = struct { id: Id, name: []const u8, color: []const u8, picture: ?[]const u8 = null, role: Role, invited: ?bool = null };
 
-pub const BoardSummary = struct { id: Id, code: []const u8, name: []const u8, color: []const u8, createdAt: Time, role: Role, people: []const Member, cardsPerList: Raw };
+/// place is where the person put it among theirs, from 1. It is left out when they haven't.
+pub const BoardSummary = struct { id: Id, code: []const u8, name: []const u8, color: []const u8, createdAt: Time, role: Role, people: []const Member, cardsPerList: Raw, place: ?i64 = null };
 
 pub const List = struct { id: Id, boardId: Id, name: []const u8, color: []const u8, cardLimit: i64, showLast: i64 = 0, showDays: bool = false, done: bool = false, collapsed: bool, position: []const u8, archivedAt: ?Time = null };
 

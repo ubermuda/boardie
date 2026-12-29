@@ -299,30 +299,35 @@ pub fn removeBoardPerson(c: C, r: R, on: Id, person: Id) E!void {
 
 // Boards
 
-/// The boards of a person. Those who can only read, can only read everywhere.
+/// The boards of a person, in the order that they gave them. Those who can only read, can only read everywhere.
 pub fn boards(c: C, r: R, person: Id, read_only: bool) E![]m.BoardSummary {
-    const Row = struct { id: Id, code: []const u8, name: []const u8, color: []const u8, createdAt: m.Time, role: m.Role, cards: m.Raw };
+    const Row = struct { id: Id, code: []const u8, name: []const u8, color: []const u8, createdAt: m.Time, role: m.Role, place: i64, cards: m.Raw };
     const rows = try c.all(r, Row, .{ .sqlite =
-        \\SELECT b.id, b.code, b.name, b.color, b.created_at, m.role,
+        \\SELECT b.id, b.code, b.name, b.color, b.created_at, m.role, m.place,
         \\       (SELECT json_group_array(n.cards) FROM (
         \\           SELECT (SELECT count(*) FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NULL) AS cards
         \\           FROM lists l WHERE l.board_id = b.id AND l.archived_at IS NULL ORDER BY l.position) n)
-        \\FROM boards b JOIN board_people m ON m.board_id = b.id WHERE m.person_id = ?1 AND b.archived_at IS NULL ORDER BY b.created_at, b.id
+        \\FROM boards b JOIN board_people m ON m.board_id = b.id WHERE m.person_id = ?1 AND b.archived_at IS NULL ORDER BY m.place = 0, m.place, b.created_at, b.id
     , .postgres =
-        \\SELECT b.id, b.code, b.name, b.color, b.created_at, m.role,
+        \\SELECT b.id, b.code, b.name, b.color, b.created_at, m.role, m.place,
         \\       (SELECT coalesce(json_agg(n.cards ORDER BY n.position), '[]') FROM (
         \\           SELECT l.position, (SELECT count(*) FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NULL) AS cards
         \\           FROM lists l WHERE l.board_id = b.id AND l.archived_at IS NULL) n)
-        \\FROM boards b JOIN board_people m ON m.board_id = b.id WHERE m.person_id = $1 AND b.archived_at IS NULL ORDER BY b.created_at, b.id
+        \\FROM boards b JOIN board_people m ON m.board_id = b.id WHERE m.person_id = $1 AND b.archived_at IS NULL ORDER BY m.place = 0, m.place, b.created_at, b.id
     }, .{person});
     const everyone = try allBoardPeople(c, r, person);
     const out = try r.a.alloc(m.BoardSummary, rows.len);
     for (rows, out) |b, *o| {
         var members: std.ArrayList(m.Member) = .empty;
         for (everyone) |x| if (std.mem.eql(u8, x.board, b.id)) try members.append(r.a, x.member);
-        o.* = .{ .id = b.id, .code = b.code, .name = b.name, .color = b.color, .createdAt = b.createdAt, .role = if (read_only) .read else b.role, .people = members.items, .cardsPerList = b.cards };
+        o.* = .{ .id = b.id, .code = b.code, .name = b.name, .color = b.color, .createdAt = b.createdAt, .role = if (read_only) .read else b.role, .people = members.items, .cardsPerList = b.cards, .place = if (b.place > 0) b.place else null };
     }
     return out;
+}
+
+/// Says where a board is among those of a person.
+pub fn placeBoard(c: C, r: R, on: Id, person: Id, place: i64) E!void {
+    _ = try c.run(r, "UPDATE board_people SET place = ?3 WHERE board_id = ?1 AND person_id = ?2", .{ on, person, place });
 }
 
 /// A board, and what a person may do there.

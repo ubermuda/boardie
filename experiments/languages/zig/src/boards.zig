@@ -93,6 +93,12 @@ fn withId(all: []const m.List, id: Id) ?usize {
     } else null;
 }
 
+fn boardWithId(all: []const m.BoardSummary, id: Id) ?usize {
+    return for (all, 0..) |b, i| {
+        if (eql(u8, b.id, id)) break i;
+    } else null;
+}
+
 /// Finds a list of a board by its ID or name, and never guesses.
 fn pickList(r: R, all: []const m.List, given: []const u8) E!m.List {
     if (try rules.parseId(r.a, given)) |id| return all[withId(all, id) orelse return r.fail(404, "That list isn’t on this board.", .{})];
@@ -544,6 +550,35 @@ pub const Tx = struct {
         w.role = b.role;
         w.to = &.{t.actor.person};
         w.seen = seen;
+        try w.save();
+    }
+
+    /// Puts a board somewhere else among those of the actor. Everyone has their own order, so this needs no
+    /// more than seeing the board, and nobody else is told.
+    pub fn moveBoard(t: *Tx, id: []const u8, to: m.Placement) E!void {
+        const r = t.r;
+        const person = t.actor.person;
+        try checkPlace(r, to);
+        const b = (try findBoard(t.c, r, t.actor, id)).board;
+        if (b.archivedAt != null) return r.fail(409, "This board is archived. Restore it first.", .{});
+        const after = if (to.after) |after| try rules.clean(r.a, after) else null;
+        if (after) |x| if (eql(u8, x, b.id)) return;
+        var all: std.ArrayList(m.BoardSummary) = .fromOwnedSlice(try store.boards(t.c, r, person, false));
+        const was = boardWithId(all.items, b.id) orelse return r.internal("board {s} isn't among theirs", .{b.id});
+        const moved = all.orderedRemove(was);
+        const i = if (after) |x|
+            1 + (boardWithId(all.items, x) orelse return r.fail(422, "The board to place it after isn’t one of yours.", .{}))
+        else if (to.first) 0 else all.items.len;
+        if (i == was) return;
+        try all.insert(r.a, i, moved);
+        var w = t.begin("boards.sorted");
+        w.to = &.{person};
+        for (all.items, 1..) |x, n| {
+            const at: i64 = @intCast(n);
+            if (x.place == at) continue;
+            try store.placeBoard(t.c, r, x.id, person, at);
+            try w.set("place", x.id, .{ .place = at });
+        }
         try w.save();
     }
 

@@ -27,7 +27,7 @@ code() (
 )
 server() (
 	set -e
-	scripts/go test ./internal/...
+	BOARDIE_TEST_DATABASE=postgres scripts/go test -count=1 ./internal/...
 )
 sqlite() (
 	set -e

@@ -93,6 +93,8 @@ jobs:
       fail-fast: false
       matrix: { baseline: [go, latest] }
     name: Update from ${{ matrix.baseline }} and restore both databases
+    env:
+      BASELINE: ${{ matrix.baseline }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -100,5 +102,13 @@ jobs:
         with: { fetch-depth: 0, persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 26 }
+      - id: release
+        run: |
+          key=$(node scripts/check-update.mjs "$BASELINE" --cache-key)
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/baseline
+          key: update-v1-${{ steps.release.outputs.key }}
       - run: node scripts/check-update.mjs "$BASELINE"
-        env: { BASELINE: "${{ matrix.baseline }}" }
+        env: { BOARDIE_UPDATE_CACHE: "${{ runner.temp }}/baseline" }

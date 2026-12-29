@@ -17,6 +17,12 @@ const mistakes = [
   // Adding to a size before looking at it.
   ['body', 'fuzz what comes with a request', 'body.zig', ['digits.len > 15', 'b.left = try size(try line(in));'], ['digits.len > 16', 'b.left = try size(try line(in)) + 2 - 2;']],
   ['body', 'fuzz what comes with an answer', 'body.zig', '            if (b.left > b.most) {\n                b.too_large = true;\n                return error.ReadFailed;\n            }\n', ''],
+  ['request', 'fuzz headers', 'head.zig', 'if (x.len > name.len and x[name.len]', 'if (x[name.len]'],
+  ['request', 'fuzz queries', 'query.zig', 'pair[@min(eq + 1, pair.len)..]', 'pair[eq + 1 ..]'],
+  ['request', 'fuzz the end of a request', 'scan.zig', 's.at = got.len -| 3;', 's.at = got.len;'],
+  ['request', 'fuzz the end of a request', 'scan.zig', 'if (std.mem.findPos(u8, got, line, "\\r\\n\\r\\n") != null) return .ready;', 'if (got.len > line) return .ready;'],
+  ['request', 'fuzz forms', 'form.zig', 'at orelse (b.len + 1) -| mark.len;', 'at orelse b.len;'],
+  ['request', 'fuzz broken forms', 'form.zig', ' and to + 1 < header.len and ', ' and '],
   ['outside', 'fuzz answers', 'fetch.zig', 'if (e == error.WriteFailed) error.TooLarge else e;', 'if (e == error.WriteFailed) unreachable else e;'],
   ['outside', 'fuzz titles in answers', 'titles.zig', 'else => return .{ .title = "" },\n        }', 'else => unreachable,\n        }'],
   ['outside', 'fuzz pages', 'page.zig', 'if (s.len > 2 and s[1] == \'#\')', 'if (s.len > 1 and s[1] == \'#\')'],

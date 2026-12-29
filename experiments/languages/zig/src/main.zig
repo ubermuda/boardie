@@ -33,7 +33,9 @@ const mcp = @import("mcp.zig");
 const upload = @import("upload.zig");
 const Body = @import("body").Body;
 const image = @import("image.zig");
-const Patient = @import("patient.zig").Patient;
+const Patient = @import("request").Patient;
+pub const Headers = @import("request").Headers;
+pub const Query = @import("request").Query;
 const lobby = @import("lobby.zig");
 const Connection = lobby.Connection;
 const Spares = @import("spares.zig");
@@ -56,7 +58,7 @@ const Tx = boards.Tx;
 pub const version = build.version;
 const max_body = 1 << 20;
 /// Nobody needs more than this to sign in, and it is all that somebody unknown may send.
-const max_unknown_body = lobby.max_small;
+const max_unknown_body = @import("request").max_small;
 /// A file that agents send as text has to fit too, and what is around it.
 const max_message = mcp.max_file * 4 / 3 + (256 << 10);
 /// What large requests may take together while they come in. There is more for what is made of them.
@@ -146,103 +148,6 @@ const Session = struct {
     const Me = struct { id: m.Id, name: []const u8, color: []const u8, picture: ?[]const u8, owner: bool, named: bool, hasPassword: bool, trusted: bool, asked: ?store.Browser.State, recap: bool };
     /// Somebody to pick on the local network.
     const Who = struct { id: m.Id, name: []const u8, color: []const u8, picture: ?[]const u8, named: bool, locked: bool, oidc: ?bool };
-};
-
-/// What a request says, copied from the connection.
-pub const Headers = struct {
-    authorization: []const u8 = "",
-    cookie: []const u8 = "",
-    @"accept-encoding": []const u8 = "",
-    @"last-event-id": []const u8 = "",
-    @"sec-fetch-site": []const u8 = "",
-    origin: []const u8 = "",
-    host: []const u8 = "",
-    @"content-type": []const u8 = "",
-    accept: []const u8 = "",
-    @"x-forwarded-for": []const u8 = "",
-    @"x-real-ip": []const u8 = "",
-    forwarded: []const u8 = "",
-    @"x-forwarded-host": []const u8 = "",
-    @"x-forwarded-proto": []const u8 = "",
-    @"cf-connecting-ip": []const u8 = "",
-    via: []const u8 = "",
-    @"boardie-client": []const u8 = "",
-    @"user-agent": []const u8 = "",
-    range: []const u8 = "",
-    @"if-none-match": []const u8 = "",
-    @"if-range": []const u8 = "",
-    @"mcp-protocol-version": []const u8 = "",
-    @"mcp-method": []const u8 = "",
-    @"mcp-name": []const u8 = "",
-
-    fn read(a: Allocator, request: *const std.http.Server.Request) Allocator.Error!Headers {
-        const names = @typeInfo(Headers).@"struct".field_names;
-        // They are counted first, so that many small ones don't take much more than they are long.
-        var sizes: [names.len]usize = @splat(0);
-        var lines = std.mem.splitSequence(u8, request.head_buffer, "\r\n");
-        _ = lines.first();
-        const all = lines;
-        while (lines.next()) |line| inline for (names, &sizes) |name, *size| {
-            if (of(line, name)) |x| size.* += x.len + 2;
-        };
-        var lists: [names.len]std.ArrayList(u8) = undefined;
-        for (&lists, sizes) |*list, size| list.* = try .initCapacity(a, size);
-        lines = all;
-        while (lines.next()) |line| inline for (names, &lists) |name, *list| {
-            if (of(line, name)) |x| {
-                // A header that comes twice is one list.
-                if (list.items.len > 0) list.appendSliceAssumeCapacity(if (comptime eql(u8, name, "cookie")) "; " else ",");
-                list.appendSliceAssumeCapacity(x);
-            }
-        };
-        var h: Headers = undefined;
-        inline for (names, lists) |name, list| @field(h, name) = list.items;
-        return h;
-    }
-
-    /// What a line says, if it is the header with that name.
-    pub fn of(line: []const u8, name: []const u8) ?[]const u8 {
-        if (line.len <= name.len or line[name.len] != ':' or !std.ascii.eqlIgnoreCase(line[0..name.len], name)) return null;
-        return std.mem.trim(u8, line[name.len + 1 ..], " \t");
-    }
-
-    pub fn copy(h: Headers, a: Allocator) Allocator.Error!Headers {
-        var out: Headers = undefined;
-        inline for (@typeInfo(Headers).@"struct".field_names) |name| @field(out, name) = try a.dupe(u8, @field(h, name));
-        return out;
-    }
-
-    fn cookieNamed(h: Headers, name: []const u8) []const u8 {
-        var it = std.mem.splitScalar(u8, h.cookie, ';');
-        while (it.next()) |c| {
-            const x = std.mem.trim(u8, c, " ");
-            if (x.len > name.len and x[name.len] == '=' and std.mem.startsWith(u8, x, name)) return x[name.len + 1 ..];
-        }
-        return "";
-    }
-
-    /// The key or token that came with it.
-    pub fn bearer(h: Headers) []const u8 {
-        const at = std.mem.findScalar(u8, h.authorization, ' ') orelse return "";
-        return if (std.ascii.eqlIgnoreCase(h.authorization[0..at], "bearer")) rules.trim(h.authorization[at..]) else "";
-    }
-
-    pub fn visit(h: Headers, peer: network.Address) network.Visit {
-        const forwarded = h.@"x-forwarded-for".len + h.@"x-real-ip".len + h.forwarded.len + h.@"x-forwarded-host".len +
-            h.@"x-forwarded-proto".len + h.@"cf-connecting-ip".len + h.via.len > 0;
-        return .{ .peer = peer, .host = h.host, .forwarded_for = h.@"x-forwarded-for", .forwarded = forwarded };
-    }
-
-    /// Whether another website made a browser send this. Those can't use its session or its place
-    /// on the network.
-    fn foreign(h: Headers, method: []const u8) bool {
-        if (eql(u8, method, "GET") or eql(u8, method, "HEAD") or eql(u8, method, "OPTIONS")) return false;
-        const site = h.@"sec-fetch-site";
-        if (site.len > 0) return !eql(u8, site, "same-origin") and !eql(u8, site, "none");
-        if (h.origin.len == 0) return false;
-        const at = std.mem.find(u8, h.origin, "://") orelse return true;
-        return !eql(u8, h.origin[at + 3 ..], h.host);
-    }
 };
 
 /// Memory that has a limit for everybody together. A few very large boards at once could otherwise take
@@ -613,46 +518,19 @@ pub const Route = enum {
     }
 };
 
-pub const Query = struct {
-    text: []const u8,
+/// Whether a query says yes to something.
+fn yesOrNo(q: Query, r: *Request, comptime name: []const u8) E!bool {
+    const s = try q.get(r.a, name);
+    const yes: std.StaticStringMap(bool) = .initComptime(.{ .{ "", false }, .{ "1", true }, .{ "t", true }, .{ "T", true }, .{ "true", true }, .{ "TRUE", true }, .{ "True", true }, .{ "0", false }, .{ "f", false }, .{ "F", false }, .{ "false", false }, .{ "FALSE", false }, .{ "False", false } });
+    return yes.get(s) orelse r.unfit(422, "invalid " ++ name);
+}
 
-    pub fn next(q: *Query, a: Allocator) Allocator.Error!?[2][]const u8 {
-        while (q.text.len > 0) {
-            const end = std.mem.findScalar(u8, q.text, '&') orelse q.text.len;
-            const pair = q.text[0..end];
-            q.text = q.text[@min(end + 1, q.text.len)..];
-            if (pair.len == 0) continue;
-            const eq = std.mem.findScalar(u8, pair, '=') orelse pair.len;
-            return .{ try decode(a, pair[0..eq]), try decode(a, pair[@min(eq + 1, pair.len)..]) };
-        }
-        return null;
-    }
-
-    fn decode(a: Allocator, s: []const u8) Allocator.Error![]const u8 {
-        const out = try a.dupe(u8, s);
-        std.mem.replaceScalar(u8, out, '+', ' ');
-        return std.Uri.percentDecodeInPlace(out);
-    }
-
-    pub fn get(q: Query, a: Allocator, name: []const u8) Allocator.Error![]const u8 {
-        var it = q;
-        while (try it.next(a)) |p| if (eql(u8, p[0], name)) return p[1];
-        return "";
-    }
-
-    fn truth(q: Query, r: *Request, comptime name: []const u8) E!bool {
-        const s = try q.get(r.a, name);
-        const yes: std.StaticStringMap(bool) = .initComptime(.{ .{ "", false }, .{ "1", true }, .{ "t", true }, .{ "T", true }, .{ "true", true }, .{ "TRUE", true }, .{ "True", true }, .{ "0", false }, .{ "f", false }, .{ "F", false }, .{ "false", false }, .{ "FALSE", false }, .{ "False", false } });
-        return yes.get(s) orelse r.unfit(422, "invalid " ++ name);
-    }
-
-    fn number(q: Query, r: *Request, comptime name: []const u8) E!i64 {
-        const s = try q.get(r.a, name);
-        if (s.len == 0) return 0;
-        const n = std.fmt.parseInt(i64, s, 10) catch return r.unfit(422, "invalid " ++ name);
-        return if (n < 0) r.unfit(422, "expected number >= 0") else n;
-    }
-};
+fn wholeNumber(q: Query, r: *Request, comptime name: []const u8) E!i64 {
+    const s = try q.get(r.a, name);
+    if (s.len == 0) return 0;
+    const n = std.fmt.parseInt(i64, s, 10) catch return r.unfit(422, "invalid " ++ name);
+    return if (n < 0) r.unfit(422, "expected number >= 0") else n;
+}
 
 /// One call of the API, and who makes it.
 pub const Call = struct {
@@ -1043,7 +921,7 @@ pub const App = struct {
         // Others can have their turn as soon as the answer is there. Whoever asked can't, until they took it.
         defer if (c.big) app.big.store(false, .release);
         // The rest of a large request is still to come.
-        c.got.ensureTotalCapacity(app.gpa, lobby.max_head) catch return .gone;
+        c.got.ensureTotalCapacity(app.gpa, @import("request").max_head) catch return .gone;
         var reader: Patient = undefined;
         reader.init(c.stream, app.io, c.got.allocatedSlice());
         const in = reader.reader();
@@ -1179,12 +1057,12 @@ pub const App = struct {
         const target = try a.dupe(u8, http.head.target);
         const mark = std.mem.findScalar(u8, target, '?') orelse target.len;
         const path = target[0..mark];
-        if (!std.mem.startsWith(u8, path, "/") or !clear(http.head_buffer)) {
+        if (!std.mem.startsWith(u8, path, "/") or !@import("request").clear(http.head_buffer)) {
             http.head.keep_alive = false;
             return http.respond("Bad Request\n", .{ .status = .bad_request, .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }} });
         }
         const query: Query = .{ .text = target[@min(mark + 1, target.len)..] };
-        var h: Headers = try .read(a, http);
+        var h: Headers = try .read(a, http.head_buffer);
         const method = http.head.method;
         var request: Incoming = .{ .http = http, .safe = try app.safeHeaders(a, path, h.host), .from = from, .out = out };
 
@@ -1275,34 +1153,6 @@ pub const App = struct {
 
         if (reply.file) |f| return sendFile(&r, &request, f, h);
         return app.send(&r, &request, reply, h);
-    }
-
-    /// Whether a request says only once, and clearly, how long it is and which server it is for. Something
-    /// in front of this server could otherwise see another request in it. Go refuses the same.
-    fn clear(head: []const u8) bool {
-        var lines = std.mem.splitSequence(u8, head, "\r\n");
-        const newer = std.mem.endsWith(u8, lines.first(), " HTTP/1.1");
-        var sized: usize = 0;
-        var hosts: usize = 0;
-        while (lines.next()) |line| {
-            if (line.len == 0) break;
-            const colon = std.mem.findScalar(u8, line, ':') orelse return false;
-            if (colon == 0) return false;
-            for (line[0..colon]) |c| if (!std.ascii.isAlphanumeric(c) and std.mem.findScalar(u8, "!#$%&'*+-.^_`|~", c) == null) return false;
-            for (line[colon..]) |c| if ((c < ' ' and c != '\t') or c == 0x7f) return false;
-            if (Headers.of(line, "content-length")) |n| {
-                sized += 1;
-                if (n.len == 0) return false;
-                for (n) |c| if (!std.ascii.isDigit(c)) return false;
-            } else if (Headers.of(line, "transfer-encoding")) |x| {
-                sized += 1;
-                if (!std.ascii.eqlIgnoreCase(x, "chunked")) return false;
-            } else if (Headers.of(line, "host")) |x| {
-                hosts += 1;
-                for (x) |c| if (!std.ascii.isAlphanumeric(c) and std.mem.findScalar(u8, "!$%&()*+,-.:;=[]'_~", c) == null) return false;
-            }
-        }
-        return sized <= 1 and (hosts == 1 or (hosts == 0 and !newer));
     }
 
     /// Reads what comes with a request. Large ones are only for those who are known, and all of them
@@ -1996,7 +1846,7 @@ pub const App = struct {
                 var lists: std.ArrayList([]const u8) = .empty;
                 var it = q;
                 while (try it.next(r.a)) |p| if (eql(u8, p[0], "list") and p[1].len > 0) try lists.append(r.a, p[1]);
-                var part: boards.Part = .{ .lists = lists.items, .recent = try q.truth(r, "recent") };
+                var part: boards.Part = .{ .lists = lists.items, .recent = try yesOrNo(q, r, "recent") };
                 const all = try q.get(r.a, "include");
                 var include = std.mem.splitScalar(u8, all, ',');
                 if (all.len > 0) while (include.next()) |x| {
@@ -2006,7 +1856,7 @@ pub const App = struct {
             },
             .@"GET /boards/*/activity" => {
                 const unseen = eql(u8, try q.get(r.a, "unseen"), "true");
-                const after, const before = .{ try q.number(r, "after"), try q.number(r, "before") };
+                const after, const before = .{ try wholeNumber(q, r, "after"), try wholeNumber(q, r, "before") };
                 if (unseen and (after > 0 or before > 0)) return r.fail(422, "Use unseen without after or before.", .{});
                 return json(r, try b.activity(r, actor, id, unseen, after, before));
             },
@@ -2016,7 +1866,7 @@ pub const App = struct {
                 return json(r, try b.findCards(r, actor, try q.get(r.a, "board"), text));
             },
             .@"GET /cards/assigned" => {
-                const person = try q.truth(r, "person");
+                const person = try yesOrNo(q, r, "person");
                 const list = try q.get(r.a, "list");
                 if (list.len > 0) _ = try r.orNew(list);
                 return json(r, try b.assigned(r, actor, person, list));
@@ -2257,7 +2107,7 @@ pub const App = struct {
         const on = if (board.len > 0) try boards.boardSeen(c, r, actor, board) else "";
         const after = try q.get(r.a, "after");
         const from = std.fmt.parseInt(i64, h.@"last-event-id", 10) catch
-            if (after.len == 0 or eql(u8, after, "-1")) try store.lastSeq(c, r, actor.owner) else try q.number(r, "after");
+            if (after.len == 0 or eql(u8, after, "-1")) try store.lastSeq(c, r, actor.owner) else try wholeNumber(q, r, "after");
         // These stay as long as the stream does.
         var keep: std.heap.ArenaAllocator = .init(app.gpa);
         errdefer keep.deinit();
@@ -2310,7 +2160,6 @@ test {
     _ = signs;
     _ = @import("copy.zig");
     _ = @import("sqlite.zig");
-    _ = @import("patient.zig");
     _ = following;
     _ = image;
     _ = @import("files.zig");

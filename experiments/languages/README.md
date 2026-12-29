@@ -80,6 +80,7 @@ has fuzz tests in its `fuzz.zig`:
 - `text/`: words, trimming, and lengths, as Go counts them.
 - `address/`: `url.zig` reads addresses the way Go does. `network.zig` says which are private.
 - `body/`: reads what a request sends along, or an answer. The standard library's reader can be made to crash.
+- `request/`: the headers, address, and form of a request, where it ends, and how long it may take to come.
 - `outside/`: asks other servers. `apart.zig` does that in a small process of its own for each question,
   so the server doesn't depend on what they answer. In it, `fetch.zig` has a time limit and no way into
   the private network, `titles.zig` asks a page that a card links to for its title, with the same rules as

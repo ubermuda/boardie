@@ -43,3 +43,27 @@ pub fn pieces(s: *Smith, w: *std.Io.Writer) std.Io.Writer.Error!void {
     };
     if (s.value(bool)) try w.writeAll("0\r\n\r\n");
 }
+
+/// Gives text bit by bit, as a connection does. The buffer is shorter than what comes, too.
+pub const Slow = struct {
+    s: *Smith,
+    left: []const u8,
+    /// Whether somebody wanted more than there was.
+    hungry: bool = false,
+    reader: std.Io.Reader,
+
+    pub fn init(s: *Smith, all: []const u8, buffer: []u8) Slow {
+        return .{ .s = s, .left = all, .reader = .{ .vtable = &.{ .stream = stream }, .buffer = buffer, .seek = 0, .end = 0 } };
+    }
+
+    fn stream(r: *std.Io.Reader, w: *std.Io.Writer, limit: std.Io.Limit) std.Io.Reader.StreamError!usize {
+        const x: *Slow = @alignCast(@fieldParentPtr("reader", r));
+        if (x.left.len == 0) {
+            x.hungry = true;
+            return error.EndOfStream;
+        }
+        const n = try w.write(limit.slice(@constCast(x.left[0..@min(x.left.len, x.s.valueRangeAtMost(u16, 1, 300))])));
+        x.left = x.left[n..];
+        return n;
+    }
+};

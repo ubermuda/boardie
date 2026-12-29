@@ -110,6 +110,19 @@ jobs:
           args: release --clean ${{ env.PUBLISH == 'false' && '--snapshot' || '' }}
         env:
           GITHUB_TOKEN: ${{ env.PUBLISH == 'true' && secrets.GITHUB_TOKEN || '' }}
+      - name: Verify all six CLI downloads
+        if: env.PUBLISH == 'false'
+        working-directory: dist
+        run: |
+          sha256sum -c checksums.txt
+          for arch in amd64 arm64; do
+            for os in darwin linux; do
+              tar -tzf boardie-cli_*_${os}_${arch}.tar.gz | grep -x boardie
+            done
+            unzip -Z1 boardie-cli_*_windows_${arch}.zip | grep -x boardie.exe
+          done
+          tar -xzf boardie-cli_*_linux_amd64.tar.gz boardie
+          ./boardie --version | grep -F "(${GITHUB_SHA:0:7})"
       # The release is a draft until its downloads are signed.
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         if: env.PUBLISH == 'true'

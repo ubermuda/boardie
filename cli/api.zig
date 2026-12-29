@@ -1,0 +1,179 @@
+//! HTTP and file transfer. Credentials are never forwarded on a redirect.
+const std = @import("std");
+const c = @import("main.zig");
+const S = c.S;
+const V = c.V;
+const Io = std.Io;
+const File = Io.File;
+const Client = std.http.Client;
+const Method = std.http.Method;
+const cat = c.cat;
+const str = c.str;
+pub var url: S = "";
+pub var bearer: S = "";
+
+pub fn escape(s: S) S {
+    var out: std.ArrayList(u8) = .empty;
+    for (s) |ch| {
+        if (std.ascii.isAlphanumeric(ch) or std.mem.findScalar(u8, "-._~", ch) != null)
+            out.append(c.a, ch) catch @panic("out of memory")
+        else
+            out.print(c.a, "%{X:0>2}", .{ch}) catch @panic("out of memory");
+    }
+    return out.items;
+}
+
+pub fn decode(s: S) !S {
+    return (std.Uri.Component{ .percent_encoded = s }).toRawMaybeAlloc(c.a);
+}
+
+pub fn get(path: S) !V {
+    return call(.GET, path, null);
+}
+pub fn me() !S {
+    return str(c.field(try get("/session"), "person"), "id");
+}
+pub fn call(method: Method, path: S, body: ?V) !V {
+    return request(method, cat(&.{ "/api/v1", path }), if (body) |b| c.encode(b) else null, "application/json", null);
+}
+pub fn post(path: S, body: anytype) !V {
+    return request(.POST, cat(&.{ "/api/v1", path }), c.encode(body), "application/json", null);
+}
+pub fn request(method: Method, path: S, body: ?S, kind: S, file: ?Upload) !V {
+    var req = try open(method, path, kind, body, file);
+    defer req.deinit();
+    var res = try receive(&req);
+    if (res.head.status == .no_content) {
+        // A proxy can omit Content-Length on 204. The response ends at the
+        // header, so don't drain an open keep-alive connection on deinit.
+        req.response_content_length = 0;
+        return .null;
+    }
+    var buf: [8192]u8 = undefined;
+    const raw = try res.reader(&buf).allocRemaining(c.a, .unlimited);
+    return c.parse(raw) catch c.fail(1, "{s} didn't answer like Boardie does. Check the address.", .{url});
+}
+
+pub fn open(method: Method, path: S, kind: S, body: ?S, file: ?Upload) !Client.Request {
+    if (std.mem.findAny(u8, bearer, "\r\n") != null) return c.fail(4, "The key contains a line break.", .{});
+    const uri = try std.Uri.parse(cat(&.{ url, path }));
+    var req = c.http.request(method, uri, .{
+        .redirect_behavior = .unhandled,
+        .headers = .{
+            .authorization = if (bearer.len > 0 and std.mem.startsWith(u8, path, "/api/")) .{ .override = cat(&.{ "Bearer ", bearer }) } else .omit,
+            .user_agent = .{ .override = cat(&.{ "boardie-cli/", std.mem.sliceTo(c.version, ' ') }) },
+            .content_type = if (body != null or file != null) .{ .override = kind } else .omit,
+            .accept_encoding = .omit,
+        },
+    }) catch |err| return c.fail(1, "{s} can't be reached: {s}", .{ url, @errorName(err) });
+    errdefer req.deinit();
+    if (file) |f| {
+        const size = (try f.handle.stat(c.io)).size;
+        req.transfer_encoding = .{ .content_length = f.start.len + size + f.end.len };
+        var buf: [32768]u8 = undefined;
+        var r = f.handle.readerStreaming(c.io, &buf);
+        var sendbuf: [8192]u8 = undefined;
+        var w = try req.sendBodyUnflushed(&sendbuf);
+        try w.writer.writeAll(f.start);
+        try r.interface.streamExact64(&w.writer, size);
+        try w.writer.writeAll(f.end);
+        try w.end();
+        try req.connection.?.flush();
+    } else if (body) |payload| {
+        req.transfer_encoding = .{ .content_length = payload.len };
+        var w = try req.sendBodyUnflushed(&.{});
+        try w.writer.writeAll(payload);
+        try w.end();
+        try req.connection.?.flush();
+    } else try req.sendBodiless();
+    return req;
+}
+pub fn delay(ms: i64) void {
+    Io.sleep(c.io, .fromMilliseconds(ms), .awake) catch {};
+}
+fn head(req: *Client.Request) anyerror!Client.Response {
+    return req.receiveHead(&.{});
+}
+pub fn receive(req: *Client.Request) !Client.Response {
+    const Result = union(enum) { response: anyerror!Client.Response, timeout: void };
+    var buf: [2]Result = undefined;
+    var race = Io.Select(Result).init(c.io, &buf);
+    defer race.cancelDiscard();
+    try race.concurrent(.timeout, delay, .{@as(i64, 60000)});
+    try race.concurrent(.response, head, .{req});
+    var res = switch (try race.await()) {
+        .timeout => return c.fail(1, "{s} took too long to answer.", .{url}),
+        .response => |r| try r,
+    };
+    const status = @backingInt(res.head.status);
+    if (status < 300) return res;
+    var transfer: [4096]u8 = undefined;
+    const data = try res.reader(&transfer).allocRemaining(c.a, .limited(1 << 20));
+    const v = c.parse(data) catch V.null;
+    if (c.eq(str(v, "error"), "invalid_grant")) return c.fail(4, "Your sign-in has ended. Sign in again with: boardie login", .{});
+    var detail = str(v, "detail");
+    if (detail.len == 0) return c.fail(1, "{s} answered {d}. Is that the address of your Boardie?", .{ url, status });
+    for (c.rows(v, "errors")) |e| {
+        const loc = str(e, "location");
+        detail = cat(&.{ detail, "\n  ", if (std.mem.startsWith(u8, loc, "body.")) loc[5..] else loc, ": ", str(e, "message") });
+    }
+    if (status == 401) return c.fail(4, "{s}\nSign in with: boardie login {s}", .{ detail, url });
+    return c.fail(if (status == 404) 3 else 1, "{s}", .{detail});
+}
+
+const Upload = struct { handle: File, start: S, end: S };
+pub fn upload(id: S, path: S) !V {
+    const f = try Io.Dir.cwd().openFile(c.io, path, .{});
+    defer f.close(c.io);
+    var random: [20]u8 = undefined;
+    c.io.random(&random);
+    const boundary = c.fmt("{x}", .{&random});
+    const name = std.fs.path.basename(path);
+    if (std.mem.findAny(u8, name, "\r\n") != null) return c.fail(2, "Choose a file name without line breaks.", .{});
+    const quoted = try std.mem.replaceOwned(u8, c.a, try std.mem.replaceOwned(u8, c.a, name, "\\", "\\\\"), "\"", "\\\"");
+    return request(.POST, cat(&.{ "/api/v1/cards/", id, "/attachments" }), null, cat(&.{ "multipart/form-data; boundary=", boundary }), .{
+        .handle = f,
+        .start = cat(&.{ "--", boundary, "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"", quoted, "\"\r\nContent-Type: application/octet-stream\r\n\r\n" }),
+        .end = cat(&.{ "\r\n--", boundary, "--\r\n" }),
+    });
+}
+
+fn fromHeader(header: S, id: S) !S {
+    const name = if (std.mem.find(u8, header, "filename*=utf-8''")) |i| try decode(header[i + "filename*=utf-8''".len ..]) else if (std.mem.find(u8, header, "filename=")) |i| std.mem.trim(u8, header[i + 9 ..], "\"") else "";
+    const base = c.clean(std.fs.path.basenameWindows(name));
+    if (base.len == 0 or base[0] == '.' or std.mem.findAny(u8, base, ":/\\") != null) return cat(&.{ "file-", id });
+    return base;
+}
+pub fn download(id: S) !void {
+    var req = try open(.GET, cat(&.{ "/api/v1/attachments/", id, "/file" }), "", null, null);
+    defer req.deinit();
+    var res = try receive(&req);
+    const dest = c.opt("output");
+    const path = if (dest.len > 0) dest else try fromHeader(res.head.content_disposition orelse "", id);
+    var transfer: [32768]u8 = undefined;
+    const body = res.reader(&transfer);
+    const stdout = c.eq(path, "-");
+    const dir = Io.Dir.cwd();
+    const file = if (stdout) File.stdout() else dir.createFile(c.io, path, .{ .exclusive = true }) catch |err| switch (err) {
+        error.PathAlreadyExists => return c.fail(1, "{s} already exists. Choose another name with --output.", .{path}),
+        else => return err,
+    };
+    {
+        errdefer if (!stdout) dir.deleteFile(c.io, path) catch {};
+        defer if (!stdout) file.close(c.io);
+        var buf: [32768]u8 = undefined;
+        var out = file.writerStreaming(c.io, &buf);
+        _ = try body.streamRemaining(&out.interface);
+        try out.interface.flush();
+    }
+    if (!stdout) try c.say(.{ .path = path }, "Saved {s}", .{path});
+}
+
+test "attachment names stay inside the chosen folder" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    c.a = arena.allocator();
+    try std.testing.expectEqualStrings("notes.txt", try fromHeader("attachment; filename=../notes.txt", "abc"));
+    try std.testing.expectEqualStrings("file-abc", try fromHeader("attachment; filename=.profile", "abc"));
+    try std.testing.expectEqualStrings("café.txt", try fromHeader("attachment; filename*=utf-8''caf%C3%A9.txt", "abc"));
+}

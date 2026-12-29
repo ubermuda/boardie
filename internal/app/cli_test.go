@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -22,10 +25,29 @@ type output struct {
 	out, errs string
 }
 
+// Exercise the installed binary when testing Zig, including stdin, environment,
+// streaming output, concurrent logins, and process exit codes.
+func runCLI(ctx context.Context, version string, args []string, in io.Reader, out, errs io.Writer) int {
+	program := os.Getenv("BOARDIE_TEST_CLI")
+	if program == "" {
+		return cli.Run(ctx, version, args, in, out, errs)
+	}
+	cmd := exec.CommandContext(ctx, program, args...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, errs
+	if err := cmd.Run(); err != nil {
+		if exit, ok := err.(*exec.ExitError); ok {
+			return exit.ExitCode()
+		}
+		fmt.Fprintln(errs, err)
+		return 1
+	}
+	return 0
+}
+
 // boardie runs the command line tool.
 func boardie(in string, args ...string) output {
 	var out, errs bytes.Buffer
-	code := cli.Run(context.Background(), "test", args, strings.NewReader(in), &out, &errs)
+	code := runCLI(context.Background(), "test", args, strings.NewReader(in), &out, &errs)
 	return output{code, out.String(), errs.String()}
 }
 
@@ -233,7 +255,7 @@ func TestCommandLineSignIn(t *testing.T) {
 	done := make(chan int)
 	go func() {
 		var out bytes.Buffer
-		done <- cli.Run(context.Background(), "test", []string{"login", in.url, "--name", "Shell"}, strings.NewReader(""), &out, &errs)
+		done <- runCLI(context.Background(), "test", []string{"login", in.url, "--name", "Shell"}, strings.NewReader(""), &out, &errs)
 	}()
 	var at string
 	for range 100 {

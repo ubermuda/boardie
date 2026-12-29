@@ -13,10 +13,12 @@ just load short --against last
 ```
 
 After 0.24.0, release tags must point to commits on `main`. The image contains the Zig
-server, as published images have since 0.22.0; the command line tool stays in Go. The release workflow checks that ancestry
-before a tagged release; manual builds still publish nothing. These checks run before publishing:
+server, as published images have since 0.22.0. GoReleaser builds the Zig CLI for
+Intel and ARM on Linux, macOS, and Windows. The release workflow checks ancestry
+before a tagged release. Manual builds still publish nothing. These checks run before publishing:
 
 ```sh
+scripts/servers scripts/cli.mjs check
 scripts/servers scripts/check-zig.mjs
 node scripts/check-update.mjs go
 node scripts/check-update.mjs latest

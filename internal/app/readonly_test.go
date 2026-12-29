@@ -9,8 +9,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/ubermuda/boardie/internal/cli"
 )
 
 const noChanges = "You have read-only access"
@@ -215,7 +213,7 @@ func TestCommandLineReadOnly(t *testing.T) {
 	var out, errs safe
 	done := make(chan int)
 	go func() {
-		done <- cli.Run(context.Background(), "test", []string{"login", in.url, "--read-only"}, strings.NewReader(""), &out, &errs)
+		done <- runCLI(context.Background(), "test", []string{"login", in.url, "--read-only"}, strings.NewReader(""), &out, &errs)
 	}()
 	at := ""
 	for range 100 {

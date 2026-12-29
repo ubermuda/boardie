@@ -15,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ubermuda/boardie/internal/cli"
 	"github.com/ubermuda/boardie/internal/config"
 )
 
@@ -31,7 +30,7 @@ func watch(t *testing.T, args ...string) *watching {
 	ctx, cancel := context.WithCancel(context.Background())
 	w := &watching{t: t, done: make(chan int, 1)}
 	go func() {
-		w.done <- cli.Run(ctx, "test", append([]string{"watch"}, args...), strings.NewReader(""), &w.out, &w.errs)
+		w.done <- runCLI(ctx, "test", append([]string{"watch"}, args...), strings.NewReader(""), &w.out, &w.errs)
 	}()
 	t.Cleanup(cancel)
 	return w

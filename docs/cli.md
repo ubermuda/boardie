@@ -43,8 +43,9 @@ It fails when there is no valid signature.
 
 ### Build it yourself
 
-To build it from the source code instead, use `just install-cli`, which needs Docker,
-or `go build -o ~/.local/bin/boardie ./cmd/cli`. The result is one program with
+Build it from source with `just install-cli` using Docker, Node, and just. With Zig 0.17.1
+already installed, run `cd cli && zig build -Doptimize=safe` and copy the program
+from `zig-out/bin` to a folder on your `PATH`. The result is one program with
 nothing else to install. The server's program is called `boardie` too, but it normally
 stays in its container.
 

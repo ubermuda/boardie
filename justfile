@@ -68,11 +68,9 @@ admin goos=(if os() == "macos" { "darwin" } else { os() }) goarch=(if arch() == 
 
 # Build the command line tool for this computer and put it in ~/.local/bin
 install-cli to="~/.local/bin" version=version:
-    docker run --rm -v "$PWD":/src -w /src -v boardie-gomod:/go/pkg/mod -v boardie-gocache:/root/.cache/go-build -e CGO_ENABLED=0 \
-        -e GOOS={{ if os() == "macos" { "darwin" } else { os() } }} -e GOARCH={{ if arch() == "aarch64" { "arm64" } else { "amd64" } }} \
-        {{go}} go build -trimpath -buildvcs=false -ldflags "-s -w -X github.com/ubermuda/boardie/internal/build.Version={{version}} -X github.com/ubermuda/boardie/internal/build.Commit={{commit}}" -o bin/cli/boardie ./cmd/cli
+    scripts/servers scripts/cli.mjs install {{arch()}}-{{if os() == "linux" { "linux-musl" } else { os() }}} "{{version}}" "{{commit}}"
     mkdir -p {{to}}
-    install -m 755 bin/cli/boardie {{to}}/boardie
+    install -m 755 bin/cli/bin/boardie{{if os() == "windows" { ".exe" } else { "" }}} {{to}}/boardie{{if os() == "windows" { ".exe" } else { "" }}}
     @echo "Installed. Next: boardie login http://localhost:8090"
 
 # Try the install, backup and restore on a copy, takes about 30 seconds

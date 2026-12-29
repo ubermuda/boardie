@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"regexp"
 	"strings"
 	"testing"
@@ -35,7 +36,21 @@ func TestCommandsInGuides(t *testing.T) {
 	in := start(t)
 	owner := in.setUp()
 	owner.ok("POST", "/api/v1/boards", obj{"name": "Secret plans"}, nil)
-	texts := map[string]string{"the help": cli.Examples()}
+	var examples string
+	valid := cli.Valid
+	if program := os.Getenv("BOARDIE_TEST_CLI"); program != "" {
+		data, err := exec.Command(program, "--examples").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		examples = string(data)
+		valid = func(args []string) error {
+			return exec.Command(program, append([]string{"--validate"}, args...)...).Run()
+		}
+	} else {
+		examples = cli.Examples()
+	}
+	texts := map[string]string{"the help": examples}
 	s := read(t, in.url+"/agents.md")
 	if !strings.Contains(s, in.url) || !strings.Contains(s, "/skills/boardie/SKILL.md\n") || strings.Contains(s, "{{") || strings.Contains(s, "Secret") || strings.Contains(s, email) {
 		t.Errorf("/agents.md is wrong:\n%s", s)
@@ -66,8 +81,8 @@ func TestCommandsInGuides(t *testing.T) {
 				args = append(args, strings.Trim(w, `"`))
 			}
 			// Text may name a command without what it works on.
-			err := cli.Valid(args)
-			if err != nil && len(args) == 2 && cli.Valid(append(args, "x")) == nil {
+			err := valid(args)
+			if err != nil && len(args) == 2 && valid(append(args, "x")) == nil {
 				err = nil
 			}
 			if err != nil {
@@ -79,7 +94,7 @@ func TestCommandsInGuides(t *testing.T) {
 			t.Errorf("no commands found in %s", where)
 		}
 	}
-	if cli.Valid([]string{"card", "add", "x", "--lisst", "y"}) == nil || cli.Valid([]string{"card", "create", "x"}) == nil {
+	if valid([]string{"card", "add", "x", "--lisst", "y"}) == nil || valid([]string{"card", "create", "x"}) == nil {
 		t.Error("wrong commands are not noticed")
 	}
 }

@@ -2,25 +2,19 @@
 # GitHub. The server comes as a Docker image, see .github/workflows/release.yml.
 version: 2
 project_name: boardie
-before:
-  hooks:
-    - go run ./scripts/notices -for darwin/amd64,darwin/arm64,linux/amd64,linux/arm64,windows/amd64,windows/arm64 -o bin/notice.txt ./cmd/cli
 builds:
   - id: cli
-    main: ./cmd/cli
+    builder: zig
+    dir: cli
     binary: boardie
-    env: [CGO_ENABLED=0]
-    goos: [darwin, linux, windows]
-    goarch: [amd64, arm64]
-    flags: [-trimpath, -buildvcs=false]
-    ldflags:
-      - -s -w -X github.com/ubermuda/boardie/internal/build.Version={{ .Version }} -X github.com/ubermuda/boardie/internal/build.Commit={{ .FullCommit }}
+    targets: [x86_64-macos, aarch64-macos, x86_64-linux-musl, aarch64-linux-musl, x86_64-windows, aarch64-windows]
+    flags: [-Doptimize=safe, -Dcpu=baseline, "-Dversion={{ .Version }}", "-Dcommit={{ .FullCommit }}"]
     mod_timestamp: "{{ .CommitTimestamp }}"
 archives:
   - name_template: "boardie-cli_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     formats: [tar.gz]
     format_overrides: [{ goos: windows, formats: [zip] }]
-    files: [LICENSE, docs/cli.md, { src: bin/notice.txt, dst: NOTICE.txt }]
+    files: [LICENSE, docs/cli.md, { src: bin/cli/NOTICE.txt, dst: NOTICE.txt }]
 checksum: { name_template: checksums.txt }
 changelog: { use: github-native }
 snapshot: { version_template: "0.0.0-{{ .ShortCommit }}" }

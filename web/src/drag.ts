@@ -12,9 +12,11 @@ export interface Over { list?: string; index: number }
 export const drag = signal<Drag | null>(null)
 export const over = signal<Over | null>(null)
 
-interface Hold extends Drag { board: string; x: number; y: number; ox: number; oy: number; touch: boolean; live: boolean; moved: boolean; sx: number; sy: number; menu?: Menu }
+interface Hold extends Drag { board: string; x: number; y: number; ox: number; oy: number; touch: boolean; at: number; live: boolean; moved: boolean; sx: number; sy: number; menu?: Menu }
 type Menu = (card: HTMLElement, x: number, y: number) => void
 let held: Hold | null = null
+/** How long a finger holds before it drags, in milliseconds. */
+const hold = 260
 let timer = 0, frame = 0, justDropped = -80
 export const ghost: { el: HTMLElement | null } = { el: null }
 
@@ -40,8 +42,8 @@ export function press(e: PointerEvent, kind: Drag['kind'], board: string, menu?:
   const el = (inBox ? on : e.currentTarget as Element).closest<HTMLElement>(`[data-${kind}]`)
   if (!el) return
   const r = el.getBoundingClientRect()
-  held = { kind, board, id: el.dataset[kind]!, title: el.dataset.title ?? '', x: e.clientX, y: e.clientY, ox: e.clientX - r.left, oy: e.clientY - r.top, w: r.width, h: r.height, touch: e.pointerType === 'touch', live: false, moved: false, sx: e.clientX, sy: e.clientY, menu, ...(inBox && { box: el.parentElement!, copy: el.cloneNode(true) }) }
-  if (held.touch) timer = window.setTimeout(lift, 260)
+  held = { kind, board, id: el.dataset[kind]!, title: el.dataset.title ?? '', x: e.clientX, y: e.clientY, ox: e.clientX - r.left, oy: e.clientY - r.top, w: r.width, h: r.height, touch: e.pointerType === 'touch', at: e.timeStamp, live: false, moved: false, sx: e.clientX, sy: e.clientY, menu, ...(inBox && { box: el.parentElement!, copy: el.cloneNode(true) }) }
+  if (held.touch) timer = window.setTimeout(lift, hold)
   addEventListener('pointermove', move)
   addEventListener('pointerup', up)
   addEventListener('pointercancel', cancel)
@@ -63,7 +65,7 @@ const still = (e: Event) => { if (held?.live || e.type === 'contextmenu' && held
 
 function lift() {
   const d = held
-  if (!d) return
+  if (!d || d.live) return
   if (!canEdit()) return end()
   d.live = true
   // The first place is worked out before anything moves on the page.
@@ -158,8 +160,8 @@ function move(e: PointerEvent) {
   if (!d) return
   const far = Math.hypot(e.clientX - d.x, e.clientY - d.y)
   if (!d.live) {
-    if (d.touch) { if (far > 9) end(); return }
-    if (far < 6) return
+    // On a busy page this can come before the timer, though the finger held long enough.
+    if (d.touch ? e.timeStamp - d.at < hold : far < 6) { if (d.touch && far > 9) end(); return }
     lift()
   }
   d.x = e.clientX; d.y = e.clientY

@@ -173,7 +173,7 @@ pub const Network = struct {
         // Last, because the owner can choose to count these as local. Nothing else may be wrong
         // with them then.
         for (n.gateways) |g| if (g.eql(a)) return .hidden;
-        if (n.gateways.len > 0 and n.trusted(v.peer) and hides(a)) return .hidden;
+        if (n.gateways.len > 0 and hides(a)) return .hidden;
         return null;
     }
 
@@ -184,9 +184,9 @@ pub const Network = struct {
     }
 };
 
-/// Whether an address from a proxy is one that Docker puts in place of others: the first address of one
-/// of its own networks. The proxy can be on another one than this container, so gateways doesn't have it.
-/// Docker Desktop has 192.168.65.1.
+/// Whether an address is one that Docker puts in place of others: the first address of one of its own
+/// networks, or 192.168.65.1 in Docker Desktop. It can be on another network than this container, so
+/// gateways doesn't have it.
 fn hides(a: Address) bool {
     if (a.eql(.v4(.{ 192, 168, 65, 1 }))) return true;
     for (17..32) |i| if (a.eql(.v4(.{ 172, @intCast(i), 0, 1 }))) return true;
@@ -205,11 +205,19 @@ pub fn withoutPort(host: []const u8) []const u8 {
 pub fn gateways(a: std.mem.Allocator, io: std.Io) ![]const Address {
     var out: std.ArrayList(Address) = .empty;
     // A file is missing when the system doesn't have that kind of network.
-    const v4 = std.Io.Dir.cwd().readFileAlloc(io, "/proc/net/route", a, .limited(1 << 20)) catch "";
-    const v6 = std.Io.Dir.cwd().readFileAlloc(io, "/proc/net/ipv6_route", a, .limited(1 << 20)) catch "";
+    const v4 = readProc(a, io, "/proc/net/route") catch "";
+    const v6 = readProc(a, io, "/proc/net/ipv6_route") catch "";
     try gateways4(a, &out, v4);
     try gateways6(a, &out, v6);
     return out.items;
+}
+
+/// Linux says that these files have a size of 0, so readFileAlloc would find nothing in them.
+fn readProc(a: std.mem.Allocator, io: std.Io, path: []const u8) ![]const u8 {
+    const file = try std.Io.Dir.cwd().openFile(io, path, .{});
+    defer file.close(io);
+    var reader = file.readerStreaming(io, &.{});
+    return reader.interface.allocRemaining(a, .limited(1 << 20));
 }
 
 /// Lines with an interface, a destination, and a gateway. The bytes of an address are in reverse order.
@@ -265,6 +273,28 @@ test "who counts as local" {
     try t.expect(Range.parse("10.0.0.0/8").?.has(Address.parse("10.9.8.7").?));
     try t.expect(!Range.parse("10.0.0.0/8").?.has(Address.parse("11.0.0.1").?));
     try t.expect(Range.parse("::/0").?.has(Address.parse("2001:db8::1").?));
+}
+
+test "the first address of a Docker network, without a proxy" {
+    const t = std.testing;
+    var n: Network = .{ .https = false, .host = "localhost:8080", .hostname = "localhost", .proxies = &.{}, .gateways = &.{Address.parse("192.168.80.1").?} };
+    const direct = struct {
+        fn f(from: []const u8) Visit {
+            return .{ .peer = Address.parse(from).?, .host = "192.168.1.5:8080", .forwarded_for = "", .forwarded = false };
+        }
+    }.f;
+    for ([_][]const u8{ "192.168.80.1", "192.168.65.1", "172.18.0.1" }) |a| try t.expectEqual(.hidden, n.notLocal(direct(a)).?);
+    for ([_][]const u8{ "192.168.1.20", "192.168.65.2", "192.168.80.3", "172.18.0.2" }) |a| try t.expectEqual(null, n.notLocal(direct(a)));
+    // BOARDIE_ONLY_LOCAL
+    n.gateways = &.{};
+    for ([_][]const u8{ "192.168.80.1", "192.168.65.1" }) |a| try t.expectEqual(null, n.notLocal(direct(a)));
+}
+
+test "the real list of routes is read" {
+    const a = std.testing.allocator;
+    const routes = try readProc(a, std.testing.io, "/proc/net/route");
+    defer a.free(routes);
+    try std.testing.expect(std.mem.startsWith(u8, routes, "Iface"));
 }
 
 test "gateways" {

@@ -147,6 +147,8 @@ jobs:
         with: { node-version: 26 }
       - run: scripts/servers scripts/check-zig.mjs own
 
+  # Both image jobs restore only Zig compiler caches. Prefer the same build
+  # configuration, then let Zig validate older entries for the same target.
   arm-install:
     name: Install, backup, and restore on ARM
     runs-on: ubuntu-24.04-arm
@@ -160,8 +162,10 @@ jobs:
         id: compiler
         with:
           path: ${{ runner.temp }}/image-cache
-          key: image-${{ runner.arch }}-${{ hashFiles('Dockerfile', 'server/libraries', 'server/build.zig') }}-${{ hashFiles('server/src/**') }}
-          restore-keys: image-${{ runner.arch }}-${{ hashFiles('Dockerfile', 'server/libraries', 'server/build.zig') }}-
+          key: image-${{ runner.arch }}-${{ hashFiles('Dockerfile', 'server/libraries', 'server/build.zig', 'scripts/image-cache') }}-${{ hashFiles('server/src/**') }}
+          restore-keys: |
+            image-${{ runner.arch }}-${{ hashFiles('Dockerfile', 'server/libraries', 'server/build.zig', 'scripts/image-cache') }}-
+            image-${{ runner.arch }}-
       - run: scripts/image-cache restore "$RUNNER_TEMP/image-cache"
       - run: scripts/check-install
       - if: steps.compiler.outputs.cache-hit != 'true'
@@ -180,8 +184,10 @@ jobs:
         id: compiler
         with:
           path: ${{ runner.temp }}/image-cache
-          key: image-arm-to-amd64-${{ hashFiles('Dockerfile', 'server/libraries', 'server/build.zig') }}-${{ hashFiles('server/src/**') }}
-          restore-keys: image-arm-to-amd64-${{ hashFiles('Dockerfile', 'server/libraries', 'server/build.zig') }}-
+          key: image-arm-to-amd64-${{ hashFiles('Dockerfile', 'server/libraries', 'server/build.zig', 'scripts/image-cache') }}-${{ hashFiles('server/src/**') }}
+          restore-keys: |
+            image-arm-to-amd64-${{ hashFiles('Dockerfile', 'server/libraries', 'server/build.zig', 'scripts/image-cache') }}-
+            image-arm-to-amd64-
       - run: scripts/image-cache restore "$RUNNER_TEMP/image-cache"
       - run: |
           scripts/check-install --build "$RUNNER_TEMP/candidate.tar"

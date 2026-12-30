@@ -46,9 +46,12 @@ select_db() {
 	export COMPOSE_PROJECT_NAME=$project-$2 COMPOSE_FILE=$file
 	export BOARDIE_PORT=$3 BOARDIE_URL=http://localhost:$3
 }
+start_app() {
+	docker compose up -d --wait --quiet-pull
+}
 prepare() {
 	echo "With $file:"
-	docker compose up -d --wait --quiet-pull
+	start_app
 	node scripts/check-install.mjs fill "$tmp/$file.json"
 	scripts/backup "$tmp/$file"
 }
@@ -71,24 +74,9 @@ restore() {
 	docker compose down -v 2>/dev/null
 }
 
-# Wait for both backups before starting the copies. Each restore can then run
-# alongside the copies, since all three only read the original backups.
-both() {
-	(select_db compose.yaml pg "$port"; "$1") & pg=$!
-	(select_db compose.sqlite.yaml sqlite "$((port + 1))"; "$1") & sqlite=$!
-	failed=0
-	wait "$pg" || failed=1
-	wait "$sqlite" || failed=1
-	return "$failed"
-}
-both prepare
-both restore & restores=$!
-(
-	select_db compose.yaml move "$((port + 2))"
+copy_both_ways() {
 	echo "Moving from PostgreSQL to SQLite and back:"
-	export COMPOSE_FILE=compose.yaml
 	postgres="postgres://boardie:$POSTGRES_PASSWORD@db/boardie?sslmode=disable"
-	docker compose up -d --wait 2>/dev/null
 	scripts/restore "$tmp/compose.yaml" --yes
 	# Forgetting to copy first starts an empty database with the same files. They are old
 	# enough to be cleaned up, and have to be there afterwards.
@@ -111,9 +99,19 @@ both restore & restores=$!
 	docker compose run --rm -v "${COMPOSE_PROJECT_NAME}_data":/data/db app copy sqlite:/data/db/boardie.db
 	docker compose up -d --wait
 	node scripts/check-install.mjs same "$tmp/compose.sqlite.yaml.json"
-) & copies=$!
-failed=0
-wait "$restores" || failed=1
-wait "$copies" || failed=1
-[ "$failed" = 0 ] || exit 1
+}
+# Start the copy project's empty install while the other two make backups.
+# Wait for all three before reading the backups or cleaning up any volumes.
+run_projects() {
+	(select_db compose.yaml pg "$port"; "$1") & pg=$!
+	(select_db compose.sqlite.yaml sqlite "$((port + 1))"; "$1") & sqlite=$!
+	(select_db compose.yaml move "$((port + 2))"; "$2") & move=$!
+	failed=0
+	wait "$pg" || failed=1
+	wait "$sqlite" || failed=1
+	wait "$move" || failed=1
+	return "$failed"
+}
+run_projects prepare start_app
+run_projects restore copy_both_ways
 echo "Install, backup, restore, and moving work."

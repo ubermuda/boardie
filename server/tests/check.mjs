@@ -1,6 +1,7 @@
 // Compares every answer, the live stream, and database rows with recorded Go answers.
 //   node check.mjs zig
 // Recording is explicit and only used by scripts/record-zig-answers.mjs.
+import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fixturePath, packFixture, readFixture, seedTimeNormalizer } from './fixture.mjs'
@@ -11,7 +12,8 @@ import { unzip } from '../../scripts/unzip.mjs'
 import { follow, known, out, start } from './lib.mjs'
 
 const recording = process.argv[2] === '--record', other = recording ? 'go' : (process.argv[2] ?? 'zig')
-const expected = recording ? undefined : readFixture().expected
+const fixture = recording ? undefined : readFixture()
+const expected = fixture?.expected
 const k = known(), began = new Date().toISOString(), seedTime = seedTimeNormalizer(k)
 const B = k.boards[50], big = k.boards[1000]
 const id = (n) => `0190a000-0000-7000-8000-${String(n).padStart(12, '0')}`
@@ -179,6 +181,7 @@ async function run(name, port) {
     // So that nothing about who is busy changes again before it is told.
     if (/working$/.test(path) || calmly) await sleep(30)
     calmly = /working$/.test(path)
+    const sent = Date.now()
     const r = await s.send(method, path, body && typeof body === 'object' ? JSON.parse(JSON.stringify(body).replace(/\{(person|ivy)\}/g, (_, x) => last[x])) : body, { headers, from })
     if (r.json?.url && r.json.person) Object.assign(last, { person: r.json.person.id, code: r.json.url.split('/').pop() })
     if (r.json?.older?.from) last.from = r.json.older.from
@@ -187,9 +190,20 @@ async function run(name, port) {
     if (path.endsWith('/people/asks') && r.json?.[0]) last.ask = r.json[0].id
     const boot = /id="boot">(.*?)<\/script>/s.exec(r.text)
     const h = Object.fromEntries(['content-type', 'boardie-seq', 'cache-control', 'x-content-type-options', 'referrer-policy', 'x-frame-options', 'cross-origin-opener-policy', 'www-authenticate', 'content-security-policy', 'content-encoding', 'content-disposition'].map((x) => [x, r.headers[x]]))
+    const archive = h['content-type'] === 'application/zip' ? unzip(r.bytes) : undefined
+    if (archive && path === '/api/v1/me/export') {
+      // Check the actual export time and the complete filename first. Only the
+      // day differs between a live download and the saved answer.
+      const account = JSON.parse(archive.find(([name]) => name === 'account.json')[2])
+      const at = Date.parse(account.exportedAt)
+      assert.ok(at >= sent && at <= Date.now(), 'export timestamp outside the request')
+      const filename = stamp => 'attachment; filename="boardie-' + stamp.slice(0, 10) + '.zip"'
+      assert.equal(h['content-disposition'], filename(new Date(at).toISOString()))
+      if (fixture) h['content-disposition'] = filename(fixture.recordedAt)
+    }
     // What is wrong with a body that doesn't fit is worded by a library.
     const worded = r.status >= 400 && r.json?.errors
-    log.push(plain(seen, JSON.stringify({ call: `${method} ${asked} ${JSON.stringify(body)?.slice(0, 200) ?? ''}`, status: r.status, h, json: worded ? 'errors' : sorted(r.json), boot: boot ? sorted(JSON.parse(boot[1])) : undefined, page: r.json ? undefined : r.headers['content-type'] === 'application/zip' ? JSON.stringify(unzip(r.bytes)).replace(/(picture\\": ?\\")[\w-]{12}/g, '$1KEY') : r.text.replace(boot?.[0], '').replaceAll(String(port), 'PORT') }).replaceAll(last.code || 'no code yet', 'CODE').replaceAll(`localhost:${port}`, 'HOST')))
+    log.push(plain(seen, JSON.stringify({ call: `${method} ${asked} ${JSON.stringify(body)?.slice(0, 200) ?? ''}`, status: r.status, h, json: worded ? 'errors' : sorted(r.json), boot: boot ? sorted(JSON.parse(boot[1])) : undefined, page: r.json ? undefined : archive ? JSON.stringify(archive).replace(/(picture\\": ?\\")[\w-]{12}/g, '$1KEY') : r.text.replace(boot?.[0], '').replaceAll(String(port), 'PORT') }).replaceAll(last.code || 'no code yet', 'CODE').replaceAll(`localhost:${port}`, 'HOST')))
   }
   await sleep(300)
   ends.forEach((e) => e())

@@ -50,7 +50,7 @@ pub const Server = struct {
         try u.write(dst, bytes);
     }
     pub fn reset(self: *Server, a: A) !void {
-        try self.stop();
+        self.stop() catch |err| if (err != error.UncleanStop) return err; // its files are replaced anyway
         try self.remove(a);
         try self.copy(a, "start", "board");
         try self.start(a);

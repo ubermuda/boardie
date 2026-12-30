@@ -26,27 +26,45 @@ fn leaveRoot(a: A, path: [:0]const u8) !void {
     if (c.setgroups(0, null) != 0 or c.setgid(uid) != 0 or c.setuid(uid) != 0) return error.Privileges;
 }
 
+/// Each visitor who is connected takes one. The usual limit is far lower than what is allowed.
+fn manyFiles() void {
+    var limit: c.struct_rlimit = undefined;
+    if (c.getrlimit(c.RLIMIT_NOFILE, &limit) != 0) return;
+    limit.rlim_cur = limit.rlim_max;
+    if (c.setrlimit(c.RLIMIT_NOFILE, &limit) != 0) std.log.warn("the limit of open files stays low", .{});
+}
+
+/// More than one address can keep busy, with bodies that never end or answers they don't take.
+const most_workers = 1000;
+
 fn dispatch(app: *App, fd: c_int, now: i64, polls: *std.ArrayList(c.struct_pollfd)) !void {
+    var wait: c_int = 100;
     {
         app.lock.lock();
         defer app.lock.unlock();
         polls.clearRetainingCapacity();
         try polls.append(u.gpa, .{ .fd = fd, .events = c.POLLIN });
-        for (app.idle.keys()) |client| try polls.append(u.gpa, .{ .fd = client, .events = c.POLLIN });
+        try polls.append(u.gpa, .{ .fd = app.wake, .events = c.POLLIN });
+        // Without a worker for them, those who have asked something would only wake this up.
+        if (app.workers >= most_workers) wait = 10 else for (app.idle.keys()) |client| try polls.append(u.gpa, .{ .fd = client, .events = c.POLLIN });
         for (app.live.followers.keys()) |client| try polls.append(u.gpa, .{ .fd = client, .events = c.POLLIN });
     }
-    if (c.poll(polls.items.ptr, polls.items.len, 100) < 0) {
+    if (c.poll(polls.items.ptr, polls.items.len, wait) < 0) {
         if (c.__errno_location().* == c.EINTR) return;
         return error.Poll;
     }
+    if (polls.items[1].revents != 0) {
+        var n: u64 = 0;
+        _ = c.read(app.wake, &n, 8);
+    }
     app.lock.lock();
     defer app.lock.unlock();
-    for (polls.items[1..]) |p| {
+    for (polls.items[2..]) |p| {
         if (app.idle.get(p.fd)) |idle| {
             if (now >= idle.until) {
                 _ = app.idle.swapRemove(p.fd);
                 http.close(p.fd);
-            } else if (p.revents != 0 and app.workers < 64) {
+            } else if (p.revents != 0 and app.workers < most_workers) {
                 _ = app.idle.swapRemove(p.fd);
                 const worker = std.Thread.spawn(.{ .stack_size = 512 << 10 }, proxy.serve, .{ app, p.fd, idle.peer }) catch {
                     http.close(p.fd);
@@ -61,6 +79,7 @@ fn dispatch(app: *App, fd: c_int, now: i64, polls: *std.ArrayList(c.struct_pollf
         var addr: c.struct_sockaddr_in = .{};
         var len: c.socklen_t = @sizeOf(c.struct_sockaddr_in);
         const client = c.accept4(fd, @ptrCast(&addr), &len, c.SOCK_CLOEXEC);
+        if (client >= 0) http.noDelay(client);
         if (client >= 0) proxy.tryIdle(app, client, addr.sin_addr.s_addr) catch http.close(client);
     }
 }
@@ -71,7 +90,7 @@ fn reset(app: *App, a: A) !void {
     app.lock.unlock();
     while (true) {
         app.lock.lock();
-        const busy = app.workers != 0;
+        const busy = app.asking != 0;
         app.lock.unlock();
         if (!busy) break;
         _ = c.usleep(10000);
@@ -87,6 +106,8 @@ fn run(app: *App) !void {
     const listen = u.env("DEMO_LISTEN", ":8080");
     const fd = try http.listen(listen);
     defer http.close(fd);
+    app.wake = c.eventfd(0, c.EFD_NONBLOCK | c.EFD_CLOEXEC);
+    if (app.wake < 0) return error.Wake;
     var polls: std.ArrayList(c.struct_pollfd) = .empty;
     defer polls.deinit(u.gpa);
     const every: i64 = @intCast(60 * u.number("DEMO_RESET_MINUTES", 60));
@@ -135,6 +156,7 @@ pub fn main(init: std.process.Init.Minimal) !void {
     }
     const traffic = u.env("DEMO_TRAFFIC_FILE", "/data/traffic.json");
     try leaveRoot(a, traffic);
+    manyFiles();
     _ = c.signal(c.SIGTERM, stop);
     _ = c.signal(c.SIGINT, stop);
     const app = try a.create(App);

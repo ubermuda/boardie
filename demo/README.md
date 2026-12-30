@@ -50,8 +50,7 @@ isn't part of the app, and nobody needs it for their own Boardie.
 
 Run `docker build --target demo demo` from the top of the repository to build the
 Zig program with safety checks and run its tests. Docker supplies the pinned Zig
-compiler, musl, and zlib. The Go files remain for comparison. The separate
-`load/` benchmark still runs in Go.
+compiler, musl, and zlib.
 
 The image uses the same traffic and visitor totals as before. For another version
 of Boardie, change `BOARDIE` in the `Dockerfile`. Then, in this folder, run

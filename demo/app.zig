@@ -41,8 +41,10 @@ pub const App = struct {
     kept: cache.Cache = .{},
     idle: std.array_hash_map.Auto(c_int, Idle) = .empty,
     workers: usize = 0,
+    asking: usize = 0, // of them, those that talk to Boardie
     ready: bool = true,
     epoch: usize = 0,
+    wake: c_int = -1, // ends the wait of the main thread
     lock: u.Lock = .{},
 
     fn prune(app: *App) void {
@@ -57,6 +59,24 @@ pub const App = struct {
         if (app.places.count() > 20000) app.prune();
         try app.places.put(u.gpa, k, .{});
         return app.places.getPtr(k).?;
+    }
+    /// Boardie stays until everybody who has entered is gone again. Visitors wait outside for a
+    /// reset, and nothing that depends on how fast they are happens inside.
+    pub fn enter(app: *App) !void {
+        const until = u.millis() + 10000;
+        while (u.millis() < until) : (_ = c.usleep(5000)) {
+            app.lock.lock();
+            defer app.lock.unlock();
+            if (!app.ready) continue;
+            app.asking += 1;
+            return;
+        }
+        return error.Full;
+    }
+    pub fn exit(app: *App) void {
+        app.lock.lock();
+        defer app.lock.unlock();
+        app.asking -= 1;
     }
     pub fn back(app: *App, a: A) !void {
         app.limits = .{};
@@ -116,28 +136,18 @@ pub const Visit = struct {
         v.price = filter.price(b.region);
         const zip = u.has(h(headers, "Accept-Encoding"), "gzip");
         const token = http.cookie(headers, "demo") orelse "";
-        // A freshly rendered page may be one event ahead of the stream.
         const after = std.fmt.parseInt(i64, h(headers, "Last-Event-ID"), 10) catch std.fmt.parseInt(i64, filter.param(r.query, "after") orelse "", 10) catch -1;
-        if (route == .events and after >= 0) {
-            const end = u.millis() + 300;
-            while (u.millis() < end) {
-                app.lock.lock();
-                const caught_up = after <= app.live.last;
-                app.lock.unlock();
-                if (caught_up) break;
-                _ = c.usleep(5000);
-            }
-        }
         const t = u.millis();
         var guest: ?*guests.Guest = null;
         var remember: Str = "";
         var body: Str = "";
+        var change = false;
         {
             app.lock.lock();
             defer app.lock.unlock();
             app.used.roll(u.now());
             if (app.used.over()) return sorry("The demo is closed until next month", "It has used up its traffic for this month.");
-            const p = try app.place(v.key);
+            var p = try app.place(v.key);
             const spent = app.used.spent(v.key);
             if (spent or !p.reads.take(t)) {
                 v.keep = false;
@@ -168,6 +178,14 @@ pub const Visit = struct {
                 .source => return Response.redirect(a, filter.source),
                 .deny => return Response.problem(a, 403, "This is turned off in the demo."),
                 .events => {
+                    // A freshly rendered page may be one event ahead of the stream.
+                    const end = t + 300;
+                    while (after > app.live.last and u.millis() < end) {
+                        app.lock.unlock();
+                        defer app.lock.lock();
+                        _ = c.usleep(5000);
+                    }
+                    p = try app.place(v.key); // it can have moved
                     if (p.live >= 10 or app.live.followers.count() >= app.visitors) return Response.problem(a, 429, "The demo is full right now.");
                     const g = try app.guests.who(u.gpa, b, token, false);
                     const person = try app.people.came(b, p.ref[0..p.len], u.now());
@@ -193,16 +211,25 @@ pub const Visit = struct {
                 },
                 .write, .new_card, .new_other => {
                     if (!p.writes.take(t) or !app.writes.take(t)) return Response.problem(a, 429, "Too many changes at once. Wait a moment and try again.");
-                    if (r.oversized) return Response.problem(a, 413, filter.long);
-                    const check = try filter.inspect(a, r.body);
-                    if (check.status != 200) return Response.problem(a, check.status, check.text);
-                    body = check.text;
-                    if (!app.limits.fits(route, body.len)) return Response.problem(a, 409, filter.full);
-                    try app.people.wrote(b, u.now());
-                    guest = try app.guests.who(u.gpa, b, token, false);
+                    change = true;
                 },
                 .read => {},
             }
+        }
+        if (change) {
+            const text = r.load(a) catch |err| return if (err == error.TooLarge) Response.problem(a, 413, filter.long) else error.Abort;
+            const check = try filter.inspect(a, text);
+            if (check.status != 200) return Response.problem(a, check.status, check.text);
+            body = check.text;
+        }
+        try app.enter();
+        defer app.exit();
+        if (change) {
+            app.lock.lock();
+            defer app.lock.unlock();
+            if (!app.limits.fits(route, body.len)) return Response.problem(a, 409, filter.full);
+            try app.people.wrote(b, u.now());
+            guest = try app.guests.who(u.gpa, b, token, false);
         }
         // No lock on visitor state during a round trip to Boardie.
         const target = try filter.target(a, r.path, r.query);
@@ -235,23 +262,19 @@ pub const Visit = struct {
             length = 0;
             for (parts) |p| length += p.len;
         }
-        try http.timeout(v.fd, c.SO_SNDTIMEO, 15000);
-        try http.send(v.fd, try resp.wire(v.a, v.keep, length));
+        const until = u.millis() + 15000;
+        try http.sendBy(v.fd, try resp.wire(v.a, v.keep, length), until);
         if (head) return;
         if (v.paid) {
             v.app.lock.lock();
-            const over = v.app.used.over();
-            v.app.lock.unlock();
-            if (over) return error.Closed;
-        }
-        if (v.pieces) |parts| {
-            for (parts) |p| try http.send(v.fd, p);
-        } else try http.send(v.fd, resp.body);
-        if (v.paid) {
-            v.app.lock.lock();
             defer v.app.lock.unlock();
+            if (v.app.used.over()) return error.Closed;
+            // Before it goes, or whoever leaves just before the end would get it for free.
             v.bill(length);
         }
+        if (v.pieces) |parts| {
+            for (parts) |p| try http.sendBy(v.fd, p, until);
+        } else try http.sendBy(v.fd, resp.body, until);
     }
 };
 pub fn serve(app: *App, fd: c_int, peer: u32) void {
@@ -280,11 +303,15 @@ pub fn serve(app: *App, fd: c_int, peer: u32) void {
     }
     if (input.at != input.end) v.keep = false;
     v.write(resp, eq(req.verb, "HEAD")) catch return;
+    if (req.rest != null) http.drain(fd);
     if (v.keep) {
         app.lock.lock();
         defer app.lock.unlock();
         tryIdle(app, fd, peer) catch return;
         owned = false;
+        // Or what this visitor asks next would wait until something else happens.
+        const one: u64 = 1;
+        if (app.wake >= 0) _ = c.write(app.wake, &one, 8);
     }
 }
 pub fn tryIdle(app: *App, fd: c_int, peer: u32) !void {

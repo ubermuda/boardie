@@ -4,17 +4,15 @@ import { spawnSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { Browser, counter } from './browser.mjs'
 import { Opener } from './open.mjs'
-import { project, sh, sleep, Stack, text, title } from './lib.mjs'
+import { copy, populate, project, sh, sleep, Stack, text } from './lib.mjs'
 
 const args = process.argv.slice(2), runs = Number(args.find((a) => a.startsWith('--runs='))?.slice(7) ?? 3)
 const from = Number(args.find((a) => a.startsWith('--from='))?.slice(7) ?? 1)
 const named = args.filter((a) => !a.startsWith('--'))
 const names = named.length ? named : readdirSync('apps').filter((f) => f.endsWith('.yaml')).map((f) => f.slice(0, -5))
-const sizes = { small: 50, large: 1000 }
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a)
 
 const volumes = (stack) => Object.values(JSON.parse(stack.compose('config', '--format', 'json')).volumes).map((v) => v.name)
-const copy = (from, to) => sh('docker', 'run', '--rm', '-v', `${from}:/from:ro`, '-v', `${to}:/to`, 'debian:bookworm-slim', 'sh', '-c', 'cp -a /from/. /to/')
 const kept = (stack, v) => `kept-${project}-${stack.name}-${v}`
 
 /** A new install: containers and volumes, not started yet. */
@@ -31,13 +29,7 @@ async function fill(stack, app) {
   log(stack.name, 'filling')
   install(stack, app)
   await stack.start(app.ready)
-  await app.setup()
-  const boards = {}
-  for (const [size, count] of Object.entries(sizes)) {
-    const b = boards[size] = await app.createBoard(size === 'small' ? 'Small' : 'Large')
-    b.cards = []
-    for (let i = 0; i < count; i++) b.cards.push(await app.addCard(b, i % 5, title(i), text))
-  }
+  const boards = await populate(app)
   await sleep(3000)
   stack.down()
   for (const v of volumes(stack)) copy(v, kept(stack, v))

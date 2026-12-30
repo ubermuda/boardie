@@ -115,6 +115,39 @@ control. Playwright makes the first page in a new process slower, and Chrome sta
 each visit to Boardie, because Boardie sends a header (`Cross-Origin-Opener-Policy`) that
 keeps other sites from holding on to its window.
 
+### Largest Contentful Paint on a 1,000-card Boardie board
+
+In the 90 visits below, Chrome recorded a Largest Contentful Paint (LCP) of **104 ms or less**.
+In every visit, the largest element Chrome reported was the first card's title.
+LCP measures when that element appeared. The opening times above measure when
+five cards appeared in each of the five lists.
+
+| Database | Cache | Visits | Median | 95th percentile | Maximum |
+| --- | --- | ---: | ---: | ---: | ---: |
+| SQLite | Empty | 15 | 80 ms | 84 ms | 84 ms |
+| SQLite | Warm | 30 | 84 ms | 92 ms | 92 ms |
+| PostgreSQL 18 | Empty | 15 | 84 ms | 100 ms | 100 ms |
+| PostgreSQL 18 | Warm | 30 | 92 ms | 104 ms | 104 ms |
+
+A [repeat of the test](#repeat-just-the-lcp-test) with freshly populated boards took
+at most 112 ms to reach LCP across another 90 visits. We kept those results separate.
+
+We measured Boardie 0.25.0 separately on the same Mac with Chrome 159 at 1600 × 1000.
+Chrome and Boardie ran locally. We didn't simulate a slower connection or a phone.
+
+Each of three rounds started with a fresh copy of each database. We ran SQLite
+first in rounds one and three and PostgreSQL first in round two. We signed in
+and opened the small board before timing the large one. For each database in
+each round, we cleared the browser cache, service workers, and Cache Storage
+before each of five visits. We then made ten visits without clearing them.
+
+The [script](../benchmark/lcp.mjs) registered a `PerformanceObserver` before the
+page's scripts ran. After three seconds without interaction, it took the last
+`largest-contentful-paint` entry's `startTime`, measured from navigation. It checked
+that the page was visible and that all 1,000 cards were in the document. We pooled
+visits by database and cache state. With 15 visits, the 95th percentile by nearest
+rank is the maximum.
+
 ### Changing a board in the browser
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="images/benchmarks/change-dark.svg"><img src="images/benchmarks/change-light.svg" alt="Time to add and to move a card on a board of 1,000 cards, by app. The numbers are in the table below." width="600"></picture>
@@ -236,3 +269,18 @@ Each app has two files in `benchmark/apps`: its Docker Compose file, and how to 
 a board, and add and move cards. `BOARDIE_VERSION=0.25.0` picks the version of Boardie, and
 `CHROME` the path to Chrome. The test uses ports 8097 to 8099, and leaves Docker volumes
 behind whose names start with `kept-`, so that a second run doesn't have to fill the boards again.
+
+### Repeat just the LCP test
+
+You need Docker, Node 26, Chrome, and free ports 8097 and 8099. Start in the repository root.
+
+```sh
+cd benchmark
+npm ci
+BOARDIE_VERSION=0.25.0 node lcp.mjs
+```
+
+Set `CHROME` if Chrome is installed elsewhere. The script creates its own boards,
+removes its temporary Docker projects after a successful run, and prints the table.
+It also prints the path to the raw visits. To rebuild the table without running
+Chrome again, pass that path to `node lcp.mjs --report`.

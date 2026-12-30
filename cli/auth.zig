@@ -119,6 +119,10 @@ fn param(q: S, key: S) !S {
     }
     return "";
 }
+const Head = union(enum) { timeout: void, request: anyerror!std.http.Server.Request };
+fn receive(http: *std.http.Server) anyerror!std.http.Server.Request {
+    return http.receiveHead();
+}
 fn listen(server: *Io.net.Server, s: *V, state: S, proof: S, back: S) anyerror!void {
     while (true) {
         const stream = try server.accept(c.io);
@@ -128,9 +132,15 @@ fn listen(server: *Io.net.Server, s: *V, state: S, proof: S, back: S) anyerror!v
         var reader = stream.reader(c.io, &ib);
         var writer = stream.writer(c.io, &ob);
         var http = std.http.Server.init(&reader.interface, &writer.interface);
-        var req = http.receiveHead() catch |err| switch (err) {
-            error.ReadFailed => return err,
-            else => continue,
+        // A browser can open a connection before it needs one, and say nothing on it.
+        var buf: [2]Head = undefined;
+        var race = Io.Select(Head).init(c.io, &buf);
+        defer race.cancelDiscard();
+        try race.concurrent(.timeout, api.delay, .{@as(i64, 1000)});
+        try race.concurrent(.request, receive, .{&http});
+        var req = switch (try race.await()) {
+            .timeout => continue,
+            .request => |r| r catch |err| if (err == error.Canceled) return err else continue,
         };
         const target = req.head.target;
         if (!std.mem.startsWith(u8, target, "/callback?") or !eq(try param(target[10..], "state"), state)) {

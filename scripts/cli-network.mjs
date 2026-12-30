@@ -219,6 +219,30 @@ await refused('another host that starts the same', (p) => `https://127.0.0.1@loc
 await refused('something else than a web address', () => 'file:///etc/passwd')
 await test('a redirect without an end', async (expect) => { const port = await sends(302, (p) => p); const r = await run(`http://127.0.0.1:${port}`, own, 'board', 'list'); expect(r.code === 1 && seen.length < 20, 'no end'); return r })
 
+// Signing in through the browser. The tests take the place of the browser, so nothing opens.
+await test('sign-in, while another connection says nothing', async (expect) => {
+  const bin = join(tmp, 'bin')
+  mkdirSync(bin)
+  for (const name of ['open', 'xdg-open']) writeFileSync(join(bin, name), '#!/bin/sh\n', { mode: 0o755 })
+  const port = await listen(http.createServer((q, r) => answer(r, 201, { client_id: 'app' })))
+  const child = spawn(program, ['login', `http://127.0.0.1:${port}`], { env: { PATH: `${bin}:${process.env.PATH}`, HOME: join(tmp, 'login') } })
+  let out = '', silent
+  const ended = new Promise((ok) => child.on('close', ok)), late = setTimeout(() => child.kill('SIGKILL'), 10_000)
+  try {
+    const ask = await new Promise((ok, no) => {
+      const read = (d) => { out += d; const url = out.match(/http\S+authorize\S+(?=\s)/); if (url) ok(new URL(url[0]).searchParams) }
+      child.stdout.on('data', read); child.stderr.on('data', read); child.on('close', () => no('it ended: ' + out))
+    })
+    const back = new URL(ask.get('redirect_uri'))
+    silent = net.connect(back.port, '127.0.0.1').on('error', () => {})
+    await new Promise((ok) => silent.on('connect', ok))
+    const r = await fetch(`${back}?state=${ask.get('state')}`, { redirect: 'manual', signal: AbortSignal.timeout(8000) })
+    expect(r.status === 303, `status ${r.status}`)
+    expect(await ended === 4, 'not refused without a code')
+  } finally { silent?.destroy(); child.kill('SIGKILL'); clearTimeout(late) }
+  return { out }
+})
+
 // Errors
 await test('a file that is not there', async (expect) => { const r = await run(`http://127.0.0.1:${plain}`, {}, 'file', 'add', '0190a000-0000-7000-8000-000000000009', 'nofile'); expect(r.code === 1 && r.err === "nofile can't be read: it doesn't exist.\n", 'no clear message'); return r })
 await test('a server that is gone', async (expect) => { const r = await run('http://127.0.0.1:1', {}, 'board', 'list'); expect(r.code === 1 && r.err === "http://127.0.0.1:1 can't be reached: nothing answers there.\n", 'no clear message'); return r })

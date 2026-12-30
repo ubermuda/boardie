@@ -1,7 +1,9 @@
 // Pull one pinned published release and this checkout, then exercise both database updates
 // and every backup/restore assertion in update.mjs. No publishing.
 //   node scripts/check-update.mjs <legacy|latest>
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
+import net from 'node:net'
 import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
@@ -36,7 +38,23 @@ try {
   // Use the release's compose files and today's backup tools, which must work on
   // both versions. These also name helper containers under the test's project.
   for (const name of ['backup', 'restore', 'check-backup']) copyFileSync(join(repo, 'scripts', name), join(folder, 'scripts', name))
-  run(process.execPath, ['server/tests/update.mjs', folder, before, after, postgres])
+  // Reserve both loopback ports together so the two projects get distinct addresses.
+  const files = ['compose.yaml', 'compose.sqlite.yaml']
+  const sockets = files.map(() => net.createServer().listen(0, '127.0.0.1'))
+  let ports
+  try {
+    await Promise.all(sockets.map(socket => once(socket, 'listening')))
+    ports = sockets.map(socket => socket.address().port)
+  } finally {
+    for (const socket of sockets) socket.close()
+  }
+  // Keep the shared release files and images until both projects have shut down.
+  const results = await Promise.allSettled(files.map(async (file, i) => {
+    const child = spawn(process.execPath, ['server/tests/update.mjs', folder, before, after, postgres, file, String(ports[i])], { cwd: repo, stdio: 'inherit' })
+    const [code, signal] = await once(child, 'exit')
+    if (code !== 0) throw new Error(`${file} update failed (${signal ?? code})`)
+  }))
+  for (const result of results) if (result.status === 'rejected') throw result.reason
 } finally {
   rmSync(folder, { recursive: true, force: true })
   // Each run has names of its own, so they would pile up. The layers stay in the build cache.

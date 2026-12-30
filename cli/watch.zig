@@ -78,7 +78,7 @@ const Watch = struct {
             if (file.len == 0) return c.fail(2, "--remember takes the name of a file.", .{});
             const raw = Io.Dir.cwd().readFileAlloc(c.io, file, c.a, .limited(4096)) catch |err| switch (err) {
                 error.FileNotFound => return,
-                else => return err,
+                else => return c.fail(1, "{s} can't be read: {s}.", .{ file, c.why(err) }),
             };
             w.after = std.fmt.parseInt(u63, c.trim(raw), 10) catch return c.fail(2, "{s} has something else in it than the number of a change. Use another file.", .{file});
             w.saved = w.after;
@@ -86,7 +86,10 @@ const Watch = struct {
     }
     fn remember(w: *Watch) !void {
         if (!c.has("remember") or w.after == w.saved or w.held.items.len > 0) return;
-        auth.replace(opt("remember"), c.fmt("{d}\n", .{w.after})) catch return error.CursorWriteFailed;
+        auth.replace(opt("remember"), c.fmt("{d}\n", .{w.after})) catch |err| {
+            c.fail(1, "{s} can't be written: {s}.", .{ opt("remember"), c.why(err) }) catch {};
+            return error.CursorWriteFailed;
+        };
         w.saved = w.after;
     }
     fn shown(w: *Watch) !void {
@@ -359,12 +362,13 @@ pub fn run() !void {
             if (err == error.Done) return;
             if (err == error.CursorWriteFailed or err == error.WriteFailed or (err == error.Refused and c.code != 1)) {
                 w.release() catch |e| if (e == error.Done) return else return e;
-                if (err == error.Refused) c.message = try w.persistent.dupe(u8, c.message);
-                return err;
+                if (err == error.WriteFailed) return err;
+                c.message = try w.persistent.dupe(u8, c.message);
+                return error.Refused;
             }
             if (!w.lost and err != error.EndOfStream) {
                 w.lost = true;
-                try c.note("{s}\nTrying again until it works.\n", .{if (err == error.Refused) c.message else @errorName(err)});
+                try c.note("{s}\nTrying again until it works.\n", .{if (err == error.Refused) c.message else c.fmt("{s}: {s}.", .{ api.url, c.why(err) })});
             }
         };
         if (w.received) wait = 1000;

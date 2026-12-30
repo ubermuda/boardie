@@ -53,7 +53,7 @@ pub fn request(method: Method, path: S, body: ?S, kind: S, file: ?Upload) !V {
         return .null;
     }
     var buf: [8192]u8 = undefined;
-    const raw = try res.reader(&buf).allocRemaining(c.a, .unlimited);
+    const raw = res.reader(&buf).allocRemaining(c.a, .unlimited) catch |err| return c.fail(1, "{s} can't be reached: {s}.", .{ url, c.why(err) });
     return c.parse(raw) catch c.fail(1, "{s} didn't answer like Boardie does. Check the address.", .{url});
 }
 
@@ -65,11 +65,12 @@ pub fn ask(req: *Client.Request, method: Method, path: S, kind: S, body: ?S, fil
     const key = bearer.len > 0 and std.mem.startsWith(u8, path, "/api/");
     var again = false;
     for (0..10) |_| {
-        const sent = if (again) try open(req, .GET, uri, key, kind, null, null) else try open(req, method, uri, key, kind, body, file);
+        if (again) try open(req, .GET, uri, key, kind, null, null) else try open(req, method, uri, key, kind, body, file);
         errdefer req.deinit();
         const res = receive(req) catch |err| switch (err) {
             error.Refused, error.Canceled => return err,
-            else => if (sent) return err else return c.fail(1, "{s} ended the connection.", .{network.origin(uri)}),
+            error.HttpHeadersInvalid, error.HttpHeadersOversize => return c.fail(1, "{s} didn't answer like Boardie does. Check the address.", .{network.origin(uri)}),
+            else => return c.fail(1, "{s} ended the connection without an answer.", .{network.origin(uri)}),
         };
         switch (res.head.status) {
             .moved_permanently, .found, .see_other, .temporary_redirect, .permanent_redirect => {},
@@ -91,8 +92,7 @@ pub fn ask(req: *Client.Request, method: Method, path: S, kind: S, body: ?S, fil
     return c.fail(1, "{s} keeps sending this to another address.", .{url});
 }
 
-/// Whether all of it was sent. A server can answer before that.
-fn open(req: *Client.Request, method: Method, uri: std.Uri, key: bool, kind: S, body: ?S, file: ?Upload) !bool {
+fn open(req: *Client.Request, method: Method, uri: std.Uri, key: bool, kind: S, body: ?S, file: ?Upload) !void {
     const connection = try network.connect(uri);
     req.* = c.http.request(method, uri, .{
         .connection = connection,
@@ -103,14 +103,12 @@ fn open(req: *Client.Request, method: Method, uri: std.Uri, key: bool, kind: S, 
             .content_type = if (body != null or file != null) .{ .override = kind } else .omit,
             .accept_encoding = .omit,
         },
-    }) catch |err| return c.fail(1, "{s} can't be reached: {s}", .{ url, @errorName(err) });
+    }) catch |err| return c.fail(1, "{s} can't be reached: {s}.", .{ url, c.why(err) });
     errdefer req.deinit();
-    send(req, body, file) catch |err| {
-        if (err != error.WriteFailed) return err;
+    // A server can answer, and end the connection, before all of it was sent.
+    send(req, body, file) catch |err| if (err == error.WriteFailed) {
         connection.closing = true;
-        return false;
-    };
-    return true;
+    } else return err;
 }
 fn send(req: *Client.Request, body: ?S, file: ?Upload) !void {
     if (file) |f| {
@@ -172,8 +170,9 @@ fn checked(answer: Client.Response) !Client.Response {
 
 const Upload = struct { handle: File, start: S, end: S };
 pub fn upload(id: S, path: S) !V {
-    const f = try Io.Dir.cwd().openFile(c.io, path, .{});
+    const f = Io.Dir.cwd().openFile(c.io, path, .{}) catch |err| return c.fail(1, "{s} can't be read: {s}.", .{ path, c.why(err) });
     defer f.close(c.io);
+    if ((try f.stat(c.io)).kind == .directory) return c.fail(1, "{s} can't be attached: it is a folder.", .{path});
     var random: [20]u8 = undefined;
     c.io.random(&random);
     const boundary = c.fmt("{x}", .{&random});
@@ -205,7 +204,7 @@ pub fn download(id: S) !void {
     const dir = Io.Dir.cwd();
     const file = if (stdout) File.stdout() else dir.createFile(c.io, path, .{ .exclusive = true }) catch |err| switch (err) {
         error.PathAlreadyExists => return c.fail(1, "{s} already exists. Choose another name with --output.", .{path}),
-        else => return err,
+        else => return c.fail(1, "{s} can't be written: {s}.", .{ path, c.why(err) }),
     };
     {
         errdefer if (!stdout) dir.deleteFile(c.io, path) catch {};

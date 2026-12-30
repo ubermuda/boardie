@@ -72,7 +72,7 @@ pub fn run() !void {
         const v = try api.call(.POST, path, body);
         for (c.values("item")) |text| {
             const id = str(v, "id");
-            _ = api.post(cat(&.{ "/checklists/", id, "/items" }), .{ .text = text }) catch |err| return c.fail(1, "The checklist {s} was added, but not the item \"{s}\": {s}", .{ id, text, if (err == error.Refused) c.message else @errorName(err) });
+            _ = api.post(cat(&.{ "/checklists/", id, "/items" }), .{ .text = text }) catch |err| return c.fail(1, "The checklist {s} was added, but not the item \"{s}\": {s}", .{ id, text, if (err == error.Refused) c.message else c.why(err) });
         }
         return c.say(v, "Added {s} {s}\n{s}", .{ kind, str(v, "name"), str(v, "id") });
     }

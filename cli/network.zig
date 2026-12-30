@@ -55,13 +55,13 @@ pub fn connect(uri: Uri) !*Client.Connection {
 }
 fn gone(way: S, err: anyerror) anyerror {
     if (err == error.Canceled) return err;
-    return c.fail(1, "The proxy in {s} can't be reached: {s}", .{ way, @errorName(err) });
+    return c.fail(1, "The proxy in {s} can't be reached: {s}.", .{ way, c.why(err) });
 }
 fn failed(uri: Uri, err: anyerror) anyerror {
     if (err == error.Canceled) return err;
     const at = origin(uri);
     if (err == error.TlsInitializationFailed) return c.fail(1, "{s} can't be reached securely. Its certificate has to be for that address, and trusted by this computer.", .{at});
-    return c.fail(1, "{s} can't be reached: {s}", .{ at, @errorName(err) });
+    return c.fail(1, "{s} can't be reached: {s}.", .{ at, c.why(err) });
 }
 
 /// Connects, and opens the tunnel before anything else is said.
@@ -197,11 +197,11 @@ fn trust() !void {
     errdefer bundle.deinit(gpa);
     if (file.len == 0 or os == .macos or os == .windows) bundle.rescan(gpa, c.io, now) catch |err| {
         if (err == error.Canceled) return err;
-        if (file.len + dirs.len == 0) return c.fail(1, "The certificates that this computer trusts can't be read: {s}", .{@errorName(err)});
+        if (file.len + dirs.len == 0) return c.fail(1, "The certificates that this computer trusts can't be read: {s}.", .{c.why(err)});
     };
     const cwd = Io.Dir.cwd();
     if (file.len > 0) bundle.addCertsFromFilePath(gpa, c.io, now, cwd, file) catch |err| {
-        if (dirs.len == 0) return c.fail(1, "{s} in SSL_CERT_FILE can't be read: {s}", .{ file, @errorName(err) });
+        if (dirs.len == 0) return c.fail(1, "{s} in SSL_CERT_FILE can't be read: {s}.", .{ file, c.why(err) });
     };
     var each = std.mem.tokenizeScalar(u8, dirs, std.fs.path.delimiter);
     while (each.next()) |dir| bundle.addCertsFromDirPath(gpa, c.io, cwd, dir) catch |err| if (err == error.Canceled) return err;

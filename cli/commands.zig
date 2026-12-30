@@ -28,6 +28,7 @@ pub const commands = [_]Command{
     \\  card        Show, find, add, move and change cards
     \\  checklist   Add, rename and delete the checklists on a card
     \\  comment     Add, change and delete comments on a card
+    \\  completion  Print the script that completes commands in your shell
     \\  file        Attach, save and delete files on a card
     \\  help        Help about any command
     \\  history     Show what happened to a card, and bring back earlier descriptions
@@ -516,6 +517,94 @@ pub const commands = [_]Command{
     \\
     \\Flags:
     \\  -h, --help[=true|false]   help for edit
+    \\
+    \\Global Flags:
+    \\      --json[=true|false]   print the API's answer as JSON
+    },
+    .{ .path = "completion", .group = true, .help =
+    \\Print the script that completes commands in your shell
+    \\
+    \\Usage:
+    \\  boardie completion [command]
+    \\
+    \\Available Commands:
+    \\  bash        Print the script for bash
+    \\  fish        Print the script for fish
+    \\  powershell  Print the script for PowerShell
+    \\  zsh         Print the script for zsh
+    \\
+    \\Flags:
+    \\  -h, --help[=true|false]   help for completion
+    \\
+    \\Global Flags:
+    \\      --json[=true|false]   print the API's answer as JSON
+    \\
+    \\Use "boardie completion [command] --help" for more information about a command.
+    },
+    .{ .path = "completion bash", .flags = "no-descriptions?", .help =
+    \\Print the script for bash
+    \\
+    \\Homebrew already sets it up. Otherwise, put this in ~/.bashrc:
+    \\
+    \\  source <(boardie completion bash)
+    \\
+    \\Usage:
+    \\  boardie completion bash [flags]
+    \\
+    \\Flags:
+    \\  -h, --help[=true|false]              help for bash
+    \\      --no-descriptions[=true|false]   complete without descriptions
+    \\
+    \\Global Flags:
+    \\      --json[=true|false]   print the API's answer as JSON
+    },
+    .{ .path = "completion fish", .flags = "no-descriptions?", .help =
+    \\Print the script for fish
+    \\
+    \\Homebrew already sets it up. Otherwise, put this in ~/.config/fish/config.fish:
+    \\
+    \\  boardie completion fish | source
+    \\
+    \\Usage:
+    \\  boardie completion fish [flags]
+    \\
+    \\Flags:
+    \\  -h, --help[=true|false]              help for fish
+    \\      --no-descriptions[=true|false]   complete without descriptions
+    \\
+    \\Global Flags:
+    \\      --json[=true|false]   print the API's answer as JSON
+    },
+    .{ .path = "completion powershell", .flags = "no-descriptions?", .help =
+    \\Print the script for PowerShell
+    \\
+    \\Homebrew already sets it up. Otherwise, put this in your profile, whose name is in $PROFILE:
+    \\
+    \\  boardie completion powershell | Out-String | Invoke-Expression
+    \\
+    \\Usage:
+    \\  boardie completion powershell [flags]
+    \\
+    \\Flags:
+    \\  -h, --help[=true|false]              help for powershell
+    \\      --no-descriptions[=true|false]   complete without descriptions
+    \\
+    \\Global Flags:
+    \\      --json[=true|false]   print the API's answer as JSON
+    },
+    .{ .path = "completion zsh", .flags = "no-descriptions?", .help =
+    \\Print the script for zsh
+    \\
+    \\Homebrew already sets it up. Otherwise, put this in ~/.zshrc, after compinit:
+    \\
+    \\  source <(boardie completion zsh)
+    \\
+    \\Usage:
+    \\  boardie completion zsh [flags]
+    \\
+    \\Flags:
+    \\  -h, --help[=true|false]              help for zsh
+    \\      --no-descriptions[=true|false]   complete without descriptions
     \\
     \\Global Flags:
     \\      --json[=true|false]   print the API's answer as JSON

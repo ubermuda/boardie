@@ -26,6 +26,18 @@ boardie --version
 On Windows, take the zip from the [releases](https://github.com/ubermuda/boardie/releases)
 and put `boardie.exe` in a folder on your `PATH`. The same page has `checksums.txt`.
 
+### Complete commands with Tab
+
+Homebrew sets this up. Otherwise, put one of these in the file that your shell reads when it starts:
+
+```sh
+source <(boardie completion bash)     # ~/.bashrc
+source <(boardie completion zsh)      # ~/.zshrc, after compinit
+boardie completion fish | source      # ~/.config/fish/config.fish
+```
+
+In PowerShell: `boardie completion powershell | Out-String | Invoke-Expression`.
+
 ### Check the signature
 
 Downloads of versions after 0.13.0 are signed by GitHub. The signature shows that a file was

@@ -269,9 +269,9 @@ const Watch = struct {
         var path: S = "/api/v1/events?";
         if (w.board.len > 0) path = cat(&.{ path, "board=", w.board, "&" });
         if (w.after >= 0) path = c.fmt("{s}after={d}", .{ path, w.after });
-        var req = try api.open(.GET, path, "", null, null);
+        var req: std.http.Client.Request = undefined;
+        var res = try api.ask(&req, .GET, path, "", null, null);
         defer req.deinit();
-        var res = try api.receive(&req);
         if (!std.mem.startsWith(u8, res.head.content_type orelse "", "text/event-stream")) return c.fail(1, "{s} didn't answer like Boardie does. Check the address.", .{api.url});
         var buf: [8192]u8 = undefined;
         const reader = res.reader(&buf);
@@ -351,6 +351,7 @@ pub fn run() !void {
         defer connection.deinit();
         w.connection = connection.allocator();
         w.names = .empty;
+        api.moved = .{};
         c.a = w.connection;
         defer c.a = w.persistent;
         w.received = false;

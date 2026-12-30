@@ -1,6 +1,7 @@
-//! HTTP and file transfer. Credentials are never forwarded on a redirect.
+//! HTTP and file transfer. A redirect is only followed on the same host, and never away from https.
 const std = @import("std");
 const c = @import("main.zig");
+const network = @import("network.zig");
 const S = c.S;
 const V = c.V;
 const Io = std.Io;
@@ -11,6 +12,8 @@ const cat = c.cat;
 const str = c.str;
 pub var url: S = "";
 pub var bearer: S = "";
+/// Where a redirect said that all of `url` is now, so that the key is only sent to the old address once.
+pub var moved: struct { from: S = "", to: S = "" } = .{};
 
 pub fn escape(s: S) S {
     var out: std.ArrayList(u8) = .empty;
@@ -40,9 +43,9 @@ pub fn post(path: S, body: anytype) !V {
     return request(.POST, cat(&.{ "/api/v1", path }), c.encode(body), "application/json", null);
 }
 pub fn request(method: Method, path: S, body: ?S, kind: S, file: ?Upload) !V {
-    var req = try open(method, path, kind, body, file);
+    var req: Client.Request = undefined;
+    var res = try ask(&req, method, path, kind, body, file);
     defer req.deinit();
-    var res = try receive(&req);
     if (res.head.status == .no_content) {
         // A proxy can omit Content-Length on 204. The response ends at the
         // header, so don't drain an open keep-alive connection on deinit.
@@ -54,24 +57,68 @@ pub fn request(method: Method, path: S, body: ?S, kind: S, file: ?Upload) !V {
     return c.parse(raw) catch c.fail(1, "{s} didn't answer like Boardie does. Check the address.", .{url});
 }
 
-pub fn open(method: Method, path: S, kind: S, body: ?S, file: ?Upload) !Client.Request {
+/// Sends a request, also where a redirect leads. The caller ends it with `req.deinit()`.
+pub fn ask(req: *Client.Request, method: Method, path: S, kind: S, body: ?S, file: ?Upload) !Client.Response {
     if (std.mem.findAny(u8, bearer, "\r\n") != null) return c.fail(4, "The key contains a line break.", .{});
-    const uri = try std.Uri.parse(cat(&.{ url, path }));
-    var req = c.http.request(method, uri, .{
+    const start = if (moved.from.len > 0 and c.eq(moved.from, url)) moved.to else url;
+    var uri = try std.Uri.parse(cat(&.{ start, path }));
+    const key = bearer.len > 0 and std.mem.startsWith(u8, path, "/api/");
+    var again = false;
+    for (0..10) |_| {
+        const sent = if (again) try open(req, .GET, uri, key, kind, null, null) else try open(req, method, uri, key, kind, body, file);
+        errdefer req.deinit();
+        const res = receive(req) catch |err| switch (err) {
+            error.Refused, error.Canceled => return err,
+            else => if (sent) return err else return c.fail(1, "{s} ended the connection.", .{network.origin(uri)}),
+        };
+        switch (res.head.status) {
+            .moved_permanently, .found, .see_other, .temporary_redirect, .permanent_redirect => {},
+            else => return checked(res),
+        }
+        const to = network.follow(uri, res.head.location orelse "") orelse {
+            const location = std.Uri.parse(res.head.location orelse "") catch return checked(res);
+            return c.fail(1, "{s} sends this to {s}, and your key only goes to the address where you signed in. If that is your Boardie too, sign in there.", .{ network.origin(uri), network.origin(location) });
+        };
+        // The same change is made at the new address, unless the server says to only look there.
+        again = again or res.head.status == .see_other;
+        const target = c.fmt("{f}", .{to.fmt(.{ .path = true, .query = true })});
+        if (c.eq(target, path)) moved = .{ .from = url, .to = network.origin(to) };
+        // What else it says isn't read.
+        req.connection.?.closing = true;
+        req.deinit();
+        uri = to;
+    }
+    return c.fail(1, "{s} keeps sending this to another address.", .{url});
+}
+
+/// Whether all of it was sent. A server can answer before that.
+fn open(req: *Client.Request, method: Method, uri: std.Uri, key: bool, kind: S, body: ?S, file: ?Upload) !bool {
+    const connection = try network.connect(uri);
+    req.* = c.http.request(method, uri, .{
+        .connection = connection,
         .redirect_behavior = .unhandled,
         .headers = .{
-            .authorization = if (bearer.len > 0 and std.mem.startsWith(u8, path, "/api/")) .{ .override = cat(&.{ "Bearer ", bearer }) } else .omit,
+            .authorization = if (key) .{ .override = cat(&.{ "Bearer ", bearer }) } else .omit,
             .user_agent = .{ .override = cat(&.{ "boardie-cli/", std.mem.sliceTo(c.version, ' ') }) },
             .content_type = if (body != null or file != null) .{ .override = kind } else .omit,
             .accept_encoding = .omit,
         },
     }) catch |err| return c.fail(1, "{s} can't be reached: {s}", .{ url, @errorName(err) });
     errdefer req.deinit();
+    send(req, body, file) catch |err| {
+        if (err != error.WriteFailed) return err;
+        connection.closing = true;
+        return false;
+    };
+    return true;
+}
+fn send(req: *Client.Request, body: ?S, file: ?Upload) !void {
     if (file) |f| {
         const size = (try f.handle.stat(c.io)).size;
         req.transfer_encoding = .{ .content_length = f.start.len + size + f.end.len };
         var buf: [32768]u8 = undefined;
-        var r = f.handle.readerStreaming(c.io, &buf);
+        // From its beginning, also the second time.
+        var r = f.handle.reader(c.io, &buf);
         var sendbuf: [8192]u8 = undefined;
         var w = try req.sendBodyUnflushed(&sendbuf);
         try w.writer.writeAll(f.start);
@@ -86,7 +133,6 @@ pub fn open(method: Method, path: S, kind: S, body: ?S, file: ?Upload) !Client.R
         try w.end();
         try req.connection.?.flush();
     } else try req.sendBodiless();
-    return req;
 }
 pub fn delay(ms: i64) void {
     Io.sleep(c.io, .fromMilliseconds(ms), .awake) catch {};
@@ -94,17 +140,20 @@ pub fn delay(ms: i64) void {
 fn head(req: *Client.Request) anyerror!Client.Response {
     return req.receiveHead(&.{});
 }
-pub fn receive(req: *Client.Request) !Client.Response {
+fn receive(req: *Client.Request) !Client.Response {
     const Result = union(enum) { response: anyerror!Client.Response, timeout: void };
     var buf: [2]Result = undefined;
     var race = Io.Select(Result).init(c.io, &buf);
     defer race.cancelDiscard();
     try race.concurrent(.timeout, delay, .{@as(i64, 60000)});
     try race.concurrent(.response, head, .{req});
-    var res = switch (try race.await()) {
-        .timeout => return c.fail(1, "{s} took too long to answer.", .{url}),
-        .response => |r| try r,
+    return switch (try race.await()) {
+        .timeout => c.fail(1, "{s} took too long to answer.", .{url}),
+        .response => |r| r,
     };
+}
+fn checked(answer: Client.Response) !Client.Response {
+    var res = answer;
     const status = @backingInt(res.head.status);
     if (status < 300) return res;
     var transfer: [4096]u8 = undefined;
@@ -145,9 +194,9 @@ fn fromHeader(header: S, id: S) !S {
     return base;
 }
 pub fn download(id: S) !void {
-    var req = try open(.GET, cat(&.{ "/api/v1/attachments/", id, "/file" }), "", null, null);
+    var req: Client.Request = undefined;
+    var res = try ask(&req, .GET, cat(&.{ "/api/v1/attachments/", id, "/file" }), "", null, null);
     defer req.deinit();
-    var res = try receive(&req);
     const dest = c.opt("output");
     const path = if (dest.len > 0) dest else try fromHeader(res.head.content_disposition orelse "", id);
     var transfer: [32768]u8 = undefined;

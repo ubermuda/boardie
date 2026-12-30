@@ -43,6 +43,10 @@ jobs:
     steps: &compile
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
+      # Exclude the separate admin program from both the server digest and
+      # the compiler's view. A new dependency on an excluded file must fail.
+      - if: startsWith(matrix.program, 'zig')
+        run: git sparse-checkout set --no-cone '/*' '!/server/src/admin*.zig' '!/server/src/admin.c'
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 26, cache: npm, cache-dependency-path: web/package-lock.json }
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -50,7 +54,10 @@ jobs:
           path: |
             ${{ runner.temp }}/servers
             server/.zig-cache
-          key: ${{ matrix.cache }}-${{ hashFiles('scripts/servers.mjs', 'server/libraries') }}-${{ hashFiles('server/integration/**', 'server/src/**', 'server/build.zig', 'scripts/build-check.mjs', 'web/**', 'docs/images/bird*.svg', 'internal/mail/**', 'internal/api/**', 'internal/*/migrations/**') }}
+          key: ${{ matrix.cache }}-${{ hashFiles('scripts/servers.mjs', 'server/libraries') }}-${{ hashFiles('scripts/build-check.mjs', 'scripts/servers', 'scripts/image', 'Dockerfile') }}-${{
+            matrix.program == 'integration' && hashFiles('server/integration/**') ||
+            matrix.program == 'admin' && hashFiles('scripts/admin.mjs', 'internal/admin/files/**', 'server/src/**', 'server/build.zig', 'web/openapi.json', 'internal/mail/**', 'internal/api/**', 'internal/*/migrations/**') ||
+            hashFiles('server/src/**', 'server/build.zig', 'web/**', 'docs/images/bird*.svg', 'internal/mail/**', 'internal/api/**', 'internal/*/migrations/**') }}
           restore-keys: ${{ matrix.cache }}-${{ hashFiles('scripts/servers.mjs', 'server/libraries') }}-
       - run: mkdir -p .servers/bin
       - run: scripts/servers scripts/build-check.mjs "${{ matrix.program }}"

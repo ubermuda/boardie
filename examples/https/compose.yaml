@@ -1,0 +1,39 @@
+# Boardie with SQLite on a public address, behind Caddy, which gets the HTTPS certificate.
+# First replace boardie.example.com in both places with your own host name. It has to lead to
+# this server, and ports 80 and 443 have to be reachable from the internet.
+# Run "docker compose up -d", then open that address and set Boardie up straight away: until
+# you do, anyone who can reach it can.
+# Guide and settings: https://github.com/ubermuda/boardie/blob/main/docs/install.md
+services:
+  app:
+    image: ghcr.io/ubermuda/boardie:latest
+    restart: unless-stopped
+    environment:
+      BOARDIE_URL: https://boardie.example.com
+      BOARDIE_DATABASE_URL: sqlite:/data/db/boardie.db
+      # Caddy's address below, so that Boardie believes what it says about visitors.
+      BOARDIE_TRUSTED_PROXIES: 172.30.80.10
+    volumes: ["data:/data/db", "files:/data/files"]
+    networks: [web]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    command: ["caddy", "reverse-proxy", "--from", "boardie.example.com", "--to", "app:8080"]
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes: ["caddy:/data"]
+    networks:
+      web: { ipv4_address: 172.30.80.10 }
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+networks:
+  web:
+    # If Docker says that this overlaps with another network, choose another range here and
+    # change both addresses above.
+    ipam: { config: [{ subnet: 172.30.80.0/24 }] }
+volumes:
+  data:
+  files:
+  caddy: # the certificates

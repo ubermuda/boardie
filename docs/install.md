@@ -64,6 +64,10 @@ mount a volume there.
 
 ## Behind a reverse proxy
 
+[This compose file](../examples/https/compose.yaml) runs Boardie behind Caddy, which gets the
+HTTPS certificate by itself. Put your host name in it. To use a proxy that you already have,
+read on.
+
 Use HTTPS for anything beyond your own network. Send the proxy's traffic to
 port 8080, pass on the `Host` header, and add the visitor's address to
 `X-Forwarded-For`. Traefik and Caddy do this by themselves. Don't buffer

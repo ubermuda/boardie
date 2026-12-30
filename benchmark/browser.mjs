@@ -3,7 +3,7 @@ import net from 'node:net'
 import { chromium } from 'playwright-core'
 import { base, sleep } from './lib.mjs'
 
-export const chromePath = process.env.CHROME ?? '/usr/bin/google-chrome'
+export const chromePath = process.env.CHROME ?? (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : '/usr/bin/google-chrome')
 
 /** Runs in the page. Notes the moment when a board shows, or when a card with a title does. */
 export function watcher({ list, card }) {

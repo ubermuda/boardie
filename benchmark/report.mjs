@@ -17,7 +17,7 @@ const table = (title, columns, cell) => {
 const plain = (runs, c, n) => c[1](runs, n)
 const mb = (n) => `${n < 10 ? n.toFixed(1) : Math.round(n).toLocaleString('en-US')} MB`
 const kb = (n) => n > 995e3 ? `${(n / 1e6).toFixed(1)} MB` : `${(n / 1e3).toFixed()} KB`
-const size = images()
+const size = images(names)
 
 table('Memory', [
   ['New install', (r) => mb(mid(r.map((x) => x.idle.total)))],

@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 export { sleep }
+export const arch = process.arch === 'x64' ? 'amd64' : process.arch
+export const project = process.env.BENCH_PROJECT ?? 'boardie-benchmark'
 export const base = 'http://localhost:8099'
 export const user = { email: 'sam@example.com', name: 'sam', password: 'correct horse battery' }
 export const lists = ['Ideas', 'Next', 'Doing', 'Review', 'Done']
@@ -25,16 +27,49 @@ export async function send(method, path, body, headers = {}) {
   }
 }
 
+// Docker Desktop keeps /proc inside its VM. Read only the target container's
+// PID namespace, excluding the reader itself. A missing measurement is an error.
+function memoryMB(id, retries = 2) {
+  if (process.platform === 'darwin') {
+    try {
+      const pss = sh('docker', 'run', '--rm', '--network=none', '--read-only',
+        '--pid=container:' + id, '--cap-add=SYS_PTRACE', 'busybox:latest', 'sh', '-c',
+        `exec awk -v self="/proc/$$/smaps_rollup" 'FILENAME != self && $1 == "Pss:" { sum += $2 } END { print sum + 0 }' /proc/[0-9]*/smaps_rollup`)
+      if (!(Number(pss) > 0)) throw new Error('Missing PSS for ' + id)
+      return Number(pss) / 1024
+    } catch (error) {
+      // A worker can exit between listing /proc and reading its memory.
+      if (retries && /awk: \/proc\/\d+\/smaps_rollup: No such (process|file or directory)/.test(error.stderr)) {
+        return memoryMB(id, retries - 1)
+      }
+      throw error
+    }
+  }
+  let total = 0
+  for (const pid of sh('docker', 'top', id, '-eo', 'pid').trim().split('\n').slice(1)) {
+    const rollup = readFileSync(`/proc/${pid.trim()}/smaps_rollup`, 'utf8')
+    total += Number(/^Pss:\s+(\d+)/m.exec(rollup)?.[1])
+  }
+  if (!(total > 0)) throw new Error('Missing PSS for ' + id)
+  return total / 1024
+}
+
 export class Stack {
   constructor(name) { this.name = name }
-  compose(...args) { return sh('docker', 'compose', '-p', 'bench', '-f', `apps/${this.name}.yaml`, '--project-directory', '.', ...args) }
+  compose(...args) { return sh('docker', 'compose', '-p', project, '-f', `apps/${this.name}.yaml`, '--project-directory', '.', ...args) }
   services() { return this.compose('config', '--services').trim().split('\n') }
-  clean() { this.compose('down', '-v', '--remove-orphans', '-t', '30') }
+  clean() { this.compose('down', '-v', '-t', '30') }
   down() { this.compose('down', '-t', '30') }
 
   /** Starts what the app needs (database, cache, queues), then the app. Gives back how many ms the app took to answer. */
   async start(ready) {
     this.compose('create')
+    // Compose can fall back to emulation even when the host is ARM.
+    const images = new Set(this.compose('config', '--images').trim().split('\n'))
+    for (const image of images) {
+      const platform = sh('docker', 'image', 'inspect', '--format', '{{.Os}}/{{.Architecture}}', image).trim()
+      if (platform !== 'linux/' + arch) throw new Error(`${image} is ${platform}, expected linux/${arch}`)
+    }
     const all = this.services(), needs = all.filter((s) => /^(db|cache|queue)/.test(s)), own = all.filter((s) => !needs.includes(s) && s !== 'migrate').sort((a, b) => (a === 'app') - (b === 'app')) // a gateway needs to find what is behind it
     if (needs.length) {
       this.compose('start', ...needs)
@@ -42,8 +77,13 @@ export class Stack {
       for (const s of needs) {
         const test = /mariadb/.test(image[s].image) ? 'mariadb-admin ping -h 127.0.0.1 -unextcloud -pnextcloud' : /rabbit/.test(image[s].image) ? 'rabbitmq-diagnostics -q check_port_connectivity'
           : this.name === 'wekan' ? "bash -c '</dev/tcp/127.0.0.1/27017'" : s === 'db' ? 'pg_isready -h localhost' : 'true'
+        const deadline = Date.now() + 120_000
         for (let good = 0; good < 3;) {
-          try { this.compose('exec', '-T', s, 'sh', '-c', test); good++ } catch { good = 0 }
+          if (Date.now() > deadline) throw new Error(`${s} didn't start`)
+          try { this.compose('exec', '-T', s, 'sh', '-c', test); good++ } catch (error) {
+            if (/read-only file system|input\/output error|no space left|failed to write/i.test(error.message)) throw error
+            good = 0
+          }
           await sleep(300)
         }
       }
@@ -67,9 +107,7 @@ export class Stack {
     for (const service of this.services()) {
       const id = this.compose('ps', '-q', service).trim(), part = service === 'db' ? 'db' : 'app'
       if (!id) continue // a step that is done, such as migrations
-      for (const pid of sh('docker', 'top', id, '-eo', 'pid').trim().split('\n').slice(1)) {
-        try { out[part] += Number(/^Pss:\s+(\d+)/m.exec(readFileSync(`/proc/${pid.trim()}/smaps_rollup`, 'utf8'))?.[1] ?? 0) / 1024 } catch {}
-      }
+      out[part] += memoryMB(id)
       const [, n, unit] = /^([\d.]+)(\w+)/.exec(sh('docker', 'stats', '--no-stream', '--format', '{{.MemUsage}}', id))
       out.docker += Number(n) * ({ KiB: 1 / 1024, MiB: 1, GiB: 1024 }[unit] ?? 0)
     }

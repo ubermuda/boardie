@@ -90,7 +90,7 @@ the positive test, temporarily removes a call from the actual JSON file, then ad
 unknown call, requiring the corresponding failure each time. It restores the file
 and reruns the positive test. Run both proofs after changing the comparison tests.
 
-The historical Go/Zig measurements are kept in [the benchmark guide](benchmarks.md#go-and-zig-comparison-december-2026).
+The historical Go/Zig measurements are kept in [a separate guide](go-and-zig-benchmarks.md).
 
 ## How the server works
 

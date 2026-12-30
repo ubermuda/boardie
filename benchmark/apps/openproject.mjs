@@ -40,6 +40,12 @@ export async function moveCard(b, card, list) {
 
 export const ui = {
   list: '.op-board-list', card: 'wp-single-card', field: '#wp-new-inline-edit--field-subject',
-  async signIn(page) { await page.locator('#username').last().fill('admin'); await page.locator('#password').last().fill('correct horse battery'); await page.keyboard.press('Enter') },
+  async signIn(page) {
+    await page.locator('#username').last().fill('admin')
+    await page.locator('#password').last().fill('correct horse battery')
+    await page.keyboard.press('Enter')
+    // Copy the session to the timing browser only after login has finished.
+    await page.waitForURL('**/projects/small/boards/**')
+  },
   async open(page, list) { await page.locator('.op-board-list').nth(list).locator('.op-board-list--add-button').click(); await page.getByText('Add new card').first().click() },
 }

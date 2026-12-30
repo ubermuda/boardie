@@ -1,17 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 532 339" width="532" height="339">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 532 314" width="532" height="314">
 <style>text { font: 13px -apple-system, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; fill: #9198a1 } .title { font-size: 14px; font-weight: 600; fill: #f0f6fc } .name { text-anchor: end } .us { font-weight: 600; fill: #f0f6fc }</style>
-<rect x="-15.5" y="-15.5" width="531" height="338" rx="6" fill="#0d1117" stroke="#3d444d"/>
+<rect x="-15.5" y="-15.5" width="531" height="313" rx="6" fill="#0d1117" stroke="#3d444d"/>
 <text x="0" y="18" class="title">Download of a first visit, 50 cards</text>
-<text x="170" y="50" class="name us">Boardie, SQLite</text><path d="M180 38h2.8a2.792897519506421 2.792897519506421 0 0 1 2.792897519506421 2.792897519506421v8.414204960987158a2.792897519506421 2.792897519506421 0 0 1 -2.792897519506421 2.792897519506421h-2.8z" fill="#8fa8dc"/><text x="192.6" y="50" class="us">132 KB</text>
-<text x="170" y="75" class="name us">Boardie, PostgreSQL</text><path d="M180 63h2.8a2.793319633709582 2.793319633709582 0 0 1 2.793319633709582 2.793319633709582v8.413360732580836a2.793319633709582 2.793319633709582 0 0 1 -2.793319633709582 2.793319633709582h-2.8z" fill="#8fa8dc"/><text x="192.6" y="75" class="us">132 KB</text>
+<text x="170" y="50" class="name us">Boardie, SQLite</text><path d="M180 38h3.0a2.994758558632255 2.994758558632255 0 0 1 2.994758558632255 2.994758558632255v8.01048288273549a2.994758558632255 2.994758558632255 0 0 1 -2.994758558632255 2.994758558632255h-3.0z" fill="#8fa8dc"/><text x="193.0" y="50" class="us">142 KB</text>
+<text x="170" y="75" class="name us">Boardie, PostgreSQL</text><path d="M180 63h3.0a2.995075135997382 2.995075135997382 0 0 1 2.995075135997382 2.995075135997382v8.009849728005236a2.995075135997382 2.995075135997382 0 0 1 -2.995075135997382 2.995075135997382h-3.0z" fill="#8fa8dc"/><text x="193.0" y="75" class="us">142 KB</text>
 <text x="170" y="100" class="name">Kanboard, SQLite</text><path d="M180 88h15.2a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-15.2z" fill="#565e6c"/><text x="206.2" y="100" class="">454 KB</text>
 <text x="170" y="125" class="name">Vikunja, SQLite</text><path d="M180 113h37.6a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-37.6z" fill="#565e6c"/><text x="228.6" y="125" class="">985 KB</text>
 <text x="170" y="150" class="name">Kan.bn, PostgreSQL</text><path d="M180 138h46.3a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-46.3z" fill="#565e6c"/><text x="237.3" y="150" class="">1.2 MB</text>
-<text x="170" y="175" class="name">Kaneo, PostgreSQL</text><path d="M180 163h51.3a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-51.3z" fill="#565e6c"/><text x="242.3" y="175" class="">1.3 MB</text>
-<text x="170" y="200" class="name">OpenProject, PostgreSQL</text><path d="M180 188h75.9a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-75.9z" fill="#565e6c"/><text x="266.9" y="200" class="">1.9 MB</text>
+<text x="170" y="175" class="name">Kaneo, PostgreSQL</text><path d="M180 163h51.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-51.4z" fill="#565e6c"/><text x="242.4" y="175" class="">1.3 MB</text>
+<text x="170" y="200" class="name">OpenProject, PostgreSQL</text><path d="M180 188h75.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-75.8z" fill="#565e6c"/><text x="266.8" y="200" class="">1.9 MB</text>
 <text x="170" y="225" class="name">Planka, PostgreSQL</text><path d="M180 213h109.3a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-109.3z" fill="#565e6c"/><text x="300.3" y="225" class="">2.7 MB</text>
 <text x="170" y="250" class="name">WeKan, FerretDB</text><path d="M180 238h118.9a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-118.9z" fill="#565e6c"/><text x="309.9" y="250" class="">2.9 MB</text>
-<text x="170" y="275" class="name">Taiga, PostgreSQL</text><path d="M180 263h237.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-237.8z" fill="#565e6c"/><text x="428.8" y="275" class="">5.7 MB</text>
-<text x="170" y="300" class="name">Nextcloud Deck, MariaDB</text><path d="M180 288h254.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-254.0z" fill="#565e6c"/><text x="445.0" y="300" class="">6.1 MB</text>
-<path d="M179.5 33V307" stroke="#3d444d"/>
+<text x="170" y="275" class="name">Nextcloud Deck, MariaDB</text><path d="M180 263h254.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-254.0z" fill="#565e6c"/><text x="445.0" y="275" class="">6.1 MB</text>
+<path d="M179.5 33V282" stroke="#3d444d"/>
 </svg>

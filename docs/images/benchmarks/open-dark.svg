@@ -1,30 +1,28 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 532 664" width="532" height="664">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 532 614" width="532" height="614">
 <style>text { font: 13px -apple-system, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; fill: #9198a1 } .title { font-size: 14px; font-weight: 600; fill: #f0f6fc } .name { text-anchor: end } .us { font-weight: 600; fill: #f0f6fc }</style>
-<rect x="-15.5" y="-15.5" width="531" height="663" rx="6" fill="#0d1117" stroke="#3d444d"/>
+<rect x="-15.5" y="-15.5" width="531" height="613" rx="6" fill="#0d1117" stroke="#3d444d"/>
 <text x="0" y="18" class="title">Open a board again, 50 cards</text>
-<text x="170" y="50" class="name us">Boardie, PostgreSQL</text><path d="M180 38h6.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-6.0z" fill="#8fa8dc"/><text x="197.0" y="50" class="us">85 ms</text>
-<text x="170" y="75" class="name us">Boardie, SQLite</text><path d="M180 63h6.2a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-6.2z" fill="#8fa8dc"/><text x="197.2" y="75" class="us">86 ms</text>
-<text x="170" y="100" class="name">Kanboard, SQLite</text><path d="M180 88h14.5a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-14.5z" fill="#565e6c"/><text x="205.5" y="100" class="">156 ms</text>
-<text x="170" y="125" class="name">Kan.bn, PostgreSQL</text><path d="M180 113h51.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-51.8z" fill="#565e6c"/><text x="242.8" y="125" class="">471 ms</text>
-<text x="170" y="150" class="name">Vikunja, SQLite</text><path d="M180 138h57.5a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-57.5z" fill="#565e6c"/><text x="248.5" y="150" class="">520 ms</text>
-<text x="170" y="175" class="name">Taiga, PostgreSQL</text><path d="M180 163h61.9a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-61.9z" fill="#565e6c"/><text x="252.9" y="175" class="">557 ms</text>
-<text x="170" y="200" class="name">Planka, PostgreSQL</text><path d="M180 188h69.1a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-69.1z" fill="#565e6c"/><text x="260.1" y="200" class="">617 ms</text>
-<text x="170" y="225" class="name">Kaneo, PostgreSQL</text><path d="M180 213h77.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-77.8z" fill="#565e6c"/><text x="268.8" y="225" class="">691 ms</text>
-<text x="170" y="250" class="name">OpenProject, PostgreSQL</text><path d="M180 238h202.3a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-202.3z" fill="#565e6c"/><text x="393.3" y="250" class="">1.7 s</text>
-<text x="170" y="275" class="name">Nextcloud Deck, MariaDB</text><path d="M180 263h212.9a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-212.9z" fill="#565e6c"/><text x="403.9" y="275" class="">1.8 s</text>
-<text x="170" y="300" class="name">WeKan, FerretDB</text><path d="M180 288h254.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-254.0z" fill="#565e6c"/><text x="445.0" y="300" class="">2.2 s</text>
-<path d="M179.5 33V307" stroke="#3d444d"/>
-<text x="0" y="343" class="title">Open a board again, 1,000 cards</text>
-<text x="170" y="375" class="name us">Boardie, SQLite</text><path d="M180 363h2.1a2.146028974001763 2.146028974001763 0 0 1 2.146028974001763 2.146028974001763v9.707942051996474a2.146028974001763 2.146028974001763 0 0 1 -2.146028974001763 2.146028974001763h-2.1z" fill="#8fa8dc"/><text x="191.3" y="375" class="us">127 ms</text>
-<text x="170" y="400" class="name us">Boardie, PostgreSQL</text><path d="M180 388h2.2a2.162926839938785 2.162926839938785 0 0 1 2.162926839938785 2.162926839938785v9.67414632012243a2.162926839938785 2.162926839938785 0 0 1 -2.162926839938785 2.162926839938785h-2.2z" fill="#8fa8dc"/><text x="191.3" y="400" class="us">128 ms</text>
-<text x="170" y="425" class="name">Vikunja, SQLite</text><path d="M180 413h16.2a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-16.2z" fill="#565e6c"/><text x="207.2" y="425" class="">598 ms</text>
-<text x="170" y="450" class="name">Kaneo, PostgreSQL</text><path d="M180 438h18.7a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-18.7z" fill="#565e6c"/><text x="209.7" y="450" class="">672 ms</text>
-<text x="170" y="475" class="name">Kan.bn, PostgreSQL</text><path d="M180 463h28.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-28.4z" fill="#565e6c"/><text x="219.4" y="475" class="">958 ms</text>
-<text x="170" y="500" class="name">Taiga, PostgreSQL</text><path d="M180 488h29.6a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-29.6z" fill="#565e6c"/><text x="220.6" y="500" class="">1.0 s</text>
-<text x="170" y="525" class="name">Kanboard, SQLite</text><path d="M180 513h52.7a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-52.7z" fill="#565e6c"/><text x="243.7" y="525" class="">1.7 s</text>
-<text x="170" y="550" class="name">WeKan, FerretDB</text><path d="M180 538h76.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-76.8z" fill="#565e6c"/><text x="267.8" y="550" class="">2.4 s</text>
-<text x="170" y="575" class="name">Planka, PostgreSQL</text><path d="M180 563h99.2a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-99.2z" fill="#565e6c"/><text x="290.2" y="575" class="">3.1 s</text>
-<text x="170" y="600" class="name">OpenProject, PostgreSQL</text><path d="M180 588h206.5a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-206.5z" fill="#565e6c"/><text x="397.5" y="600" class="">6.2 s</text>
-<text x="170" y="625" class="name">Nextcloud Deck, MariaDB</text><path d="M180 613h254.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-254.0z" fill="#565e6c"/><text x="445.0" y="625" class="">7.6 s</text>
-<path d="M179.5 358V632" stroke="#3d444d"/>
+<text x="170" y="50" class="name us">Boardie, SQLite</text><path d="M180 38h10.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-10.4z" fill="#8fa8dc"/><text x="201.4" y="50" class="us">72 ms</text>
+<text x="170" y="75" class="name us">Boardie, PostgreSQL</text><path d="M180 63h12.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-12.0z" fill="#8fa8dc"/><text x="203.0" y="75" class="us">79 ms</text>
+<text x="170" y="100" class="name">Kanboard, SQLite</text><path d="M180 88h13.7a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-13.7z" fill="#565e6c"/><text x="204.7" y="100" class="">88 ms</text>
+<text x="170" y="125" class="name">Kan.bn, PostgreSQL</text><path d="M180 113h37.6a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-37.6z" fill="#565e6c"/><text x="228.6" y="125" class="">207 ms</text>
+<text x="170" y="150" class="name">Vikunja, SQLite</text><path d="M180 138h48.5a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-48.5z" fill="#565e6c"/><text x="239.5" y="150" class="">261 ms</text>
+<text x="170" y="175" class="name">Kaneo, PostgreSQL</text><path d="M180 163h57.5a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-57.5z" fill="#565e6c"/><text x="248.5" y="175" class="">306 ms</text>
+<text x="170" y="200" class="name">Planka, PostgreSQL</text><path d="M180 188h67.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-67.0z" fill="#565e6c"/><text x="258.0" y="200" class="">353 ms</text>
+<text x="170" y="225" class="name">Nextcloud Deck, MariaDB</text><path d="M180 213h134.5a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-134.5z" fill="#565e6c"/><text x="325.5" y="225" class="">689 ms</text>
+<text x="170" y="250" class="name">WeKan, FerretDB</text><path d="M180 238h175.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-175.4z" fill="#565e6c"/><text x="366.4" y="250" class="">892 ms</text>
+<text x="170" y="275" class="name">OpenProject, PostgreSQL</text><path d="M180 263h254.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-254.0z" fill="#565e6c"/><text x="445.0" y="275" class="">1.3 s</text>
+<path d="M179.5 33V282" stroke="#3d444d"/>
+<text x="0" y="318" class="title">Open a board again, 1,000 cards</text>
+<text x="170" y="350" class="name us">Boardie, PostgreSQL</text><path d="M180 338h1.9a1.877802489068219 1.877802489068219 0 0 1 1.877802489068219 1.877802489068219v10.244395021863562a1.877802489068219 1.877802489068219 0 0 1 -1.877802489068219 1.877802489068219h-1.9z" fill="#8fa8dc"/><text x="190.8" y="350" class="us">85 ms</text>
+<text x="170" y="375" class="name us">Boardie, SQLite</text><path d="M180 363h1.9a1.8955551309039105 1.8955551309039105 0 0 1 1.8955551309039105 1.8955551309039105v10.208889738192179a1.8955551309039105 1.8955551309039105 0 0 1 -1.8955551309039105 1.8955551309039105h-1.9z" fill="#8fa8dc"/><text x="190.8" y="375" class="us">85 ms</text>
+<text x="170" y="400" class="name">Vikunja, SQLite</text><path d="M180 388h7.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-7.8z" fill="#565e6c"/><text x="198.8" y="400" class="">265 ms</text>
+<text x="170" y="425" class="name">Kaneo, PostgreSQL</text><path d="M180 413h12.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-12.0z" fill="#565e6c"/><text x="203.0" y="425" class="">361 ms</text>
+<text x="170" y="450" class="name">Kan.bn, PostgreSQL</text><path d="M180 438h14.9a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-14.9z" fill="#565e6c"/><text x="205.9" y="450" class="">427 ms</text>
+<text x="170" y="475" class="name">Kanboard, SQLite</text><path d="M180 463h15.1a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-15.1z" fill="#565e6c"/><text x="206.1" y="475" class="">431 ms</text>
+<text x="170" y="500" class="name">WeKan, FerretDB</text><path d="M180 488h47.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-47.0z" fill="#565e6c"/><text x="238.0" y="500" class="">1.1 s</text>
+<text x="170" y="525" class="name">Planka, PostgreSQL</text><path d="M180 513h50.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-50.4z" fill="#565e6c"/><text x="241.4" y="525" class="">1.2 s</text>
+<text x="170" y="550" class="name">Nextcloud Deck, MariaDB</text><path d="M180 538h125.5a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-125.5z" fill="#565e6c"/><text x="316.5" y="550" class="">2.9 s</text>
+<text x="170" y="575" class="name">OpenProject, PostgreSQL</text><path d="M180 563h254.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-254.0z" fill="#565e6c"/><text x="445.0" y="575" class="">5.8 s</text>
+<path d="M179.5 333V582" stroke="#3d444d"/>
 </svg>

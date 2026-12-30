@@ -23,8 +23,8 @@ to do those well:
 - It comes with a limited set of features. There is little to learn and nothing to
   switch off.
 - The interface is simple and nice.
-- The server sends a board of 1,000 cards in 13 ms (p95), and changes show at once.
-- A new install uses 73 MB of memory with PostgreSQL, or 38 MB with SQLite, and
+- In our [local test](#speed-and-size), the server sent a board of 1,000 cards in 6 ms (p95).
+- A new install uses 36 MB of memory with PostgreSQL, or 5.5 MB with SQLite, and
   runs fine on one core.
 - All you host is a single binary and a database: PostgreSQL, or a SQLite file.
 
@@ -217,30 +217,27 @@ a new version, which you install yourself.
 
 ## Speed and size
 
-Measured with version 0.7.1 and a board of 1,000 cards:
+Boardie 0.25.0 reopened a 1,000-card board in Chrome in 85 ms with either database.
+The [benchmarks](docs/benchmarks.md) compare it with eight other apps on an M1 Max.
+Memory includes the database. See the [feature comparison](docs/comparison.md)
+for what each app supports.
 
-|  |  |
-| --- | --- |
-| Opening the board | 10 ms (p95: 13 ms) |
-| Opening a card | 3 ms (p95: 4 ms) |
-| Moving a card | 4 ms (p95: 6 ms) |
-| What the browser downloads to show a board | 66 KB |
-| Everything it can download | 116 KB |
-| Memory of a new install | 73 MB with PostgreSQL, 38 MB with SQLite |
-| Memory in use | 96 MB with PostgreSQL, 55 MB with SQLite |
+| | SQLite | PostgreSQL 18 |
+| --- | ---: | ---: |
+| Memory of a new install | 5.5 MB | 36 MB |
+| Memory in use | 15 MB | 58 MB |
+| Fetch the board through the API | 2.26 ms (2.51 ms) | 5.68 ms (6.00 ms) |
+| Fetch a card | 0.18 ms (0.23 ms) | 1.36 ms (1.78 ms) |
+| Move a card | 0.93 ms (3.49 ms) | 1.31 ms (1.82 ms) |
 
-The memory is of the server and its database together, and comes from the
-[benchmarks](docs/benchmarks.md), which compare Boardie with nine other board apps. The
-[feature comparison](docs/comparison.md) shows what each of them can do.
+We reran the [0.25.0 speed test](server/integration/speed.zig) in Docker on the same
+Mac. The API times are medians of 200 local requests per operation on a board of
+1,000 cards, with the 95th percentile in parentheses. SQLite had a lower median
+for moves but a higher 95th percentile.
 
-The rest ran on a GitHub Actions machine with Ubuntu 24.04. The times are how long the
-server takes to answer, without the network: the median and the 95th percentile of 40
-requests, from [this test](server/integration/speed.zig). The download is compressed, and
-includes the font.
-
-The times are with PostgreSQL. SQLite takes about as long or less. The checks fail when
-an answer takes more than 50 ms, the server uses more than 100 MB, or the browser
-downloads more than 70 KB to show a board.
+The [release commit's web check](https://github.com/ubermuda/boardie/actions/runs/52808856330/job/163465097386)
+measured 69.7 KB of compressed scripts, styles, and fonts for the first screen and
+58.6 KB more for the rest. Board data adds to that download.
 
 ## Work on it
 

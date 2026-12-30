@@ -364,6 +364,17 @@ git pull    # the compose file can change too
 docker compose pull && docker compose up -d
 ```
 
+**Updating to 0.25.0 or later without an account?** Since 0.25.0, Boardie asks for a sign-in
+when [Docker hides where a visit comes from](#no-sign-in-on-your-local-network), as Docker
+Desktop always does. Without an account, you have nothing to sign in with. Before you update:
+
+- If only your local network can reach Boardie, add `BOARDIE_ONLY_LOCAL=true` to `.env`. Don't
+  do this if Boardie can be reached from the internet, because then anybody can get in.
+- Otherwise, add an email and a password in the settings.
+
+Already locked out? `docker compose exec app boardie reset-password` prints a link where you
+choose a password.
+
 To run the code you have instead of a published version, use `docker compose up -d --build`.
 The image then offers that code for download at `/source.tar.gz`, as the license asks, with
 your changes but without your settings: `.dockerignore` lists what goes in.

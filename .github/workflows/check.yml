@@ -31,15 +31,16 @@ jobs:
 
   integration:
     name: Build ${{ matrix.program }}
-    runs-on: ubuntu-24.04
+    # Cross-compile the two Intel servers. Keep native builds for the test tools.
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { program: zig-testing, cache: zig-test }
-          - { program: integration, cache: integration }
-          - { program: admin, cache: admin }
+          - { program: zig-testing, cache: zig-test-arm64, runner: ubuntu-24.04-arm }
+          - { program: integration, cache: integration, runner: ubuntu-24.04 }
+          - { program: admin, cache: admin, runner: ubuntu-24.04 }
     steps: &compile
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -68,13 +69,13 @@ jobs:
 
   servers:
     name: Build ${{ matrix.program }} for server checks
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { program: zig, cache: zig }
+          - { program: zig, cache: zig-arm64 }
     steps: *compile
 
   database:

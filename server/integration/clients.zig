@@ -972,7 +972,9 @@ fn valid(args: []const S) !bool {
     return (try h.run(argv(cmd), &.{}, "")).code == 0;
 }
 fn checkCommand(line: S) !void {
-    var rest = line["boardie ".len .. std.mem.find(u8, line, " < ") orelse line.len];
+    // What the shell does with a file or another program isn't part of the command.
+    const end = @min(std.mem.find(u8, line, " < ") orelse line.len, std.mem.find(u8, line, " | ") orelse line.len);
+    var rest = line["boardie ".len..end];
     var args: std.ArrayList(S) = .empty;
     while (rest.len > 0) {
         rest = std.mem.trimStart(u8, rest, " \t\r\n");

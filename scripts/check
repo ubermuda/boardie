@@ -16,6 +16,7 @@ web() (
 )
 code() (
 	set -eo pipefail
+	node scripts/examples.mjs
 	scripts/servers scripts/static.mjs
 )
 

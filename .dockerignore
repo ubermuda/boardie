@@ -20,6 +20,7 @@
 !compose.sqlite.yaml
 !compose.yaml
 !docs
+!examples
 !server
 !fuzz
 !internal

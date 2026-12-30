@@ -1,0 +1,34 @@
+# Boardie with PostgreSQL.
+# First replace change-me in both places with the same password, using only letters and digits.
+# Run "docker compose up -d", then open http://localhost:8080.
+# Guide and settings: https://github.com/ubermuda/boardie/blob/main/docs/install.md
+services:
+  app:
+    image: ghcr.io/ubermuda/boardie:latest
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      BOARDIE_URL: http://localhost:8080
+      BOARDIE_DATABASE_URL: postgres://boardie:change-me@db/boardie?sslmode=disable
+    ports: ["8080:8080"]
+    volumes: ["files:/data/files"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    # Less memory than by default, which is plenty for the boards of a few people.
+    command: ["postgres", "-c", "shared_buffers=16MB", "-c", "max_connections=20", "-c", "io_method=sync"]
+    environment:
+      POSTGRES_USER: boardie
+      POSTGRES_PASSWORD: change-me
+      POSTGRES_DB: boardie
+    volumes: ["db:/var/lib/postgresql"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U boardie"]
+      interval: 5s
+      retries: 20
+volumes:
+  db:
+  files:

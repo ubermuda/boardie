@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.29@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # The program of the demo, on top of the published Boardie image.
-ARG BOARDIE=0.24.0
+ARG BOARDIE=0.25.0
 FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS compiler
 ARG TARGETARCH
 # Keep the compiler and checksums in sync with the server Dockerfile.

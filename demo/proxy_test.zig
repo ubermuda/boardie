@@ -43,7 +43,7 @@ const Mock = struct {
             mock.verb = req.verb;
             mock.path = if (req.query.len == 0) req.path else u.fmt(a, "{s}?{s}", .{ req.path, req.query }) catch unreachable;
             mock.headers = req.headers;
-            mock.body = req.body;
+            mock.body = req.load(a) catch continue;
             if (u.eq(req.verb, "PUT")) mock.joined += 1;
             const text = "<head><meta property=\"og:image\" content=\"http://" ++ http.inside ++ "/icon-maskable-512.png\"></head><body>{\"person\":{\"name\":\"Boardie\"}}</body>";
             const response = http.Response{ .headers = "Content-Type: text/html\r\nETag: \"a\"\r\nSet-Cookie: private=1\r\n", .body = text };
@@ -641,4 +641,48 @@ test "Reading never waits for a body or sends 100 Continue" {
         const line = u.before(buf[0..@intCast(n)], '\n');
         try expect(u.starts(line, "HTTP/1.1 ") and !u.has(line, " 100 "));
     }
+}
+test "A change that is over the limit is refused without its body, and only answers with a body say how long it is" {
+    var m: Mock = undefined;
+    try m.start();
+    defer m.stop();
+    var f = Fixture{};
+    f.init();
+    defer f.deinit();
+    for (0..21) |i| {
+        const pair = try sockets();
+        defer http.close(pair[1]);
+        f.app.workers += 1;
+        const thread = try std.Thread.spawn(.{}, proxy.serve, .{ &f.app, pair[0], 0 });
+        defer thread.join();
+        try http.send(pair[1], "POST /api/v1/cards/x/comments HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\n");
+        if (i < 20) try http.send(pair[1], "{}");
+        var buf: [1024]u8 = undefined;
+        const n = c.recv(pair[1], &buf, buf.len, 0);
+        try expect(n > 0 and u.starts(&buf, if (i < 20) "HTTP/1.1 200" else "HTTP/1.1 429"));
+        _ = c.shutdown(pair[1], c.SHUT_WR);
+    }
+    try expect(f.app.asking == 0);
+    const a = f.arena.allocator();
+    try expect(!u.has(try (http.Response{ .status = 304 }).wire(a, true, 0), "Content-Length"));
+    try expect(u.has(try (http.Response{}).wire(a, true, 0), "Content-Length: 0\r\n"));
+}
+test "A reset waits for who talks to Boardie, and visitors wait for the reset" {
+    var f = Fixture{};
+    f.init();
+    defer f.deinit();
+    f.app.ready = false;
+    const thread = try std.Thread.spawn(.{}, struct {
+        fn go(app: *proxy.App) void {
+            app.enter() catch unreachable;
+        }
+    }.go, .{&f.app});
+    _ = c.usleep(30000);
+    f.app.lock.lock();
+    const inside = f.app.asking;
+    f.app.ready = true;
+    f.app.lock.unlock();
+    thread.join();
+    try expect(inside == 0 and f.app.asking == 1);
+    f.app.exit();
 }

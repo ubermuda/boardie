@@ -22,6 +22,38 @@ pub fn send(fd: c_int, bytes: Str) !void {
         rest = rest[@intCast(n)..];
     }
 }
+/// All of it has to be taken in time, however slowly a visitor reads.
+pub fn sendBy(fd: c_int, bytes: Str, until: i64) !void {
+    var rest = bytes;
+    while (rest.len > 0) {
+        const n = c.send(fd, rest.ptr, rest.len, c.MSG_NOSIGNAL | c.MSG_DONTWAIT);
+        if (n > 0) {
+            rest = rest[@intCast(n)..];
+            continue;
+        }
+        if (n == 0 or c.__errno_location().* != c.EAGAIN) return error.Write;
+        const ms = until - u.millis();
+        var p = c.struct_pollfd{ .fd = fd, .events = c.POLLOUT };
+        if (ms <= 0 or c.poll(&p, 1, @intCast(ms)) <= 0) return error.Timeout;
+    }
+}
+/// Headers and body go separately, and the second must not wait for an answer to the first.
+pub fn noDelay(fd: c_int) void {
+    const yes: c_int = 1;
+    _ = c.setsockopt(fd, c.IPPROTO_TCP, c.TCP_NODELAY, &yes, @sizeOf(c_int));
+}
+/// Closing with something unread can take back an answer that is on its way.
+pub fn drain(fd: c_int) void {
+    _ = c.shutdown(fd, c.SHUT_WR);
+    const until = u.millis() + 1000;
+    var buf: [4096]u8 = undefined;
+    for (0..64) |_| {
+        const ms = until - u.millis();
+        if (ms <= 0) return;
+        timeout(fd, c.SO_RCVTIMEO, ms) catch return;
+        if (c.recv(fd, &buf, buf.len, 0) <= 0) return;
+    }
+}
 pub fn timeout(fd: c_int, option: c_int, ms: i64) !void {
     const tv: c.struct_timeval = .{ .tv_sec = @divTrunc(ms, 1000), .tv_usec = @rem(ms, 1000) * 1000 };
     if (c.setsockopt(fd, c.SOL_SOCKET, option, &tv, @sizeOf(c.struct_timeval)) != 0) return error.Timeout;
@@ -49,6 +81,7 @@ pub fn listen(where: Str) !c_int {
 fn connect(person: ?usize) !c_int {
     const fd = try socket();
     errdefer close(fd);
+    noDelay(fd);
     try timeout(fd, c.SO_SNDTIMEO, 15000);
     try timeout(fd, c.SO_RCVTIMEO, 30000);
     var addr = c.struct_sockaddr_in{ .sin_family = c.AF_INET };
@@ -202,7 +235,9 @@ pub const Request = struct {
     headers: Str = "",
     body: Str = "",
     keep: bool = false,
-    oversized: bool = false,
+    /// Where a body still has to be read from.
+    rest: ?*Input = null,
+    deadline: i64 = 0,
     pub fn read(input: *Input, a: A) !Request {
         const start = u.millis();
         input.deadline = start + 10000;
@@ -218,21 +253,19 @@ pub const Request = struct {
         const keep = eq(version, "HTTP/1.1") and !std.ascii.eqlIgnoreCase(header(h, "Connection"), "close");
         var r = Request{ .verb = verb, .path = u.before(uri, '?'), .query = u.after(uri, '?'), .headers = h, .keep = keep };
         if (header(h, "Content-Length").len == 0 and header(h, "Transfer-Encoding").len == 0) return r;
-        // Even a declared or partially sent body cannot block a read.
-        if (u.any(verb, "GET HEAD")) {
-            r.keep = false;
-            return r;
-        }
         r.keep = false;
-        input.deadline = start + 20000;
-        try input.begin(h);
-        if (std.ascii.eqlIgnoreCase(header(h, "Expect"), "100-continue")) try send(input.fd, "HTTP/1.1 100 Continue\r\n\r\n");
-        r.body = input.body(a, 8192) catch |err| {
-            if (err != error.TooLarge) return err;
-            r.oversized = true;
-            return r;
-        };
+        r.rest = input;
+        r.deadline = start + 20000;
         return r;
+    }
+    /// Only changes ask for the body, and only once they are within their limits. Nobody else
+    /// waits for one.
+    pub fn load(r: Request, a: A) !Str {
+        const input = r.rest orelse return r.body;
+        input.deadline = r.deadline;
+        try input.begin(r.headers);
+        if (std.ascii.eqlIgnoreCase(header(r.headers, "Expect"), "100-continue")) try sendBy(input.fd, "HTTP/1.1 100 Continue\r\n\r\n", r.deadline);
+        return input.body(a, 8192);
     }
 };
 pub const Response = struct {
@@ -240,7 +273,9 @@ pub const Response = struct {
     headers: Str = "",
     body: Str = "",
     pub fn wire(r: Response, a: A, keep: bool, length: usize) !Str {
-        return fmt(a, "HTTP/1.1 {d} {s}\r\n" ++ robots ++ "{s}Content-Length: {d}\r\nConnection: {s}\r\n\r\n", .{ r.status, reason(r.status), r.headers, length, if (keep) "keep-alive" else "close" });
+        // These two never have a body, and a browser would take the length for that of its copy.
+        const size: Str = if (r.status == 204 or r.status == 304) "" else try fmt(a, "Content-Length: {d}\r\n", .{length});
+        return fmt(a, "HTTP/1.1 {d} {s}\r\n" ++ robots ++ "{s}{s}Connection: {s}\r\n\r\n", .{ r.status, reason(r.status), r.headers, size, if (keep) "keep-alive" else "close" });
     }
     pub fn problem(a: A, status: u16, detail: Str) !Response {
         return .{ .status = status, .headers = "Content-Type: application/problem+json\r\n", .body = try u.json(a, .{ .status = status, .title = reason(status), .detail = detail }) };

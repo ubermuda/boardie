@@ -196,7 +196,7 @@ pub const Loader = struct {
         const headers = try http.safeHeaders(a, upstream.headers, l.personal);
         ans.response = .{ .status = upstream.status, .headers = headers, .body = body.items };
         if (l.personal) {
-            const marked = if (upstream.status == 200 and (!l.page or u.starts(http.header(headers, "Content-Type"), "text/html"))) try guests.mark(a, body.items, l.everybody, l.page, l.host) else body.items;
+            const marked = if (if (l.page) u.starts(http.header(headers, "Content-Type"), "text/html") else upstream.status == 200) try guests.mark(a, body.items, l.everybody, l.page, l.host) else body.items;
             ans.pieces = try split(a, marked);
             ans.response.body = marked;
         }

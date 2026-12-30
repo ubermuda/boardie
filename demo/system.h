@@ -5,6 +5,9 @@
 #include <stdio.h>
 #include <fcntl.h>
 #include <stdlib.h>
+#include <netinet/tcp.h>
+#include <sys/eventfd.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/wait.h>

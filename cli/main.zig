@@ -27,6 +27,7 @@ pub fn main(init: std.process.Init) !u8 {
     env = init.environ_map;
     http = .{ .io = io, .allocator = init.gpa };
     defer http.deinit();
+    @import("network.zig").init();
     const argv = try init.minimal.args.toSlice(a);
     const testing = @import("version").testing;
     if (testing and argv.len > 1 and eq(argv[1], "--examples")) {

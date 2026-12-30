@@ -88,6 +88,16 @@ A script can set these instead, and then nothing is saved:
 Everything done with one sign-in shows under one name. Give each agent its own
 key in `BOARDIE_KEY` to tell them apart.
 
+### Proxies, redirects, and your own certificates
+
+- `HTTPS_PROXY`, `HTTP_PROXY`, and `NO_PROXY` work as in other programs, for proxies with an
+  address that starts with `http://`. This computer itself is never asked through a proxy.
+- When your Boardie's address sends from `http` to `https` on the same host, `boardie` follows.
+  It never follows to another host or away from `https`, because your key would go there too.
+- A certificate counts when this computer trusts who signed it. On a Mac, an authority of your
+  own has to be in the System keychain, not only in yours. `SSL_CERT_FILE` and `SSL_CERT_DIR` name
+  others: on Linux in place of the computer's own, and on macOS and Windows next to them.
+
 ## Use
 
 ```sh

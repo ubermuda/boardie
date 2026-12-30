@@ -38,7 +38,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { program: zig-testing, cache: zig-test-arm64, runner: ubuntu-24.04-arm }
+          - { program: zig-testing, cache: zig-test-arm-to-amd64, runner: ubuntu-24.04-arm }
           - { program: integration, cache: integration, runner: ubuntu-24.04 }
           - { program: admin, cache: admin, runner: ubuntu-24.04 }
     steps: &compile
@@ -75,7 +75,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { program: zig, cache: zig-arm64 }
+          - { program: zig, cache: zig-arm-to-amd64 }
     steps: *compile
 
   database:

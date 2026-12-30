@@ -3,13 +3,13 @@
 Boardie next to Trello and nine board apps that you can host yourself. This page is about
 features. Memory and speed are in the [benchmarks](benchmarks.md).
 
-It was written by the makers of Boardie on December 28, 2026. It comes from the documentation
-and the code of each app, and we didn't try out every feature. If something is wrong or out of
+We checked Boardie 0.25.0 on December 30, 2026. The other entries are from December 28.
+We used each app's documentation and code and didn't try every feature. If something is wrong or out of
 date, please [open an issue](https://github.com/ubermuda/boardie/issues).
 
 ## In short
 
-Boardie does less than any other app here, on purpose. Choose another one if you need:
+Boardie doesn't yet have these features in the web app. Choose another app if you need them.
 
 - **Due dates, labels, filters, or search:** all the others have them.
 - **Webhooks:** all the others have them too.
@@ -18,10 +18,10 @@ Boardie does less than any other app here, on purpose. Choose another one if you
 - **Time tracking:** Planka, WeKan, Kanboard, Kaneo, or OpenProject.
 - **Swimlanes:** WeKan, Kanboard, or Taiga.
 
-Boardie is a good choice if you want:
+### What Boardie does well
 
-- **A fast board that needs little:** it runs in one container with SQLite, uses 38 MB of
-  memory, and opens a board of 1,000 cards in 127 ms.
+- **Small install.** With SQLite, Boardie ran in one container, used 5.5 MB at idle,
+  and reopened a board of 1,000 cards in 85 ms in our local test.
 - **Agents and scripts that work with you:** it has an API, an MCP server, and a command line
   tool. Of the others, only Vikunja and Kaneo have all three.
 - **Changes that show at once:** open boards update by themselves, and a summary shows what
@@ -64,7 +64,7 @@ apps are the free editions that you host yourself, apart from Trello. "Pro", "En
 | Card limits per list | ✓ | Power-Up | – | ✓ | ✓ | ✓ | – | – | ✓ | – | – |
 | Swimlanes | – | ? | – | ✓ | ✓ | – | – | – | ✓ | – | – |
 | Filters | – | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Search | – | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Search | API, MCP, and CLI | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Calendar, table, or timeline | – | Premium | List, the rest in Pro | ✓ | List, the rest as plugins | ✓ | ✓ | Calendar | Backlog and sprints | ✓ | ✓ |
 | Templates | – | ✓ | Pro | ✓ | Copy a project | Copy a project | – | ✓ | Copy a project | ✓ | Copy a board |
 | Live updates | ✓ | ? | ✓ | ✓ | Checks every few seconds | Notifications only | ✓ | ✓ | ✓ | Open card only | With an extra app |
@@ -98,7 +98,7 @@ apps are the free editions that you host yourself, apart from Trello. "Pro", "En
 | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | Phones | Web, installable | Own apps | Pro | Web, installable | Web | Web, installable | iPhone app | Web, own apps in the works | – | Own apps, beta | Community apps |
 | Works with SQLite | ✓ | n/a | – | ✓ | ✓ | ✓ | – | – | – | – | ✓ |
-| Containers, as measured | 1 | n/a | 2 | 2 | 1 | 1 | 2 | 2 | 9 | 7 | 4 |
+| Running containers | 1 or 2 | n/a | 2 | 2 | 1 | 1 | 2 | 2 | 9 | 7 | 4 |
 | License | AGPL 3.0 | Closed | Own, not open source | MIT | MIT | AGPL 3.0 | MIT | AGPL 3.0 | MPL 2.0 | GPL 3.0 | AGPL 3.0 |
 | Hosted by the makers | – | ✓ | Pro | ✓ | – | ✓ | ✓ | ✓ | ✓ | ✓ | – |
 
@@ -106,7 +106,7 @@ apps are the free editions that you host yourself, apart from Trello. "Pro", "En
 
 | App | Version |
 | --- | --- |
-| Boardie | 0.20.0 |
+| Boardie | 0.25.0 |
 | [Trello](https://trello.com) | hosted only |
 | [Planka](https://github.com/plankanban/planka) | 2.3.1, Community |
 | [WeKan](https://github.com/wekan/wekan) | 14.05 |

@@ -1,12 +1,12 @@
 # Boardie next to other board apps
 
-How much memory Boardie uses and how fast it is, compared with nine other board apps that
+How much memory Boardie uses and how fast it is, compared with eight other board apps that
 you can host yourself: [Planka](https://github.com/plankanban/planka),
 [WeKan](https://github.com/wekan/wekan), [Kanboard](https://github.com/kanboard/kanboard),
 [Vikunja](https://github.com/go-vikunja/vikunja), [Kaneo](https://github.com/usekaneo/kaneo),
-[Kan.bn](https://github.com/kanbn/kan), [Taiga](https://github.com/taigaio),
+[Kan.bn](https://github.com/kanbn/kan),
 [Nextcloud Deck](https://github.com/nextcloud/deck), and
-[OpenProject](https://github.com/opf/openproject). Measured on December 28, 2026. For what
+[OpenProject](https://github.com/opf/openproject). Measured on December 30, 2026. For what
 each of them can do, see the [feature comparison](comparison.md).
 
 These tests were written by the makers of Boardie. The scripts are in
@@ -14,29 +14,25 @@ These tests were written by the makers of Boardie. The scripts are in
 
 ## In short
 
-- **Large boards:** Boardie opens a board of 1,000 cards in 127 ms. Vikunja takes 0.6 s,
-  Kaneo 0.7 s, and Kan.bn and Taiga about 1 s. Kanboard takes 1.7 s, WeKan 2.4 s, Planka
-  3.1 s, OpenProject 6.2 s, and Deck 7.6 s. Vikunja, WeKan, Kaneo, and Taiga load or draw
-  only part of a board this large at first.
-- **Small boards:** Boardie opens a board of 50 cards in 86 ms. Kanboard is next, with
-  156 ms.
-- **Download:** a first visit to Boardie downloads 132 KB. The others send between 454 KB
-  and 6.1 MB.
-- **Memory:** a new Boardie with SQLite uses 38 MB, Kanboard 42 MB, and Vikunja 69 MB. With
-  PostgreSQL, Boardie uses 73 MB. The others start at 222 MB, and OpenProject uses 1.7 GB.
-- **Images:** Boardie with SQLite is the smallest install, with 20 MB to download. Kanboard
-  is 33 MB. Boardie with PostgreSQL is 143 MB, of which 123 MB is PostgreSQL.
+- Boardie reopened a board of 1,000 cards in **85 ms** with either database. Vikunja
+  took 265 ms, and Kaneo took 361 ms. With 50 cards, Boardie took 72 ms with SQLite
+  and 79 ms with PostgreSQL. Kanboard took 88 ms.
+- A new Boardie used **5.5 MB with SQLite** and **36 MB with PostgreSQL**. In use,
+  Boardie with PostgreSQL and Kanboard with SQLite were close at 58 and 59 MB.
+- Boardie's image was 12 MB. With PostgreSQL, the download grew to 133 MB, more than
+  Kanboard (33 MB) or Vikunja (57 MB) with SQLite. A first visit to a 50-card board
+  downloaded 142 KB in Boardie and 454 KB in Kanboard.
+- SQLite used less memory, but PostgreSQL saved moves faster on the large board
+  (17 ms against 21 ms). Vikunja also took 21 ms.
 
-All the other apps do more than Boardie, and some of the difference pays for that. Each has
-due dates, labels, filters, and search, for example, and Boardie has none of these.
-OpenProject and Taiga are made for whole projects, and Deck is a part of Nextcloud. If you
-need what they do, a faster board is no use to you. The
-[feature comparison](comparison.md) lists the differences.
+Boardie doesn't yet have due dates, labels, or filters in the web app. See the
+[feature comparison](comparison.md) for what each app does.
 
 ## Results
 
-Times are the median, with the 95th percentile in brackets. Everything else is the median
-of three runs. In the graphs, shorter is better.
+Times for opening and changing boards are medians across all visits or changes.
+The 95th percentile is in parentheses. Startup, memory, and page downloads are medians
+of three runs. Image sizes come from the compressed layers. Shorter bars are better.
 
 ### Memory
 
@@ -44,21 +40,21 @@ of three runs. In the graphs, shorter is better.
 
 | | New install | App | Database | In use | `docker stats`, new install | `docker stats`, in use |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Boardie, PostgreSQL | 73 MB | 37 MB | 36 MB | 96 MB | 69 MB | 63 MB |
-| Boardie, SQLite | 38 MB | 38 MB | in the app | 55 MB | 34 MB | 26 MB |
-| Planka, PostgreSQL | 222 MB | 193 MB | 29 MB | 257 MB | 242 MB | 267 MB |
-| WeKan, FerretDB | 282 MB | 217 MB | 65 MB | 505 MB | 251 MB | 378 MB |
-| Kanboard, SQLite | 42 MB | 42 MB | in the app | 56 MB | 24 MB | 41 MB |
-| Vikunja, SQLite | 69 MB | 69 MB | in the app | 95 MB | 25 MB | 46 MB |
-| Kaneo, PostgreSQL | 272 MB | 223 MB | 49 MB | 363 MB | 291 MB | 314 MB |
-| Kan.bn, PostgreSQL | 281 MB | 251 MB | 30 MB | 425 MB | 242 MB | 374 MB |
-| Taiga, PostgreSQL | 995 MB | 967 MB | 28 MB | 1,102 MB | 977 MB | 1,145 MB |
-| Nextcloud Deck, MariaDB | 250 MB | 95 MB | 156 MB | 355 MB | 452 MB | 374 MB |
-| OpenProject, PostgreSQL | 1,731 MB | 1,657 MB | 63 MB | 3,257 MB | 1,884 MB | 3,255 MB |
+| Boardie, PostgreSQL | 36 MB | 7.4 MB | 29 MB | 58 MB | 36 MB | 49 MB |
+| Boardie, SQLite | 5.5 MB | 5.5 MB | in the app | 15 MB | 6.6 MB | 17 MB |
+| Planka, PostgreSQL | 220 MB | 198 MB | 22 MB | 255 MB | 241 MB | 189 MB |
+| WeKan, FerretDB | 286 MB | 217 MB | 69 MB | 519 MB | 286 MB | 416 MB |
+| Kanboard, SQLite | 45 MB | 45 MB | in the app | 59 MB | 57 MB | 40 MB |
+| Vikunja, SQLite | 75 MB | 75 MB | in the app | 102 MB | 118 MB | 56 MB |
+| Kaneo, PostgreSQL | 268 MB | 223 MB | 45 MB | 355 MB | 217 MB | 304 MB |
+| Kan.bn, PostgreSQL | 296 MB | 267 MB | 30 MB | 430 MB | 339 MB | 372 MB |
+| Nextcloud Deck, MariaDB | 273 MB | 100 MB | 173 MB | 404 MB | 331 MB | 351 MB |
+| OpenProject, PostgreSQL | 1,681 MB | 1,620 MB | 61 MB | 3,387 MB | 1,724 MB | 3,410 MB |
 
-The first four columns are the memory of all processes of the app and its database, with
-shared memory counted once (PSS). "New install" is 30 seconds after the first start. "In
-use" is after opening both boards 30 times, and moving and adding 80 cards.
+The first four columns use proportional set size (PSS). Each process counts its share
+of shared pages. The total includes the app, its helpers, and its database. We measured
+a new install 30 seconds after startup and measured again after 30 timed visits,
+40 moves, and 40 additions across both boards. Memory is in MiB, labeled MB here.
 
 `docker stats` leaves out most of the program files that are in memory, and counts some of
 the files that Linux keeps there to read them faster. That part changes from run to run.
@@ -69,26 +65,25 @@ the files that Linux keeps there to read them faster. That part changes from run
 
 | | Images | First start | Start with data | First visit, 50 cards | First visit, 1,000 cards |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Boardie, PostgreSQL | 143 MB | 396 ms | 233 ms | 132 KB | 162 KB |
-| Boardie, SQLite | 20 MB | 340 ms | 213 ms | 132 KB | 162 KB |
-| Planka, PostgreSQL | 252 MB | 3.7 s | 3.5 s | 2.7 MB | 3.3 MB |
-| WeKan, FerretDB | 382 MB | 4.5 s | 3.5 s | 2.9 MB | 2.9 MB |
-| Kanboard, SQLite | 33 MB | 697 ms | 337 ms | 454 KB | 671 KB |
-| Vikunja, SQLite | 61 MB | 330 ms | 293 ms | 985 KB | 1.0 MB |
-| Kaneo, PostgreSQL | 241 MB | 9.1 s | 7.9 s | 1.3 MB | 1.4 MB |
-| Kan.bn, PostgreSQL | 375 MB | 5.3 s | 5.4 s | 1.2 MB | 1.2 MB |
-| Taiga, PostgreSQL | 560 MB | 23 s | 8.4 s | 5.7 MB | 7.2 MB |
-| Nextcloud Deck, MariaDB | 687 MB | 20 s | 742 ms | 6.1 MB | 6.1 MB |
-| OpenProject, PostgreSQL | 747 MB | 84 s | 58 s | 1.9 MB | 2.1 MB |
+| Boardie, PostgreSQL | 133 MB | 378 ms | 250 ms | 142 KB | 178 KB |
+| Boardie, SQLite | 12 MB | 300 ms | 240 ms | 142 KB | 178 KB |
+| Planka, PostgreSQL | 250 MB | 2.7 s | 2.3 s | 2.7 MB | 3.3 MB |
+| WeKan, FerretDB | 380 MB | 3.3 s | 2.6 s | 2.9 MB | 2.9 MB |
+| Kanboard, SQLite | 33 MB | 742 ms | 344 ms | 454 KB | 671 KB |
+| Vikunja, SQLite | 57 MB | 444 ms | 310 ms | 985 KB | 1.0 MB |
+| Kaneo, PostgreSQL | 239 MB | 7.5 s | 6.3 s | 1.3 MB | 1.4 MB |
+| Kan.bn, PostgreSQL | 371 MB | 4.1 s | 3.6 s | 1.2 MB | 1.2 MB |
+| Nextcloud Deck, MariaDB | 676 MB | 19 s | 913 ms | 6.1 MB | 6.1 MB |
+| OpenProject, PostgreSQL | 741 MB | 47 s | 46 s | 1.9 MB | 2.1 MB |
 
-- **Images** are the compressed downloads for the app and its database, for Intel. WeKan's
+- **Images** are the compressed downloads for the app and its database, for Linux on ARM64. WeKan's
   includes FerretDB, which its setup downloads when it first starts, and Deck's includes
-  Nextcloud.
+  Nextcloud. Shared layers count once. We compressed the locally built OpenProject proxy with gzip.
 - **Start** is the time from starting the app's container until it answers, with its database
   already running. "First start" is a new install, which also creates the tables.
-- **First visit** is everything the server sends in the first five seconds after the board shows,
-  with an empty browser cache. For Vikunja, that includes files that its service worker
-  saves for later.
+- **First visit** is everything the server sends from navigation until five seconds
+  after the board appears, starting with an empty browser cache. This includes files
+  that Vikunja’s service worker saves for later.
 
 ### Opening a board
 
@@ -96,25 +91,24 @@ the files that Linux keeps there to read them faster. That part changes from run
 
 | | First visit, 50 cards | Again, 50 cards | First visit, 1,000 cards | Again, 1,000 cards |
 | --- | ---: | ---: | ---: | ---: |
-| Boardie, PostgreSQL | 99 ms (118 ms) | 85 ms (107 ms) | 142 ms (171 ms) | 128 ms (153 ms) |
-| Boardie, SQLite | 114 ms (158 ms) | 86 ms (118 ms) | 143 ms (278 ms) | 127 ms (227 ms) |
-| Planka, PostgreSQL | 1.1 s (1.3 s) | 617 ms (1.1 s) | 3.5 s (3.8 s) | 3.1 s (3.3 s) |
-| WeKan, FerretDB | 2.6 s (3.5 s) | 2.2 s (2.7 s) | 2.8 s (3.9 s) | 2.4 s (3.0 s) |
-| Kanboard, SQLite | 165 ms (211 ms) | 156 ms (228 ms) | 1.7 s (1.8 s) | 1.7 s (2.0 s) |
-| Vikunja, SQLite | 418 ms (493 ms) | 520 ms (662 ms) | 487 ms (559 ms) | 598 ms (775 ms) |
-| Kaneo, PostgreSQL | 769 ms (925 ms) | 691 ms (899 ms) | 896 ms (1.0 s) | 672 ms (900 ms) |
-| Kan.bn, PostgreSQL | 542 ms (636 ms) | 471 ms (722 ms) | 1.0 s (1.2 s) | 958 ms (1.3 s) |
-| Taiga, PostgreSQL | 619 ms (880 ms) | 557 ms (784 ms) | 1.0 s (2.1 s) | 1.0 s (1.6 s) |
-| Nextcloud Deck, MariaDB | 3.2 s (4.0 s) | 1.8 s (3.1 s) | 9.7 s (12 s) | 7.6 s (10 s) |
-| OpenProject, PostgreSQL | 2.0 s (2.6 s) | 1.7 s (2.1 s) | 7.8 s (13 s) | 6.2 s (17 s) |
+| Boardie, PostgreSQL | 71 ms (134 ms) | 79 ms (88 ms) | 82 ms (92 ms) | 85 ms (107 ms) |
+| Boardie, SQLite | 64 ms (77 ms) | 72 ms (91 ms) | 78 ms (88 ms) | 85 ms (95 ms) |
+| Planka, PostgreSQL | 774 ms (1.1 s) | 353 ms (573 ms) | 1.6 s (1.8 s) | 1.2 s (1.4 s) |
+| WeKan, FerretDB | 1.3 s (1.5 s) | 892 ms (1.2 s) | 1.5 s (1.8 s) | 1.1 s (1.4 s) |
+| Kanboard, SQLite | 89 ms (100 ms) | 88 ms (104 ms) | 434 ms (958 ms) | 431 ms (477 ms) |
+| Vikunja, SQLite | 245 ms (299 ms) | 261 ms (274 ms) | 252 ms (279 ms) | 265 ms (282 ms) |
+| Kaneo, PostgreSQL | 428 ms (474 ms) | 306 ms (353 ms) | 422 ms (459 ms) | 361 ms (474 ms) |
+| Kan.bn, PostgreSQL | 361 ms (395 ms) | 207 ms (312 ms) | 567 ms (624 ms) | 427 ms (494 ms) |
+| Nextcloud Deck, MariaDB | 1.2 s (1.5 s) | 689 ms (967 ms) | 3.4 s (5.0 s) | 2.9 s (3.9 s) |
+| OpenProject, PostgreSQL | 1.6 s (2.6 s) | 1.3 s (2.0 s) | 5.3 s (10 s) | 5.8 s (10 s) |
 
-From going to the address until the first five cards of all five lists are drawn in Chrome.
+We timed navigation until Chrome drew the first five cards in each of five lists.
 "First visit" is with an empty cache, and "again" with the files already there. Browser and
 server are on the same computer. Over a slower network, the size of the download adds to
 the first visit.
 
-Vikunja is slower the second time because its service worker is running by then. In a separate
-test, opening the small board again without it took a quarter less time.
+Some apps draw only part of a large board at first. On this Mac, Boardie took
+slightly longer on repeat visits than on first visits with either database.
 
 Every visit starts at another site, as from a new tab, in a Chrome that Playwright doesn't
 control. Playwright makes the first page in a new process slower, and Chrome starts one for
@@ -127,24 +121,22 @@ keeps other sites from holding on to its window.
 
 | | Add, 50 cards | Add, 1,000 cards | Move, 50 cards | Move, 1,000 cards |
 | --- | ---: | ---: | ---: | ---: |
-| Boardie, PostgreSQL | 40 ms (47 ms) | 42 ms (50 ms) | 11 ms (17 ms) | 17 ms (23 ms) |
-| Boardie, SQLite | 40 ms (48 ms) | 44 ms (55 ms) | 7 ms (12 ms) | 14 ms (24 ms) |
-| Planka, PostgreSQL | 42 ms (55 ms) | 111 ms (153 ms) | 402 ms (434 ms) | 713 ms (802 ms) |
-| WeKan, FerretDB | 233 ms (313 ms) | 485 ms (614 ms) | 359 ms (588 ms) | 735 ms (1.0 s) |
-| Kanboard, SQLite | 154 ms (191 ms) | 764 ms (1.5 s) | 22 ms (30 ms) | 173 ms (245 ms) |
-| Vikunja, SQLite | 58 ms (66 ms) | 59 ms (67 ms) | 28 ms (40 ms) | 29 ms (40 ms) |
-| Kaneo, PostgreSQL | 238 ms (315 ms) | 233 ms (301 ms) | 46 ms (65 ms) | 47 ms (66 ms) |
-| Kan.bn, PostgreSQL | 67 ms (96 ms) | 250 ms (347 ms) | 49 ms (72 ms) | 178 ms (207 ms) |
-| Taiga, PostgreSQL | 315 ms (444 ms) | 396 ms (557 ms) | 47 ms (79 ms) | 86 ms (134 ms) |
-| Nextcloud Deck, MariaDB | 317 ms (368 ms) | 890 ms (1.1 s) | 327 ms (413 ms) | 2.5 s (2.7 s) |
-| OpenProject, PostgreSQL | 217 ms (398 ms) | 559 ms (890 ms) | 466 ms (738 ms) | 1.3 s (2.5 s) |
+| Boardie, PostgreSQL | 40 ms (48 ms) | 43 ms (48 ms) | 13 ms (22 ms) | 17 ms (29 ms) |
+| Boardie, SQLite | 42 ms (49 ms) | 42 ms (47 ms) | 13 ms (19 ms) | 21 ms (27 ms) |
+| Planka, PostgreSQL | 44 ms (49 ms) | 62 ms (90 ms) | 388 ms (407 ms) | 536 ms (567 ms) |
+| WeKan, FerretDB | 181 ms (212 ms) | 357 ms (464 ms) | 257 ms (356 ms) | 580 ms (771 ms) |
+| Kanboard, SQLite | 78 ms (146 ms) | 316 ms (556 ms) | 31 ms (41 ms) | 160 ms (609 ms) |
+| Vikunja, SQLite | 58 ms (65 ms) | 57 ms (65 ms) | 19 ms (32 ms) | 21 ms (35 ms) |
+| Kaneo, PostgreSQL | 63 ms (74 ms) | 64 ms (68 ms) | 37 ms (51 ms) | 43 ms (69 ms) |
+| Kan.bn, PostgreSQL | 59 ms (68 ms) | 110 ms (116 ms) | 41 ms (65 ms) | 99 ms (117 ms) |
+| Nextcloud Deck, MariaDB | 86 ms (95 ms) | 364 ms (375 ms) | 267 ms (293 ms) | 1.2 s (1.3 s) |
+| OpenProject, PostgreSQL | 167 ms (273 ms) | 307 ms (443 ms) | 478 ms (630 ms) | 581 ms (1.2 s) |
 
 - **Add** is from pressing Enter, or the button in apps where Enter doesn't add a card,
   until the new card is drawn. Boardie, Planka, and Vikunja
   add it to the page. Kanboard loads the board again, which takes longer the more cards it has.
-- **Move** is from letting go of a card until the server has answered that it is saved. All
-  apps show the card in its new place before that. Planka saves only after the card has
-  finished sliding into place, which is most of its 402 ms.
+- **Move** is from letting go of a card until the server has answered that it is saved.
+  On the large board, Kanboard took 160 ms to save a move and Deck took 1.2 s.
 
 ### API
 
@@ -152,17 +144,16 @@ keeps other sites from holding on to its window.
 
 | | Add, 50 cards | Move, 50 cards | Add, 1,000 cards | Move, 1,000 cards |
 | --- | ---: | ---: | ---: | ---: |
-| Boardie, PostgreSQL | 5 ms (7 ms) | 6 ms (7 ms) | 5 ms (8 ms) | 6 ms (8 ms) |
-| Boardie, SQLite | 3 ms (5 ms) | 4 ms (5 ms) | 3 ms (4 ms) | 3 ms (4 ms) |
-| Planka, PostgreSQL | 17 ms (22 ms) | 23 ms (29 ms) | 24 ms (30 ms) | 30 ms (38 ms) |
-| WeKan, FerretDB | 129 ms (155 ms) | 341 ms (619 ms) | 154 ms (200 ms) | 330 ms (380 ms) |
-| Kanboard, SQLite | 9 ms (11 ms) | 10 ms (13 ms) | 10 ms (12 ms) | 24 ms (32 ms) |
-| Vikunja, SQLite | 4 ms (7 ms) | 8 ms (11 ms) | 4 ms (10 ms) | 8 ms (11 ms) |
-| Kaneo, PostgreSQL | 16 ms (21 ms) | 15 ms (21 ms) | 15 ms (20 ms) | 14 ms (19 ms) |
-| Kan.bn, PostgreSQL | 23 ms (30 ms) | 27 ms (35 ms) | 23 ms (27 ms) | 27 ms (33 ms) |
-| Taiga, PostgreSQL | 115 ms (153 ms) | 31 ms (42 ms) | 125 ms (150 ms) | 52 ms (65 ms) |
-| Nextcloud Deck, MariaDB | 476 ms (494 ms) | 488 ms (510 ms) | 488 ms (556 ms) | 570 ms (610 ms) |
-| OpenProject, PostgreSQL | 148 ms (235 ms) | 266 ms (371 ms) | 142 ms (186 ms) | 247 ms (357 ms) |
+| Boardie, PostgreSQL | 9 ms (21 ms) | 9 ms (20 ms) | 9 ms (20 ms) | 10 ms (22 ms) |
+| Boardie, SQLite | 9 ms (19 ms) | 10 ms (18 ms) | 10 ms (20 ms) | 11 ms (18 ms) |
+| Planka, PostgreSQL | 23 ms (39 ms) | 26 ms (42 ms) | 29 ms (46 ms) | 35 ms (49 ms) |
+| WeKan, FerretDB | 78 ms (120 ms) | 340 ms (474 ms) | 93 ms (118 ms) | 236 ms (307 ms) |
+| Kanboard, SQLite | 20 ms (32 ms) | 16 ms (32 ms) | 20 ms (44 ms) | 37 ms (74 ms) |
+| Vikunja, SQLite | 9 ms (18 ms) | 15 ms (26 ms) | 10 ms (30 ms) | 16 ms (25 ms) |
+| Kaneo, PostgreSQL | 22 ms (39 ms) | 21 ms (34 ms) | 20 ms (36 ms) | 19 ms (40 ms) |
+| Kan.bn, PostgreSQL | 24 ms (41 ms) | 29 ms (50 ms) | 26 ms (44 ms) | 28 ms (49 ms) |
+| Nextcloud Deck, MariaDB | 679 ms (718 ms) | 691 ms (720 ms) | 659 ms (700 ms) | 715 ms (769 ms) |
+| OpenProject, PostgreSQL | 116 ms (154 ms) | 204 ms (286 ms) | 120 ms (221 ms) | 197 ms (770 ms) |
 
 One request at a time, through each app's public API, no faster than eight a second. Moving
 a card takes two requests in Vikunja, for the list and for the place in it, and in WeKan,
@@ -171,44 +162,45 @@ are counted.
 
 ## How it was measured
 
-- **Computer:** a virtual machine in the cloud with 4 cores of an Intel Xeon at 2.8 GHz,
-  15 GB of memory, Linux 6.18, and Docker 29.10.
-- **Limits:** the app and its database share two cores, and each container can use 1 GB of
-  memory. OpenProject ran out with that, so each of its containers can use 2 GB. Its
-  documentation asks for 4 GB in all. The browser and the test use the other two cores.
-- **Browser:** Chrome 159, with a window of 1600 by 1000 pixels and no graphics card. Playwright
-  moves and adds the cards. The boards are opened in a separate Chrome without it.
-- **Boards:** the same two in every app, with 50 and 1,000 cards in five lists. Every card has
-  a title of 41 characters and a description of two sentences.
-- **Runs:** three for each app, one app at a time, each starting with another app.
-  Every run
-  starts from the same copy of the data. That gives 15 first visits, 30 repeat visits, 60
-  changes in the browser, and 120 API requests for each number.
-- **Settings:** the defaults of each project's own Docker Compose file or documentation,
-  apart from addresses, passwords, and the limits above. OpenProject runs without the
-  helper that restarts broken containers. Deck has no setup of its own, so it runs on
-  Nextcloud's image with MariaDB and Redis. Boardie was measured with SQLite and with
-  PostgreSQL. Kanboard and Vikunja also work with PostgreSQL, but were measured only with
-  SQLite this time.
-- **Differences between runs:** the median time to open a board differed by up to 45%
-  between the runs of most apps. It was up to 73% for Boardie with SQLite, 50% for Taiga,
-  and 109% for OpenProject, because the computer got slower near the end of their last
-  runs. Don't read much into small differences.
-- **Repeated:** one run of Kan.bn, because a new card never showed, and one of Taiga, because
-  Docker failed to create its containers.
+- **Computer** — Apple M1 Max with 32 GB of memory. Docker Desktop ran Linux 7.0.12
+  and Docker Engine 29.7.2 with 10 virtual CPUs and 16 GB of memory.
+- **Limits** — Each app and its database shared virtual CPUs 0 and 1. Each container
+  had a 1 GB limit, or 2 GB for OpenProject. Chrome and Node ran on macOS without
+  CPU pinning. The virtual CPUs weren't reserved for the benchmark.
+- **Browser** — Headless Chrome 159 at 1600 × 1000 pixels. Playwright added and moved
+  cards. A separate Chrome opened boards.
+- **Boards** — Five lists with 50 or 1,000 cards in total. Each card had a 41-character
+  title and two sentences of description.
+- **Runs** — Three rounds in one session, one setup at a time. Each round started
+  with a different setup. Each run restored the same populated volumes. For each
+  board size we timed 15 first visits, 30 repeat visits, 60 additions, 60 moves,
+  and 120 of each API operation per setup.
+- **Settings** — We used the projects' Compose files or documented defaults with
+  local addresses, test credentials, and the limits above. OpenProject ran without
+  its restart helper. Deck ran in Nextcloud with MariaDB and Redis. We used the
+  published Boardie 0.25.0 image with both databases.
+- **Background load** — We sampled 34 or 35 other containers about once a minute.
+  They used 0.07 of one CPU on average and peaked at 0.55 across 199 samples.
+- **Variation** — On repeat visits to the large board, the highest run median was
+  2% above the lowest for Boardie with SQLite, 20% for Boardie with PostgreSQL,
+  and 42% for OpenProject. The other setups varied by at most 11%. On the small
+  board, Planka varied by 37%. Small differences can change order between runs.
+- **Repeats** — We repeated one incomplete Deck run after a process exited during
+  a memory reading and one OpenProject run after the browser missed the login cookie.
 
-The numbers can't be compared with those that were here before, from a slower computer.
+[Taiga](https://github.com/taigaio) 6.10.2 had no native ARM64 images. We excluded it
+to avoid timing emulation. The earlier results came from a different computer and
+can't show how much a change of server affected performance.
 
 | App | Version | Database |
 | --- | --- | --- |
-| Boardie | 0.20.0 | SQLite, or PostgreSQL 18 |
+| Boardie | 0.25.0 | SQLite, or PostgreSQL 18 |
 | Planka | 2.3.1, Community | PostgreSQL 16 |
 | WeKan | 14.05 | FerretDB 1.143.0 with SQLite |
 | Kanboard | 1.2.60 | SQLite |
 | Vikunja | 2.9.1 | SQLite |
 | Kaneo | 2.53.0 | PostgreSQL 16 |
 | Kan.bn | 0.9.0 | PostgreSQL 15 |
-| Taiga | 6.10.2 | PostgreSQL 12 |
 | Nextcloud Deck | 1.19.4, in Nextcloud 35.0.4 | MariaDB 11.8 |
 | OpenProject | 18.0.3 | PostgreSQL 18 |
 
@@ -221,51 +213,26 @@ change shows in another window.
 
 ## Repeat it
 
-You need Linux on Intel, Docker, Node 22 or later, and Chrome. It runs as root, because it
-reads the memory of the containers' processes. The 13 setups take about four and a half
-hours.
+We used Docker Desktop on Apple silicon, Node 26, and Chrome. The ten setups took
+about three hours and twenty minutes. Use a fresh checkout and a unique Compose project.
+The scripts remove that project's containers and volumes between runs. On macOS,
+a read-only BusyBox container joins each service's PID namespace with `SYS_PTRACE`
+to read its processes' memory.
 
 ```sh
 cd benchmark && npm ci && mkdir -p out
-curl -fLo out/ferretdb https://github.com/wekan/FerretDB/releases/download/v1.143.0/ferretdb-amd64
+curl -fLo out/ferretdb https://github.com/wekan/FerretDB/releases/download/v1.143.0/ferretdb-arm64
 chmod +x out/ferretdb
 curl -fLo out/deck.tgz https://github.com/nextcloud-releases/deck/releases/download/v1.19.4/deck-v1.19.4.tar.gz
 mkdir -p out/deck && tar -xzf out/deck.tgz -C out/deck
-docker build -t openproject/proxy:18.0.3 --build-arg APP_HOST=web --build-arg TAG=18.0.3-slim \
+docker build --platform linux/arm64 -t openproject/proxy:18.0.3 --build-arg APP_HOST=web --build-arg TAG=18.0.3-slim \
   "https://github.com/opf/openproject-docker-compose.git#stable/18:proxy"
-taskset -c 2,3 node run.mjs           # or name the apps: node run.mjs boardie planka
-node report.mjs                       # the tables and graphs on this page
+export BENCH_PROJECT=boardie-benchmark DOCKER_DEFAULT_PLATFORM=linux/arm64
+node run.mjs boardie-sqlite boardie kanboard-sqlite vikunja-sqlite planka kaneo kanbn wekan deck openproject
+node report.mjs
 ```
 
 Each app has two files in `benchmark/apps`: its Docker Compose file, and how to sign in, make
-a board, and add and move cards. `BOARDIE_VERSION=0.7.1` picks the version of Boardie, and
+a board, and add and move cards. `BOARDIE_VERSION=0.25.0` picks the version of Boardie, and
 `CHROME` the path to Chrome. The test uses ports 8097 to 8099, and leaves Docker volumes
 behind whose names start with `kept-`, so that a second run doesn't have to fill the boards again.
-
-## Go and Zig comparison, December 2026
-
-These are historical results transcribed from the earlier language-comparison
-guide. They were not rerun for the move to `server/` and do not measure this branch.
-
-On December 26, 2026, both servers complete, on the same machine. Go has a memory limit of 32 MB, as in its
-image, and in brackets one of 200 MB where that makes a difference. Zig has its safety checks on, except in
-the rows with a *, which were measured without them. They cost up to 15% of the speed.
-
-| | Go | Zig |
-| --- | --- | --- |
-| Memory, just started | 37 MB | 7 MB |
-| Memory, after opening large boards | 66 MB | 19 MB |
-| Memory, 500 people following | 86 MB (94) | 21 MB |
-| Opening a board with 1,000 cards | 7.7 ms | 5.9 ms |
-| Changing a card, SQLite on disk * | 0.94 ms | 0.30 ms |
-| A change reaches all of 500 people | 57 ms (9) | 5 ms |
-| 1,000 people with 1,000 boards on PostgreSQL, 300 requests a second * | can't keep up (4.5 to 5.2 ms, 123 MB) | 3 ms, 26 MB |
-| Each of 20 small servers, after some use | 18 MB | 2 MB |
-| Smallest container that opens 1,000 cards * | 32 MB | 12 MB |
-| Program | 50 MB | 9 MB |
-| Image to download | 20 MB | 12 MB |
-
-Two things to know when comparing. Go gives everybody who follows a goroutine of their own, and the Zig
-server first had a thread for each: then it used about as much memory as Go with 1,000 people. Most of the gain
-there is from following with one thread, which could be done in Go too. And Zig sends pages that are 7 to
-19% larger, because it compresses them less.

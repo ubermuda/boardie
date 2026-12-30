@@ -1,13 +1,14 @@
 // What has to be downloaded to install each app, in MB: the compressed layers for
-// linux/amd64 of the app and its database, each layer counted once.
+// the native Linux platform of the app and its database, each layer counted once.
 import { readdirSync, statSync } from 'node:fs'
-import { sh, Stack } from './lib.mjs'
+import { arch, sh, Stack } from './lib.mjs'
 
 const raw = (ref) => JSON.parse(sh('docker', 'buildx', 'imagetools', 'inspect', '--raw', ref))
-export function images() {
+export function images(names) {
   const out = {}
   for (const f of readdirSync('apps').filter((f) => f.endsWith('.yaml'))) {
     const name = f.slice(0, -5), layers = new Map(), each = {}
+    if (names && !names.includes(name)) continue
     for (const [service, { image }] of Object.entries(JSON.parse(new Stack(name).compose('config', '--format', 'json')).services)) {
       if (image.startsWith('openproject/proxy:')) { // built here, so there is nothing to ask a registry
         const size = Number(sh('sh', '-c', `docker save ${image} | gzip | wc -c`))
@@ -15,7 +16,11 @@ export function images() {
         continue
       }
       let m = raw(image)
-      if (m.manifests) m = raw(`${image.replace(/:[^:/]+$/, '')}@${m.manifests.find((x) => x.platform?.architecture === 'amd64' && x.platform.os === 'linux').digest}`)
+      if (m.manifests) {
+        const native = m.manifests.find((x) => x.platform?.architecture === arch && x.platform.os === 'linux')
+        if (!native) throw new Error(`No linux/${arch} image for ${image}`)
+        m = raw(`${image.replace(/:[^:/]+$/, '')}@${native.digest}`)
+      }
       for (const l of m.layers) layers.set(l.digest, l.size)
       each[service] = m.layers.reduce((n, l) => n + l.size, 0) / 1e6
     }

@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { Browser, counter } from './browser.mjs'
 import { Opener } from './open.mjs'
-import { sh, sleep, Stack, text, title } from './lib.mjs'
+import { project, sh, sleep, Stack, text, title } from './lib.mjs'
 
 const args = process.argv.slice(2), runs = Number(args.find((a) => a.startsWith('--runs='))?.slice(7) ?? 3)
 const from = Number(args.find((a) => a.startsWith('--from='))?.slice(7) ?? 1)
@@ -15,7 +15,7 @@ const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a)
 
 const volumes = (stack) => Object.values(JSON.parse(stack.compose('config', '--format', 'json')).volumes).map((v) => v.name)
 const copy = (from, to) => sh('docker', 'run', '--rm', '-v', `${from}:/from:ro`, '-v', `${to}:/to`, 'debian:bookworm-slim', 'sh', '-c', 'cp -a /from/. /to/')
-const kept = (stack, v) => `kept-${stack.name}-${v}`
+const kept = (stack, v) => `kept-${project}-${stack.name}-${v}`
 
 /** A new install: containers and volumes, not started yet. */
 function install(stack, app) {
@@ -111,7 +111,7 @@ if (one) {
   } catch (e) {
     log(one, `run ${from} failed`, e.message)
     appendFileSync('out/failures.jsonl', JSON.stringify({ name: one, n: from, error: e.message }) + '\n')
-    new Stack(one).clean()
+    // Leave the failed stack for inspection. Never retry a failed Docker write.
     process.exit(1)
   }
 }
@@ -120,8 +120,6 @@ for (let n = from; n <= runs; n++) {
   // process of its own, so that a failed one leaves no browser or port behind.
   for (const [i] of names.entries()) {
     const name = names[(i + n - 1) % names.length]
-    for (let tries = 1; tries <= 3; tries++) {
-      if (spawnSync(process.execPath, ['run.mjs', `--one=${name}`, `--from=${n}`], { stdio: 'inherit' }).status === 0) break
-    }
+    if (spawnSync(process.execPath, ['run.mjs', `--one=${name}`, `--from=${n}`], { stdio: 'inherit' }).status !== 0) process.exit(1)
   }
 }

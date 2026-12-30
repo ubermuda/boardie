@@ -14,6 +14,20 @@ export const text = 'Two short sentences that say what has to happen before this
 
 export const sh = (cmd, ...args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
 
+export const copy = (from, to) => sh('docker', 'run', '--rm', '-v', `${from}:/from:ro`, '-v', `${to}:/to`, 'debian:bookworm-slim', 'sh', '-c', 'cp -a /from/. /to/')
+
+export async function populate(app) {
+  const sizes = { small: 50, large: 1000 }
+  await app.setup()
+  const boards = {}
+  for (const [size, count] of Object.entries(sizes)) {
+    const b = boards[size] = await app.createBoard(size === 'small' ? 'Small' : 'Large')
+    b.cards = []
+    for (let i = 0; i < count; i++) b.cards.push(await app.addCard(b, i % 5, title(i), text))
+  }
+  return boards
+}
+
 /** One JSON request. Waits and tries again when an app limits how many it takes. */
 export async function send(method, path, body, headers = {}) {
   for (;;) {
@@ -55,8 +69,8 @@ function memoryMB(id, retries = 2) {
 }
 
 export class Stack {
-  constructor(name) { this.name = name }
-  compose(...args) { return sh('docker', 'compose', '-p', project, '-f', `apps/${this.name}.yaml`, '--project-directory', '.', ...args) }
+  constructor(name, projectName = project) { this.name = name; this.project = projectName }
+  compose(...args) { return sh('docker', 'compose', '-p', this.project, '-f', `apps/${this.name}.yaml`, '--project-directory', '.', ...args) }
   services() { return this.compose('config', '--services').trim().split('\n') }
   clean() { this.compose('down', '-v', '-t', '30') }
   down() { this.compose('down', '-t', '30') }

@@ -103,8 +103,24 @@ pub fn list(io: Io) !void {
     inline for (@typeInfo(Case).@"enum".field_names) |field| try Io.File.stdout().writeStreamingAll(io, field ++ "\n");
 }
 
+// Each case runs in its own process. Hold the calendar still while rendering
+// relative dates, but leave monotonic time alone for database timeouts.
+var clock: Io = undefined;
+var instant: Io.Timestamp = undefined;
+fn fixedDate(_: ?*anyopaque, kind: Io.Clock) Io.Timestamp {
+    return if (kind == .real) instant else kind.now(clock);
+}
+
 pub fn run(r: *Request, settings: Config, name: S) !void {
     const case = std.meta.stringToEnum(Case, name) orelse return error.UnknownCase;
+    clock = r.io;
+    var table = clock.vtable.*;
+    defer r.io = clock;
+    if (case == .terms or case == .days or case == .pages) {
+        instant = Io.Clock.real.now(clock);
+        table.now = fixedDate;
+        r.io.vtable = &table;
+    }
     var config = settings;
     if (case == .terms) config.terms = .{ .version = "2", .url = "https://example.com/terms", .privacy = "https://example.com/privacy" };
     var tasks: Io.Group = .init;
@@ -185,7 +201,7 @@ pub fn run(r: *Request, settings: Config, name: S) !void {
             const linda = try p.team("Linda");
             const url = try r.print("/teams/{s}", .{linda.ref.id});
             _ = try p.get(url, &.{ "Accepted the terms", "Not yet" });
-            for ([_]S{ "1", "2" }, 0..) |version, i| try store.acceptTerms(&a.boards.db.writer, r, linda.ref.id, .{ .version = version, .at = .{ .us = r.now().us + @as(i64, @intCast(i)) * 1000000 } });
+            for ([_]S{ "1", "2" }, 0..) |version, i| try store.acceptTerms(&a.boards.db.writer, r, linda.ref.id, .{ .version = version, .at = .{ .us = r.now().us - @as(i64, @intCast(1 - i)) * 1000000 } });
             try check(!has(try p.get(url, &.{"Version 2, today"}), "Version 1"));
         },
         .command => {

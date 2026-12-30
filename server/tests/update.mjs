@@ -1,27 +1,21 @@
 // Tries an update from a published Go or Zig release to the Zig server, with the compose files that people have: it fills an
 // install, updates it, compares everything, goes back to a backup, and updates once more.
-//   node update.mjs <folder with the repository at that release> <old image> <new image> <PostgreSQL image>
+//   node update.mjs <folder with the repository at that release> <old image> <new image> <PostgreSQL image> <compose file> <port>
 // It uses a free loopback port and a unique boardie- Compose project, and removes what it made.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import net from 'node:net'
 import { join } from 'node:path'
 
-const [, , folder, before, after, postgres] = process.argv
+const [, , folder, before, after, postgres, file, port] = process.argv
 if (!folder || !before?.startsWith('boardie-') || !after?.startsWith('boardie-') || !postgres?.startsWith('boardie-')) throw new Error('Use scripts/check-update.mjs, or supply three boardie- image names')
-const port = await new Promise((ok, fail) => {
-  const socket = net.createServer().on('error', fail).listen(0, '127.0.0.1', () => {
-    const port = socket.address().port
-    socket.close(() => ok(port))
-  })
-})
+if (!['compose.yaml', 'compose.sqlite.yaml'].includes(file) || !/^\d+$/.test(port)) throw new Error('Expected a compose file and a loopback port')
 const base = `http://localhost:${port}`
 const project = `boardie-update-${process.pid}-${randomBytes(4).toString('hex')}`
 const env = { ...process.env, COMPOSE_PROJECT_NAME: project, BOARDIE_PORT: `127.0.0.1:${port}`, BOARDIE_URL: base, POSTGRES_PASSWORD: 'only-for-this-check' }
-const override = join(folder, 'boardie-override.json')
-const sh = (file, version, command, ...args) => {
+const override = join(folder, file + '.override.json')
+const sh = (version, command, ...args) => {
   const services = { app: { image: version } }
   if (file === 'compose.yaml') services.db = { image: postgres }
   writeFileSync(override, JSON.stringify({ services }))
@@ -130,26 +124,26 @@ async function kept(s, all) {
 }
 
 const tmp = mkdtempSync(join(folder, 'boardie-backups-'))
-for (const file of ['compose.yaml', 'compose.sqlite.yaml']) {
-  const up = (v) => sh(file, v, 'docker', 'compose', 'up', '-d', '--wait', '--no-build'), down = () => sh(file, before, 'docker', 'compose', 'down', '-v')
+async function update() {
+  const up = (v) => sh(v, 'docker', 'compose', 'up', '-d', '--wait', '--no-build'), down = () => sh(before, 'docker', 'compose', 'down', '-v')
   try {
     console.log(file); up(before)
     const s = await fill(), all = await everything(s), jars = [{ ...s.sam.jar }, { ...s.kim.jar }], back = () => { Object.assign(s.sam.jar, jars[0]); Object.assign(s.kim.jar, jars[1]) }
-    sh(file, before, 'scripts/backup', `${tmp}/${file}`)
-    up(after); await kept(s, all); console.log(`  updated from ${before}`)
+    sh(before, 'scripts/backup', `${tmp}/${file}`)
+    up(after); await kept(s, all); console.log(`${file} updated from ${before}`)
     // The scripts that people have also work with the new one.
-    sh(file, after, 'scripts/backup', `${tmp}/${file}-after`)
+    sh(after, 'scripts/backup', `${tmp}/${file}-after`)
     const later = await everything(Object.assign({}, s, { kim: s.sam }))
     // Never start the old server on a migrated database. Stop the new server,
     // restore the pre-update backup, then let restore start the old version.
-    sh(file, after, 'docker', 'compose', 'stop', 'app')
-    sh(file, before, 'scripts/restore', `${tmp}/${file}`, '--yes'); back()
-    assert.deepEqual(await everything(s), all); console.log(`  went back to ${before} from a backup`)
-    sh(file, after, 'scripts/restore', `${tmp}/${file}`, '--yes'); await kept(s, all); console.log('  restored that backup with the new one')
-    sh(file, after, 'scripts/restore', `${tmp}/${file}-after`, '--yes'); back()
-    same(later.sam, (await everything(Object.assign({}, s, { kim: s.sam }))).sam); console.log('  restored a backup of the new one')
-    console.log(sh(file, after, 'sh', '-c', "docker compose logs app 2>&1 | grep -iv 'info' | tail -5; docker compose exec -T app boardie version"))
-  } catch (e) { console.log(sh(file, after, 'sh', '-c', 'docker compose logs app 2>&1 | tail -15; docker compose ps -a')); console.log(e.stderr?.toString() ?? ''); process.exitCode = 1; throw e } finally { down() }
+    sh(after, 'docker', 'compose', 'stop', 'app')
+    sh(before, 'scripts/restore', `${tmp}/${file}`, '--yes'); back()
+    assert.deepEqual(await everything(s), all); console.log(`${file} went back to ${before} from a backup`)
+    sh(after, 'scripts/restore', `${tmp}/${file}`, '--yes'); await kept(s, all); console.log(file, 'restored that backup with the new one')
+    sh(after, 'scripts/restore', `${tmp}/${file}-after`, '--yes'); back()
+    same(later.sam, (await everything(Object.assign({}, s, { kim: s.sam }))).sam); console.log(file, 'restored a backup of the new one')
+    console.log(sh(after, 'sh', '-c', "docker compose logs app 2>&1 | grep -iv 'info' | tail -5; docker compose exec -T app boardie version"))
+  } catch (e) { console.log(sh(after, 'sh', '-c', 'docker compose logs app 2>&1 | tail -15; docker compose ps -a')); console.log(e.stderr?.toString() ?? ''); process.exitCode = 1; throw e } finally { down() }
 }
-rmSync(tmp, { recursive: true })
-console.log('Updating and going back work.')
+try { await update() } finally { rmSync(tmp, { recursive: true }) }
+console.log(file, 'updating and going back work.')

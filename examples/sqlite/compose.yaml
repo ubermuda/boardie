@@ -1,0 +1,17 @@
+# Boardie with SQLite: one container, and no password to choose.
+# Run "docker compose up -d", then open http://localhost:8080.
+# Guide and settings: https://github.com/ubermuda/boardie/blob/main/docs/install.md
+services:
+  app:
+    image: ghcr.io/ubermuda/boardie:latest
+    restart: unless-stopped
+    environment:
+      BOARDIE_URL: http://localhost:8080
+      BOARDIE_DATABASE_URL: sqlite:/data/db/boardie.db
+    ports: ["8080:8080"]
+    volumes: ["data:/data/db", "files:/data/files"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+volumes:
+  data:
+  files:

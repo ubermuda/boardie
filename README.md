@@ -55,7 +55,8 @@ to do those well:
 ## Host it
 
 You need Docker with Docker Compose. Pick a database, save its file as `compose.yaml` in
-an empty folder, and run `docker compose up -d` there.
+an empty folder, and run `docker compose up -d` there. The files are also in
+[examples](examples).
 
 Boardie does the same with both. Take SQLite if you have no preference: it needs one
 container, no password, and less memory. Take PostgreSQL if you already use it and have

@@ -30,7 +30,8 @@ if (import.meta.main) {
   } else if (mode === 'check') {
     execFileSync(compiler, ['fmt', '--check', 'cli'], { stdio: 'inherit' })
     execFileSync(compiler, ['test', ...options], { stdio: 'inherit' })
-    execFileSync(process.execPath, ['scripts/cli-network.mjs', buildCLI()], { stdio: 'inherit' })
+    const program = buildCLI()
+    for (const test of ['network', 'shells']) execFileSync(process.execPath, [`scripts/cli-${test}.mjs`, program], { stdio: 'inherit' })
   } else if (mode === 'install' && target) {
     execFileSync(compiler, ['build', '-Dtarget=' + target, '-Dcpu=baseline', '-Doptimize=safe', '-Dversion=' + version, '-Dcommit=' + commit, '-p', bin], { cwd: 'cli', stdio: 'inherit' })
   } else {

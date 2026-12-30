@@ -27,7 +27,7 @@ fn load() !V {
     const p = try path();
     const data = cwd().readFileAlloc(c.io, p, c.a, .limited(1 << 20)) catch |err| switch (err) {
         error.FileNotFound => return c.object(),
-        else => return err,
+        else => return c.fail(1, "{s} can't be read: {s}.", .{ p, c.why(err) }),
     };
     const v = c.parse(data) catch V.null;
     if (v != .object) return c.fail(4, "{s} can't be read. Sign in again with: boardie login", .{p});
@@ -41,6 +41,9 @@ pub fn replace(p: S, text: S) !void {
 }
 fn lock() !File {
     const p = try path();
+    return locked(p) catch |err| if (err == error.Refused) err else c.fail(1, "{s} can't be written: {s}.", .{ p, c.why(err) });
+}
+fn locked(p: S) !File {
     const dir = std.fs.path.dirname(p).?;
     try cwd().createDirPath(c.io, std.fs.path.dirname(dir) orelse ".");
     cwd().createDir(c.io, dir, if (os == .windows) .default_dir else @fromBackingInt(0o700)) catch |err| if (err != error.PathAlreadyExists) return err;
@@ -53,7 +56,7 @@ fn lock() !File {
     return c.fail(1, "Another boardie command is taking too long to renew the sign-in. Try again.", .{});
 }
 fn address(raw: S) !S {
-    if (std.mem.findAny(u8, raw, "\r\n\t ") != null) return error.InvalidAddress;
+    if (std.mem.findAny(u8, raw, "\r\n\t ") != null) return c.fail(2, "\"{s}\" isn't an address.", .{raw});
     const host = std.mem.sliceTo(raw, ':');
     const value = if (std.mem.find(u8, raw, "://") != null) raw else cat(&.{ if (eq(host, "localhost") or std.mem.startsWith(u8, host, "127.")) "http://" else "https://", raw });
     const u = std.Uri.parse(value) catch return c.fail(2, "\"{s}\" isn't an address.", .{value});
@@ -230,7 +233,8 @@ pub fn run() !void {
     if (login) {
         const l = try lock();
         defer l.close(c.io);
-        try replace(try path(), c.encode(saved));
+        const p = try path();
+        replace(p, c.encode(saved)) catch |err| return c.fail(1, "{s} can't be written: {s}.", .{ p, c.why(err) });
         return c.say(.{ .ok = true, .readOnly = ro }, "You are signed in to {s}, with {s}.", .{ api.url, access });
     }
     try c.say(.{ .url = api.url, .boards = boards, .person = person, .readOnly = ro }, "You are signed in to {s} for {s}, with {s} to {d} board{s}.", .{ api.url, person, access, boards, if (boards == 1) "" else "s" });

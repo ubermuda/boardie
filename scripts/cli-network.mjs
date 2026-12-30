@@ -219,5 +219,9 @@ await refused('another host that starts the same', (p) => `https://127.0.0.1@loc
 await refused('something else than a web address', () => 'file:///etc/passwd')
 await test('a redirect without an end', async (expect) => { const port = await sends(302, (p) => p); const r = await run(`http://127.0.0.1:${port}`, own, 'board', 'list'); expect(r.code === 1 && seen.length < 20, 'no end'); return r })
 
+// Errors
+await test('a file that is not there', async (expect) => { const r = await run(`http://127.0.0.1:${plain}`, {}, 'file', 'add', '0190a000-0000-7000-8000-000000000009', 'nofile'); expect(r.code === 1 && r.err === "nofile can't be read: it doesn't exist.\n", 'no clear message'); return r })
+await test('a server that is gone', async (expect) => { const r = await run('http://127.0.0.1:1', {}, 'board', 'list'); expect(r.code === 1 && r.err === "http://127.0.0.1:1 can't be reached: nothing answers there.\n", 'no clear message'); return r })
+
 console.log(wrong ? `${wrong} of ${count} failed` : `All ${count} good.`)
 process.exit(wrong ? 1 : 0)

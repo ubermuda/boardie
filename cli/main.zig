@@ -4,6 +4,7 @@ const commands = @import("commands.zig").commands;
 const Command = @import("commands.zig").Command;
 const api = @import("api.zig");
 const auth = @import("auth.zig");
+const completion = @import("completion.zig");
 const Io = std.Io;
 pub const S = []const u8;
 pub const V = std.json.Value;
@@ -38,9 +39,13 @@ pub fn main(init: std.process.Init) !u8 {
         }
         return 0;
     }
+    if (argv.len > 1 and (eq(argv[1], "__complete") or eq(argv[1], "__completeplain"))) {
+        try completion.answer(argv[2..], eq(argv[1], "__complete"));
+        return 0;
+    }
     const validate = testing and argv.len > 1 and eq(argv[1], "--validate");
     run(argv[if (validate) @as(usize, 2) else 1..], validate) catch |err| {
-        const msg = if (err == error.Refused) message else @errorName(err);
+        const msg = if (err == error.Refused) message else fmt("It didn't work: {s}.", .{why(err)});
         Io.File.stderr().writeStreamingAll(io, fmt("{s}\n", .{clean(msg)})) catch {};
         return if (err == error.Refused) code else 1;
     };
@@ -69,6 +74,27 @@ pub fn fail(n: u8, comptime pattern: S, params: anytype) error{Refused} {
     code = n;
     message = fmt(pattern, params);
     return error.Refused;
+}
+/// What an error means, to put behind a colon.
+pub fn why(err: anyerror) S {
+    return switch (err) {
+        error.FileNotFound => "it doesn't exist",
+        error.AccessDenied, error.PermissionDenied => "you don't have permission",
+        error.IsDir => "it is a folder",
+        error.NotDir => "a part of its path isn't a folder",
+        error.NoSpaceLeft, error.DiskQuota => "the disk is full",
+        error.ReadOnlyFileSystem => "nothing can be written there",
+        error.FileTooBig, error.StreamTooLong => "it is too large",
+        error.NoHomeDirectory => "your home folder isn't known, because HOME isn't set",
+        error.InvalidAddress => "the address isn't right",
+        error.ConnectionRefused => "nothing answers there",
+        error.NoAddressReturned, error.UnknownHostName => "no computer has that name",
+        error.HostUnreachable, error.NetworkUnreachable, error.NetworkDown, error.AddressUnavailable => "there is no way to it on this network",
+        error.Timeout, error.Silent => "it took too long to answer",
+        error.NameServerFailure, error.ResolvConfParseFailed, error.DetectingNetworkConfigurationFailed => "looking up its name failed",
+        error.ConnectionResetByPeer, error.EndOfStream, error.ReadFailed, error.WriteFailed, error.HttpConnectionClosing => "the connection ended",
+        else => @errorName(err),
+    };
 }
 pub fn clean(s: S) S {
     const buf = a.alloc(u8, s.len) catch @panic("out of memory");
@@ -256,6 +282,7 @@ fn run(argv: []const [:0]const u8, validate: bool) !void {
     if (is("board edit")) try require("name code color");
     if (is("list edit")) try require("name color limit show-last done");
     if (validate) return;
+    if (std.mem.startsWith(u8, path, "completion ")) return completion.script(path["completion ".len..], !flag("no-descriptions"));
     board = first(opt("board"), env.get("BOARDIE_BOARD") orelse "");
     if (is("login") or is("logout") or is("status")) return auth.run();
     if (is("watch")) return @import("watch.zig").run();
@@ -264,6 +291,7 @@ fn run(argv: []const [:0]const u8, validate: bool) !void {
 }
 
 test {
+    _ = completion;
     _ = @import("actions.zig");
     _ = @import("find.zig");
     _ = @import("watch.zig");

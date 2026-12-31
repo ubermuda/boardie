@@ -391,7 +391,7 @@ function CommentLine({ card, m }: { card: string; m: Comment }) {
           ? <><div class="say read"><Markdown text={m.text} /></div>{own || role.value === 'admin' ? touch
             ? <button class="ico cma" aria-label="Options for this comment" aria-haspopup="menu" aria-expanded={commentMenu.value?.id === m.id} onClick={(e) => { commentMenu.value = { id: m.id, button: e.currentTarget, keys: !e.detail, edit, remove } }}><Dots /></button>
             : <div class="cma">{edit && <button aria-label="Edit comment" onClick={edit}>Edit</button>}<button aria-label="Delete comment" onClick={remove}>Delete</button></div> : null}</>
-          : <><textarea class="field" aria-label="Edit comment" data-kept ref={old.current ? undefined : focus} rows={3} value={draft} onInput={(e) => set(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save(); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (draft === m.text) set(null) } }} />
+          : <><textarea class="field" aria-label="Edit comment" data-kept ref={old.current ? undefined : focus} rows={3} value={draft} onInput={(e) => { set(e.currentTarget.value); e.currentTarget.scrollIntoView({ block: 'nearest' }) }} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save(); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (draft === m.text) set(null) } }} />
             <div class="acts" style="margin-top:8px"><button class="btn sm" onClick={save}>Save</button><button class="btn sm sec" onClick={() => set(null)}>Cancel</button></div></>}
       </div>
     </article>

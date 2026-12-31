@@ -45,7 +45,7 @@ const instructions =
     \\
     \\You can also notice soon when the person comments, ticks an item, or moves a card, and react to it. This needs the boardie command line, signed in on their computer, and something there that keeps running "boardie watch" and wakes you. The person may not know this, so offer it when it would help, and set it up only after they say yes. How to do it: {[url]s}/agents.md
     \\
-    \\When something on a card makes you react, call working_on_card before you start to think or work, so that whoever has the card open sees that an answer is coming.
+    \\Before any comment on a card, call working_on_card, for quick answers too: first the call, then think, then comment. Without it, whoever has the card open doesn't see that an answer is coming.
 ;
 
 // Who may come in
@@ -396,7 +396,7 @@ const tools = .{
     .{ .name = "update_card", .kind = Kind.repeats, .title = "Change a card", .run = updateCard, .description = "Changes a card's title, description, or assignee. The history keeps the last 100 descriptions. To change only a part of it, use update_cards." },
     .{ .name = "update_cards", .kind = Kind.changes, .title = "Change cards", .run = updateCards, .description = "Changes, moves, assigns and comments on one or more cards in a single call, in the order given. If one change fails, none is made." },
     .{ .name = "move_card", .kind = Kind.repeats, .title = "Move a card", .run = moveCard, .description = "Moves a card within its list, or to another list of the same board." },
-    .{ .name = "working_on_card", .kind = Kind.repeats, .title = "Show that you are working on a card", .run = workingOnCard, .description = "Shows whoever has the card open that you are busy with it, right away and under your name. Use it first when something on a card makes you react and the answer takes more than a moment, so that they know it is coming. It ends once you comment on the card or change it, so if you move the card first, call this after the move. It isn't saved, and it wakes nobody." },
+    .{ .name = "working_on_card", .kind = Kind.repeats, .title = "Show that you are working on a card", .run = workingOnCard, .description = "Shows whoever has the card open that you are busy with it, right away and under your name. Use it before any comment on a card, for quick answers too, and before you think about what to say, so that people know it is coming. It ends once you comment on the card or change it, so if you move the card first, call this after the move. It isn't saved, and it wakes nobody." },
     .{ .name = "restore_description", .kind = Kind.repeats, .title = "Bring back an earlier description", .run = restoreDescription, .description = "Replaces a card's description with the one from before a change. The current one stays in the history." },
     // Checklists
     .{ .name = "create_checklist", .kind = Kind.changes, .title = "Add a checklist", .run = createChecklist, .description = "Adds a checklist to a card, with its items. If one item can't be saved, nothing is. Also the way to ask the person for several things: they tick each one." },

@@ -1679,8 +1679,15 @@ pub fn TestWorkingForAgents() !void {
     const f = try Flow.start();
     try f.create("Ideas", "One");
     const st = try f.you.follow("");
+    const own = try f.script.follow("");
     try expect(has(try worked(f.env, "", &.{ "card", "working", "WEB-1", "--for", "20m" }), "One"));
     _ = try sign(st, "Script", "thinking");
+    // The key that shows a sign doesn't hear of it, only of what comes next.
+    _ = try f.you.ok("POST", path(cards, "WEB-1", "/working"), .{ .on = "comment" });
+    const you = str(field(try get(f.you, "/api/v1/session"), "person"), "name");
+    _ = try sign(own, you, "comment");
+    _ = try f.you.ok("DELETE", path(cards, "WEB-1", "/working"), null);
+    _ = try sign(own, you, "");
     _ = try worked(f.env, "", &.{ "card", "working", "WEB-1", "--stop" });
     _ = try sign(st, "Script", "");
     try refused(f.env, 1, "", &.{ "card", "working", "WEB-1", "--for", "31m" });

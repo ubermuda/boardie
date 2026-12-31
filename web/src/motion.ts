@@ -267,6 +267,8 @@ function look(all: MutationRecord[]) {
     // A comment that was being written is there: it just takes the place of its sign.
     const sign = g.findIndex((x) => x.el.matches('.now')), said = a.findIndex((el) => el.matches('.cm:not(.now)'))
     if (sign >= 0 && said >= 0) { g.splice(sign, 1); a.splice(said, 1) }
+    // The next card is in the same window: only what is in it changes.
+    if (a.some((el) => el.matches('.over'))) for (let i = g.length; i--;) if (g[i]!.el.matches('.over')) g.splice(i, 1)
     // The form for a new card is with the cards, and its button is below them.
     const below = box.matches('.cards') ? boxes.get(box.parentElement!) : undefined
     const opener = [...(below ?? { went }).went.keys()].find((el) => el.matches(openers)), closer = [...(below ?? { came }).came].find((el) => el.matches(openers))

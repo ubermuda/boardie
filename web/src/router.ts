@@ -8,14 +8,23 @@ export const fromCli = typeof location === 'undefined' ? null : new URLSearchPar
 /** The attachment that is shown over its card. It is only in the history, so that going back leads to the card. */
 export const viewing = signal<string | undefined>(typeof history === 'undefined' ? undefined : history.state?.file)
 export function view(file: string) {
-  history.pushState({ inApp: true, file }, '')
+  history.pushState({ ...history.state, inApp: true, file }, '')
   viewing.value = file
 }
 
-export function go(to: string, replace = false) {
+/** The cards that an open card is one of, in the order they had when the first was opened, and the name of their list. Without one they are from For you. It is in the history, so a reload keeps it. */
+export interface Walk { ids: string[]; list?: string }
+export const walk = signal<Walk | undefined>(typeof history === 'undefined' ? undefined : history.state?.walk)
+export function setWalk(w: Walk) {
+  history.replaceState({ ...history.state, walk: w }, '')
+  walk.value = w
+}
+
+export function go(to: string, replace = false, through?: Walk) {
   if (to === path.value) return
-  history[replace ? 'replaceState' : 'pushState']({ inApp: true }, '', to)
+  history[replace ? 'replaceState' : 'pushState']({ inApp: true, walk: through }, '', to)
   path.value = to
+  walk.value = through
   viewing.value = undefined
 }
 
@@ -32,7 +41,7 @@ export function back(to: string) {
 }
 
 if (typeof window !== 'undefined') {
-  window.addEventListener('popstate', () => { path.value = location.pathname; viewing.value = history.state?.file })
+  window.addEventListener('popstate', () => { path.value = location.pathname; viewing.value = history.state?.file; walk.value = history.state?.walk })
   // Plain clicks on links inside the app don't load a new page.
   document.addEventListener('click', (e) => {
     const a = (e.target as Element).closest?.('a')

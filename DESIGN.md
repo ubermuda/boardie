@@ -125,6 +125,8 @@ sharp corner on the faces in comments was tried and dropped.
   middle of the screen. It moves to the left when what is on the right needs the room.
 - At the bottom it disappears while the keyboard of a phone is open, to leave its place to what
   is written. It stays when that is in its own menu.
+- In an open card, the arrows to the next and previous one take its place, in the same height.
+  They disappear with the keyboard too.
 - ★ The bird opens a menu to switch boards, which can also start a new one. It ends with
   "For you" and "All boards", so the bar of a phone doesn't need them, and "Archive". The bird
   is still a link to all boards, for a new tab.
@@ -384,6 +386,17 @@ sharp corner on the faces in comments was tried and dropped.
   the section goes to the top. With less motion it jumps.
 - Where a file can be dropped, the whole window takes it, so a near miss doesn't
   make the browser open the file.
+- ★ Arrows up and down next to the × lead to the previous and the next card, of the page "For
+  you" or of its list, with "3 of 6 for you" or "3 of 6 in Doing" before them. ★ On a phone
+  they are in a bar at the bottom, where a thumb reaches them. The owner chose that on
+  2026-12-31 over keeping them at the top of a phone, and over a row with the names of both cards.
+- ★ J is the next card, and K the previous one, as in vim.
+- The tooltip of an arrow has the name of its card. At either end that arrow is dimmed, and it
+  doesn't start over. With only one card there are no arrows.
+- The order stays as it was when the first card was opened, also when one is commented on or
+  moved. Archived cards, and older ones hidden in the list, are left out.
+- Going to another card replaces what is in the window, without any motion. Closing it leads
+  back to where the first one was opened, scrolled to the last one if that is out of view.
 
 ## Links on a card
 

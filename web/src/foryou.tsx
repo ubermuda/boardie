@@ -3,8 +3,10 @@ import { Clock } from 'lucide'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { get } from './api'
 import { Page } from './bar'
+import { go } from './router'
 import { boardPath, expectCard, shownBoards, shownMine, touched, until, watchBoards } from './store'
 import type { Assigned, AssignedCard } from './types'
+import { last } from './walk'
 import { Act, By, icon, nameOf, Time, Wait } from './ui'
 
 const Past = icon(Clock)
@@ -23,7 +25,7 @@ function placeHere() {
 function Front({ c }: { c: AssignedCard }) {
   const m = c.lastComment, early = () => expectCard(c.id)
   return (
-    <a class={'card ' + (touched.value.get(c.id) ?? '')} href={'/b/' + c.code} onPointerEnter={early} onFocus={early}>
+    <a class={'card ' + (touched.value.get(c.id) ?? '')} href={'/b/' + c.code} data-id={c.id} onPointerEnter={early} onFocus={early}>
       <span class="title">{c.title}</span><span class="at" data-lc={c.listColor}>{c.listName}</span>
       {m && <span class="lastc"><By a={m.author} /><span><b>{nameOf(m.author)}</b> {m.text}</span><Time at={m.createdAt} /></span>}
     </a>
@@ -50,15 +52,26 @@ export function ForYou() {
     const el = wrap.current!, page = el.parentElement!
     if (place.on) el.querySelector<HTMLElement>(`a[href="${place.on}"]`)?.focus({ preventScroll: true })
     page.scrollTop = place.top
+    // Somebody went on to other cards from the one they opened here.
+    const a = last.path && el.querySelector<HTMLElement>(`a[href="${last.path}"]`)
+    if (a) { a.scrollIntoView({ block: 'nearest' }); if (place.on) a.focus({ preventScroll: true }) }
+    last.path = ''
     return () => {
       place.top = page.scrollTop
       // Only for the keyboard: the page scrolls along with a focused card when a comment moves it.
       place.on = el.querySelector(':focus-visible')?.getAttribute('href') ?? null
     }
   }, [])
+  // The open card then goes through the cards in the order they have here.
+  const open = (e: MouseEvent) => {
+    const a = (e.target as Element).closest<HTMLAnchorElement>('.card')
+    if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+    e.preventDefault()
+    go(a.pathname, false, { ids: [...wrap.current!.querySelectorAll<HTMLElement>('.card')].map((c) => c.dataset.id!) })
+  }
   const parts = all && boards?.map((b) => ({ b, cards: all.cards.filter((c) => c.boardId === b.id), done: all.done.filter((d) => d.boardId === b.id) })).filter((p) => p.cards.length + p.done.length)
   return (
-    <Page><div class="wrap thin fy" ref={wrap}>
+    <Page><div class="wrap thin fy" ref={wrap} onClick={open}>
       <h1>For you</h1>
       {!parts ? <Wait /> : <>
         {!all!.cards.length && <div class="empty"><h2>Nothing is waiting for you</h2><p class="hint big">Cards that are assigned to you show up here, from all your boards.</p></div>}

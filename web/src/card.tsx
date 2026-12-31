@@ -21,6 +21,7 @@ import { boardPath, canEdit, loadCard, loadHistory, mine, problem, role, run, se
 import { toast } from './toast'
 import type { ActorRef, Attachment, Card, Comment, HistoryEntry, Item, Member } from './types'
 import { Viewer } from './viewer'
+import { Neighbors } from './walk'
 import { Act, Auto, Busy, By, Clip, Close, Dialog, Dots, Edit, focus, icon, plural, Plus, question, size, Speech, State, Text, Time, useDraft, nameOf, list, useLeave, Wait, who, whose, Join } from './ui'
 
 /** Opened from the Home Screen of an iPhone. Other browsers don't have this. */
@@ -78,6 +79,7 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
       <div class="ct">
         <div class="tt"><div class="ref"><span class="cid">{c.code}</span>{c.code && <button class="ico" aria-label="Copy link" data-tip="Copy link" onClick={() => copyLink(id)}><Copy /></button>}</div><Edit class="field title" multiline aria-label="Card title" maxLength={500} held={id} value={c.title} readOnly={archived || reads} save={(t: string) => renameCard(id, t)} /></div>
         <span class="slot"><State id={'title:' + id} /></span>
+        <Neighbors id={id} board={board} />
         <button class="ico big" aria-label="Close" onClick={close}><Close /></button>
       </div>
       {b && <Assignee c={c} people={b.people} fixed={archived || reads || noList} />}

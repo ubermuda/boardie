@@ -788,6 +788,9 @@ sharp corner on the faces in comments was tried and dropped.
   menu on the bird, with the same number. Without cards, there is no number.
 - ★ Cards that are done are one quiet line under the others, "4 more in Done", with a clock, like
   the line for older cards in a list. It opens and closes them.
+- ★ Closing a card that was opened from "For you" leads back to the same place on the page.
+- Lists of done cards that were open there still are, and with the keyboard the card
+  has the focus again. The link in the bar starts at the top.
 - With nothing assigned it says "Nothing is waiting for you", and what comes there.
 - ★ The switch "Cards here are done" is in the menu of a list, under how many cards show.
 - ★ Without any board the bird sings and flutters, as in the README. The build makes that

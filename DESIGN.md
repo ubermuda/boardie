@@ -315,6 +315,8 @@ sharp corner on the faces in comments was tried and dropped.
   Cancel throws the text away.
 - ★ The comment box starts one line high and grows to about three when used. The
   same goes for other boxes for longer text that are always there.
+- ★ A comment's box grows with its text up to a limit, both for a new comment and to edit
+  one. The limit is half the window, like the description's, and longer text scrolls in it.
 - Enter saves a single line. Cmd or Ctrl with Enter saves longer text. Escape
   leaves a small form and doesn't close the card.
 

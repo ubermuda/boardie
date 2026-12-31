@@ -157,7 +157,8 @@ boardie card delete "Fix login" --yes
   says how many, unless you ask for the list with `--list`. `--json` always has all of them.
 - `card working` shows whoever has the card open that you are busy with it, for 5 minutes or as
   long as `--for 20m` says, 30 minutes at most. It ends when you comment on the card or change
-  it, or with `--stop`. It isn't saved.
+  it, or with `--stop`. It isn't saved. `watch` doesn't print it, and the API's live updates
+  leave it out for the key that shows it, so check it in the app or with another key.
 - `card find` looks for all the words in titles, descriptions, comments, and checklists,
   and shows at most 25 cards. It leaves out the archive.
 - Deleting is for good and asks first. Without a terminal to ask on, it needs `--yes`.

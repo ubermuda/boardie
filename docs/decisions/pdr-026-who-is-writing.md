@@ -20,7 +20,8 @@ An agent that reacts to a comment can take minutes, and nothing said that it had
 - It goes away by itself: 15 seconds after the last letters of a comment, 2 minutes after
   those of a description, and 5 minutes after an agent's call, or up to 30 if it asks for
   that. It also ends when its author adds the comment or changes the card.
-- Everyone on the board sees it, and only who can change a card can show one.
+- Everyone on the board sees it, except whoever shows it: their own live updates leave it out,
+  also in another window or script with the same key. Only who can change a card can show one.
 - `boardie watch --quiet` waits while a person writes on a card with changes that wait, so
   that an agent doesn't answer half of what they want to say.
 

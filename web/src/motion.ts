@@ -4,6 +4,7 @@
 import { paging } from './cardmenu'
 import { drag, dropped } from './drag'
 import { forget, pictures, takeOff } from './glide'
+import { last } from './walk'
 
 const inLine = '.card, .list:not(.new), .it, .cm, .parts > section, .wrap > .row, .rows > .row'
 const alone = '.ft, .spot, .pop, .veil, .sub, .toast, .news, dialog' // nothing around it has to make room
@@ -104,6 +105,28 @@ paging.turn = (menu, { at, page: old, top }, back) => {
   old.animate({ translate: ['0px', -way * at.width + 'px'] }, { ...time, fill: 'forwards' })
   const box = (r: DOMRect) => ({ left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' })
   menu.animate([box(at), box(now)], time).finished.then(() => { old.remove(); menu.style.overflow = '' }, () => {})
+}
+
+/** The next card slides in from below, or the previous one from above, and pushes out the one before. The window, its arrows, and its × stay where they are. */
+function step(to: HTMLElement, from: HTMLElement) {
+  const dlg = to.querySelector<HTMLElement>('.dlg')!, old = from.querySelector<HTMLElement>('.dlg')!, body = old.querySelector('.body')
+  if (!last.way || !body) return
+  // Pressed quickly, the one before may still be on its way out.
+  old.querySelector('.dlg')?.remove()
+  const s = getComputedStyle(to), height = dlg.offsetHeight, time = { duration: 240, easing: 'ease' }
+  old.inert = true
+  Object.assign(old.style, { position: 'absolute', inset: '0 0 auto', background: 'none', boxShadow: 'none', animation: 'none', maxHeight: to.clientHeight - px(s.paddingTop) - px(s.paddingBottom) + 'px' })
+  const moves = dlg.querySelectorAll('.dlg > :not(.ct), .tt')
+  // What slides goes under them.
+  for (const x of dlg.querySelectorAll('.tt ~ *')) x.animate({ zIndex: [1, 1], background: Array(2).fill('var(--dlg)'), boxShadow: Array(2).fill('-8px 0 var(--dlg)') }, time)
+  for (const x of old.querySelectorAll<HTMLElement>('.tt ~ *')) x.style.visibility = 'hidden'
+  dlg.append(old)
+  body.scrollTop = scrolled.get(body) ?? 0
+  const was = old.offsetHeight, far = last.way * Math.min(innerHeight, Math.max(was, height))
+  for (const x of moves) x.animate({ translate: [`0 ${far}px`, '0 0'] }, time)
+  dlg.animate({ height: [was + 'px', height + 'px'], overflow: ['clip', 'clip'] }, time)
+  const end = () => old.remove()
+  old.animate({ translate: ['0 0', `0 ${-far}px`] }, { ...time, fill: 'forwards' }).finished.then(end, end)
 }
 
 /** `was` is the height of what this takes over from. Another box fades into it. */
@@ -267,8 +290,9 @@ function look(all: MutationRecord[]) {
     // A comment that was being written is there: it just takes the place of its sign.
     const sign = g.findIndex((x) => x.el.matches('.now')), said = a.findIndex((el) => el.matches('.cm:not(.now)'))
     if (sign >= 0 && said >= 0) { g.splice(sign, 1); a.splice(said, 1) }
-    // The next card is in the same window: only what is in it changes.
-    if (a.some((el) => el.matches('.over'))) for (let i = g.length; i--;) if (g[i]!.el.matches('.over')) g.splice(i, 1)
+    // The next card is in the same window.
+    const now = a.find((el) => el.matches('.over')), i = g.findIndex((x) => x.el.matches('.over'))
+    if (now && i >= 0) step(now, g.splice(i, 1)[0]!.el)
     // The form for a new card is with the cards, and its button is below them.
     const below = box.matches('.cards') ? boxes.get(box.parentElement!) : undefined
     const opener = [...(below ?? { went }).went.keys()].find((el) => el.matches(openers)), closer = [...(below ?? { came }).came].find((el) => el.matches(openers))

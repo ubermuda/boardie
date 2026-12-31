@@ -5,13 +5,13 @@ import { useEffect, useLayoutEffect } from 'preact/hooks'
 import { around } from './around'
 import { isShortcut } from './keyboard'
 import { path, rename, setWalk, walk } from './router'
-import { boardOf, cardPath, loadCard, shownBoard, shownCard, until } from './store'
+import { boardOf, cardPath, loadBoard, loadCard, shownBoard, shownCard, until } from './store'
 import { icon } from './ui'
 
 const Up = icon(ChevronUp, 20), Down = icon(ChevronDown, 20)
 
-/** The card that somebody went on to, for the page that it leads back to. */
-export const last = { path: '' }
+/** The card that somebody went on to, for the page that it leads back to, and which way it was: 1 is the next one, 0 another way to open it. */
+export const last = { path: '', way: 0 }
 /** Those that turned out to be deleted, or not shared any more. */
 const missing = signal<string[]>([])
 /** How the last step was made: with the keyboard on one of the buttons, the focus stays there. */
@@ -26,13 +26,14 @@ export function Neighbors({ id, board }: { id: string; board: string }) {
     if (list) setWalk({ ids: b.cards.get(list.id)!.filter((c) => c.id === id || b.seen.get(list.id)!.includes(c)).map((c) => c.id), list: list.name })
   }, [has, b])
   const { at, of, before, after } = around(has ? w!.ids : [id], id, (x) => missing.value.includes(x) || !!shownCard(x).value?.card.archivedAt)
-  // Both are loaded already, so that they show at once.
-  useEffect(() => { for (const x of [before, after]) if (x) until(() => loadCard(x)).then((ok) => { if (!ok) missing.value = [...missing.value, x] }) }, [before, after])
+  // Both are loaded already, with their boards, so that they show at once.
+  useEffect(() => { for (const x of [before, after]) if (x) until(() => loadCard(x)).then((ok) => { if (ok) loadBoard(boardOf(x)!).catch(() => {}); else missing.value = [...missing.value, x] }) }, [before, after])
   const step = (to: string | undefined, by = 0) => {
     if (!to) return
     const from = path.peek(), show = () => {
       if (path.peek() !== from) return
       on = by; stepped = true
+      last.way = to === after ? 1 : -1
       rename(cardPath(to))
       if (!w!.list) last.path = path.peek()
     }
@@ -55,6 +56,7 @@ export function Neighbors({ id, board }: { id: string; board: string }) {
       // It looks like the same window, so it doesn't fade in again. It only opens after this.
       queueMicrotask(() => { for (const a of document.querySelector('.over')?.getAnimations({ subtree: true }) ?? []) if ('animationName' in a && /^(fade|rise)$/.test(a.animationName as string)) a.finish() })
     }
+    else last.way = 0
     return () => { if (came) there()?.focus({ preventScroll: true }) }
   }, [])
   if (of < 2) return null

@@ -80,7 +80,8 @@ pub const Box = struct {
                 const n = self.sent.load(.monotonic);
                 if (n == self.messages.len) return error.MailboxFull;
                 var decoded: S = msg.items;
-                for ([_]h.Pair{ .{ "=\r\n", "" }, .{ "=3D", "=" }, .{ "=2E", "." } }) |kv| decoded = try std.mem.replaceOwned(u8, h.a, decoded, kv[0], kv[1]);
+                // The equals sign comes last, or a code that starts with 2E is read as a dot.
+                for ([_]h.Pair{ .{ "=\r\n", "" }, .{ "=2E", "." }, .{ "=3D", "=" } }) |kv| decoded = try std.mem.replaceOwned(u8, h.a, decoded, kv[0], kv[1]);
                 self.messages[n] = decoded;
                 self.sent.store(n + 1, .release);
                 msg = .empty;

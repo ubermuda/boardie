@@ -149,7 +149,7 @@ offer it. It needs an app that keeps running on your computer. How long it waits
 finish is a number in that command, so ask your agent to change it if it is too slow.
 
 An open card shows when an agent is thinking about an answer, as it shows when a person is
-writing. Agents are told to say so before they start.
+writing. Agents are told to say so before any comment, also a quick one.
 
 When a card needs several things from you, agents are told to add a checklist that you can
 tick, instead of a comment. When a card waits for you, they are told to assign it to you, and

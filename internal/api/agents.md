@@ -134,6 +134,21 @@ When you go on with it after the answer, take it back by assigning it to `me`, w
 person, they are on the page "For you". A list can be marked as one where the cards are done,
 whatever its name is. Your person no longer sees those there, so you can leave them assigned.
 
+## Show that an answer is coming
+
+Before any comment on a card, show that you are on it. Do it for quick answers too, and before
+you think about what to say: with `working_on_card` over MCP, or on the command line:
+
+```sh
+boardie card working HOME-42
+boardie comment add HOME-42 "Yes, that works on Safari too."
+```
+
+People who have the card open see it at once. It lasts 5 minutes, or up to 30 if you ask, and ends
+when you comment on the card or change it. So if you move the card first, do it after the move. If
+you won't answer after all, stop it. It wakes no other agent, and you don't get your own sign back
+in live updates.
+
 ## Notice what people do soon
 
 With `boardie watch` you can notice within seconds that somebody commented, ticked an item,
@@ -166,10 +181,7 @@ boardie watch HOME --into "To do" --into Doing --out-of "To do" --out-of Doing -
 
 Each ends when something happened and it was then quiet for that many seconds, and prints
 the changes in `events`. Change the number if they find it too slow or too hasty.
-If you will react, first show that an answer is coming, before you think or work: with
-`working_on_card` over MCP, or `boardie card working HOME-42`. People who have the card open see
-it at once. It lasts 5 minutes, or up to 30 if you ask, and ends when you comment on the card or
-change it. So if you move the card first, do it after the move. It wakes no other agent.
+If you will react, first show that an answer is coming, for a quick answer too, as described above.
 Then react, and run the same command again: it continues after what it showed last, also with what
 happened in between. It saves its place when it prints a result, not when you have dealt with
 it. If you may be stopped in between, use `--since <number>` instead of `--remember`, and save

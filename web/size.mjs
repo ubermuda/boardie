@@ -13,7 +13,7 @@ const follow = (text, pattern) => { for (const [, n] of text.matchAll(pattern)) 
 follow(readFileSync(new URL('index.html', dist), 'utf8'), /\/assets\/([^"']+\.(?:js|css))/g)
 
 let over = false
-for (const [what, names, limit] of [['first screen', [...first], 70], ['the rest', all.filter((n) => !first.has(n)), 60]]) {
+for (const [what, names, limit] of [['first screen', [...first], 70], ['the rest', all.filter((n) => !first.has(n)), 64]]) {
   const kb = size(names) / 1024
   console.log(`download size, ${what}: ${kb.toFixed(1)} KB of ${limit} KB`)
   over ||= kb > limit

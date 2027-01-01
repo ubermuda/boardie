@@ -549,25 +549,27 @@ pub fn assignedTo(c: C, r: R, viewer: Id, a: m.ActorRef, in: ?Id, limit: i64) E!
         said: ?m.Time,
         edited: ?m.Time,
     };
-    const all = "SELECT " ++ card_columns ++ ", l.name, l.color, b.name, m.id, " ++ author_columns ++
+    const from = "SELECT " ++ card_columns ++ ", l.name, l.color, b.name, m.id, " ++ author_columns ++
         \\, substr(m.text, 1, 2001), m.created_at, m.edited_at
         \\FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id JOIN board_people s ON s.board_id = c.board_id
     ++ card_assignee ++
         \\LEFT JOIN comments m ON m.id = (SELECT x.id FROM comments x WHERE x.card_id = c.id ORDER BY x.created_at DESC, x.id DESC LIMIT 1)
         \\LEFT JOIN people p ON p.id = m.author_person
-        \\WHERE s.person_id = ?1 AND c.id IN (
-        \\    SELECT id FROM cards WHERE assignee_person = ?2 AND archived_at IS NULL
-        \\    UNION ALL SELECT id FROM cards WHERE assignee_agent = ?3 AND archived_at IS NULL
-        \\    UNION ALL SELECT x.id FROM board_people o JOIN cards x ON x.board_id = o.board_id JOIN lists y ON y.id = x.list_id
-        \\        WHERE o.person_id = ?2 AND x.due IS NOT NULL AND x.assignee_person IS NULL AND x.assignee_agent IS NULL AND x.archived_at IS NULL AND NOT y.done)
-        \\  AND c.archived_at IS NULL AND l.archived_at IS NULL AND b.archived_at IS NULL
+        \\WHERE s.person_id = ?1 AND c.archived_at IS NULL AND l.archived_at IS NULL AND b.archived_at IS NULL AND c.id
+    ++ " ";
+    const ids =
+        \\(SELECT id FROM cards WHERE assignee_person = ?2 AND archived_at IS NULL
+        \\ UNION ALL SELECT id FROM cards WHERE assignee_agent = ?3 AND archived_at IS NULL
+        \\ UNION ALL SELECT x.id FROM board_people o JOIN cards x ON x.board_id = o.board_id JOIN lists y ON y.id = x.list_id
+        \\  WHERE o.person_id = ?2 AND x.due IS NOT NULL AND x.assignee_person IS NULL AND x.assignee_agent IS NULL AND x.archived_at IS NULL AND NOT y.done)
     ;
     const end = " DESC, c.id DESC LIMIT ?5";
     const person, const by = assigned(a);
     const rows = try c.all(r, Row, comptime .{
         // Nothing is the greatest of all for SQLite.
-        .sqlite = all ++ " AND ((?4 IS NULL AND NOT l.done) OR c.list_id = ?4) ORDER BY max(coalesce(c.assigned_at, c.created_at), coalesce(m.created_at, c.assigned_at, c.created_at))" ++ end,
-        .postgres = db.post(all ++ " AND ((CAST(?4 AS uuid) IS NULL AND NOT l.done) OR c.list_id = ?4) ORDER BY greatest(coalesce(c.assigned_at, c.created_at), m.created_at)" ++ end),
+        .sqlite = from ++ "IN " ++ ids ++ " AND ((?4 IS NULL AND NOT l.done) OR c.list_id = ?4) ORDER BY max(coalesce(c.assigned_at, c.created_at), coalesce(m.created_at, c.assigned_at, c.created_at))" ++ end,
+        // Without statistics, it would go through all of them again for each card.
+        .postgres = db.post(from ++ "= ANY(ARRAY" ++ ids ++ ") AND ((CAST(?4 AS uuid) IS NULL AND NOT l.done) OR c.list_id = ?4) ORDER BY greatest(coalesce(c.assigned_at, c.created_at), m.created_at)" ++ end),
     }, .{ viewer, person, by, in, limit });
     const out = try r.a.alloc(m.AssignedCard, rows.len);
     for (rows, out) |x, *o| {

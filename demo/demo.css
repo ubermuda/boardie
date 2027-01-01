@@ -13,6 +13,6 @@
 .demo p { margin: 0; padding: 10px 14px } .demo a { padding: 10px 14px; border-left: 1px solid #fff3; color: #fff; font-weight: 600; text-decoration: none }
 @media (max-width: 700px) { .with { display: none !important } .demo span { display: none } .demo { font-size: 13px } .demo p, .demo a { padding: 10px } }
 /* A phone has the bar at the bottom. The name needs no space there to balance its arrow, which is hidden. */
-@media (max-width: 680px) { .top .bm > .bn { padding-left: 9px !important } .demo { bottom: calc(66px + max(0px, env(safe-area-inset-bottom) - 12px)) } }
+@media (max-width: 680px) { .demo { bottom: calc(66px + max(0px, env(safe-area-inset-bottom) - 12px)) } }
 /* It has no menu on the face, where the snow is on a phone. */
 @media (max-width: 680px) and (prefers-reduced-motion: no-preference) { .ends > .flake { display: inline-flex !important } }

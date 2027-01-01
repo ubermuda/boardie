@@ -80,7 +80,7 @@ const Flake = icon(Snowflake, 20), Look = icon(Glass, 20)
 
 /** The page that search was opened on, while it is open. */
 const finding = signal<string | null>(null)
-const find = () => { finding.value ??= path.value }
+export const find = () => { finding.value ??= path.value }
 
 function Bar({ board, at }: { board: string | undefined; at: string }) {
   const [keys, setKeys] = useState(false)

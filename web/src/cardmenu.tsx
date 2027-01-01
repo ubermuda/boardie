@@ -40,7 +40,7 @@ export function usePages(ref: RefObject<HTMLElement | null>, page?: boolean) {
 
 const items = 'button:enabled, a[href]'
 /** A menu that stays inside the window. `other` is where its right side goes when there is no room, and `above` its bottom. */
-export function Menu({ x, y, other, above, width, page, label, take, dialog, close, children }: { x: number; y: number; other?: number; above?: number; width?: number; page?: boolean; label: string; take: boolean | 'menu'; /** It has more than a list of choices, and only fades. */ dialog?: boolean | undefined; close: () => void; children: ComponentChildren }) {
+export function Menu({ x, y, other, above, width, page, label, take, dialog, close, children }: { x: number; y: number; other?: number; above?: number; width?: number; page?: boolean; label: string; take: boolean | 'menu'; /** It has more than a list of choices. */ dialog?: boolean | undefined; close: () => void; children: ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null), typed = useRef({ text: '', at: 0 })
   const turn = usePages(ref, page)
   useLayoutEffect(() => {
@@ -54,7 +54,6 @@ export function Menu({ x, y, other, above, width, page, label, take, dialog, clo
     // It slides out from where it was opened. Only a menu next to another one goes sideways.
     if (el.offsetTop < y && y + h > innerHeight - 8) el.style.setProperty('--from', '0 8px')
     if (other! < x) el.style.setProperty('--from', el.offsetLeft < x ? '8px 0' : '-8px 0')
-    if (dialog) el.style.setProperty('--from', '0 0')
     el.querySelector('[aria-checked=true]')?.scrollIntoView({ block: 'nearest' })
     // After a finger, a ring around the first item would look like a choice already made.
     if (take) (take !== 'menu' && (el.querySelector<HTMLElement>('[data-first]') ?? el.querySelector<HTMLElement>(items)) || el).focus()

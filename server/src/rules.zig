@@ -12,6 +12,7 @@ pub const max_item = 1000;
 pub const max_comment = 50_000;
 pub const max_description = 200_000;
 pub const max_card_limit = 9999;
+pub const max_due_soon = 60;
 pub const max_url = 2000;
 /// On one card.
 pub const max_links = 100;
@@ -476,6 +477,53 @@ pub fn isBoardCode(s: []const u8) bool {
 }
 
 const max_code = 10;
+
+/// Whether it is a day that exists, such as 2027-01-15. Not before 1900.
+pub fn isDay(s: []const u8) bool {
+    if (s.len != 10 or s[4] != '-' or s[7] != '-') return false;
+    for (s, 0..) |c, i| if (i != 4 and i != 7 and !std.ascii.isDigit(c)) return false;
+    const year = std.fmt.parseInt(u16, s[0..4], 10) catch return false;
+    const month = std.fmt.parseInt(u8, s[5..7], 10) catch return false;
+    const day = std.fmt.parseInt(u8, s[8..10], 10) catch return false;
+    if (year < 1900 or month < 1 or month > 12 or day < 1) return false;
+    return day <= std.time.epoch.getDaysInMonth(year, @fromBackingInt(@intCast(month)));
+}
+
+/// What the front of a card can show.
+const on_front = [_][]const u8{ "description", "checklist", "comments", "attachments", "due" };
+
+/// What the front of a card shows, with one space between, or null unless each thing is there once.
+pub fn cardFront(a: Allocator, given: []const u8) Allocator.Error!?[]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    var seen: [on_front.len]bool = @splat(false);
+    var it = std.mem.tokenizeScalar(u8, given, ' ');
+    while (it.next()) |word| {
+        const name = if (word[0] == '-') word[1..] else word;
+        const i = for (on_front, 0..) |x, i| {
+            if (std.mem.eql(u8, x, name)) break i;
+        } else return null;
+        if (seen[i]) return null;
+        seen[i] = true;
+        if (out.items.len > 0) try out.append(a, ' ');
+        try out.appendSlice(a, word);
+    }
+    return if (std.mem.allEqual(bool, &seen, true)) out.items else null;
+}
+
+test isDay {
+    for ([_][]const u8{ "2027-01-15", "2028-02-29", "1900-12-31", "9999-04-30" }) |x| try std.testing.expect(isDay(x));
+    for ([_][]const u8{ "", "2027-1-15", "2027-02-29", "2100-02-29", "2027-04-31", "2027-13-01", "2027-00-01", "2027-01-00", "1899-12-31", "2027-01-15 ", "2027/01/15", "+027-01-15", "2027-01-1a" }) |x| try std.testing.expect(!isDay(x));
+}
+
+test cardFront {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try std.testing.expectEqualStrings("due -checklist comments -attachments description", (try cardFront(a, " due  -checklist comments -attachments description ")).?);
+    for ([_][]const u8{ "", "due", "description checklist comments attachments", "description checklist comments attachments due due", "description checklist comments attachments --due", "description checklist comments attachments -", "Description checklist comments attachments due" }) |x| {
+        try std.testing.expectEqual(null, try cardFront(a, x));
+    }
+}
 
 /// Suggests a code for a board that isn't among the ones in use.
 pub fn freeCode(a: Allocator, name: []const u8, used: []const []const u8) Allocator.Error![]const u8 {

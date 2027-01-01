@@ -83,6 +83,8 @@ JSON, page content, ordering, stream contents, row values, and counts stay stric
 The pre-existing treatment of library-worded validation errors and picture encodings
 is unchanged. A web build change can legitimately change saved page content; review
 that difference instead of hiding asset names or arbitrary response fields.
+What the Zig server added since the recording is listed in `check.mjs` with its exact default value, so any
+other value is a difference.
 
 `same-proof` first replays the genuine fixture, then changes one saved status in a
 temporary copy and requires exactly one difference. `prove-zig-openapi.mjs` first runs

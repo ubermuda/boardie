@@ -92,7 +92,18 @@ pub const Raw = struct {
 
 // The order of the fields is the order of the columns in store.zig.
 
-pub const Board = struct { id: Id, code: []const u8, name: []const u8, color: []const u8, createdAt: Time, archivedAt: ?Time = null };
+pub const Board = struct {
+    id: Id,
+    code: []const u8,
+    name: []const u8,
+    color: []const u8,
+    createdAt: Time,
+    archivedAt: ?Time = null,
+    /// What the front of a card shows, in this order. A minus hides it.
+    cardFront: []const u8 = "-description checklist comments -attachments due",
+    /// How many days ahead a due date is soon.
+    dueSoon: i64 = 7,
+};
 
 /// What a person may do on a board, from least to most.
 pub const Role = enum {
@@ -112,7 +123,7 @@ pub const PersonRef = struct { id: Id, name: []const u8, color: []const u8, pict
 pub const Member = struct { id: Id, name: []const u8, color: []const u8, picture: ?[]const u8 = null, role: Role, invited: ?bool = null };
 
 /// place is where the person put it among theirs, from 1. It is left out when they haven't.
-pub const BoardSummary = struct { id: Id, code: []const u8, name: []const u8, color: []const u8, createdAt: Time, role: Role, people: []const Member, cardsPerList: Raw, place: ?i64 = null };
+pub const BoardSummary = struct { id: Id, code: []const u8, name: []const u8, color: []const u8, createdAt: Time, role: Role, people: []const Member, cardsPerList: Raw, place: ?i64 = null, dueSoon: i64 };
 
 pub const List = struct { id: Id, boardId: Id, name: []const u8, color: []const u8, cardLimit: i64, showLast: i64 = 0, showDays: bool = false, done: bool = false, collapsed: bool, position: []const u8, archivedAt: ?Time = null };
 
@@ -136,6 +147,8 @@ pub const Card = struct {
     /// When it came to whoever has it.
     assignedAt: ?Time = null,
     archivedAt: ?Time = null,
+    /// A day, such as 2027-01-15.
+    due: ?[]const u8 = null,
 };
 
 pub const Description = struct { cardId: Id, text: []const u8 };
@@ -247,6 +260,7 @@ pub const FoundCard = struct {
     inListSince: Time,
     assignedAt: ?Time,
     archivedAt: ?Time,
+    due: ?[]const u8,
     listName: []const u8,
     boardName: []const u8,
 };
@@ -269,6 +283,7 @@ pub const AssignedCard = struct {
     inListSince: Time,
     assignedAt: ?Time,
     archivedAt: ?Time,
+    due: ?[]const u8,
     listName: []const u8,
     listColor: []const u8,
     boardName: []const u8,
@@ -514,12 +529,12 @@ pub const Placement = struct { after: ?Id = null, first: bool = false };
 pub const BoardColor = enum { blue, plum, forest, coral, yellow, teal, lime, rose };
 pub const ListColor = enum { none, sky, lime, amber, rose, lilac };
 pub const NewBoard = struct { id: ?Id = null, name: []const u8, code: []const u8 = "", color: ?BoardColor = null, lists: ?[]const []const u8 = null, listIds: []const Id = &.{} };
-pub const BoardPatch = struct { name: ?[]const u8 = null, code: ?[]const u8 = null, color: ?BoardColor = null };
+pub const BoardPatch = struct { name: ?[]const u8 = null, code: ?[]const u8 = null, color: ?BoardColor = null, cardFront: ?[]const u8 = null, dueSoon: ?i64 = null };
 pub const NewList = struct { id: ?Id = null, after: ?Id = null, first: bool = false, name: []const u8, color: ListColor = .none, cardLimit: i64 = 0, showLast: i64 = 0, showDays: bool = false, done: bool = false };
 pub const ListPatch = struct { name: ?[]const u8 = null, color: ?ListColor = null, cardLimit: ?i64 = null, showLast: ?i64 = null, showDays: ?bool = null, done: ?bool = null, collapsed: ?bool = null };
-pub const NewCard = struct { id: ?Id = null, after: ?Id = null, first: bool = false, title: []const u8, description: []const u8 = "", assignee: []const u8 = "" };
+pub const NewCard = struct { id: ?Id = null, after: ?Id = null, first: bool = false, title: []const u8, description: []const u8 = "", assignee: []const u8 = "", due: []const u8 = "" };
 pub const Replacement = struct { old: []const u8, new: []const u8 };
-pub const CardPatch = struct { title: ?[]const u8 = null, description: ?[]const u8 = null, replace: []const Replacement = &.{}, assignee: ?[]const u8 = null };
+pub const CardPatch = struct { title: ?[]const u8 = null, description: ?[]const u8 = null, replace: []const Replacement = &.{}, assignee: ?[]const u8 = null, due: ?[]const u8 = null };
 pub const MoveCard = struct { after: ?Id = null, first: bool = false, listId: Id };
 pub const CardChange = struct {
     after: ?Id = null,
@@ -531,6 +546,8 @@ pub const CardChange = struct {
     listId: Id = "",
     /// Empty is nobody.
     assignee: ?[]const u8 = null,
+    /// A day, and empty is none.
+    due: ?[]const u8 = null,
     comment: ?[]const u8 = null,
 };
 pub const CardChanges = struct { cards: []const CardChange };

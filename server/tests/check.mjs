@@ -155,9 +155,16 @@ const calls = [
 const uuid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g
 const time = /\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?Z/g
 const sorted = (v) => Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((x) => [x, sorted(v[x])])) : v
+// What was added after the answers were recorded. Nothing here sets it, so only the values of a board and
+// card that nobody changed are left out. Anything else is a difference.
+const front = '-description checklist comments -attachments due'
+const added = [`"cardFront":"${front}",`, '"dueSoon":7,', `,"card_front":"${front}","due_soon":7`, ',"due":null']
+// The same in a file of an export, which is text in the answer.
+const inFile = new RegExp(String.raw`,(\\+n *)?\\+"cardFront\\+": ?\\+"${front}\\+",(\\+n *)?\\+"dueSoon\\+": ?7`, 'g')
+const recorded = (text) => added.reduce((t, x) => t.replaceAll(x, ''), text).replace(inFile, '')
 /** The same for both, apart from new IDs and the time. */
 function plain(seen, text) {
-  return text.replace(time, (t) => seedTime.text(t) ?? (t > began ? 'NOW' : t)).replace(/"picture":"[\w-]{12}"/g, '"picture":"KEY"').replace(/kb_[\w-]{40}/g, 'KEY').replace(/"keyEnding":"[\w-]{4}"/g, '"keyEnding":"KEY"').replace(uuid, (u) => u.startsWith('0190a000') || u < k.edge ? u : (seen.get(u) ?? (seen.set(u, `new-${seen.size}`), seen.get(u))))
+  return recorded(text).replace(time, (t) => seedTime.text(t) ?? (t > began ? 'NOW' : t)).replace(/"picture":"[\w-]{12}"/g, '"picture":"KEY"').replace(/kb_[\w-]{40}/g, 'KEY').replace(/"keyEnding":"[\w-]{4}"/g, '"keyEnding":"KEY"').replace(uuid, (u) => u.startsWith('0190a000') || u < k.edge ? u : (seen.get(u) ?? (seen.set(u, `new-${seen.size}`), seen.get(u))))
 }
 k.edge = new Date().getTime().toString(16).padStart(12, '0').replace(/^(.{8})(.{4})$/, '$1-$2')
 

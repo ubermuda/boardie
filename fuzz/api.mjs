@@ -45,6 +45,8 @@ const known = (w, chosen, about) => (name, schema) => {
   if (name === 'listId' && r.chance(20)) return r.pick(['To do', 'doing', 'DONE'])
   if (kinds[name]) return w.ref(kinds[name])
   if (name === 'assignee') return r.pick(['me', 'ME', '', 'Robin', 'Nobody', w.ref('person')])
+  if (name === 'due') return r.pick(['2027-01-15', '2028-02-29', '2027-02-29', '', ' 9999-12-31 ', '0001-01-01', '2027-1-5', 'tomorrow'])
+  if (name === 'cardFront') return r.pick(['-description checklist comments -attachments due', 'due -checklist -comments attachments  description', 'due', 'due due due due due', '--due', ''])
   if (name === 'code') return r.pick(['ab', 'A1', 'TOOLONGCODE', '1A', ' x9 ', 'É2', 'ı1', 'F' + r.int(1e6)])
   if (name === 'list') return w.ref('list')
   if (name === 'old') return r.pick(['one', 'two', 'three', '\n\n', 'e'])

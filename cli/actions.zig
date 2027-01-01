@@ -177,6 +177,7 @@ fn cards() !void {
         c.set(&body, "title", arg());
         c.some(&body, "description", try c.input(opt("description")));
         c.some(&body, "assignee", opt("assign"));
+        c.some(&body, "due", opt("due"));
         const l = try find.live("list", opt("list"));
         c.board = c.first(l.board, c.board);
         try place(&body, "card");
@@ -191,6 +192,7 @@ fn cards() !void {
         c.some(&body, "title", opt("title"));
         if (c.has("description")) c.set(&body, "description", try c.input(opt("description")));
         if (c.has("assign")) c.set(&body, "assignee", opt("assign"));
+        if (c.has("due")) c.set(&body, "due", opt("due"));
         if (c.has("replace")) c.put(&body, "replace", try c.parse(c.encode(.{.{ .old = opt("replace"), .new = opt("with") }})));
         const v = try api.call(.PATCH, path, body);
         return c.say(v, "Changed card {s}", .{str(v, "title")});

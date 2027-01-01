@@ -3,10 +3,12 @@ import type { ComponentChildren, FunctionComponent, Ref } from 'preact'
 import { h } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { signal } from '@preact/signals'
-import { Bot, ChevronDown, ChevronsRightLeft, Ellipsis, MessageSquare, Paperclip, Plus as PlusShape, Settings, SquareCheck, TextAlignStart, type IconNode, UserPlus, X } from 'lucide'
+import { Bot, Calendar, ChevronDown, ChevronsRightLeft, Ellipsis, MessageSquare, Paperclip, Plus as PlusShape, Settings, SquareCheck, TextAlignStart, type IconNode, UserPlus, X } from 'lucide'
+import { usePages } from './cardmenu'
+import { daysTo, dueText } from './due'
 import { canEdit, mine, session, states } from './store'
 import { news } from './recap'
-import type { ActorRef, PersonRef } from './types'
+import type { ActorRef, Card, PersonRef } from './types'
 import { keep, kept } from './drafts'
 
 export type Svg = { size?: number; label?: string }
@@ -31,6 +33,7 @@ export const Check = icon(SquareCheck)
 export const Speech = icon(MessageSquare)
 export const Clip = icon(Paperclip)
 export const Join = icon(UserPlus)
+export const Day = icon(Calendar)
 
 export const size = (n: number) => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'
 
@@ -76,8 +79,9 @@ export function Dialog({ label, width, close, children, center, padded = true, t
 }
 
 /** A small panel that closes on Escape and on a click elsewhere. */
-export function Pop({ close, children, class: c = '', style }: { close: () => void; children: ComponentChildren; class?: string; style?: string }) {
+export function Pop({ close, children, class: c = '', style, page }: { close: () => void; children: ComponentChildren; class?: string; style?: string; /** Whether its second page shows. */ page?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(usePages(ref, page), [page])
   useEffect(() => {
     const away = (e: Event) => { const box = ref.current?.parentElement; if (box && !box.contains(e.target as Node)) close() }
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close(); ref.current?.parentElement?.querySelector<HTMLElement>('[aria-expanded]')?.focus() } }
@@ -172,6 +176,21 @@ export function when(at: string): string {
   return `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(d.getFullYear() !== today.getFullYear() && { year: 'numeric' }) })}, ${time}`
 }
 export const Time = ({ at }: { at: string }) => <time class="hint" dateTime={at} data-tip={new Date(at).toLocaleString()}>{when(at)}</time>
+
+/** When a card is due. */
+export const Due = ({ day, done }: { day: string; done?: boolean | undefined }) => { const n = done ? 1 : daysTo(day); return <span class={'due' + (n < 0 ? ' late' : n ? '' : ' today')}><Day label="Due" />{dueText(day, done)}</span> }
+/** What the front of a card shows, in the order that its board says. What is hidden has a minus there. */
+export function Signs({ c, front, due }: { c: Pick<Card, 'hasDescription' | 'itemsDone' | 'itemsTotal' | 'comments' | 'attachments' | 'assignee' | 'due'>; front: string; due: boolean }) {
+  const all: Record<string, ComponentChildren> = {
+    description: c.hasDescription && <span><Text label="Has a description" /></span>,
+    checklist: c.itemsTotal > 0 && <span><Check label="Checklist" />{c.itemsDone}/{c.itemsTotal}</span>,
+    comments: c.comments > 0 && <span><Speech label="Comments" />{c.comments}</span>,
+    attachments: c.attachments > 0 && <span><Clip label="Attachments" />{c.attachments}</span>,
+    due: due && <Due day={c.due!} />,
+  }
+  const shown = front.split(' ').map((x) => all[x]).filter(Boolean)
+  return shown.length || c.assignee ? <span class="meta">{shown}{c.assignee && <span class="to" role="img" aria-label={'Assigned to ' + nameOf(c.assignee)}><By a={c.assignee} /></span>}</span> : null
+}
 
 const Robot = icon(Bot, 16, 1.8)
 /** An agent's face: its logo or picture, or its first letter when it has none. */

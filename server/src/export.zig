@@ -480,6 +480,7 @@ fn cardText(a: Allocator, c: boards.WholeCard, files: []const Attached) Allocato
     var out: std.ArrayList(u8) = .empty;
     try out.print(a, "\n### {s} {s}\n\n{s}", .{ c.card.code, try rules.joined(a, c.card.title), try archived(a, c.card.archivedAt) });
     if (c.card.assignee) |x| try out.print(a, "Assigned to {s}.\n\n", .{try called(a, x)});
+    if (c.card.due) |x| try out.print(a, "Due {s}.\n\n", .{x});
     if (c.description.len > 0) try out.print(a, "{s}\n\n", .{c.description});
     for (c.checklists) |k| {
         try out.print(a, "**{s}**\n\n", .{try rules.joined(a, k.name)});

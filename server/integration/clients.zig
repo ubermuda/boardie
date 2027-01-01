@@ -839,6 +839,12 @@ pub fn TestCommandLine() !void {
     _ = try worked(env, "", &.{ "card", "edit", "Red wall", "--assign", "me" });
     seen = try worked(env, "", &.{ "card", "assigned" });
     try expect(has(seen, "Red wall  in Paint on House") and !has(seen, "Blue wall"));
+    _ = try worked(env, "", &.{ "card", "edit", "Blue wall", "--due", "2027-01-15" });
+    seen = try worked(env, "", &.{ "card", "show", "Blue wall" });
+    try expect(has(seen, "Due 2027-01-15"));
+    seen = try worked(env, "", &.{ "board", "show", "House" });
+    try expect(has(seen, "due 2027-01-15"));
+    _ = try worked(env, "", &.{ "card", "edit", "Blue wall", "--due", "" });
     _ = try worked(env, "", &.{ "list", "edit", "Paint", "--done" });
     seen = try worked(env, "", &.{ "card", "assigned" });
     try expect(has(seen, "No card is waiting.") and has(seen, "and 1 in Paint on House"));
@@ -1843,6 +1849,65 @@ pub fn TestAssigning() !void {
     _ = try owner.ok("DELETE", cat("/api/v1/people/", person), null);
     _ = try owner.ok("POST", cat(at, "/restore"), null);
     try a.check("nobody");
+}
+
+pub fn TestDueDates() !void {
+    const owner, const linda = try neighbors();
+    const s = owner.server;
+    const b = try board(owner, "Party");
+    const settings = cat(boards ++ "/", bid(b));
+    _ = try owner.ok("PUT", membership(b, try personId(linda)), .{ .role = "write" });
+    const card = try owner.ok("POST", path(lists, lid(b, 0), "/cards"), .{ .title = "Balloons", .due = " 2027-01-15 " });
+    const at = cat(cards, id(card));
+    try equal("2027-01-15", str(card, "due"));
+    try equal("2027-01-15", str(rows(try get(owner, settings), "cards")[0], "due"));
+    for ([_]S{ "2027-02-29", "2027-1-5", "tomorrow", "1000-01-01" }) |due| try expect(has(try owner.fails(422, "PATCH", at, .{ .title = "New", .due = due }), "such as 2027-01-15"));
+
+    // Nobody has it, so it is there for everyone on the board, and for no agent.
+    for ([_]*Client{ owner, linda }) |who| {
+        const all = rows(try get(who, cards ++ "assigned"), "cards");
+        try expect(all.len == 1);
+        try equal("2027-01-15", str(all[0], "due"));
+        try expect(field(all[0], "assignee") == .null);
+    }
+    const codex, _ = try s.agent(linda, "Codex");
+    try expect(rows(try get(codex, cards ++ "assigned"), "cards").len == 0);
+    const m = try mcp(codex, versions[0]);
+    const told = rows(try m.call("assigned_cards", .{ .person = true }), "cards");
+    try expect(told.len == 1 and flag(told[0], "unassigned"));
+    // Not once somebody has it, or it is done.
+    _ = try owner.ok("PATCH", at, .{ .assignee = "me" });
+    try expect(rows(try get(linda, cards ++ "assigned"), "cards").len == 0);
+    _ = try owner.ok("PATCH", at, .{ .assignee = "" });
+    _ = try owner.ok("POST", cat(at, "/move"), .{ .listId = "Done" });
+    const done = try get(linda, cards ++ "assigned");
+    try expect(rows(done, "cards").len == 0 and rows(done, "done").len == 0);
+    try expect(rows(try get(linda, cat(cards ++ "assigned?list=", lid(b, 2))), "cards").len == 0);
+
+    const heard = try linda.follow("");
+    const code = str(card, "code");
+    _ = try m.call("update_card", .{ .cardId = code, .due = "9999-12-01" });
+    const e = (try heard.next()).data;
+    try expect(has(e, "\"card.updated\"") and has(e, "\"set the due date to December 1, 9999\"") and has(e, "\"due\":\"9999-12-01\""));
+    try equal("9999-12-01", str(try m.call("get_card", .{ .cardId = code }), "due"));
+    try equal("9999-12-01", str(rows(try m.call("find_cards", .{ .text = "balloons" }), "cards")[0], "due"));
+    _ = try m.call("update_cards", .{ .cards = .{.{ .cardId = code, .due = "" }} });
+    const without = try get(owner, at);
+    try equal("removed the due date", str(rows(without, "history")[0], "text"));
+    try expect(field(field(without, "card"), "due") == .null);
+
+    // What the front of the cards shows, for everyone on the board
+    const first = field(b, "board");
+    try equal("-description checklist comments -attachments due", str(first, "cardFront"));
+    try expect(num(first, "dueSoon") == 7);
+    _ = try owner.ok("PATCH", settings, .{ .cardFront = "due  description -checklist comments attachments", .dueSoon = 14 });
+    const seen = field(try get(linda, settings), "board");
+    try equal("due description -checklist comments attachments", str(seen, "cardFront"));
+    try expect(num(seen, "dueSoon") == 14);
+    for (list(try get(linda, boards))) |x| if (eq(str(x, "id"), bid(b))) try expect(num(x, "dueSoon") == 14);
+    for ([_]S{ "due", "", "due due due due due" }) |front| _ = try owner.fails(422, "PATCH", settings, .{ .cardFront = front });
+    for ([_]u8{ 0, 61 }) |days| _ = try owner.fails(422, "PATCH", settings, .{ .dueSoon = days });
+    _ = try linda.fails(403, "PATCH", settings, .{ .dueSoon = 3 });
 }
 
 pub fn TestSeveralCards() !void {

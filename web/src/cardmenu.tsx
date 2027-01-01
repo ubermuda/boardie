@@ -1,7 +1,7 @@
 // What opens the menu of a card, and what every menu shares. What is in the menus of a board
 // loads later, see menus.tsx.
 import { signal } from '@preact/signals'
-import type { ComponentChildren } from 'preact'
+import type { ComponentChildren, RefObject } from 'preact'
 import { useLayoutEffect, useRef } from 'preact/hooks'
 import { holding } from './drag'
 
@@ -27,16 +27,24 @@ export const held = (card: HTMLElement, x: number, y: number) => { cardMenu.valu
 /** Slides from one page of a menu to another. motion.ts does it, once it has loaded. */
 export const paging: { turn?: (menu: HTMLElement, before: { at: DOMRect; page: HTMLElement; top: number }, back: boolean) => void } = {}
 
+/** Call it while drawing, which is the last moment that the other page is still there, and what it gives back once the new one is. */
+export function usePages(ref: RefObject<HTMLElement | null>, page?: boolean) {
+  const shown = useRef(page), before = useRef<{ at: DOMRect; page: HTMLElement; top: number } | null>(null), el = ref.current
+  if (el && shown.current !== page) before.current = { at: el.getBoundingClientRect(), page: el.cloneNode(true) as HTMLElement, top: el.scrollTop }
+  return () => {
+    shown.current = page
+    if (before.current) paging.turn?.(ref.current!, before.current, !page)
+    before.current = null
+  }
+}
+
 const items = 'button:enabled, a[href]'
 /** A menu that stays inside the window. `other` is where its right side goes when there is no room, and `above` its bottom. */
-export function Menu({ x, y, other, above, width, page, label, take, close, children }: { x: number; y: number; other?: number; above?: number; width?: number; page?: boolean; label: string; take: boolean | 'menu'; close: () => void; children: ComponentChildren }) {
+export function Menu({ x, y, other, above, width, page, label, take, dialog, close, children }: { x: number; y: number; other?: number; above?: number; width?: number; page?: boolean; label: string; take: boolean | 'menu'; /** It has more than a list of choices, and only fades. */ dialog?: boolean | undefined; close: () => void; children: ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null), typed = useRef({ text: '', at: 0 })
-  const shown = useRef(page), before = useRef<{ at: DOMRect; page: HTMLElement; top: number } | null>(null)
-  // The last moment that the other page is still there.
-  if (ref.current && shown.current !== page) before.current = { at: ref.current.getBoundingClientRect(), page: ref.current.cloneNode(true) as HTMLElement, top: ref.current.scrollTop }
+  const turn = usePages(ref, page)
   useLayoutEffect(() => {
     const el = ref.current!
-    shown.current = page
     if (width) el.style.minWidth = Math.max(190, width) + 'px'
     if (above !== undefined) el.style.maxHeight = Math.floor(Math.max(above, innerHeight - y)) - 9 + 'px'
     el.style.left = '' // the place of an earlier page would limit the width
@@ -46,14 +54,15 @@ export function Menu({ x, y, other, above, width, page, label, take, close, chil
     // It slides out from where it was opened. Only a menu next to another one goes sideways.
     if (el.offsetTop < y && y + h > innerHeight - 8) el.style.setProperty('--from', '0 8px')
     if (other! < x) el.style.setProperty('--from', el.offsetLeft < x ? '8px 0' : '-8px 0')
+    if (dialog) el.style.setProperty('--from', '0 0')
     el.querySelector('[aria-checked=true]')?.scrollIntoView({ block: 'nearest' })
     // After a finger, a ring around the first item would look like a choice already made.
     if (take) (take !== 'menu' && (el.querySelector<HTMLElement>('[data-first]') ?? el.querySelector<HTMLElement>(items)) || el).focus()
-    if (before.current) paging.turn?.(el, before.current, !page)
-    before.current = null
+    turn()
   }, [page])
   const key = (e: KeyboardEvent) => {
     e.stopPropagation()
+    if (dialog) { if (e.key === 'Escape') { e.preventDefault(); close() } return }
     const all = [...ref.current!.querySelectorAll<HTMLElement>(items)].filter((b) => b.closest('[role=menu]') === ref.current)
     const i = all.indexOf(document.activeElement as HTMLElement)
     const to = { ArrowDown: i + 1, ArrowUp: i < 0 ? -1 : i - 1, Home: 0, End: -1 }[e.key]
@@ -70,5 +79,5 @@ export function Menu({ x, y, other, above, width, page, label, take, close, chil
     if (to !== undefined) { e.preventDefault(); all.at(to % all.length)?.focus() }
     if (e.key === 'Escape' || e.key === 'Tab' || e.key === 'ArrowLeft' && other !== undefined) { e.preventDefault(); close() }
   }
-  return <div ref={ref} class="pop ctx" role="menu" aria-label={label} tabIndex={-1} onKeyDown={key}>{children}</div>
+  return <div ref={ref} class="pop ctx" role={dialog ? 'dialog' : 'menu'} aria-label={label} tabIndex={-1} onKeyDown={key}>{children}</div>
 }

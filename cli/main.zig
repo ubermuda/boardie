@@ -276,7 +276,7 @@ fn run(argv: []const [:0]const u8, validate: bool) !void {
     }
     if (is("card add") and !has("list")) return fail(2, "Give the list with --list.", .{});
     if (is("card edit")) {
-        try require("title description replace assign");
+        try require("title description replace assign due");
         if (has("replace") != has("with")) return fail(2, "Use --replace and --with together, missing [{s}].", .{if (has("replace")) "with" else "replace"});
     }
     if (is("board edit")) try require("name code color");

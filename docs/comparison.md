@@ -11,7 +11,7 @@ date, please [open an issue](https://github.com/ubermuda/boardie/issues).
 
 Boardie doesn't yet have these features in the web app. Choose another app if you need them.
 
-- **Due dates, labels, filters, or search:** all the others have them.
+- **Labels, filters, or search:** all the others have them.
 - **Webhooks:** all the others have them too.
 - **Public boards:** all but Planka and Deck.
 - **Import from Trello:** all but Kanboard and OpenProject.
@@ -43,7 +43,7 @@ apps are the free editions that you host yourself, apart from Trello. "Pro", "En
 
 | | Boardie | Trello | Planka | WeKan | Kanboard | Vikunja | Kaneo | Kan.bn | Taiga | OpenProject | Deck |
 | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| Due dates | – | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Due dates | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Start dates | – | ✓ | – | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | ✓ |
 | Labels | – | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Assigned people | One | Several | Several | Several | One | Several | One | Several | Several | One | Several |

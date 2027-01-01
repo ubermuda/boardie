@@ -71,6 +71,7 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [PDR-028](pdr-028-for-you.md) | "For you" has every card assigned to you, except in lists that mean done |
 | [PDR-029](pdr-029-leaving.md) | Everybody can download their data and delete their account |
 | [PDR-030](pdr-030-own-order-of-boards.md) | Each person has their own order of boards |
+| [PDR-031](pdr-031-due-dates.md) | A card can have a due date, and a board says what its cards show |
 
 ## When to write one
 

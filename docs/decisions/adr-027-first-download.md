@@ -13,7 +13,7 @@ quietly in the background like one that everybody waits for.
 ## Decision
 
 Each has a limit of its own in `web/size.mjs`: 70 KB for the first screen, with the styles
-and the font, and 60 KB for what loads after it. `web/src/rest.ts` has what isn't needed
+and the font, and 64 KB for what loads after it, which was 60 KB until due dates came. `web/src/rest.ts` has what isn't needed
 to show a board: open cards, the content of menus, animations, tooltips, and more. It loads
 as soon as the browser is idle, or right away when somebody opens something from it.
 
@@ -25,9 +25,11 @@ there showed a board after 960 instead of 1,080 ms.
 - A file for each part, loaded when it is opened: the first click on it would wait, and
   fail without a connection. A page that stays open during an update would no longer find
   its files.
-- The styles in two files: the first download would be about 3 KB smaller, but everything
-  together over 1 KB larger, and the order of the rules would no longer be the one in
-  `style.css`.
+- All styles that the first screen doesn't need in a second file: the first download would be about
+  3 KB smaller, but everything together over 1 KB larger, and the order of the rules would no
+  longer be the one in `style.css`.
+- Later, some did move, to `web/src/rest.css`: what only the second file uses and little else
+  depends on, such as the calendar and the list of what changed.
 
 ## What follows
 

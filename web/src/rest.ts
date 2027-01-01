@@ -4,6 +4,7 @@ import './arrange'
 import './aside'
 import './motion'
 import './tip'
+import css from './rest.css?inline'
 export { ArchiveScreen } from './archive'
 export { CardDialog } from './card'
 export { ForYou } from './foryou'
@@ -13,3 +14,7 @@ export { RecapList } from './recaplist'
 export { snow } from './snow'
 export { Share } from './share'
 export { Shortcuts } from './shortcuts'
+
+const styles = new CSSStyleSheet()
+styles.replaceSync(css)
+document.adoptedStyleSheets.push(styles)

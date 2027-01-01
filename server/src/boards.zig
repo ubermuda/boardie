@@ -518,10 +518,17 @@ pub const Tx = struct {
             try t.claim(b.id, b.code);
         }
         if (p.color) |color| b.color = @tagName(color);
+        if (p.cardFront) |front| b.cardFront = try rules.cardFront(r.a, front) orelse return r.fail(422, "Give each of description, checklist, comments, attachments, and due once, in the order to show them, with a minus before those to hide.", .{});
+        if (p.dueSoon) |days| {
+            if (days < 1 or days > rules.max_due_soon) return r.fail(422, "Soon can be 1 to {d} days ahead.", .{rules.max_due_soon});
+            b.dueSoon = days;
+        }
         if (same(b, was)) return b;
         if (!eql(u8, b.name, was.name)) try w.tell("renamed this board from “{s}”", .{try rules.short(r.a, was.name)});
         if (!eql(u8, b.code, was.code)) try w.tell("changed the code of this board from {s} to {s}", .{ was.code, b.code });
         if (!eql(u8, b.color, was.color)) try w.tell("changed the color of this board", .{});
+        if (!eql(u8, b.cardFront, was.cardFront)) try w.tell("changed what cards show on this board", .{});
+        if (b.dueSoon != was.dueSoon) try w.tell("changed due soon to {d} day{s} on this board", .{ b.dueSoon, if (b.dueSoon == 1) "" else "s" });
         try w.set("board", b.id, b);
         try store.updateBoard(t.c, r, b);
         try w.save();
@@ -723,14 +730,33 @@ pub const Tx = struct {
         };
         x.assignee = try t.somebody(l.boardId, n.assignee);
         if (x.assignee != null) x.assignedAt = now;
+        x.due = try day(r, n.due);
         x.code = try store.insertCard(t.c, r, x, n.description);
         if (n.id != null) try unused(r, try store.cardLeftovers(t.c, r, id));
         w.unsaid = n.description.len; // the event only tells that there is one
         try w.setCard(x);
         try w.history(x.id, null, "added this card", .{});
         if (x.assignee) |to| try w.history(x.id, null, "{s}", .{try t.assigned(null, to)});
+        if (x.due) |due| try w.history(x.id, null, "{s}", .{try dated(r, due)});
         try w.save();
         return x;
+    }
+
+    /// The day a card is due, or null for none.
+    fn day(r: R, given: []const u8) E!?[]const u8 {
+        const text = rules.trim(given);
+        if (text.len == 0) return null;
+        if (!rules.isDay(text)) return r.fail(422, "The due date must be a day, such as 2027-01-15.", .{});
+        return text;
+    }
+
+    /// Such as "set the due date to January 15", with the year when it is another one.
+    fn dated(r: R, due: []const u8) E![]const u8 {
+        var b: [27]u8 = undefined;
+        const now = r.now().text(&b);
+        const month = ([_][]const u8{ "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" })[(due[5] - '0') * 10 + (due[6] - '0') - 1];
+        const other = !eql(u8, now[0..4], due[0..4]);
+        return r.print("set the due date to {s} {s}{s}{s}", .{ month, std.mem.trimStart(u8, due[8..], "0"), if (other) ", " else "", if (other) due[0..4] else "" });
     }
 
     pub fn updateCard(t: *Tx, id: []const u8, p: m.CardPatch) E!m.Card {
@@ -744,6 +770,14 @@ pub const Tx = struct {
                 x.title = title;
                 try store.updateCard(t.c, r, x);
                 try w.history(x.id, null, "renamed this card from “{s}”", .{try rules.short(r.a, was)});
+            }
+        }
+        if (p.due) |given| {
+            const due = try day(r, given);
+            if (!eql(u8, due orelse "", x.due orelse "")) {
+                x.due = due;
+                try store.updateCard(t.c, r, x);
+                try w.history(x.id, null, "{s}", .{if (due) |d| try dated(r, d) else "removed the due date"});
             }
         }
         var description = p.description;
@@ -761,7 +795,7 @@ pub const Tx = struct {
 
     /// Changes a card and who has it.
     pub fn changeCard(t: *Tx, id: []const u8, p: m.CardPatch) E!m.Card {
-        return (try t.updateCards(&.{.{ .cardId = id, .title = p.title, .description = p.description, .replace = p.replace, .assignee = p.assignee }}))[0].card;
+        return (try t.updateCards(&.{.{ .cardId = id, .title = p.title, .description = p.description, .replace = p.replace, .assignee = p.assignee, .due = p.due }}))[0].card;
     }
 
     /// Changes a card's description and keeps the earlier one.
@@ -946,8 +980,8 @@ pub const Tx = struct {
 
     fn changeOne(t: *Tx, change: m.CardChange, all: *std.ArrayList(Changed)) E!void {
         var id: ?Id = null;
-        if (change.title != null or change.description != null or change.replace.len > 0) {
-            id = (try t.updateCard(change.cardId, .{ .title = change.title, .description = change.description, .replace = change.replace })).id;
+        if (change.title != null or change.description != null or change.replace.len > 0 or change.due != null) {
+            id = (try t.updateCard(change.cardId, .{ .title = change.title, .description = change.description, .replace = change.replace, .due = change.due })).id;
         }
         if (change.listId.len > 0 or change.after != null or change.first) {
             id = (try t.moveCard(change.cardId, change.listId, .{ .after = change.after, .first = change.first })).id;

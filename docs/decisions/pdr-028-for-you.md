@@ -31,7 +31,7 @@ cards to people when they need an answer, and those have to be found.
 - Going by the name of a list: names are in every language, and people rename lists.
 - Taking the assignee off a card that is done: then nobody sees who did it.
 - One list per board next to each other, and one long list without boards: the owner saw both.
-- Due dates, which cards don't have.
+- Due dates, which cards didn't have then. [PDR-031](pdr-031-due-dates.md) added them.
 
 ## What follows
 

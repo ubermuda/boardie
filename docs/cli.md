@@ -123,6 +123,7 @@ boardie card move "Fix login" --list Done
 boardie card move WEB-42 WEB-43 --list Done --comment "Released."
 boardie card edit WEB-42 --replace "on Safari" --with "on Safari 26"
 boardie card edit WEB-42 --assign Linda
+boardie card edit WEB-42 --due 2027-01-15
 boardie card assigned
 boardie list edit Done --show-last 7d
 boardie checklist add "Fix login" Steps --item Reproduce --item Fix
@@ -147,8 +148,10 @@ boardie card delete "Fix login" --yes
   exactly once. So it never undoes what someone else changed in the meantime.
 - `--assign` takes a person on the board, one of your own agents or scripts, or `me`. An empty
   one, `--assign ""`, takes the card away from whoever has it. It works for `card add` too.
+- `--due` takes a day, such as 2027-01-15. An empty one, `--due ""`, takes the date off.
 - `card assigned` shows the cards that this sign-in has, on all boards, with the last comment
-  from somebody else. With `--person` it shows yours, as "For you" does in the app. Cards in
+  from somebody else. With `--person` it shows yours, as "For you" does in the app, with cards that
+  have a due date and nobody to do them. Cards in
   lists that mean done are only counted.
 - `--done` says that the cards in a list are done, for `list add` and `list edit`. `--done=false`
   takes that back.

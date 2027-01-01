@@ -267,7 +267,8 @@ function tellMoves(edits: Edit[]) {
   for (const e of edits) if (e.kind === 'card' && 'set' in e && 'position' in e.set) { const list = aboutToMove.listOf(e.id); if (list) aboutToMove.tell(e.id, list) }
 }
 
-const isMe = (a: ActorRef | undefined) => !!a && mine(a)
+/** What nobody has waits for everyone on its board once it has a date. */
+const waits = (c: Card) => c.assignee ? mine(c.assignee) : !!c.due
 let mineTimer: ReturnType<typeof setTimeout>
 /** What changed on a card that is there shows at once. For all else, such as the last comment, the server is asked. */
 function toMine(e: Event) {
@@ -277,8 +278,9 @@ function toMine(e: Event) {
     if (/^(person|agent)$/.test(c.kind)) stale = true
     if (c.kind !== 'card') continue
     const now = c.value as Card | undefined
-    stale ||= had(c.id) || isMe(now?.assignee)
-    all.cards = all.cards.flatMap((x) => x.id !== c.id ? x : now ? { ...x, ...now } : [])
+    stale ||= had(c.id) || !!now && waits(now)
+    // What it no longer has isn't in there.
+    all.cards = all.cards.flatMap((x) => x.id !== c.id ? x : now ? { ...x, assignee: undefined, due: undefined, ...now } : [])
   }
   if (stale) { clearTimeout(mineTimer); mineTimer = setTimeout(until, 200, loadMine) }
 }
@@ -703,7 +705,7 @@ export const shownBoards = computed((): BoardSummary[] | null => {
 /** What waits for the person. A change they just made shows at once. */
 export const shownMine = computed((): Assigned | null => {
   tick.value
-  return assigned && { ...assigned, cards: [...layer(table(assigned.cards), 'card', ops.value, () => false).values()].filter((c) => !c.archivedAt && isMe(c.assignee)) }
+  return assigned && { ...assigned, cards: [...layer(table(assigned.cards), 'card', ops.value, () => false).values()].filter((c) => !c.archivedAt && waits(c)) }
 })
 export const shownAgents = computed(() => { tick.value; return agents })
 export const shownPeople = computed(() => { tick.value; return people })

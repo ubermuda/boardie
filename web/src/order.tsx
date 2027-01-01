@@ -4,15 +4,16 @@
 import { Component, createRef, type JSX } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { useComputed } from '@preact/signals'
-import { arrange, cancel, drag, ghost, makeRoom, over, press } from './drag'
-import type { BoardSummary } from './types'
+import { arrange, cancel, drag, ghost, makeRoom, over, press, type Move } from './drag'
 
 /** What goes on the element of a board. */
 interface At { 'data-board': string; class: string; style: { order?: string } }
-interface Props { class: string; all: BoardSummary[]; children: (b: BoardSummary, at: At) => JSX.Element }
+interface Thing { id: string; name: string }
+/** `move` is for what isn't a board, such as what cards show. */
+interface Props<T> { class: string; all: T[]; move?: Move; children: (b: T, at: At) => JSX.Element }
 
 /** While one is held, only styles move them. Without its element, a finger would lose what it holds. */
-export function Ordered({ class: name, all, children }: Props) {
+export function Ordered<T extends Thing>({ class: name, all, move, children }: Props<T>) {
   const box = useRef<HTMLElement | null>(null), [said, say] = useState('')
   const id = useComputed(() => drag.value?.box && drag.value.box === box.current ? drag.value.id : '').value
   const to = useComputed(() => over.value?.index ?? 0).value
@@ -20,9 +21,9 @@ export function Ordered({ class: name, all, children }: Props) {
   if (id && !lost) { ids.splice(ids.indexOf(id), 1); ids.splice(to, 0, id) }
   useEffect(() => { if (lost) cancel() }, [lost])
   useEffect(() => { const el = box.current; return () => { if (el && drag.peek()?.box === el) cancel() } }, [])
-  const key = (e: KeyboardEvent) => { const at = arrange.key?.(e, all); if (at) say(at) }
+  const key = (e: KeyboardEvent) => { const at = arrange.key?.(e, all, move); if (at) say(at) }
   return <>
-    <Places class={name} order={ids.join()} box={box} down={(e) => { if (all.length > 1) press(e, 'board', '') }} keys={key}>
+    <Places class={name} order={ids.join()} box={box} down={(e) => { if (all.length > 1) press(e, 'board', '', undefined, move) }} keys={key}>
       {all.map((b) => children(b, { 'data-board': b.id, class: b.id === id ? ' void' : '', style: id ? { order: `${ids.indexOf(b.id)}` } : {} }))}
     </Places>
     {/* Comes last, so that the form above the boards has them right under it, to move them along with it. */}

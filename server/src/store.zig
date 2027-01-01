@@ -301,15 +301,15 @@ pub fn removeBoardPerson(c: C, r: R, on: Id, person: Id) E!void {
 
 /// The boards of a person, in the order that they gave them. Those who can only read, can only read everywhere.
 pub fn boards(c: C, r: R, person: Id, read_only: bool) E![]m.BoardSummary {
-    const Row = struct { id: Id, code: []const u8, name: []const u8, color: []const u8, createdAt: m.Time, role: m.Role, place: i64, cards: m.Raw };
+    const Row = struct { id: Id, code: []const u8, name: []const u8, color: []const u8, createdAt: m.Time, role: m.Role, place: i64, dueSoon: i64, cards: m.Raw };
     const rows = try c.all(r, Row, .{ .sqlite =
-        \\SELECT b.id, b.code, b.name, b.color, b.created_at, m.role, m.place,
+        \\SELECT b.id, b.code, b.name, b.color, b.created_at, m.role, m.place, b.due_soon,
         \\       (SELECT json_group_array(n.cards) FROM (
         \\           SELECT (SELECT count(*) FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NULL) AS cards
         \\           FROM lists l WHERE l.board_id = b.id AND l.archived_at IS NULL ORDER BY l.position) n)
         \\FROM boards b JOIN board_people m ON m.board_id = b.id WHERE m.person_id = ?1 AND b.archived_at IS NULL ORDER BY m.place = 0, m.place, b.created_at, b.id
     , .postgres =
-        \\SELECT b.id, b.code, b.name, b.color, b.created_at, m.role, m.place,
+        \\SELECT b.id, b.code, b.name, b.color, b.created_at, m.role, m.place, b.due_soon,
         \\       (SELECT coalesce(json_agg(n.cards ORDER BY n.position), '[]') FROM (
         \\           SELECT l.position, (SELECT count(*) FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NULL) AS cards
         \\           FROM lists l WHERE l.board_id = b.id AND l.archived_at IS NULL) n)
@@ -320,7 +320,7 @@ pub fn boards(c: C, r: R, person: Id, read_only: bool) E![]m.BoardSummary {
     for (rows, out) |b, *o| {
         var members: std.ArrayList(m.Member) = .empty;
         for (everyone) |x| if (std.mem.eql(u8, x.board, b.id)) try members.append(r.a, x.member);
-        o.* = .{ .id = b.id, .code = b.code, .name = b.name, .color = b.color, .createdAt = b.createdAt, .role = if (read_only) .read else b.role, .people = members.items, .cardsPerList = b.cards, .place = if (b.place > 0) b.place else null };
+        o.* = .{ .id = b.id, .code = b.code, .name = b.name, .color = b.color, .createdAt = b.createdAt, .role = if (read_only) .read else b.role, .people = members.items, .cardsPerList = b.cards, .place = if (b.place > 0) b.place else null, .dueSoon = b.dueSoon };
     }
     return out;
 }
@@ -334,7 +334,7 @@ pub fn placeBoard(c: C, r: R, on: Id, person: Id, place: i64) E!void {
 pub const Seen = struct { board: m.Board, role: m.Role };
 
 pub fn board(c: C, r: R, person: Id, id: Id) E!Seen {
-    return c.one(r, "board", Seen, "SELECT b.id, b.code, b.name, b.color, b.created_at, b.archived_at, m.role FROM boards b JOIN board_people m ON m.board_id = b.id WHERE m.person_id = ?1 AND b.id = ?2", .{ person, id });
+    return c.one(r, "board", Seen, "SELECT b.id, b.code, b.name, b.color, b.created_at, b.archived_at, b.card_front, b.due_soon, m.role FROM boards b JOIN board_people m ON m.board_id = b.id WHERE m.person_id = ?1 AND b.id = ?2", .{ person, id });
 }
 
 pub fn boardByCode(c: C, r: R, owner: Id, code: []const u8) E!Id {
@@ -368,7 +368,7 @@ pub fn deleteBoard(c: C, r: R, id: Id) E!void {
 }
 
 pub fn updateBoard(c: C, r: R, b: m.Board) E!void {
-    _ = try c.run(r, "UPDATE boards SET code = ?2, name = ?3, color = ?4, archived_at = ?5 WHERE id = ?1", .{ b.id, b.code, b.name, b.color, b.archivedAt });
+    _ = try c.run(r, "UPDATE boards SET code = ?2, name = ?3, color = ?4, archived_at = ?5, card_front = ?6, due_soon = ?7 WHERE id = ?1", .{ b.id, b.code, b.name, b.color, b.archivedAt, b.cardFront, b.dueSoon });
 }
 
 // Lists
@@ -398,7 +398,7 @@ pub fn updateList(c: C, r: R, l: m.List) E!void {
 
 const card_columns = "c.id, b.code || '-' || c.number, c.board_id, c.list_id, c.title, c.position, c.description <> '', c.items_done, c.items_total, c.comment_count, c.attachment_count, " ++
     "CASE WHEN g.id IS NULL THEN a.name ELSE g.name END, g.id IS NOT NULL, a.id, CASE WHEN g.id IS NOT NULL THEN a.name END, g.id, CASE WHEN g.id IS NULL THEN a.color ELSE g.color END, g.icon, " ++
-    "CASE WHEN g.id IS NULL THEN a.picture END, c.created_at, c.in_list_since, c.assigned_at, c.archived_at";
+    "CASE WHEN g.id IS NULL THEN a.picture END, c.created_at, c.in_list_since, c.assigned_at, c.archived_at, c.due";
 /// Who has the card: an agent or script and whose it is, or a person.
 const card_assignee = " LEFT JOIN agents g ON g.id = c.assignee_agent LEFT JOIN people a ON a.id = coalesce(g.person_id, c.assignee_person) ";
 
@@ -455,12 +455,12 @@ pub fn deleteList(c: C, r: R, id: Id) E!void {
 pub fn insertCard(c: C, r: R, x: m.Card, text: []const u8) E![]const u8 {
     const Next = struct { code: []const u8, number: i64 };
     const n = try c.one(r, "board", Next, "UPDATE boards SET last_card = last_card + 1 WHERE id = ?1 RETURNING code, last_card", .{x.boardId});
-    try c.insert(r, "card", "INSERT INTO cards (id, board_id, list_id, title, description, position, created_at, in_list_since, number, assigned_at, assignee_person, assignee_agent) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)", .{ x.id, x.boardId, x.listId, x.title, text, x.position, x.createdAt, x.inListSince, n.number, x.assignedAt } ++ assigned(x.assignee));
+    try c.insert(r, "card", "INSERT INTO cards (id, board_id, list_id, title, description, position, created_at, in_list_since, number, assigned_at, due, assignee_person, assignee_agent) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)", .{ x.id, x.boardId, x.listId, x.title, text, x.position, x.createdAt, x.inListSince, n.number, x.assignedAt, x.due } ++ assigned(x.assignee));
     return r.print("{s}-{d}", .{ n.code, n.number });
 }
 
 pub fn updateCard(c: C, r: R, x: m.Card) E!void {
-    _ = try c.run(r, "UPDATE cards SET list_id = ?2, title = ?3, position = ?4, items_done = ?5, items_total = ?6, comment_count = ?7, attachment_count = ?8, archived_at = ?9, in_list_since = ?10, assigned_at = ?11, assignee_person = ?12, assignee_agent = ?13 WHERE id = ?1", .{ x.id, x.listId, x.title, x.position, x.itemsDone, x.itemsTotal, x.comments, x.attachments, x.archivedAt, x.inListSince, x.assignedAt } ++ assigned(x.assignee));
+    _ = try c.run(r, "UPDATE cards SET list_id = ?2, title = ?3, position = ?4, items_done = ?5, items_total = ?6, comment_count = ?7, attachment_count = ?8, archived_at = ?9, in_list_since = ?10, assigned_at = ?11, due = ?12, assignee_person = ?13, assignee_agent = ?14 WHERE id = ?1", .{ x.id, x.listId, x.title, x.position, x.itemsDone, x.itemsTotal, x.comments, x.attachments, x.archivedAt, x.inListSince, x.assignedAt, x.due } ++ assigned(x.assignee));
 }
 
 /// What a card keeps of who has it: the person, or the agent or script.
@@ -519,7 +519,8 @@ pub fn findCards(c: C, r: R, person: Id, on: ?Id, words: []const u8, limit: i64)
 }
 
 /// What a person, or an agent or script, has on the boards that somebody sees, with the last comment. In a
-/// list for cards that are done, only when it is asked for.
+/// list for cards that are done, only when it is asked for. A person also has the cards with a due date
+/// that nobody has.
 pub fn assignedTo(c: C, r: R, viewer: Id, a: m.ActorRef, in: ?Id, limit: i64) E![]m.AssignedCard {
     const Row = struct {
         id: Id,
@@ -538,6 +539,7 @@ pub fn assignedTo(c: C, r: R, viewer: Id, a: m.ActorRef, in: ?Id, limit: i64) E!
         inListSince: m.Time,
         assignedAt: ?m.Time,
         archivedAt: ?m.Time,
+        due: ?[]const u8,
         listName: []const u8,
         listColor: []const u8,
         boardName: []const u8,
@@ -547,21 +549,27 @@ pub fn assignedTo(c: C, r: R, viewer: Id, a: m.ActorRef, in: ?Id, limit: i64) E!
         said: ?m.Time,
         edited: ?m.Time,
     };
-    const all = "SELECT " ++ card_columns ++ ", l.name, l.color, b.name, m.id, " ++ author_columns ++
+    const from = "SELECT " ++ card_columns ++ ", l.name, l.color, b.name, m.id, " ++ author_columns ++
         \\, substr(m.text, 1, 2001), m.created_at, m.edited_at
         \\FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id JOIN board_people s ON s.board_id = c.board_id
     ++ card_assignee ++
         \\LEFT JOIN comments m ON m.id = (SELECT x.id FROM comments x WHERE x.card_id = c.id ORDER BY x.created_at DESC, x.id DESC LIMIT 1)
         \\LEFT JOIN people p ON p.id = m.author_person
-        \\WHERE s.person_id = ?1 AND (c.assignee_person = ?2 OR c.assignee_agent = ?3)
-        \\  AND c.archived_at IS NULL AND l.archived_at IS NULL AND b.archived_at IS NULL
+        \\WHERE s.person_id = ?1 AND c.archived_at IS NULL AND l.archived_at IS NULL AND b.archived_at IS NULL AND c.id
+    ++ " ";
+    const ids =
+        \\(SELECT id FROM cards WHERE assignee_person = ?2 AND archived_at IS NULL
+        \\ UNION ALL SELECT id FROM cards WHERE assignee_agent = ?3 AND archived_at IS NULL
+        \\ UNION ALL SELECT x.id FROM board_people o JOIN cards x ON x.board_id = o.board_id JOIN lists y ON y.id = x.list_id
+        \\  WHERE o.person_id = ?2 AND x.due IS NOT NULL AND x.assignee_person IS NULL AND x.assignee_agent IS NULL AND x.archived_at IS NULL AND NOT y.done)
     ;
     const end = " DESC, c.id DESC LIMIT ?5";
     const person, const by = assigned(a);
     const rows = try c.all(r, Row, comptime .{
         // Nothing is the greatest of all for SQLite.
-        .sqlite = all ++ " AND ((?4 IS NULL AND NOT l.done) OR c.list_id = ?4) ORDER BY max(coalesce(c.assigned_at, c.created_at), coalesce(m.created_at, c.assigned_at, c.created_at))" ++ end,
-        .postgres = db.post(all ++ " AND ((CAST(?4 AS uuid) IS NULL AND NOT l.done) OR c.list_id = ?4) ORDER BY greatest(c.assigned_at, m.created_at)" ++ end),
+        .sqlite = from ++ "IN " ++ ids ++ " AND ((?4 IS NULL AND NOT l.done) OR c.list_id = ?4) ORDER BY max(coalesce(c.assigned_at, c.created_at), coalesce(m.created_at, c.assigned_at, c.created_at))" ++ end,
+        // Without statistics, it would go through all of them again for each card.
+        .postgres = db.post(from ++ "= ANY(ARRAY" ++ ids ++ ") AND ((CAST(?4 AS uuid) IS NULL AND NOT l.done) OR c.list_id = ?4) ORDER BY greatest(coalesce(c.assigned_at, c.created_at), m.created_at)" ++ end),
     }, .{ viewer, person, by, in, limit });
     const out = try r.a.alloc(m.AssignedCard, rows.len);
     for (rows, out) |x, *o| {

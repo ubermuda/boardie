@@ -1,4 +1,4 @@
-import { getDefaults, Lexer, Parser, Renderer } from 'marked'
+import { Lexer, Parser, Renderer, type MarkedOptions } from 'marked'
 import { h, type ComponentChild } from 'preact'
 import { useMemo } from 'preact/hooks'
 
@@ -6,8 +6,8 @@ const escape = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': 
 const renderer = new Renderer()
 // Pictures elsewhere stay links: opening a card never contacts another server.
 renderer.image = ({ href, text }) => `<a href="${escape(href)}">${escape(text || href)}</a>`
-// Not with `marked` itself, which is larger. vite.config.ts leaves that out.
-const options = { ...getDefaults(), breaks: true, renderer }
+// Not with `marked` itself, which is larger. vite.config.ts leaves that out, and sets most options.
+const options: MarkedOptions = { gfm: true, renderer }
 /** A table fills up its short rows, so a small text can make one with millions of cells. */
 const most = 20_000
 /** Deeper than anybody reads. What is nested further is only text. */

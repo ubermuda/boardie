@@ -1906,7 +1906,7 @@ pub const App = struct {
             .@"POST /cards/*/move" => {
                 const to = try take(m.MoveCard, r, body);
                 if (to.listId.len == 0) return r.unfit(422, "expected length >= 1");
-                return change.save(Tx.moveCard, .{ id, to.listId, m.Placement{ .after = to.after, .first = to.first } });
+                return change.save(Tx.moveCard, .{ id, to.boardId, to.listId, m.Placement{ .after = to.after, .first = to.first } });
             },
             .@"POST /cards/*/working" => {
                 const in = try take(struct { on: signs.On = .thinking, seconds: ?i64 = null }, r, body);

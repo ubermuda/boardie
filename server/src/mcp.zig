@@ -394,8 +394,8 @@ const tools = .{
     // Cards
     .{ .name = "create_card", .kind = Kind.changes, .title = "Add a card", .run = createCard, .description = "Adds a card to a list." },
     .{ .name = "update_card", .kind = Kind.repeats, .title = "Change a card", .run = updateCard, .description = "Changes a card's title, description, assignee, or due date. The history keeps the last 100 descriptions. To change only a part of it, use update_cards." },
-    .{ .name = "update_cards", .kind = Kind.changes, .title = "Change cards", .run = updateCards, .description = "Changes, moves, assigns and comments on one or more cards in a single call, in the order given. If one change fails, none is made." },
-    .{ .name = "move_card", .kind = Kind.repeats, .title = "Move a card", .run = moveCard, .description = "Moves a card within its list, or to another list of the same board." },
+    .{ .name = "update_cards", .kind = Kind.changes, .title = "Change cards", .run = updateCards, .description = "Changes, moves, assigns and comments on one or more cards in a single call, in the order given. Also moves them to another board. If one change fails, none is made." },
+    .{ .name = "move_card", .kind = Kind.repeats, .title = "Move a card", .run = moveCard, .description = "Moves a card within its list, or to another list. With boardId it goes to a list of another board, where it gets a new code. The old code still leads to it." },
     .{ .name = "working_on_card", .kind = Kind.repeats, .title = "Show that you are working on a card", .run = workingOnCard, .description = "Shows whoever has the card open that you are busy with it, right away and under your name. Use it before any comment on a card, for quick answers too, and before you think about what to say, so that people know it is coming. It ends once you comment on the card or change it, so if you move the card first, call this after the move. It isn't saved, and it wakes nobody." },
     .{ .name = "restore_description", .kind = Kind.repeats, .title = "Bring back an earlier description", .run = restoreDescription, .description = "Replaces a card's description with the one from before a change. The current one stays in the history." },
     // Checklists
@@ -947,6 +947,7 @@ const Replacement = struct {
 
     pub const about = .{ .old = "exact text that is in the description once" };
 };
+const to_board = "only to move it to another board: the ID or code of that board. It needs listId too";
 const Change = struct {
     after: ?Id = null,
     first: bool = false,
@@ -954,12 +955,13 @@ const Change = struct {
     title: ?[]const u8 = null,
     description: ?[]const u8 = null,
     replace: ?[]const Replacement = null,
+    boardId: Id = "",
     listId: Id = "",
     assignee: ?[]const u8 = null,
     due: ?[]const u8 = null,
     comment: ?[]const u8 = null,
 
-    pub const about = .{ .description = "Markdown. Replaces the whole description", .replace = "changes only these pieces of the description", .listId = "moves it to this list, by ID or name", .assignee = who_gets_it ++ ", and empty is nobody", .due = when_due ++ ", and empty is none", .comment = "Markdown" };
+    pub const about = .{ .description = "Markdown. Replaces the whole description", .replace = "changes only these pieces of the description", .boardId = to_board, .listId = "moves it to this list, by ID or name", .assignee = who_gets_it ++ ", and empty is nobody", .due = when_due ++ ", and empty is none", .comment = "Markdown" };
 };
 const Changed = struct { cards: []const struct { code: []const u8, title: []const u8, list: []const u8, commentIds: ?[]const Id } };
 
@@ -975,7 +977,7 @@ fn updateCards(x: Agent, in: struct {
     for (given, all) |c, *o| {
         const replace = try r.a.alloc(m.Replacement, if (c.replace) |p| p.len else 0);
         for (c.replace orelse &.{}, replace) |p, *q| q.* = .{ .old = p.old, .new = p.new };
-        o.* = .{ .after = c.after, .first = c.first, .cardId = c.cardId, .title = c.title, .description = c.description, .replace = replace, .listId = c.listId, .assignee = c.assignee, .due = c.due, .comment = c.comment };
+        o.* = .{ .after = c.after, .first = c.first, .cardId = c.cardId, .title = c.title, .description = c.description, .replace = replace, .boardId = c.boardId, .listId = c.listId, .assignee = c.assignee, .due = c.due, .comment = c.comment };
     }
     const changed = try x.save(Tx.updateCards, .{all});
     const out = try r.a.alloc(std.meta.Child(@FieldType(Changed, "cards")), changed.len);
@@ -992,11 +994,12 @@ fn moveCard(x: Agent, in: struct {
     after: ?Id = null,
     first: bool = false,
     cardId: Id,
+    boardId: Id = "",
     listId: Id,
 
-    pub const about = .{ .listId = "ID or name of the list it goes to" };
+    pub const about = .{ .boardId = to_board, .listId = "ID or name of the list it goes to" };
 }) E!Placed {
-    return .of(x, try x.save(Tx.moveCard, .{ in.cardId, in.listId, m.Placement{ .after = in.after, .first = in.first } }));
+    return .of(x, try x.save(Tx.moveCard, .{ in.cardId, in.boardId, in.listId, m.Placement{ .after = in.after, .first = in.first } }));
 }
 
 fn workingOnCard(x: Agent, in: struct {

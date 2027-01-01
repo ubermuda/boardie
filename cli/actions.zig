@@ -212,12 +212,18 @@ fn cards() !void {
         return c.say(ok, "Whoever has {s} open sees that you are working on it", .{card.name});
     }
     if (opt("list").len == 0 and !c.flag("first") and opt("after").len == 0) return c.fail(2, "Say where, with --list, --first or --after.", .{});
+    if (c.has("to") and opt("list").len == 0) return c.fail(2, "Say which list of that board, with --list.", .{});
     const original = c.field(try api.get(path), "card");
-    c.board = str(original, "boardId");
+    const home = str(original, "boardId");
+    const away = if (c.has("to")) (try find.board(opt("to"))).id else "";
+    c.some(&body, "boardId", away);
+    // The list and the card to put it after are where it goes, and the other cards where it comes from.
+    c.board = c.first(away, home);
     const target = if (opt("list").len == 0) str(original, "listId") else (try find.live("list", opt("list"))).id;
     c.set(&body, "listId", target);
     try place(&body, "card");
     const text = try c.input(opt("comment"));
+    c.board = home;
     if (c.args.len == 1 and text.len == 0) {
         const v = try api.call(.POST, cat(&.{ path, "/move" }), body);
         return c.say(v, "Moved card {s}", .{str(v, "title")});
@@ -229,6 +235,7 @@ fn cards() !void {
         var change = if (i == 0) body else c.object();
         c.set(&change, "cardId", id);
         c.set(&change, "listId", target);
+        c.some(&change, "boardId", away);
         c.some(&change, "comment", text);
         c.some(&change, "after", previous);
         try changes.append(change);

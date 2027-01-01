@@ -203,3 +203,12 @@ curl -X PATCH https://boardie.example.com/api/v1/cards -H "Authorization: Bearer
 A board or card can be given by its code, such as `HOME` or `HOME-42`, wherever its ID
 goes, and the list that a card moves to by its name. Keep the ID in a script that has to
 last, because codes and names can be changed.
+
+To move cards to another board, give its `boardId` next to the `listId`. Nothing in the app does
+this yet, but an agent can, if it may change both boards. So two boards can become one:
+
+- Each card gets the next number on its new board. Its old code and links still lead to it, as long
+  as the old board isn't deleted. Archive that board when it is empty.
+- Comments, files, and history come along, and everyone on the new board can read them. An
+  assignee who isn't on that board is taken off the card.
+- Archived cards don't move. Restore them first.

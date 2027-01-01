@@ -165,6 +165,8 @@ pub const Write = struct {
     unsaid: usize = 0,
     /// Whether it also works when the team has no room left.
     always: bool = false,
+    /// Whether the card only leaves the board, so what earlier events say about it stays.
+    leaves: bool = false,
 
     fn tell(w: *Write, comptime format: []const u8, args: anytype) E!void {
         try w.did.append(w.t.r.a, try w.t.r.print(format, args));
@@ -229,6 +231,7 @@ pub const Write = struct {
     /// Takes the values and texts of what is deleted out of the events before, so that nobody can read them
     /// back.
     fn forget(w: *Write, seq: i64) E!void {
+        if (w.leaves) return;
         const t = w.t;
         var ids: std.ArrayList(Id) = .empty;
         for (w.changes.items) |x| if (x.gone()) try ids.append(t.r.a, x.id);
@@ -824,15 +827,19 @@ pub const Tx = struct {
         return x;
     }
 
-    /// Moves a card to another list of the same board, or within its own when none is given.
-    pub fn moveCard(t: *Tx, id: []const u8, list: []const u8, place_to: m.Placement) E!m.Card {
+    /// Moves a card to another list, or within its own when none is given. Without a board, it stays on its own.
+    pub fn moveCard(t: *Tx, id: []const u8, on: []const u8, list: []const u8, place_to: m.Placement) E!m.Card {
         const r = t.r;
         var to = place_to;
         var w = t.begin("card.moved");
         var x = try w.activeCard(id);
+        if (on.len > 0) {
+            if (list.len == 0) return r.fail(422, "Say which list of that board it goes to.", .{});
+            if (!eql(u8, try boardSeen(t.c, r, t.actor, on), x.boardId)) return t.changeBoard(&w, x, on, list, to);
+        }
         const into = if (list.len == 0) x.listId else try rules.parseId(r.a, list) orelse (try pickList(r, try store.lists(t.c, r, x.boardId), list)).id;
         const l = try w.activeList(into);
-        if (!eql(u8, l.boardId, x.boardId)) return r.fail(422, "Cards can only move to a list on the same board.", .{});
+        if (!eql(u8, l.boardId, x.boardId)) return r.fail(422, "That list is on another board. To move the card there, give the board too.", .{});
         if (to.after) |after| {
             to.after = try cardId(t.c, r, t.actor.owner, after);
             if (eql(u8, to.after.?, x.id)) return x;
@@ -848,6 +855,42 @@ pub const Tx = struct {
         try w.setCard(x);
         if (moved) try w.history(x.id, null, "moved this card to {s}", .{l.name});
         try w.save();
+        return x;
+    }
+
+    /// Moves a card to a list of another board, where it gets a new number. Each board has an event of its own,
+    /// and whoever is on only one of them doesn't get to see what the other one is called, except in the
+    /// history of the card. left is the one for the board it was on.
+    fn changeBoard(t: *Tx, left: *Write, was: m.Card, on: []const u8, list: []const u8, to: m.Placement) E!m.Card {
+        const c, const r = .{ t.c, t.r };
+        var w = t.begin("card.moved");
+        const b = try w.activeBoard(on);
+        const l = try pickList(r, try store.lists(c, r, b.id), list);
+        const old = (try store.board(c, r, t.actor.person, was.boardId)).board;
+        const from: m.ListRef = .{ .id = was.listId, .name = (try store.list(c, r, t.actor.person, was.listId)).name };
+        var x = was;
+        x.position = try t.cardPosition(l.id, x.id, to);
+        x.boardId, x.listId, x.inListSince = .{ b.id, l.id, r.now() };
+        if (was.assignee) |a| {
+            const stays = for (try store.boardPeople(c, r, b.id)) |p| {
+                if (eql(u8, p.id, a.personId orelse "")) break true;
+            } else false;
+            if (!stays) x.assignee, x.assignedAt = .{ null, null };
+        }
+        x.code = try store.changeBoard(c, r, x.id, b.id);
+        try store.updateCard(c, r, x);
+        w.from = from;
+        try w.setCard(x);
+        try w.history(x.id, null, "moved this card from {s} to {s}", .{ old.name, b.name });
+        if (was.assignee != null and x.assignee == null) try w.history(x.id, null, "{s}", .{try t.assigned(was.assignee, null)});
+        // This comes first, so whoever is on both boards knows where the card is when it leaves the other one.
+        try w.save();
+        left.leaves = true;
+        left.from = from;
+        left.list = "";
+        try left.gone("card", x.id);
+        try left.tell("moved this card to another board", .{});
+        try left.save();
         return x;
     }
 
@@ -983,8 +1026,8 @@ pub const Tx = struct {
         if (change.title != null or change.description != null or change.replace.len > 0 or change.due != null) {
             id = (try t.updateCard(change.cardId, .{ .title = change.title, .description = change.description, .replace = change.replace, .due = change.due })).id;
         }
-        if (change.listId.len > 0 or change.after != null or change.first) {
-            id = (try t.moveCard(change.cardId, change.listId, .{ .after = change.after, .first = change.first })).id;
+        if (change.boardId.len > 0 or change.listId.len > 0 or change.after != null or change.first) {
+            id = (try t.moveCard(change.cardId, change.boardId, change.listId, .{ .after = change.after, .first = change.first })).id;
         }
         if (change.assignee) |to| id = (try t.assign(change.cardId, to)).id;
         var said: ?m.Comment = null;

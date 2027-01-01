@@ -99,8 +99,8 @@ a place out is a choice: say which and why in the pull request.
 - Nothing loads from other servers unless the owner of an install sets one up, such as a
   CDN for the files (ADR-015), and no usage data is sent. The server can make three other
   kinds of requests. The check for updates (`server/src/updates.zig`) runs only
-  when asked for or turned on, and says nothing about the install. Getting somebody's
-  Gravatar (`server/src/gravatar.zig`) runs only when that person asks, each time (PDR-024).
+  when asked for or turned on, or when somebody wants to see what is new after an update, and
+  says nothing about the install. Getting somebody's Gravatar (`server/src/gravatar.zig`) runs only when that person asks, each time (PDR-024).
   Getting the title of a page (`server/src/outside/titles.zig`) runs when somebody adds a link to it, and
   never reaches a private network unless the owner of the install allows that (PDR-027).
 - The interface says "agents and scripts" and "key", never identity, token, or account

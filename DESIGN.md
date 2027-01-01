@@ -634,9 +634,10 @@ sharp corner on the faces in comments was tried and dropped.
 - An open dialog covers it, because it is never urgent. So does the keyboard of a phone.
 - ★ After an update, a page that is still open suggests a reload. It says so in the same
   message, which takes the place of the one about a new version.
-- ★ That message also links to the release notes of the version.
-- The link is before the button, on the same line. It opens GitHub in a new tab, because the
-  settings only show the notes of a version that isn't installed yet.
+- ★ "See what's new" in that message shows the release notes in a window of Boardie, not on
+  GitHub. It is before the button to reload, on the same line, and only there for a release.
+- The window lies over the page, so nobody loses their place. Closing it leads back to the
+  message, which still has the button to reload.
 - It never reloads by itself. The button first waits until everything is saved, and asks when
   there is text on the page that isn't.
 

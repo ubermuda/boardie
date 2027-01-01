@@ -24,4 +24,8 @@ running.
 
 - This is the only request to the outside that Boardie can repeat on its own, and only when
   asked for or turned on. No usage data is sent.
+- "See what's new", after an update, makes the same request when the notes aren't known yet.
+  Anybody who signs in can click it, so GitHub is asked at most once a minute. Asking for the
+  notes of one version would be simpler, but would tell GitHub which one is running. So when
+  a newer release is already out, there are no notes to show.
 - Agents and scripts can't look for updates.

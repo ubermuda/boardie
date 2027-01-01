@@ -21,12 +21,16 @@ const lighter: Plugin = {
       const name = (part: string) => new RegExp(`(\\w+) as ${part}\\b`).exec(code)?.[1], end = less.indexOf(`var ${name('Marked')}=class`)
       if (code.length - less.length < 400 || end < 0) throw new Error('marked is no longer built as it was. Look at what vite.config.ts leaves out.')
       less = less.slice(0, end) + `export{${['Lexer', 'Parser', 'Renderer', 'getDefaults'].map((n) => `${name(n)} as ${n}`)}}`
-      // Patterns that nothing refers to any more. The build can't tell that making one does nothing else.
+      // Patterns that nothing refers to any more, also those in a list of them. The build can't tell that making one does nothing else.
       for (let before = 0; before !== less.length;) {
         before = less.length
-        const gone = this.parse(less).body.flatMap((line) => line.type === 'VariableDeclaration' ? line.declarations : [])
-          .filter(({ id, init }) => id.type === 'Identifier' && init && 'end' in init && less.match(new RegExp(`(?<![\\w$.])${id.name.replace('$', '\\$')}(?![\\w$])`, 'g'))?.length === 1)
+        const all = this.parse(less).body.flatMap((line) => line.type === 'VariableDeclaration' ? line.declarations : [])
+        const once = (name: string, dot = '') => less.match(new RegExp(`(?<![\\w$${dot}])${name.replace('$', '\\$')}(?![\\w$])`, 'g'))?.length === 1
+        const gone = all.filter(({ id, init }) => id.type === 'Identifier' && init && 'end' in init && once(id.name, '.'))
         for (const { init } of gone.reverse()) less = less.slice(0, init!.start) + '0' + less.slice(init!.end)
+        if (before !== less.length) continue
+        const parts = all.flatMap(({ init }) => init?.type === 'ObjectExpression' ? init.properties : []).filter((p) => p.type === 'Property' && p.key.type === 'Identifier' && (/^pedantic./.test(p.key.name) || once(p.key.name)))
+        for (const { start, end } of parts.reverse()) less = less.slice(0, start) + less.slice(end).replace(/^,/, '')
       }
       return { code: less, map: null }
     }

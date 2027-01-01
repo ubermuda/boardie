@@ -27,7 +27,15 @@ type Gone = { el: HTMLElement; next: Node | null; prev: Node | null }
 
 // `was` is the height of a button in the same place.
 const slideIn = (height: number, was: number) => ({ transform: [`translateY(${was - height}px)`, 'none'], clipPath: [`inset(${height - was}px 0 0)`, 'inset(0)'] })
-const slideOut = (height: number, was: number) => ({ transform: ['none', `translateY(${was - height}px)`], clipPath: [`inset(${was}px 0 0)`, `inset(${height}px 0 0)`] })
+// `y` is how far it still had to come when it closes while it opens.
+const slideOut = (height: number, was: number, y: number) => ({ transform: [`translateY(${y}px)`, `translateY(${was - height}px)`], clipPath: [`inset(${was - y}px 0 0)`, `inset(${height}px 0 0)`] })
+
+/** Stops what opens it. Gives back how far it still had to come, and how much of its space was still missing. */
+function halt(el: HTMLElement, side: 'marginRight' | 'marginBottom') {
+  const s = getComputedStyle(el), y = new DOMMatrix(s.transform).f, now = px(s[side])
+  for (const a of el.getAnimations()) a.cancel()
+  return [y, px(s[side]) - now] as const
+}
 
 // A message in the corner slides in from the edge of the window, and back out.
 const aside = (el: HTMLElement) => ({ transform: [`translateX(${innerWidth - el.getBoundingClientRect().left}px)`, 'none'] })
@@ -188,20 +196,22 @@ function vanish({ el, next, prev }: Gone, box: HTMLElement, heir?: HTMLElement):
   if (over) { const r = el.getBoundingClientRect(); el.style.left = a.left - r.left + 'px'; el.style.top = a.top - r.top + 'px' }
   if (el.matches('.toast')) el.showPopover()
   for (const x of [el, ...el.querySelectorAll('.cards, .body')]) x.scrollTop = scrolled.get(x) ?? 0
+  let still = 0
   if (line) {
+    el.style.margin = ''
+    const [far, missing] = halt(el, flat ? 'marginRight' : 'marginBottom')
+    still = far
+    const m = getComputedStyle(el), top = fold && !under ? px(m.marginTop) : 0, own = fold ? top + px(m.marginBottom) : 0
+    el.style.margin = '0'
     const r = el.getBoundingClientRect()
     const x = flat && (a || p) ? a ? a.left : p!.right + gap : b.left + px(style.paddingLeft)
     const y = !flat && (a || p) ? a ? a.top : p!.bottom + gap : b.top + px(style.paddingTop)
-    el.style.left = x - r.left + 'px'; el.style.top = y - r.top + 'px'
-    el.style.margin = ''
-    const m = getComputedStyle(el), top = fold && !under ? px(m.marginTop) : 0, own = fold ? top + px(m.marginBottom) : 0
-    el.style.margin = '0'
-    if (top) el.style.top = y - r.top + top + 'px'
-    const size = under ? r.height - under : (flat ? r.width : r.height) + gap + own, mover = after ?? before
+    el.style.left = x - r.left + 'px'; el.style.top = y - r.top + top + 'px'
+    const size = (under ? r.height - under : (flat ? r.width : r.height) + gap + own) - missing, mover = after ?? before
     if (mover && (!heir || under && !flat) && !scrolls(box)) {
       const side = `margin${under ? 'Bottom' : after ? flat ? 'Left' : 'Top' : flat ? 'Right' : 'Bottom'}` as 'marginTop'
       const now = px(getComputedStyle(mover)[side])
-      // Part of the margin can disappear in the one above it.
+      // Part of the margin can disappear in the one above it. It stops there, so that it moves as long as the form.
       let lost = 0
       if (fold && side === 'marginTop') {
         mover.style.marginTop = now + size + 'px'
@@ -209,7 +219,7 @@ function vanish({ el, next, prev }: Gone, box: HTMLElement, heir?: HTMLElement):
         lost = Math.max(0, a!.top - b.top + size - (mover.getBoundingClientRect().top - box.getBoundingClientRect().top))
         mover.style.marginTop = ''
       }
-      mover.animate({ [side]: [now + size + lost + 'px', now + 'px'] }, { duration: plain ? calmly.open : time, delay: plain ? calmly.before : 0, easing: 'ease-out', fill: 'backwards' })
+      mover.animate({ [side]: [now + size + lost + 'px', now + lost + 'px'] }, { duration: plain ? calmly.open : time, delay: plain ? calmly.before : 0, easing: 'ease-out', fill: 'backwards' })
       // Without what left, there may have been less to scroll for a moment.
       const scroller = box.closest('.told, .body')
       if (scroller) scroller.scrollTop = scrolled.get(scroller) ?? scroller.scrollTop
@@ -223,7 +233,7 @@ function vanish({ el, next, prev }: Gone, box: HTMLElement, heir?: HTMLElement):
     return
   }
   const slides = fold && (!heir || !!under), height = el.offsetHeight
-  el.animate(slides ? slideOut(height, under) : { opacity: [1, 0] }, { duration: plain ? calmly.fadeOut : slides ? time : time - 40, easing: 'ease-out', fill: 'forwards' }).finished.then(end, end)
+  el.animate(slides ? slideOut(height, under, still) : { opacity: [1, 0] }, { duration: plain ? calmly.fadeOut : slides ? time : time - 40, easing: 'ease-out', fill: 'forwards' }).finished.then(end, end)
   return height
 }
 
@@ -232,13 +242,14 @@ function closeDraft(form: HTMLElement, cards: HTMLElement, button: HTMLElement) 
   const list = cards.parentElement!, row = list.parentElement!
   ghosts.add(form)
   form.inert = true
-  Object.assign(form.style, { position: 'absolute', left: '10px', top: button.offsetTop + 'px', width: cards.clientWidth - 20 + 'px' })
   list.append(form)
-  const height = form.offsetHeight, was = button.offsetHeight, more = height - was
+  const [y, missing] = halt(form, 'marginBottom')
+  Object.assign(form.style, { position: 'absolute', left: '10px', top: button.offsetTop + 'px', width: cards.clientWidth - 20 + 'px' })
+  const height = form.offsetHeight, was = button.offsetHeight, more = height - was - missing
   const end = () => form.remove(), r = getComputedStyle(row)
   // A list that fills the window doesn't get smaller.
   if (scrolls(cards) || list.offsetHeight + more > row.clientHeight - px(r.paddingTop) - px(r.paddingBottom)) return end()
-  form.animate(slideOut(height, was), { duration: time, easing: 'ease-out', fill: 'forwards' }).finished.then(end, end)
+  form.animate(slideOut(height, was, y), { duration: time, easing: 'ease-out', fill: 'forwards' }).finished.then(end, end)
   const now = px(getComputedStyle(button).marginBottom)
   button.animate({ marginBottom: [now + more + 'px', now + 'px'] }, { duration: time, easing: 'ease-out' })
 }

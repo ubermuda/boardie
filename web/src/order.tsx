@@ -22,10 +22,11 @@ export function Ordered({ class: name, all, children }: Props) {
   useEffect(() => { const el = box.current; return () => { if (el && drag.peek()?.box === el) cancel() } }, [])
   const key = (e: KeyboardEvent) => { const at = arrange.key?.(e, all); if (at) say(at) }
   return <>
-    <p class="said" role="status">{said}</p>
     <Places class={name} order={ids.join()} box={box} down={(e) => { if (all.length > 1) press(e, 'board', '') }} keys={key}>
       {all.map((b) => children(b, { 'data-board': b.id, class: b.id === id ? ' void' : '', style: id ? { order: `${ids.indexOf(b.id)}` } : {} }))}
     </Places>
+    {/* Comes last, so that the form above the boards has them right under it, to move them along with it. */}
+    <p class="said" role="status">{said}</p>
   </>
 }
 

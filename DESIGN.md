@@ -803,6 +803,8 @@ sharp corner on the faces in comments was tried and dropped.
   shown on a computer.
 - "For you" is a link in the bar, with the number of cards next to it. On a phone it is in the
   menu on the bird, with the same number. Without cards, there is no number.
+- ★ Until that number is known, the small ring is in its place.
+- That ring is as wide as a number of one digit, so the link doesn't move when the number comes.
 - ★ Cards that are done are one quiet line under the others, "4 more in Done", with a clock, like
   the line for older cards in a list. It opens and closes them.
 - ★ Closing a card that was opened from "For you" leads back to the same place on the page.

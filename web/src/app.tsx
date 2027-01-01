@@ -1,4 +1,5 @@
 import { Archive as ArchiveShape, Check, Clock, Link, RefreshCw, Snowflake, Trash, TriangleAlert, Undo2, UserRound } from 'lucide'
+import { signal } from '@preact/signals'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Page } from './bar'
 import { BoardMenu, BoardPeople, BoardScreen } from './board'
@@ -9,11 +10,12 @@ import { InHand } from './order'
 import { Me } from './me'
 import { dismiss, fresh, lines, opened, recent, show, watch } from './recap'
 import { fromCli, path, rename } from './router'
-import { boardPath, cardPath, here, installed, isCard, isID, loadBoard, loadCard, notesOf, online, run, session, settled, shownBoard, until } from './store'
+import { boardPath, cardPath, hasNotes, here, installed, isCard, isID, loadBoard, loadCard, online, run, session, settled, shownBoard, until } from './store'
 import { season, seasonal, snowing, toggleSnow } from './seasons'
 import { Switcher, Waiting } from './switcher'
 import { edge } from './theme'
 import { type Kind, shownToast } from './toast'
+import type { Release } from './types'
 import { Act, Ask, Close, Down, icon, focus, later, list, Logo, plural, question, Said, State, Wait } from './ui'
 
 const CardDialog = later(() => import('./rest').then((m) => m.CardDialog))
@@ -22,6 +24,7 @@ const ForYou = later(() => import('./rest').then((m) => m.ForYou))
 const Settings = later(() => import('./pages').then((m) => m.SettingsScreen))
 const RecapList = later(() => import('./rest').then((m) => m.RecapList))
 const Shortcuts = later(() => import('./rest').then((m) => m.Shortcuts))
+const WhatsNew = later(() => import('./rest').then((m) => m.WhatsNew))
 const Gate = later(() => import('./pages').then((m) => m.Gate))
 
 /** Gets the rest of the app while nothing else is going on. */
@@ -56,6 +59,7 @@ export function App() {
       <InHand />
       <Ask />
       <div class="newsat"><Recap board={board} /><News /></div>
+      {read.value && <WhatsNew release={read.value} close={() => { read.value = null }} />}
       <Toast />
       <Said />
     </div>
@@ -122,13 +126,17 @@ async function reload() {
   else location.reload()
 }
 
+/** The notes of the version that is installed, while somebody reads them. */
+const read = signal<Release | null>(null)
+const readNotes = async () => { read.value = await run<Release>('GET', '/updates/installed') ?? null }
+
 /** Says that the server runs another version than this page, or once that there is a new one. Reading about that counts as seen. When there is nothing to say, it can suggest a window of its own. */
 function News() {
   const { update, asks, teams } = session.value, there = path.value === '/settings/updates'
   const seen = () => { run('POST', '/updates/dismiss', { version: update!.version }); session.value = { ...session.value, update: undefined } }
   useEffect(() => { if (update && there) seen() }, [update, there])
-  const other = installed.value, notes = notesOf(other?.version)
-  if (other) return <div role="status"><div class="news"><Version /><p><b>{teams ? 'There is a new version of Boardie' : `${other.version ? `Boardie ${other.version}` : 'Another version'} is installed`}</b><span class="both">{notes && <a href={notes} target="_blank" rel="noreferrer">See what’s new</a>}<Act class="link" act={reload}>Reload this page</Act></span></p><button class="ico" onClick={() => { installed.value = null }}><Close size={14} label="Dismiss" /></button></div></div>
+  const other = installed.value
+  if (other) return <div role="status"><div class="news"><Version /><p><b>{teams ? 'There is a new version of Boardie' : `${other.version ? `Boardie ${other.version}` : 'Another version'} is installed`}</b><span class="both">{hasNotes(other.version) && <Act class="link" act={readNotes}>See what’s new</Act>}<Act class="link" act={reload}>Reload this page</Act></span></p><button class="ico" onClick={() => { installed.value = null }}><Close size={14} label="Dismiss" /></button></div></div>
   if (asks && path.value !== '/settings/people') return <div role="status"><div class="news"><Person /><p><b>{list(asks)} {asks.length > 1 ? 'ask' : 'asks'} for your OK</b><a href="/settings/people">Have a look</a></p></div></div>
   return <div role="status">{update && !there && <div class="news"><Version /><p><b>Boardie {update.version} is out</b><a href="/settings/updates">See what’s new</a></p><button class="ico" onClick={seen}><Close size={14} label="Dismiss" /></button></div>}
     {!update && suggest.value && (offer.value || apple) && path.value !== '/settings/appearance' && <div class="news"><Logo size={18} /><p><b>{title}</b><About />{offer.value && <button onClick={install}>Set it up</button>}</p><button class="ico" onClick={answered}><Close size={14} label="Dismiss" /></button></div>}</div>

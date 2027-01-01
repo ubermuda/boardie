@@ -149,6 +149,7 @@ TestWatchRemembers
 TestWatchWaitsForWriters
 TestWatchWithoutSignIn
 TestWhatIsKeptOfARequest
+TestWhatIsNewHere
 TestWhoAreYou
 TestWithoutAnAccount
 TestWorkingForAgents

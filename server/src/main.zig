@@ -415,6 +415,7 @@ pub const Route = enum {
     @"POST /me/delete",
     @"GET /updates",
     @"PATCH /updates",
+    @"GET /updates/installed",
     @"POST /updates/check",
     @"POST /updates/dismiss",
     @"GET /attachments/*/file",
@@ -1934,6 +1935,10 @@ pub const App = struct {
             .@"POST /checklists/*/items" => return change.save(Tx.createItem, .{ id, try take(m.NewText, r, body) }),
             .@"PATCH /items/*" => return change.save(Tx.updateItem, .{ id, try take(m.ItemPatch, r, body) }),
             .@"DELETE /items/*" => return change.save(Tx.deleteItem, .{id}),
+            .@"GET /updates/installed" => {
+                try signin.person(c);
+                return json(r, try c.app.updates.installed(r, actor.owner));
+            },
             .@"GET /updates", .@"PATCH /updates", .@"POST /updates/check", .@"POST /updates/dismiss" => {
                 try signin.owner(c);
                 const u = &c.app.updates;

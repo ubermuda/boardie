@@ -39,6 +39,8 @@ pub const Updates = struct {
     /// Empty when it isn't known which release this is based on.
     version: []const u8,
     asking: Io.Mutex = .init,
+    /// When GitHub last gave no answer to somebody who wanted to read what is new here.
+    failed_at: i64 = 0,
     wake: Io.Event = .unset,
 
     fn newer(x: *const Updates, latest: ?Release) bool {
@@ -86,6 +88,32 @@ pub const Updates = struct {
             to.dismissed = l.version;
         };
         return x.save(r, owner, to);
+    }
+
+    /// What is new in the version that runs here, for anybody who uses it. GitHub is only asked when that
+    /// isn't known yet, and not again within a minute, whatever it said. It isn't told which version this is.
+    pub fn installed(x: *Updates, r: R, owner: m.Id) E!Release {
+        if (x.ours((try x.state(r)).latest)) |l| return l;
+        x.asking.lockUncancelable(r.io);
+        defer x.asking.unlock(r.io);
+        const s = try x.state(r);
+        if (x.ours(s.latest)) |l| return l;
+        const now = r.now();
+        if (isRelease(x.version) and (s.checked_at == null or now.us - s.checked_at.?.us > fresh)) {
+            if (now.us - x.failed_at < fresh) return r.fail(424, "GitHub can’t be reached. Try again later.", .{});
+            const latest = x.ask(r) catch |e| {
+                x.failed_at = now.us;
+                return e;
+            };
+            _ = try x.save(r, owner, .{ .checked = .{ .latest = latest, .at = r.now() } });
+            if (x.ours(latest)) |l| return l;
+        }
+        return r.fail(404, "There are no notes for this version.", .{});
+    }
+
+    fn ours(x: *const Updates, latest: ?Release) ?Release {
+        const l = latest orelse return null;
+        return if (eql(u8, l.version, x.version) and l.notes.len > 0) l else null;
     }
 
     pub fn setDaily(x: *Updates, r: R, owner: m.Id, on: bool) E!View {

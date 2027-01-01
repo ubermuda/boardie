@@ -1755,6 +1755,38 @@ pub fn TestCheckOffline() !void {
     const msg = try owner.fails(424, "POST", checkUpdates, null);
     try expect(has(msg, "internet connection"));
 }
+
+pub fn TestWhatIsNewHere() !void {
+    var gh = Releases{};
+    const mock = try Mock.start(&gh, Releases.serve);
+    defer mock.stop();
+    const installed = updates ++ "/installed";
+    const s = try h.start(&.{ .{ "BOARDIE_RELEASES_URL", mock.url }, .{ "BOARDIE_TEST_VERSION", "0.10.0" } });
+    const owner = try s.setup();
+    // Without an answer, GitHub isn't asked again right away.
+    gh.answer.store(.forbidden, .release);
+    for (0..2) |_| try expect(has(try owner.fails(424, "GET", installed, null), "GitHub"));
+    try expect(gh.asked.load(.acquire) == 1);
+    try s.restart();
+    gh.answer.store(.first, .release);
+    const agent, _ = try s.agent(owner, "Script");
+    _ = try agent.fails(403, "GET", installed, null);
+    _ = try s.from(outside).fails(401, "GET", installed, null);
+    try expect(gh.asked.load(.acquire) == 1);
+    for (0..2) |_| {
+        const v = try get(owner, installed);
+        try equal("0.10.0", str(v, "version"));
+        try equal("Faster **boards**", str(v, "notes"));
+    }
+    try expect(gh.asked.load(.acquire) == 2);
+    // Another version, or one that somebody built, has no notes here, and doesn't get those of the latest.
+    for ([_]S{ "0.9.0", "0.10.0+3", "" }) |version| {
+        const other = try h.start(&.{ .{ "BOARDIE_RELEASES_URL", mock.url }, .{ "BOARDIE_TEST_VERSION", version }, .{ "BOARDIE_DATABASE_URL", s.database } });
+        defer other.stop();
+        _ = try (try login(other.from(outside))).fails(404, "GET", installed, null);
+    }
+    try expect(gh.asked.load(.acquire) == 2 and !gh.leaked.load(.acquire));
+}
 fn notice(c: *Client) !S {
     return str(field(try session(c), "update"), "version");
 }

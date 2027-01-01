@@ -12,7 +12,7 @@ import { Farewell } from './leaving'
 import { leave, Out, Switch } from './me'
 import { About, apple, install, offer, title } from './install'
 import { go } from './router'
-import { canEdit, loadAgents, loadPeople, online, problem, repo, run, session, setMe, shownAgents, shownPeople, track } from './store'
+import { canEdit, loadAgents, loadPeople, online, problem, run, session, setMe, shownAgents, shownPeople, track } from './store'
 import { seasonal, setSeasonal } from './seasons'
 import { setTheme, theme, type Theme } from './theme'
 import { copy, toast } from './toast'
@@ -639,6 +639,8 @@ const Appearance = () => (
 )
 
 /* Updates */
+
+const repo = 'https://github.com/ubermuda/boardie'
 
 function News() {
   const [u, set] = useState<Updates | null>(null)

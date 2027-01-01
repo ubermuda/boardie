@@ -14,6 +14,7 @@ export { RecapList } from './recaplist'
 export { snow } from './snow'
 export { Share } from './share'
 export { Shortcuts } from './shortcuts'
+export { WhatsNew } from './whatsnew'
 
 const styles = new CSSStyleSheet()
 styles.replaceSync(css)

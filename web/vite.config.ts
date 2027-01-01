@@ -19,6 +19,9 @@ const lighter: Plugin = {
       let less = fixed.reduce((all, [name, value]) => all.replaceAll('this.options.' + name, String(value)), code).replace(/,pedantic:\w+(?=\})/g, '')
         // Whether a pattern can look behind, which every browser does that knows light-dark() in style.css.
         .replace(/\(\(\w=""\)=>\{try\{return!!new RegExp\("\(\?<=1[^{}]*\}catch\{return!1\}\}\)\(\)/, 'true')
+        // markdown.tsx only replaces how tables are read. The rest are the tokenizer's own.
+        .replace(/this\.tokenizer\.(?!table\b)(\w+)===\w+\.prototype\.\1(?!\w)/g, 'true')
+        .replace(/\{pedantic:(\w+),gfm:(\w+)\}=this\.options/g, '$1=false,$2=true')
         // markdown.tsx always passes its own.
         .replace(/(this\.options=\w)\|\|\w+(?=[,}])/g, '$1')
       // What puts the parts together for any options, and an instance of that. markdown.tsx uses the parts.

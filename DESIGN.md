@@ -541,6 +541,8 @@ sharp corner on the faces in comments was tried and dropped.
   and slides back when it closes. That is so for forms, boxes in the settings, an earlier
   description, and completed checklist items. A form that takes the place of its button
   grows out of it. New ones go in `folds` in `web/src/motion.ts`.
+- What closes while it still opens goes back from where it is. It never jumps to fully open first.
+  Menus, windows, and the label of a button that opens something do the same.
 - ★ In a switch of a few short choices, the background of the chosen one slides to the next
   in 180 ms. Every such switch is `Seg` in `web/src/ui.tsx`.
 - ★ Another theme fades in over 250 ms, on the whole page at once.

@@ -17,16 +17,24 @@ const lighter: Plugin = {
       // The choices that markdown.tsx makes, so that what the others need can go.
       const fixed = Object.entries({ pedantic: false, silent: false, gfm: true, breaks: true, extensions: null, hooks: null })
       let less = fixed.reduce((all, [name, value]) => all.replaceAll('this.options.' + name, String(value)), code).replace(/,pedantic:\w+(?=\})/g, '')
+        // Whether a pattern can look behind, which every browser does that knows light-dark() in style.css.
+        .replace(/\(\(\w=""\)=>\{try\{return!!new RegExp\("\(\?<=1[^{}]*\}catch\{return!1\}\}\)\(\)/, 'true')
+        // markdown.tsx always passes its own.
+        .replace(/(this\.options=\w)\|\|\w+(?=[,}])/g, '$1')
       // What puts the parts together for any options, and an instance of that. markdown.tsx uses the parts.
       const name = (part: string) => new RegExp(`(\\w+) as ${part}\\b`).exec(code)?.[1], end = less.indexOf(`var ${name('Marked')}=class`)
       if (code.length - less.length < 400 || end < 0) throw new Error('marked is no longer built as it was. Look at what vite.config.ts leaves out.')
-      less = less.slice(0, end) + `export{${['Lexer', 'Parser', 'Renderer', 'getDefaults'].map((n) => `${name(n)} as ${n}`)}}`
-      // Patterns that nothing refers to any more. The build can't tell that making one does nothing else.
+      less = less.slice(0, end) + `export{${['Lexer', 'Parser', 'Renderer'].map((n) => `${name(n)} as ${n}`)}}`
+      // Patterns that nothing refers to any more, also those in a list of them. The build can't tell that making one does nothing else.
       for (let before = 0; before !== less.length;) {
         before = less.length
-        const gone = this.parse(less).body.flatMap((line) => line.type === 'VariableDeclaration' ? line.declarations : [])
-          .filter(({ id, init }) => id.type === 'Identifier' && init && 'end' in init && less.match(new RegExp(`(?<![\\w$.])${id.name.replace('$', '\\$')}(?![\\w$])`, 'g'))?.length === 1)
+        const all = this.parse(less).body.flatMap((line) => line.type === 'VariableDeclaration' ? line.declarations : [])
+        const once = (name: string, dot = '') => less.match(new RegExp(`(?<![\\w$${dot}])${name.replace('$', '\\$')}(?![\\w$])`, 'g'))?.length === 1
+        const gone = all.filter(({ id, init }) => id.type === 'Identifier' && init && 'end' in init && once(id.name, '.'))
         for (const { init } of gone.reverse()) less = less.slice(0, init!.start) + '0' + less.slice(init!.end)
+        if (before !== less.length) continue
+        const parts = all.flatMap(({ init }) => init?.type === 'ObjectExpression' ? init.properties : []).filter((p) => p.type === 'Property' && p.key.type === 'Identifier' && (/^pedantic./.test(p.key.name) || once(p.key.name)))
+        for (const { start, end } of parts.reverse()) less = less.slice(0, start) + less.slice(end).replace(/^,/, '')
       }
       return { code: less, map: null }
     }

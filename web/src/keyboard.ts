@@ -10,12 +10,17 @@ export function setLetters(on: boolean) {
 /** Whether somebody can be typing here. Ticking a box or attaching a file leaves the focus on an input too. */
 export const isTyping = (e: Event) => (e.target as Element).matches('textarea, input:not([type=checkbox], [type=file], [type=radio])')
 
+/** How many dialogs and menus are open. */
+export const layers = () => document.querySelectorAll('dialog[open], [role=menu]:not([inert], [inert] *)').length
 /** Whether a key can be a shortcut, and is not typed or meant for what is on top. `inside` is how many dialogs it works in. */
-const isFree = (e: KeyboardEvent, inside: number) => !isTyping(e) && document.querySelectorAll('dialog[open], [role=menu]:not([inert], [inert] *)').length <= inside
+const isFree = (e: KeyboardEvent, inside: number) => !isTyping(e) && layers() <= inside
 export const isShortcut = (e: KeyboardEvent, letter: string, inside = 0) => letters.value && e.key.toLowerCase() === letter && !e.metaKey && !e.ctrlKey && !e.altKey && isFree(e, inside)
 
 /** What the Alt key is called here. */
-export const alt = /^(Mac|iP)/.test(navigator.platform) ? 'Option' : 'Alt'
+const mac = /^(Mac|iP)/.test(navigator.platform)
+export const alt = mac ? 'Option' : 'Alt'
+/** The key for shortcuts that work everywhere. */
+export const command = mac ? { key: 'metaKey', name: '⌘' } as const : { key: 'ctrlKey', name: 'Ctrl + ' } as const
 /** For a button in an open card that Alt and this number press. */
 export const numbered = (n: number) => ({ 'data-n': n, 'aria-keyshortcuts': 'Alt+' + n })
 

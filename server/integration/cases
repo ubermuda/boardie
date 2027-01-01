@@ -43,6 +43,7 @@ TestEverybodyInvitesOne
 TestFilesOfATeamAreLimited
 TestFilesOfAnotherDatabase
 TestFilesOfOthers
+TestFindingCards
 TestFirstName
 TestFirstPasswordEndsResetLinks
 TestFirstRunAndSignIn

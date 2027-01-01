@@ -25,7 +25,7 @@ export function Neighbors({ id, board }: { id: string; board: string }) {
     const list = b.lists.find((l) => b.cards.get(l.id)!.some((c) => c.id === id))
     if (list) setWalk({ ids: b.cards.get(list.id)!.filter((c) => c.id === id || b.seen.get(list.id)!.includes(c)).map((c) => c.id), list: list.name })
   }, [has, b])
-  const { at, of, before, after } = around(has ? w!.ids : [id], id, (x) => missing.value.includes(x) || !!shownCard(x).value?.card.archivedAt)
+  const { at, of, before, after } = around(has ? w!.ids : [id], id, (x) => missing.value.includes(x) || !w?.old && !!shownCard(x).value?.card.archivedAt)
   // Both are loaded already, with their boards, so that they show at once.
   useEffect(() => { for (const x of [before, after]) if (x) until(() => loadCard(x)).then((ok) => { if (ok) loadBoard(boardOf(x)!).catch(() => {}); else missing.value = [...missing.value, x] }) }, [before, after])
   const step = (to: string | undefined, by = 0) => {

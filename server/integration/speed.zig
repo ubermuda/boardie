@@ -42,7 +42,10 @@ pub fn TestSpeedAndMemory() !void {
     const url = fmt(boards ++ "/{s}", .{str(made, "id")});
     const code = str(made, "code");
     const lists = rows(try cl.ok("GET", url, null), "lists");
-    for (0..1000) |i| _ = try cl.ok("POST", postPath(str(lists[i % 5], "id")), .{ .title = fmt("Card {d} with a title of a normal length", .{i}) });
+    // About 1 KB, so that a search has something to read.
+    const sentence = "What has to happen before this card is finished, and who knows more. ";
+    const long: S = @ptrCast(&@as([15][sentence.len]u8, @splat(sentence.*)));
+    for (0..1000) |i| _ = try cl.ok("POST", postPath(str(lists[i % 5], "id")), .{ .title = fmt("Card {d} with a title of a normal length", .{i}), .description = long });
     const all = rows(try cl.ok("GET", url, null), "cards");
     try h.expect(all.len == 1000);
     var times: [200]i64 = undefined;

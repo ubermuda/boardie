@@ -1,5 +1,5 @@
 //! Finding cards by their text. What looks for them is a backend, which only says which cards it found.
-//! Everybody else asks find below, and never a backend. See ADR-028.
+//! Everybody else asks find below, and never a backend. See ADR-030.
 const std = @import("std");
 const m = @import("model.zig");
 const rules = @import("rules.zig");

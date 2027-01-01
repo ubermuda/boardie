@@ -215,6 +215,7 @@ sharp corner on the faces in comments was tried and dropped.
 - One that only repeats what can be read there doesn't show, so a name that may be cut off
   can always have one.
 - They also show for the focus of a keyboard. A click, scrolling, or Escape hides them.
+- None shows because something moved under the pointer, see [Motion](#motion).
 - A touch screen has none, so a tooltip is never the only place for something. A button
   with only an icon still needs its label for screen readers.
 
@@ -225,6 +226,9 @@ sharp corner on the faces in comments was tried and dropped.
 - On a card in a list they are in its top right corner, over nothing else. A quick save only
   shows the tick.
 - ★ Nobody waits for them: the change itself shows right away.
+- ★ What the page still gets from the API by itself, such as a number in the bar, has a light
+  loading sign too. It is the small ring, where the answer will be, so that nothing looks
+  missing or changes without a reason.
 - The loading state is a small ring. It only appears after a quarter of a
   second, so a fast answer doesn't flicker.
 - The success state is a green tick that fades after a second. When the result
@@ -515,6 +519,15 @@ sharp corner on the faces in comments was tried and dropped.
 
 ## Motion
 
+- ★ A change of view or place is animated without anybody having to ask for it. That goes for a
+  first design and a prototype too.
+- ★ Going from one month to another in a calendar is animated. It slides in the direction
+  somebody goes.
+- ★ When a switch sorts or groups cards another way, each card moves to its new spot.
+- ★ While an animation plays, hover effects are off, tooltips included. Otherwise they flicker on
+  what passes under a pointer that stands still, such as the arrows while J and K go through
+  cards. Clicks still work. Motion that never ends, such as the dots of who is writing, doesn't
+  count.
 - ★ What expands and collapses slides open and closed. What just appears on the board or
   disappears from it, such as a new card, fades in and out.
 - What a button opens slides out from under it in 180 ms, while what is below makes room,
@@ -528,8 +541,8 @@ sharp corner on the faces in comments was tried and dropped.
 - ★ On a phone, what *Move to* and *Assign to* open is a second page of the card's menu. It
   slides in from the right and pushes the first one out, and *Back* slides them the other way.
   The menu takes the size of the new page at the same time, all in 240 ms.
-- What takes the place of something else, such as the history of a card or a text that
-  becomes a field, just changes. So do errors, and more lines at the end of a list.
+- Only a few things just change: the history that takes the place of a card, a text that becomes
+  a field, errors, and more lines at the end of a list.
 - ★ The highlight fades in and out. A new card only fades in, at its full size and in its
   place.
 - The space for it opens first, in 160 ms, and then it fades in over 320 ms. What goes
@@ -572,8 +585,9 @@ sharp corner on the faces in comments was tried and dropped.
   and what goes away can't be clicked any more.
 - No motion for a whole page except the theme, for more than four things at the same
   moment, or for a card that was just dropped. What makes room for something dragged can be
-  more than four, because it moves as one. At most eight cards glide at a time. A list that scrolls only fades, so that what you read
-  stays where it is.
+  more than four, because it moves as one. At most eight cards glide at a time, except when a
+  switch gives all of them another spot: then every card in view does. A list that scrolls only
+  fades, so that what you read stays where it is.
 - What an extra for the season draws lies over the page and takes no clicks. It can move for
   as long as it is on, because somebody turned it on. Nothing turns itself on.
 - Snow that lies on something is behind whatever covers it: menus, windows, messages, and

@@ -5,6 +5,7 @@ const m = @import("model.zig");
 const rules = @import("rules.zig");
 const store = @import("store.zig");
 const live = @import("live.zig");
+const search = @import("search.zig");
 const signs = @import("signs.zig");
 const storage = @import("storage.zig");
 const titles = @import("outside").titles;
@@ -1660,6 +1661,8 @@ pub const Boards = struct {
     most_people: u32 = 0,
     /// Names links after their pages.
     titles: titles.Titles = undefined,
+    /// Looks for cards by their text.
+    search: search.Backend = .{ .scan = .{} },
 
     /// Runs one of the changes above in a transaction, and tells who follows.
     pub fn change(b: *Boards, r: R, actor: Actor, client: []const u8, comptime f: anytype, args: anytype) E!Result(f) {
@@ -1837,7 +1840,8 @@ pub const Boards = struct {
         return .{ .seq = seq, .events = events };
     }
 
-    pub fn findCards(b: *Boards, r: R, a: Actor, on: []const u8, text: []const u8) E!m.Found {
+    /// Cards with all the words, on the boards that the actor sees. The cards of one board can come first.
+    pub fn findCards(b: *Boards, r: R, a: Actor, text: []const u8, on: []const u8, first: []const u8, archive: bool) E!m.Found {
         const small = try rules.lower(r.a, try r.line("The text to find", text, rules.max_name));
         var words: std.ArrayList([]const u8) = .empty;
         var it = std.mem.splitScalar(u8, small, ' ');
@@ -1847,9 +1851,10 @@ pub const Boards = struct {
         defer if (r.part) |p| p.give(.searches);
         const c = try b.db.read(r);
         defer b.db.done(r, c);
-        const id: ?Id = if (on.len > 0) (try findBoard(c, r, a, on)).board.id else null;
-        const cards = try store.findCards(c, r, a.person, id, try rules.json(r.a, words.items), 26);
-        return .{ .cards = cards[0..@min(cards.len, 25)], .more = cards.len > 25 };
+        var q: search.Query = .{ .person = a.person, .words = words.items, .archived = archive };
+        if (on.len > 0) q.on = (try findBoard(c, r, a, on)).board.id;
+        if (first.len > 0) q.first = (try findBoard(c, r, a, first)).board.id;
+        return b.search.find(c, r, q);
     }
 
     /// Adds a link to a card. Without a name, it gets the title of its page.

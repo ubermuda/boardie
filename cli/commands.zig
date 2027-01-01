@@ -315,7 +315,7 @@ pub const commands = [_]Command{
     \\Global Flags:
     \\      --json[=true|false]   print the API's answer as JSON
     },
-    .{ .path = "card find", .flags = "board:b", .min = 1, .max = 1, .help =
+    .{ .path = "card find", .flags = "archived? board:b", .min = 1, .max = 1, .help =
     \\Find cards by words in their title, description, comments, or checklists
     \\
     \\Usage:
@@ -325,8 +325,9 @@ pub const commands = [_]Command{
     \\  boardie card find "login safari"
     \\
     \\Flags:
-    \\  -b, --board string        the board, by code, name, ID or link (default: BOARDIE_BOARD, or look on all)
-    \\  -h, --help[=true|false]   help for find
+    \\      --archived[=true|false]   only cards in the archive
+    \\  -b, --board string            the board, by code, name, ID or link (default: BOARDIE_BOARD, or look on all)
+    \\  -h, --help[=true|false]       help for find
     \\
     \\Global Flags:
     \\      --json[=true|false]   print the API's answer as JSON

@@ -167,7 +167,8 @@ boardie card delete "Fix login" --yes
   it, or with `--stop`. It isn't saved. `watch` doesn't print it, and the API's live updates
   leave it out for the key that shows it, so check it in the app or with another key.
 - `card find` looks for all the words in titles, descriptions, comments, and checklists,
-  and shows at most 25 cards. It leaves out the archive.
+  and shows at most 25 cards. It says how many more are in the archive, and `--archived`
+  shows those.
 - Deleting is for good and asks first. Without a terminal to ask on, it needs `--yes`.
   Boards, lists, and cards have to be archived first.
 - `--json` prints what the API answered.

@@ -5,6 +5,7 @@ const Io = std.Io;
 const m = @import("model.zig");
 const rules = @import("rules.zig");
 const db = @import("db.zig");
+const Query = @import("search.zig").Query;
 
 pub const Connection = db.Connection;
 const Blob = db.Blob;
@@ -512,26 +513,124 @@ pub fn descriptions(c: C, r: R, in: Id) E![]m.Description {
     return c.all(r, m.Description, "SELECT id, description FROM cards WHERE list_id = ?1 AND archived_at IS NULL AND description <> ''", .{in});
 }
 
-pub fn findCards(c: C, r: R, person: Id, on: ?Id, words: []const u8, limit: i64) E![]m.FoundCard {
-    return c.all(r, m.FoundCard, .{ .sqlite = "SELECT " ++ card_columns ++
-        \\, l.name, b.name FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id JOIN board_people p ON p.board_id = c.board_id
-    ++ card_assignee ++
-        \\WHERE p.person_id = ?1 AND (?2 IS NULL OR c.board_id = ?2) AND c.archived_at IS NULL AND l.archived_at IS NULL AND b.archived_at IS NULL
-        \\  AND NOT EXISTS (SELECT 1 FROM json_each(?3) w
-        \\    WHERE instr(fold(c.title), w.value) = 0 AND instr(fold(c.description), w.value) = 0
-        \\      AND NOT EXISTS (SELECT 1 FROM comments m WHERE m.card_id = c.id AND instr(fold(m.text), w.value) > 0)
-        \\      AND NOT EXISTS (SELECT 1 FROM checklist_items i WHERE i.card_id = c.id AND instr(fold(i.text), w.value) > 0))
-        \\ORDER BY EXISTS (SELECT 1 FROM json_each(?3) w WHERE instr(fold(c.title), w.value) = 0), c.created_at DESC, c.id LIMIT ?4
-    , .postgres = "SELECT " ++ card_columns ++
-        \\, l.name, b.name FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id JOIN board_people p ON p.board_id = c.board_id
-    ++ card_assignee ++
-        \\WHERE p.person_id = $1 AND ($2::uuid IS NULL OR c.board_id = $2) AND c.archived_at IS NULL AND l.archived_at IS NULL AND b.archived_at IS NULL
-        \\  AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text($3::jsonb) AS w(word)
-        \\    WHERE strpos(lower(c.title), w.word) = 0 AND strpos(lower(c.description), w.word) = 0
-        \\      AND NOT EXISTS (SELECT 1 FROM comments m WHERE m.card_id = c.id AND strpos(lower(m.text), w.word) > 0)
-        \\      AND NOT EXISTS (SELECT 1 FROM checklist_items i WHERE i.card_id = c.id AND strpos(lower(i.text), w.word) > 0))
-        \\ORDER BY EXISTS (SELECT 1 FROM jsonb_array_elements_text($3::jsonb) AS w(word) WHERE strpos(lower(c.title), w.word) = 0), c.created_at DESC, c.id LIMIT $4
-    }, .{ person, on, words, limit });
+/// How a query of search is written for a database. Which cards there are comes before reading their texts, so
+/// that what others have doesn't slow it down: SQLite takes the tables in this order.
+const scanning = struct {
+    const cards_seen = " WHERE p.person_id = ?1 AND ({s} IS NULL OR c.board_id = ?2) AND b.archived_at IS NULL AND (c.archived_at IS NOT NULL OR l.archived_at IS NOT NULL) = ?4";
+
+    fn sqlite(comptime start: []const u8, comptime end: []const u8) [:0]const u8 {
+        const code = "lower(b.code || '-' || c.number)";
+        return std.fmt.comptimePrint(start ++ " FROM board_people p CROSS JOIN boards b ON b.id = p.board_id CROSS JOIN lists l ON l.board_id = b.id CROSS JOIN cards c ON c.list_id = l.id" ++ cards_seen, .{"?2"}) ++
+            " AND NOT EXISTS (SELECT 1 FROM json_each(?3) w WHERE NOT has(c.title, w.value) AND NOT has(c.description, w.value) AND " ++ code ++ " <> w.value" ++
+            " AND NOT EXISTS (SELECT 1 FROM comments m WHERE m.card_id = c.id AND has(m.text, w.value))" ++
+            " AND NOT EXISTS (SELECT 1 FROM checklist_items i WHERE i.card_id = c.id AND has(i.text, w.value)))" ++ end;
+    }
+
+    fn postgres(comptime start: []const u8, comptime end: []const u8) [:0]const u8 {
+        return db.post(std.fmt.comptimePrint("WITH n AS MATERIALIZED (SELECT c.id, lower(b.code || '-' || c.number) AS code FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id JOIN board_people p ON p.board_id = c.board_id" ++ cards_seen ++ ") ", .{"?2::uuid"}) ++
+            start ++ " FROM n JOIN cards c ON c.id = n.id WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(?3::jsonb) AS w(value) WHERE NOT " ++ has("c.title") ++ " AND NOT " ++ has("c.description") ++ " AND n.code <> w.value" ++
+            " AND NOT EXISTS (SELECT 1 FROM comments m WHERE m.card_id = c.id AND " ++ has("m.text") ++ ")" ++
+            " AND NOT EXISTS (SELECT 1 FROM checklist_items i WHERE i.card_id = c.id AND " ++ has("i.text") ++ "))" ++ end);
+    }
+
+    /// Making only A to Z small is 3 times faster, and enough for a text that has nothing else.
+    fn has(comptime text: []const u8) []const u8 {
+        return "(strpos(lower(" ++ text ++ " COLLATE \"C\"), w.value) > 0 OR (octet_length(" ++ text ++ ") <> length(" ++ text ++ ") AND strpos(lower(" ++ text ++ "), w.value) > 0))";
+    }
+};
+
+/// The cards that search found, as somebody sees them, in no order.
+pub fn foundCards(c: C, r: R, person: Id, ids: []const u8, archive: bool) E![]m.FoundCard {
+    const Row = struct {
+        id: Id,
+        code: []const u8,
+        boardId: Id,
+        listId: Id,
+        title: []const u8,
+        position: []const u8,
+        hasDescription: bool,
+        itemsDone: i64,
+        itemsTotal: i64,
+        comments: i64,
+        attachments: i64,
+        assignee: ?m.ActorRef,
+        createdAt: m.Time,
+        inListSince: m.Time,
+        assignedAt: ?m.Time,
+        archivedAt: ?m.Time,
+        due: ?[]const u8,
+        listName: []const u8,
+        boardName: []const u8,
+        listColor: []const u8,
+    };
+    const from = "SELECT " ++ card_columns ++ ", l.name, b.name, l.color FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id JOIN board_people p ON p.board_id = c.board_id" ++ card_assignee ++
+        "WHERE p.person_id = ?1 AND b.archived_at IS NULL AND (c.archived_at IS NOT NULL OR l.archived_at IS NOT NULL) = ?3 AND c.id ";
+    const rows = try c.all(r, Row, comptime .{
+        .sqlite = from ++ "IN (SELECT value FROM json_each(?2))",
+        .postgres = db.post(from ++ "= ANY(ARRAY(SELECT jsonb_array_elements_text($2::jsonb)::uuid))"),
+    }, .{ person, ids, archive });
+    const out = try r.a.alloc(m.FoundCard, rows.len);
+    for (rows, out) |x, *o| {
+        o.found = null;
+        inline for (comptime std.meta.fieldNames(Row)) |name| @field(o, name) = @field(x, name);
+    }
+    return out;
+}
+
+pub const Scanned = struct { id: Id, title: []const u8 };
+
+pub fn scanCards(c: C, r: R, q: Query, words: []const u8) E![]Scanned {
+    return c.all(r, Scanned, comptime .{
+        .sqlite = scanning.sqlite("SELECT c.id, c.title", " ORDER BY c.board_id IS NOT ?5, EXISTS (SELECT 1 FROM json_each(?3) w WHERE NOT has(c.title, w.value) AND lower(b.code || '-' || c.number) <> w.value), c.created_at DESC, c.id LIMIT ?6"),
+        .postgres = scanning.postgres("SELECT c.id, c.title", " ORDER BY c.board_id IS DISTINCT FROM ?5::uuid, EXISTS (SELECT 1 FROM jsonb_array_elements_text(?3::jsonb) AS w(value) WHERE strpos(lower(c.title), w.value) = 0 AND n.code <> w.value), c.created_at DESC, c.id LIMIT ?6"),
+    }, .{ q.person, q.on, words, q.archived, q.first, q.limit });
+}
+
+pub fn scanCount(c: C, r: R, q: Query, words: []const u8) E!i64 {
+    return c.one(r, "card", i64, comptime .{
+        .sqlite = scanning.sqlite("SELECT count(*)", ""),
+        .postgres = scanning.postgres("SELECT count(*)", ""),
+    }, .{ q.person, q.on, words, q.archived });
+}
+
+/// The texts of a card with a word that its title doesn't have: some of each, from a bit before the word.
+/// at is the character where the word starts, or 0 when there is none.
+pub const TextsOf = struct {
+    id: Id,
+    description: []const u8,
+    description_at: i64,
+    item: []const u8,
+    item_at: i64,
+    comment: []const u8,
+    comment_at: i64,
+    author: ?m.ActorRef,
+
+    /// How many characters come before the word, and how many there are in all.
+    pub const before = 200;
+    pub const most = 600;
+};
+
+pub fn scanTexts(c: C, r: R, cards_json: []const u8, words: []const u8) E![]TextsOf {
+    const Sql = struct {
+        fn write(comptime in: []const u8, comptime fold: []const u8, comptime each: []const u8, comptime ids: []const u8) [:0]const u8 {
+            const at = struct {
+                fn at(comptime text: []const u8) []const u8 {
+                    return "(SELECT min(" ++ in ++ "(" ++ fold ++ "(" ++ text ++ "), w.value)) FROM " ++ each ++ " WHERE " ++ in ++ "(" ++ fold ++ "(" ++ text ++ "), w.value) > 0 AND " ++ in ++ "(" ++ fold ++ "(c.title), w.value) = 0)";
+                }
+                fn part(comptime text: []const u8) []const u8 {
+                    return std.fmt.comptimePrint("coalesce(substr({s}, CASE WHEN {s} > {d} THEN {s} - {d} ELSE 1 END, {d}), ''), coalesce({s}, 0)", .{ text, at(text), TextsOf.before, at(text), TextsOf.before, TextsOf.most, at(text) });
+                }
+            };
+            return "SELECT c.id, " ++ at.part("c.description") ++ ", " ++ at.part("i.text") ++ ", " ++ at.part("m.text") ++ ", " ++ author_columns ++
+                " FROM cards c LEFT JOIN checklist_items i ON i.id = (SELECT x.id FROM checklist_items x JOIN checklists k ON k.id = x.checklist_id WHERE x.card_id = c.id AND " ++ at.at("x.text") ++ " > 0 ORDER BY k.position, k.id, x.position, x.id LIMIT 1)" ++
+                " LEFT JOIN comments m ON m.id = (SELECT x.id FROM comments x WHERE x.card_id = c.id AND " ++ at.at("x.text") ++ " > 0 ORDER BY x.created_at DESC, x.id DESC LIMIT 1)" ++
+                " LEFT JOIN people p ON p.id = m.author_person WHERE c.id " ++ ids;
+        }
+    };
+    return c.all(r, TextsOf, comptime .{
+        .sqlite = Sql.write("instr", "fold", "json_each(?2) w", "IN (SELECT value FROM json_each(?1))"),
+        .postgres = db.post(Sql.write("strpos", "lower", "jsonb_array_elements_text($2::jsonb) AS w(value)", "= ANY(ARRAY(SELECT jsonb_array_elements_text($1::jsonb)::uuid))")),
+    }, .{ cards_json, words });
 }
 
 /// What a person, or an agent or script, has on the boards that somebody sees, with the last comment. In a

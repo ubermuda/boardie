@@ -89,11 +89,12 @@ pub fn boards(v: V) !void {
 }
 pub fn matches(v: V) !void {
     if (c.json) return c.print(v);
-    if (rows(v, "cards").len == 0) return line("No card has that.", .{});
+    if (rows(v, "cards").len == 0) try line("No card has that.", .{});
     var t = Table{};
     for (rows(v, "cards")) |x| try t.add(&.{ str(x, "code"), str(x, "title"), cat(&.{ "in ", str(x, "listName"), " on ", str(x, "boardName") }) });
     try t.print();
     if (c.yes(v, "more")) try line("There are more. Use more words to find them.", .{});
+    if (field(v, "archived") != .null) try line("The archive has {d}. Add --archived to see {s}.", .{ num(v, "archived"), if (num(v, "archived") == 1) "it" else "them" });
 }
 pub fn assigned(v: V) !void {
     if (c.json) return c.print(v);

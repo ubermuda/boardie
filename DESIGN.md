@@ -852,6 +852,27 @@ sharp corner on the faces in comments was tried and dropped.
   being dragged. Each icon has a handle, its name, and a switch. With the keyboard, the arrow
   keys on a handle move it.
 
+## Search
+
+- ★ `/` opens it, and ⌘K or Ctrl+K, also while typing and in an open card. The button is a
+  magnifier in the bar: before the links on a computer, and next to the face on a phone.
+- ★ Closing a card that was opened from it leads back to the search as it was, with the same
+  words, in the same place. Esc once more closes the search. In that card, J and K go through the
+  results, and the one that was open last is then selected.
+- ★ Each result is a card of its own on gray, because lines of text looked alike. Results are
+  under the name of their board, the current one first, with their list at the right as in
+  "For you".
+- Under the title is where the words were found, in one line, unless the title has all of them.
+  An icon says if it is the description or a checklist, and a comment has its face and name.
+- Found words have a gray background. They aren't bold or in color, which the selection, the
+  lists, and the boards already use.
+- Results come while somebody types, and the old ones stay until then. The arrow keys select
+  and Enter opens, without leaving the field.
+- "1 more in the archive" shows archived cards at the end, with an outline and gray titles.
+- Opening it again has the last words, selected, so that typing replaces them.
+- On a phone it fills the screen, with the field at the bottom, where the bar was.
+- It looks on all boards. Showing less of one board is something else, and doesn't belong here.
+
 ## For you
 
 - ★ "For you" has a part for each board, in the order of the boards, with a dot in the board's

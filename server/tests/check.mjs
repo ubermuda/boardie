@@ -208,6 +208,8 @@ async function run(name, port) {
       assert.equal(h['content-disposition'], filename(new Date(at).toISOString()))
       if (fixture) h['content-disposition'] = filename(fixture.recordedAt)
     }
+    // What a search says since then: how the list looks, where the words are, and how many are in the archive.
+    if (path.startsWith('/api/v1/cards?') && r.json?.cards) { delete r.json.archived; for (const c of r.json.cards) { delete c.found; assert.ok(c.listColor); delete c.listColor } }
     // What is wrong with a body that doesn't fit is worded by a library.
     const worded = r.status >= 400 && r.json?.errors
     log.push(plain(seen, JSON.stringify({ call: `${method} ${asked} ${JSON.stringify(body)?.slice(0, 200) ?? ''}`, status: r.status, h, json: worded ? 'errors' : sorted(r.json), boot: boot ? sorted(JSON.parse(boot[1])) : undefined, page: r.json ? undefined : archive ? JSON.stringify(archive).replace(/(picture\\": ?\\")[\w-]{12}/g, '$1KEY') : r.text.replace(boot?.[0], '').replaceAll(String(port), 'PORT') }).replaceAll(last.code || 'no code yet', 'CODE').replaceAll(`localhost:${port}`, 'HOST')))

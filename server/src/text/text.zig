@@ -76,6 +76,75 @@ pub fn upper(a: Allocator, s: []const u8) Allocator.Error![]const u8 {
     return cased(a, s, towupper);
 }
 
+/// Whether a text has a word that is in small letters already. Almost all texts are read only once, and not copied.
+pub fn has(a: Allocator, s: []const u8, word: []const u8) Allocator.Error!bool {
+    if (word.len == 0) return true;
+    const plain = for (word) |c| {
+        if (c >= 0x80) break false;
+    } else true;
+    if (plain) {
+        if (hasPlain(s, word)) return true;
+        // Only these two have a small letter that is in ASCII.
+        const odd = std.mem.findAny(u8, word, "ik") != null and !isPlain(s) and (std.mem.find(u8, s, "\u{130}") != null or std.mem.find(u8, s, "\u{212a}") != null);
+        if (!odd) return false;
+    } else if (isPlain(s)) return false;
+    var arena: std.heap.ArenaAllocator = .init(a);
+    defer arena.deinit();
+    return std.mem.find(u8, try lower(arena.allocator(), s), word) != null;
+}
+
+const Block = @Vector(32, u8);
+
+fn isPlain(s: []const u8) bool {
+    var i: usize = 0;
+    while (i + 32 <= s.len) : (i += 32) if (@reduce(.Or, @as(Block, s[i..][0..32].*)) >= 0x80) return false;
+    for (s[i..]) |c| if (c >= 0x80) return false;
+    return true;
+}
+
+/// Looks at 32 places at once for the first and the last letter, large or small, and then at what is between them.
+fn hasPlain(s: []const u8, word: []const u8) bool {
+    if (word.len > s.len) return false;
+    const first = [2]Block{ @splat(word[0]), @splat(std.ascii.toUpper(word[0])) };
+    const end = word.len - 1;
+    const last = [2]Block{ @splat(word[end]), @splat(std.ascii.toUpper(word[end])) };
+    var i: usize = 0;
+    while (i + end + 32 <= s.len) : (i += 32) {
+        const x: Block = s[i..][0..32].*;
+        const y: Block = s[i + end ..][0..32].*;
+        var at: u32 = (bits(x == first[0]) | bits(x == first[1])) & (bits(y == last[0]) | bits(y == last[1]));
+        while (at != 0) : (at &= at - 1) if (std.ascii.eqlIgnoreCase(s[i + @ctz(at) ..][0..word.len], word)) return true;
+    }
+    while (i + word.len <= s.len) : (i += 1) if (std.ascii.eqlIgnoreCase(s[i..][0..word.len], word)) return true;
+    return false;
+}
+
+fn bits(v: @Vector(32, bool)) u32 {
+    return @bitCast(v);
+}
+
+test has {
+    var random: std.Random.DefaultPrng = .init(7);
+    const r = random.random();
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const letters = "abAB k\n";
+    var buffer: [200]u8 = undefined;
+    for (0..20_000) |_| {
+        const s = buffer[0..r.uintLessThan(usize, buffer.len)];
+        for (s) |*c| c.* = letters[r.uintLessThan(usize, letters.len)];
+        if (s.len > 3 and r.boolean()) s[s.len / 2 ..][0..2].* = "\u{130}".*;
+        var word: [6]u8 = undefined;
+        const w = word[0..r.intRangeAtMost(usize, 1, 6)];
+        for (w) |*c| c.* = "abki"[r.uintLessThan(usize, 4)];
+        _ = arena.reset(.retain_capacity);
+        const small = try lower(arena.allocator(), s);
+        try std.testing.expectEqual(std.mem.find(u8, small, w) != null, try has(std.testing.allocator, s, w));
+    }
+    try std.testing.expect(!try has(std.testing.allocator, "cafe", "\u{e9}"));
+    try std.testing.expect(try has(std.testing.allocator, "caf\u{e9}", "\u{e9}"));
+}
+
 /// Keeps names readable inside a history line.
 pub fn short(a: Allocator, s: []const u8) Allocator.Error![]const u8 {
     if (nth(s, 80) == null) return s;

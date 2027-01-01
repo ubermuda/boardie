@@ -169,7 +169,7 @@ fn lists() !void {
 fn cards() !void {
     if (is("card find")) {
         const board = if (c.board.len == 0) "" else cat(&.{ "&board=", (try find.board(c.board)).id });
-        return show.matches(try api.get(cat(&.{ "/cards?text=", api.escape(arg()), board })));
+        return show.matches(try api.get(cat(&.{ "/cards?text=", api.escape(arg()), board, if (c.flag("archived")) "&archived=true" else "" })));
     }
     if (is("card assigned")) return show.assigned(try api.get(if (c.flag("person")) "/cards/assigned?person=true" else "/cards/assigned"));
     var body = c.object();

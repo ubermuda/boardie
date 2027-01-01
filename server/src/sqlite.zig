@@ -34,6 +34,7 @@ const c = struct {
     extern fn sqlite3_value_text(v: *Value) ?[*]const u8;
     extern fn sqlite3_value_bytes(v: *Value) c_int;
     extern fn sqlite3_result_text(x: *Context, v: [*]const u8, len: c_int, free: isize) void;
+    extern fn sqlite3_result_int(x: *Context, v: c_int) void;
     extern fn sqlite3_result_error_nomem(x: *Context) void;
 
     const Db = opaque {};
@@ -125,6 +126,7 @@ pub const Connection = struct {
         if (!write and c.sqlite3_exec(db.?, "PRAGMA query_only=ON", null, null, null) != 0) return error.Closed;
         // Text in UTF-8, and the same answer for the same text.
         if (c.sqlite3_create_function_v2(db.?, "fold", 1, 1 | 0x800, null, fold, null, null, null) != 0) return error.Closed;
+        if (c.sqlite3_create_function_v2(db.?, "has", 2, 1 | 0x800, null, has, null, null, null) != 0) return error.Closed;
         return .{ .db = db.?, .gpa = gpa };
     }
 
@@ -320,6 +322,17 @@ fn fold(x: *c.Context, _: c_int, args: [*]*c.Value) callconv(.c) void {
     const out = rules.lower(arena.allocator(), text) catch return c.sqlite3_result_error_nomem(x);
     // SQLite makes its own copy.
     c.sqlite3_result_text(x, out.ptr, @intCast(out.len), -1);
+}
+
+/// Whether a text has a word that is in small letters: instr(fold(text), word) > 0, and many times faster.
+fn has(x: *c.Context, _: c_int, args: [*]*c.Value) callconv(.c) void {
+    if (c.sqlite3_value_type(args[0]) == c.null_type) return c.sqlite3_result_int(x, 0);
+    const p = c.sqlite3_value_text(args[0]) orelse return c.sqlite3_result_error_nomem(x);
+    const text = p[0..@intCast(c.sqlite3_value_bytes(args[0]))];
+    const q = c.sqlite3_value_text(args[1]) orelse return c.sqlite3_result_error_nomem(x);
+    const word = q[0..@intCast(c.sqlite3_value_bytes(args[1]))];
+    const yes = rules.has(std.heap.smp_allocator, text, word) catch return c.sqlite3_result_error_nomem(x);
+    c.sqlite3_result_int(x, @intFromBool(yes));
 }
 
 test "text when there is no memory for it" {

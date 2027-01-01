@@ -12,8 +12,8 @@ export function view(file: string) {
   viewing.value = file
 }
 
-/** The cards that an open card is one of, in the order they had when the first was opened, and the name of their list. Without one they are from For you. It is in the history, so a reload keeps it. */
-export interface Walk { ids: string[]; list?: string }
+/** The cards that an open card is one of, in the order they had when the first was opened, and the name of their list. Without one they are from For you. Search can also have `old` cards, from the archive. It is in the history, so a reload keeps it. */
+export interface Walk { ids: string[]; list?: string; old?: boolean }
 export const walk = signal<Walk | undefined>(typeof history === 'undefined' ? undefined : history.state?.walk)
 export function setWalk(w: Walk) {
   history.replaceState({ ...history.state, walk: w }, '')

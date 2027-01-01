@@ -1851,6 +1851,77 @@ pub fn TestAssigning() !void {
     try a.check("nobody");
 }
 
+/// What a search finds, where it says the words are, what is in the archive, and what others don't see.
+pub fn TestFindingCards() !void {
+    const owner, const linda = try neighbors();
+    const find = "/api/v1/cards?text=";
+    const home = try owner.ok("POST", boards, .{ .name = "Home", .code = "HOME" });
+    const work = try owner.ok("POST", boards, .{ .name = "Work", .code = "WORK" });
+    const in = try get(owner, boards ++ "/HOME");
+    const out = try get(owner, boards ++ "/WORK");
+    const to = path(lists, lid(in, 0), "/cards");
+    const roof = try owner.ok("POST", to, .{ .title = "Fix the Roof", .description = "## Plan\n\nFirst call **everybody** who knows about this, and then buy\n\n- [TILES](https://example.com/shop) for it" });
+    const shed = try owner.ok("POST", to, .{ .title = "Shed", .description = "A new one" });
+    const late = try owner.ok("POST", path(lists, lid(out, 0), "/cards"), .{ .title = "Roof tiles, \u{c9}mile" });
+    const steps = try owner.ok("POST", cat(cat(cards, id(shed)), "/checklists"), .{ .name = "Steps" });
+    _ = try owner.ok("POST", path("/api/v1/checklists/", id(steps), "/items"), .{ .text = "Measure the floor" });
+    _ = try owner.ok("POST", cat(cat(cards, id(shed)), "/comments"), .{ .text = "No tiles on `this` roof" });
+
+    // All words in the title is best, and the board that was asked for still comes first.
+    var found = rows(try get(owner, find ++ "ROOF+tile"), "cards");
+    try expect(found.len == 3);
+    try equal("WORK-1", str(found[0], "code"));
+    try expect(field(found[0], "found") == .null);
+    try equal("HOME-2", str(found[1], "code"));
+    try expect(str(found[0], "listColor").len > 0);
+    found = rows(try get(owner, find ++ "roof+tiles&first=home"), "cards");
+    try equal("HOME-2", str(found[0], "code"));
+    try equal("WORK-1", str(found[2], "code"));
+    const comment = field(found[0], "found");
+    try equal("comment", str(comment, "in"));
+    try equal("No tiles on this roof", str(comment, "text"));
+    try equal("Sam", str(field(comment, "author"), "name"));
+    const description = field(found[1], "found");
+    try equal("description", str(description, "in"));
+    try equal("\u{2026} this, and then buy TILES for it", str(description, "text"));
+    try expect(field(description, "author") == .null);
+    const item = field(rows(try get(owner, find ++ "floor"), "cards")[0], "found");
+    try equal("item", str(item, "in"));
+    try equal("Measure the floor", str(item, "text"));
+
+    try expect(rows(try get(owner, find ++ "%C3%A9mile"), "cards").len == 1);
+    try expect(rows(try get(owner, find ++ "emile"), "cards").len == 0);
+    try expect(rows(try get(owner, find ++ "roof+nowhere"), "cards").len == 0);
+    for ([_]S{ "100%25", "_", "%22", "%5C" }) |odd| try expect(rows(try get(owner, cat(find, odd)), "cards").len == 0);
+    // A whole code finds its card, and half of one nothing.
+    try equal(id(shed), id(rows(try get(owner, find ++ "home-2"), "cards")[0]));
+    try expect(rows(try get(owner, find ++ "home-"), "cards").len == 0);
+
+    // The archive has archived cards, and all cards of an archived list, but not those of an archived board.
+    _ = try owner.ok("POST", cat(cat(cards, id(roof)), "/archive"), null);
+    _ = try owner.ok("POST", path(lists, lid(out, 0), "/archive"), null);
+    var answer = try get(owner, find ++ "roof+tiles");
+    try expect(rows(answer, "cards").len == 1 and num(answer, "archived") == 2);
+    answer = try get(owner, find ++ "roof+tiles&archived=true&first=HOME");
+    try expect(rows(answer, "cards").len == 2 and field(answer, "archived") == .null);
+    try equal(id(roof), id(rows(answer, "cards")[0]));
+    try equal(id(late), id(rows(answer, "cards")[1]));
+    try expect(num(try get(owner, find ++ "roof+tiles&board=WORK"), "archived") == 1);
+    _ = try owner.ok("POST", path(boards ++ "/", id(work), "/archive"), null);
+    try expect(num(try get(owner, find ++ "roof+tiles"), "archived") == 1);
+    _ = try owner.fails(422, "GET", find ++ "roof&archived=perhaps", null);
+    _ = try owner.fails(404, "GET", find ++ "roof&first=NOPE", null);
+
+    // Somebody else finds nothing, not even how many there are, until the board is shared with them.
+    const person = try personId(linda);
+    answer = try get(linda, find ++ "roof");
+    try expect(rows(answer, "cards").len == 0 and field(answer, "archived") == .null);
+    _ = try linda.fails(404, "GET", find ++ "roof&first=HOME", null);
+    _ = try owner.ok("PUT", path(boards ++ "/", id(home), cat("/people/", person)), .{ .role = "read" });
+    answer = try get(linda, find ++ "roof");
+    try expect(rows(answer, "cards").len == 1 and num(answer, "archived") == 1);
+}
+
 pub fn TestDueDates() !void {
     const owner, const linda = try neighbors();
     const s = owner.server;

@@ -1866,7 +1866,7 @@ pub const App = struct {
             .@"GET /cards" => {
                 const text = try q.get(r.a, "text");
                 if (text.len == 0) return r.unfit(422, "required query parameter is missing");
-                return json(r, try b.findCards(r, actor, try q.get(r.a, "board"), text));
+                return json(r, try b.findCards(r, actor, text, try q.get(r.a, "board"), try q.get(r.a, "first"), try yesOrNo(q, r, "archived")));
             },
             .@"GET /cards/assigned" => {
                 const person = try yesOrNo(q, r, "person");

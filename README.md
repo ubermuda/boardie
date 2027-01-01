@@ -37,6 +37,7 @@ to do those well:
 - Due dates, which a card shows once they are soon or late
 - A page with every card that is assigned to you, from all your boards, by board or by date
 - You choose which icons the cards on a board show, and in which order
+- Search on all your boards, in titles, descriptions, comments, and checklists
 - Short codes and links for boards and cards, such as `HOME-42`
 - List colors, card limits, and collapsible lists
 - Lists that show only their last cards, such as those of the last 7 days

@@ -197,6 +197,7 @@ pub fn parseId(a: Allocator, given: []const u8) Allocator.Error!?[]const u8 {
 pub const trim = @import("text").trim;
 pub const joined = @import("text").joined;
 pub const lower = @import("text").lower;
+pub const has = @import("text").has;
 pub const upper = @import("text").upper;
 pub const short = @import("text").short;
 pub const atMost = @import("text").atMost;
@@ -784,6 +785,29 @@ pub fn excerpt(a: Allocator, whole: []const u8, most: usize) Allocator.Error![]c
     return out;
 }
 
+/// An excerpt that starts shortly before the first of some words, which are in small letters. cut says that the
+/// text itself is from the middle of a longer one.
+pub fn partWith(a: Allocator, text: []const u8, words: []const []const u8, cut: bool) Allocator.Error![]const u8 {
+    const whole = try excerpt(a, text, max_read);
+    const small = try lower(a, whole);
+    var at: usize = small.len;
+    for (words) |w| at = @min(at, std.mem.find(u8, small, w) orelse continue);
+    // Only in the address of a link, for example.
+    if (at == small.len) at = 0;
+    // A small letter can have another length.
+    const n = std.unicode.utf8CountCodepoints(small[0..at]) catch 0;
+    var start: usize = 0;
+    if (n > 30 or cut) {
+        const end = nth(whole, n) orelse whole.len;
+        start = nth(whole, n -| 24) orelse 0;
+        // Whole words, unless one is that long.
+        start = if (std.mem.findScalar(u8, whole[start..end], ' ')) |i| start + i + 1 else end;
+    }
+    const rest = whole[start..];
+    const end = nth(rest, max_excerpt) orelse rest.len;
+    return std.mem.concat(a, u8, &.{ if (start > 0 or cut) "… " else "", if (end < rest.len) std.mem.trimEnd(u8, rest[0..end], " ,.;:") else rest, if (end < rest.len) "…" else "" });
+}
+
 /// An excerpt that starts at the first thing that is new in a text.
 pub fn changedPart(a: Allocator, was: []const u8, now: []const u8) Allocator.Error![]const u8 {
     var start = std.mem.findDiff(u8, was, now) orelse return "";
@@ -914,4 +938,23 @@ test excerpt {
         .{ "#no title, ![img](a) [not](a link)", "#no title, img [not](a link)" },
     };
     for (cases) |c| try std.testing.expectEqualStrings(c[1], try excerpt(a, c[0], max_excerpt));
+}
+
+test partWith {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const cases = [_]struct { []const u8, []const u8, bool, []const u8 }{
+        .{ "Some **Tiles**, for the roof", "tiles", false, "Some Tiles, for the roof" },
+        .{ "- A long text that says a lot before it gets to the\n- TILES at last", "tiles", false, "… before it gets to the TILES at last" },
+        .{ "ongword and tiles", "tiles", true, "… and tiles" },
+        .{ "tiles", "tiles", true, "… tiles" },
+        .{ "[Shop](https://x.y/tiles)", "tiles", false, "Shop" },
+        .{ "İİİİİİİİİİİİİİİİİİİİİİİİİİİİİİİİİİİİİİİİ é tiles", "é", false, "… é tiles" },
+        .{ "", "tiles", false, "" },
+    };
+    for (cases) |c| try std.testing.expectEqualStrings(c[3], try partWith(a, c[0], &.{c[1]}, c[2]));
+    var many: [60][6]u8 = @splat("tiles ".*);
+    const long = try partWith(a, @ptrCast(&many), &.{"tiles"}, false);
+    try std.testing.expect(std.mem.endsWith(u8, long, "…") and long.len < max_excerpt + 4);
 }

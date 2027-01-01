@@ -340,7 +340,7 @@ export interface paths {
         };
         /**
          * Find cards
-         * @description Cards that have every word somewhere: in the title, the description, a comment, or a checklist. At most 25, and nothing from the archive.
+         * @description Cards that have every word somewhere: in the title, the description, a comment, or a checklist. The code of a card finds it too. At most 25.
          */
         get: operations["find-cards"];
         put?: never;
@@ -2205,7 +2205,12 @@ export interface components {
             email: string;
         };
         Found: {
-            /** @description Those with all words in the title first, then the newest first */
+            /**
+             * Format: int64
+             * @description How many others there are in the archive. Left out when there are none, and when archived was asked for
+             */
+            archived?: number;
+            /** @description Those of the board given as first come first. Then those with all words in the title, and the newest */
             cards: components["schemas"]["FoundCard"][];
             /** @description True when there are others, which more words can bring up */
             more: boolean;
@@ -2235,6 +2240,8 @@ export interface components {
              * @description A day without a time, such as 2027-01-15. Left out when there is none
              */
             due?: string;
+            /** @description Where a word is that the title doesn’t have. Left out when the title has them all */
+            found?: components["schemas"]["FoundText"];
             hasDescription: boolean;
             id: string;
             /**
@@ -2249,11 +2256,20 @@ export interface components {
             itemsDone: number;
             /** Format: int64 */
             itemsTotal: number;
+            listColor: string;
             listId: string;
             listName: string;
             /** @description Sorts the cards of a list, compared byte by byte */
             position: string;
             title: string;
+        };
+        FoundText: {
+            /** @description Who wrote the comment */
+            author?: components["schemas"]["ActorRef"];
+            /** @enum {string} */
+            in: "description" | "item" | "comment";
+            /** @description The part of the text around the word, without its formatting */
+            text: string;
         };
         FromEmailBody: {
             /** @description From the link in the email */
@@ -2884,6 +2900,7 @@ export type Face = components['schemas']['Face'];
 export type ForgotPasswordRequest = components['schemas']['Forgot-passwordRequest'];
 export type Found = components['schemas']['Found'];
 export type FoundCard = components['schemas']['FoundCard'];
+export type FoundText = components['schemas']['FoundText'];
 export type FromEmailBody = components['schemas']['FromEmailBody'];
 export type GetLinkTitleRequest = components['schemas']['Get-link-titleRequest'];
 export type Heir = components['schemas']['Heir'];
@@ -3699,8 +3716,12 @@ export interface operations {
     "find-cards": {
         parameters: {
             query: {
+                /** @description Only cards in the archive. Without it, only the others. Cards of archived boards are never found */
+                archived?: boolean;
                 /** @description Only on this board, by ID or code */
                 board?: string;
+                /** @description The cards of this board come first, by ID or code */
+                first?: string;
                 /** @description Words, or parts of words. Capitals don’t matter */
                 text: string;
             };

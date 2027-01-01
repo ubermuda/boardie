@@ -263,6 +263,9 @@ pub const FoundCard = struct {
     due: ?[]const u8,
     listName: []const u8,
     boardName: []const u8,
+    listColor: []const u8,
+    /// Left out when the title has all the words.
+    found: ?FoundText,
 };
 
 /// A card that somebody has, with where it is.
@@ -296,7 +299,10 @@ pub const DoneCards = struct { boardId: Id, boardName: []const u8, listId: Id, l
 /// more is true or left out.
 pub const Assigned = struct { seq: i64, cards: []const AssignedCard, done: []const DoneCards, more: ?bool = null };
 
-pub const Found = struct { cards: []const FoundCard, more: bool };
+/// The part of a text on a card that somebody was looking for. Only a comment has an author.
+pub const FoundText = struct { in: enum { description, item, comment }, text: []const u8, author: ?ActorRef };
+/// archived is how many there are in the archive, and left out when there are none.
+pub const Found = struct { cards: []const FoundCard, more: bool, archived: ?i64 = null };
 pub const Activity = struct { seq: i64, events: []const Raw };
 pub const ChangedCard = struct { card: Card, listName: []const u8, comments: ?[]const Comment };
 

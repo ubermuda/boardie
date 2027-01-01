@@ -1,11 +1,11 @@
-import { Archive as ArchiveShape, Check, Clock, Link, RefreshCw, Snowflake, Trash, TriangleAlert, Undo2, UserRound } from 'lucide'
+import { Archive as ArchiveShape, Check, Clock, Link, RefreshCw, Search as Glass, Snowflake, Trash, TriangleAlert, Undo2, UserRound } from 'lucide'
 import { signal } from '@preact/signals'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Page } from './bar'
 import { BoardMenu, BoardPeople, BoardScreen } from './board'
 import { BoardsScreen } from './boards'
 import { About, answered, apple, install, offer, suggest, title } from './install'
-import { isTyping, letters } from './keyboard'
+import { command, isShortcut, layers } from './keyboard'
 import { InHand } from './order'
 import { Me } from './me'
 import { dismiss, fresh, lines, opened, recent, show, watch } from './recap'
@@ -23,13 +23,14 @@ const Archive = later(() => import('./rest').then((m) => m.ArchiveScreen))
 const ForYou = later(() => import('./rest').then((m) => m.ForYou))
 const Settings = later(() => import('./pages').then((m) => m.SettingsScreen))
 const RecapList = later(() => import('./rest').then((m) => m.RecapList))
+const Search = later(() => import('./rest').then((m) => m.Search))
 const Shortcuts = later(() => import('./rest').then((m) => m.Shortcuts))
 const WhatsNew = later(() => import('./rest').then((m) => m.WhatsNew))
 const Gate = later(() => import('./pages').then((m) => m.Gate))
 
 /** Gets the rest of the app while nothing else is going on. */
 export function preload() {
-  const go = () => { for (const part of [CardDialog, Archive, ForYou, Settings, RecapList]) part.preload() }
+  const go = () => { for (const part of [CardDialog, Search, Archive, ForYou, Settings, RecapList]) part.preload() }
   'requestIdleCallback' in window ? requestIdleCallback(go) : setTimeout(go, 300)
 }
 
@@ -48,6 +49,8 @@ export function App() {
     document.title = shown && !closed ? `${shown.name} · Boardie` : 'Boardie'
     edge(!closed)
   }, [shown?.color, shown?.name, closed])
+  // Search waits under a card that was opened from it, and doesn't come along to another page.
+  useLayoutEffect(() => { if (path.value !== finding.peek() && !(ref && isCard(ref))) finding.value = null }, [path.value])
   useEffect(() => watch(closed ? undefined : board), [closed, board])
   if (closed) return <><Gate at={kind ?? ''} /><Toast /></>
   return (
@@ -56,6 +59,7 @@ export function App() {
       <Bar board={board} at={kind ?? ''} />
       {ref && !board ? <Find key={ref} id={card ?? ref} card={isCard(ref)} /> : board ? <BoardScreen key={board} id={board} card={!!card} /> : kind === 'for-you' ? <ForYou /> : kind === 'archive' ? <Archive /> : kind === 'settings' ? <Settings tab={id ?? ''} /> : <BoardsScreen />}
       {card && board && <CardDialog key={card} id={card} board={board} />}
+      {finding.value !== null && <Search from={finding.value} board={board} close={() => { finding.value = null }} />}
       <InHand />
       <Ask />
       <div class="newsat"><Recap board={board} /><News /></div>
@@ -72,14 +76,19 @@ function Find({ id, card }: { id: string; card: boolean }) {
   return missing ? <Page><div class="wrap"><h1>This {card ? 'card' : 'board'} doesn’t exist</h1><p class="hint big">It may have been deleted, or it isn’t shared with you any more. <a href="/">See your boards</a></p></div></Page> : <main class="lists"><Wait /></main>
 }
 
-const Flake = icon(Snowflake, 20)
+const Flake = icon(Snowflake, 20), Look = icon(Glass, 20)
+
+/** The page that search was opened on, while it is open. */
+const finding = signal<string | null>(null)
+const find = () => { finding.value ??= path.value }
 
 function Bar({ board, at }: { board: string | undefined; at: string }) {
   const [keys, setKeys] = useState(false)
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (!letters.value || e.key !== '?' || isTyping(e)) return
-      e.preventDefault(); setKeys(true)
+      const search = isShortcut(e, '/', 1) || e.key.toLowerCase() === 'k' && e[command.key] && !e.altKey && !e.shiftKey && layers() < 2
+      if (!search && !isShortcut(e, '?', 1)) return
+      e.preventDefault(); search ? find() : setKeys(true)
     }
     addEventListener('keydown', key)
     return () => removeEventListener('keydown', key)
@@ -93,6 +102,7 @@ function Bar({ board, at }: { board: string | undefined; at: string }) {
         {board && <BoardPeople key={board} id={board} />}
         <div class="gap" />
         {seasonal.value && !season() && <button class="flake" aria-label="Let it snow" aria-pressed={snowing.value} data-tip="Let it snow" onClick={toggleSnow}><Flake /></button>}
+        <button class="look" aria-label="Search" data-tip="Search" aria-haspopup="dialog" onClick={find}><Look /></button>
         <a class="wide" href="/for-you" aria-current={on('for-you')}>For you<Waiting /></a>
         <a class="wide" href="/" aria-current={on('')}>Boards</a>
         <button class="wide" onClick={() => setKeys(true)}>Shortcuts</button>

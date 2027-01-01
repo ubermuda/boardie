@@ -11,10 +11,11 @@ import { kept } from './drafts'
 import { fold, settle } from './folds'
 import { isTyping, letters } from './keyboard'
 import { Cards, Name, Panel, Row } from './lists'
+import { colorOf } from './labels'
 import { byPosition, canEdit, expectCard, lastCards, loadAgents, loadBoard, loadOlder, opened, shownAgents, role, run, shownBoard, states, touched, type ShownBoard, type Touch, until } from './store'
 import { toast } from './toast'
 import type { Card, List } from './types'
-import { Act, Cog, Dots, Edit, focus, Fold, Heads, icon, later, list as names, Mark, others, plural, Plus, saving, Signs, State, useDraft, useLeave, Wait } from './ui'
+import { Act, Cog, Dots, Edit, focus, Fold, Heads, icon, later, list as names, Mark, others, plural, Plus, saving, Signs, State, Tags, useDraft, useLeave, Wait } from './ui'
 
 const Past = icon(Clock), Look = icon(Eye, 14)
 const Share = later(() => import('./rest').then((m) => m.Share))
@@ -145,7 +146,7 @@ function Column({ list: l, board: b, cards, count: { all, older, away }, room, i
   for (const c of cards.length > room ? cards.slice(0, room) : cards) {
     const gone = c.id === lifted
     if (!gone && hole === n++) space()
-    items.push(<Front key={c.id} card={c} front={front} due={!l.done && !!c.due && daysTo(c.due) <= b.dueSoon} lift={gone} old={!fresh.has(c)} edit={c.id === writing} touch={hot.get(c.id)} state={saves.get(c.id)} />)
+    items.push(<Front key={c.id} card={c} front={front} due={!l.done && !!c.due && daysTo(c.due) <= b.dueSoon} colors={b.labelPlace !== 'hidden' && c.labels?.map((x) => colorOf(b, x)).join(' ')} up={b.labelPlace === 'above'} lift={gone} old={!fresh.has(c)} edit={c.id === writing} touch={hot.get(c.id)} state={saves.get(c.id)} />)
   }
   if (hole >= n) space()
   return (
@@ -180,26 +181,27 @@ const cardNear = (e: Event) => {
 }
 const cardFar = () => clearTimeout(soon)
 
-interface FrontProps { card: Card; front: string; due: boolean; lift: boolean; old: boolean; edit: boolean; touch: Touch | undefined; state: 'saving' | 'saved' | undefined }
+interface FrontProps { card: Card; front: string; due: boolean; colors: string | false | undefined; up: boolean; lift: boolean; old: boolean; edit: boolean; touch: Touch | undefined; state: 'saving' | 'saved' | undefined }
 /** The front of a card. Only drawn again when something on it changed. */
 class Front extends Component<FrontProps> {
   override shouldComponentUpdate(next: Readonly<FrontProps>) {
     return (Object.keys(next) as (keyof FrontProps)[]).some((k) => next[k] !== this.props[k])
   }
   render() {
-    const { card: c, front, due, lift, old, edit, touch, state } = this.props
-    const meta = <><Signs c={c} front={front} due={due} /><Mark state={state} /></>
+    const { card: c, front, due, colors, up, lift, old, edit, touch, state } = this.props
+    const tags = colors && <Tags all={c.labels!} colors={colors} up={up} />
+    const meta = <>{!up && tags}<Signs c={c} front={front} due={due} /><Mark state={state} /></>
     // Enter and Escape give the focus back to the card.
     if (edit) return (
       <a class="card" data-card={c.id} data-board={c.boardId} data-title={c.title} onKeyDownCapture={(e) => { if (/^(Enter|Escape)$/.test(e.key) && !e.isComposing) wantFocus = c.id }}>
-        <Edit multiline aria-label="Card title" maxLength={500} take={focus} held={c.id} again={() => { renaming.value ??= c.id }} value={c.title} save={(title) => renameCard(c.id, title)} done={() => { renaming.value = null }} />
+        {up && tags}<Edit multiline aria-label="Card title" maxLength={500} take={focus} held={c.id} again={() => { renaming.value ??= c.id }} value={c.title} save={(title) => renameCard(c.id, title)} done={() => { renaming.value = null }} />
         {meta}
       </a>
     )
     return (
       <a href={'/b/' + (c.code || c.id)} draggable={false} class={'card' + (lift ? ' lift' : '') + (old ? ' old' : '') + (touch ? ' ' + touch : '')} data-card={c.id} data-board={c.boardId} data-title={c.title}
         onPointerDown={cardDown} onClick={cardClick} onPointerEnter={cardNear} onPointerLeave={cardFar} onFocus={cardNear} onContextMenu={cardContext}>
-        <span class="title">{c.title}</span>
+        {up && tags}<span class="title">{c.title}</span>
         {meta}
       </a>
     )

@@ -74,6 +74,18 @@ pub fn archive(v: V) !void {
     }
     try t.print();
 }
+fn strings(all: []const V) !S {
+    var out: c.Strings = .empty;
+    for (all) |x| if (x == .string) try out.append(c.a, x.string);
+    return c.join(out.items, ", ");
+}
+pub fn labels(v: V) !void {
+    if (c.json) return c.print(v);
+    if (c.list(v).len == 0) return line("No card on this board has a label.", .{});
+    var t = Table{};
+    for (c.list(v)) |l| try t.add(&.{ str(l, "name"), str(l, "color"), count(num(l, "cards"), "card"), try strings(rows(l, "values")) });
+    try t.print();
+}
 pub fn boards(v: V) !void {
     if (c.json) return c.print(v);
     if (c.list(v).len == 0) return line("There are no boards yet.", .{});
@@ -114,6 +126,7 @@ fn extras(x: V, me: S) !S {
     var parts: c.Strings = .empty;
     if (field(x, "assignee") == .object) try parts.append(c.a, actor(field(x, "assignee"), me));
     if (str(x, "due").len > 0) try parts.append(c.a, cat(&.{ "due ", str(x, "due") }));
+    for (rows(x, "labels")) |l| if (l == .string) try parts.append(c.a, l.string);
     if (num(x, "itemsTotal") > 0) try parts.append(c.a, fmt("{d}/{d} done", .{ num(x, "itemsDone"), num(x, "itemsTotal") }));
     if (num(x, "comments") > 0) try parts.append(c.a, count(num(x, "comments"), "comment"));
     if (num(x, "attachments") > 0) try parts.append(c.a, count(num(x, "attachments"), "file"));
@@ -161,6 +174,7 @@ pub fn card(v: V) !void {
     try line("{s}{s}\n{s}  {s}/b/{s}\nIn {s}{s}{s}", .{ str(x, "title"), mark(x), code, api.url, code, name, if (name.len > 0) " on " else "", str(field(b, "board"), "name") });
     if (field(x, "assignee") == .object) try line("Assigned to {s}", .{actor(field(x, "assignee"), me)});
     if (str(x, "due").len > 0) try line("Due {s}", .{str(x, "due")});
+    if (rows(x, "labels").len > 0) try line("Labels: {s}", .{try strings(rows(x, "labels"))});
     if (str(v, "description").len > 0) try line("\n{s}", .{str(v, "description")});
     if (rows(v, "links").len > 0) try line("\nLinks:", .{});
     for (rows(v, "links")) |l| try line("  {s}  {s}  {s}", .{ str(l, "id"), str(l, "name"), str(l, "url") });

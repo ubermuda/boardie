@@ -209,7 +209,8 @@ pub const Connection = struct {
                 return .{ .p = (try r.a.dupeSentinel(u8, v, 0)).ptr };
             },
             Blob => .{ .p = if (v.bytes.len > 0) v.bytes.ptr else "", .len = @intCast(v.bytes.len), .binary = 1 },
-            ?[]const u8, ?model.Time, ?Blob => if (v) |x| try bind(r, x) else .{ .p = null },
+            model.Raw => try bind(r, v.text),
+            ?[]const u8, ?model.Time, ?Blob, ?model.Raw => if (v) |x| try bind(r, x) else .{ .p = null },
             else => |T| @compileError("can't save " ++ @typeName(T)),
         };
     }

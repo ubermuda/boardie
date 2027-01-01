@@ -253,6 +253,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/boards/{id}/labels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the labels of a board
+         * @description Those on its cards, by name, without cards in the archive.
+         */
+        get: operations["list-labels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change a label
+         * @description Its color, its name, or the name of one of its values, on every card of the board that has it, also in the archive.
+         */
+        patch: operations["update-label"];
+        trace?: never;
+    };
     "/api/v1/boards/{id}/lists": {
         parameters: {
             query?: never;
@@ -1767,6 +1791,8 @@ export interface components {
             itemsDone: number;
             /** Format: int64 */
             itemsTotal: number;
+            /** @description Such as bug, or milestone:beta with a value, by name. Left out when there are none */
+            labels?: string[];
             /** @description The last comment, with only the start of its text and without Markdown. Left out when whoever has the card wrote it */
             lastComment?: components["schemas"]["Comment"];
             listColor: string;
@@ -1809,6 +1835,13 @@ export interface components {
              */
             dueSoon: number;
             id: string;
+            /**
+             * @description Where the labels are on the front of a card: under its title, above it, or not there
+             * @enum {string}
+             */
+            labelPlace: "under" | "above" | "hidden";
+            /** @description The color of each label, by its name */
+            labels: components["schemas"]["LabelColor"][];
             name: string;
         };
         BoardSummary: {
@@ -1903,12 +1936,16 @@ export interface components {
             itemsDone: number;
             /** Format: int64 */
             itemsTotal: number;
+            /** @description Such as bug, or milestone:beta with a value, by name. Left out when there are none */
+            labels?: string[];
             listId: string;
             /** @description Sorts the cards of a list, compared byte by byte */
             position: string;
             title: string;
         };
         CardChange: {
+            /** @description Such as bug, or milestone:beta with a value. A card has each name once, so milestone:1.0 replaces milestone:beta. New names get a color */
+            addLabels?: string[];
             /** @description Put it right after this one, by ID. For cards, a code works too */
             after?: string;
             /** @description Who gets it: somebody on the board, or one of your own agents and scripts, by ID or name. It can also be me. Empty is nobody */
@@ -1927,6 +1964,8 @@ export interface components {
             first?: boolean;
             /** @description Move it to this list, by ID or name. It is on the same board, unless boardId says another. With only after or first, it moves within its list */
             listId?: string;
+            /** @description The name is enough, such as milestone. With a value, only that one is removed */
+            removeLabels?: string[];
             /** @description Change only these pieces of the description */
             replace?: components["schemas"]["Replacement"][];
             title?: string;
@@ -1954,8 +1993,8 @@ export interface components {
         Change: {
             id: string;
             /** @enum {string} */
-            kind: "board" | "list" | "card" | "description" | "checklist" | "item" | "link" | "comment" | "history" | "attachment" | "agent" | "update" | "person" | "member" | "asking" | "place";
-            /** @description The new value. Absent when it is gone. */
+            kind: "board" | "list" | "card" | "description" | "checklist" | "item" | "link" | "comment" | "history" | "attachment" | "agent" | "update" | "person" | "member" | "asking" | "place" | "label";
+            /** @description The new value. Absent when it is gone. With label: the name and newName of a label that was renamed on every card of the board, and the value and newValue if that is one of its values. */
             value?: unknown;
         };
         "Change-passwordRequest": {
@@ -2022,6 +2061,8 @@ export interface components {
              * @description Choose the ID yourself, so you know it before the answer arrives
              */
             id?: string;
+            /** @description Such as bug, or milestone:beta with a value. A card has each name once, so milestone:1.0 replaces milestone:beta. New names get a color */
+            labels?: string[];
             title: string;
         };
         "Create-checklistRequest": {
@@ -2256,6 +2297,8 @@ export interface components {
             itemsDone: number;
             /** Format: int64 */
             itemsTotal: number;
+            /** @description Such as bug, or milestone:beta with a value, by name. Left out when there are none */
+            labels?: string[];
             listColor: string;
             listId: string;
             listName: string;
@@ -2338,6 +2381,22 @@ export interface components {
             password?: string;
             /** @description The version of the terms they agree to, as the session says. Needed when it has one */
             terms?: string;
+        };
+        LabelColor: {
+            /** @enum {string} */
+            color: "red" | "orange" | "yellow" | "green" | "teal" | "blue" | "violet" | "pink" | "gray";
+            name: string;
+        };
+        LabelInUse: {
+            /**
+             * Format: int64
+             * @description How many cards have it, without those in the archive
+             */
+            cards: number;
+            /** @enum {string} */
+            color: "red" | "orange" | "yellow" | "green" | "teal" | "blue" | "violet" | "pink" | "gray";
+            name: string;
+            values: string[];
         };
         LatestCards: {
             /** @description The one that came into the list last is first */
@@ -2748,15 +2807,24 @@ export interface components {
              * @description How many days ahead a due date is soon
              */
             dueSoon?: number;
+            /**
+             * @description Where the labels are on the front of a card: under its title, above it, or not there
+             * @enum {string}
+             */
+            labelPlace?: "under" | "above" | "hidden";
             name?: string;
         };
         "Update-cardRequest": {
+            /** @description Such as bug, or milestone:beta with a value. A card has each name once, so milestone:1.0 replaces milestone:beta. New names get a color */
+            addLabels?: string[];
             /** @description Who gets it: somebody on the board, or one of your own agents and scripts, by ID or name. It can also be me. Empty is nobody */
             assignee?: string;
             /** @description Markdown */
             description?: string;
             /** @description The day it is due, such as 2027-01-15. Empty is none */
             due?: string;
+            /** @description The name is enough, such as milestone. With a value, only that one is removed */
+            removeLabels?: string[];
             /** @description Change only these pieces of the description, instead of all of it */
             replace?: components["schemas"]["Replacement"][];
             title?: string;
@@ -2774,6 +2842,17 @@ export interface components {
         "Update-itemRequest": {
             done?: boolean;
             text?: string;
+        };
+        "Update-labelRequest": {
+            /** @enum {string} */
+            color?: "red" | "orange" | "yellow" | "green" | "teal" | "blue" | "violet" | "pink" | "gray";
+            /** @description The label as it is now, without a value */
+            name: string;
+            newName?: string;
+            /** @description Another name for value */
+            newValue?: string;
+            /** @description One of its values, to change it to newValue */
+            value?: string;
         };
         "Update-listRequest": {
             /**
@@ -2911,6 +2990,8 @@ export type Invited = components['schemas']['Invited'];
 export type InviteRequest = components['schemas']['InviteRequest'];
 export type Item = components['schemas']['Item'];
 export type JoinRequest = components['schemas']['JoinRequest'];
+export type LabelColor = components['schemas']['LabelColor'];
+export type LabelInUse = components['schemas']['LabelInUse'];
 export type LatestCards = components['schemas']['LatestCards'];
 export type Leaving = components['schemas']['Leaving'];
 export type Link = components['schemas']['Link'];
@@ -2949,6 +3030,7 @@ export type UpdateCardsRequest = components['schemas']['Update-cardsRequest'];
 export type UpdateChecklistRequest = components['schemas']['Update-checklistRequest'];
 export type UpdateCommentRequest = components['schemas']['Update-commentRequest'];
 export type UpdateItemRequest = components['schemas']['Update-itemRequest'];
+export type UpdateLabelRequest = components['schemas']['Update-labelRequest'];
 export type UpdateListRequest = components['schemas']['Update-listRequest'];
 export type UpdateMeRequest = components['schemas']['Update-meRequest'];
 export type UpdateSignInSettingsRequest = components['schemas']['Update-sign-in-settingsRequest'];
@@ -3533,6 +3615,74 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-labels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID or code of the board */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelInUse"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-label": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID or code of the board */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Update-labelRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Board"];
+                };
             };
             /** @description Error */
             default: {

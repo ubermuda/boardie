@@ -114,10 +114,10 @@ pub fn insertEvent(c: C, r: R, owner: Id, seq: i64, payload: []const u8, at: m.T
 pub fn teamText(c: C, r: R, owner: Id, more: i64) E!i64 {
     const on_card = " JOIN cards c ON c.id = x.card_id JOIN boards b ON b.id = c.board_id WHERE b.owner_id = ?1";
     const parts = [_][2][:0]const u8{
-        .{ "octet_length(x.name)", "boards x WHERE x.owner_id = ?1" },
+        .{ "octet_length(x.name) + octet_length(x.labels)", "boards x WHERE x.owner_id = ?1" },
         .{ "octet_length(x.code)", "board_codes x WHERE x.owner_id = ?1" },
         .{ "octet_length(x.name)", "lists x JOIN boards b ON b.id = x.board_id WHERE b.owner_id = ?1" },
-        .{ "octet_length(x.title) + octet_length(x.description)", "cards x JOIN boards b ON b.id = x.board_id WHERE b.owner_id = ?1" },
+        .{ "octet_length(x.title) + octet_length(x.description) + coalesce(octet_length(x.labels), 0)", "cards x JOIN boards b ON b.id = x.board_id WHERE b.owner_id = ?1" },
         .{ "octet_length(x.name)", "checklists x" ++ on_card },
         .{ "octet_length(x.text)", "checklist_items x" ++ on_card },
         .{ "octet_length(x.url) + octet_length(x.name)", "links x" ++ on_card },
@@ -335,7 +335,7 @@ pub fn placeBoard(c: C, r: R, on: Id, person: Id, place: i64) E!void {
 pub const Seen = struct { board: m.Board, role: m.Role };
 
 pub fn board(c: C, r: R, person: Id, id: Id) E!Seen {
-    return c.one(r, "board", Seen, "SELECT b.id, b.code, b.name, b.color, b.created_at, b.archived_at, b.card_front, b.due_soon, m.role FROM boards b JOIN board_people m ON m.board_id = b.id WHERE m.person_id = ?1 AND b.id = ?2", .{ person, id });
+    return c.one(r, "board", Seen, "SELECT b.id, b.code, b.name, b.color, b.created_at, b.archived_at, b.card_front, b.due_soon, b.labels, b.label_place, m.role FROM boards b JOIN board_people m ON m.board_id = b.id WHERE m.person_id = ?1 AND b.id = ?2", .{ person, id });
 }
 
 pub fn boardByCode(c: C, r: R, owner: Id, code: []const u8) E!Id {
@@ -369,7 +369,7 @@ pub fn deleteBoard(c: C, r: R, id: Id) E!void {
 }
 
 pub fn updateBoard(c: C, r: R, b: m.Board) E!void {
-    _ = try c.run(r, "UPDATE boards SET code = ?2, name = ?3, color = ?4, archived_at = ?5, card_front = ?6, due_soon = ?7 WHERE id = ?1", .{ b.id, b.code, b.name, b.color, b.archivedAt, b.cardFront, b.dueSoon });
+    _ = try c.run(r, "UPDATE boards SET code = ?2, name = ?3, color = ?4, archived_at = ?5, card_front = ?6, due_soon = ?7, labels = ?8, label_place = ?9 WHERE id = ?1", .{ b.id, b.code, b.name, b.color, b.archivedAt, b.cardFront, b.dueSoon, b.labels, b.labelPlace });
 }
 
 // Lists
@@ -399,7 +399,7 @@ pub fn updateList(c: C, r: R, l: m.List) E!void {
 
 const card_columns = "c.id, b.code || '-' || c.number, c.board_id, c.list_id, c.title, c.position, c.description <> '', c.items_done, c.items_total, c.comment_count, c.attachment_count, " ++
     "CASE WHEN g.id IS NULL THEN a.name ELSE g.name END, g.id IS NOT NULL, a.id, CASE WHEN g.id IS NOT NULL THEN a.name END, g.id, CASE WHEN g.id IS NULL THEN a.color ELSE g.color END, g.icon, " ++
-    "CASE WHEN g.id IS NULL THEN a.picture END, c.created_at, c.in_list_since, c.assigned_at, c.archived_at, c.due";
+    "CASE WHEN g.id IS NULL THEN a.picture END, c.created_at, c.in_list_since, c.assigned_at, c.archived_at, c.due, c.labels";
 /// Who has the card: an agent or script and whose it is, or a person.
 const card_assignee = " LEFT JOIN agents g ON g.id = c.assignee_agent LEFT JOIN people a ON a.id = coalesce(g.person_id, c.assignee_person) ";
 
@@ -459,7 +459,7 @@ pub fn deleteList(c: C, r: R, id: Id) E!void {
 /// Gives the card the next number of its board, and returns its code.
 pub fn insertCard(c: C, r: R, x: m.Card, text: []const u8) E![]const u8 {
     const n = try nextNumber(c, r, x.boardId);
-    try c.insert(r, "card", "INSERT INTO cards (id, board_id, list_id, title, description, position, created_at, in_list_since, number, assigned_at, due, assignee_person, assignee_agent) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)", .{ x.id, x.boardId, x.listId, x.title, text, x.position, x.createdAt, x.inListSince, n.number, x.assignedAt, x.due } ++ assigned(x.assignee));
+    try c.insert(r, "card", "INSERT INTO cards (id, board_id, list_id, title, description, position, created_at, in_list_since, number, assigned_at, due, labels, assignee_person, assignee_agent) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)", .{ x.id, x.boardId, x.listId, x.title, text, x.position, x.createdAt, x.inListSince, n.number, x.assignedAt, x.due, x.labels } ++ assigned(x.assignee));
     return r.print("{s}-{d}", .{ n.code, n.number });
 }
 
@@ -477,7 +477,7 @@ pub fn changeBoard(c: C, r: R, id: Id, to: Id) E![]const u8 {
 }
 
 pub fn updateCard(c: C, r: R, x: m.Card) E!void {
-    _ = try c.run(r, "UPDATE cards SET list_id = ?2, title = ?3, position = ?4, items_done = ?5, items_total = ?6, comment_count = ?7, attachment_count = ?8, archived_at = ?9, in_list_since = ?10, assigned_at = ?11, due = ?12, assignee_person = ?13, assignee_agent = ?14 WHERE id = ?1", .{ x.id, x.listId, x.title, x.position, x.itemsDone, x.itemsTotal, x.comments, x.attachments, x.archivedAt, x.inListSince, x.assignedAt, x.due } ++ assigned(x.assignee));
+    _ = try c.run(r, "UPDATE cards SET list_id = ?2, title = ?3, position = ?4, items_done = ?5, items_total = ?6, comment_count = ?7, attachment_count = ?8, archived_at = ?9, in_list_since = ?10, assigned_at = ?11, due = ?12, labels = ?13, assignee_person = ?14, assignee_agent = ?15 WHERE id = ?1", .{ x.id, x.listId, x.title, x.position, x.itemsDone, x.itemsTotal, x.comments, x.attachments, x.archivedAt, x.inListSince, x.assignedAt, x.due, x.labels } ++ assigned(x.assignee));
 }
 
 /// What a card keeps of who has it: the person, or the agent or script.
@@ -490,6 +490,18 @@ fn assigned(to: ?m.ActorRef) struct { ?Id, ?Id } {
 pub fn assignedCards(c: C, r: R, on: Id, a: m.ActorRef) E![]Id {
     const person, const by = assigned(a);
     return c.all(r, Id, "SELECT c.id FROM cards c LEFT JOIN agents g ON g.id = c.assignee_agent WHERE c.board_id = ?1 AND (c.assignee_person = ?2 OR g.person_id = ?2 OR c.assignee_agent = ?3) ORDER BY c.id", .{ on, person, by });
+}
+
+/// Cards of a board that have the same labels: how many, without those in the archive.
+pub const Labeled = struct { labels: m.Raw, shown: i64 };
+
+pub fn labels(c: C, r: R, on: Id) E![]Labeled {
+    return c.all(r, Labeled, "SELECT c.labels, sum(CASE WHEN c.archived_at IS NULL AND l.archived_at IS NULL THEN 1 ELSE 0 END) FROM cards c JOIN lists l ON l.id = c.list_id WHERE c.board_id = ?1 AND c.labels IS NOT NULL GROUP BY c.labels", .{on});
+}
+
+/// Gives all cards of a board that have some labels others instead.
+pub fn relabel(c: C, r: R, on: Id, was: m.Raw, now: ?m.Raw) E!void {
+    _ = try c.run(r, "UPDATE cards SET labels = ?3 WHERE board_id = ?1 AND labels = ?2", .{ on, was, now });
 }
 
 pub fn description(c: C, r: R, of: Id) E![]const u8 {
@@ -559,6 +571,7 @@ pub fn foundCards(c: C, r: R, person: Id, ids: []const u8, archive: bool) E![]m.
         assignedAt: ?m.Time,
         archivedAt: ?m.Time,
         due: ?[]const u8,
+        labels: ?m.Raw,
         listName: []const u8,
         boardName: []const u8,
         listColor: []const u8,
@@ -655,6 +668,7 @@ pub fn assignedTo(c: C, r: R, viewer: Id, a: m.ActorRef, in: ?Id, limit: i64) E!
         assignedAt: ?m.Time,
         archivedAt: ?m.Time,
         due: ?[]const u8,
+        labels: ?m.Raw,
         listName: []const u8,
         listColor: []const u8,
         boardName: []const u8,

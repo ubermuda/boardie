@@ -99,7 +99,7 @@ function change(told: HTMLElement, from: HTMLElement, to: HTMLElement) {
 /** Another page of a menu slides in from the right, or `back` from the left, and pushes out the one before. The menu gets the size of the new one. */
 paging.turn = (menu, { at, page: old, top }, back) => {
   menu.scrollTop = 0
-  for (const x of [menu, old]) for (const y of x.querySelectorAll('[inert]')) y.remove()
+  for (const x of [menu, old]) for (const y of x.querySelectorAll('[inert]:not(.unf)')) y.remove()
   for (const a of menu.getAnimations({ subtree: true })) a.cancel()
   if (calm.matches) return
   const now = menu.getBoundingClientRect(), time = { duration: 240, easing: 'ease' }

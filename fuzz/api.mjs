@@ -37,6 +37,8 @@ export async function round(r, servers) {
   await w.end()
 }
 
+const label = (r) => r.pick(['bug', 'Bug', 'milestone:beta', 'milestone: 1.0', 'Milestone:BETA', 'milestone', 'é:É', 'É:é', 'a:b:c', 'a:b+c', ':', ' x : ', '', 'n' + r.int(300)])
+
 const known = (w, chosen, about) => (name, schema) => {
   const r = w.r
   if (name === 'id' && schema.format === 'uuid' || name === 'id' && about.new) { chosen.id = r.chance(90) ? r.id() : w.ref(r.pick(Object.keys(w.ids))); return chosen.id }
@@ -47,6 +49,8 @@ const known = (w, chosen, about) => (name, schema) => {
   if (name === 'assignee') return r.pick(['me', 'ME', '', 'Robin', 'Nobody', w.ref('person')])
   if (name === 'due') return r.pick(['2027-01-15', '2028-02-29', '2027-02-29', '', ' 9999-12-31 ', '0001-01-01', '2027-1-5', 'tomorrow'])
   if (name === 'cardFront') return r.pick(['-description checklist comments -attachments due', 'due -checklist -comments attachments  description', 'due', 'due due due due due', '--due', ''])
+  if (/^(l|addL|removeL)abels$/.test(name)) return Array.from({ length: r.int(4) }, () => label(r))
+  if (/^newName$|alue$/.test(name) || name === 'name' && about.label) return label(r).split(':').at(r.chance(50) ? 0 : -1)
   if (name === 'code') return r.pick(['ab', 'A1', 'TOOLONGCODE', '1A', ' x9 ', 'É2', 'ı1', 'F' + r.int(1e6)])
   if (name === 'list') return w.ref('list')
   if (name === 'old') return r.pick(['one', 'two', 'three', '\n\n', 'e'])
@@ -55,7 +59,7 @@ const known = (w, chosen, about) => (name, schema) => {
 }
 
 async function call(r, servers, w, { path, method, o }) {
-  const chosen = {}, about = { new: method === 'POST', lists: /lists/.test(o.operationId) || path.endsWith('/lists') || path.endsWith('/lists/{id}/move') }
+  const chosen = {}, about = { label: o.operationId === 'update-label', new: method === 'POST', lists: /lists/.test(o.operationId) || path.endsWith('/lists') || path.endsWith('/lists/{id}/move') }
   const parts = path.split('/')
   let at = parts.map((p, i) => {
     if (p[0] !== '{') return p
@@ -86,7 +90,7 @@ async function call(r, servers, w, { path, method, o }) {
 /** Lets an agent use one of its tools. */
 async function tool(r, servers, w) {
   const t = r.pick(servers.tools), chosen = {}
-  const args = fits(r, t.inputSchema, { known: known(w, chosen, { new: false, lists: /list/.test(t.name), search: t.name === 'find_cards' }), schemas: t.inputSchema.$defs ?? {}, wrong: r.chance(80) ? 0 : 8 })
+  const args = fits(r, t.inputSchema, { known: known(w, chosen, { new: false, label: t.name === 'update_label', lists: /list/.test(t.name), search: t.name === 'find_cards' }), schemas: t.inputSchema.$defs ?? {}, wrong: r.chance(80) ? 0 : 8 })
   const a = await servers.ask(t.name, {
     method: 'POST', path: '/mcp', headers: { Accept: 'application/json, text/event-stream' }, kind: t.name, same: false,
     body: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: t.name, arguments: args } },

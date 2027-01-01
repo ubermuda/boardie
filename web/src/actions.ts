@@ -46,7 +46,7 @@ export const listColors = ['none', 'sky', 'lime', 'amber', 'rose', 'lilac'] as c
 export function createBoard(name: string, refused: () => void): string {
   const id = newId(), listIds = [newId(), newId(), newId()], names = ['To do', 'Doing', 'Done']
   const color = boardColors[(shownBoards.peek()?.length ?? 0) % boardColors.length]!
-  const b: Board = { id, code: '', name, color, createdAt: now(), cardFront: '-description checklist comments -attachments due', dueSoon: 7 }
+  const b: Board = { id, code: '', name, color, createdAt: now(), cardFront: '-description checklist comments -attachments due', dueSoon: 7, labels: [], labelPlace: 'under' }
   let last: string | null = null
   const alone = { role: 'admin' as const, people: [{ ...session.peek().person!, role: 'admin' as const }] }
   const undo = imagine({
@@ -64,7 +64,7 @@ export async function createBoardAs(name: string, code: string): Promise<string>
   return id
 }
 
-export const updateBoard = (id: string, set: Partial<Pick<Board, 'name' | 'color' | 'cardFront' | 'dueSoon'>>) =>
+export const updateBoard = (id: string, set: Partial<Pick<Board, 'name' | 'color' | 'cardFront' | 'dueSoon' | 'labelPlace'>>) =>
   change(set.name ? 'The new name' : set.color ? 'The color' : 'What cards show', [{ kind: 'board', id, set }], () => call('PATCH', '/boards/' + id, set))
 
 export function archiveBoard(id: string) {

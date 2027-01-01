@@ -10,13 +10,14 @@ import { Calendar } from './calendar'
 import { cardMenu, Menu } from './cardmenu'
 import { drag, dropped, over } from './drag'
 import { today } from './due'
+import { BoardLabels, glide, Tag } from './label'
 import { Ordered } from './order'
 import { recall, recent } from './recap'
 import { go } from './router'
 import { cardPath, mine, problem, role, run, session, shownAgents, type ShownBoard } from './store'
 import { copy, toast } from './toast'
 import type { ActorRef, Card, List, Member } from './types'
-import { By, Check, Clip, Day, Edit, focus, Fold, icon, Join, nameOf, Pop, question, Seg, Signs, Speech, State, Text } from './ui'
+import { By, Check, Clip, Day, Edit, focus, Fold, icon, Join, nameOf, Pop, question, Seg, Signs, Speech, State, Tags, Text } from './ui'
 
 const Finished = icon(CircleCheck), Past = icon(Clock), Give = icon(Out), Group = icon(Users), Left = icon(ArrowLeft)
 const Open = icon(Maximize2), Rename = icon(Pencil), Move = icon(ArrowRight), Top = icon(ArrowUpToLine), Bottom = icon(ArrowDownToLine), Box = icon(Archive), More = icon(ChevronRight), Nobody = icon(Ban), Grip = icon(GripVertical)
@@ -138,6 +139,7 @@ const fronts = { description: ['Description', Text], checklist: ['Checklist', Ch
 function CardFront({ id, b, back }: { id: string; b: ShownBoard['board']; back: () => void }) {
   const all = b.cardFront.split(' '), key = (x: string) => x.replace('-', '') as keyof typeof fronts
   const save = (to: string[]) => updateBoard(id, { cardFront: to.join(' ') })
+  const tags = (up: boolean) => b.labelPlace === (up ? 'above' : 'under') && <Tags all={['outdoors', 'season:summer']} colors="green orange" up={up} />
   const placed = (what: string, index: number) => { const x = all.find((y) => key(y) === what)!, rest = all.filter((y) => y !== x); rest.splice(index, 0, x); return rest }
   const d = drag.value, now = (d && over.value ? placed(d.id, over.value.index) : all).join(' ')
   useEffect(() => { trying.value = now }, [now])
@@ -145,26 +147,33 @@ function CardFront({ id, b, back }: { id: string; b: ShownBoard['board']; back: 
   return <>
     <button class="item" style="margin:-5px 0 7px" ref={focus} onClick={back}><Back />Back</button>
     <p class="lab">What cards show</p>
-    <div class="try"><div class="card"><span class="title">Plan the summer party</span><Signs front={now} due c={{ hasDescription: true, itemsDone: 1, itemsTotal: 2, comments: 3, attachments: 1, due: today.value, assignee: { ...session.value.person!, personId: session.value.person!.id, automated: false } }} /></div></div>
+    <div class="try"><div class="card">{tags(true)}<span class="title">Plan the summer party</span>{tags(false)}<Signs front={now} due c={{ hasDescription: true, itemsDone: 1, itemsTotal: 2, comments: 3, attachments: 1, due: today.value, assignee: { ...session.value.person!, personId: session.value.person!.id, automated: false } }} /></div></div>
     <Ordered class="sgs" all={all.map((x) => ({ id: key(x), name: fronts[key(x)][0], on: key(x) === x }))} move={(what, index) => save(placed(what, index))}>{({ id: what, name, on }, { class: c, ...at }) => {
       const Icon = fronts[what][1]
       return <div key={what} {...at} class={'sg' + c}>
         <button class="grip" aria-label={`Move ${name}`} aria-description="Use the arrow keys"><Grip /></button>
-        <button class="item" role="switch" aria-checked={on} onClick={() => { if (!dropped()) save(all.map((x) => key(x) === what ? (on ? '-' : '') + what : x)) }}><Icon />{name}<span class="switch"><span /></span></button>
+        <button class="item" role="switch" aria-checked={on} onClick={() => { if (!dropped()) { glide(); save(all.map((x) => key(x) === what ? (on ? '-' : '') + what : x)) } }}><Icon />{name}<span class="switch"><span /></span></button>
       </div>
     }}</Ordered>
-    <p class="hint">Everyone on this board sees the same.</p>
+    <p class="lab">Labels</p>
+    <Seg label="Labels" options={[{ id: 'under', label: 'Under title' }, { id: 'above', label: 'Above title' }, { id: 'hidden', label: 'Hidden' }]} value={b.labelPlace} pick={(labelPlace) => { glide(); updateBoard(id, { labelPlace }) }} />
     <p class="lab">Due soon means</p>
     <Seg label="Due soon means" options={[{ id: '3', label: '3 days' }, { id: '7', label: '1 week' }, { id: '14', label: '2 weeks' }]} value={`${b.dueSoon}`} pick={(n) => updateBoard(id, { dueSoon: +n })} />
     <p class="hint">Cards show their due date only when it is soon, or late.</p>
+    <p class="hint">Everyone on this board sees the same.</p>
   </>
 }
 
 /** What opens under the name of the board in the bar. `soon` gets the window to share it before the click. */
 export function BoardPanel({ id, b, admin, close, share, soon }: { id: string; b: ShownBoard['board']; admin: boolean; close: () => void; share: () => void; soon: () => void }) {
-  const [front, setFront] = useState(false), been = useRef(false)
+  const [page, setPage] = useState<'front' | 'labels' | undefined>(), been = useRef<typeof page>(undefined)
+  const back = () => { been.current = page; setPage(undefined) }, opener = (x: typeof page) => (el: HTMLElement | null) => { if (been.current === x) focus(el) }
   return (
-    <Pop close={close} page={front}>{front && admin ? <CardFront id={id} b={b} back={() => { been.current = true; setFront(false) }} /> : <>
+    <Pop close={close} page={!!page}>{page === 'front' && admin ? <CardFront id={id} b={b} back={back} /> : page === 'labels' ? <>
+      <button class="item" style="margin:-5px 0 7px" ref={focus} onClick={back}><Back />Back</button>
+      <p class="lab">Labels</p>
+      <BoardLabels id={id} />
+    </> : <>
       {admin && <><label class="l" for="bname">Board name</label>
       <Edit id="bname" held={id} value={b.name} maxLength={200} save={(name) => updateBoard(id, { name })} />
       <label class="l" for="bcode" style="margin-top:14px">Code<State id={'code:' + id} /></label>
@@ -172,7 +181,8 @@ export function BoardPanel({ id, b, admin, close, share, soon }: { id: string; b
       <p class="hint" id="bcodeh" style="margin:6px 0 0">Cards are {b.code || 'HOME'}-1, {b.code || 'HOME'}-2, and so on. After a change, old links keep working.</p>
       <p class="lab" style="margin-top:14px">Color</p>
       <div class="sws wide">{boardColors.map((c) => <button key={c} class="sw" data-c={c} style="background:var(--t)" aria-label={c} aria-pressed={b.color === c} onClick={() => updateBoard(id, { color: c })} />)}</div>
-      <button class="item" ref={(el) => { if (been.current) focus(el) }} onClick={() => setFront(true)}><Day />What cards show<More /></button></>}
+      <button class="item" ref={opener('front')} onClick={() => setPage('front')}><Day />What cards show<More /></button></>}
+      {role.value !== 'read' && <button class="item" ref={opener('labels')} onClick={() => setPage('labels')}><Tag />Labels<More /></button>}
       <button class="item" onPointerEnter={soon} onClick={share}>{admin ? <><Give />Share</> : <><Group />Who is on this board</>}</button>
       <button class="item" onClick={() => { close(); if (!recent.value) recall() }}><Past />Recent changes</button>
       {admin && <button class="item" onClick={() => { close(); askArchive(id, b.name, () => { history.pushState({ inApp: true }, '', '/'); dispatchEvent(new PopStateEvent('popstate')) }) }}><Box />Archive this board</button>}

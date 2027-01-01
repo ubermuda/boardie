@@ -19,6 +19,8 @@ boardie card move WEB-42 WEB-43 --list Done --comment "Fixed in the last release
 boardie card edit WEB-42 --replace "on Safari" --with "on Safari 26"
 boardie card edit WEB-42 --assign me
 boardie card edit WEB-42 --due 2027-01-15
+boardie card edit WEB-42 --add-label milestone:beta --remove-label bug
+boardie label list Website
 boardie card assigned
 boardie comment add "Fix login" "It also happens on Firefox."
 boardie item check <item-id>
@@ -35,6 +37,10 @@ boardie item check <item-id>
   has one assignee, so don't take it from somebody else without being asked.
 - `--due` takes a day, such as 2027-01-15, and `--due ""` takes it off. Only set one that the user
   gave you.
+- A label is a name, such as `bug`, or a name and a value, such as `milestone:beta`. A card has each
+  name once, so another value replaces the one it had. Use the labels that `label list` shows, and
+  don't make up new ones. `boardie label edit bug --color red` changes a label on every card, so
+  only do that when the user asks.
 - `boardie card assigned` shows the cards you have on all boards, and with `--person` those that
   wait for the user.
 - `board show` says "done" next to a list when the cards in it are done, whatever its name is.

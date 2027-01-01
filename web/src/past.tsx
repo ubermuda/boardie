@@ -1,4 +1,5 @@
 import { Archive, ArrowRight, Clock as ClockShape, ListChecks, Pencil, Square, Trash, Undo2, UserRound } from 'lucide'
+import { Tag } from './label'
 import { LinkIcon } from './links'
 import { Check, Clip, Day, icon, Plus, Speech, Text } from './ui'
 
@@ -11,6 +12,7 @@ export const Clock = icon(ClockShape)
 const kinds: [RegExp, typeof Text][] = [
   [/^(set|removed) the due date/, Day],
   [/^(assigned|took|left) this card|^removed .* from this card$/s, Person],
+  [/^(added|changed|removed) the label /, Tag],
   [/^(removed|deleted) /, Bin],
   [/^moved /, Move],
   [/^archived /, Box],

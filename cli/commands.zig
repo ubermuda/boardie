@@ -33,6 +33,7 @@ pub const commands = [_]Command{
     \\  help        Help about any command
     \\  history     Show what happened to a card, and bring back earlier descriptions
     \\  item        Add, tick, change and delete checklist items
+    \\  label       List and change the labels on a board
     \\  link        Add and delete the links on a card
     \\  list        Add, move and change the lists on a board
     \\  login       Sign in, by approving it in your browser
@@ -209,7 +210,7 @@ pub const commands = [_]Command{
     \\  archive     Put a card in the archive
     \\  assigned    Show the cards that are assigned to you, on all boards
     \\  delete      Delete an archived card for good
-    \\  edit        Change a card's title, description, assignee, or due date
+    \\  edit        Change a card's title, description, assignee, due date, or labels
     \\  find        Find cards by words in their title, description, comments, or checklists
     \\  move        Move cards to a list, or within their list; they go last without --first or --after
     \\  restore     Bring a card back from the archive
@@ -224,7 +225,7 @@ pub const commands = [_]Command{
     \\
     \\Use "boardie card [command] --help" for more information about a command.
     },
-    .{ .path = "card add", .flags = "after assign:a board:b description:d due first? list:l", .min = 1, .max = 1, .help =
+    .{ .path = "card add", .flags = "after assign:a board:b description:d due first? label list:l", .min = 1, .max = 1, .help =
     \\Add a card
     \\
     \\Usage:
@@ -242,6 +243,7 @@ pub const commands = [_]Command{
     \\      --due string           the day it is due, such as 2027-01-15
     \\      --first[=true|false]   put it first
     \\  -h, --help[=true|false]    help for add
+    \\      --label stringArray    a label, such as bug or milestone:beta; repeat for more
     \\  -l, --list string          the list, by name or ID
     \\
     \\Global Flags:
@@ -290,8 +292,8 @@ pub const commands = [_]Command{
     \\Global Flags:
     \\      --json[=true|false]   print the API's answer as JSON
     },
-    .{ .path = "card edit", .flags = "assign:a board:b description:d due replace title with", .min = 1, .max = 1, .help =
-    \\Change a card's title, description, assignee, or due date
+    .{ .path = "card edit", .flags = "add-label assign:a board:b description:d due remove-label replace title with", .min = 1, .max = 1, .help =
+    \\Change a card's title, description, assignee, due date, or labels
     \\
     \\Usage:
     \\  boardie card edit <card> [flags]
@@ -300,17 +302,20 @@ pub const commands = [_]Command{
     \\  boardie card edit "Fix login" --title "Fix login on Safari"
     \\  boardie card edit WEB-42 --assign Linda
     \\  boardie card edit WEB-42 --due 2027-01-15
+    \\  boardie card edit WEB-42 --add-label milestone:beta --remove-label bug
     \\  boardie card edit "Fix login" --replace "on Safari" --with "on Safari 26"
     \\
     \\Flags:
-    \\  -a, --assign string        who gets it: somebody on the board, one of your agents or scripts, or me; empty is nobody
-    \\  -b, --board string         the board, by code, name, ID or link (default: BOARDIE_BOARD, or look on all)
-    \\  -d, --description string   Markdown that replaces the description, or - to read it from the input
-    \\      --due string           the day it is due, such as 2027-01-15; empty is none
-    \\  -h, --help[=true|false]    help for edit
-    \\      --replace string       exact text that is in the description once, to change only that
-    \\      --title string         the new title
-    \\      --with string          what to put in place of --replace; empty takes it out
+    \\      --add-label stringArray      a label, such as bug or milestone:beta, which replaces another milestone; repeat for more
+    \\  -a, --assign string              who gets it: somebody on the board, one of your agents or scripts, or me; empty is nobody
+    \\  -b, --board string               the board, by code, name, ID or link (default: BOARDIE_BOARD, or look on all)
+    \\  -d, --description string         Markdown that replaces the description, or - to read it from the input
+    \\      --due string                 the day it is due, such as 2027-01-15; empty is none
+    \\  -h, --help[=true|false]          help for edit
+    \\      --remove-label stringArray   a label to take off, where the name is enough; repeat for more
+    \\      --replace string             exact text that is in the description once, to change only that
+    \\      --title string               the new title
+    \\      --with string                what to put in place of --replace; empty takes it out
     \\
     \\Global Flags:
     \\      --json[=true|false]   print the API's answer as JSON
@@ -817,6 +822,57 @@ pub const commands = [_]Command{
     \\
     \\Flags:
     \\  -h, --help[=true|false]   help for uncheck
+    \\
+    \\Global Flags:
+    \\      --json[=true|false]   print the API's answer as JSON
+    },
+    .{ .path = "label", .group = true, .help =
+    \\List and change the labels on a board
+    \\
+    \\Usage:
+    \\  boardie label [flags]
+    \\  boardie label [command]
+    \\
+    \\Available Commands:
+    \\  edit        Change the name or color of a label, or the name of a value, on every card
+    \\  list        List the labels on the cards of a board
+    \\
+    \\Flags:
+    \\  -h, --help[=true|false]   help for label
+    \\
+    \\Global Flags:
+    \\      --json[=true|false]   print the API's answer as JSON
+    \\
+    \\Use "boardie label [command] --help" for more information about a command.
+    },
+    .{ .path = "label edit", .flags = "board:b color name", .min = 1, .max = 1, .help =
+    \\Change the name or color of a label, or the name of a value, on every card
+    \\
+    \\Usage:
+    \\  boardie label edit <label> [flags]
+    \\
+    \\Examples:
+    \\  boardie label edit bug --color red --board Website
+    \\  boardie label edit milestone --name release
+    \\  boardie label edit milestone:beta --name 1.0
+    \\
+    \\Flags:
+    \\  -b, --board string        the board, by code, name, ID or link (default: BOARDIE_BOARD)
+    \\      --color string        red, orange, yellow, green, teal, blue, violet, pink, or gray
+    \\  -h, --help[=true|false]   help for edit
+    \\      --name string         the new name; for a label with a value, the new name of the value
+    \\
+    \\Global Flags:
+    \\      --json[=true|false]   print the API's answer as JSON
+    },
+    .{ .path = "label list", .max = 1, .help =
+    \\List the labels on the cards of a board
+    \\
+    \\Usage:
+    \\  boardie label list [board] [flags]
+    \\
+    \\Flags:
+    \\  -h, --help[=true|false]   help for list
     \\
     \\Global Flags:
     \\      --json[=true|false]   print the API's answer as JSON

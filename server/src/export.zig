@@ -481,6 +481,11 @@ fn cardText(a: Allocator, c: boards.WholeCard, files: []const Attached) Allocato
     try out.print(a, "\n### {s} {s}\n\n{s}", .{ c.card.code, try rules.joined(a, c.card.title), try archived(a, c.card.archivedAt) });
     if (c.card.assignee) |x| try out.print(a, "Assigned to {s}.\n\n", .{try called(a, x)});
     if (c.card.due) |x| try out.print(a, "Due {s}.\n\n", .{x});
+    if (c.card.labels) |x| {
+        const all = std.json.parseFromSliceLeaky([]const []const u8, a, x.text, .{}) catch &.{};
+        for (all, 0..) |l, i| try out.print(a, "{s}{s}", .{ if (i > 0) ", " else "Labels: ", l });
+        try out.appendSlice(a, "\n\n");
+    }
     if (c.description.len > 0) try out.print(a, "{s}\n\n", .{c.description});
     for (c.checklists) |k| {
         try out.print(a, "**{s}**\n\n", .{try rules.joined(a, k.name)});

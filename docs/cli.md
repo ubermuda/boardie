@@ -125,6 +125,9 @@ boardie card move WEB-42 --to HOME --list "To do"
 boardie card edit WEB-42 --replace "on Safari" --with "on Safari 26"
 boardie card edit WEB-42 --assign Linda
 boardie card edit WEB-42 --due 2027-01-15
+boardie card edit WEB-42 --add-label milestone:beta --remove-label bug
+boardie label list Website
+boardie label edit milestone:beta --name 1.0 --board Website
 boardie card assigned
 boardie list edit Done --show-last 7d
 boardie checklist add "Fix login" Steps --item Reproduce --item Fix
@@ -153,6 +156,10 @@ boardie card delete "Fix login" --yes
 - `--assign` takes a person on the board, one of your own agents or scripts, or `me`. An empty
   one, `--assign ""`, takes the card away from whoever has it. It works for `card add` too.
 - `--due` takes a day, such as 2027-01-15. An empty one, `--due ""`, takes the date off.
+- A label is a name, such as `bug`, or a name and a value, such as `milestone:beta`. A card has each
+  name once, so `--add-label milestone:1.0` replaces `milestone:beta`. `card add` takes `--label`.
+- `label edit` changes a name, a value, or the color of a name on every card of the board. A name that
+  is taken is an error.
 - `card assigned` shows the cards that this sign-in has, on all boards, with the last comment
   from somebody else. With `--person` it shows yours, as "For you" does in the app, with cards that
   have a due date and nobody to do them. Cards in

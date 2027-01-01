@@ -165,7 +165,8 @@ pub const Connection = struct {
             model.Time => c.sqlite3_bind_int64(s, i, v.us),
             []const u8 => c.sqlite3_bind_text(s, i, v.ptr, @intCast(v.len), null),
             Blob => c.sqlite3_bind_blob(s, i, v.bytes.ptr, @intCast(v.bytes.len), null),
-            ?[]const u8, ?model.Time, ?Blob => if (v) |x| bind(s, i, x) else c.sqlite3_bind_null(s, i),
+            model.Raw => bind(s, i, v.text),
+            ?[]const u8, ?model.Time, ?Blob, ?model.Raw => if (v) |x| bind(s, i, x) else c.sqlite3_bind_null(s, i),
             else => |T| @compileError("can't save " ++ @typeName(T)),
         };
     }

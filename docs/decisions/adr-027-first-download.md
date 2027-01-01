@@ -25,9 +25,11 @@ there showed a board after 960 instead of 1,080 ms.
 - A file for each part, loaded when it is opened: the first click on it would wait, and
   fail without a connection. A page that stays open during an update would no longer find
   its files.
-- The styles in two files: the first download would be about 3 KB smaller, but everything
-  together over 1 KB larger, and the order of the rules would no longer be the one in
-  `style.css`.
+- All styles that the first screen doesn't need in a second file: the first download would be about
+  3 KB smaller, but everything together over 1 KB larger, and the order of the rules would no
+  longer be the one in `style.css`.
+- Later, some did move, to `web/src/rest.css`: what only the second file uses and little else
+  depends on, such as the calendar and the list of what changed.
 
 ## What follows
 

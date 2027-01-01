@@ -103,7 +103,7 @@ paging.turn = (menu, { at, page: old, top }, back) => {
   menu.style.overflow = 'clip'
   menu.append(old)
   old.animate({ translate: ['0px', -way * at.width + 'px'] }, { ...time, fill: 'forwards' })
-  const box = (r: DOMRect) => ({ left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' })
+  const box = (r: DOMRect) => ({ ...(menu.matches('.ctx') && { left: r.left + 'px', top: r.top + 'px' }), width: r.width + 'px', height: r.height + 'px' })
   menu.animate([box(at), box(now)], time).finished.then(() => { old.remove(); menu.style.overflow = '' }, () => {})
 }
 

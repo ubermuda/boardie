@@ -23,14 +23,14 @@ arrange.where = (box, x, y) => {
 }
 
 /** Gives back what to tell a screen reader. */
-arrange.key = (e, all) => {
+arrange.key = (e, all, move = arrange.move!) => {
   const el = (e.target as Element).closest<HTMLElement>('[data-board]'), i = all.findIndex((b) => b.id === el?.dataset.board)
-  if (!e.shiftKey || !e.key.startsWith('Arrow') || i < 0 || drag.peek()) return
+  if (!e.shiftKey && !(e.target as Element).matches('.grip') || !e.key.startsWith('Arrow') || i < 0 || drag.peek()) return
   e.preventDefault(); e.stopPropagation()
   // In a menu there is one in each row, so there is no left or right.
   const each = [...el!.parentElement!.children] as HTMLElement[], wide = each.filter((x) => x.offsetTop === each[0]!.offsetTop).length, side = wide > 1 ? 1 : 0
   const to = i + ({ ArrowUp: -wide, ArrowDown: wide, ArrowLeft: -side, ArrowRight: side }[e.key] ?? 0)
   if (to === i || !all[to] || !canEdit()) return
-  arrange.move!(all[i]!.id, to)
+  move(all[i]!.id, to)
   return `${all[i]!.name}, ${to + 1} of ${all.length}`
 }

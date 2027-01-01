@@ -36,6 +36,7 @@ TestDeleteYourAccount
 TestDeletedIDsAreNotUsedAgain
 TestDescriptionsOfNewCardsAreLimited
 TestDownloadYourData
+TestDueDates
 TestEmailIsConfirmed
 TestEmailThatCantBeSent
 TestEverybodyInvitesOne

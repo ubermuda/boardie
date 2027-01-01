@@ -581,7 +581,7 @@ export interface paths {
         };
         /**
          * Get your cards
-         * @description What is assigned to you, from all your boards, and nothing from the archive. What was assigned or commented on last is first, at most 500. Cards in lists that mean done are only counted, unless you ask for one of those lists. An agent or script gets what is assigned to itself, or with person what is assigned to whoever connected it.
+         * @description What is assigned to you, from all your boards, and nothing from the archive. What was assigned or commented on last is first, at most 500. Cards in lists that mean done are only counted, unless you ask for one of those lists. A person also gets cards with a due date that are assigned to nobody. An agent or script gets what is assigned to itself, or with person what is assigned to whoever connected it.
          */
         get: operations["assigned-cards"];
         put?: never;
@@ -1728,6 +1728,11 @@ export interface components {
             comments: number;
             /** Format: date-time */
             createdAt: string;
+            /**
+             * Format: date
+             * @description A day without a time, such as 2027-01-15. Left out when there is none
+             */
+            due?: string;
             hasDescription: boolean;
             id: string;
             /**
@@ -1770,12 +1775,19 @@ export interface components {
         Board: {
             /** Format: date-time */
             archivedAt?: string;
+            /** @description What cards show on the board: description, checklist, comments, attachments, and due, in this order. A minus hides one */
+            cardFront: string;
             /** @description Short code, such as HOME. Works wherever the ID does. Its page is /b/HOME */
             code: string;
             /** @enum {string} */
             color: "blue" | "plum" | "forest" | "coral" | "yellow" | "teal" | "lime" | "rose";
             /** Format: date-time */
             createdAt: string;
+            /**
+             * Format: int64
+             * @description How many days ahead a due date is soon. A card on the board shows its date only when it is soon, or late
+             */
+            dueSoon: number;
             id: string;
             name: string;
         };
@@ -1790,6 +1802,11 @@ export interface components {
             color: "blue" | "plum" | "forest" | "coral" | "yellow" | "teal" | "lime" | "rose";
             /** Format: date-time */
             createdAt: string;
+            /**
+             * Format: int64
+             * @description How many days ahead a due date is soon. A card on the board shows its date only when it is soon, or late
+             */
+            dueSoon: number;
             id: string;
             name: string;
             /** @description Everyone on it, you included */
@@ -1847,6 +1864,11 @@ export interface components {
             comments: number;
             /** Format: date-time */
             createdAt: string;
+            /**
+             * Format: date
+             * @description A day without a time, such as 2027-01-15. Left out when there is none
+             */
+            due?: string;
             hasDescription: boolean;
             id: string;
             /**
@@ -1877,6 +1899,8 @@ export interface components {
             comment?: string;
             /** @description Markdown */
             description?: string;
+            /** @description The day it is due, such as 2027-01-15. Empty is none */
+            due?: string;
             /** @description Put it first. Without after or first, it goes last. */
             first?: boolean;
             /** @description Move it to this list of the same board, by ID or name. With only after or first, it moves within its list */
@@ -1967,6 +1991,8 @@ export interface components {
             assignee?: string;
             /** @description Markdown */
             description?: string;
+            /** @description The day it is due, such as 2027-01-15 */
+            due?: string;
             /** @description Put it first. Without after or first, it goes last. */
             first?: boolean;
             /**
@@ -2182,6 +2208,11 @@ export interface components {
             comments: number;
             /** Format: date-time */
             createdAt: string;
+            /**
+             * Format: date
+             * @description A day without a time, such as 2027-01-15. Left out when there is none
+             */
+            due?: string;
             hasDescription: boolean;
             id: string;
             /**
@@ -2666,10 +2697,17 @@ export interface components {
             version: string;
         };
         "Update-boardRequest": {
+            /** @description What cards show on the board: description, checklist, comments, attachments, and due, each once and in this order. A minus hides one, such as -description checklist comments -attachments due */
+            cardFront?: string;
             /** @description 2 to 10 letters and digits, starting with a letter */
             code?: string;
             /** @enum {string} */
             color?: "blue" | "plum" | "forest" | "coral" | "yellow" | "teal" | "lime" | "rose";
+            /**
+             * Format: int64
+             * @description How many days ahead a due date is soon
+             */
+            dueSoon?: number;
             name?: string;
         };
         "Update-cardRequest": {
@@ -2677,6 +2715,8 @@ export interface components {
             assignee?: string;
             /** @description Markdown */
             description?: string;
+            /** @description The day it is due, such as 2027-01-15. Empty is none */
+            due?: string;
             /** @description Change only these pieces of the description, instead of all of it */
             replace?: components["schemas"]["Replacement"][];
             title?: string;

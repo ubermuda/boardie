@@ -17,7 +17,8 @@ for them. A new card asks only for its title, and the rest is added in the card.
 
 These were left out on purpose:
 
-- Due dates and labels. [PDR-022](pdr-022-one-assignee.md) added assignees later.
+- Labels. [PDR-022](pdr-022-one-assignee.md) added assignees later, and
+  [PDR-031](pdr-031-due-dates.md) due dates.
 - Workspaces: boards don't need a level above them, not even for several people.
 - Automation and webhooks. Agents and scripts can do that through the API and MCP.
 - Mentions, notifications, and public links.

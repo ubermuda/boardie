@@ -18,6 +18,7 @@ boardie card add "Fix login" --list Doing --board Website --description "Fails o
 boardie card move WEB-42 WEB-43 --list Done --comment "Fixed in the last release."
 boardie card edit WEB-42 --replace "on Safari" --with "on Safari 26"
 boardie card edit WEB-42 --assign me
+boardie card edit WEB-42 --due 2027-01-15
 boardie card assigned
 boardie comment add "Fix login" "It also happens on Firefox."
 boardie item check <item-id>
@@ -32,6 +33,8 @@ boardie item check <item-id>
   exactly once, so you never undo what someone else changed in the meantime.
 - `--assign` takes a person on the board, one of your user's agents, or `me`, which is you. A card
   has one assignee, so don't take it from somebody else without being asked.
+- `--due` takes a day, such as 2027-01-15, and `--due ""` takes it off. Only set one that the user
+  gave you.
 - `boardie card assigned` shows the cards you have on all boards, and with `--person` those that
   wait for the user.
 - `board show` says "done" next to a list when the cards in it are done, whatever its name is.

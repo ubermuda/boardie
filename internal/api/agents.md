@@ -134,6 +134,19 @@ When you go on with it after the answer, take it back by assigning it to `me`, w
 person, they are on the page "For you". A list can be marked as one where the cards are done,
 whatever its name is. Your person no longer sees those there, so you can leave them assigned.
 
+## Give a card a due date only when there is one
+
+When your person says by when something has to be done, set it: `due` in `update_cards` over MCP, or
+on the command line. Don't make one up. It is a day without a time, and nothing happens to the
+card when it has passed, except that the board says it is late.
+
+```sh
+boardie card edit HOME-42 --due 2027-01-15
+```
+
+`assigned_cards` with `person` also has cards with a due date that nobody has, under
+`unassigned`.
+
 ## Show that an answer is coming
 
 Before any comment on a card, show that you are on it. Do it for quick answers too, and before

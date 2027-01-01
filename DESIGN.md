@@ -71,6 +71,13 @@ feature does isn't design. If the reason for it isn't obvious, it gets a record 
 - ★ A card on the board shows no number. With the face of who it is assigned to, that was
   too much. Its line with the icons is 8 px under the title, and is only there when there is
   something to show.
+- ★ Each board says which icons its cards show, and in which order: description, checklist,
+  comments, attachments, and due date. The first and the fourth are off until somebody turns them
+  on. The face stays at the right end, whatever shows.
+- ★ Those icons are 16 px with lines of 1.7 px, and dimmed, so that titles stand out. So are
+  their numbers, but never below a contrast of 4.5 to 1. What is late or due today isn't dimmed.
+- ★ An icon is level with the word after it. Words sit a little above the middle of their line,
+  so icons go up 0.5 px, and the calendar with its rings 1 px.
 - The open card has its whole code, such as `HOME-42`, small and gray above the title.
 - ★ Next to that code is a button that copies the card's link. It shows when the pointer is
   on the code or the keyboard is on the button, and always on a touch screen. Its space is
@@ -538,9 +545,14 @@ sharp corner on the faces in comments was tried and dropped.
   in 180 ms. Every such switch is `Seg` in `web/src/ui.tsx`.
 - ★ Another theme fades in over 250 ms, on the whole page at once.
 - Menus slide 8 px out of where they were opened, while they fade in.
-- ★ On a phone, what *Move to* and *Assign to* open is a second page of the card's menu. It
+- ★ On a phone, what *Move to*, *Assign to*, and *Due date* open is a second page of the card's menu. It
   slides in from the right and pushes the first one out, and *Back* slides them the other way.
-  The menu takes the size of the new page at the same time, all in 240 ms.
+  The menu takes the size of the new page at the same time, all in 240 ms. *What cards show* in
+  the menu of a board does the same everywhere.
+- ★ The calendar only fades, in over 140 ms and out over 120. Sliding looked odd for something of
+  that size. Another month slides in from its side in 240 ms.
+- ★ When "For you" changes between *By board* and *By date*, each card glides to its new place, in
+  380 ms.
 - Only a few things just change: the history that takes the place of a card, a text that becomes
   a field, errors, and more lines at the end of a list.
 - ★ The highlight fades in and out. A new card only fades in, at its full size and in its
@@ -804,17 +816,48 @@ sharp corner on the faces in comments was tried and dropped.
   ask to be filled.
 - ★ A card is assigned to one person or agent. In a list only the face shows, 22 px, at the
   right end of the line with the icons.
-- ★ In the open card the assignee is alone on a line under the title, such as "Assigned to
-  Linda". The whole line opens the menu to change it. With nobody it says "Assign to
-  someone", and it isn't there for a person who is alone and has no agents.
+- ★ In the open card the line under the title has the assignee, such as "Assigned to Linda", and
+  then the due date. Each opens what changes it. With nobody it says "Assign to someone", which
+  isn't there for a person who is alone and has no agents, and without a date "Add a due date".
 - That menu has the person first, then the others on the board, and the person's agents under
-  a line. *Nobody* is last, and only when there is somebody
+  a line. *Nobody* is last, and only when there is somebody to take off.
 - ★ *Assign to* in the menu of a card on the board opens the same list next to it. It is left
-  out when there is nobody else to choose. to take off.
+  out when there is nobody else to choose.
+
+## Due dates
+
+- ★ A card on the board shows its date only when it is late or due soon. Each board says what
+  soon is: 3 days, 1 week, or 2 weeks. An open card always shows it.
+- ★ A date looks and reads the same everywhere: "3 days late" in red, "Today" in dark ink, then
+  "Tomorrow", the name of the day for the rest of a week, and after that "Jan 28". The year is
+  there when it is another one and far away. The whole date is in a tooltip in the open card.
+- A card in a list that means done is never late.
+- ★ In the calendar a click on a day or on *No date* only selects. *Save*, at the bottom right,
+  keeps it and closes. Closing it in any other way changes nothing.
+- The calendar starts with *Today*, *Tomorrow*, and *Monday*, which only select too. The day
+  that is picked is filled, today has a ring, and days that are over are gray.
+- ★ On a board the calendar opens from *Due date* in the menu of a card, next to that menu. Once
+  something in it was pressed, moving the pointer over the menu no longer closes it.
+
+## What cards show
+
+- ★ It is a second page of the board's menu, and all pages of that menu have the same width, 306 px.
+- A sample card at the top and the board behind it change at once, also while an icon is
+  being dragged. Each icon has a handle, its name, and a switch. With the keyboard, the arrow
+  keys on a handle move it.
+
+## For you
+
 - ★ "For you" has a part for each board, in the order of the boards, with a dot in the board's
   color. A card there has its list at the right, in the color of the list, and under the title
   the newest comment: face, name, and at most 2 lines of text, or 3 on a phone. The time is only
-  shown on a computer.
+  shown on a computer, next to the name, because at the right edge it looked like the due date.
+- ★ The switch *By board* and *By date* is at the right of the title, and each browser remembers
+  it. By date, the parts are *Late*, *Soon*, *Later*, and *No date*, and a card says on which
+  board it is. Every date shows there, because the cards are in that order.
+- ★ The due date of a card there is left of its list. In the part of a board, cards that show a
+  date come first.
+- A card with a due date that nobody has is there too, with "Assigned to nobody".
 - "For you" is a link in the bar, with the number of cards next to it. On a phone it is in the
   menu on the bird, with the same number. Without cards, there is no number.
 - ★ Until that number is known, the small ring is in its place.

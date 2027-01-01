@@ -1,13 +1,15 @@
 // Every card that is assigned to the person, by board.
 import { Clock } from 'lucide'
+import { signal } from '@preact/signals'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { get } from './api'
 import { Page } from './bar'
+import { daysTo } from './due'
 import { go } from './router'
 import { boardPath, expectCard, shownBoards, shownMine, touched, until, watchBoards } from './store'
-import type { Assigned, AssignedCard } from './types'
+import type { Assigned, AssignedCard, BoardSummary } from './types'
 import { last } from './walk'
-import { Act, By, icon, nameOf, Time, Wait } from './ui'
+import { Act, By, Due, icon, nameOf, Seg, Time, Wait } from './ui'
 
 const Past = icon(Clock)
 
@@ -22,25 +24,30 @@ function placeHere() {
   return p
 }
 
-function Front({ c }: { c: AssignedCard }) {
+/** Whether the cards are by date, which this browser remembers, and not by board. */
+const byDate = signal(localStorage.getItem('forYou') === 'date')
+
+/** With `on` it says on which board it is. */
+function Front({ c, on, due, done }: { c: AssignedCard; on?: BoardSummary | undefined; due?: boolean; done?: boolean }) {
   const m = c.lastComment, early = () => expectCard(c.id)
   return (
     <a class={'card ' + (touched.value.get(c.id) ?? '')} href={'/b/' + c.code} data-id={c.id} onPointerEnter={early} onFocus={early}>
-      <span class="title">{c.title}</span><span class="at" data-lc={c.listColor}>{c.listName}</span>
-      {m && <span class="lastc"><By a={m.author} /><span><b>{nameOf(m.author)}</b> {m.text}</span><Time at={m.createdAt} /></span>}
+      <span class="title">{c.title}</span><span class="on">{c.due && due && <Due day={c.due} done={done} />}<span class="at" data-lc={c.listColor}>{c.listName}</span></span>
+      {(on || !c.assignee) && <span class="meta">{on && <span><span class="dot" data-c={on.color} />{on.name}</span>}{!c.assignee && <span>Assigned to nobody</span>}</span>}
+      {m && <span class="lastc"><By a={m.author} /><span><b>{nameOf(m.author)}</b><Time at={m.createdAt} /> {m.text}</span></span>}
     </a>
   )
 }
 
 /** The cards in a list that means done. They are only loaded when somebody wants to see them. */
-function Done({ d, open }: { d: Assigned['done'][number]; open: Place['done'] }) {
+function Done({ d, on, open }: { d: Assigned['done'][number]; on?: BoardSummary | undefined; open: Place['done'] }) {
   const [cards, set] = useState(open.get(d.listId) ?? null), all = shownMine.value
   const load = () => until(async () => { set((await get<Assigned>('/cards/assigned?list=' + d.listId)).cards) })
   useEffect(() => { if (cards) load() }, [all?.seq])
   useEffect(() => { cards ? open.set(d.listId, cards) : open.delete(d.listId) }, [cards])
   return <>
-    <div class="older"><Act class="item" quiet aria-expanded={!!cards} act={async () => cards ? set(null) : load()}><Past />{cards ? `Hide ${d.listName}` : `${d.count} more in ${d.listName}`}</Act></div>
-    {cards?.map((c) => <Front key={c.id} c={c} />)}
+    <div class="older"><Act class="item" quiet aria-expanded={!!cards} act={async () => cards ? set(null) : load()}><Past />{cards ? `Hide ${d.listName}` : `${d.count} ${on ? '' : 'more '}in ${d.listName}${on ? ' on ' + on.name : ''}`}</Act></div>
+    {cards?.map((c) => <Front key={c.id} c={c} on={on} due done />)}
   </>
 }
 
@@ -69,17 +76,35 @@ export function ForYou() {
     e.preventDefault()
     go(a.pathname, false, { ids: [...wrap.current!.querySelectorAll<HTMLElement>('.card')].map((c) => c.dataset.id!) })
   }
-  const parts = all && boards?.map((b) => ({ b, cards: all.cards.filter((c) => c.boardId === b.id), done: all.done.filter((d) => d.boardId === b.id) })).filter((p) => p.cards.length + p.done.length)
+  // Each card glides from its old place to the new one.
+  const from = useRef<Map<string, number> | null>(null), cards = () => [...wrap.current!.querySelectorAll<HTMLElement>('.card')]
+  useLayoutEffect(() => {
+    for (const el of from.current && !matchMedia('(prefers-reduced-motion: reduce)').matches ? cards() : []) {
+      const y = (from.current!.get(el.dataset.id!) ?? NaN) - el.getBoundingClientRect().top
+      if (y) el.animate({ translate: [`0 ${y}px`, '0 0'] }, { duration: 380, easing: 'cubic-bezier(.65, 0, .35, 1)' })
+    }
+    from.current = null
+  }, [byDate.value])
+  const sort = (to: string) => {
+    from.current = new Map(cards().map((el) => [el.dataset.id!, el.getBoundingClientRect().top]))
+    byDate.value = to === 'date'
+    localStorage.setItem('forYou', to)
+  }
+  const on = (c: { boardId: string }) => boards?.find((b) => b.id === c.boardId), left = (c: AssignedCard) => c.due ? daysTo(c.due) : Infinity
+  const soon = (c: AssignedCard) => left(c) <= (on(c)?.dueSoon ?? 7), inOrder = (all: AssignedCard[]) => all.sort((a, b) => left(a) - left(b) || 0)
+  const parts = !all || !boards ? null : byDate.value
+    ? [...['Late', 'Soon', 'Later', 'No date'].map((name) => ({ key: name, name, b: undefined, cards: inOrder(all.cards.filter((c) => name === (left(c) < 0 ? 'Late' : soon(c) ? 'Soon' : c.due ? 'Later' : 'No date'))), done: [] as Assigned['done'] })), { key: 'done', name: 'Done', b: undefined, cards: [], done: all.done }]
+    : boards.map((b) => { const its = all.cards.filter((c) => c.boardId === b.id); return { key: b.id, name: b.name, b, cards: [...inOrder(its.filter(soon)), ...its.filter((c) => !soon(c))], done: all.done.filter((d) => d.boardId === b.id) } })
   return (
     <Page><div class="wrap thin fy" ref={wrap} onClick={open}>
-      <h1>For you</h1>
+      <div class="t1"><h1>For you</h1>{!!all?.cards.length && <Seg label="Sort" options={[{ id: 'board', label: 'By board' }, { id: 'date', label: 'By date' }]} value={byDate.value ? 'date' : 'board'} pick={sort} />}</div>
       {!parts ? <Wait /> : <>
-        {!all!.cards.length && <div class="empty"><h2>Nothing is waiting for you</h2><p class="hint big">Cards that are assigned to you show up here, from all your boards.</p></div>}
-        {parts.map(({ b, cards, done }) => (
-          <section key={b.id} aria-label={b.name}>
-            <h2><span class="dot" data-c={b.color} /><a href={boardPath(b.id)}>{b.name}</a></h2>
-            {cards.map((c) => <Front key={c.id} c={c} />)}
-            {done.map((d) => <Done key={d.listId} d={d} open={place.done} />)}
+        {!all!.cards.length && <div class="empty"><h2>Nothing is waiting for you</h2><p class="hint big">Cards that are assigned to you show up here, from all your boards. So do cards with a due date that nobody has.</p></div>}
+        {parts.filter((p) => p.cards.length + p.done.length).map(({ key, name, b, cards, done }) => (
+          <section key={key} aria-label={name}>
+            <h2>{b ? <><span class="dot" data-c={b.color} /><a href={boardPath(b.id)}>{name}</a></> : name}</h2>
+            {cards.map((c) => <Front key={c.id} c={c} on={b ? undefined : on(c)} due={!b || soon(c)} />)}
+            {done.map((d) => <Done key={d.listId} d={d} on={b ? undefined : on(d)} open={place.done} />)}
           </section>
         ))}
         {all!.more && <p class="hint">These are the last 500. There are more, older than these.</p>}

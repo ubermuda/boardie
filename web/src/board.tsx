@@ -5,6 +5,7 @@ import { signal, useComputed } from '@preact/signals'
 import { Clock, Eye } from 'lucide'
 import { archiveCard, createCard, createList, moveCard, renameCard, updateList } from './actions'
 import { cardContext, cardMenu, held, menuAt } from './cardmenu'
+import { daysTo } from './due'
 import { cancel, drag, dropped, missed, over, press } from './drag'
 import { kept } from './drafts'
 import { fold, settle } from './folds'
@@ -13,7 +14,7 @@ import { Cards, Name, Panel, Row } from './lists'
 import { byPosition, canEdit, expectCard, lastCards, loadAgents, loadBoard, loadOlder, opened, shownAgents, role, run, shownBoard, states, touched, type ShownBoard, type Touch, until } from './store'
 import { toast } from './toast'
 import type { Card, List } from './types'
-import { Act, By, Check, Clip, Cog, Dots, Edit, focus, Fold, Heads, icon, later, list as names, Mark, nameOf, others, plural, Plus, saving, Speech, State, Text, useDraft, useLeave, Wait } from './ui'
+import { Act, Cog, Dots, Edit, focus, Fold, Heads, icon, later, list as names, Mark, others, plural, Plus, saving, Signs, State, useDraft, useLeave, Wait } from './ui'
 
 const Past = icon(Clock), Look = icon(Eye, 14)
 const Share = later(() => import('./rest').then((m) => m.Share))
@@ -22,6 +23,8 @@ const reads = () => role.value === 'read'
 
 export const adding = signal<string | null>(null) // list a card is being added to
 export const menu = signal<string | null>(null) // list whose menu is open
+/** What cards show on the board whose settings are open, also while it is being chosen. */
+export const trying = signal('')
 const renaming = signal<string | null>(null) // a list or a card
 let wantFocus: string | null = null
 let typed = '' // the title of the card that is being added
@@ -89,12 +92,12 @@ function Lists({ b }: { b: ShownBoard }) {
   useEffect(() => { if (lost) { toast(`${d!.title} was archived meanwhile`, 'archived'); cancel() } }, [lost])
   const space = () => <div key="hole" class="hole" style={`width:${d!.w}px;height:${Math.min(d!.h, 260)}px`} />
   for (const l of lists) {
-    if (l === gone) { out.push(<Column key={l.id} list={l} cards={[]} count={{ all: 0, older: 0, away: 0 }} room={room} index={0} last moving={false} gone />); continue }
+    if (l === gone) { out.push(<Column key={l.id} list={l} board={b.board} cards={[]} count={{ all: 0, older: 0, away: 0 }} room={room} index={0} last moving={false} gone />); continue }
     const i = b.lists.indexOf(l)
     const moving = d?.kind === 'list' && d.id === l.id
     if (!moving && hole === at) out.push(space())
     if (!moving) at++
-    out.push(<Column key={l.id} list={l} cards={b.seen.get(l.id)!} count={b.counts.get(l.id)!} room={room} index={i} last={i === b.lists.length - 1} moving={moving} />)
+    out.push(<Column key={l.id} list={l} board={b.board} cards={b.seen.get(l.id)!} count={b.counts.get(l.id)!} room={room} index={i} last={i === b.lists.length - 1} moving={moving} />)
   }
   if (d?.kind === 'list' && hole >= at) out.push(space())
   return (
@@ -111,7 +114,7 @@ const OpenMenu = (props: Parameters<typeof CardMenu>[0]) => cardMenu.value && <C
 /** 1,234 is 1.2k. */
 const short = (n: number) => n < 1000 ? n : Math.floor(n / 100) / 10 + 'k'
 
-function Column({ list: l, cards, count: { all, older, away }, room, index, last, moving, gone }: { list: List; cards: Card[]; count: { all: number; older: number; away: number }; room: number; index: number; last: boolean; moving: boolean; gone?: boolean }) {
+function Column({ list: l, board: b, cards, count: { all, older, away }, room, index, last, moving, gone }: { list: List; board: ShownBoard['board']; cards: Card[]; count: { all: number; older: number; away: number }; room: number; index: number; last: boolean; moving: boolean; gone?: boolean }) {
   const hole = useComputed(() => over.value?.list === l.id ? over.value.index : -1).value
   const aim = useComputed(() => drag.value?.kind === 'card' && over.value?.list === l.id).value
   const lifted = useComputed(() => drag.value?.kind === 'card' && cards.some((c) => c.id === drag.value!.id) ? drag.value.id : '').value
@@ -119,7 +122,7 @@ function Column({ list: l, cards, count: { all, older, away }, room, index, last
   const isRenaming = useComputed(() => renaming.value === l.id).value
   const menuOpen = useComputed(() => menu.value === l.id).value
   const isAdding = useComputed(() => adding.value === l.id).value
-  const hot = touched.value, saves = states.value, open = opened.value.includes(l.id)
+  const front = trying.value || b.cardFront, hot = touched.value, saves = states.value, open = opened.value.includes(l.id)
   const said = l.cardLimit ? `${plural(all, 'card')}, limit ${l.cardLimit}` : cards.length < all ? `${cards.length} of ${plural(all, 'card')}` : plural(all, 'card')
   // When a recent card leaves, an older one takes its place.
   const lacks = away > 0 && !l.showDays && cards.length < l.showLast
@@ -142,7 +145,7 @@ function Column({ list: l, cards, count: { all, older, away }, room, index, last
   for (const c of cards.length > room ? cards.slice(0, room) : cards) {
     const gone = c.id === lifted
     if (!gone && hole === n++) space()
-    items.push(<Front key={c.id} card={c} lift={gone} old={!fresh.has(c)} edit={c.id === writing} touch={hot.get(c.id)} state={saves.get(c.id)} />)
+    items.push(<Front key={c.id} card={c} front={front} due={!l.done && !!c.due && daysTo(c.due) <= b.dueSoon} lift={gone} old={!fresh.has(c)} edit={c.id === writing} touch={hot.get(c.id)} state={saves.get(c.id)} />)
   }
   if (hole >= n) space()
   return (
@@ -177,23 +180,15 @@ const cardNear = (e: Event) => {
 }
 const cardFar = () => clearTimeout(soon)
 
-interface FrontProps { card: Card; lift: boolean; old: boolean; edit: boolean; touch: Touch | undefined; state: 'saving' | 'saved' | undefined }
+interface FrontProps { card: Card; front: string; due: boolean; lift: boolean; old: boolean; edit: boolean; touch: Touch | undefined; state: 'saving' | 'saved' | undefined }
 /** The front of a card. Only drawn again when something on it changed. */
 class Front extends Component<FrontProps> {
   override shouldComponentUpdate(next: Readonly<FrontProps>) {
-    return next.card !== this.props.card || next.lift !== this.props.lift || next.old !== this.props.old || next.edit !== this.props.edit || next.touch !== this.props.touch || next.state !== this.props.state
+    return (Object.keys(next) as (keyof FrontProps)[]).some((k) => next[k] !== this.props[k])
   }
   render() {
-    const { card: c, lift, old, edit, touch, state } = this.props
-    const meta = <>{(c.hasDescription || c.itemsTotal || c.comments || c.attachments || c.assignee) && (
-      <span class="meta">
-        {c.hasDescription && <span><Text label="Has a description" /></span>}
-        {c.itemsTotal > 0 && <span><Check label="Checklist" />{c.itemsDone}/{c.itemsTotal}</span>}
-        {c.comments > 0 && <span><Speech label="Comments" />{c.comments}</span>}
-        {c.attachments > 0 && <span><Clip label="Attachments" />{c.attachments}</span>}
-        {c.assignee && <span class="to" role="img" aria-label={'Assigned to ' + nameOf(c.assignee)}><By a={c.assignee} /></span>}
-      </span>
-    )}<Mark state={state} /></>
+    const { card: c, front, due, lift, old, edit, touch, state } = this.props
+    const meta = <><Signs c={c} front={front} due={due} /><Mark state={state} /></>
     // Enter and Escape give the focus back to the card.
     if (edit) return (
       <a class="card" data-card={c.id} data-board={c.boardId} data-title={c.title} onKeyDownCapture={(e) => { if (/^(Enter|Escape)$/.test(e.key) && !e.isComposing) wantFocus = c.id }}>

@@ -8,21 +8,23 @@ import {
 } from './actions'
 import { get } from './api'
 import { Bar } from './bar'
+import { Calendar } from './calendar'
 import { Menu } from './cardmenu'
 import { Choose } from './choose'
 import { keep, keepDescription, kept, keptDescription, settle } from './drafts'
+import { written } from './due'
 import { isShortcut, numbered, watchNumbers } from './keyboard'
 import { LinkIcon, Links } from './links'
 import { Markdown } from './markdown'
 import { assignees, Copy, copyLink, keyOf } from './menus'
 import { Checklist, Clock, pastIcon } from './past'
 import { back, view, viewing } from './router'
-import { boardPath, canEdit, loadCard, loadHistory, mine, problem, role, run, session, signs, shownBoard, shownCard, states, type ShownCard, until, writing, wrote } from './store'
+import { boardPath, canEdit, loadCard, loadHistory, mine, problem, role, run, session, signs, shownBoard, shownCard, states, type ShownBoard, type ShownCard, until, writing, wrote } from './store'
 import { toast } from './toast'
-import type { ActorRef, Attachment, Card, Comment, HistoryEntry, Item, Member } from './types'
+import type { ActorRef, Attachment, Card, Comment, HistoryEntry, Item } from './types'
 import { Viewer } from './viewer'
 import { Neighbors } from './walk'
-import { Act, Auto, Busy, By, Clip, Close, Dialog, Dots, Edit, focus, icon, plural, Plus, question, size, Speech, State, Text, Time, useDraft, nameOf, list, useLeave, Wait, who, whose, Join } from './ui'
+import { Act, Auto, Busy, By, Clip, Close, Day, Dialog, Dots, Due, Edit, focus, icon, plural, Plus, question, size, Speech, State, Text, Time, useDraft, nameOf, list, useLeave, Wait, who, whose, Join } from './ui'
 
 /** Opened from the Home Screen of an iPhone. Other browsers don't have this. */
 const inApp = !!(navigator as { standalone?: boolean }).standalone
@@ -82,7 +84,7 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
         <Neighbors id={id} board={board} />
         <button class="ico big" aria-label="Close" onClick={close}><Close /></button>
       </div>
-      {b && <Assignee c={c} people={b.people} fixed={archived || reads || noList} />}
+      {b && <Given c={c} b={b} fixed={archived || reads || noList} />}
       {archived && <div class="note"><span class="grow">This card is archived.</span>{!reads && <Act class="btn sm" act={restore}>Restore</Act>}</div>}
       {noList && <div class="note"><span class="grow">This card’s list is archived. {!reads && ' Restore the list to change the card.'}</span>{!reads && <Act class="btn sm" act={() => run('POST', `/lists/${c.listId}/restore`)}>Restore list</Act>}</div>}
       <div class={'two' + (strip.value ? ' strip' : '')}>
@@ -113,12 +115,16 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
   </>
 }
 
-/** The line under the title. There is nothing to choose for somebody on their own. */
-function Assignee({ c, people, fixed }: { c: Card; people: Member[]; fixed: boolean }) {
-  const a = c.assignee, options = fixed ? null : assignees(c, people)
+/** The line under the title: who has the card, and when it is due. There is nobody to choose for somebody on their own. */
+function Given({ c, b, fixed }: { c: Card; b: ShownBoard; fixed: boolean }) {
+  const a = c.assignee, options = fixed ? null : assignees(c, b.people), done = b.lists.some((l) => l.id === c.listId && l.done)
   const say = a ? <><By a={a} /><span class="cut">Assigned to <b>{mine(a) ? 'you' : nameOf(a)}</b></span></> : <><Join />Assign to someone</>
-  if (!options) return a ? <div class="has give">{say}</div> : null
-  return <div class="give"><Choose plain label="Assignee" value={keyOf(a)} say={say} mark={<State id={'who:' + c.id} />} pick={(id) => options.find((o) => o.id === id)!.pick()} options={options} /></div>
+  const due = c.due && <Due day={c.due} done={done} />, day = c.due ? 'Due ' + written(c.due, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) : ''
+  if (fixed && !a && !due) return null
+  return <div class="give">
+    {options ? <Choose plain label="Assignee" value={keyOf(a)} say={say} mark={<State id={'who:' + c.id} />} pick={(id) => options.find((o) => o.id === id)!.pick()} options={options} /> : a && <div class="has">{say}</div>}
+    {fixed ? due && <span data-tip={day}>{due}</span> : <Choose plain label="Due date" value="" options={[{ id: '', name: day || 'None' }]} say={due || <><Day />Add a due date</>} mark={<State id={'due:' + c.id} />} pick={() => {}} panel={(close) => <Calendar c={c} close={close} />} />}
+  </div>
 }
 
 /** Archived, everything is still in its place, and can't be used. Who can only read sees no buttons that they can't use. */

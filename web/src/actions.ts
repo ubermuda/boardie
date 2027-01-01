@@ -46,7 +46,7 @@ export const listColors = ['none', 'sky', 'lime', 'amber', 'rose', 'lilac'] as c
 export function createBoard(name: string, refused: () => void): string {
   const id = newId(), listIds = [newId(), newId(), newId()], names = ['To do', 'Doing', 'Done']
   const color = boardColors[(shownBoards.peek()?.length ?? 0) % boardColors.length]!
-  const b: Board = { id, code: '', name, color, createdAt: now() }
+  const b: Board = { id, code: '', name, color, createdAt: now(), cardFront: '-description checklist comments -attachments due', dueSoon: 7 }
   let last: string | null = null
   const alone = { role: 'admin' as const, people: [{ ...session.peek().person!, role: 'admin' as const }] }
   const undo = imagine({
@@ -64,8 +64,8 @@ export async function createBoardAs(name: string, code: string): Promise<string>
   return id
 }
 
-export const updateBoard = (id: string, set: Partial<Pick<Board, 'name' | 'color'>>) =>
-  change(set.name ? 'The new name' : 'The color', [{ kind: 'board', id, set }], () => call('PATCH', '/boards/' + id, set))
+export const updateBoard = (id: string, set: Partial<Pick<Board, 'name' | 'color' | 'cardFront' | 'dueSoon'>>) =>
+  change(set.name ? 'The new name' : set.color ? 'The color' : 'What cards show', [{ kind: 'board', id, set }], () => call('PATCH', '/boards/' + id, set))
 
 export function archiveBoard(id: string) {
   if (!canEdit()) return
@@ -145,6 +145,8 @@ export function archiveCard(boardId: string, id: string) {
 export const renameCard = (id: string, title: string) => change('The title', [{ kind: 'card', id, set: { title } }], () => call('PATCH', '/cards/' + id, { title }), { at: 'title:' + id })
 /** To nobody without `to`. */
 export const assignCard = (id: string, to: ActorRef | undefined) => change('The assignee', [{ kind: 'card', id, set: { assignee: to } }], () => call('PATCH', '/cards/' + id, { assignee: to?.agentId ?? to?.personId ?? '' }), { at: 'who:' + id })
+/** Without a day, it is no longer due. */
+export const dateCard = (id: string, due: string) => change('The due date', [{ kind: 'card', id, set: { due: due || undefined } }], () => call('PATCH', '/cards/' + id, { due }), { at: 'due:' + id })
 export const describeCard = (id: string, text: string) =>
   change('The description', [{ kind: 'description', id, set: { text } }, { kind: 'card', id, set: { hasDescription: text !== '' } }], () => call('PATCH', '/cards/' + id, { description: text }))
 export const restoreDescription = (id: string, entry: string, text: string) =>

@@ -7,7 +7,10 @@ import { canEdit } from './store'
 
 export interface Drag { kind: 'card' | 'list' | 'board'; id: string; title: string; w: number; h: number
   /** For a board: what it is in, the page or a menu, and a picture of it. */
-  box?: HTMLElement; copy?: Node }
+  box?: HTMLElement; copy?: Node
+  /** Something else in a box than a board, with its own way to save. */
+  move?: Move | undefined }
+export type Move = (id: string, index: number) => void
 export interface Over { list?: string; index: number }
 export const drag = signal<Drag | null>(null)
 export const over = signal<Over | null>(null)
@@ -33,7 +36,7 @@ globalThis.document?.addEventListener('pointerdown', (e) => { touched = { at: e.
 /** True for a click on something that wasn't what the finger touched. */
 export const missed = (e: MouseEvent) => !!touched.on && e.timeStamp - touched.at < 1000 && !(e.currentTarget as Element).contains(touched.on as Node)
 
-export function press(e: PointerEvent, kind: Drag['kind'], board: string, menu?: Menu) {
+export function press(e: PointerEvent, kind: Drag['kind'], board: string, menu?: Menu, save?: Move) {
   // On a Mac, a click with Control is a right click.
   if (e.button || e.ctrlKey || held) return
   const on = e.target as Element, inBox = kind === 'board'
@@ -42,7 +45,7 @@ export function press(e: PointerEvent, kind: Drag['kind'], board: string, menu?:
   const el = (inBox ? on : e.currentTarget as Element).closest<HTMLElement>(`[data-${kind}]`)
   if (!el) return
   const r = el.getBoundingClientRect()
-  held = { kind, board, id: el.dataset[kind]!, title: el.dataset.title ?? '', x: e.clientX, y: e.clientY, ox: e.clientX - r.left, oy: e.clientY - r.top, w: r.width, h: r.height, touch: e.pointerType === 'touch', at: e.timeStamp, live: false, moved: false, sx: e.clientX, sy: e.clientY, menu, ...(inBox && { box: el.parentElement!, copy: el.cloneNode(true) }) }
+  held = { kind, board, id: el.dataset[kind]!, title: el.dataset.title ?? '', x: e.clientX, y: e.clientY, ox: e.clientX - r.left, oy: e.clientY - r.top, w: r.width, h: r.height, touch: e.pointerType === 'touch' && !on.closest('.grip'), at: e.timeStamp, live: false, moved: false, sx: e.clientX, sy: e.clientY, menu, move: save, ...(inBox && { box: el.parentElement!, copy: el.cloneNode(true) }) }
   if (held.touch) timer = window.setTimeout(lift, hold)
   addEventListener('pointermove', move)
   addEventListener('pointerup', up)
@@ -108,7 +111,7 @@ function scroll(d: Hold, now: number) {
 export const makeRoom: { in?: (box: HTMLElement, held: Drag | null) => () => void } = {}
 
 /** What only boards need, see arrange.ts. It loads later. */
-export const arrange: { where?: (box: HTMLElement, x: number, y: number) => Over; move?: (id: string, index: number) => void; key?: (e: KeyboardEvent, all: { id: string; name: string }[]) => string | undefined } = {}
+export const arrange: { where?: (box: HTMLElement, x: number, y: number) => Over; move?: Move; key?: (e: KeyboardEvent, all: { id: string; name: string }[], move?: Move) => string | undefined } = {}
 
 /** The cards and lists that slide to their place at the moment. */
 export const slides = new WeakMap<Element, Animation>()
@@ -180,7 +183,7 @@ function up() {
     return
   }
   // One render: the card leaves the hand and lands in the same frame.
-  if (o) { if (d.kind === 'card') { moveCard(d.board, d.id, o.list!, o.index, o.index < 0); if (o.index < 0) landed(o.list!) } else if (d.box) arrange.move!(d.id, o.index); else moveList(d.board, d.id, o.index) }
+  if (o) { if (d.kind === 'card') { moveCard(d.board, d.id, o.list!, o.index, o.index < 0); if (o.index < 0) landed(o.list!) } else if (d.box) (d.move ?? arrange.move!)(d.id, o.index); else moveList(d.board, d.id, o.index) }
   end()
 }
 

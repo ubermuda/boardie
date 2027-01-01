@@ -131,8 +131,8 @@ function step(to: HTMLElement, from: HTMLElement) {
   }
   to.addEventListener('click', press, true)
   to.animate({ overflow: ['hidden', 'hidden'] }, time)
-  // Not a transform, which would take the arrows at the bottom of a phone along.
-  dlg.animate({ top: [far + 'px', '0px'] }, time)
+  // Not a transform, which would take the arrows at the bottom of a phone along. What passes under the mouse isn't hovered.
+  dlg.animate({ top: [far + 'px', '0px'], pointerEvents: ['none', 'none'] }, time)
   const end = () => { old.remove(); to.removeEventListener('click', press, true) }
   old.animate({ top: [at + 'px', at - far + 'px'] }, { ...time, fill: 'forwards' }).finished.then(end, end)
 }

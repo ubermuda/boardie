@@ -397,6 +397,7 @@ sharp corner on the faces in comments was tried and dropped.
   what is in the window.
 - That takes 280 ms. The page behind stays dimmed, and the bar at the bottom of a phone stays in
   its place. Meanwhile the arrows and the × can be pressed where they will be.
+- ★ While they slide, nothing in either window shows a hover effect or a tooltip.
 - Closing the card leads back to where the first one was opened, scrolled to the last one if
   that is out of view.
 

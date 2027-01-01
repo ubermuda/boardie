@@ -535,7 +535,7 @@ pub const ListPatch = struct { name: ?[]const u8 = null, color: ?ListColor = nul
 pub const NewCard = struct { id: ?Id = null, after: ?Id = null, first: bool = false, title: []const u8, description: []const u8 = "", assignee: []const u8 = "", due: []const u8 = "" };
 pub const Replacement = struct { old: []const u8, new: []const u8 };
 pub const CardPatch = struct { title: ?[]const u8 = null, description: ?[]const u8 = null, replace: []const Replacement = &.{}, assignee: ?[]const u8 = null, due: ?[]const u8 = null };
-pub const MoveCard = struct { after: ?Id = null, first: bool = false, listId: Id };
+pub const MoveCard = struct { after: ?Id = null, first: bool = false, boardId: []const u8 = "", listId: Id };
 pub const CardChange = struct {
     after: ?Id = null,
     first: bool = false,
@@ -543,6 +543,8 @@ pub const CardChange = struct {
     title: ?[]const u8 = null,
     description: ?[]const u8 = null,
     replace: []const Replacement = &.{},
+    /// Only to go to another one.
+    boardId: []const u8 = "",
     listId: Id = "",
     /// Empty is nobody.
     assignee: ?[]const u8 = null,

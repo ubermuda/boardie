@@ -72,6 +72,7 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [PDR-029](pdr-029-leaving.md) | Everybody can download their data and delete their account |
 | [PDR-030](pdr-030-own-order-of-boards.md) | Each person has their own order of boards |
 | [PDR-031](pdr-031-due-dates.md) | A card can have a due date, and a board says what its cards show |
+| [PDR-032](pdr-032-cards-to-another-board.md) | Cards can go to another board, over the API, MCP, and the command line |
 
 ## When to write one
 

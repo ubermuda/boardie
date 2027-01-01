@@ -39,6 +39,9 @@ boardie item check <item-id>
   wait for the user.
 - `board show` says "done" next to a list when the cards in it are done, whatever its name is.
 - Several cards in one `boardie card move` all move, or none do.
+- `boardie card move WEB-42 --to HOME --list "To do"` takes a card to another board. It gets a new
+  code there, and the old one still leads to it. Everyone on that board can read all that is on
+  it, so do it only when the user asks.
 - When you tell people about a board or a card, give them its code and its link. `add` and
   `show` print the link. With `--json` there is none: it is the address of their Boardie, then
   `/b/WEB` for a board or `/b/WEB-42` for a card.

@@ -525,7 +525,7 @@ export interface paths {
         put?: never;
         /**
          * Move a card
-         * @description Within its list, or to another list of the same board.
+         * @description Within its list, to another list, or to another board. On another board it gets the next number there, and its old code still leads to it. An assignee who isn't on that board is taken off the card. Everything else on it comes along. You have to be able to change both boards.
          */
         post: operations["move-card"];
         delete?: never;
@@ -1913,6 +1913,8 @@ export interface components {
             after?: string;
             /** @description Who gets it: somebody on the board, or one of your own agents and scripts, by ID or name. It can also be me. Empty is nobody */
             assignee?: string;
+            /** @description Move it to another board, by ID or code. It needs listId too */
+            boardId?: string;
             /** @description ID or code */
             cardId: string;
             /** @description Markdown. Added after the rest */
@@ -1923,7 +1925,7 @@ export interface components {
             due?: string;
             /** @description Put it first. Without after or first, it goes last. */
             first?: boolean;
-            /** @description Move it to this list of the same board, by ID or name. With only after or first, it moves within its list */
+            /** @description Move it to this list, by ID or name. It is on the same board, unless boardId says another. With only after or first, it moves within its list */
             listId?: string;
             /** @description Change only these pieces of the description */
             replace?: components["schemas"]["Replacement"][];
@@ -2175,7 +2177,7 @@ export interface components {
             did?: string[];
             /** @description The start of a new or edited comment, or of what is new in the description, as plain text */
             excerpt?: string;
-            /** @description With card.moved to another list: the one it was in. Absent when only its place in the list changed. */
+            /** @description With card.moved to another list: the one it was in. Absent when only its place in the list changed. A move to another board is an event on each board. The one on the board it left has no listId, and its change of the card has no value. */
             from?: components["schemas"]["ListRef"];
             /** @description The list it is about, or the one that the card is in from then on */
             listId?: string;
@@ -2435,9 +2437,11 @@ export interface components {
         "Move-cardRequest": {
             /** @description Put it right after this one, by ID. For cards, a code works too */
             after?: string;
+            /** @description ID or code of another board to move it to */
+            boardId?: string;
             /** @description Put it first. Without after or first, it goes last. */
             first?: boolean;
-            /** @description ID or name of the list */
+            /** @description ID or name of the list, on the same board unless boardId says another */
             listId: string;
         };
         Next: {

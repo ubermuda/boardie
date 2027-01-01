@@ -434,11 +434,14 @@ pub fn card(c: C, r: R, person: Id, id: Id) E!m.Card {
     return c.one(r, "card", m.Card, "SELECT " ++ card_columns ++ " FROM cards c JOIN boards b ON b.id = c.board_id JOIN board_people m ON m.board_id = c.board_id" ++ card_assignee ++ "WHERE m.person_id = ?1 AND c.id = ?2", .{ person, id });
 }
 
+/// The card with a code, or the one that had it before it went to another board. No number is used twice.
 pub fn cardByCode(c: C, r: R, owner: Id, code: []const u8, number: i64) E!Id {
-    return c.one(r, "card", Id, "SELECT c.id FROM board_codes k JOIN cards c ON c.board_id = k.board_id WHERE k.owner_id = ?1 AND k.code = ?2 AND c.number = ?3", .{ owner, code, number });
+    return c.one(r, "card", Id,
+        \\SELECT c.id FROM board_codes k JOIN cards c ON c.board_id = k.board_id WHERE k.owner_id = ?1 AND k.code = ?2 AND c.number = ?3
+        \\UNION ALL SELECT x.card_id FROM board_codes k JOIN card_codes x ON x.board_id = k.board_id WHERE k.owner_id = ?1 AND k.code = ?2 AND x.number = ?3
+    , .{ owner, code, number });
 }
 
-/// Gives the card the next number of its board, and returns its code.
 pub fn deleteCard(c: C, r: R, id: Id) E!void {
     _ = try c.run(r, "DELETE FROM cards WHERE id = ?1", .{id});
 }
@@ -452,10 +455,23 @@ pub fn deleteList(c: C, r: R, id: Id) E!void {
     _ = try c.run(r, "DELETE FROM lists WHERE id = ?1", .{id});
 }
 
+/// Gives the card the next number of its board, and returns its code.
 pub fn insertCard(c: C, r: R, x: m.Card, text: []const u8) E![]const u8 {
-    const Next = struct { code: []const u8, number: i64 };
-    const n = try c.one(r, "board", Next, "UPDATE boards SET last_card = last_card + 1 WHERE id = ?1 RETURNING code, last_card", .{x.boardId});
+    const n = try nextNumber(c, r, x.boardId);
     try c.insert(r, "card", "INSERT INTO cards (id, board_id, list_id, title, description, position, created_at, in_list_since, number, assigned_at, due, assignee_person, assignee_agent) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)", .{ x.id, x.boardId, x.listId, x.title, text, x.position, x.createdAt, x.inListSince, n.number, x.assignedAt, x.due } ++ assigned(x.assignee));
+    return r.print("{s}-{d}", .{ n.code, n.number });
+}
+
+const Next = struct { code: []const u8, number: i64 };
+fn nextNumber(c: C, r: R, on: Id) E!Next {
+    return c.one(r, "board", Next, "UPDATE boards SET last_card = last_card + 1 WHERE id = ?1 RETURNING code, last_card", .{on});
+}
+
+/// Puts a card on another board with the next number there, and returns its new code. The old one is kept.
+pub fn changeBoard(c: C, r: R, id: Id, to: Id) E![]const u8 {
+    const n = try nextNumber(c, r, to);
+    _ = try c.run(r, "INSERT INTO card_codes (board_id, number, card_id) SELECT board_id, number, id FROM cards WHERE id = ?1", .{id});
+    _ = try c.run(r, "UPDATE cards SET board_id = ?2, number = ?3 WHERE id = ?1", .{ id, to, n.number });
     return r.print("{s}-{d}", .{ n.code, n.number });
 }
 

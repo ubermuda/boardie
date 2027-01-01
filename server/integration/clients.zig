@@ -1978,6 +1978,126 @@ pub fn TestSeveralCards() !void {
     try equal("Ok", str(rows(list(out)[0], "comments")[0], "text"));
 }
 
+/// Who hears of a card that goes to another board, and as what.
+fn leftFor(data: S, on: S, card: S) !void {
+    const e = parse(data);
+    try equal("card.moved", str(e, "type"));
+    try equal(on, str(e, "boardId"));
+    try equal(card, str(e, "cardId"));
+    try equal("Doing", str(field(e, "from"), "name"));
+}
+
+pub fn TestMovingToAnotherBoard() !void {
+    const owner, const linda = try neighbors();
+    const s = owner.server;
+    const agent, _ = try s.agent(owner, "Claude Code");
+    const person = try personId(linda);
+    _ = try owner.ok("POST", boards, .{ .name = "Beta", .code = "BETA" });
+    _ = try owner.ok("POST", boards, .{ .name = "Main", .code = "MAIN" });
+    const beta = try get(owner, boards ++ "/BETA");
+    const main = try get(owner, boards ++ "/MAIN");
+    _ = try owner.ok("PUT", membership(beta, person), .{ .role = "write" });
+    _ = try add(owner, lid(main, 0), "Here already");
+    const card = try owner.ok("POST", path(lists, lid(beta, 1), "/cards"), .{ .title = "Tiles", .description = "First", .assignee = "Linda", .due = "2027-02-01" });
+    const old = cards ++ "BETA-1";
+    _ = try owner.ok("PATCH", old, .{ .description = "Second" });
+    _ = try owner.ok("POST", old ++ "/comments", .{ .text = "Blue ones" });
+    _ = try owner.ok("POST", old ++ "/links", .{ .url = "https://example.com/tiles", .name = "Tiles" });
+    const steps = try owner.ok("POST", old ++ "/checklists", .{ .name = "Steps" });
+    _ = try owner.ok("POST", path("/api/v1/checklists/", id(steps), "/items"), .{ .text = "Order" });
+
+    // Neither board can be reached by somebody who can't change it, and the other one isn't named.
+    const move = old ++ "/move";
+    const there = .{ .boardId = "main", .listId = "to do" };
+    _ = try linda.fails(404, "POST", move, there);
+    _ = try linda.fails(404, "POST", cards ++ "MAIN-1/move", .{ .boardId = "BETA", .listId = "To do" });
+    _ = try owner.ok("PUT", membership(main, person), .{ .role = "read" });
+    _ = try linda.fails(403, "POST", move, there);
+    _ = try linda.fails(403, "POST", cards ++ "MAIN-1/move", .{ .boardId = "BETA", .listId = "To do" });
+    _ = try owner.ok("DELETE", membership(main, person), null);
+    try expect(has(try owner.fails(422, "POST", move, .{ .listId = lid(main, 0) }), "give the board too"));
+    _ = try owner.fails(404, "POST", move, .{ .boardId = "MAIN", .listId = lid(beta, 0) });
+    _ = try owner.fails(404, "POST", move, .{ .boardId = "NONE", .listId = "To do" });
+    try expect(has(try owner.fails(422, "PATCH", "/api/v1/cards", .{ .cards = .{.{ .cardId = "BETA-1", .boardId = "MAIN" }} }), "which list"));
+    try expect(has(try owner.fails(422, "POST", move, .{ .boardId = "MAIN", .listId = "To do", .after = "BETA-1" }), "in that list"));
+    try equal("BETA-1", str(field(try get(owner, old), "card"), "code"));
+
+    const mine = try owner.follow("");
+    const hers = try linda.follow("");
+    const moved = try agent.ok("POST", move, .{ .boardId = "main", .listId = "to do", .first = true });
+    try equal("MAIN-2", str(moved, "code"));
+    try equal(bid(main), str(moved, "boardId"));
+    try equal(id(card), id(moved));
+    try expect(field(moved, "assignee") == .null);
+    const came = (try mine.next()).data;
+    try leftFor(came, bid(main), id(card));
+    try equal(lid(main, 0), str(parse(came), "listId"));
+    for ([_]*h.Stream{ mine, hers }) |st| {
+        const left = (try st.next()).data;
+        try leftFor(left, bid(beta), id(card));
+        try expect(!has(left, "Main") and !has(left, "MAIN") and !has(left, bid(main)) and has(left, "moved this card to another board"));
+        const e = parse(left);
+        try expect(field(e, "listId") == .null and field(rows(e, "changes")[0], "value") == .null);
+        try equal("BETA-1", str(e, "code"));
+    }
+
+    // Everything came along, and the old code leads there.
+    for ([_]S{ old, cards ++ "MAIN-2" }) |at| {
+        const v = try get(owner, at);
+        try equal("MAIN-2", str(field(v, "card"), "code"));
+        try equal("2027-02-01", str(field(v, "card"), "due"));
+        try equal("Second", str(v, "description"));
+        try equal("Blue ones", str(rows(v, "comments")[0], "text"));
+        try expect(rows(v, "links").len == 1 and rows(v, "items").len == 1);
+        const past = rows(v, "history");
+        var said: S = "";
+        for (past) |x| said = path(said, str(x, "text"), "|");
+        try expect(has(said, "moved this card from Beta to Main|") and has(said, "removed Linda from this card|") and has(said, "added this card|"));
+    }
+    try expect(has((try owner.send("GET", "/b/BETA-1", null)).body, "MAIN-2"));
+    _ = try linda.fails(404, "GET", old, null);
+    _ = try linda.fails(404, "GET", cards ++ "MAIN-2", null);
+    try expect(rows(try get(owner, boards ++ "/BETA"), "cards").len == 0);
+    const first = rows(try get(owner, boards ++ "/MAIN"), "cards")[0];
+    try equal("Tiles", str(first, "title"));
+    // What was said about it before is still told on the board it left.
+    const told = rows(try get(linda, boards ++ "/BETA/activity?unseen=true"), "events");
+    var words: S = "";
+    for (told) |e| words = path(words, str(e, "excerpt"), "|");
+    try expect(has(words, "Blue ones"));
+
+    // No number is used again, a board can have another code, and back again is a move like any other.
+    _ = try add(owner, lid(beta, 0), "Next");
+    _ = try owner.ok("PATCH", boards ++ "/BETA", .{ .code = "TEST" });
+    try equal("BETA-2 TEST-2", path("BETA-2 ", str(field(try get(owner, cards ++ "BETA-2"), "card"), "code"), ""));
+    for ([_]S{ "BETA-1", "TEST-1" }) |code| try equal("MAIN-2", str(field(try get(owner, cat(cards, code)), "card"), "code"));
+    const back = try owner.ok("POST", cards ++ "TEST-1/move", .{ .boardId = "BETA", .listId = "Doing", .after = null });
+    try equal("TEST-3", str(back, "code"));
+    for ([_]S{ "BETA-1", "MAIN-2" }) |code| try equal("TEST-3", str(field(try get(owner, cat(cards, code)), "card"), "code"));
+
+    // Many at once over MCP: all of them, or none.
+    const m = try mcp(agent, versions[0]);
+    try m.fails("BETA-9", "update_cards", .{ .cards = .{ .{ .cardId = "TEST-3", .boardId = "MAIN", .listId = "Done" }, .{ .cardId = "BETA-9", .boardId = "MAIN", .listId = "Done" } } });
+    try equal("TEST-3", str(try m.call("get_card", .{ .cardId = "MAIN-2" }), "code"));
+    const both = rows(try m.call("update_cards", .{ .cards = .{ .{ .cardId = "TEST-3", .boardId = "MAIN", .listId = "Done", .assignee = "me", .comment = "Here now" }, .{ .cardId = "BETA-2", .boardId = bid(main), .listId = "Done" } } }), "cards");
+    try expect(both.len == 2 and eq(str(both[0], "code"), "MAIN-3") and eq(str(both[1], "code"), "MAIN-4") and eq(str(both[1], "list"), "Done"));
+    try equal("TEST-4", str(try m.call("move_card", .{ .cardId = "MAIN-4", .boardId = "TEST", .listId = "To do" }), "code"));
+    const env = cliHome(s, agent.key);
+    try refused(env, 2, "--list", &.{ "card", "move", "TEST-4", "--to", "MAIN" });
+    _ = try worked(env, "", &.{ "card", "move", "TEST-4", "--to", "Main", "--list", "Doing" });
+    try equal("Moved card Next\nMoved card Tiles\n", try worked(env, "", &.{ "card", "move", "MAIN-5", "Tiles", "--to", "TEST", "--list", "Done" }));
+    try equal("Done", str(try m.call("get_card", .{ .cardId = "MAIN-5" }), "list"));
+
+    // An archived board and card stay as they are, and a deleted card leaves no code behind.
+    _ = try owner.ok("POST", boards ++ "/MAIN/archive", null);
+    _ = try owner.fails(409, "POST", cards ++ "TEST-5/move", .{ .boardId = "MAIN", .listId = "To do" });
+    _ = try owner.ok("POST", boards ++ "/MAIN/restore", null);
+    _ = try owner.ok("POST", cards ++ "MAIN-5/archive", null);
+    _ = try owner.fails(409, "POST", cards ++ "MAIN-5/move", .{ .boardId = "MAIN", .listId = "To do" });
+    _ = try owner.ok("DELETE", cards ++ "MAIN-5", null);
+    for ([_]S{ "MAIN-5", "BETA-2", "TEST-4" }) |code| _ = try owner.fails(404, "GET", cat(cards, code), null);
+}
+
 pub fn TestVeryLargeBoard() !void {
     const s = try h.start(&.{});
     const owner = try s.setup();

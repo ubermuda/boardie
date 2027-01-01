@@ -344,6 +344,28 @@ describe('a list that shows only its last cards', () => {
   })
 })
 
+describe('a card that goes to another board', () => {
+  const was = { ...card('x', 'l1', 'a0'), code: 'HOME-1' } as Card
+  const came = { ...was, boardId: 'c', listId: 'm1', code: 'WORK-7' } as Card
+  const to = (seq: number) => ({ ...event(seq, came), type: 'card.moved', boardId: 'c', listId: 'm1', from: { id: 'l1', name: 'One' } }) as Event
+  const left = (seq: number) => ({ ...event(seq, undefined, 'x'), type: 'card.moved', from: { id: 'l1', name: 'One' } }) as Event
+  beforeEach(() => internals.keepCard({ seq: 1, card: was, description: '', checklists: [], items: [], links: [], comments: [], history: [], attachments: [] } as unknown as Parameters<typeof internals.keepCard>[0]))
+
+  it('stays open for whoever is on both, and its old address leads there', () => {
+    internals.apply(to(2))
+    internals.apply(left(3))
+    expect(shown().l1).toEqual(['y'])
+    expect(shownCard('x').value!.card.boardId).toBe('c')
+    expect([cardID('HOME-1'), cardPath('x')]).toEqual(['x', '/b/WORK-7'])
+  })
+
+  it('is gone for whoever is only on the board it left', () => {
+    internals.apply(left(3))
+    expect(shown().l1).toEqual(['y'])
+    expect(shownCard('x').value).toBeFalsy()
+  })
+})
+
 describe('older cards that are not here', () => {
   const at = (id: string, day: number, list = 'l1', more = {}) => ({ ...card(id, list, 'a' + day), inListSince: `2026-12-0${day}T00:00:00Z`, ...more }) as Card
   const counts = () => shownBoard('b').value!.counts.get('l1')
@@ -391,6 +413,12 @@ describe('older cards that are not here', () => {
     expect(ids()).toEqual(['c', 'b'])
     tell(9, 'card.created', at('n', 9))
     expect(counts()).toEqual({ all: 6, older: 4, away: 1 })
+  })
+
+  it('are one less when one goes to another board', () => {
+    tell(2, 'card.moved', undefined, { listId: undefined, from: { id: 'l1', name: 'One' } })
+    expect(counts()).toEqual({ all: 4, older: 2, away: 2 })
+    expect(ids()).toEqual(['d', 'e'])
   })
 
   it('come as they are now, also when they changed while they were on their way', async () => {

@@ -1688,7 +1688,7 @@ pub fn TestATeamWithoutItsOwner() !void {
 }
 fn counts(s: Server) !S {
     var query: std.ArrayList(u8) = .empty;
-    var names = std.mem.tokenizeScalar(u8, "people accepted_terms pictures reset_links browsers agents boards board_codes board_people lists cards checklists checklist_items links paused_teams comments card_history attachments events event_things unseen oauth_grants", ' ');
+    var names = std.mem.tokenizeScalar(u8, "people accepted_terms pictures reset_links browsers agents boards board_codes board_people lists cards card_codes checklists checklist_items links paused_teams comments card_history attachments events event_things unseen oauth_grants", ' ');
     while (names.next()) |name| {
         try query.print(h.a, "SELECT '{s}',count(*) FROM {s}", .{ name, name });
         if (eq(name, "events")) try query.appendSlice(h.a, " WHERE owner_id <> '00000000-0000-0000-0000-000000000000'");

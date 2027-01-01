@@ -209,10 +209,10 @@ function away(b: BoardBase, list: string, all = false) {
   if (o) all || o.count < 2 ? b.away.delete(list) : b.away.set(list, { ...o, count: o.count - 1 })
 }
 /** Whether a card that isn't here is now. One that is older than what the list shows stays away. */
-function arrives(b: BoardBase, e: Event, c: Card): boolean {
+function arrives(b: BoardBase, e: Event, c?: Card): boolean {
   if (e.type === 'card.moved' && e.from) away(b, e.from.id)
-  else if (e.type === 'card.archived') away(b, c.listId)
-  else return /^(card\.(created|restored)|list\.restored)$/.test(e.type) || !c.archivedAt && !b.away.has(c.listId)
+  else if (e.type === 'card.archived') away(b, c!.listId)
+  else return /^(card\.(created|restored)|list\.restored)$/.test(e.type) || !!c && !c.archivedAt && !b.away.has(c.listId)
   return true
 }
 
@@ -237,7 +237,7 @@ function toBoard(b: BoardBase, e: Event) {
       b.people = m && b.people.some((p) => p.id === c.id) ? b.people.map((p) => p.id === c.id ? m : p) : [...b.people.filter((p) => p.id !== c.id), ...(m ? [m] : [])]
       if (m && c.id === session.value.person?.id) b.role = m.role
     }
-    if (c.kind === 'card' && (!c.value || b.cards.has(c.id) || arrives(b, e, c.value as Card))) put(b.cards, c.id, c.value)
+    if (c.kind === 'card' && (b.cards.has(c.id) || arrives(b, e, c.value as Card | undefined))) put(b.cards, c.id, c.value)
   }
 }
 
@@ -246,7 +246,7 @@ function toCard(d: CardBase, e: Event) {
   if (e.seq <= d.seq) return
   d.seq = e.seq
   for (const c of e.changes) {
-    if (c.kind === 'card' && c.id === d.card.id && c.value) d.card = c.value as Card
+    if (c.kind === 'card' && c.id === d.card.id && c.value) { know(d.card.code, c.id); d.card = c.value as Card }
     if (c.kind === 'board' && c.id === d.card.boardId && c.value) d.card = recoded(d.card, c.value as Board)
     if (c.kind === 'description' && c.id === d.card.id) d.description = (c.value as { text: string }).text
     const part = parts[c.kind as keyof typeof parts]
@@ -279,7 +279,7 @@ function toMine(e: Event) {
     const now = c.value as Card | undefined
     stale ||= had(c.id) || !!now && waits(now)
     // What it no longer has isn't in there.
-    all.cards = all.cards.flatMap((x) => x.id !== c.id ? x : now ? { ...x, assignee: undefined, due: undefined, ...now } : [])
+    all.cards = all.cards.flatMap((x) => x.id !== c.id || !now && x.boardId !== e.boardId ? x : now ? { ...x, assignee: undefined, due: undefined, ...now } : [])
   }
   if (stale) { clearTimeout(mineTimer); mineTimer = setTimeout(until, 200, loadMine) }
 }
@@ -310,7 +310,8 @@ function apply(e: Event) {
   if (e.cardId) {
     const c = cards.get(e.cardId)
     if (c) toCard(c, e)
-    if (e.type === 'card.deleted') cards.delete(e.cardId)
+    // It is gone for whoever isn't on the board it went to. The others know by now where it is.
+    if (c?.card.boardId === e.boardId && e.changes.some((x) => x.id === e.cardId && !x.value)) cards.delete(e.cardId)
     // The comment takes the place of the sign in one go.
     if (e.type === 'comment.created') signs.value = signs.value.filter((s) => s.cardId !== e.cardId || s.on === 'description' || (s.who.agentId ?? s.who.personId) !== (e.actor.agentId ?? e.actor.personId))
     if (!mine(e.actor)) touch(e.cardId)

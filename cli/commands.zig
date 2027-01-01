@@ -331,7 +331,7 @@ pub const commands = [_]Command{
     \\Global Flags:
     \\      --json[=true|false]   print the API's answer as JSON
     },
-    .{ .path = "card move", .flags = "after board:b comment:c first? list:l", .min = 1, .max = 65535, .help =
+    .{ .path = "card move", .flags = "after board:b comment:c first? list:l to", .min = 1, .max = 65535, .help =
     \\Move cards to a list, or within their list; they go last without --first or --after
     \\
     \\Usage:
@@ -340,6 +340,7 @@ pub const commands = [_]Command{
     \\Examples:
     \\  boardie card move "Fix login" --list Done
     \\  boardie card move WEB-42 WEB-43 --list Done --comment "Released."
+    \\  boardie card move WEB-42 --to HOME --list "To do"
     \\
     \\Flags:
     \\      --after string         put it right after this card
@@ -348,6 +349,7 @@ pub const commands = [_]Command{
     \\      --first[=true|false]   put it first
     \\  -h, --help[=true|false]    help for move
     \\  -l, --list string          the list, by name or ID
+    \\      --to string            another board to move to, by code, name, ID or link; the card gets a new code there
     \\
     \\Global Flags:
     \\      --json[=true|false]   print the API's answer as JSON

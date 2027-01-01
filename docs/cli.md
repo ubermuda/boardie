@@ -121,6 +121,7 @@ boardie card add "Fix login" --list Doing --board Website
 boardie card add "Fix login" --list Doing --description - < notes.md
 boardie card move "Fix login" --list Done
 boardie card move WEB-42 WEB-43 --list Done --comment "Released."
+boardie card move WEB-42 --to HOME --list "To do"
 boardie card edit WEB-42 --replace "on Safari" --with "on Safari 26"
 boardie card edit WEB-42 --assign Linda
 boardie card edit WEB-42 --due 2027-01-15
@@ -144,6 +145,9 @@ boardie card delete "Fix login" --yes
   in to.
 - Several cards that are moved at once keep the order you give them in. If one can't be
   moved, none is.
+- `--to` moves cards to another board, where they get a new code. The old one still leads to them,
+  until the board it is from is deleted. Comments, files, and history come along, and an assignee
+  who isn't on that board is taken off the card.
 - `--replace` changes one piece of a description, and fails when that text isn't there
   exactly once. So it never undoes what someone else changed in the meantime.
 - `--assign` takes a person on the board, one of your own agents or scripts, or `me`. An empty
@@ -261,7 +265,8 @@ With `--json`, each line is an event as the [API](agents.md) sends it. In it are
 such as `comment.created`, `comment.updated`, or `comment.deleted`, `actor`, the `code` and
 `title` of the card, and the new values in `changes`, such as the whole comment. A card
 that moved to another list has the list it is in now in `listId`, and the one it came from
-in `from`, with its `id` and `name`. Messages about the connection go to the error output.
+in `from`, with its `id` and `name`. One that went to another board is a change on both, and
+the one on the board it left has no `listId`. Messages about the connection go to the error output.
 
 ### Without signing in
 

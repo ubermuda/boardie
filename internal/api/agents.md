@@ -38,6 +38,10 @@ descriptions and comments of its cards, `find_cards` finds cards by their text, 
 `update_cards` changes, moves, and comments on one or more cards at once. It can also
 change one piece of a description. If one change fails, none is made.
 
+With `boardId` and `listId`, `update_cards` and `move_card` take cards to another board. They get
+a new code there, and their old one still leads to them. Everyone on that board can read all that
+is on them, so do it only when your person asks.
+
 A list such as Done can show only its last cards. `get_board` then leaves out the older
 ones and says how many in `olderCards`. Ask for that list in `lists` to get them too.
 
@@ -55,6 +59,7 @@ boardie card add "Fix login" --list Doing
 boardie card show HOME-42
 boardie board show HOME --list Doing --with descriptions,comments
 boardie card move HOME-42 HOME-43 --list Done --comment "Released."
+boardie card move HOME-42 --to WORK --list "To do"
 boardie --help
 ```
 

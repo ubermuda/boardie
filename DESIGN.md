@@ -546,13 +546,16 @@ sharp corner on the faces in comments was tried and dropped.
 - ★ In a switch of a few short choices, the background of the chosen one slides to the next
   in 180 ms. Every such switch is `Seg` in `web/src/ui.tsx`.
 - ★ Another theme fades in over 250 ms, on the whole page at once.
-- Menus slide 8 px out of where they were opened, while they fade in.
+- ★ Menus that do the same kind of job open and close with the same animation. The one of
+  *Assign to* is the standard: 8 px out of where the menu was opened, while it fades in. That goes
+  for everything the right-click menu of a card opens, and for *Assign to someone* and *Add a due
+  date* in an open card. What is in the menu, or how large it is, makes no difference.
 - ★ On a phone, what *Move to*, *Assign to*, and *Due date* open is a second page of the card's menu. It
   slides in from the right and pushes the first one out, and *Back* slides them the other way.
   The menu takes the size of the new page at the same time, all in 240 ms. *What cards show* in
   the menu of a board does the same everywhere.
-- ★ The calendar only fades, in over 140 ms and out over 120. Sliding looked odd for something of
-  that size. Another month slides in from its side in 240 ms.
+- ★ The calendar opens like the other menus. The owner chose that on 2027-01-01, after it only
+  faded at first. Another month slides in from its side in 240 ms.
 - ★ When "For you" changes between *By board* and *By date*, each card glides to its new place, in
   380 ms.
 - Only a few things just change: the history that takes the place of a card, a text that becomes

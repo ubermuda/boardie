@@ -33,6 +33,11 @@ export function Calendar({ c, close }: { c: Card; close: () => void }) {
     old.animate({ translate: ['0%', -way + '%'] }, { ...how, fill: 'forwards' }).finished.then(end, end)
   }, [shown])
   const key = (e: KeyboardEvent) => {
+    if (e.key === 'Tab') {
+      // Tab stays in the calendar, which covers the page.
+      const all = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('button:enabled')].filter((b) => b.tabIndex >= 0 && !b.closest('[inert]')), back = e.shiftKey
+      if (e.target === all.at(back ? 0 : -1)) { e.preventDefault(); all.at(back ? -1 : 0)!.focus() }
+    }
     const by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key], from = (e.target as HTMLElement).dataset.day
     if (!by || !from) return
     e.preventDefault()

@@ -9,6 +9,7 @@ const search = @import("search.zig");
 const signs = @import("signs.zig");
 const storage = @import("storage.zig");
 const titles = @import("outside").titles;
+const labels = @import("labels.zig");
 const url = @import("address").url;
 const R = *rules.Request;
 const C = *store.Connection;
@@ -527,14 +528,181 @@ pub const Tx = struct {
             if (days < 1 or days > rules.max_due_soon) return r.fail(422, "Soon can be 1 to {d} days ahead.", .{rules.max_due_soon});
             b.dueSoon = days;
         }
+        if (p.labelPlace) |at| b.labelPlace = @tagName(at);
         if (same(b, was)) return b;
         if (!eql(u8, b.name, was.name)) try w.tell("renamed this board from “{s}”", .{try rules.short(r.a, was.name)});
         if (!eql(u8, b.code, was.code)) try w.tell("changed the code of this board from {s} to {s}", .{ was.code, b.code });
         if (!eql(u8, b.color, was.color)) try w.tell("changed the color of this board", .{});
-        if (!eql(u8, b.cardFront, was.cardFront)) try w.tell("changed what cards show on this board", .{});
+        if (!eql(u8, b.cardFront, was.cardFront) or !eql(u8, b.labelPlace, was.labelPlace)) try w.tell("changed what cards show on this board", .{});
         if (b.dueSoon != was.dueSoon) try w.tell("changed due soon to {d} day{s} on this board", .{ b.dueSoon, if (b.dueSoon == 1) "" else "s" });
         try w.set("board", b.id, b);
         try store.updateBoard(t.c, r, b);
+        try w.save();
+        return b;
+    }
+
+    // Labels
+
+    const Relabeled = struct { now: ?m.Raw, did: []const []const u8 };
+
+    /// The labels of a card on a board once some are added and removed, and what to say about it. One that
+    /// the board has is written the same again. The board gets a color for each new name, if it can the one
+    /// it has in `from`.
+    fn labeled(t: *Tx, on: Id, was: ?m.Raw, add: []const []const u8, remove: []const []const u8, from: []const m.LabelColors) E!Relabeled {
+        const c, const r = .{ t.c, t.r };
+        if (add.len > labels.most or remove.len > labels.most) return r.fail(422, "A card can have at most {d} labels.", .{labels.most});
+        var now: std.ArrayList([]const u8) = .empty;
+        try now.appendSlice(r.a, try labels.list(r, was));
+        var did: std.ArrayList([]const u8) = .empty;
+        for (remove) |given| {
+            const l = try labels.read(r, given);
+            for (now.items, 0..) |x, i| {
+                const has: labels.Label = .of(x);
+                if (!try labels.same(r, has.name, l.name)) continue;
+                if (l.value) |v| if (!try labels.same(r, has.value orelse "", v)) continue;
+                try did.append(r.a, try r.print("removed the label {s}", .{x}));
+                _ = now.orderedRemove(i);
+                break;
+            }
+        }
+        if (add.len > 0) {
+            const used = try t.usedLabels(on);
+            var b = (try store.board(c, r, t.actor.person, on)).board;
+            var all: std.ArrayList(m.LabelColors) = .empty;
+            try all.appendSlice(r.a, try labels.colors(r, b.labels));
+            var fresh = false;
+            for (add) |given| {
+                var l = try labels.read(r, given);
+                const known = for (all.items) |x| {
+                    if (try labels.same(r, x.name, l.name)) break x;
+                } else null;
+                if (known) |x| l.name = x.name else {
+                    if (!fresh) try t.unusedLabels(&all, used);
+                    fresh = true;
+                    if (all.items.len >= labels.names) return r.fail(422, "A board can have at most {d} labels.", .{labels.names});
+                    const color = for (from) |x| {
+                        if (!try labels.same(r, x.name, l.name)) continue;
+                        break for (all.items) |y| {
+                            if (y.color == x.color) break labels.next(all.items);
+                        } else x.color;
+                    } else labels.next(all.items);
+                    try all.append(r.a, .{ .name = l.name, .color = color });
+                }
+                if (l.value) |v| for (used) |u| for (try labels.list(r, u.labels)) |x| {
+                    const other: labels.Label = .of(x);
+                    if (eql(u8, other.name, l.name) and try labels.same(r, other.value orelse "", v)) l.value = other.value;
+                };
+                const text = try l.text(r);
+                const at = for (now.items, 0..) |x, i| {
+                    if (try labels.same(r, labels.Label.of(x).name, l.name)) break i;
+                } else null;
+                if (at) |i| {
+                    if (eql(u8, now.items[i], text)) continue;
+                    try did.append(r.a, try r.print("changed the label {s} to {s}", .{ now.items[i], text }));
+                    now.items[i] = text;
+                } else {
+                    try did.append(r.a, try r.print("added the label {s}", .{text}));
+                    try now.append(r.a, text);
+                }
+            }
+            if (now.items.len > labels.most) return r.fail(422, "A card can have at most {d} labels.", .{labels.most});
+            if (fresh) {
+                var w = t.begin("board.updated");
+                _ = try w.activeBoard(on);
+                b.labels = .{ .text = try rules.json(r.a, all.items) };
+                try w.set("board", b.id, b);
+                try store.updateBoard(c, r, b);
+                try w.save();
+            }
+        }
+        return .{ .now = try labels.column(r, now.items), .did = did.items };
+    }
+
+    fn usedLabels(t: *Tx, on: Id) E![]store.Labeled {
+        return store.labels(t.c, t.r, on);
+    }
+
+    /// Takes out the names that no card has any more.
+    fn unusedLabels(t: *Tx, all: *std.ArrayList(m.LabelColors), used: []const store.Labeled) E!void {
+        var names: std.StringHashMapUnmanaged(void) = .empty;
+        for (used) |u| for (try labels.list(t.r, u.labels)) |x| try names.put(t.r.a, labels.Label.of(x).name, {});
+        var i = all.items.len;
+        while (i > 0) {
+            i -= 1;
+            if (!names.contains(all.items[i].name)) _ = all.orderedRemove(i);
+        }
+    }
+
+    /// Changes the color of a label, its name, or one of its values, on every card that has it.
+    pub fn changeLabel(t: *Tx, id: []const u8, p: m.LabelPatch) E!m.Board {
+        const c, const r = .{ t.c, t.r };
+        var w = t.begin("board.updated");
+        var b = try w.activeBoard(id);
+        const used = try t.usedLabels(b.id);
+        const colors = try r.a.dupe(m.LabelColors, try labels.colors(r, b.labels));
+        const of = try r.line("The name of the label", p.name, labels.max);
+        const x = for (colors) |*x| {
+            if (try labels.same(r, x.name, of)) break x;
+        } else return r.fail(404, "This board has no label “{s}”.", .{of});
+        const was = x.name;
+        if (p.color) |color| if (color != x.color) {
+            x.color = color;
+            try w.tell("changed the color of the label {s}", .{was});
+        };
+        var change: m.Relabel = .{ .name = was, .newName = was };
+        if (p.newName) |given| {
+            change.newName = try labels.named(r, given);
+            for (colors) |*y| if (y != x and try labels.same(r, y.name, change.newName)) {
+                // It can be one that no card has any more.
+                var taken = false;
+                var shown: i64 = 0;
+                for (used) |u| for (try labels.list(r, u.labels)) |l| if (eql(u8, labels.Label.of(l).name, y.name)) {
+                    taken = true;
+                    shown += u.shown;
+                };
+                if (taken) return r.fail(409, "There already is a label “{s}”{s}.", .{ y.name, if (shown == 0) ", on a card in the archive" else "" });
+                y.name = "";
+            };
+        }
+        if (p.newValue) |given| {
+            const value = try r.line("The value", p.value orelse return r.fail(422, "Say which value to change.", .{}), labels.max);
+            change.newValue = try labels.valued(r, given);
+            for (used) |u| for (try labels.list(r, u.labels)) |l| {
+                const has: labels.Label = .of(l);
+                const v = has.value orelse continue;
+                if (!eql(u8, has.name, was)) continue;
+                if (try labels.same(r, v, value)) change.value = v else if (try labels.same(r, v, change.newValue.?)) return r.fail(409, "There already is a value “{s}”.", .{v});
+            };
+            if (change.value == null) return r.fail(404, "The label “{s}” has no value “{s}”.", .{ was, value });
+        }
+        const renames = !eql(u8, change.newName, was);
+        const revalues = change.value != null and !eql(u8, change.value.?, change.newValue.?);
+        if (renames or revalues) {
+            for (used) |u| {
+                const all = try r.a.dupe([]const u8, try labels.list(r, u.labels));
+                var changed = false;
+                for (all) |*l| {
+                    var has: labels.Label = .of(l.*);
+                    if (!eql(u8, has.name, was)) continue;
+                    if (revalues and eql(u8, has.value orelse "", change.value.?)) has.value = change.newValue else if (!renames) continue;
+                    has.name = change.newName;
+                    l.* = try has.text(r);
+                    if (std.unicode.utf8CountCodepoints(l.*) catch 0 > labels.max) return r.fail(422, "The label can’t be longer than {d} characters.", .{labels.max});
+                    changed = true;
+                }
+                if (changed) try store.relabel(c, r, b.id, u.labels, try labels.column(r, all));
+            }
+            x.name = change.newName;
+            if (renames) try w.tell("renamed the label {s} to {s}", .{ was, x.name });
+            if (revalues) try w.tell("renamed the label {s}:{s} to {s}:{s}", .{ x.name, change.value.?, x.name, change.newValue.? });
+            try w.set("label", b.id, change);
+        }
+        if (w.did.items.len == 0) return b;
+        var kept: std.ArrayList(m.LabelColors) = .empty;
+        for (colors) |y| if (y.name.len > 0) try kept.append(r.a, y);
+        b.labels = .{ .text = try rules.json(r.a, kept.items) };
+        try w.set("board", b.id, b);
+        try store.updateBoard(c, r, b);
         try w.save();
         return b;
     }
@@ -735,6 +903,7 @@ pub const Tx = struct {
         x.assignee = try t.somebody(l.boardId, n.assignee);
         if (x.assignee != null) x.assignedAt = now;
         x.due = try day(r, n.due);
+        if (n.labels.len > 0) x.labels = (try t.labeled(l.boardId, null, n.labels, &.{}, &.{})).now;
         x.code = try store.insertCard(t.c, r, x, n.description);
         if (n.id != null) try unused(r, try store.cardLeftovers(t.c, r, id));
         w.unsaid = n.description.len; // the event only tells that there is one
@@ -742,6 +911,7 @@ pub const Tx = struct {
         try w.history(x.id, null, "added this card", .{});
         if (x.assignee) |to| try w.history(x.id, null, "{s}", .{try t.assigned(null, to)});
         if (x.due) |due| try w.history(x.id, null, "{s}", .{try dated(r, due)});
+        for (try labels.list(r, x.labels)) |label| try w.history(x.id, null, "added the label {s}", .{label});
         try w.save();
         return x;
     }
@@ -784,6 +954,14 @@ pub const Tx = struct {
                 try w.history(x.id, null, "{s}", .{if (due) |d| try dated(r, d) else "removed the due date"});
             }
         }
+        if (p.addLabels.len > 0 or p.removeLabels.len > 0) {
+            const to = try t.labeled(x.boardId, x.labels, p.addLabels, p.removeLabels, &.{});
+            if (to.did.len > 0) {
+                x.labels = to.now;
+                try store.updateCard(t.c, r, x);
+                for (to.did) |did| try w.history(x.id, null, "{s}", .{did});
+            }
+        }
         var description = p.description;
         if (p.replace.len > 0) {
             if (description != null) return r.fail(422, "Give a new description or what to replace in it, not both.", .{});
@@ -799,7 +977,7 @@ pub const Tx = struct {
 
     /// Changes a card and who has it.
     pub fn changeCard(t: *Tx, id: []const u8, p: m.CardPatch) E!m.Card {
-        return (try t.updateCards(&.{.{ .cardId = id, .title = p.title, .description = p.description, .replace = p.replace, .assignee = p.assignee, .due = p.due }}))[0].card;
+        return (try t.updateCards(&.{.{ .cardId = id, .title = p.title, .description = p.description, .replace = p.replace, .assignee = p.assignee, .due = p.due, .addLabels = p.addLabels, .removeLabels = p.removeLabels }}))[0].card;
     }
 
     /// Changes a card's description and keeps the earlier one.
@@ -878,6 +1056,9 @@ pub const Tx = struct {
             } else false;
             if (!stays) x.assignee, x.assignedAt = .{ null, null };
         }
+        // They are written as on the new board, and keep their colors where it has others.
+        const kept = try labels.list(r, was.labels);
+        if (kept.len > 0) x.labels = (try t.labeled(b.id, null, kept, &.{}, try labels.colors(r, old.labels))).now;
         x.code = try store.changeBoard(c, r, x.id, b.id);
         try store.updateCard(c, r, x);
         w.from = from;
@@ -1024,8 +1205,8 @@ pub const Tx = struct {
 
     fn changeOne(t: *Tx, change: m.CardChange, all: *std.ArrayList(Changed)) E!void {
         var id: ?Id = null;
-        if (change.title != null or change.description != null or change.replace.len > 0 or change.due != null) {
-            id = (try t.updateCard(change.cardId, .{ .title = change.title, .description = change.description, .replace = change.replace, .due = change.due })).id;
+        if (change.title != null or change.description != null or change.replace.len > 0 or change.due != null or change.addLabels.len > 0 or change.removeLabels.len > 0) {
+            id = (try t.updateCard(change.cardId, .{ .title = change.title, .description = change.description, .replace = change.replace, .due = change.due, .addLabels = change.addLabels, .removeLabels = change.removeLabels })).id;
         }
         if (change.boardId.len > 0 or change.listId.len > 0 or change.after != null or change.first) {
             id = (try t.moveCard(change.cardId, change.boardId, change.listId, .{ .after = change.after, .first = change.first })).id;
@@ -1828,6 +2009,34 @@ pub const Boards = struct {
     }
 
     /// The newest 500 events of a board, in order.
+    /// The labels that cards of a board have, by name.
+    pub fn labelsOn(b: *Boards, r: R, a: Actor, id: []const u8) E![]m.LabelInUse {
+        const c = try b.db.read(r);
+        defer b.db.done(r, c);
+        const on = (try findBoard(c, r, a, id)).board;
+        const Use = struct { cards: i64 = 0, values: std.StringArrayHashMapUnmanaged(void) = .empty };
+        var uses: std.StringArrayHashMapUnmanaged(Use) = .empty;
+        for (try store.labels(c, r, on.id)) |u| if (u.shown > 0) for (try labels.list(r, u.labels)) |x| {
+            const l: labels.Label = .of(x);
+            const use = try uses.getOrPutValue(r.a, l.name, .{});
+            use.value_ptr.cards += u.shown;
+            if (l.value) |v| try use.value_ptr.values.put(r.a, v, {});
+        };
+        const names = try r.a.dupe([]const u8, uses.keys());
+        try labels.sort(r, names);
+        const colors = try labels.colors(r, on.labels);
+        const out = try r.a.alloc(m.LabelInUse, names.len);
+        for (names, out) |name, *o| {
+            const use = uses.get(name).?;
+            const values = try r.a.dupe([]const u8, use.values.keys());
+            try labels.sort(r, values);
+            o.* = .{ .name = name, .cards = use.cards, .values = values, .color = for (colors) |x| {
+                if (eql(u8, x.name, name)) break x.color;
+            } else .gray };
+        }
+        return out;
+    }
+
     pub fn activity(b: *Boards, r: R, a: Actor, id: []const u8, unseen: bool, after: i64, before: i64) E!m.Activity {
         const c = try b.db.read(r);
         defer b.db.done(r, c);

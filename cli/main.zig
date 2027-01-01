@@ -276,10 +276,11 @@ fn run(argv: []const [:0]const u8, validate: bool) !void {
     }
     if (is("card add") and !has("list")) return fail(2, "Give the list with --list.", .{});
     if (is("card edit")) {
-        try require("title description replace assign due");
+        try require("title description replace assign due add-label remove-label");
         if (has("replace") != has("with")) return fail(2, "Use --replace and --with together, missing [{s}].", .{if (has("replace")) "with" else "replace"});
     }
     if (is("board edit")) try require("name code color");
+    if (is("label edit")) try require("name color");
     if (is("list edit")) try require("name color limit show-last done");
     if (validate) return;
     if (std.mem.startsWith(u8, path, "completion ")) return completion.script(path["completion ".len..], !flag("no-descriptions"));

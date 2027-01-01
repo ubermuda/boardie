@@ -825,6 +825,7 @@ sharp corner on the faces in comments was tried and dropped.
 - ★ In the open card the line under the title has the assignee, such as "Assigned to Linda", and
   then the due date. Each opens what changes it. With nobody it says "Assign to someone", which
   isn't there for a person who is alone and has no agents, and without a date "Add a due date".
+  Labels come last, see [Labels](#labels).
 - That menu has the person first, then the others on the board, and the person's agents under
   a line. *Nobody* is last, and only when there is somebody to take off.
 - ★ *Assign to* in the menu of a card on the board opens the same list next to it. It is left
@@ -851,6 +852,24 @@ sharp corner on the faces in comments was tried and dropped.
 - A sample card at the top and the board behind it change at once, also while an icon is
   being dragged. Each icon has a handle, its name, and a switch. With the keyboard, the arrow
   keys on a handle move it.
+- ★ Labels show under the title, above it, or not at all. When that changes, they and the titles
+  glide to their new places in 240 ms.
+
+## Labels
+
+- ★ A label is a tinted pill in the color of its name. With a value, the name is softer and the
+  value bold. There are eight colors and gray, and they aren't used for anything else.
+- ★ On the board labels have a line of their own, which wraps. The gap to the title looks the same
+  as the one to the icons: 6 px and 10 px, because letters leave room below them.
+- ★ With the mouse on a color, every label of that name shows it at once, also on the board behind.
+  It goes back when the mouse leaves. A finger and the keyboard have no such preview.
+- ★ A color under the mouse is a little larger, with a darker edge, in 120 ms.
+- In an open card they are on the line of the assignee and the due date, also when the board
+  hides them. The + after them opens a box to type in, with the labels of the board under it. It
+  stays open for the next one, and says what a label would replace.
+- A click on a label there opens its values, its colors, and *Remove label*. Labels glide in
+  200 ms when one comes or goes.
+- *Labels* in the menu of a board unfolds one name at a time, with its color, name, and values.
 
 ## Search
 

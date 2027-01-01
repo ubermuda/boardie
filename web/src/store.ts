@@ -6,6 +6,7 @@ import { computed, effect, signal, type ReadonlySignal } from '@preact/signals'
 import { ApiError, call, get, Unreachable, type Answer, changing } from './api'
 import { numberOf } from './codes'
 import { folded } from './folds'
+import { relabeled, type Relabel } from './labels'
 import { path } from './router'
 import type { ActorRef, Agent, Assigned, Attachment, Board, BoardSummary, BoardView, Card, CardView, Checklist, Comment, Event, HistoryEntry, Item, LatestCards, Link, List, Me, Member, Older, PersonRef, Role, Session, Sign, Somebody } from './types'
 
@@ -224,7 +225,8 @@ function toBoard(b: BoardBase, e: Event) {
       know(b.board.code, c.id)
       b.board = c.value as Board
       for (const [id, x] of b.cards) b.cards.set(id, recoded(x, b.board))
-   }
+    }
+    if (c.kind === 'label') for (const [id, x] of b.cards) b.cards.set(id, relabeled(x, c.value as Relabel))
     if (c.kind === 'list') {
       const was = b.lists.get(c.id), l = c.value as List | undefined
       put(b.lists, c.id, l)
@@ -248,6 +250,7 @@ function toCard(d: CardBase, e: Event) {
   for (const c of e.changes) {
     if (c.kind === 'card' && c.id === d.card.id && c.value) { know(d.card.code, c.id); d.card = c.value as Card }
     if (c.kind === 'board' && c.id === d.card.boardId && c.value) d.card = recoded(d.card, c.value as Board)
+    if (c.kind === 'label' && c.id === d.card.boardId) d.card = relabeled(d.card, c.value as Relabel)
     if (c.kind === 'description' && c.id === d.card.id) d.description = (c.value as { text: string }).text
     const part = parts[c.kind as keyof typeof parts]
     // An event can be about several cards.
@@ -279,7 +282,7 @@ function toMine(e: Event) {
     const now = c.value as Card | undefined
     stale ||= had(c.id) || !!now && waits(now)
     // What it no longer has isn't in there.
-    all.cards = all.cards.flatMap((x) => x.id !== c.id || !now && x.boardId !== e.boardId ? x : now ? { ...x, assignee: undefined, due: undefined, ...now } : [])
+    all.cards = all.cards.flatMap((x) => x.id !== c.id || !now && x.boardId !== e.boardId ? x : now ? { ...x, assignee: undefined, due: undefined, labels: undefined, ...now } : [])
   }
   if (stale) { clearTimeout(mineTimer); mineTimer = setTimeout(until, 200, loadMine) }
 }

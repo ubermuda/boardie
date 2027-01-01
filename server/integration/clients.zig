@@ -845,6 +845,16 @@ pub fn TestCommandLine() !void {
     seen = try worked(env, "", &.{ "board", "show", "House" });
     try expect(has(seen, "due 2027-01-15"));
     _ = try worked(env, "", &.{ "card", "edit", "Blue wall", "--due", "" });
+    _ = try worked(env, "", &.{ "card", "edit", "Blue wall", "--add-label", "room:hall", "--add-label", "big" });
+    seen = try worked(env, "", &.{ "card", "show", "Blue wall" });
+    try expect(has(seen, "Labels: big, room:hall"));
+    _ = try worked(env, "", &.{ "label", "edit", "room:hall", "--name", "kitchen", "--color", "red", "--board", "House" });
+    _ = try worked(env, "", &.{ "label", "edit", "big", "--name", "huge", "--board", "House" });
+    seen = try worked(env, "", &.{ "label", "list", "House" });
+    try expect(has(seen, "huge") and has(seen, "red") and has(seen, "1 card") and has(seen, "kitchen") and !has(seen, "hall"));
+    _ = try worked(env, "", &.{ "card", "edit", "Blue wall", "--remove-label", "room", "--remove-label", "huge" });
+    seen = try worked(env, "", &.{ "label", "list", "House" });
+    try expect(has(seen, "No card on this board has a label."));
     _ = try worked(env, "", &.{ "list", "edit", "Paint", "--done" });
     seen = try worked(env, "", &.{ "card", "assigned" });
     try expect(has(seen, "No card is waiting.") and has(seen, "and 1 in Paint on House"));
@@ -1501,6 +1511,8 @@ pub fn TestCodesEverywhere() !void {
         .@"see-activity" = .{ .after = 0, .through = 1 },
         .@"update-board" = .{ .color = "plum" },
         .@"move-board" = .{ .first = true },
+        .@"list-labels" = null,
+        .@"update-label" = .{ .name = "bug", .color = "red" },
         .@"create-list" = .{ .name = "More" },
         .@"archive-board" = null,
         .@"restore-board" = null,
@@ -1534,10 +1546,11 @@ pub fn TestCodesEverywhere() !void {
             for (0..3) |i| {
                 const b = try owner.ok("POST", boards, .{ .name = "Before" });
                 const boardUrl = cat(boards ++ "/", id(b));
-                const code = str(try owner.ok("PATCH", boardUrl, .{ .code = fmt("T{c}{c}", .{ 'A' + n, 'A' + @as(u8, @intCast(i)) }) }), "code");
+                const code = str(try owner.ok("PATCH", boardUrl, .{ .code = fmt("T{d}{c}", .{ n, 'A' + @as(u8, @intCast(i)) }) }), "code");
                 const li = lid(try get(owner, boardUrl), 0);
                 _ = try add(owner, li, "Card");
                 const card = try add(owner, li, "Card");
+                if (eq(name, "update-label")) _ = try owner.ok("PATCH", path(cards, card, ""), .{ .addLabels = .{"bug"} });
                 const ref = switch (i) {
                     0 => code,
                     1 => try std.ascii.allocLowerString(h.a, code),
@@ -1979,6 +1992,84 @@ pub fn TestDueDates() !void {
     for ([_]S{ "due", "", "due due due due due" }) |front| _ = try owner.fails(422, "PATCH", settings, .{ .cardFront = front });
     for ([_]u8{ 0, 61 }) |days| _ = try owner.fails(422, "PATCH", settings, .{ .dueSoon = days });
     _ = try linda.fails(403, "PATCH", settings, .{ .dueSoon = 3 });
+}
+
+pub fn TestLabels() !void {
+    const owner, const linda = try neighbors();
+    const s = owner.server;
+    const b = try board(owner, "Party");
+    const settings = cat(boards ++ "/", bid(b));
+    const names = cat(settings, "/labels");
+    _ = try owner.ok("PUT", membership(b, try personId(linda)), .{ .role = "write" });
+    const card = try owner.ok("POST", path(lists, lid(b, 0), "/cards"), .{ .title = "Balloons", .labels = .{ "milestone : beta", "Bug", "bug" } });
+    const at = cat(cards, id(card));
+    try hasLabels(card, &.{ "Bug", "milestone:beta" });
+    try hasLabels(rows(try get(owner, settings), "cards")[0], &.{ "Bug", "milestone:beta" });
+    for ([_]S{ "", ":beta", "bug:a+b", &@as([61]u8, @splat('l')) }) |x| _ = try owner.fails(422, "PATCH", at, .{ .title = "New", .addLabels = .{x} });
+
+    // Each name has a color of its own.
+    var all = rows(field(try get(linda, settings), "board"), "labels");
+    try expect(all.len == 2);
+    try equal("milestone", str(all[0], "name"));
+    try equal("blue", str(all[0], "color"));
+    try equal("green", str(all[1], "color"));
+
+    const codex, _ = try s.agent(linda, "Codex");
+    const m = try mcp(codex, versions[0]);
+    const code = str(card, "code");
+    const heard = try owner.follow("");
+    _ = try m.call("update_card", .{ .cardId = code, .addLabels = .{ "MILESTONE:1.0", "urgent" }, .removeLabels = .{"BUG"} });
+    var e = (try heard.next()).data;
+    try expect(has(e, "\"board.updated\"") and has(e, "\"urgent\""));
+    e = (try heard.next()).data;
+    try expect(has(e, "changed the label milestone:beta to milestone:1.0") and has(e, "added the label urgent") and has(e, "removed the label Bug"));
+    try hasLabels(try m.call("get_card", .{ .cardId = code }), &.{ "milestone:1.0", "urgent" });
+    try hasLabels(rows(try m.call("find_cards", .{ .text = "balloons" }), "cards")[0], &.{ "milestone:1.0", "urgent" });
+    // With a value, only that one comes off.
+    _ = try m.call("update_cards", .{ .cards = .{.{ .cardId = code, .removeLabels = .{ "milestone:beta", "urgent" } }} });
+    try hasLabels(field(try get(owner, at), "card"), &.{"milestone:1.0"});
+    const used = rows(try m.call("get_board", .{ .boardId = bid(b) }), "labels");
+    try expect(used.len == 1);
+    try equal("milestone", str(used[0], "name"));
+
+    // Another name, on all cards, also in the archive
+    const old = try owner.ok("POST", path(lists, lid(b, 0), "/cards"), .{ .title = "Old", .labels = .{ "milestone:1.0", "bug" } });
+    _ = try owner.ok("POST", cat(cat(cards, id(old)), "/archive"), null);
+    _ = try linda.fails(409, "PATCH", names, .{ .name = "milestone", .newName = "BUG" });
+    _ = try linda.fails(404, "PATCH", names, .{ .name = "nothing", .newName = "x" });
+    _ = try linda.fails(404, "PATCH", names, .{ .name = "milestone", .value = "beta", .newValue = "x" });
+    _ = try linda.fails(422, "PATCH", names, .{ .name = "milestone", .newName = "a:b" });
+    _ = try m.call("update_label", .{ .boardId = bid(b), .name = "Milestone", .newName = "release", .value = "1.0", .newValue = "first", .color = "red" });
+    for ([_]S{ id(card), id(old) }) |x| {
+        const on = rows(field(try get(owner, cat(cards, x)), "card"), "labels");
+        try equal("release:first", on[on.len - 1].string);
+    }
+    all = list(try get(linda, names));
+    try expect(all.len == 1 and num(all[0], "cards") == 1);
+    try equal("release", str(all[0], "name"));
+    try equal("red", str(all[0], "color"));
+    try equal("first", rows(all[0], "values")[0].string);
+
+    // On another board they have the same color, unless it is taken there.
+    const other = try board(owner, "House");
+    _ = try owner.ok("POST", path(lists, lid(other, 0), "/cards"), .{ .title = "Wall", .labels = .{"RELEASE:First"} });
+    _ = try owner.ok("POST", cat(at, "/move"), .{ .boardId = bid(other), .listId = lid(other, 0) });
+    try hasLabels(field(try get(owner, at), "card"), &.{"RELEASE:First"});
+    try expect(list(try get(owner, cat(cat(boards ++ "/", bid(other)), "/labels"))).len == 1);
+
+    try equal("under", str(field(try get(owner, settings), "board"), "labelPlace"));
+    _ = try owner.ok("PATCH", settings, .{ .labelPlace = "above" });
+    try equal("above", str(field(try get(linda, settings), "board"), "labelPlace"));
+    _ = try owner.fails(422, "PATCH", settings, .{ .labelPlace = "left" });
+    _ = try linda.fails(403, "PATCH", settings, .{ .labelPlace = "hidden" });
+    _ = try owner.ok("PUT", membership(b, try personId(linda)), .{ .role = "read" });
+    _ = try linda.fails(403, "PATCH", names, .{ .name = "release", .color = "blue" });
+}
+
+fn hasLabels(card: V, want: []const S) !void {
+    const all = rows(card, "labels");
+    try expect(all.len == want.len);
+    for (all, want) |x, w| try equal(w, x.string);
 }
 
 pub fn TestSeveralCards() !void {

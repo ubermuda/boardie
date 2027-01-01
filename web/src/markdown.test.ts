@@ -10,6 +10,10 @@ it('shows task lists as checkboxes that cannot be clicked', () => {
   expect(boxes.map((b) => [b.type, b.checked, b.disabled])).toEqual([['checkbox', false, true], ['checkbox', true, true]])
 })
 
+it('makes text bold wherever the stars are', () => {
+  expect(page('End. **Default:** `x`. *One* and ~~two~~, **“three”**.').innerHTML).toContain('End. <strong>Default:</strong> <code>x</code>. <em>One</em> and <del>two</del>, <strong>“three”</strong>.')
+})
+
 it('names a checkbox after its own line', () => {
   const boxes = [...page('- [ ] Buy **white** paint\n  - [x] And a "brush"\n- [ ] Clean up\n\n  <script>alert(1)</script>').querySelectorAll('input')]
   expect(boxes.map((b) => b.getAttribute('aria-label'))).toEqual(['Buy white paint', 'And a "brush"', 'Clean up'])

@@ -11,7 +11,7 @@ date, please [open an issue](https://github.com/ubermuda/boardie/issues).
 
 Boardie doesn't yet have these features in the web app. Choose another app if you need them.
 
-- **Labels, filters, or search:** all the others have them.
+- **Filters:** all the others have them.
 - **Webhooks:** all the others have them too.
 - **Public boards:** all but Planka and Deck.
 - **Import from Trello:** all but Kanboard and OpenProject.
@@ -45,7 +45,7 @@ apps are the free editions that you host yourself, apart from Trello. "Pro", "En
 | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | Due dates | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Start dates | – | ✓ | – | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | ✓ |
-| Labels | – | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Labels | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Assigned people | One | Several | Several | Several | One | Several | One | Several | Several | One | Several |
 | Checklists or subtasks | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | Checkboxes in the text |
 | Links between cards | – | As attachments | A task can link to a card | ✓ | ✓ | ✓ | ✓ | – | Epics | ✓ | ✓ |
@@ -64,7 +64,7 @@ apps are the free editions that you host yourself, apart from Trello. "Pro", "En
 | Card limits per list | ✓ | Power-Up | – | ✓ | ✓ | ✓ | – | – | ✓ | – | – |
 | Swimlanes | – | ? | – | ✓ | ✓ | – | – | – | ✓ | – | – |
 | Filters | – | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Search | API, MCP, and CLI | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Search | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Calendar, table, or timeline | – | Premium | List, the rest in Pro | ✓ | List, the rest as plugins | ✓ | ✓ | Calendar | Backlog and sprints | ✓ | ✓ |
 | Templates | – | ✓ | Pro | ✓ | Copy a project | Copy a project | – | ✓ | Copy a project | ✓ | Copy a board |
 | Live updates | ✓ | ? | ✓ | ✓ | Checks every few seconds | Notifications only | ✓ | ✓ | ✓ | Open card only | With an extra app |

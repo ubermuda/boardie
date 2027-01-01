@@ -39,6 +39,21 @@ const lighter: Plugin = {
         const parts = all.flatMap(({ init }) => init?.type === 'ObjectExpression' ? init.properties : []).filter((p) => p.type === 'Property' && p.key.type === 'Identifier' && (/^pedantic./.test(p.key.name) || once(p.key.name)))
         for (const { start, end } of parts.reverse()) less = less.slice(0, start) + less.slice(end).replace(/^,/, '')
       }
+      // The long way to say renderer[type](token), and how it writes pictures, which markdown.tsx replaces.
+      for (const [what, by] of [
+        [/switch\((\w)\.type\)\{case"space":\{(\w)\+=([\w.]+)\..*?throw new Error\(\w\)\}\}/s, '$2+=$3[$1.type]($1)'],
+        [/switch\((\w)\.type\)\{case"escape":\{(\w)\+=([\w.]+)\..*?throw new Error\(\w\)\}\}/s, '$2+=$3[$1.type==="escape"?"text":$1.type]($1)'],
+        [/image\(\{href:[^]*?,\w\}(?=text\()/, ''],
+        [/,this\.textRenderer=new \w+,this\.textRenderer\.parser=this/, ''],
+      ] as const) {
+        if (!what.test(less)) throw new Error('marked no longer writes HTML as it did. Look at what vite.config.ts shortens.')
+        less = less.replace(what, by)
+      }
+      // Short names for what only its own parts read from each other, such as blockquoteListItemStart. Nothing outside uses one with a capital.
+      const own = ['lastIndex', ...[String, RegExp, Array, Number, Object, WeakMap].flatMap((x) => [x, x.prototype].flatMap((y) => Object.getOwnPropertyNames(y)))]
+      const names = [...new Set([...less.matchAll(/\.([a-z]+[A-Z]\w*)/g)].map((m) => m[1]!))].filter((n) => !own.includes(n))
+      if (names.length < 80 || /\bp\d+_\b/.test(less)) throw new Error('marked names its parts in another way. Look at what vite.config.ts shortens.')
+      less = less.replace(/(?<![\w$])[a-z]\w*(?![\w$])/gi, (word) => names.includes(word) ? `p${names.indexOf(word)}_` : word)
       return { code: less, map: null }
     }
     if (id.includes('fractional-indexing')) {

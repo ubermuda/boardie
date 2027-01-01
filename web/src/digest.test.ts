@@ -72,3 +72,7 @@ it('says what was written and edited', () => {
   expect(notes(['added “x” to Steps'], ['added “y” to Steps'], ['ticked “x”'])).toEqual([{ text: 'ticked “x”' }, { text: 'added “y” to Steps' }])
   expect(notes(['moved this card to Done'], ['commented', '1', 'One'])).toEqual([])
 })
+
+it('counts labels apart from files', () => {
+  expect(facts('added the label bug', 'changed the label bug to bug:app', 'removed the label old', 'removed a.png')).toEqual(['1 label added', '1 label changed', '1 label removed', '1 file removed'])
+})

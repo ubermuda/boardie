@@ -368,6 +368,8 @@ pub const Route = enum {
     @"GET /boards",
     @"GET /boards/*",
     @"GET /boards/*/activity",
+    @"GET /boards/*/labels",
+    @"PATCH /boards/*/labels",
     @"GET /cards",
     @"GET /cards/assigned",
     @"GET /cards/*",
@@ -1863,6 +1865,8 @@ pub const App = struct {
                 if (unseen and (after > 0 or before > 0)) return r.fail(422, "Use unseen without after or before.", .{});
                 return json(r, try b.activity(r, actor, id, unseen, after, before));
             },
+            .@"GET /boards/*/labels" => return json(r, try b.labelsOn(r, actor, id)),
+            .@"PATCH /boards/*/labels" => return change.save(Tx.changeLabel, .{ id, try take(m.LabelPatch, r, body) }),
             .@"GET /cards" => {
                 const text = try q.get(r.a, "text");
                 if (text.len == 0) return r.unfit(422, "required query parameter is missing");
@@ -2161,6 +2165,7 @@ test {
     _ = rules;
     _ = access;
     _ = @import("limits.zig");
+    _ = @import("labels.zig");
     _ = oidc;
     _ = oauth;
     _ = mcp;

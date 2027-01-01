@@ -74,6 +74,7 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [PDR-030](pdr-030-own-order-of-boards.md) | Each person has their own order of boards |
 | [PDR-031](pdr-031-due-dates.md) | A card can have a due date, and a board says what its cards show |
 | [PDR-032](pdr-032-cards-to-another-board.md) | Cards can go to another board, over the API, MCP, and the command line |
+| [PDR-033](pdr-033-labels.md) | Cards can have labels, with a value if needed, and each name has a color |
 
 ## When to write one
 

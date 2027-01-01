@@ -16,6 +16,7 @@ const network = @import("address").network;
 const oauth = @import("oauth.zig");
 const R = *rules.Request;
 const E = rules.Request.Error;
+const labels = @import("labels.zig");
 const Tx = boards.Tx;
 const App = main.App;
 const Reply = main.Reply;
@@ -391,9 +392,10 @@ const tools = .{
     .{ .name = "create_list", .kind = Kind.changes, .title = "Add a list", .run = createList, .description = "Adds a list to a board." },
     .{ .name = "update_list", .kind = Kind.repeats, .title = "Change a list", .run = updateList, .description = "Changes a list's name, color, card limit, how many cards show, whether those in it are done, or whether it starts collapsed." },
     .{ .name = "move_list", .kind = Kind.repeats, .title = "Move a list", .run = moveList, .description = "Moves a list to another place on its board." },
+    .{ .name = "update_label", .kind = Kind.repeats, .title = "Change a label", .run = updateLabel, .description = "Changes the name or color of a label, or the name of one of its values, on every card of the board that has it. To label a card, use update_cards." },
     // Cards
     .{ .name = "create_card", .kind = Kind.changes, .title = "Add a card", .run = createCard, .description = "Adds a card to a list." },
-    .{ .name = "update_card", .kind = Kind.repeats, .title = "Change a card", .run = updateCard, .description = "Changes a card's title, description, assignee, or due date. The history keeps the last 100 descriptions. To change only a part of it, use update_cards." },
+    .{ .name = "update_card", .kind = Kind.repeats, .title = "Change a card", .run = updateCard, .description = "Changes a card's title, description, assignee, due date, or labels. The history keeps the last 100 descriptions. To change only a part of it, use update_cards." },
     .{ .name = "update_cards", .kind = Kind.changes, .title = "Change cards", .run = updateCards, .description = "Changes, moves, assigns and comments on one or more cards in a single call, in the order given. Also moves them to another board. If one change fails, none is made." },
     .{ .name = "move_card", .kind = Kind.repeats, .title = "Move a card", .run = moveCard, .description = "Moves a card within its list, or to another list. With boardId it goes to a list of another board, where it gets a new code. The old code still leads to it." },
     .{ .name = "working_on_card", .kind = Kind.repeats, .title = "Show that you are working on a card", .run = workingOnCard, .description = "Shows whoever has the card open that you are busy with it, right away and under your name. Use it before any comment on a card, for quick answers too, and before you think about what to say, so that people know it is coming. It ends once you comment on the card or change it, so if you move the card first, call this after the move. It isn't saved, and it wakes nobody." },
@@ -455,6 +457,9 @@ const only_look = "you can only look at this one";
 const who_is_on = "everyone on it, when it is shared";
 const who_gets_it = "who gets it: somebody on the board or an agent of the same person, by name. me is you";
 const when_due = "the day it is due, such as 2027-01-15";
+const card_labels = "such as bug, or milestone:beta with a value. A card has each name once, so milestone:1.0 replaces milestone:beta. Use the ones of the board where they fit";
+const off_card = "the name is enough, such as milestone";
+const label_colors = "red, orange, yellow, green, teal, blue, violet, pink, gray";
 const as_id = "works wherever the ID does";
 const its_page = "its page. Give people this link as it is";
 const Done = struct { ok: bool = true };
@@ -468,10 +473,12 @@ const WholeBoard = struct {
     readOnly: ?bool,
     person: []const u8,
     people: ?[]const []const u8,
+    labels: ?[]const Label = null,
     lists: []const List,
 
-    pub const about = .{ .code = as_id, .url = its_page, .readOnly = only_look, .person = who_connected, .people = who_is_on, .lists = "in the order shown, from left to right" };
+    pub const about = .{ .code = as_id, .url = its_page, .readOnly = only_look, .person = who_connected, .people = who_is_on, .labels = "those on its cards", .lists = "in the order shown, from left to right" };
 };
+const Label = struct { name: []const u8, color: []const u8, values: ?[]const []const u8 };
 const List = struct {
     id: Id,
     name: []const u8,
@@ -496,6 +503,7 @@ const Front = struct {
     hasDescription: ?bool = null,
     assignee: ?[]const u8 = null,
     due: ?[]const u8 = null,
+    labels: ?[]const []const u8 = null,
     checklist: ?[]const u8 = null,
     comments: ?i64 = null,
     attachments: ?i64 = null,
@@ -630,7 +638,7 @@ fn wholeBoard(x: Agent, v: m.BoardView) E!WholeBoard {
     for (out) |*l| {
         var fronts: std.ArrayList(Front) = .empty;
         for (v.cards) |c| if (eql(u8, c.listId, l.id)) {
-            var f: Front = .{ .code = c.code, .title = c.title, .assignee = try x.assignee(c.assignee), .due = c.due, .attachments = number(c.attachments) };
+            var f: Front = .{ .code = c.code, .title = c.title, .assignee = try x.assignee(c.assignee), .due = c.due, .labels = some([]const u8, try labels.list(r, c.labels)), .attachments = number(c.attachments) };
             for (v.descriptions orelse &.{}) |d| if (eql(u8, d.cardId, c.id)) {
                 f.description = some(u8, d.text);
             };
@@ -648,7 +656,10 @@ fn wholeBoard(x: Agent, v: m.BoardView) E!WholeBoard {
             l.olderCards = o.count;
         };
     }
-    return .{ .id = b.id, .code = b.code, .name = b.name, .color = b.color, .url = try x.url(b.code), .archived = truth(b.archivedAt != null), .readOnly = truth(v.role == .read), .person = x.actor.person_name, .people = try names(r, v.people), .lists = out };
+    const on = if (v.cards.len > 0) try x.app.boards.labelsOn(r, x.actor, b.id) else &.{};
+    const used = try r.a.alloc(Label, on.len);
+    for (on, used) |l, *o| o.* = .{ .name = l.name, .color = @tagName(l.color), .values = some([]const u8, l.values) };
+    return .{ .id = b.id, .code = b.code, .name = b.name, .color = b.color, .url = try x.url(b.code), .archived = truth(b.archivedAt != null), .readOnly = truth(v.role == .read), .person = x.actor.person_name, .people = try names(r, v.people), .labels = some(Label, used), .lists = out };
 }
 
 fn getBoard(x: Agent, in: struct {
@@ -671,6 +682,7 @@ const Found = struct {
         board: []const u8,
         assignee: ?[]const u8,
         due: ?[]const u8,
+        labels: ?[]const []const u8,
 
         pub const about = .{ .url = its_page };
     },
@@ -689,7 +701,7 @@ fn findCards(x: Agent, in: struct {
 }) E!Found {
     const f = try x.app.boards.findCards(x.r, x.actor, in.text, in.boardId, "", in.archived);
     const out = try x.r.a.alloc(std.meta.Child(@FieldType(Found, "cards")), f.cards.len);
-    for (f.cards, out) |c, *o| o.* = .{ .code = c.code, .title = c.title, .url = try x.url(c.code), .list = c.listName, .board = c.boardName, .assignee = try x.assignee(c.assignee), .due = c.due };
+    for (f.cards, out) |c, *o| o.* = .{ .code = c.code, .title = c.title, .url = try x.url(c.code), .list = c.listName, .board = c.boardName, .assignee = try x.assignee(c.assignee), .due = c.due, .labels = some([]const u8, try labels.list(x.r, c.labels)) };
     return .{ .cards = out, .more = truth(f.more), .archived = f.archived };
 }
 
@@ -701,6 +713,7 @@ const Assigned = struct {
         list: []const u8,
         board: []const u8,
         due: ?[]const u8,
+        labels: ?[]const []const u8,
         unassigned: ?bool,
         assignedAt: m.Time,
         lastComment: ?struct { author: []const u8, text: []const u8, at: m.Time },
@@ -722,7 +735,7 @@ fn assignedCards(x: Agent, in: struct {
     const all = try x.app.boards.assigned(r, x.actor, in.person, "");
     const cards = try r.a.alloc(std.meta.Child(@FieldType(Assigned, "cards")), all.cards.len);
     for (all.cards, cards) |c, *o| {
-        o.* = .{ .code = c.code, .title = c.title, .url = try x.url(c.code), .list = c.listName, .board = c.boardName, .due = c.due, .unassigned = truth(c.assignee == null), .assignedAt = c.assignedAt orelse c.createdAt, .lastComment = null };
+        o.* = .{ .code = c.code, .title = c.title, .url = try x.url(c.code), .list = c.listName, .board = c.boardName, .due = c.due, .labels = some([]const u8, try labels.list(r, c.labels)), .unassigned = truth(c.assignee == null), .assignedAt = c.assignedAt orelse c.createdAt, .lastComment = null };
         if (c.lastComment) |s| o.lastComment = .{ .author = try s.author.to(r.a, x.actor.person), .text = s.text, .at = s.createdAt };
     }
     const done = try r.a.alloc(std.meta.Elem(std.meta.Child(@FieldType(Assigned, "done"))), all.done.len);
@@ -753,6 +766,7 @@ const Card = struct {
     archived: ?bool,
     assignee: ?[]const u8,
     due: ?[]const u8,
+    labels: ?[]const []const u8,
     description: ?[]const u8,
     checklists: ?[]const Checklist,
     links: ?[]const Link,
@@ -783,6 +797,7 @@ fn getCard(x: Agent, in: struct { cardId: Id }) E!Card {
         .archived = truth(c.archivedAt != null),
         .assignee = try x.assignee(c.assignee),
         .due = c.due,
+        .labels = some([]const u8, try labels.list(r, c.labels)),
         .description = some(u8, v.description),
         .checklists = some(Checklist, checklists),
         .links = some(Link, try each(r, Link, v.links)),
@@ -916,6 +931,20 @@ fn moveList(x: Agent, in: struct { after: ?Id = null, first: bool = false, listI
     return .{};
 }
 
+fn updateLabel(x: Agent, in: struct {
+    boardId: Id,
+    name: []const u8,
+    newName: ?[]const u8 = null,
+    color: ?[]const u8 = null,
+    value: ?[]const u8 = null,
+    newValue: ?[]const u8 = null,
+
+    pub const about = .{ .boardId = "ID or code", .name = "the label as it is now, without a value", .color = "one of: " ++ label_colors, .value = "one of its values, to change it to newValue" };
+}) E!Done {
+    _ = try x.save(Tx.changeLabel, .{ in.boardId, m.LabelPatch{ .name = in.name, .newName = in.newName, .color = if (in.color) |c| try x.color(m.LabelColor, c) else null, .value = in.value, .newValue = in.newValue } });
+    return .{};
+}
+
 fn createCard(x: Agent, in: struct {
     after: ?Id = null,
     first: bool = false,
@@ -925,10 +954,11 @@ fn createCard(x: Agent, in: struct {
     description: []const u8 = "",
     assignee: []const u8 = "",
     due: []const u8 = "",
+    labels: ?[]const []const u8 = null,
 
-    pub const about = .{ .listId = "ID, or its name if you also give boardId", .boardId = "ID or code", .description = "Markdown", .assignee = who_gets_it, .due = when_due };
+    pub const about = .{ .listId = "ID, or its name if you also give boardId", .boardId = "ID or code", .description = "Markdown", .assignee = who_gets_it, .due = when_due, .labels = card_labels };
 }) E!Placed {
-    return .of(x, try x.save(Tx.addCard, .{ in.boardId, in.listId, m.NewCard{ .after = in.after, .first = in.first, .title = in.title, .description = in.description, .assignee = in.assignee, .due = in.due } }));
+    return .of(x, try x.save(Tx.addCard, .{ in.boardId, in.listId, m.NewCard{ .after = in.after, .first = in.first, .title = in.title, .description = in.description, .assignee = in.assignee, .due = in.due, .labels = in.labels orelse &.{} } }));
 }
 
 fn updateCard(x: Agent, in: struct {
@@ -937,10 +967,12 @@ fn updateCard(x: Agent, in: struct {
     description: ?[]const u8 = null,
     assignee: ?[]const u8 = null,
     due: ?[]const u8 = null,
+    addLabels: ?[]const []const u8 = null,
+    removeLabels: ?[]const []const u8 = null,
 
-    pub const about = .{ .description = "Markdown. Replaces the whole description", .assignee = who_gets_it ++ ", and empty is nobody", .due = when_due ++ ", and empty is none" };
+    pub const about = .{ .description = "Markdown. Replaces the whole description", .assignee = who_gets_it ++ ", and empty is nobody", .due = when_due ++ ", and empty is none", .addLabels = card_labels, .removeLabels = off_card };
 }) E!Placed {
-    return .of(x, try x.save(Tx.changeCard, .{ in.cardId, m.CardPatch{ .title = in.title, .description = in.description, .assignee = in.assignee, .due = in.due } }));
+    return .of(x, try x.save(Tx.changeCard, .{ in.cardId, m.CardPatch{ .title = in.title, .description = in.description, .assignee = in.assignee, .due = in.due, .addLabels = in.addLabels orelse &.{}, .removeLabels = in.removeLabels orelse &.{} } }));
 }
 
 const Replacement = struct {
@@ -961,9 +993,11 @@ const Change = struct {
     listId: Id = "",
     assignee: ?[]const u8 = null,
     due: ?[]const u8 = null,
+    addLabels: ?[]const []const u8 = null,
+    removeLabels: ?[]const []const u8 = null,
     comment: ?[]const u8 = null,
 
-    pub const about = .{ .description = "Markdown. Replaces the whole description", .replace = "changes only these pieces of the description", .boardId = to_board, .listId = "moves it to this list, by ID or name", .assignee = who_gets_it ++ ", and empty is nobody", .due = when_due ++ ", and empty is none", .comment = "Markdown" };
+    pub const about = .{ .description = "Markdown. Replaces the whole description", .replace = "changes only these pieces of the description", .boardId = to_board, .listId = "moves it to this list, by ID or name", .assignee = who_gets_it ++ ", and empty is nobody", .due = when_due ++ ", and empty is none", .addLabels = card_labels, .removeLabels = off_card, .comment = "Markdown" };
 };
 const Changed = struct { cards: []const struct { code: []const u8, title: []const u8, list: []const u8, commentIds: ?[]const Id } };
 
@@ -979,7 +1013,7 @@ fn updateCards(x: Agent, in: struct {
     for (given, all) |c, *o| {
         const replace = try r.a.alloc(m.Replacement, if (c.replace) |p| p.len else 0);
         for (c.replace orelse &.{}, replace) |p, *q| q.* = .{ .old = p.old, .new = p.new };
-        o.* = .{ .after = c.after, .first = c.first, .cardId = c.cardId, .title = c.title, .description = c.description, .replace = replace, .boardId = c.boardId, .listId = c.listId, .assignee = c.assignee, .due = c.due, .comment = c.comment };
+        o.* = .{ .after = c.after, .first = c.first, .cardId = c.cardId, .title = c.title, .description = c.description, .replace = replace, .boardId = c.boardId, .listId = c.listId, .assignee = c.assignee, .due = c.due, .addLabels = c.addLabels orelse &.{}, .removeLabels = c.removeLabels orelse &.{}, .comment = c.comment };
     }
     const changed = try x.save(Tx.updateCards, .{all});
     const out = try r.a.alloc(std.meta.Child(@FieldType(Changed, "cards")), changed.len);

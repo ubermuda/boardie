@@ -66,6 +66,7 @@ TestInvitingWaitsForTheSeats
 TestJoiningSignsOutTheOthers
 TestKeysNeverReachSessions
 TestKnownBrowsersHaveTheirOwnAttempts
+TestLabels
 TestLargeFilesOverMCP
 TestLastSeatGoesToOne
 TestLinkTitlesSetting

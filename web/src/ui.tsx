@@ -6,6 +6,7 @@ import { signal } from '@preact/signals'
 import { Bot, Calendar, ChevronDown, ChevronsRightLeft, Ellipsis, MessageSquare, Paperclip, Plus as PlusShape, Settings, SquareCheck, TextAlignStart, type IconNode, UserPlus, X } from 'lucide'
 import { usePages } from './cardmenu'
 import { daysTo, dueText } from './due'
+import { split } from './labels'
 import { canEdit, mine, session, states } from './store'
 import { news } from './recap'
 import type { ActorRef, Card, PersonRef } from './types'
@@ -176,6 +177,11 @@ export function when(at: string): string {
   return `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(d.getFullYear() !== today.getFullYear() && { year: 'numeric' }) })}, ${time}`
 }
 export const Time = ({ at }: { at: string }) => <time class="hint" dateTime={at} data-tip={new Date(at).toLocaleString()}>{when(at)}</time>
+
+/** In two parts when it has a value. With `bare` the pill around it is there already. */
+export const Label = ({ l, color, bare }: { l: string; color?: string; bare?: boolean }) => { const [name, value] = split(l), text = <>{value && <span class="k">{name}</span>}<span class="v">{value || name}</span></>; return bare ? text : <span class="lb" data-h={color}>{text}</span> }
+/** The line of labels on the front of a card. `colors` has one for each, with spaces in between. */
+export const Tags = ({ all, colors, up }: { all: string[]; colors: string; up: boolean }) => <span class={up ? 'tags up' : 'tags'}>{all.map((l, i) => <Label key={l} l={l} color={colors.split(' ')[i]!} />)}</span>
 
 /** When a card is due. */
 export const Due = ({ day, done }: { day: string; done?: boolean | undefined }) => { const n = done ? 1 : daysTo(day); return <span class={'due' + (n < 0 ? ' late' : n ? '' : ' today')}><Day label="Due" />{dueText(day, done)}</span> }

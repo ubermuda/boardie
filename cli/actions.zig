@@ -45,6 +45,7 @@ pub fn run() !void {
     }
     if (eq(kind, "board")) return boards();
     if (eq(kind, "list")) return lists();
+    if (eq(kind, "label")) return labels();
     if (eq(kind, "card")) return cards();
     if (eq(kind, "history")) return history();
     if (is("file get")) return api.download(try find.id(arg()));
@@ -166,6 +167,21 @@ fn lists() !void {
     return c.say(v, "Changed list {s}", .{str(v, "name")});
 }
 
+fn labels() !void {
+    if (is("label list")) return show.labels(try api.get(cat(&.{ "/boards/", (try find.board(if (c.args.len > 0) arg() else c.board)).id, "/labels" })));
+    const b = try find.board(c.board);
+    const label = arg();
+    const colon = std.mem.findScalar(u8, label, ':');
+    const value: S = if (colon) |i| label[i + 1 ..] else "";
+    var body = c.object();
+    c.set(&body, "name", label[0 .. colon orelse label.len]);
+    c.some(&body, "color", opt("color"));
+    if (c.has("name")) c.set(&body, if (value.len > 0) "newValue" else "newName", opt("name"));
+    if (c.has("name")) c.some(&body, "value", value);
+    const v = try api.call(.PATCH, cat(&.{ "/boards/", b.id, "/labels" }), body);
+    return c.say(v, "Changed the label {s}", .{label});
+}
+
 fn cards() !void {
     if (is("card find")) {
         const board = if (c.board.len == 0) "" else cat(&.{ "&board=", (try find.board(c.board)).id });
@@ -178,6 +194,7 @@ fn cards() !void {
         c.some(&body, "description", try c.input(opt("description")));
         c.some(&body, "assignee", opt("assign"));
         c.some(&body, "due", opt("due"));
+        if (c.has("label")) c.put(&body, "labels", try c.parse(c.encode(c.values("label"))));
         const l = try find.live("list", opt("list"));
         c.board = c.first(l.board, c.board);
         try place(&body, "card");
@@ -193,6 +210,8 @@ fn cards() !void {
         if (c.has("description")) c.set(&body, "description", try c.input(opt("description")));
         if (c.has("assign")) c.set(&body, "assignee", opt("assign"));
         if (c.has("due")) c.set(&body, "due", opt("due"));
+        if (c.has("add-label")) c.put(&body, "addLabels", try c.parse(c.encode(c.values("add-label"))));
+        if (c.has("remove-label")) c.put(&body, "removeLabels", try c.parse(c.encode(c.values("remove-label"))));
         if (c.has("replace")) c.put(&body, "replace", try c.parse(c.encode(.{.{ .old = opt("replace"), .new = opt("with") }})));
         const v = try api.call(.PATCH, path, body);
         return c.say(v, "Changed card {s}", .{str(v, "title")});

@@ -152,6 +152,21 @@ boardie card edit HOME-42 --due 2027-01-15
 `assigned_cards` with `person` also has cards with a due date that nobody has, under
 `unassigned`.
 
+## Use the labels that the board has
+
+A label is a name, such as `bug`, or a name and a value, such as `milestone:beta`. A card has each name
+once, so `milestone:1.0` replaces `milestone:beta`. `get_board` has the labels in use. Take one of
+those when it fits, and don't make up new ones without being asked: everyone on the board sees
+them. Use `addLabels` and `removeLabels` in `update_cards`, or the command line:
+
+```sh
+boardie label list HOME
+boardie card edit HOME-42 --add-label milestone:beta --remove-label bug
+```
+
+`update_label`, or `boardie label edit bug --color red`, changes a label on every card, so only do
+that when your person asks.
+
 ## Show that an answer is coming
 
 Before any comment on a card, show that you are on it. Do it for quick answers too, and before

@@ -103,7 +103,17 @@ pub const Board = struct {
     cardFront: []const u8 = "-description checklist comments -attachments due",
     /// How many days ahead a due date is soon.
     dueSoon: i64 = 7,
+    /// The color of each label, by its name.
+    labels: Raw = .{ .text = "[]" },
+    /// Where labels are on the front of a card.
+    labelPlace: []const u8 = "under",
 };
+
+pub const LabelColors = struct { name: []const u8, color: LabelColor };
+/// A label that is on the cards of a board. cards says how many, without those in the archive.
+pub const LabelInUse = struct { name: []const u8, color: LabelColor, cards: i64, values: []const []const u8 };
+/// Another name for a label, or for one of its values, on every card that has it.
+pub const Relabel = struct { name: []const u8, newName: []const u8, value: ?[]const u8 = null, newValue: ?[]const u8 = null };
 
 /// What a person may do on a board, from least to most.
 pub const Role = enum {
@@ -149,6 +159,8 @@ pub const Card = struct {
     archivedAt: ?Time = null,
     /// A day, such as 2027-01-15.
     due: ?[]const u8 = null,
+    /// Such as ["bug","milestone:beta"], or nothing for none.
+    labels: ?Raw = null,
 };
 
 pub const Description = struct { cardId: Id, text: []const u8 };
@@ -261,6 +273,7 @@ pub const FoundCard = struct {
     assignedAt: ?Time,
     archivedAt: ?Time,
     due: ?[]const u8,
+    labels: ?Raw,
     listName: []const u8,
     boardName: []const u8,
     listColor: []const u8,
@@ -287,6 +300,7 @@ pub const AssignedCard = struct {
     assignedAt: ?Time,
     archivedAt: ?Time,
     due: ?[]const u8,
+    labels: ?Raw,
     listName: []const u8,
     listColor: []const u8,
     boardName: []const u8,
@@ -495,7 +509,7 @@ fn ordered(comptime T: type, w: *std.Io.Writer, v: std.json.Value) !void {
 }
 
 /// What a change is about, by its kind.
-const Kinds = struct { board: Board, list: List, card: Card, description: Description, checklist: Checklist, item: Item, link: Link, comment: Comment, attachment: Attachment, history: HistoryEntry, agent: Agent, person: PersonRef, member: Member };
+const Kinds = struct { board: Board, list: List, card: Card, description: Description, checklist: Checklist, item: Item, link: Link, comment: Comment, attachment: Attachment, history: HistoryEntry, agent: Agent, person: PersonRef, member: Member, label: Relabel };
 
 fn orderedValue(w: *std.Io.Writer, kind: []const u8, v: std.json.Value) !void {
     inline for (@typeInfo(Kinds).@"struct".field_names, @typeInfo(Kinds).@"struct".field_types) |name, T| {
@@ -535,12 +549,15 @@ pub const Placement = struct { after: ?Id = null, first: bool = false };
 pub const BoardColor = enum { blue, plum, forest, coral, yellow, teal, lime, rose };
 pub const ListColor = enum { none, sky, lime, amber, rose, lilac };
 pub const NewBoard = struct { id: ?Id = null, name: []const u8, code: []const u8 = "", color: ?BoardColor = null, lists: ?[]const []const u8 = null, listIds: []const Id = &.{} };
-pub const BoardPatch = struct { name: ?[]const u8 = null, code: ?[]const u8 = null, color: ?BoardColor = null, cardFront: ?[]const u8 = null, dueSoon: ?i64 = null };
+pub const BoardPatch = struct { name: ?[]const u8 = null, code: ?[]const u8 = null, color: ?BoardColor = null, cardFront: ?[]const u8 = null, dueSoon: ?i64 = null, labelPlace: ?LabelPlace = null };
+pub const LabelPlace = enum { under, above, hidden };
+pub const LabelColor = enum { red, orange, yellow, green, teal, blue, violet, pink, gray };
+pub const LabelPatch = struct { name: []const u8, color: ?LabelColor = null, newName: ?[]const u8 = null, value: ?[]const u8 = null, newValue: ?[]const u8 = null };
 pub const NewList = struct { id: ?Id = null, after: ?Id = null, first: bool = false, name: []const u8, color: ListColor = .none, cardLimit: i64 = 0, showLast: i64 = 0, showDays: bool = false, done: bool = false };
 pub const ListPatch = struct { name: ?[]const u8 = null, color: ?ListColor = null, cardLimit: ?i64 = null, showLast: ?i64 = null, showDays: ?bool = null, done: ?bool = null, collapsed: ?bool = null };
-pub const NewCard = struct { id: ?Id = null, after: ?Id = null, first: bool = false, title: []const u8, description: []const u8 = "", assignee: []const u8 = "", due: []const u8 = "" };
+pub const NewCard = struct { id: ?Id = null, after: ?Id = null, first: bool = false, title: []const u8, description: []const u8 = "", assignee: []const u8 = "", due: []const u8 = "", labels: []const []const u8 = &.{} };
 pub const Replacement = struct { old: []const u8, new: []const u8 };
-pub const CardPatch = struct { title: ?[]const u8 = null, description: ?[]const u8 = null, replace: []const Replacement = &.{}, assignee: ?[]const u8 = null, due: ?[]const u8 = null };
+pub const CardPatch = struct { title: ?[]const u8 = null, description: ?[]const u8 = null, replace: []const Replacement = &.{}, assignee: ?[]const u8 = null, due: ?[]const u8 = null, addLabels: []const []const u8 = &.{}, removeLabels: []const []const u8 = &.{} };
 pub const MoveCard = struct { after: ?Id = null, first: bool = false, boardId: []const u8 = "", listId: Id };
 pub const CardChange = struct {
     after: ?Id = null,
@@ -556,6 +573,8 @@ pub const CardChange = struct {
     assignee: ?[]const u8 = null,
     /// A day, and empty is none.
     due: ?[]const u8 = null,
+    addLabels: []const []const u8 = &.{},
+    removeLabels: []const []const u8 = &.{},
     comment: ?[]const u8 = null,
 };
 pub const CardChanges = struct { cards: []const CardChange };

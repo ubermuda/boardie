@@ -23,6 +23,9 @@ const px = (v: string) => parseFloat(v) || 0
 // What leaves the page forgets how far it was scrolled.
 const scrolled = new WeakMap<EventTarget, number>()
 
+// When menus and windows began to open, which the styles do. That starts over once they are back on the page to close.
+const began = new WeakMap<EventTarget, number>()
+
 type Gone = { el: HTMLElement; next: Node | null; prev: Node | null }
 
 // `was` is the height of a button in the same place.
@@ -175,6 +178,7 @@ function vanish({ el, next, prev }: Gone, box: HTMLElement, heir?: HTMLElement):
     picture.className = el.className + ' bye'
     picture.append(...el.childNodes)
     scrolled.set(picture, top)
+    began.set(picture, began.get(el) ?? 0)
     el = picture
   }
   const here = (n: Node | null) => n instanceof HTMLElement && n.parentNode === box && !ghosts.has(n) ? n : null
@@ -196,6 +200,12 @@ function vanish({ el, next, prev }: Gone, box: HTMLElement, heir?: HTMLElement):
   if (over) { const r = el.getBoundingClientRect(); el.style.left = a.left - r.left + 'px'; el.style.top = a.top - r.top + 'px' }
   if (el.matches('.toast')) el.showPopover()
   for (const x of [el, ...el.querySelectorAll('.cards, .body')]) x.scrollTop = scrolled.get(x) ?? 0
+  // It stops how far it was, and goes back from there.
+  for (const a of el.getAnimations({ subtree: true })) if (/^(menu|fade|rise)$/.test((a as CSSAnimation).animationName)) {
+    a.currentTime = performance.now() - (began.get((a.effect as KeyframeEffect).target!) ?? 0)
+    a.pause()
+  }
+  const shown = getComputedStyle(el).opacity
   let still = 0
   if (line) {
     el.style.margin = ''
@@ -233,7 +243,7 @@ function vanish({ el, next, prev }: Gone, box: HTMLElement, heir?: HTMLElement):
     return
   }
   const slides = fold && (!heir || !!under), height = el.offsetHeight
-  el.animate(slides ? slideOut(height, under, still) : { opacity: [1, 0] }, { duration: plain ? calmly.fadeOut : slides ? time : time - 40, easing: 'ease-out', fill: 'forwards' }).finished.then(end, end)
+  el.animate(slides ? slideOut(height, under, still) : { opacity: [shown, 0] }, { duration: plain ? calmly.fadeOut : slides ? time : time - 40, easing: 'ease-out', fill: 'forwards' }).finished.then(end, end)
   return height
 }
 
@@ -328,5 +338,6 @@ function look(all: MutationRecord[]) {
   }
 }
 
+document.addEventListener('animationstart', (e) => began.set(e.target!, performance.now()), true)
 document.addEventListener('scroll', (e) => { if (e.target instanceof Element) scrolled.set(e.target, e.target.scrollTop) }, { capture: true, passive: true })
 new MutationObserver(look).observe(document.getElementById('app')!, { childList: true, subtree: true })

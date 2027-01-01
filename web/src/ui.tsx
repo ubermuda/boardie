@@ -98,7 +98,9 @@ export function Opener({ open, icon: Icon = Plus, button, class: c = '', childre
     was.current = open
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
     const both = [ref.current!, ref.current!.nextElementSibling!]
-    for (const x of both) for (const a of x.getAnimations({ subtree: true })) a.cancel()
+    // Pressed again on the way, they turn back from where they are.
+    const on = both.flatMap((x) => x.getAnimations({ subtree: true }))
+    if (on.length) return on.forEach((a) => a.reverse())
     const left = both.map((x) => x.firstElementChild!.getBoundingClientRect().left)
     both.forEach((x, i) => {
       const time = { duration: 220, easing: 'ease-in-out', direction: i === +open ? 'normal' : 'reverse' } as const

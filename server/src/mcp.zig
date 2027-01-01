@@ -379,7 +379,7 @@ const tools = .{
     // Reading
     .{ .name = "list_boards", .kind = Kind.reads, .title = "List boards", .run = listBoards, .description = "Lists all boards that are not archived." },
     .{ .name = "get_board", .kind = Kind.reads, .title = "Get a board", .run = getBoard, .description = "Shows a board, or only some of its lists, with the cards in them. A list can leave out its older cards, unless you ask for it in lists. get_card shows everything on one card." },
-    .{ .name = "find_cards", .kind = Kind.reads, .title = "Find cards", .run = findCards, .description = "Finds cards by words in their title, description, comments or checklists. At most 25, not from the archive." },
+    .{ .name = "find_cards", .kind = Kind.reads, .title = "Find cards", .run = findCards, .description = "Finds cards by words in their title, description, comments or checklists. At most 25, and from the archive only with archived." },
     .{ .name = "assigned_cards", .kind = Kind.reads, .title = "Get assigned cards", .run = assignedCards, .description = "Lists the cards that are assigned to you, from all boards, or with person those assigned to whoever connected you. Cards in lists that mean done are only counted." },
     .{ .name = "get_card", .kind = Kind.reads, .title = "Get a card", .run = getCard, .description = "Shows everything on a card: description, links, checklists, comments and attachments. get_card_history has who changed it." },
     .{ .name = "get_card_history", .kind = Kind.reads, .title = "Get a card's history", .run = getHistory, .description = "Shows who changed a card and when, newest first, 50 at a time." },
@@ -675,20 +675,22 @@ const Found = struct {
         pub const about = .{ .url = its_page };
     },
     more: ?bool,
+    archived: ?i64,
 
-    pub const about = .{ .more = "there are others, use more words" };
+    pub const about = .{ .more = "there are others, use more words", .archived = "how many others are in the archive" };
 };
 
 fn findCards(x: Agent, in: struct {
     text: []const u8,
     boardId: Id = "",
+    archived: bool = false,
 
-    pub const about = .{ .text = "the card has all these words, or words that contain them", .boardId = "only on this board, by ID or code" };
+    pub const about = .{ .text = "the card has all these words, or words that contain them", .boardId = "only on this board, by ID or code", .archived = "only cards in the archive" };
 }) E!Found {
-    const f = try x.app.boards.findCards(x.r, x.actor, in.boardId, in.text);
+    const f = try x.app.boards.findCards(x.r, x.actor, in.text, in.boardId, "", in.archived);
     const out = try x.r.a.alloc(std.meta.Child(@FieldType(Found, "cards")), f.cards.len);
     for (f.cards, out) |c, *o| o.* = .{ .code = c.code, .title = c.title, .url = try x.url(c.code), .list = c.listName, .board = c.boardName, .assignee = try x.assignee(c.assignee), .due = c.due };
-    return .{ .cards = out, .more = truth(f.more) };
+    return .{ .cards = out, .more = truth(f.more), .archived = f.archived };
 }
 
 const Assigned = struct {

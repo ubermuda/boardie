@@ -122,7 +122,8 @@ pub const Connection = struct {
 
     fn settle(self: *Connection) void {
         self.pid.store(pq.PQbackendPID(self.conn), .release);
-        pq.PQclear(pq.PQexec(self.conn, "SET client_encoding TO 'UTF8'; SET client_min_messages TO warning"));
+        // Compiling a query takes far longer than any of them runs, and search was 10 times slower with it.
+        pq.PQclear(pq.PQexec(self.conn, "SET client_encoding TO 'UTF8'; SET client_min_messages TO warning; SET jit TO off"));
     }
 
     /// Hears what other servers on the same database say, until the connection is lost.

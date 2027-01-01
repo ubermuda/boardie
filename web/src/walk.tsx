@@ -51,11 +51,7 @@ export function Neighbors({ id, board }: { id: string; board: string }) {
   useLayoutEffect(() => {
     const there = () => document.querySelector<HTMLElement>(`[data-card="${id}"]`), came = stepped
     on = 0; stepped = false
-    if (came) {
-      there()?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-      // It looks like the same window, so it doesn't fade in again. It only opens after this.
-      queueMicrotask(() => { for (const a of document.querySelector('.over')?.getAnimations({ subtree: true }) ?? []) if ('animationName' in a && /^(fade|rise)$/.test(a.animationName as string)) a.finish() })
-    }
+    if (came) there()?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     else last.way = 0
     return () => { if (came) there()?.focus({ preventScroll: true }) }
   }, [])

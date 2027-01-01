@@ -392,10 +392,11 @@ sharp corner on the faces in comments was tried and dropped.
   doesn't start over. With only one card there are no arrows.
 - The order stays as it was when the first card was opened, also when one is commented on or
   moved. Archived cards, and older ones hidden in the list, are left out.
-- ★ The next card slides in from below and pushes the one before out at the top. The previous one
-  comes from above.
-- The window stays meanwhile, and takes the size of the new card, all in 240 ms. The arrows and
-  the × don't move, so that they can be pressed again right away.
+- ★ The whole window of the next card slides in from below, while the one before leaves at the
+  top. The previous one comes from above. The owner chose that on 2026-12-31 over only sliding
+  what is in the window.
+- That takes 280 ms. The page behind stays dimmed, and the bar at the bottom of a phone stays in
+  its place. Meanwhile the arrows and the × can be pressed where they will be.
 - Closing the card leads back to where the first one was opened, scrolled to the last one if
   that is out of view.
 

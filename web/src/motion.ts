@@ -107,26 +107,34 @@ paging.turn = (menu, { at, page: old, top }, back) => {
   menu.animate([box(at), box(now)], time).finished.then(() => { old.remove(); menu.style.overflow = '' }, () => {})
 }
 
-/** The next card slides in from below, or the previous one from above, and pushes out the one before. The window, its arrows, and its × stay where they are. */
+/** The window of the next card slides in from below, or the previous one from above, and the one before leaves at the other side. */
 function step(to: HTMLElement, from: HTMLElement) {
-  const dlg = to.querySelector<HTMLElement>('.dlg')!, old = from.querySelector<HTMLElement>('.dlg')!, body = old.querySelector('.body')
+  const dlg = to.querySelector<HTMLElement>('.dlg')!, old = from.querySelector<HTMLElement>('.dlg:not([inert])')!, body = old.querySelector('.body')
   if (!last.way || !body) return
-  // Pressed quickly, the one before may still be on its way out.
-  old.querySelector('.dlg')?.remove()
-  const s = getComputedStyle(to), height = dlg.offsetHeight, time = { duration: 240, easing: 'ease' }
+  // The page behind is dimmed already.
+  for (const a of to.getAnimations({ subtree: true })) if (/^(fade|rise)$/.test((a as CSSAnimation).animationName)) a.finish()
+  const s = getComputedStyle(to), top = px(s.paddingTop), time = { duration: 280, easing: 'ease' }, at = top - (scrolled.get(from) ?? 0)
   old.inert = true
-  Object.assign(old.style, { position: 'absolute', inset: '0 0 auto', background: 'none', boxShadow: 'none', animation: 'none', maxHeight: to.clientHeight - px(s.paddingTop) - px(s.paddingBottom) + 'px' })
-  const moves = dlg.querySelectorAll('.dlg > :not(.ct), .tt')
-  // What slides goes under them.
-  for (const x of dlg.querySelectorAll('.tt ~ *')) x.animate({ zIndex: [1, 1], background: Array(2).fill('var(--dlg)'), boxShadow: Array(2).fill('-8px 0 var(--dlg)') }, time)
-  for (const x of old.querySelectorAll<HTMLElement>('.tt ~ *')) x.style.visibility = 'hidden'
-  dlg.append(old)
+  Object.assign(old.style, { position: 'absolute', top: at + 'px', left: '0', width: dlg.offsetWidth + 'px', animation: 'none' })
+  if (getComputedStyle(dlg).maxHeight !== 'none') old.style.maxHeight = to.clientHeight - top - px(s.paddingBottom) + 'px'
+  // Under the new one, whose arrows are at the bottom of a phone.
+  to.prepend(old)
+  old.style.left = dlg.getBoundingClientRect().left - old.getBoundingClientRect().left + 'px'
   body.scrollTop = scrolled.get(body) ?? 0
-  const was = old.offsetHeight, far = last.way * Math.min(innerHeight, Math.max(was, height))
-  for (const x of moves) x.animate({ translate: [`0 ${far}px`, '0 0'] }, time)
-  dlg.animate({ height: [was + 'px', height + 'px'], overflow: ['clip', 'clip'] }, time)
-  const end = () => old.remove()
-  old.animate({ translate: ['0 0', `0 ${-far}px`] }, { ...time, fill: 'forwards' }).finished.then(end, end)
+  const far = last.way * Math.max(innerHeight, top + old.offsetHeight, top + dlg.offsetHeight)
+  // The arrows and the × can be pressed where they will be, and nothing else until then.
+  const places = [...dlg.querySelectorAll('.tt ~ .ico, .nx button')].map((el) => [el, el.getBoundingClientRect()] as const)
+  const press = (e: MouseEvent) => {
+    if (!e.isTrusted || !e.detail) return
+    e.stopPropagation()
+    places.find(([, r]) => e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom)?.[0].dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+  }
+  to.addEventListener('click', press, true)
+  to.animate({ overflow: ['hidden', 'hidden'] }, time)
+  // Not a transform, which would take the arrows at the bottom of a phone along.
+  dlg.animate({ top: [far + 'px', '0px'] }, time)
+  const end = () => { old.remove(); to.removeEventListener('click', press, true) }
+  old.animate({ top: [at + 'px', at - far + 'px'] }, { ...time, fill: 'forwards' }).finished.then(end, end)
 }
 
 /** `was` is the height of what this takes over from. Another box fades into it. */

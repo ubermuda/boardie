@@ -143,15 +143,17 @@ sharp corner on the faces in comments was tried and dropped.
   menu on the person's face instead, with a switch, because next to the face it made the name in
   the middle look out of place. That menu stays open after a tap, so that the switch is seen.
 - ★ The board name is close to the bird: 16 px. On a phone it is in the middle.
-- ★ On the page with all boards, "Boardie" is there instead. It looks the same as a board name.
+- ★ On the page with all boards, "Boardie" is there instead. It looks the same as a board name, and
+  on a phone it is in the middle too. A click on it opens the menu of the bird.
 - ★ In the settings and the archive, "Back to Summer trip" is there, with an arrow. It leads to
   the last board that was open in this tab, or says "Back to your boards" without one. It is
   smaller than a board name, because it is a link and not a title.
 - ★ The board name has a cog, because it opens the settings of that board. Switching boards
   is what the bird does.
 - ★ The cog is hidden until the pointer is on the name. It also shows with the keyboard on it
-  and while its menu is open, and always on a touch screen. It keeps its place while hidden,
-  so nothing moves when it appears.
+  and while its menu is open, and always on a touch screen that isn't a phone. It keeps its place
+  while hidden, so nothing moves when it appears.
+- ★ On a phone the name has no cog. A tap on it still opens the settings of the board.
 - Board name and its menu on the left, everything else on the right.
 - The faces of the others on a board are next to its name, and open the window to share it. A
   board that can only be read has an eye and "Read-only" beside them. On a phone that is only
@@ -891,6 +893,10 @@ sharp corner on the faces in comments was tried and dropped.
 - Opening it again has the last words, selected, so that typing replaces them.
 - On a phone it fills the screen, with the field at the bottom, where the bar was.
 - It looks on all boards. Showing less of one board is something else, and doesn't belong here.
+- ★ On a phone, pulling the page down opens it too, as on an iPhone. The page follows the finger, and
+  more slowly the further it goes. "Pull down to search" shows above it, and becomes "Let go to search" once it
+  is far enough. Letting go earlier puts the page back. It only starts when what is under the finger is at
+  its top, so scrolling back up never opens it. The magnifier stays, because nobody sees a gesture.
 
 ## For you
 

@@ -3,6 +3,7 @@
 import './arrange'
 import './aside'
 import './motion'
+import './pull'
 import './tip'
 import css from './rest.css?inline'
 export { ArchiveScreen } from './archive'

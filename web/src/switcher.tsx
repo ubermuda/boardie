@@ -15,8 +15,8 @@ import { Down, icon, Logo, Plus } from './ui'
 
 const All = icon(LayoutGrid), Box = icon(Archive), Left = icon(ArrowLeft, 18), You = icon(SquareUserRound)
 
-/** How many cards wait for the person. */
-export const Waiting = () => { const n = shownMine.value?.cards.length; return n ? <> <span class="n">{n}{shownMine.value!.more && '+'}</span></> : null }
+/** How many cards wait for the person. The ring is as wide as a short number, so that the link stays in its place. */
+export const Waiting = () => { const all = shownMine.value, n = all?.cards.length; return !all ? <span class="n" style="background:none;padding:0 3px"><span class="mark" data-s="saving" style="margin:0" /></span> : n ? <> <span class="n">{n}{all.more && '+'}</span></> : null }
 
 /** The last board that was open in this tab. */
 const last = signal(sessionStorage.getItem('board'))

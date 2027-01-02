@@ -178,9 +178,8 @@ boardie view list HOME
 boardie board show HOME --view Beta
 ```
 
-`create_view`, `update_view`, and `delete_view`, or `boardie view add`, `edit`, and `delete`,
-change them for everyone on the board, so only do that when your person asks. In a view, `me` is whoever
-looks at it.
+`create_view`, `update_view`, and `delete_view` change them for everyone on the board, so only do that
+when your person asks. `boardie view --help` has the same. In a view, `me` is whoever looks at it.
 
 ## Show that an answer is coming
 

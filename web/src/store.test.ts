@@ -1,16 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { archiveBoard, archiveCard, assignCard, between, createCard, moveCard, newId, renameCard, spot, updateBoard } from './actions'
-import { aboutToMove, boardID, boardPath, cardID, cardPath, internals, lastCards, loadBoard, loadBoards, loadMine, loadOlder, online, opened, problem, session, shownBoard, shownBoards, shownCard, shownMine, signs, until, writing, wrote } from './store'
+import { aboutToMove, boardID, boardPath, cardID, cardPath, changes, internals, lastCards, loadBoard, loadBoards, loadMine, loadOlder, filter, online, opened, openPath, openView, problem, session, shownBoard, shownBoards, shownCard, shownMine, signs, until, writing, wrote } from './store'
 import './arrange'
+import { createView, deleteView, saveView, taken } from './views'
 import { arrange } from './drag'
-import { filter, path, showing, staying } from './router'
+import { go, inView, own, path, staying } from './router'
 import { shownToast } from './toast'
 import type { Card, Event, List } from './types'
 
 const card = (id: string, listId: string, position: string, title = id): Card =>
   ({ id, listId, boardId: 'b', title, position, hasDescription: false, itemsDone: 0, itemsTotal: 0, comments: 0, attachments: 0, createdAt: '' }) as Card
 const view = (seq = 1) => ({
-  seq, board: { id: 'b', name: 'Board', color: 'blue', createdAt: '' },
+  seq, board: { id: 'b', name: 'Board', color: 'blue', createdAt: '', labels: [], views: [] },
   people: [], lists: [{ id: 'l1', name: 'One', position: 'a0' }, { id: 'l2', name: 'Two', position: 'a1' }].map((l) => ({ ...l, boardId: 'b', color: 'none', cardLimit: 0, collapsed: false })),
   cards: [card('x', 'l1', 'a0'), card('y', 'l1', 'a1'), card('z', 'l2', 'a0')],
 }) as unknown as Parameters<typeof internals.keepBoard>[0]
@@ -541,7 +542,7 @@ describe('what is assigned to the person', () => {
 })
 
 describe('a board that is filtered', () => {
-  const ids = (list = 'l1') => shownBoard('b').value!.seen.get(list)!.map((c) => c.id), by = (...all: string[]) => { filter.value = showing.value = all }
+  const ids = (list = 'l1') => shownBoard('b').value!.seen.get(list)!.map((c) => c.id), by = (...all: string[]) => { own.value = all }
   const has = (id: string, position: string, ...labels: string[]) => ({ ...card(id, 'l1', position), labels })
   beforeEach(() => {
     internals.keepBoard({ ...view(), board: { ...view().board, code: 'HOME' }, lists: [{ ...view().lists[0], showLast: 2 }, view().lists[1]], cards: [has('a', 'a0', 'bug'), has('b', 'a1'), has('c', 'a2', 'bug'), has('d', 'a3'), has('e', 'a4', 'bug:frontend')] } as never)
@@ -585,5 +586,105 @@ describe('a board that is filtered', () => {
     await settle()
     expect(sent[0]!.body).toMatchObject({ title: 'Mine', assignee: 'sam' })
     session.value = was
+  })
+})
+
+describe('a view', () => {
+  const beta = { id: 'v1', name: 'Beta', slug: 'beta', labels: ['beta'], allLabels: false, people: [], due: [] }
+  const ids = () => shownBoard('b').value!.seen.get('l1')!.map((c) => c.id)
+  const base = (...views: object[]) => ({ ...view().board, code: 'HOME', views })
+  const tell = (seq: number, board: object, ...more: object[]) => internals.apply({ seq, type: 'board.updated', boardId: 'b', actor: { name: 'Linda', automated: false }, at: '', changes: [{ kind: 'board', id: 'b', value: board }, ...more] } as unknown as Event)
+  beforeEach(() => {
+    vi.stubGlobal('history', { pushState: () => {}, replaceState: () => {} })
+    internals.keepBoard({ ...view(), board: base(beta), cards: [{ ...card('a', 'l1', 'a0'), labels: ['beta'] }, { ...card('b', 'l1', 'a1'), code: 'HOME-2', labels: ['bug'] }, card('c', 'l1', 'a2')] } as never)
+    path.value = '/b/HOME'
+    go('/b/HOME/beta')
+    return () => { own.value = inView.value = undefined; path.value = '/' }
+  })
+
+  it('shows its cards, and the whole board again after it', () => {
+    expect(openView.value?.name).toBe('Beta')
+    expect(ids()).toEqual(['a'])
+    expect(openPath('b')).toBe('/b/HOME/beta')
+    go('/b/HOME')
+    expect(ids()).toEqual(['a', 'b', 'c'])
+  })
+  it('stays open behind a card', () => {
+    go('/b/HOME-2')
+    expect(openView.value?.id).toBe('v1')
+    expect(ids()).toContain('a')
+    go(openPath('b'))
+    expect(openView.value?.id).toBe('v1')
+  })
+  it('follows what somebody else saves, but not over a change made here', () => {
+    tell(5, base({ ...beta, name: 'Bugs', slug: 'bugs', labels: ['bug'] }))
+    expect(openPath('b')).toBe('/b/HOME/bugs')
+    expect(ids()).toEqual(['b'])
+    own.value = ['label=beta', 'label=bug']
+    tell(6, base({ ...beta, labels: ['beta'] }))
+    expect(ids()).toEqual(['a', 'b'])
+  })
+  it('leaves its filter when somebody else deletes it', () => {
+    tell(5, base())
+    expect(inView.value).toBeUndefined()
+    expect(filter.value).toEqual(['label=beta'])
+    expect(shownToast.value?.text).toMatch(/deleted/)
+  })
+  it('is saved with what was changed, and keeps the change when that fails', async () => {
+    own.value = ['label=beta', 'label=bug']
+    expect(changes.value).toBeTruthy()
+    replies = [{ status: 500 }, { seq: 9 }]
+    saveView()
+    expect(changes.value).toBeUndefined()
+    await settle()
+    expect(changes.value).toEqual(['label=beta', 'label=bug'])
+    saveView()
+    await settle()
+    expect(changes.value).toBeUndefined()
+    expect(own.value).toBeUndefined()
+    expect(sent[1]).toEqual({ method: 'PATCH', path: '/boards/b/views/v1', body: { labels: ['beta', 'bug'], allLabels: false, people: [], due: [] } })
+  })
+  it('is made from the filter, and opens', async () => {
+    go('/b/HOME')
+    own.value = ['label=bug', 'person=me']
+    replies = [{ seq: 9 }]
+    createView('Mine')
+    expect(openView.value).toMatchObject({ name: 'Mine', people: ['me'] })
+    expect(changes.value).toBeUndefined()
+    await settle()
+    expect(sent[0]).toMatchObject({ method: 'POST', path: '/boards/b/views', body: { name: 'Mine', labels: ['bug'] } })
+    expect(taken('b', ' mine ')).toBe('This board already has a view “Mine”.')
+    expect(taken('b', 'Beta', 'v1')).toBe('')
+  })
+  it('that can’t be made leaves the filter', async () => {
+    go('/b/HOME')
+    own.value = ['label=bug']
+    replies = [{ status: 409, body: { error: 'Taken' } }]
+    createView('Mine')
+    await settle()
+    expect(openView.value).toBeUndefined()
+    expect(filter.value).toEqual(['label=bug'])
+    expect(shownToast.value?.kind).toBe('problem')
+  })
+  it('leads to the whole board when it is deleted here', async () => {
+    replies = [{ seq: 9 }]
+    deleteView('b', beta as never)
+    expect(filter.value).toEqual([])
+    expect(shownToast.value).toBeNull()
+    await settle()
+    expect(sent[0]).toMatchObject({ method: 'DELETE', path: '/boards/b/views/v1' })
+  })
+  it('has the new name of a label', () => {
+    own.value = ['label=beta', 'label=bug']
+    tell(5, base({ ...beta, labels: ['stage'] }), { kind: 'label', id: 'b', value: { name: 'beta', newName: 'stage' } })
+    expect(filter.value).toEqual(['label=stage', 'label=bug'])
+    expect(ids()).toEqual(['a', 'b'])
+  })
+  it('goes where it is dropped', async () => {
+    internals.keepBoard({ ...view(), board: base(beta, { ...beta, id: 'v2', name: 'Mine' }) } as never)
+    arrange.view!('b', 'v2', 0)
+    expect(shownBoard('b').value!.board.views.map((v) => v.id)).toEqual(['v2', 'v1'])
+    await settle()
+    expect(sent[0]).toMatchObject({ method: 'PATCH', path: '/boards/b/views/v2', body: { first: true } })
   })
 })

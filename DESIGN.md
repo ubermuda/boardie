@@ -50,6 +50,8 @@ feature does isn't design. If the reason for it isn't obvious, it gets a record 
   tell them apart too.
 - ★ The boards can be dragged into another order, there and in the menu on the bird. What is in
   the hand is a picture of the tile or of the line in the menu, a little turned.
+- A board with views has its name above a row of tiles, *All cards* and one for each view, with
+  a bookmark. All of them have the color of the board, and move together.
 - The button that archives a board is at the top right of its tile, only for its admins. It shows
   when the pointer is over the tile or the keyboard is on the button, and always on a touch
   screen. Its space is always there, so nothing moves.
@@ -134,6 +136,8 @@ sharp corner on the faces in comments was tried and dropped.
 - ★ The bird opens a menu to switch boards, which can also start a new one. It ends with
   "For you" and "All boards", so the bar of a phone doesn't need them, and "Archive". The bird
   is still a link to all boards, for a new tab.
+- ★ There, a board with views is a heading on a light tint, then *All cards* with a dot, then its
+  views, with a bookmark in the color of the board. A board without views stays one line.
 - ★ A small arrow next to the bird says that it opens a menu. The owner chose it on 2026-12-28,
   after somebody new found this corner confusing.
 - ★ All the links are on the right: Boards and Shortcuts. The archive is only in the menu
@@ -889,8 +893,9 @@ sharp corner on the faces in comments was tried and dropped.
   them have an ×, and a click anywhere on one takes it out.
 - ★ What is joined means "or": 2 px apart, with round corners only at the two ends. What stands
   apart means "and", and has that word in between. Screen readers hear both words.
-- ★ Then comes "4 of 14 cards" as plain text, and right next to it an × with the tooltip "Clear
-  the filter".
+- ★ Then comes "4 of 14 cards", and right next to it an × with the tooltip "Clear the filter".
+  The count is a button that opens the menu to save the filter, see [Views](#views), and plain
+  text for who can only read the board.
 - ★ The line wraps when it is full, so that nothing in it is hidden. An "and" goes along with what
   comes after it.
 - The menu opens with the field on top, which has the focus on a computer. It stays open after a
@@ -909,6 +914,23 @@ sharp corner on the faces in comments was tried and dropped.
 - A card that is open stays on the board, and goes once it is closed if it no longer fits. A new one gets the
   label and the person of the filter, where there is only one, and its form says so first.
   It stays until the filter changes.
+
+## Views
+
+- ★ A view is a filter with a name. Only the word "view" is used, never "saved filter".
+- ★ Its name comes after the one of the board, "Boardie / Beta", with "Boardie /" in soft text. A
+  phone without room for both shows only the view. A click on it opens the settings of the view,
+  and from there those of the board.
+- ★ The line with the filter is closed while a view is open. It slides open once the filter differs
+  from the view, and closes after it is saved or undone. The *Filter* button stays highlighted.
+- ★ Views are on top of the *Filter* menu too, with the number of cards. A click opens one and closes
+  the menu. The open one has a tick, and a click on it leads back to the whole board.
+- Its icon is a bookmark, everywhere.
+- The menu on the count has *Save to Beta*, *Create view*, and *Undo changes*. What can't be done is
+  dimmed and not left out, so that the lines keep their places.
+- A menu with a second page slides to it and back, and keeps its place. Esc goes back first.
+- Opening a view moves the cards as a filter does, and the new name fades in.
+- × and *Clear* lead to the whole board, also from a view.
 
 ## Search
 

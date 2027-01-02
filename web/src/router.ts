@@ -1,4 +1,4 @@
-import { signal } from '@preact/signals'
+import { batch, signal } from '@preact/signals'
 import { type Pick, read, written } from './filters'
 
 export const path = signal(typeof location === 'undefined' ? '/' : location.pathname)
@@ -21,29 +21,41 @@ export function setWalk(w: Walk) {
   walk.value = w
 }
 
-/** What the board is filtered by. Its address has that. An open card doesn't have it in its own, so there only the history does. */
-const kept = (): Pick[] => { const there = read(location.search); return there.length ? there : history.state?.filter ?? [] }
-export const filter = signal<Pick[]>(typeof location === 'undefined' ? [] : kept())
-/** The same, a moment later: what doesn't fit fades out first. Lists go by this one. */
-export const showing = signal(filter.peek())
+/** The view that is open, by its ID, or by how the address calls it until that is known. An open card doesn't have it in its own address, so there only the history does. */
+export const inView = signal<string | undefined>()
+/** What the board is filtered by instead of what the view says, or without one. The address of the board has that too. */
+export const own = signal<Pick[] | undefined>()
+/** What the lists still show after the filter has changed: what doesn't fit fades out first. */
+export const old = signal<Pick[] | undefined>()
 /** New cards that stay until the filter changes, whether they fit or not. */
 export const staying = signal<string[]>([])
-function filterBy(all: Pick[]) { filter.value = showing.value = all; staying.value = [] }
-/** Whether two addresses lead to the same board, which then stays filtered. The store knows. */
-export const together = { ask: (_a: string, _b: string) => false }
+type Sifted = [view: string | undefined, own: Pick[] | undefined]
+const called = (to: string) => { const s = to.split('/')[3]; try { return s && decodeURIComponent(s) } catch { return s } }
+const kept = (): Sifted => { const s = history.state, { search, pathname } = location, there = read(search); return [s?.view ?? called(pathname), there.length || search === '?all' ? there : s?.filter] }
+/** What the store knows about two addresses: whether they lead to the same board, which is 2 when one of them is of a card on it. Then it stays filtered. */
+export const together = { ask: (_a: string, _b: string) => 0 }
+const clear = (change: () => void) => batch(() => { change(); old.value = undefined; staying.value = [] })
+/** Shows the same board with another filter. filter.tsx lets the cards glide, once it has loaded. */
+export const sift = { to: clear }
+const set = ([v, o]: Sifted) => { inView.value = v; own.value = o }
+if (typeof location !== 'undefined') set(kept())
 
 export function go(to: string, replace = false, through?: Walk) {
-  if (to === path.value) return
-  if (!together.ask(to, path.value)) filterBy([])
-  history[replace ? 'replaceState' : 'pushState']({ inApp: true, walk: through, filter: filter.value }, '', to)
-  path.value = to
-  walk.value = through
-  viewing.value = undefined
+  const same = together.ask(to, path.value), here = to === path.value
+  if (here && (same !== 1 || !own.value)) return
+  // All at once, or a view would be looked for on the board before.
+  batch(() => {
+    if (same < 2) (same ? sift.to : clear)(() => set([called(to), undefined]))
+    history[replace || here ? 'replaceState' : 'pushState']({ inApp: true, walk: through, view: inView.value, filter: own.value }, '', to)
+    path.value = to
+    walk.value = through
+    viewing.value = undefined
+  })
 }
 
 /** Shows a better address for the same page. That of a board also has its filter. */
-export function rename(to: string, filtered = false) {
-  history.replaceState({ ...history.state, filter: filter.peek() }, '', to + (filtered ? written(filter.peek()) : ''))
+export function rename(to: string, filter?: Pick[]) {
+  history.replaceState({ ...history.state, view: inView.peek(), filter: own.peek() }, '', to + (filter ? written(filter) || '?all' : ''))
   path.value = to
 }
 
@@ -54,7 +66,10 @@ export function back(to: string) {
 }
 
 if (typeof window !== 'undefined') {
-  window.addEventListener('popstate', () => { path.value = location.pathname; viewing.value = history.state?.file; walk.value = history.state?.walk; filterBy(kept()) })
+  window.addEventListener('popstate', () => {
+    const to = location.pathname;
+    (together.ask(to, path.value) === 1 ? sift.to : clear)(() => { set(kept()); path.value = to; viewing.value = history.state?.file; walk.value = history.state?.walk })
+  })
   // Plain clicks on links inside the app don't load a new page.
   document.addEventListener('click', (e) => {
     const a = (e.target as Element).closest?.('a')

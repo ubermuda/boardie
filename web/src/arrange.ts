@@ -12,12 +12,14 @@ arrange.move = (id, index) => {
   change('The new place of the board', [edits[index]!, ...edits.toSpliced(index, 1)], () => call('POST', `/boards/${id}/move`, index ? { after: order[index - 1]!.id } : { first: true }))
 }
 
-/** Boards are in rows, so one takes the place of the nearest. Styles move them until it is dropped. */
+/** Boards are in rows, so one takes the place of the nearest. Styles move them until it is dropped. A board with
+ *  views is taller: one goes past it only once the pointer is where it would be then, or the two would keep trading places. */
 arrange.where = (box, x, y) => {
+  const own = box.querySelector(':scope > .void'), mine = own && place(own)
   let index = 0, gap = Infinity
   for (const [i, el] of [...box.querySelectorAll<HTMLElement>(':scope > [data-board]')].entries()) {
     const r = place(el), g = Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom))
-    if (g < gap) { gap = g; index = +(el.style.order || i) }
+    if (g < gap) { gap = g; index = mine && el !== own && (mine.top < r.top ? y < r.bottom - mine.height : y > r.top + mine.height) ? +(own as HTMLElement).style.order : +(el.style.order || i) }
   }
   return { index }
 }

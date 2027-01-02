@@ -30,7 +30,7 @@ them. Without them, people made a board for each kind of work, or wrote the kind
 
 - Custom fields. A name with a value does what most of them are for, without anything to set up.
 - A color for each value: with many values, a color would no longer say which name it is.
-- Groups of boards as a feature of their own. Labels can do that once cards can be filtered.
+- Groups of boards as a feature of their own. Labels can do that, with views ([PDR-035](pdr-035-views.md)).
 
 ## Left for later
 

@@ -158,9 +158,9 @@ const sorted = (v) => Array.isArray(v) ? v.map(sorted) : v && typeof v === 'obje
 // What was added after the answers were recorded. Nothing here sets it, so only the values of a board and
 // card that nobody changed are left out. Anything else is a difference.
 const front = '-description checklist comments -attachments due'
-const added = [`"cardFront":"${front}",`, '"dueSoon":7,', '"labels":[],"labelPlace":"under",', '"labelPlace":"under","labels":[],', `,"card_front":"${front}","due_soon":7`, ',"labels":"[]","label_place":"under"', ',"due":null', ',"labels":null']
+const added = [`"cardFront":"${front}",`, '"dueSoon":7,', '"labels":[],"labelPlace":"under",', '"labelPlace":"under","labels":[],', `,"card_front":"${front}","due_soon":7`, ',"labels":"[]","label_place":"under"', ',"views":"[]"', ',"views":[]', '"views":[],', ',"due":null', ',"labels":null']
 // The same in a file of an export, which is text in the answer.
-const inFile = new RegExp(String.raw`,(\\+n *)?\\+"cardFront\\+": ?\\+"${front}\\+",(\\+n *)?\\+"dueSoon\\+": ?7,(\\+n *)?\\+"labels\\+": ?\[\],(\\+n *)?\\+"labelPlace\\+": ?\\+"under\\+"`, 'g')
+const inFile = new RegExp(String.raw`,(\\+n *)?\\+"cardFront\\+": ?\\+"${front}\\+",(\\+n *)?\\+"dueSoon\\+": ?7,(\\+n *)?\\+"labels\\+": ?\[\],(\\+n *)?\\+"labelPlace\\+": ?\\+"under\\+",(\\+n *)?\\+"views\\+": ?\[\]`, 'g')
 const recorded = (text) => added.reduce((t, x) => t.replaceAll(x, ''), text).replace(inFile, '')
 /** The same for both, apart from new IDs and the time. */
 function plain(seen, text) {

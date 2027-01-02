@@ -25,8 +25,11 @@ pub fn route(verb: Str, path: Str) Route {
         if (any(path, "/icon.svg /favicon.png /icon-192.png /icon-512.png /icon-maskable-512.png /apple-touch-icon.png /manifest.json /licenses.txt")) return .read;
         if (std.mem.cutPrefix(u8, path, "/assets/")) |file| if (file.len > 0 and !u.has(file, "/")) return .read;
         if (std.mem.cutPrefix(u8, path, "/b/")) |code| {
-            for (code) |ch| if (!std.ascii.isAlphanumeric(ch) and ch != '-') return no;
-            if (code.len > 0) return .page;
+            // A view comes after the code of its board.
+            for ([_]Str{ u.before(code, '/'), u.after(code, '/') }) |part| {
+                for (part) |ch| if (!std.ascii.isAlphanumeric(ch) and ch != '-') return no;
+            }
+            if (u.before(code, '/').len > 0 and !std.mem.endsWith(u8, code, "/")) return .page;
         }
         return no;
     }

@@ -39,6 +39,7 @@ pub const commands = [_]Command{
     \\  login       Sign in, by approving it in your browser
     \\  logout      Sign out on this computer
     \\  status      Show where you are signed in, and for whom
+    \\  view        List, add and change the views of a board, which are filters with a name
     \\  watch       Show changes as they happen
     \\
     \\Flags:
@@ -180,7 +181,7 @@ pub const commands = [_]Command{
     \\Global Flags:
     \\      --json[=true|false]   print the API's answer as JSON
     },
-    .{ .path = "board show", .flags = "list:l with", .max = 1, .help =
+    .{ .path = "board show", .flags = "list:l view with", .max = 1, .help =
     \\Show a board, with its lists and cards
     \\
     \\Usage:
@@ -189,10 +190,12 @@ pub const commands = [_]Command{
     \\Examples:
     \\  boardie board show Website
     \\  boardie board show Website --list "To do" --with descriptions,comments
+    \\  boardie board show Website --view Beta
     \\
     \\Flags:
     \\  -h, --help[=true|false]   help for show
     \\  -l, --list stringArray    only this list, by name or ID; repeat for more
+    \\      --view string         only the cards of this view, by its name
     \\      --with strings        also what is on the cards: descriptions, comments, or both with a comma in between
     \\
     \\Global Flags:
@@ -1092,6 +1095,98 @@ pub const commands = [_]Command{
     \\
     \\Flags:
     \\  -h, --help[=true|false]   help for status
+    \\
+    \\Global Flags:
+    \\      --json[=true|false]   print the API's answer as JSON
+    },
+    .{ .path = "view", .group = true, .help =
+    \\List, add and change the views of a board, which are filters with a name
+    \\
+    \\Usage:
+    \\  boardie view [flags]
+    \\  boardie view [command]
+    \\
+    \\Available Commands:
+    \\  add         Save a filter of a board as a view, for everyone on it
+    \\  delete      Delete a view, but not its cards
+    \\  edit        Change a view's name, filter, or place
+    \\  list        List the views of a board
+    \\
+    \\Flags:
+    \\  -h, --help[=true|false]   help for view
+    \\
+    \\Global Flags:
+    \\      --json[=true|false]   print the API's answer as JSON
+    \\
+    \\Use "boardie view [command] --help" for more information about a command.
+    },
+    .{ .path = "view add", .flags = "all-labels? board:b due label person", .min = 1, .max = 1, .help =
+    \\Save a filter of a board as a view, for everyone on it
+    \\
+    \\Usage:
+    \\  boardie view add <name> [flags]
+    \\
+    \\Examples:
+    \\  boardie view add Beta --label milestone:beta --board Website
+    \\  boardie view add "My week" --person me --due late --due soon
+    \\
+    \\Flags:
+    \\      --all-labels[=true|false]   a card needs all of the labels, not any of them
+    \\  -b, --board string              the board, by code, name, ID or link (default: BOARDIE_BOARD)
+    \\      --due stringArray           cards that are late or soon; repeat for both
+    \\  -h, --help[=true|false]         help for add
+    \\      --label stringArray         cards with this label, such as bug or milestone:beta; repeat for more
+    \\      --person stringArray        cards of this person or agent, by name; me is whoever looks, nobody is for cards without anybody; repeat for more
+    \\
+    \\Global Flags:
+    \\      --json[=true|false]   print the API's answer as JSON
+    },
+    .{ .path = "view delete", .flags = "board:b yes:y?", .min = 1, .max = 1, .help =
+    \\Delete a view, but not its cards
+    \\
+    \\Usage:
+    \\  boardie view delete <view> [flags]
+    \\
+    \\Flags:
+    \\  -b, --board string        the board, by code, name, ID or link (default: BOARDIE_BOARD)
+    \\  -h, --help[=true|false]   help for delete
+    \\  -y, --yes[=true|false]    don't ask first
+    \\
+    \\Global Flags:
+    \\      --json[=true|false]   print the API's answer as JSON
+    },
+    .{ .path = "view edit", .flags = "after all-labels? board:b due first? label name person", .min = 1, .max = 1, .help =
+    \\Change a view's name, filter, or place
+    \\
+    \\Usage:
+    \\  boardie view edit <view> [flags]
+    \\
+    \\Examples:
+    \\  boardie view edit Beta --name "Public beta" --board Website
+    \\  boardie view edit Beta --label milestone:beta --label bug --person ""
+    \\
+    \\Flags:
+    \\      --after string              put it after this view
+    \\      --all-labels[=true|false]   a card needs all of the labels, not any of them
+    \\  -b, --board string              the board, by code, name, ID or link (default: BOARDIE_BOARD)
+    \\      --due stringArray           late or soon, in place of what it had; empty is neither; repeat for both
+    \\      --first[=true|false]        put it first
+    \\  -h, --help[=true|false]         help for edit
+    \\      --label stringArray         a label, in place of those it had; empty is none; repeat for more
+    \\      --name string               the new name
+    \\      --person stringArray        a person or agent, in place of those it had; empty is none; repeat for more
+    \\
+    \\Global Flags:
+    \\      --json[=true|false]   print the API's answer as JSON
+    },
+    .{ .path = "view list", .max = 1, .help =
+    \\List the views of a board
+    \\
+    \\Usage:
+    \\  boardie view list [board] [flags]
+    \\
+    \\Flags:
+    \\  -h, --help[=true|false]   help for list
     \\
     \\Global Flags:
     \\      --json[=true|false]   print the API's answer as JSON

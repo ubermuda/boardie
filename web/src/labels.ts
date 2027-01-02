@@ -16,6 +16,6 @@ export const colorOf = (b: Board, l: string): Color => {
   return p?.name === name ? p.color : b.labels.find((x) => x.name === name)?.color ?? 'gray'
 }
 export interface Relabel { name: string; newName: string; value?: string | undefined; newValue?: string | undefined }
-/** A card once a label has another name, or one of its values does. */
-export const relabeled = (c: Card, { name, newName, value, newValue }: Relabel): Card => !c.labels?.some((l) => split(l)[0] === name) ? c
-  : { ...c, labels: sorted(c.labels.map((l) => { const [n, v] = split(l); return n === name ? join(newName, v !== undefined && v === value ? newValue : v) : l })) }
+/** A label once it has another name, or one of its values does. */
+export const relabel = (l: string, { name, newName, value, newValue }: Relabel) => { const [n, v] = split(l); return n === name ? join(newName, v !== undefined && v === value ? newValue : v) : l }
+export const relabeled = (c: Card, to: Relabel): Card => !c.labels?.some((l) => split(l)[0] === to.name) ? c : { ...c, labels: sorted(c.labels.map((l) => relabel(l, to))) }

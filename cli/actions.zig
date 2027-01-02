@@ -37,6 +37,7 @@ pub fn run() !void {
         _ = try api.call(.POST, cat(&.{ path, "/", verb }), null);
         return c.say(ok, "{s} {s} {s}", .{ if (archive) "Archived" else "Restored", kind, f.name });
     }
+    if (eq(kind, "view")) return views();
     if (eq(verb, "delete")) {
         const id = try find.id(arg());
         try c.sure(cat(&.{ "this ", kind }));
@@ -116,6 +117,7 @@ fn boards() !void {
     if (is("board show")) {
         const b = try find.board(if (c.args.len > 0) arg() else c.board);
         var path = cat(&.{ "/boards/", b.id, "?include=", api.escape(c.join(c.values("with"), ",")), "&recent=", if (c.json) "false" else "true" });
+        if (opt("view").len > 0) path = cat(&.{ path, "&view=", api.escape(opt("view")) });
         for (c.values("list")) |only| path = cat(&.{ path, "&list=", api.escape(only) });
         return show.board(try api.get(path));
     }
@@ -180,6 +182,41 @@ fn labels() !void {
     if (c.has("name")) c.some(&body, "value", value);
     const v = try api.call(.PATCH, cat(&.{ "/boards/", b.id, "/labels" }), body);
     return c.say(v, "Changed the label {s}", .{label});
+}
+
+/// What was given, where an empty one takes out what was there.
+fn these(body: *V, key: S, name: S) !void {
+    if (!c.has(name)) return;
+    var all: c.Strings = .empty;
+    for (c.values(name)) |x| if (x.len > 0) try all.append(c.a, x);
+    c.put(body, key, try c.parse(c.encode(all.items)));
+}
+fn views() !void {
+    if (is("view list")) {
+        const b = try find.board(if (c.args.len > 0) arg() else c.board);
+        // It has how many cards are in each.
+        for (c.list(try api.get("/boards"))) |x| if (eq(str(x, "id"), b.id) or std.ascii.eqlIgnoreCase(str(x, "code"), b.id)) return show.views(x);
+        return c.fail(3, "{s} is archived, so its views don’t show.", .{b.name});
+    }
+    const b = try find.board(c.board);
+    const all = cat(&.{ "/boards/", b.id, "/views" });
+    const one = cat(&.{ all, "/", api.escape(arg()) });
+    if (is("view delete")) {
+        try c.sure(cat(&.{ "the view ", arg(), " for everyone on its board" }));
+        _ = try api.call(.DELETE, one, null);
+        return c.say(ok, "Deleted the view {s}", .{arg()});
+    }
+    const add = is("view add");
+    var body = c.object();
+    c.some(&body, "name", if (add) arg() else opt("name"));
+    try these(&body, "labels", "label");
+    try these(&body, "people", "person");
+    try these(&body, "due", "due");
+    if (c.has("all-labels")) c.put(&body, "allLabels", .{ .bool = c.flag("all-labels") });
+    if (c.flag("first")) c.put(&body, "first", .{ .bool = true });
+    c.some(&body, "after", opt("after"));
+    const v = try api.call(if (add) .POST else .PATCH, if (add) all else one, body);
+    return c.say(v, "{s} the view {s}", .{ if (add) "Added" else "Changed", str(v, "name") });
 }
 
 fn cards() !void {

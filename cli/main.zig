@@ -281,6 +281,8 @@ fn run(argv: []const [:0]const u8, validate: bool) !void {
     }
     if (is("board edit")) try require("name code color");
     if (is("label edit")) try require("name color");
+    if (is("view add")) try require("label person due");
+    if (is("view edit")) try require("name label person due all-labels first after");
     if (is("list edit")) try require("name color limit show-last done");
     if (validate) return;
     if (std.mem.startsWith(u8, path, "completion ")) return completion.script(path["completion ".len..], !flag("no-descriptions"));

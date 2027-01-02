@@ -21,7 +21,7 @@ import { Markdown } from './markdown'
 import { assignees, Copy, copyLink } from './menus'
 import { Checklist, Clock, pastIcon } from './past'
 import { back, view, viewing } from './router'
-import { boardPath, canEdit, loadCard, loadHistory, mine, problem, role, run, session, signs, shownBoard, shownCard, states, type ShownBoard, type ShownCard, until, writing, wrote } from './store'
+import { canEdit, loadCard, loadHistory, mine, openPath, problem, role, run, session, signs, shownBoard, shownCard, states, type ShownBoard, type ShownCard, until, writing, wrote } from './store'
 import { toast } from './toast'
 import type { ActorRef, Attachment, Card, Comment, HistoryEntry, Item } from './types'
 import { Viewer } from './viewer'
@@ -57,7 +57,7 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
   useEffect(() => { until(() => loadCard(id)).then((ok) => setMissing(!ok)) }, [id])
   let front = d?.card
   if (!front && b) for (const cards of b.cards.values()) front ??= cards.find((c) => c.id === id)
-  const close = () => back(boardPath(board))
+  const close = () => back(openPath(board))
   const writes = !!d && !d.card.archivedAt && role.value !== 'read'
   useEffect(() => {
     if (!writes) return

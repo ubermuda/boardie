@@ -17,6 +17,7 @@ const oauth = @import("oauth.zig");
 const R = *rules.Request;
 const E = rules.Request.Error;
 const labels = @import("labels.zig");
+const views = @import("views.zig");
 const Tx = boards.Tx;
 const App = main.App;
 const Reply = main.Reply;
@@ -379,7 +380,7 @@ fn flag(comptime v: bool) []const u8 {
 const tools = .{
     // Reading
     .{ .name = "list_boards", .kind = Kind.reads, .title = "List boards", .run = listBoards, .description = "Lists all boards that are not archived." },
-    .{ .name = "get_board", .kind = Kind.reads, .title = "Get a board", .run = getBoard, .description = "Shows a board, or only some of its lists, with the cards in them. A list can leave out its older cards, unless you ask for it in lists. get_card shows everything on one card." },
+    .{ .name = "get_board", .kind = Kind.reads, .title = "Get a board", .run = getBoard, .description = "Shows a board, or only some of its lists or the cards of one view, with the cards in them. A list can leave out its older cards, unless you ask for it in lists. get_card shows everything on one card." },
     .{ .name = "find_cards", .kind = Kind.reads, .title = "Find cards", .run = findCards, .description = "Finds cards by words in their title, description, comments or checklists. At most 25, and from the archive only with archived." },
     .{ .name = "assigned_cards", .kind = Kind.reads, .title = "Get assigned cards", .run = assignedCards, .description = "Lists the cards that are assigned to you, from all boards, or with person those assigned to whoever connected you. Cards in lists that mean done are only counted." },
     .{ .name = "get_card", .kind = Kind.reads, .title = "Get a card", .run = getCard, .description = "Shows everything on a card: description, links, checklists, comments and attachments. get_card_history has who changed it." },
@@ -393,6 +394,9 @@ const tools = .{
     .{ .name = "update_list", .kind = Kind.repeats, .title = "Change a list", .run = updateList, .description = "Changes a list's name, color, card limit, how many cards show, whether those in it are done, or whether it starts collapsed." },
     .{ .name = "move_list", .kind = Kind.repeats, .title = "Move a list", .run = moveList, .description = "Moves a list to another place on its board." },
     .{ .name = "update_label", .kind = Kind.repeats, .title = "Change a label", .run = updateLabel, .description = "Changes the name or color of a label, or the name of one of its values, on every card of the board that has it. To label a card, use update_cards." },
+    .{ .name = "create_view", .kind = Kind.changes, .title = "Create a view", .run = createView, .description = "Saves a filter of a board under a name, such as the cards with one label. Everyone on the board sees it. get_board with view shows its cards." },
+    .{ .name = "update_view", .kind = Kind.repeats, .title = "Change a view", .run = updateView, .description = "Changes the name of a view, what it filters by, or its place among the others. What you leave out stays as it is." },
+    .{ .name = "delete_view", .kind = Kind.destroys, .title = "Delete a view", .run = deleteView, .description = "Deletes a view for everyone on the board, for good. Its cards stay." },
     // Cards
     .{ .name = "create_card", .kind = Kind.changes, .title = "Add a card", .run = createCard, .description = "Adds a card to a list." },
     .{ .name = "update_card", .kind = Kind.repeats, .title = "Change a card", .run = updateCard, .description = "Changes a card's title, description, assignee, due date, or labels. The history keeps the last 100 descriptions. To change only a part of it, use update_cards." },
@@ -441,6 +445,13 @@ const Agent = struct {
         return if (of) |a| try a.to(x.r.a, x.actor.person) else null;
     }
 
+    /// Late, soon, or both.
+    fn dues(x: Agent, given: []const []const u8) E![]const m.Due {
+        const out = try x.r.a.alloc(m.Due, given.len);
+        for (given, out) |s, *o| o.* = std.meta.stringToEnum(m.Due, s) orelse return x.r.fail(422, "due can be late, soon, or both.", .{});
+        return out;
+    }
+
     fn color(x: Agent, comptime T: type, name: []const u8) E!T {
         return std.meta.stringToEnum(T, name) orelse x.r.fail(422, "The color must be one of: {s}.", .{comptime names: {
             var out: []const u8 = "";
@@ -474,11 +485,36 @@ const WholeBoard = struct {
     person: []const u8,
     people: ?[]const []const u8,
     labels: ?[]const Label = null,
+    views: ?[]const View = null,
     lists: []const List,
 
-    pub const about = .{ .code = as_id, .url = its_page, .readOnly = only_look, .person = who_connected, .people = who_is_on, .labels = "those on its cards", .lists = "in the order shown, from left to right" };
+    pub const about = .{ .code = as_id, .url = its_page, .readOnly = only_look, .person = who_connected, .people = who_is_on, .labels = "those on its cards", .views = "filters that people saved under a name", .lists = "in the order shown, from left to right" };
 };
 const Label = struct { name: []const u8, color: []const u8, values: ?[]const []const u8 };
+const View = struct {
+    name: []const u8,
+    url: []const u8,
+    labels: ?[]const []const u8,
+    allLabels: ?bool,
+    people: ?[]const []const u8,
+    due: ?[]const []const u8,
+
+    /// known is who can be in it, besides me and nobody.
+    fn of(x: Agent, code: []const u8, v: m.View, known: []const m.ActorRef) E!View {
+        const r = x.r;
+        const people = try r.a.dupe([]const u8, v.people);
+        for (people) |*p| for (known) |a| {
+            if (eql(u8, a.key(), p.*)) p.* = try a.to(r.a, x.actor.person);
+        };
+        const due = try r.a.alloc([]const u8, v.due.len);
+        for (v.due, due) |d, *o| o.* = @tagName(d);
+        var path: std.ArrayList(u8) = .empty;
+        for (v.slug) |c| if (c < 0x80) try path.append(r.a, c) else try path.print(r.a, "%{X:0>2}", .{c});
+        return .{ .name = v.name, .url = try r.print("{s}/{s}", .{ try x.url(code), path.items }), .labels = some([]const u8, v.labels), .allLabels = truth(v.allLabels), .people = some([]const u8, people), .due = some([]const u8, due) };
+    }
+
+    pub const about = .{ .url = its_page, .labels = "cards with any of these, where a name alone also means all its values", .allLabels = "a card needs all of the labels", .people = "assigned to any of these. me is whoever looks at it" };
+};
 const List = struct {
     id: Id,
     name: []const u8,
@@ -620,7 +656,7 @@ const Boards = struct {
 };
 
 fn listBoards(x: Agent, _: struct {}) E!Boards {
-    const all = try x.app.boards.boards(x.r, x.actor);
+    const all = try x.app.boards.boards(x.r, x.actor, "");
     const out = try x.r.a.alloc(std.meta.Child(@FieldType(Boards, "boards")), all.len);
     for (all, out) |b, *o| {
         const counts = std.json.parseFromSliceLeaky([]const i64, x.r.a, b.cardsPerList.text, .{}) catch return x.r.internal("wrong counts of cards: {s}", .{b.cardsPerList.text});
@@ -659,18 +695,25 @@ fn wholeBoard(x: Agent, v: m.BoardView) E!WholeBoard {
     const on = if (v.cards.len > 0) try x.app.boards.labelsOn(r, x.actor, b.id) else &.{};
     const used = try r.a.alloc(Label, on.len);
     for (on, used) |l, *o| o.* = .{ .name = l.name, .color = @tagName(l.color), .values = some([]const u8, l.values) };
-    return .{ .id = b.id, .code = b.code, .name = b.name, .color = b.color, .url = try x.url(b.code), .archived = truth(b.archivedAt != null), .readOnly = truth(v.role == .read), .person = x.actor.person_name, .people = try names(r, v.people), .labels = some(Label, used), .lists = out };
+    const all = try views.list(r, b.views);
+    const saved = try r.a.alloc(View, all.len);
+    var known: std.ArrayList(m.ActorRef) = .empty;
+    for (v.people) |p| try known.append(r.a, .of(m.PersonRef{ .id = p.id, .name = p.name, .color = p.color }));
+    for (v.cards) |c| if (c.assignee) |a| if (a.automated) try known.append(r.a, a);
+    for (all, saved) |s, *o| o.* = try .of(x, b.code, s, known.items);
+    return .{ .id = b.id, .code = b.code, .name = b.name, .color = b.color, .url = try x.url(b.code), .archived = truth(b.archivedAt != null), .readOnly = truth(v.role == .read), .person = x.actor.person_name, .people = try names(r, v.people), .labels = some(Label, used), .views = some(View, saved), .lists = out };
 }
 
 fn getBoard(x: Agent, in: struct {
     boardId: Id,
     lists: ?[]const []const u8 = null,
+    view: []const u8 = "",
     descriptions: bool = false,
     comments: bool = false,
 
-    pub const about = .{ .boardId = "ID or code, such as HOME", .lists = "only these lists, by ID or name", .descriptions = "also the cards' descriptions", .comments = "also the texts of the comments" };
+    pub const about = .{ .boardId = "ID or code, such as HOME", .view = "only the cards of this view, by its name, also older ones", .lists = "only these lists, by ID or name", .descriptions = "also the cards' descriptions", .comments = "also the texts of the comments" };
 }) E!WholeBoard {
-    return wholeBoard(x, try x.app.boards.board(x.r, x.actor, in.boardId, .{ .lists = in.lists orelse &.{}, .descriptions = in.descriptions, .comments = in.comments, .recent = true }));
+    return wholeBoard(x, try x.app.boards.board(x.r, x.actor, in.boardId, .{ .lists = in.lists orelse &.{}, .descriptions = in.descriptions, .comments = in.comments, .recent = true, .view = in.view }));
 }
 
 const Found = struct {
@@ -942,6 +985,51 @@ fn updateLabel(x: Agent, in: struct {
     pub const about = .{ .boardId = "ID or code", .name = "the label as it is now, without a value", .color = "one of: " ++ label_colors, .value = "one of its values, to change it to newValue" };
 }) E!Done {
     _ = try x.save(Tx.changeLabel, .{ in.boardId, m.LabelPatch{ .name = in.name, .newName = in.newName, .color = if (in.color) |c| try x.color(m.LabelColor, c) else null, .value = in.value, .newValue = in.newValue } });
+    return .{};
+}
+
+const view_labels = "such as bug, which also finds bug:frontend, or milestone:beta. Any of them is enough, unless allLabels";
+const view_people = "names or IDs of people and agents. me is whoever looks at the view, and nobody is for cards without anybody";
+const view_due = "late, soon, or both";
+
+fn createView(x: Agent, in: struct {
+    boardId: Id,
+    name: []const u8,
+    labels: ?[]const []const u8 = null,
+    allLabels: bool = false,
+    people: ?[]const []const u8 = null,
+    due: ?[]const []const u8 = null,
+
+    pub const about = .{ .boardId = "ID or code", .labels = view_labels, .allLabels = "a card needs all of the labels", .people = view_people, .due = view_due };
+}) E!Done {
+    _ = try x.save(Tx.createView, .{ in.boardId, m.NewView{ .name = in.name, .labels = in.labels orelse &.{}, .allLabels = in.allLabels, .people = in.people orelse &.{}, .due = try x.dues(in.due orelse &.{}) } });
+    return .{};
+}
+
+fn updateView(x: Agent, in: struct {
+    boardId: Id,
+    view: []const u8,
+    name: ?[]const u8 = null,
+    labels: ?[]const []const u8 = null,
+    allLabels: ?bool = null,
+    people: ?[]const []const u8 = null,
+    due: ?[]const []const u8 = null,
+    after: ?[]const u8 = null,
+    first: bool = false,
+
+    pub const about = .{ .boardId = "ID or code", .view = "its name", .name = "the new name", .labels = view_labels ++ ". Replaces those it had, and an empty list takes them out", .allLabels = "a card needs all of the labels", .people = view_people ++ ". Replaces those it had", .due = view_due ++ ". Replaces what it had", .after = "puts it right after this view", .first = "puts it first" };
+}) E!Done {
+    _ = try x.save(Tx.updateView, .{ in.boardId, in.view, m.ViewPatch{ .name = in.name, .labels = in.labels, .allLabels = in.allLabels, .people = in.people, .due = if (in.due) |due| try x.dues(due) else null, .after = in.after, .first = in.first } });
+    return .{};
+}
+
+fn deleteView(x: Agent, in: struct {
+    boardId: Id,
+    view: []const u8,
+
+    pub const about = .{ .boardId = "ID or code", .view = "its name" };
+}) E!Done {
+    try x.save(Tx.deleteView, .{ in.boardId, in.view });
     return .{};
 }
 

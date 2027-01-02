@@ -1037,6 +1037,7 @@ fn team(v: Shared, name: S) !Team {
     const card = try t.make("card", url, .{ .title = cat(name, " card"), .description = cat(name, " first") });
     try ok(ann, "PATCH", path(cards, card, ""), .{ .description = cat(name, " second"), .assignee = cat(name, " bot") });
     const check = try t.make("checklist", path(cards, card, "/checklists"), .{ .name = cat(name, " checklist") });
+    _ = try t.make("view", path(boards, b, "/views"), .{ .name = cat(name, " view"), .due = .{"late"} });
     _ = try t.make("item", path(api ++ "/checklists", check, "/items"), .{ .text = cat(name, " item") });
     _ = try t.make("link", path(cards, card, "/links"), .{ .url = cat("https://example.com/", name), .name = cat(name, " link") });
     _ = try t.make("comment", path(cards, card, "/comments"), .{ .text = cat(name, " comment") });
@@ -1121,6 +1122,7 @@ pub fn TestTeamsCantReachEachOther() !void {
         try isolated(cl, "PATCH", cards, .{ .cards = .{ .{ .card = card, .title = "x" }, .{ .card = other, .title = "x" } } });
         try isolated(cl, "PATCH", cards, .{ .cards = .{.{ .card = other, .comment = "x" }} });
         try isolated(cl, "PATCH", cards, .{ .cards = .{.{ .card = card, .listId = theirs }} });
+        try isolated(cl, "PATCH", cat(path(boards, them.id("board"), "/views/"), us.id("view")), .{ .name = "x" });
         try isolated(cl, "PUT", cat(mine, us.id("person")), .{ .role = "read" });
         try isolated(cl, "PUT", cat(mine, us.id("owner")), .{ .role = "admin" });
         try isolated(cl, "PUT", cat(mine, us.id("invited")), .{ .role = "read" });

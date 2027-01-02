@@ -1,12 +1,14 @@
 // What loads quietly once the first screen is there. It is one file, because that
-// compresses better than several. The settings aren't in it: signing in needs them alone, see pages.ts.
+// compresses better than several. The settings aren't in it: few open them, and signing in needs them alone, see pages.ts.
 import './arrange'
 import './aside'
 import './motion'
 import './pull'
 import './tip'
+import './views'
 import css from './rest.css?inline'
 export { ArchiveScreen } from './archive'
+export { Boards, MeMenu, NewBoard } from './birdmenu'
 export { CardDialog } from './card'
 export { FilterLine, FilterMenu, Gets } from './filter'
 export { ForYou } from './foryou'

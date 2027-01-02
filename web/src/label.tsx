@@ -4,10 +4,10 @@ import { signal } from '@preact/signals'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { call, get } from './api'
 import { boxOf, Menu } from './cardmenu'
-import { colorOf, join, peek, relabeled, sorted, split, type Color, type Relabel } from './labels'
+import { colorOf, join, peek, relabel, relabeled, sorted, split, type Color, type Relabel } from './labels'
 import { setFilter } from './filter'
 import { go as show } from './router'
-import { boardPath, change, shownBoard, type ShownBoard } from './store'
+import { boardPath, change, refilter, shownBoard, type ShownBoard } from './store'
 import type { Board, Card, LabelInUse } from './types'
 import { Down, Edit, icon, Label, plural, Plus, State } from './ui'
 
@@ -44,11 +44,13 @@ function add(b: Board, c: Card, l: string, names: string[]) {
 }
 const remove = (c: Card, l: string) => save(c.id, c.labels!.filter((x) => x !== l), { removeLabels: [l] })
 function update(b: ShownBoard, { name, newName, ...set }: Relabel & { color?: Color }) {
-  const { value } = set, { id, labels } = b.board, rename = { name, newName, ...set }
+  const { value } = set, { id, labels, views } = b.board, rename = { name, newName, ...set }
+  // What the board is filtered by has the new name too.
+  refilter(rename)
   const cards = [...b.cards.values()].flat().filter((c) => !set.color && relabeled(c, rename) !== c)
   if (!set.color && used.value?.board === id) used.value = { board: id, all: used.value.all.map((u) => u.name === name ? { ...u, name: newName, values: u.values.map((v) => v === value ? set.newValue! : v) } : u) }
-  return change(set.color ? 'The color' : 'The new name', [{ kind: 'board', id, set: { labels: labels.map((x) => x.name === name ? { name: newName, color: set.color ?? x.color } : x) } }, ...cards.map((c) => ({ kind: 'card', id: c.id, set: { labels: relabeled(c, rename).labels } }))],
-    () => call('PATCH', `/boards/${id}/labels`, { name, ...set, ...(newName !== name && { newName }) })).finally(() => load(id))
+  return change(set.color ? 'The color' : 'The new name', [{ kind: 'board', id, set: { labels: labels.map((x) => x.name === name ? { name: newName, color: set.color ?? x.color } : x), views: views.map((v) => ({ ...v, labels: v.labels.map((l) => relabel(l, rename)) })) } }, ...cards.map((c) => ({ kind: 'card', id: c.id, set: { labels: relabeled(c, rename).labels } }))],
+    () => call('PATCH', `/boards/${id}/labels`, { name, ...set, ...(newName !== name && { newName }) })).then((ok) => { if (!ok) refilter({ name: newName, newName: name, value: set.newValue, newValue: value }); load(id); return ok })
 }
 
 /** The colors. With the mouse on one, the labels show it before it is chosen. */
@@ -153,7 +155,7 @@ function Change({ c, b, l, close, off, other }: { c: Card; b: ShownBoard; l: str
     {values.length > 0 && known!.bare && item(undefined)}{values.map(item)}
     <button type="button" class="item" role="menuitem" onClick={other}><Plus />{values.length ? 'Another value' : 'Add a value'}</button>
     <hr /><p class="lab why">Color</p><Colors b={b} name={name} /><p class="hint why">For every {name} on this board.</p>
-    <hr /><button type="button" class="item" role="menuitem" onClick={() => { close(); setFilter(b.board.id, ['label=' + l]); show(boardPath(b.board.id)) }}><Only />Show only these cards</button>
+    <hr /><button type="button" class="item" role="menuitem" onClick={() => { close(); setFilter(['label=' + l], true); show(boardPath(b.board.id)) }}><Only />Show only these cards</button>
     <button type="button" class="item" role="menuitem" onClick={off}><Off />Remove label</button>
   </div>
 }

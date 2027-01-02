@@ -2,14 +2,11 @@
 // let somebody else in on the same device.
 import { ArrowLeftRight, LogOut, Snowflake } from 'lucide'
 import { useRef, useState } from 'preact/hooks'
-import { boxOf, Menu } from './cardmenu'
 import { anyKept, forget } from './drafts'
-import { season, seasonal, snowing, toggleSnow } from './seasons'
 import { run, session } from './store'
-import { phone } from './theme'
-import { Cog, icon, Mug, question } from './ui'
+import { icon, later, Mug, question } from './ui'
 
-const calm = matchMedia('(prefers-reduced-motion: reduce)')
+const MeMenu = later(() => import('./rest').then((m) => m.MeMenu))
 export const Switch = icon(ArrowLeftRight), Out = icon(LogOut), Flake = icon(Snowflake)
 
 async function leaveNow() {
@@ -27,20 +24,11 @@ export async function leave() {
 
 /** `here` says that the settings are open, and `soon` gets them before the click. */
 export function Me({ here, soon }: { here: 'page' | undefined; soon: () => void }) {
-  const { person, picks } = session.value
+  const { person } = session.value
   const [open, setOpen] = useState<{ keys: boolean } | null>(null), button = useRef<HTMLButtonElement>(null)
   const close = () => { setOpen(null); button.current?.focus() }
-  const r = open && boxOf(button.current!)
   return <>
-    <button class="mine" ref={button} aria-label={`${person!.name}, you`} data-tip={person!.name} aria-haspopup="menu" aria-expanded={!!open} aria-current={here} onPointerEnter={soon} onClick={(e) => setOpen({ keys: !e.detail })}><Mug p={person!} class="s28" /></button>
-    {r && <div class="veil" onClick={(e) => { if (e.target === e.currentTarget) close() }}>
-      <Menu under={r} x={r.right - 232} other={r.right} width={232} label="You" take={open.keys || 'menu'} close={close}>
-        <div class="whoami"><Mug p={person!} class="s40" /><div><div class="strong">{person!.name}</div><div class="hint">{picks ? 'On this device' : 'Signed in'}</div></div></div>
-        <a class="item" role="menuitem" data-apart href="/settings" aria-current={here} onClick={close}><Cog />Settings</a>
-        {/* The bar of a phone has no room for it. The menu stays open, to show that it is on. */}
-        {phone.matches && seasonal.value && !season() && !calm.matches && <button class="item" role="menuitemcheckbox" aria-checked={snowing.value} onClick={toggleSnow}><Flake />Snow<span class="switch"><span /></span></button>}
-        <button class="item" role="menuitem" onClick={() => { close(); leave() }}>{picks ? <><Switch />Switch person</> : <><Out />Sign out</>}</button>
-      </Menu>
-    </div>}
+    <button class="mine" ref={button} aria-label={`${person!.name}, you`} data-tip={person!.name} aria-haspopup="menu" aria-expanded={!!open} aria-current={here} onPointerEnter={soon} onClick={(e) => { soon(); setOpen({ keys: !e.detail }) }}><Mug p={person!} class="s28" /></button>
+    {open && <MeMenu at={button.current!} keys={open.keys} here={here} close={close} />}
   </>
 }

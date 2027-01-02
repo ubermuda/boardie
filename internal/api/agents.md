@@ -167,6 +167,20 @@ boardie card edit HOME-42 --add-label milestone:beta --remove-label bug
 `update_label`, or `boardie label edit bug --color red`, changes a label on every card, so only do
 that when your person asks.
 
+## Views are filters with a name
+
+People save what they filter a board by as a view, such as *Beta* with the cards that have
+`milestone:beta`. `get_board` has them under `views`. When your person names one, or sends its link,
+such as `/b/HOME/beta`, read only its cards: give `view` to `get_board`, or:
+
+```sh
+boardie view list HOME
+boardie board show HOME --view Beta
+```
+
+`create_view`, `update_view`, and `delete_view` change them for everyone on the board, so only do that
+when your person asks. `boardie view --help` has the same. In a view, `me` is whoever looks at it.
+
 ## Show that an answer is coming
 
 Before any comment on a card, show that you are on it. Do it for quick answers too, and before

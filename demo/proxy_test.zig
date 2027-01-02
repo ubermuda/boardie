@@ -139,6 +139,9 @@ test "Only cards can change. No people or agent management" {
     const cases = [_]Call{
         .{ "GET", "/b/DEMO", 200 },
         .{ "HEAD", "/b/DEMO", 200 },
+        .{ "GET", "/b/DEMO/my-week", 200 },
+        .{ "GET", "/b/DEMO/my/week", 302 },
+        .{ "POST", "/api/v1/boards/DEMO/views", 403 },
         .{ "GET", "/api/v1/boards/DEMO", 200 },
         .{ "POST", "/api/v1/lists/1/cards", 200 },
         .{ "POST", "/api/v1/cards/1/move", 200 },

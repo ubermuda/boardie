@@ -355,6 +355,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/boards/{id}/views": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a view
+         * @description Saves what the board can be filtered by, under a name. Several of a kind mean any of them, and another kind narrows that down. It needs at least one. The board has all its views.
+         */
+        post: operations["create-view"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/boards/{id}/views/{view}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a view
+         * @description For everyone on the board, for good. Its cards stay.
+         */
+        delete: operations["delete-view"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a view
+         * @description Its name, what it filters by, or its place among the others. What you leave out stays as it is. With another name, its page has another address.
+         */
+        patch: operations["update-view"];
+        trace?: never;
+    };
     "/api/v1/cards": {
         parameters: {
             query?: never;
@@ -1843,6 +1887,8 @@ export interface components {
             /** @description The color of each label, by its name */
             labels: components["schemas"]["LabelColor"][];
             name: string;
+            /** @description Filters that are saved under a name, for everyone on the board */
+            views: components["schemas"]["View"][];
         };
         BoardSummary: {
             /** Format: date-time */
@@ -1874,6 +1920,8 @@ export interface components {
              * @enum {string}
              */
             role: "read" | "write" | "admin";
+            /** @description Filters that are saved under a name, for everyone on the board */
+            views: components["schemas"]["View"][];
         };
         BoardView: {
             board: components["schemas"]["Board"];
@@ -2125,6 +2173,23 @@ export interface components {
              * @description Show only the last cards, and hide the older ones
              */
             showLast?: number;
+        };
+        "Create-viewRequest": {
+            /** @description A card needs all of the labels */
+            allLabels?: boolean;
+            /** @description Cards that are late, or due soon as the board says */
+            due?: ("late" | "soon")[];
+            /**
+             * Format: uuid
+             * @description Choose the ID yourself, so you know it before the answer arrives
+             */
+            id?: string;
+            /** @description Cards with any of these labels. A name alone, such as bug, also means all its values */
+            labels?: string[];
+            /** @description No other view of the board can have it */
+            name: string;
+            /** @description Cards that any of these have: the ID of a person, agent, or script, me for whoever is looking, or nobody. The name of somebody on the board, or of one of your agents or scripts, works too */
+            people?: string[];
         };
         CredentialsBody: {
             email: string;
@@ -2891,6 +2956,21 @@ export interface components {
         "Update-updatesRequest": {
             daily: boolean;
         };
+        "Update-viewRequest": {
+            /** @description Put it right after this view, by ID or name */
+            after?: string;
+            /** @description A card needs all of the labels */
+            allLabels?: boolean;
+            /** @description Cards that are late, or due soon as the board says */
+            due?: ("late" | "soon")[];
+            /** @description Put it first */
+            first?: boolean;
+            /** @description Cards with any of these labels. A name alone, such as bug, also means all its values */
+            labels?: string[];
+            name?: string;
+            /** @description Cards that any of these have: the ID of a person, agent, or script, me for whoever is looking, or nobody. The name of somebody on the board, or of one of your agents or scripts, works too */
+            people?: string[];
+        };
         Updates: {
             /**
              * Format: date-time
@@ -2907,6 +2987,22 @@ export interface components {
         "Use-my-gravatarRequest": {
             /** @description The address you use at Gravatar. It isn't kept. Without it, the one you sign in with is used. */
             email?: string;
+        };
+        View: {
+            /** @description A card needs all of the labels */
+            allLabels: boolean;
+            /** @description Number of its cards in each list, in list order. Only in the list of boards */
+            cardsPerList?: number[];
+            /** @description Cards that are late, or due soon as the board says */
+            due: ("late" | "soon")[];
+            id: string;
+            /** @description Cards with any of these labels. A name alone, such as bug, also means all its values */
+            labels: string[];
+            name: string;
+            /** @description Cards that any of these have: the ID of a person, agent, or script, me for whoever is looking, or nobody */
+            people: string[];
+            /** @description The name as it is in an address. The page of the view is /b/HOME/beta */
+            slug: string;
         };
         Who: {
             /**
@@ -2967,6 +3063,7 @@ export type CreateCommentRequest = components['schemas']['Create-commentRequest'
 export type CreateItemRequest = components['schemas']['Create-itemRequest'];
 export type CreateLinkRequest = components['schemas']['Create-linkRequest'];
 export type CreateListRequest = components['schemas']['Create-listRequest'];
+export type CreateViewRequest = components['schemas']['Create-viewRequest'];
 export type CredentialsBody = components['schemas']['CredentialsBody'];
 export type DeleteMeRequest = components['schemas']['Delete-meRequest'];
 export type Description = components['schemas']['Description'];
@@ -3035,8 +3132,10 @@ export type UpdateListRequest = components['schemas']['Update-listRequest'];
 export type UpdateMeRequest = components['schemas']['Update-meRequest'];
 export type UpdateSignInSettingsRequest = components['schemas']['Update-sign-in-settingsRequest'];
 export type UpdateUpdatesRequest = components['schemas']['Update-updatesRequest'];
+export type UpdateViewRequest = components['schemas']['Update-viewRequest'];
 export type Updates = components['schemas']['Updates'];
 export type UseMyGravatarRequest = components['schemas']['Use-my-gravatarRequest'];
+export type View = components['schemas']['View'];
 export type Who = components['schemas']['Who'];
 export type $defs = Record<string, never>;
 export interface operations {
@@ -3359,7 +3458,10 @@ export interface operations {
     };
     "list-boards": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The day it is for you, such as 2027-01-15, which decides what is late or soon in a view. Without it, the day in UTC */
+                today?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3428,6 +3530,10 @@ export interface operations {
                 list?: string[];
                 /** @description Leave out the older cards of lists that show only their last ones. A list that you ask for by name always has all of them */
                 recent?: boolean;
+                /** @description The day it is for you, such as 2027-01-15, which decides what is late or soon in a view. Without it, the day in UTC */
+                today?: string;
+                /** @description Only the cards of this view, by its ID or name, also older ones */
+                view?: string;
             };
             header?: never;
             path: {
@@ -3851,6 +3957,112 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-view": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID or code of the board */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Create-viewRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["View"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-view": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID or code of the board */
+                id: string;
+                /** @description ID or name of the view */
+                view: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-view": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID or code of the board */
+                id: string;
+                /** @description ID or name of the view */
+                view: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Update-viewRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["View"];
+                };
             };
             /** @description Error */
             default: {

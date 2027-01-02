@@ -370,6 +370,9 @@ pub const Route = enum {
     @"GET /boards/*/activity",
     @"GET /boards/*/labels",
     @"PATCH /boards/*/labels",
+    @"POST /boards/*/views",
+    @"PATCH /boards/*/views/*",
+    @"DELETE /boards/*/views/*",
     @"GET /cards",
     @"GET /cards/assigned",
     @"GET /cards/*",
@@ -1846,12 +1849,12 @@ pub const App = struct {
             .@"POST /boards/*/archive" => return change.save(Tx.archiveBoard, .{id}),
             .@"POST /boards/*/restore" => return change.save(Tx.restoreBoard, .{id}),
             .@"DELETE /boards/*" => return change.save(Tx.deleteBoard, .{id}),
-            .@"GET /boards" => return json(r, try b.boards(r, actor)),
+            .@"GET /boards" => return json(r, try b.boards(r, actor, try q.get(r.a, "today"))),
             .@"GET /boards/*" => {
                 var lists: std.ArrayList([]const u8) = .empty;
                 var it = q;
                 while (try it.next(r.a)) |p| if (eql(u8, p[0], "list") and p[1].len > 0) try lists.append(r.a, p[1]);
-                var part: boards.Part = .{ .lists = lists.items, .recent = try yesOrNo(q, r, "recent") };
+                var part: boards.Part = .{ .lists = lists.items, .recent = try yesOrNo(q, r, "recent"), .view = try q.get(r.a, "view"), .today = try q.get(r.a, "today") };
                 const all = try q.get(r.a, "include");
                 var include = std.mem.splitScalar(u8, all, ',');
                 if (all.len > 0) while (include.next()) |x| {
@@ -1867,6 +1870,9 @@ pub const App = struct {
             },
             .@"GET /boards/*/labels" => return json(r, try b.labelsOn(r, actor, id)),
             .@"PATCH /boards/*/labels" => return change.save(Tx.changeLabel, .{ id, try take(m.LabelPatch, r, body) }),
+            .@"POST /boards/*/views" => return change.save(Tx.createView, .{ id, try take(m.NewView, r, body) }),
+            .@"PATCH /boards/*/views/*" => return change.save(Tx.updateView, .{ id, second, try take(m.ViewPatch, r, body) }),
+            .@"DELETE /boards/*/views/*" => return change.save(Tx.deleteView, .{ id, second }),
             .@"GET /cards" => {
                 const text = try q.get(r.a, "text");
                 if (text.len == 0) return r.unfit(422, "required query parameter is missing");
@@ -2166,6 +2172,7 @@ test {
     _ = access;
     _ = @import("limits.zig");
     _ = @import("labels.zig");
+    _ = @import("views.zig");
     _ = oidc;
     _ = oauth;
     _ = mcp;

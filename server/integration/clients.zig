@@ -848,6 +848,21 @@ pub fn TestCommandLine() !void {
     _ = try worked(env, "", &.{ "card", "edit", "Blue wall", "--add-label", "room:hall", "--add-label", "big" });
     seen = try worked(env, "", &.{ "card", "show", "Blue wall" });
     try expect(has(seen, "Labels: big, room:hall"));
+    try refused(env, 2, "flag", &.{ "view", "add", "Hall", "--board", "House" });
+    _ = try worked(env, "", &.{ "view", "add", "Hall work", "--label", "room:hall", "--label", "big", "--all-labels", "--board", "House" });
+    _ = try worked(env, "", &.{ "view", "add", "Mine", "--person", "me", "--due", "soon", "--board", "House" });
+    _ = try worked(env, "", &.{ "view", "edit", "mine", "--first", "--name", "My week", "--board", "House" });
+    seen = try worked(env, "", &.{ "view", "list", "House" });
+    try expect(std.mem.find(u8, seen, "My week").? < std.mem.find(u8, seen, "Hall work").? and has(seen, "1 card ") and has(seen, "/hall-work"));
+    for ([_]S{ "hall work", "Hall-Work" }) |view| {
+        seen = try worked(env, "", &.{ "board", "show", "House", "--view", view });
+        try expect(has(seen, "Blue wall") and !has(seen, "Red wall"));
+    }
+    try refused(env, 3, "no view", &.{ "board", "show", "House", "--view", "nope" });
+    _ = try worked(env, "", &.{ "view", "edit", "Hall work", "--label", "big", "--board", "House" });
+    _ = try worked(env, "", &.{ "view", "delete", "my week", "--yes", "--board", "House" });
+    seen = try worked(env, "", &.{ "view", "list", "House", "--json" });
+    try expect(!has(seen, "My week") and has(seen, "\"big\"") and !has(seen, "room:hall"));
     _ = try worked(env, "", &.{ "label", "edit", "room:hall", "--name", "kitchen", "--color", "red", "--board", "House" });
     _ = try worked(env, "", &.{ "label", "edit", "big", "--name", "huge", "--board", "House" });
     seen = try worked(env, "", &.{ "label", "list", "House" });
@@ -1513,6 +1528,9 @@ pub fn TestCodesEverywhere() !void {
         .@"move-board" = .{ .first = true },
         .@"list-labels" = null,
         .@"update-label" = .{ .name = "bug", .color = "red" },
+        .@"create-view" = .{ .name = "Beta", .labels = .{"beta"} },
+        .@"update-view" = .{ .name = "More" },
+        .@"delete-view" = null,
         .@"create-list" = .{ .name = "More" },
         .@"archive-board" = null,
         .@"restore-board" = null,
@@ -1560,6 +1578,10 @@ pub fn TestCodesEverywhere() !void {
                 if (eq(name, "restore-card") or eq(name, "delete-card")) _ = try owner.ok("POST", path(cards, card, "/archive"), null);
                 const key = if (is_card) cat(ref, "-2") else ref;
                 var at = try std.mem.replaceOwned(u8, h.a, url, "{id}", key);
+                if (has(at, "{view}")) {
+                    _ = try owner.ok("POST", cat(boardUrl, "/views"), .{ .name = "Mine", .people = .{"me"} });
+                    at = try std.mem.replaceOwned(u8, h.a, at, "{view}", "mine");
+                }
                 if (has(at, "{person}")) {
                     const person = field(try owner.ok("POST", "/api/v1/invites", .{ .name = cat("Linda ", code) }), "person");
                     at = try std.mem.replaceOwned(u8, h.a, at, "{person}", id(person));
@@ -2064,6 +2086,92 @@ pub fn TestLabels() !void {
     _ = try linda.fails(403, "PATCH", settings, .{ .labelPlace = "hidden" });
     _ = try owner.ok("PUT", membership(b, try personId(linda)), .{ .role = "read" });
     _ = try linda.fails(403, "PATCH", names, .{ .name = "release", .color = "blue" });
+}
+
+pub fn TestViews() !void {
+    const owner, const linda = try neighbors();
+    const s = owner.server;
+    const b = try board(owner, "Party");
+    const at = cat(boards ++ "/", bid(b));
+    const all = cat(at, "/views");
+    _ = try owner.ok("PUT", membership(b, try personId(linda)), .{ .role = "write" });
+    for ([_][2]S{ .{ "Balloons", "milestone:beta" }, .{ "Cake", "milestone:1.0" }, .{ "Chairs", "bug:frontend" } }) |x|
+        _ = try owner.ok("POST", path(lists, lid(b, 0), "/cards"), .{ .title = x[0], .labels = .{x[1]} });
+    _ = try owner.ok("POST", path(lists, lid(b, 1), "/cards"), .{ .title = "Music", .assignee = "me", .due = "2027-01-15" });
+
+    // Everyone who can change cards can save one, and everyone on the board hears of it.
+    const heard = try owner.follow("");
+    const one = "01990000-0000-7000-8000-000000000001";
+    const beta = try linda.ok("POST", all, .{ .id = one, .name = " Beta  work ", .labels = .{ "MILESTONE:BETA", "Bug" } });
+    try equal("Beta work", str(beta, "name"));
+    try equal("beta-work", str(beta, "slug"));
+    try hasLabels(beta, &.{ "milestone:beta", "bug" });
+    const e = (try heard.next()).data;
+    try expect(has(e, "\"board.updated\"") and has(e, "created the view “Beta work”") and has(e, "beta-work"));
+    // Sent again, it is the same one.
+    _ = try linda.ok("POST", all, .{ .id = one, .name = "Beta work", .labels = .{"bug"} });
+    try expect(rows(field(try get(owner, at), "board"), "views").len == 1);
+    try expect(has(try owner.fails(409, "POST", all, .{ .name = "BETA WORK", .labels = .{"bug"} }), "This board already has a view “Beta work”."));
+    for ([_]V{
+        parse("{\"name\":\"Empty\"}"),
+        parse("{\"name\":\" \",\"labels\":[\"bug\"]}"),
+        parse("{\"name\":\"X\",\"labels\":[\":\"]}"),
+        parse("{\"name\":\"X\",\"people\":[\"\"]}"),
+    }) |body| _ = try owner.fails(422, "POST", all, body);
+    _ = try owner.fails(422, "PATCH", cat(all, "/beta-work"), .{ .labels = .{} });
+
+    // Me is whoever asks.
+    _ = try owner.ok("POST", all, .{ .name = "Mine", .people = .{"ME"} });
+    const mine = cat(at, "?view=mine");
+    try expect(rows(try get(owner, mine), "cards").len == 1 and rows(try get(linda, mine), "cards").len == 0);
+    try expect(rows(try get(owner, cat(at, "?view=Beta%20work")), "cards").len == 2);
+    _ = try owner.fails(404, "GET", cat(at, "?view=nope"), null);
+    _ = try owner.ok("POST", all, .{ .name = "Late", .due = .{"late"} });
+    try expect(rows(try get(owner, cat(at, "?view=late&today=2027-01-15")), "cards").len == 0);
+    try expect(rows(try get(owner, cat(at, "?view=late&today=2027-01-16")), "cards").len == 1);
+
+    // The list of boards has how many cards are in each, for whoever asks.
+    for ([_]*Client{ owner, linda }, [_]i64{ 1, 0 }) |who, want| {
+        const views = for (list(try get(who, boards ++ "?today=2027-01-16"))) |x| {
+            if (eq(id(x), bid(b))) break rows(x, "views");
+        } else return error.NoBoard;
+        for ([_]S{ "Beta work", "Mine", "Late" }, [_]i64{ 2, want, 1 }, views) |name, cards_in, v| {
+            try equal(name, str(v, "name"));
+            var n: i64 = 0;
+            for (rows(v, "cardsPerList")) |x| n += x.integer;
+            try expect(n == cards_in);
+        }
+    }
+
+    // Another order, name, and filter.
+    _ = try linda.ok("PATCH", cat(all, "/late"), .{ .first = true });
+    _ = try linda.ok("PATCH", cat(all, "/beta-work"), .{ .after = "mine", .name = "Beta", .labels = .{"milestone"} });
+    var views = rows(field(try get(owner, at), "board"), "views");
+    for ([_]S{ "Late", "Mine", "Beta" }, views) |name, v| try equal(name, str(v, "name"));
+    try equal("beta", str(views[2], "slug"));
+    // A label with another name has it there too.
+    _ = try linda.ok("PATCH", cat(at, "/labels"), .{ .name = "milestone", .newName = "release" });
+    try hasLabels(rows(field(try get(owner, at), "board"), "views")[2], &.{"release"});
+
+    const codex, _ = try s.agent(linda, "Codex");
+    const m = try mcp(codex, versions[0]);
+    _ = try m.call("create_view", .{ .boardId = bid(b), .name = "Frontend", .labels = .{"bug:frontend"}, .due = .{} });
+    _ = try m.call("update_view", .{ .boardId = bid(b), .view = "frontend", .name = "Web", .people = .{"nobody"}, .first = true });
+    const seen = try m.call("get_board", .{ .boardId = bid(b), .view = "web" });
+    try equal("Web", str(rows(seen, "views")[0], "name"));
+    try equal(path(s.url, path("/b/", str(field(try get(owner, at), "board"), "code"), "/web"), ""), str(rows(seen, "views")[0], "url"));
+    try expect(has(json(seen), "Chairs") and !has(json(seen), "Cake"));
+    try m.fails("no view", "delete_view", .{ .boardId = bid(b), .view = "nope" });
+    try m.fails("late, soon", "create_view", .{ .boardId = bid(b), .name = "X", .due = .{"never"} });
+    _ = try m.call("delete_view", .{ .boardId = bid(b), .view = "web" });
+
+    _ = try owner.ok("PUT", membership(b, try personId(linda)), .{ .role = "read" });
+    _ = try linda.fails(403, "POST", all, .{ .name = "No", .labels = .{"bug"} });
+    _ = try linda.fails(403, "DELETE", cat(all, "/mine"), null);
+    try expect(rows(try get(linda, cat(at, "?view=beta")), "cards").len == 2);
+    _ = try owner.ok("DELETE", cat(all, "/mine"), null);
+    views = rows(field(try get(owner, at), "board"), "views");
+    try expect(views.len == 2);
 }
 
 fn hasLabels(card: V, want: []const S) !void {

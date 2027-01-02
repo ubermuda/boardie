@@ -12,8 +12,7 @@ import { fold, settle } from './folds'
 import { isTyping, letters } from './keyboard'
 import { Cards, Name, Panel, Row } from './lists'
 import { colorOf } from './labels'
-import { byPosition, canEdit, expectCard, loadAgents, loadBoard, loadOlder, opened, shownAgents, role, run, shownBoard, states, touched, type ShownBoard, type Touch, until } from './store'
-import { filter, showing } from './router'
+import { byPosition, canEdit, expectCard, filter, openView, showing, loadAgents, loadBoard, loadOlder, opened, shownAgents, role, run, shownBoard, states, touched, type ShownBoard, type Touch, until } from './store'
 import { toast } from './toast'
 import type { Card, List } from './types'
 import { Act, Cog, Dots, Edit, focus, Fold, Heads, icon, later, list as names, Mark, others, plural, Plus, saving, Signs, State, Tags, useDraft, useLeave, Wait } from './ui'
@@ -259,12 +258,12 @@ const sharing = signal(false)
 /** The board's name in the bar, with its menu. */
 export function BoardMenu({ id }: { id: string }) {
   const shown = shownBoard(id).value, b = shown?.board
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(false), v = openView.value
   if (!b) return null
   const admin = shown.role === 'admin'
   return (
     <div class="bm">
-      <button class="bn" data-tip={admin ? 'Board settings' : 'About this board'} aria-expanded={open} onClick={() => setOpen(!open)}><span>{b.name}</span>{!reads() && <Cog />}</button>
+      <button class="bn" data-tip={v && !reads() ? 'View settings' : admin ? 'Board settings' : 'About this board'} aria-expanded={open} onClick={() => setOpen(!open)}>{v ? <span class="bv"><span class="gr">{b.name} / </span><span class="vn" key={v.id}>{v.name}</span></span> : <span>{b.name}</span>}{!reads() && <Cog />}</button>
       {open && <BoardPanel id={id} b={b} admin={admin} close={() => setOpen(false)} share={() => { setOpen(false); sharing.value = true }} soon={Share.preload} />}
     </div>
   )

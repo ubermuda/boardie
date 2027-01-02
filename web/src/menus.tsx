@@ -2,7 +2,7 @@
 // one on a right click, after holding it with a finger, or with M when it has the focus.
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { Archive, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpToLine, Ban, ChevronLeft, ChevronRight, CircleCheck, GripVertical, Clock, Link, Maximize2, Pencil, Share as Out, Users } from 'lucide'
+import { Archive, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpToLine, Ban, ChevronLeft, ChevronRight, CircleCheck, GripVertical, Clock, Link, Maximize2, Pencil, Share as Out, Trash, Users } from 'lucide'
 import { agentRef, archiveCard, archiveList, assignCard, boardColors, listColors, moveCard, moveList, refTo, updateBoard, updateList } from './actions'
 import { adding, menu, trying } from './board'
 import { askArchive } from './boards'
@@ -15,12 +15,13 @@ import { BoardLabels, glide, Tag } from './label'
 import { Ordered } from './order'
 import { recall, recent } from './recap'
 import { go } from './router'
-import { cardPath, mine, problem, role, run, session, shownAgents, type ShownBoard } from './store'
+import { cardPath, mine, openView, problem, role, run, session, shownAgents, type ShownBoard } from './store'
 import { copy, toast } from './toast'
-import type { ActorRef, Card, List, Member } from './types'
-import { By, Check, Clip, Day, Edit, focus, Fold, icon, Join, nameOf, Pop, question, Seg, Signs, Speech, State, Tags, Text } from './ui'
+import type { ActorRef, Card, List, Member, View } from './types'
+import { By, Check, Clip, Cog, Day, Edit, focus, Fold, icon, Join, nameOf, Pop, question, Seg, Signs, Speech, State, Tags, Text } from './ui'
+import { deleteView, renameView, taken } from './views'
 
-const Finished = icon(CircleCheck), Past = icon(Clock), Give = icon(Out), Group = icon(Users), Left = icon(ArrowLeft)
+const Bin = icon(Trash), Finished = icon(CircleCheck), Past = icon(Clock), Give = icon(Out), Group = icon(Users), Left = icon(ArrowLeft)
 const Open = icon(Maximize2), Rename = icon(Pencil), Move = icon(ArrowRight), Top = icon(ArrowUpToLine), Bottom = icon(ArrowDownToLine), Box = icon(Archive), More = icon(ChevronRight), Nobody = icon(Ban), Grip = icon(GripVertical)
 export const Back = icon(ChevronLeft), Copy = icon(Link)
 
@@ -164,16 +165,32 @@ function CardFront({ id, b, back }: { id: string; b: ShownBoard['board']; back: 
   </>
 }
 
+/** The settings of the view that is open. */
+function ViewPage({ id, b, v, close, more }: { id: string; b: ShownBoard['board']; v: View; close: () => void; more: () => void }) {
+  const [wrong, setWrong] = useState('')
+  const rename = (name: string) => { const no = taken(id, name, v.id); setWrong(no); return no ? Promise.resolve(false) : renameView(id, v, name) }
+  return <>
+    <label class="l" for="vname">View name</label>
+    <div onInput={() => setWrong('')}><Edit id="vname" held={v.id} value={v.name} maxLength={60} autocomplete="off" save={rename} /></div>
+    {wrong && <p class="hint bad" role="alert">{wrong}</p>}
+    <p class="hint" style="margin:8px 0 10px">Everyone on this board sees the same views.</p>
+    <button class="item" onClick={() => { close(); question.value = { title: `Delete the view “${v.name}”?`, text: 'It goes away for everyone on this board. Its cards stay on the board. This can’t be undone.', label: 'Delete view', yes: () => deleteView(id, v) } }}><Bin />Delete this view</button>
+    <hr /><button class="item" onClick={more}><Cog /><span class="cut grow">Settings of {b.name}</span><More /></button>
+  </>
+}
+
 /** What opens under the name of the board in the bar. `soon` gets the window to share it before the click. */
 export function BoardPanel({ id, b, admin, close, share, soon }: { id: string; b: ShownBoard['board']; admin: boolean; close: () => void; share: () => void; soon: () => void }) {
-  const [page, setPage] = useState<'front' | 'labels' | undefined>(), been = useRef<typeof page>(undefined)
+  const v = role.value !== 'read' ? openView.value : undefined
+  const [page, setPage] = useState<'view' | 'front' | 'labels' | undefined>(v && 'view'), been = useRef<typeof page>(undefined)
   const back = () => { been.current = page; setPage(undefined) }, opener = (x: typeof page) => (el: HTMLElement | null) => { if (been.current === x) focus(el) }
   return (
-    <Pop close={close} page={!!page}>{page === 'front' && admin ? <CardFront id={id} b={b} back={back} /> : page === 'labels' ? <>
+    <Pop close={close} page={v && page === 'view' ? 0 : page && page !== 'view' ? 2 : 1}>{v && page === 'view' ? <ViewPage id={id} b={b} v={v} close={close} more={() => setPage(undefined)} /> : page === 'front' && admin ? <CardFront id={id} b={b} back={back} /> : page === 'labels' ? <>
       <button class="item" style="margin:-5px 0 7px" ref={focus} onClick={back}><Back />Back</button>
       <p class="lab">Labels</p>
       <BoardLabels id={id} />
     </> : <>
+      {v && <button class="item" style="margin:-5px 0 7px" ref={page ? undefined : opener(undefined)} onClick={() => setPage('view')}><Back />Back</button>}
       {admin && <><label class="l" for="bname">Board name</label>
       <Edit id="bname" held={id} value={b.name} maxLength={200} save={(name) => updateBoard(id, { name })} />
       <label class="l" for="bcode" style="margin-top:14px">Code<State id={'code:' + id} /></label>

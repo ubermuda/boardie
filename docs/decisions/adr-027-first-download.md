@@ -20,11 +20,15 @@ as soon as the browser is idle, or right away when somebody opens something from
 On a simulated phone with a slow connection, moving the menus, animations, and tooltips
 there showed a board after 960 instead of 1,080 ms.
 
+The settings and the pages for signing in load only for who goes there, since views came. Few do, and
+they are a quarter of everything after the first screen. They start to load when the pointer is over
+the face in the bar, and have a limit of their own, 20 KB. Without a connection they wait
+for it. When an update took the file away, the page reloads and then shows them.
+
 ## Turned down
 
-- A file for each part, loaded when it is opened: the first click on it would wait, and
-  fail without a connection. A page that stays open during an update would no longer find
-  its files.
+- A file for each part, loaded when it is opened: the first click on it would wait, also for
+  small things. Only the settings are large enough, and opened seldom enough.
 - All styles that the first screen doesn't need in a second file: the first download would be about
   3 KB smaller, but everything together over 1 KB larger, and the order of the rules would no
   longer be the one in `style.css`.

@@ -39,6 +39,8 @@ export async function round(r, servers) {
 
 const label = (r) => r.pick(['bug', 'Bug', 'milestone:beta', 'milestone: 1.0', 'Milestone:BETA', 'milestone', 'é:É', 'É:é', 'a:b:c', 'a:b+c', ':', ' x : ', '', 'n' + r.int(300)])
 
+const view = (r) => r.pick(['Beta', 'beta', ' BETA ', 'My week', 'my-week', 'Été', 'é', '?!', '', 'v' + r.int(60)])
+
 const known = (w, chosen, about) => (name, schema) => {
   const r = w.r
   if (name === 'id' && schema.format === 'uuid' || name === 'id' && about.new) { chosen.id = r.chance(90) ? r.id() : w.ref(r.pick(Object.keys(w.ids))); return chosen.id }
@@ -47,6 +49,14 @@ const known = (w, chosen, about) => (name, schema) => {
   if (name === 'listId' && r.chance(20)) return r.pick(['To do', 'doing', 'DONE'])
   if (kinds[name]) return w.ref(kinds[name])
   if (name === 'assignee') return r.pick(['me', 'ME', '', 'Robin', 'Nobody', w.ref('person')])
+  if (about.view) {
+    if (name === 'after') return view(r)
+    if (name === 'people') return Array.from({ length: r.int(4) }, () => r.pick(['me', 'ME', 'nobody', 'Robin', '', w.ref('person'), w.ref('agent')]))
+    if (name === 'due') return Array.from({ length: r.int(3) }, () => r.pick(['late', 'soon']))
+    if (name === 'name') return view(r)
+  }
+  if (name === 'view') return view(r)
+  if (name === 'today') return r.pick(['2027-01-15', '9999-12-31', '0001-01-01', '2027-02-30', '', 'x'])
   if (name === 'due') return r.pick(['2027-01-15', '2028-02-29', '2027-02-29', '', ' 9999-12-31 ', '0001-01-01', '2027-1-5', 'tomorrow'])
   if (name === 'cardFront') return r.pick(['-description checklist comments -attachments due', 'due -checklist -comments attachments  description', 'due', 'due due due due due', '--due', ''])
   if (/^(l|addL|removeL)abels$/.test(name)) return Array.from({ length: r.int(4) }, () => label(r))
@@ -59,10 +69,11 @@ const known = (w, chosen, about) => (name, schema) => {
 }
 
 async function call(r, servers, w, { path, method, o }) {
-  const chosen = {}, about = { label: o.operationId === 'update-label', new: method === 'POST', lists: /lists/.test(o.operationId) || path.endsWith('/lists') || path.endsWith('/lists/{id}/move') }
+  const chosen = {}, about = { view: /-view$/.test(o.operationId), label: o.operationId === 'update-label', new: method === 'POST', lists: /lists/.test(o.operationId) || path.endsWith('/lists') || path.endsWith('/lists/{id}/move') }
   const parts = path.split('/')
   let at = parts.map((p, i) => {
     if (p[0] !== '{') return p
+    if (p === '{view}') return encodeURIComponent(view(r)) || '%20'
     const kind = { boards: 'board', cards: 'card', lists: 'list', checklists: 'checklist', items: 'item', links: 'link', comments: 'comment', history: 'history', attachments: 'attachment', people: 'person', agents: 'agent', asks: 'ask' }[parts[i - 1]]
     return encodeURIComponent(w.ref(kind).toWellFormed()) || '%20'
   }).join('/')
@@ -90,7 +101,7 @@ async function call(r, servers, w, { path, method, o }) {
 /** Lets an agent use one of its tools. */
 async function tool(r, servers, w) {
   const t = r.pick(servers.tools), chosen = {}
-  const args = fits(r, t.inputSchema, { known: known(w, chosen, { new: false, label: t.name === 'update_label', lists: /list/.test(t.name), search: t.name === 'find_cards' }), schemas: t.inputSchema.$defs ?? {}, wrong: r.chance(80) ? 0 : 8 })
+  const args = fits(r, t.inputSchema, { known: known(w, chosen, { new: false, view: /_view$/.test(t.name), label: t.name === 'update_label', lists: /list/.test(t.name), search: t.name === 'find_cards' }), schemas: t.inputSchema.$defs ?? {}, wrong: r.chance(80) ? 0 : 8 })
   const a = await servers.ask(t.name, {
     method: 'POST', path: '/mcp', headers: { Accept: 'application/json, text/event-stream' }, kind: t.name, same: false,
     body: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: t.name, arguments: args } },

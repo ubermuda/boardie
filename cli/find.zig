@@ -91,7 +91,9 @@ fn direct(kind: S, ref: S) !?Found {
     if (uri.host == null) return null;
     const path = try uri.path.toRawMaybeAlloc(c.a);
     const at = std.mem.find(u8, path, "/b/") orelse return null;
-    const code = std.mem.trimEnd(u8, path[at + 3 ..], "/");
+    const rest = std.mem.trimEnd(u8, path[at + 3 ..], "/");
+    // A view comes after the code of its board.
+    const code = if (eq(kind, "board")) rest[0 .. std.mem.findScalar(u8, rest, '/') orelse rest.len] else rest;
     if (!(eq(kind, "board") and boardCode(code)) and !(eq(kind, "card") and cardCode(code))) return null;
     if (!sameHost(uri, try std.Uri.parse(api.url))) return c.fail(2, "That link leads to another address, and this command works on {s}. If both are the same Boardie, use the code {s} instead of the link.", .{ api.url, code });
     return .{ .id = code, .name = ref };

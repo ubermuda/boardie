@@ -28,12 +28,13 @@ export const held = (card: HTMLElement, x: number, y: number) => { cardMenu.valu
 export const paging: { turn?: (menu: HTMLElement, before: { at: DOMRect; page: HTMLElement; top: number }, back: boolean) => void } = {}
 
 /** Call it while drawing, which is the last moment that the other page is still there, and what it gives back once the new one is. */
-export function usePages(ref: RefObject<HTMLElement | null>, page?: boolean) {
+export function usePages(ref: RefObject<HTMLElement | null>, page: boolean | number = 0) {
   const shown = useRef(page), before = useRef<{ at: DOMRect; page: HTMLElement; top: number } | null>(null), el = ref.current
   if (el && shown.current !== page) before.current = { at: el.getBoundingClientRect(), page: el.cloneNode(true) as HTMLElement, top: el.scrollTop }
   return () => {
+    const back = page < shown.current
     shown.current = page
-    if (before.current) paging.turn?.(ref.current!, before.current, !page)
+    if (before.current) paging.turn?.(ref.current!, before.current, back)
     before.current = null
   }
 }

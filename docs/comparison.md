@@ -63,6 +63,7 @@ apps are the free editions that you host yourself, apart from Trello. "Pro", "En
 | Card limits per list | ✓ | Power-Up | – | ✓ | ✓ | ✓ | – | – | ✓ | – | – |
 | Swimlanes | – | ? | – | ✓ | ✓ | – | – | – | ✓ | – | – |
 | Filters | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Saved filters or views | ✓ | Power-Up | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | – |
 | Search | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Calendar, table, or timeline | – | Premium | List, the rest in Pro | ✓ | List, the rest as plugins | ✓ | ✓ | Calendar | Backlog and sprints | ✓ | ✓ |
 | Templates | – | ✓ | Pro | ✓ | Copy a project | Copy a project | – | ✓ | Copy a project | ✓ | Copy a board |

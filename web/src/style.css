@@ -284,6 +284,8 @@ button.sum:active { opacity: .6 }
 }
 /* Held sideways a phone has no room for a part that stays. */
 @media (max-height: 480px) { .tall { max-height: none } .body { overflow: visible; mask: none } }
+/* A finger pulls the page down to search, see pull.ts. */
+.pulls { display: none } @media (pointer: coarse) and (max-width: 680px) { .pulls { display: flex } .ends > .look { display: none } }
 /* A finger needs more room than a small control takes up. */
 @media (pointer: coarse) {
   .ctx .item { min-height: 44px }

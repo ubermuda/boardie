@@ -196,7 +196,7 @@ export function Signs({ c, front, due }: { c: Pick<Card, 'hasDescription' | 'ite
     due: due && <Due day={c.due!} />,
   }
   const shown = front.split(' ').map((x) => all[x]).filter(Boolean)
-  return shown.length || c.assignee ? <span class="meta">{shown}{c.assignee && <span class="to" role="img" aria-label={'Assigned to ' + nameOf(c.assignee)}><By a={c.assignee} /></span>}</span> : null
+  return shown.length || c.assignee ? <span class="meta">{shown}{c.assignee && <span class="to" role="img" aria-label={'Assigned to ' + nameOf(c.assignee)} data-tip={`${c.assignee.name} ${whose(c.assignee)}`.trim()}><By a={c.assignee} /></span>}</span> : null
 }
 
 const Robot = icon(Bot, 16, 1.8)
@@ -209,10 +209,10 @@ export const Face = ({ name, color, icon }: { name: string; color: string | unde
 export const Mug = ({ p, class: c = '' }: { p: { name: string; id?: string | undefined; color?: string | undefined; picture?: string | undefined }; class?: string }) => <span class={'face who ' + c} data-f={p.color} aria-hidden="true">{p.picture ? <img src={`/api/v1/people/${p.id}/picture/${p.picture}`} alt="" /> : [...p.name][0]?.toUpperCase()}</span>
 /** The face of whoever did something. */
 export const By = ({ a }: { a: ActorRef }) => a.automated ? <Face name={a.name} color={a.color} icon={a.icon} /> : <Mug p={{ ...a, id: a.personId! }} />
-/** The faces of a few people, on top of each other. */
+/** The faces of a few people, on top of each other, each with a tooltip. */
 export const Heads = ({ people, most = 4 }: { people: PersonRef[]; most?: number }) => {
   const shown = people.length > most ? people.slice(0, most - 1) : people
-  return <span class="heads" aria-hidden="true">{shown.map((p) => <span key={p.id}><Mug p={p} /></span>)}{people.length > shown.length && <span><span class="face others">+{people.length - shown.length}</span></span>}</span>
+  return <span class="heads" aria-hidden="true">{shown.map((p) => <span key={p.id} data-tip={p.name}><Mug p={p} /></span>)}{people.length > shown.length && <span data-tip={list(people.slice(shown.length).map((p) => p.name))}><span class="face others">+{people.length - shown.length}</span></span>}</span>
 }
 /** Everyone on a board, except whoever is looking at it. */
 export const others = (all: PersonRef[] | undefined) => (all ?? []).filter((p) => p.id !== session.value.person?.id)

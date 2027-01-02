@@ -25,8 +25,7 @@ These tests were written by the makers of Boardie. The scripts are in
 - SQLite used less memory, but PostgreSQL saved moves faster on the large board
   (17 ms against 21 ms). Vikunja also took 21 ms.
 
-Boardie doesn't yet have filters in the web app. See the
-[feature comparison](comparison.md) for what each app does.
+See the [feature comparison](comparison.md) for what each app does.
 
 ## Results
 

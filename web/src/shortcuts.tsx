@@ -2,7 +2,7 @@
 import { alt, command, letters } from './keyboard'
 import { Dialog } from './ui'
 
-const shortcuts = [['Search', command.name + 'K'], ['Search', '/'], ['Move between cards', 'Arrow keys'], ['Move the card, or a board in your boards', 'Shift + arrow keys'], ['Open the card', 'Enter'], ['New card', 'N'], ['Archive the card', 'A'], ['Menu of the card', 'M'], ['Write a comment in an open card', 'C'], ['Next card, from an open one', 'J'], ['Previous card, from an open one', 'K'], ['Use a button at the side of an open card', alt + ' + number'], ['Switch boards', 'B'], ['Close', 'Esc'], ['Show this list', '?']]
+const shortcuts = [['Search', command.name + 'K'], ['Search', '/'], ['Move between cards', 'Arrow keys'], ['Move the card, or a board in your boards', 'Shift + arrow keys'], ['Open the card', 'Enter'], ['New card', 'N'], ['Filter the cards', 'F'], ['Archive the card', 'A'], ['Menu of the card', 'M'], ['Write a comment in an open card', 'C'], ['Next card, from an open one', 'J'], ['Previous card, from an open one', 'K'], ['Use a button at the side of an open card', alt + ' + number'], ['Switch boards', 'B'], ['Close', 'Esc'], ['Show this list', '?']]
 export const Shortcuts = ({ close }: { close: () => void }) => (
   <Dialog label="Keyboard shortcuts" width={460} close={close}>
     <div class="head slim"><h2>Keyboard shortcuts</h2><button class="btn sm sec" onClick={close}>Close</button></div>

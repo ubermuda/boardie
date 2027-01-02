@@ -2,7 +2,7 @@
 import { Eye, LogOut, Pencil, ShieldCheck, UserMinus } from 'lucide'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { canInvite } from './beta'
-import { Menu } from './cardmenu'
+import { boxOf, Menu } from './cardmenu'
 import { Choose } from './choose'
 import { go } from './router'
 import { loadPeople, problem, run, session, shownBoard, shownPeople } from './store'
@@ -46,7 +46,7 @@ export function Share({ id, close }: { id: string; close: () => void }) {
   const more = all?.filter((p) => !on.some((m) => m.id === p.id)) ?? []
   const { teams, boardPeople: most } = session.value, full = !!most && on.length >= most
   const shut = () => { setAdding(null); add.current?.focus() }
-  const r = adding && add.current!.getBoundingClientRect()
+  const r = adding && boxOf(add.current!)
   return (
     <Dialog label={`Share ${b.board.name}`} width={520} close={close}>
       <div class="head slim"><h2>{admin ? 'Share' : 'Who is on'} {b.board.name}</h2><button class="ico big" aria-label="Close" onClick={close}><Close /></button></div>
@@ -68,7 +68,7 @@ export function Share({ id, close }: { id: string; close: () => void }) {
       </Inviting>}
       <p class="hint">Someone’s agents can do what that person can do here, and never more.</p>
       {r && <div class="veil" onClick={(e) => { if (e.target === e.currentTarget) shut() }}>
-        <Menu x={r.left} y={r.bottom + 6} above={r.top - 6} width={250} label="Add someone" take={adding.keys || 'menu'} close={shut}>
+        <Menu under={r} width={250} label="Add someone" take={adding.keys || 'menu'} close={shut}>
           {more.map((p) => <button key={p.id} class="item" role="menuitem" onClick={() => { shut(); set(p.id, 'write') }}><Mug p={p} class="s20" /><span class="cut">{p.name}</span></button>)}
           {invites && <button class="item" role="menuitem" data-apart={more.length > 0} onClick={() => { setAdding(null); setInviting('write') }}><Join />Invite someone new</button>}
         </Menu>

@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ApiError, call, get } from './api'
 import { Page } from './bar'
 import { canInvite } from './beta'
-import { Menu } from './cardmenu'
+import { boxOf, Menu } from './cardmenu'
 import { Choose } from './choose'
 import { harnesses, skill, skillRef, type Step } from './harnesses'
 import { letters, setLetters } from './keyboard'
@@ -477,14 +477,14 @@ function You() {
     question.value = { title: `Disconnect ${name}?`, text: s.email ? `You won’t be able to sign in with ${name} until you connect it again. You are signed out in every other browser.` : `You have no password, so you will only get in on your local network. ${s.local ? 'You are signed out in browsers on a public network.' : 'This browser isn’t on it, so you are signed out here too.'}`, label: 'Disconnect', wait: true, yes: async () => { if (await run('DELETE', '/oidc')) { if (!s.email) return location.reload(); await load(); toast(`${name} is disconnected`, 'done') } } }
   }
   const unbox = () => { setBox(null); face.current?.focus() }
-  const fold = () => { setMenu(null); face.current?.focus() }, r = menu && face.current!.getBoundingClientRect()
+  const fold = () => { setMenu(null); face.current?.focus() }, r = menu && boxOf(face.current!)
   const item = (Icon: typeof Pen, text: string, act: () => void, off = false) => <button class="item" role="menuitem" disabled={off} onClick={() => { fold(); act() }}><Icon />{text}</button>
   return <>
     <div class="that"><button class="mug" ref={face} data-tip="Change your picture" aria-label="Change your picture" aria-haspopup="menu" aria-expanded={!!menu} onClick={(e) => setMenu({ keys: !e.detail })}><Mug p={me} class="s64" /><span><Pen /></span></button><input type="file" accept="image/*" hidden ref={file} onChange={(e) => { setBox(e.currentTarget.files?.[0] ?? null); e.currentTarget.value = '' }} /><div><label class="l" for="me">Name<State id="me" /></label><Edit id="me" held="me" maxLength={80} autocomplete="off" value={me.name} save={(v) => change({ name: v })} /><p class="hint under">Others see it next to what you change.</p></div></div>
     {!me.picture && <Hues value={me.color} pick={(color) => change({ color })} />}
     {box && (box === 'gravatar' ? <Gravatar email={s.email} close={unbox} /> : <Crop key={box} file={box} close={unbox} />)}
     {r && <div class="veil" onClick={(e) => { if (e.target === e.currentTarget) fold() }}>
-      <Menu x={r.left} y={r.bottom + 6} above={r.top - 6} width={210} label="Your picture" take={menu.keys || 'menu'} close={fold}>
+      <Menu under={r} width={210} label="Your picture" take={menu.keys || 'menu'} close={fold}>
         {item(Upload, 'Upload a picture', () => file.current!.click())}
         {item(Globe, 'Use your Gravatar', () => setBox('gravatar'))}
         {item(Off, 'Use a color instead', plain, !me.picture)}

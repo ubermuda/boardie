@@ -2,7 +2,7 @@
 // let somebody else in on the same device.
 import { ArrowLeftRight, LogOut, Snowflake } from 'lucide'
 import { useRef, useState } from 'preact/hooks'
-import { Menu } from './cardmenu'
+import { boxOf, Menu } from './cardmenu'
 import { anyKept, forget } from './drafts'
 import { season, seasonal, snowing, toggleSnow } from './seasons'
 import { run, session } from './store'
@@ -30,11 +30,11 @@ export function Me({ here, soon }: { here: 'page' | undefined; soon: () => void 
   const { person, picks } = session.value
   const [open, setOpen] = useState<{ keys: boolean } | null>(null), button = useRef<HTMLButtonElement>(null)
   const close = () => { setOpen(null); button.current?.focus() }
-  const r = open && button.current!.getBoundingClientRect()
+  const r = open && boxOf(button.current!)
   return <>
     <button class="mine" ref={button} aria-label={`${person!.name}, you`} data-tip={person!.name} aria-haspopup="menu" aria-expanded={!!open} aria-current={here} onPointerEnter={soon} onClick={(e) => setOpen({ keys: !e.detail })}><Mug p={person!} class="s28" /></button>
     {r && <div class="veil" onClick={(e) => { if (e.target === e.currentTarget) close() }}>
-      <Menu x={r.right - 232} other={r.right} y={r.bottom + 6} above={r.top - 6} width={232} label="You" take={open.keys || 'menu'} close={close}>
+      <Menu under={r} x={r.right - 232} other={r.right} width={232} label="You" take={open.keys || 'menu'} close={close}>
         <div class="whoami"><Mug p={person!} class="s40" /><div><div class="strong">{person!.name}</div><div class="hint">{picks ? 'On this device' : 'Signed in'}</div></div></div>
         <a class="item" role="menuitem" data-apart href="/settings" aria-current={here} onClick={close}><Cog />Settings</a>
         {/* The bar of a phone has no room for it. The menu stays open, to show that it is on. */}

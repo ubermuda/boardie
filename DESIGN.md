@@ -155,6 +155,8 @@ sharp corner on the faces in comments was tried and dropped.
   while hidden, so nothing moves when it appears.
 - ★ On a phone the name has no cog. A tap on it still opens the settings of the board.
 - Board name and its menu on the left, everything else on the right.
+- *Filter* comes right after the board name. On a phone it is next to the bird, and only an icon.
+  It has the background of the page that is open while a filter is on. See [Filters](#filters).
 - The faces of the others on a board are next to its name, and open the window to share it. A
   board that can only be read has an eye and "Read-only" beside them. On a phone that is only
   the eye. There is no cog then, because there is nothing to set.
@@ -205,7 +207,7 @@ sharp corner on the faces in comments was tried and dropped.
   list, no shadow, and softer text. They keep their places among the others, so there is no line
   where they start.
 - ★ The number next to the name of a list is "20 of 134" while older cards are hidden, and "3/5"
-  with a card limit, which goes first when a list has both. From 1,000 up it is short, such as
+  with a card limit, which goes first when a list has both. While a filter is on, it is "1 of 4". From 1,000 up it is short, such as
   "20 of 1.2k". The tooltip and screen readers have all of it in words.
 - When a menu doesn't fit, the boards in it scroll, and what is under the line stays.
 - After a click nothing stays focused where it can't be seen, or a stray Space would press
@@ -479,6 +481,10 @@ sharp corner on the faces in comments was tried and dropped.
 - ★ A dropdown is our own and looks like the other buttons, never the browser's `<select>`.
   Use `<Choose>`. It opens the same menu as everything else, as wide as the button and
   right under it, or above it when there is more room there.
+- ★ Every dropdown opens 6 px from its button, and never covers it: below it, or above it at the
+  bottom of a phone and where there is no room. That is said once for all of them. Give `<Menu>`
+  the place of the button with `under`, and a `<Pop>` the distance `--gap`. A right-click menu opens
+  at the pointer instead, and a menu next to another one at its side.
 - ★ The one in a card has no "List" label. The dot in the color of the list says what it is,
   and screen readers still hear the name.
 - ★ A dropdown doesn't have its arrow against the edge. The arrow is as far from it as the
@@ -869,9 +875,34 @@ sharp corner on the faces in comments was tried and dropped.
 - In an open card they are on the line of the assignee and the due date, also when the board
   hides them. The + after them opens a box to type in, with the labels of the board under it. It
   stays open for the next one, and says what a label would replace.
-- A click on a label there opens its values, its colors, and *Remove label*. Labels glide in
+- A click on a label there opens its values, its colors, *Show only these cards*, and *Remove label*. Labels glide in
   200 ms when one comes or goes.
 - *Labels* in the menu of a board unfolds one name at a time, with its color, name, and values.
+
+## Filters
+
+- ★ Several labels, people, or dates mean any of them, and another of the three narrows that down.
+  With two or more labels, *Any* and *All* are next to *Labels* in the menu.
+- ★ What is picked is on a line of its own, under the bar, and above it on a phone. The line only
+  takes room while a filter is on, and slides open and shut in 180 ms.
+- ★ Nothing on it has a border. Labels have their color, and people and dates are on white. All of
+  them have an ×, and a click anywhere on one takes it out.
+- ★ What is joined means "or": 2 px apart, with round corners only at the two ends. What stands
+  apart means "and", and has that word in between. Screen readers hear both words.
+- ★ Then comes "4 of 14 cards" as plain text, and right next to it an × with the tooltip "Clear
+  the filter".
+- ★ The line wraps when it is full, so that nothing in it is hidden. An "and" goes along with what
+  comes after it.
+- The menu opens with the field on top, which has the focus on a computer. It stays open after a
+  choice. Each choice says how many cards it would show together with what is picked elsewhere, and
+  is dimmed when that is none.
+- *You* comes first under *Assigned to*, and means whoever is looking. The person's own name is
+  right after it, for a filter that means them for everyone.
+- Cards that no longer fit fade out in 140 ms. Then the others glide to their places in 280 ms,
+  and those that are back fade in. Nothing reacts to the pointer meanwhile.
+- A card that is open stays on the board, and goes once it is closed if it no longer fits. A new one gets the
+  label and the person of the filter, where there is only one, and its form says so first.
+  It stays until the filter changes.
 
 ## Search
 

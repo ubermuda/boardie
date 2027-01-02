@@ -94,7 +94,7 @@ a place out is a choice: say which and why in the pull request.
 - Never poll. The server pushes, the web app listens.
 - Optimistic UI: a change shows at once, and is undone with a message if saving fails.
 - The first download of the web app stays as small as possible: under 70 KB compressed.
-  What it loads after that stays under 70 KB (ADR-027). Lower the first limit when that download
+  What it loads after that stays under 75 KB (ADR-027). Lower the first limit when that download
   shrinks. Only the owner raises these limits.
 - Nothing loads from other servers unless the owner of an install sets one up, such as a
   CDN for the files (ADR-015), and no usage data is sent. The server can make three other

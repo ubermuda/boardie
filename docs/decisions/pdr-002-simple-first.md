@@ -22,7 +22,8 @@ These were left out on purpose:
 - Mentions, notifications, and public links.
 
 So were assignees ([PDR-022](pdr-022-one-assignee.md)), due dates
-([PDR-031](pdr-031-due-dates.md)), and labels ([PDR-033](pdr-033-labels.md)), which came later.
+([PDR-031](pdr-031-due-dates.md)), labels ([PDR-033](pdr-033-labels.md)), and filters
+([PDR-034](pdr-034-filters.md)), which came later.
 
 These can come later: custom fields, saved filters, plugins, link previews, and importing
 from Trello.

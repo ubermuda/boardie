@@ -3,13 +3,14 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Archive, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpToLine, Ban, ChevronLeft, ChevronRight, CircleCheck, GripVertical, Clock, Link, Maximize2, Pencil, Share as Out, Users } from 'lucide'
-import { archiveCard, archiveList, assignCard, boardColors, listColors, moveCard, moveList, updateBoard, updateList } from './actions'
+import { agentRef, archiveCard, archiveList, assignCard, boardColors, listColors, moveCard, moveList, refTo, updateBoard, updateList } from './actions'
 import { adding, menu, trying } from './board'
 import { askArchive } from './boards'
 import { Calendar } from './calendar'
 import { cardMenu, Menu } from './cardmenu'
 import { drag, dropped, over } from './drag'
 import { today } from './due'
+import { keyOf } from './filters'
 import { BoardLabels, glide, Tag } from './label'
 import { Ordered } from './order'
 import { recall, recent } from './recap'
@@ -25,13 +26,12 @@ export const Back = icon(ChevronLeft), Copy = icon(Link)
 
 export const copyLink = (id: string) => copy(location.origin + cardPath(id)).then(() => toast('Link copied', 'link'), () => { problem.value = 'The link couldn’t be copied. Open the card and copy its address.' })
 
-export const keyOf = (a: ActorRef | undefined) => a?.agentId ?? a?.personId ?? ''
 /** Who a card can be assigned to: people first, then the agents of whoever is asking. Nothing when it can only be themselves. */
 export function assignees(c: Card, people: Member[]) {
-  const a = c.assignee, me = session.value.person!
+  const a = c.assignee
   const all: ActorRef[] = [
-    ...people.map((p) => ({ automated: false, name: p.name, personId: p.id, color: p.color, picture: p.picture })).sort((x, y) => +mine(y) - +mine(x)),
-    ...(shownAgents.value ?? []).map((g) => ({ automated: true, name: g.name, personId: me.id, for: me.name, agentId: g.id, color: g.color, icon: g.icon })),
+    ...people.map(refTo).sort((x, y) => +mine(y) - +mine(x)),
+    ...(shownAgents.value ?? []).map(agentRef),
   ]
   if (!a && all.length < 2) return null
   // Somebody else's agent, which only they can choose.
@@ -107,7 +107,7 @@ export function ListMenu({ list: l, index, last, collapse }: { list: List; index
   const enter = (e: { key: string; currentTarget: HTMLInputElement }) => { if (e.key === 'Enter') { e.currentTarget.blur(); close() } }
   const typedNumber = (e: { currentTarget: HTMLInputElement }) => Math.min(9999, Math.max(0, parseInt(e.currentTarget.value, 10) || 0))
   return (
-    <Pop close={close} style="top:48px;right:6px;width:268px">
+    <Pop close={close} style="top:calc(46px + var(--gap));right:6px;width:268px">
       <p class="lab">Color</p>
       <div class="sws">{listColors.map((c) => <button key={c} class="sw" data-lc={c} aria-label={c === 'none' ? 'No color' : c} aria-pressed={l.color === c} onClick={() => updateList(l.id, { color: c })}>{c === 'none' ? '–' : ''}</button>)}</div>
       <label class="l" for="limit">Card limit</label>

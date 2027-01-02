@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { archiveBoard, archiveCard, assignCard, createCard, moveCard, newId, renameCard, spot, updateBoard } from './actions'
+import { archiveBoard, archiveCard, assignCard, between, createCard, moveCard, newId, renameCard, spot, updateBoard } from './actions'
 import { aboutToMove, boardID, boardPath, cardID, cardPath, internals, lastCards, loadBoard, loadBoards, loadMine, loadOlder, online, opened, problem, session, shownBoard, shownBoards, shownCard, shownMine, signs, until, writing, wrote } from './store'
 import './arrange'
 import { arrange } from './drag'
+import { filter, path, showing, staying } from './router'
 import { shownToast } from './toast'
 import type { Card, Event, List } from './types'
 
@@ -220,6 +221,14 @@ describe('places', () => {
     const p = spot(at, 1).position
     expect(p > 'a0' && p < 'a1').toBe(true)
   })
+  it('are between two others, or at an end, however close those are', () => {
+    let some = ['a0', 'a1']
+    for (let i = 0; i < 300; i++) { const at = i * 7919 % (some.length + 1); some.splice(at, 0, between(some[at - 1], some[at])) }
+    expect(new Set(some).size).toBe(302)
+    expect(some).toEqual([...some].sort())
+    for (const [a, b] of [['a0', 'a0001'], ['Zz', 'a0'], ['a0V', 'a0V1'], [undefined, 'Zx']] as const) { const x = between(a, b); expect((a ?? '') < x && x < b).toBe(true) }
+    expect(between('a0', 'a0')).toBe('a0')
+  })
   it('get ids that sort by time', () => {
     expect(newId()).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
   })
@@ -325,10 +334,10 @@ describe('a list that shows only its last cards', () => {
     const b = () => shownBoard('b').value!
     expect(ids(b().cards.get('l1'))).toHaveLength(4)
     expect(ids(b().seen.get('l1'))).toEqual(['new', 'mid'])
-    expect(b().counts.get('l1')).toEqual({ all: 4, older: 2, away: 0 })
+    expect(b().counts.get('l1')).toMatchObject({ all: 4, older: 2, away: 0 })
     opened.value = ['l1']
     expect(ids(b().seen.get('l1'))).toEqual(['new', 'old', 'mid', 'oldest'])
-    expect(b().counts.get('l1')).toEqual({ all: 4, older: 2, away: 0 })
+    expect(b().counts.get('l1')).toMatchObject({ all: 4, older: 2, away: 0 })
   })
 
   it('takes a card where it was dropped among those that show', async () => {
@@ -379,45 +388,45 @@ describe('older cards that are not here', () => {
   })
 
   it('are counted, and come when asked for, page by page', async () => {
-    expect(counts()).toEqual({ all: 5, older: 3, away: 3 })
+    expect(counts()).toMatchObject({ all: 5, older: 3, away: 3 })
     page(1, [at('c', 3), at('b', 2)], { listId: 'l1', count: 1, from: 'a' })
     await Promise.all([loadOlder('b', 'l1'), loadOlder('b', 'l1')])
     expect(sent.map((s) => s.path)).toEqual(['/lists/l1/cards?from=c'])
-    expect(counts()).toEqual({ all: 5, older: 3, away: 1 })
+    expect(counts()).toMatchObject({ all: 5, older: 3, away: 1 })
     expect(ids()).toEqual(['d', 'e'])
     opened.value = ['l1']
     expect(ids()).toEqual(['b', 'c', 'd', 'e'])
     page(1, [at('a', 1)])
     await loadOlder('b', 'l1')
-    expect(counts()).toEqual({ all: 5, older: 3, away: 0 })
+    expect(counts()).toMatchObject({ all: 5, older: 3, away: 0 })
     await loadOlder('b', 'l1')
     expect(sent).toHaveLength(2)
   })
 
   it('stay right while others change, move, archive, and restore them', () => {
     tell(2, 'card.updated', at('c', 3, 'l1', { title: 'New' }))
-    expect(counts()).toEqual({ all: 5, older: 3, away: 3 })
+    expect(counts()).toMatchObject({ all: 5, older: 3, away: 3 })
     tell(3, 'card.moved', at('c', 3)) // a new place in the same list
     expect(counts()!.away).toBe(3)
     tell(4, 'card.moved', at('c', 6, 'l2'), { from: { id: 'l1', name: 'One' } })
-    expect(counts()).toEqual({ all: 4, older: 2, away: 2 })
+    expect(counts()).toMatchObject({ all: 4, older: 2, away: 2 })
     expect(shown().l2).toEqual(['z', 'c'])
     tell(5, 'card.moved', at('c', 7), { from: { id: 'l2', name: 'Two' } })
-    expect(counts()).toEqual({ all: 5, older: 3, away: 2 })
+    expect(counts()).toMatchObject({ all: 5, older: 3, away: 2 })
     expect(ids()).toEqual(['e', 'c'])
     tell(6, 'card.archived', at('b', 2, 'l1', { archivedAt: 'x' }))
-    expect(counts()).toEqual({ all: 4, older: 2, away: 1 })
+    expect(counts()).toMatchObject({ all: 4, older: 2, away: 1 })
     tell(7, 'member.removed', at('b', 2, 'l1', { archivedAt: 'x' }))
     expect(counts()!.away).toBe(1)
     tell(8, 'card.restored', at('b', 8))
     expect(ids()).toEqual(['c', 'b'])
     tell(9, 'card.created', at('n', 9))
-    expect(counts()).toEqual({ all: 6, older: 4, away: 1 })
+    expect(counts()).toMatchObject({ all: 6, older: 4, away: 1 })
   })
 
   it('are one less when one goes to another board', () => {
     tell(2, 'card.moved', undefined, { listId: undefined, from: { id: 'l1', name: 'One' } })
-    expect(counts()).toEqual({ all: 4, older: 2, away: 2 })
+    expect(counts()).toMatchObject({ all: 4, older: 2, away: 2 })
     expect(ids()).toEqual(['d', 'e'])
   })
 
@@ -431,7 +440,7 @@ describe('older cards that are not here', () => {
     await done
     opened.value = ['l1']
     expect(shown()).toEqual({ l1: ['New', 'd', 'e'], l2: ['z', 'a'] })
-    expect(counts()).toEqual({ all: 3, older: 1, away: 0 })
+    expect(counts()).toMatchObject({ all: 3, older: 1, away: 0 })
   })
 
   it('come back with their list, and the board loads again when it shows other ones', async () => {
@@ -444,7 +453,7 @@ describe('older cards that are not here', () => {
     about(3, 'list.updated', { ...list, showLast: 9 })
     await settle()
     expect(sent.map((s) => s.path)).toEqual(['/boards/b?recent=true'])
-    expect(counts()).toEqual({ all: 1, older: 0, away: 0 })
+    expect(counts()).toMatchObject({ all: 1, older: 0, away: 0 })
     internals.keepBoard({ ...view(3), older: [{ listId: 'l1', count: 3, from: 'c' }] })
     about(4, 'list.archived', { ...list, archivedAt: 'x' })
     about(5, 'list.restored', list, [at('a', 1), at('b', 2), at('c', 3), card('x', 'l1', 'a0'), card('y', 'l1', 'a1')])
@@ -528,5 +537,53 @@ describe('what is assigned to the person', () => {
     archiveCard('b', 'x')
     expect(titles()).toEqual(['y'])
     await settle()
+  })
+})
+
+describe('a board that is filtered', () => {
+  const ids = (list = 'l1') => shownBoard('b').value!.seen.get(list)!.map((c) => c.id), by = (...all: string[]) => { filter.value = showing.value = all }
+  const has = (id: string, position: string, ...labels: string[]) => ({ ...card(id, 'l1', position), labels })
+  beforeEach(() => {
+    internals.keepBoard({ ...view(), board: { ...view().board, code: 'HOME' }, lists: [{ ...view().lists[0], showLast: 2 }, view().lists[1]], cards: [has('a', 'a0', 'bug'), has('b', 'a1'), has('c', 'a2', 'bug'), has('d', 'a3'), has('e', 'a4', 'bug:frontend')] } as never)
+    path.value = '/b/HOME'
+    by('label=bug'); staying.value = []
+    return () => { by(); staying.value = []; path.value = '/' }
+  })
+
+  it('has the older cards that fit too, and nothing on another board', () => {
+    expect(ids()).toEqual(['a', 'c', 'e'])
+    expect(shownBoard('b').value!.cards.get('l1')).toHaveLength(5)
+    path.value = '/'
+    expect(ids()).toHaveLength(2)
+  })
+  it('puts a card right after the one above it', async () => {
+    moveCard('b', 'a', 'l1', 1)
+    expect(shownBoard('b').value!.cards.get('l1')!.map((c) => c.id)).toEqual(['b', 'c', 'a', 'd', 'e'])
+    moveCard('b', 'e', 'l1', 0)
+    expect(shownBoard('b').value!.cards.get('l1')!.map((c) => c.id)).toEqual(['e', 'b', 'c', 'a', 'd'])
+    await settle()
+    expect(sent.map((s) => s.body)).toEqual([{ listId: 'l1', after: 'c' }, { listId: 'l1', first: true }])
+  })
+  it('gives a new card what it asks for, and shows it until the filter changes', async () => {
+    by('label=bug', 'due=late')
+    createCard('b', 'l1', 'New')
+    expect(ids()).toHaveLength(1)
+    staying.value = []
+    expect(ids()).toEqual([])
+    await settle()
+    expect(sent[0]!.body).toMatchObject({ title: 'New', labels: ['bug'] })
+  })
+  it('takes You for whoever is looking, also for a new card', async () => {
+    const was = session.value, look = (id: string) => { session.value = { ...was, state: 'open', person: { id, name: id } } as typeof session.value }
+    internals.keepBoard({ ...view(), board: { ...view().board, code: 'HOME' }, people: [{ id: 'sam', name: 'Sam', role: 'admin', color: 'teal' }], cards: [{ ...card('a', 'l1', 'a0'), assignee: { automated: false, name: 'Sam', personId: 'sam' } }, card('b', 'l1', 'a1')] } as never)
+    by('person=me')
+    look('linda')
+    expect(ids()).toEqual([])
+    look('sam')
+    expect(ids()).toEqual(['a'])
+    createCard('b', 'l1', 'Mine')
+    await settle()
+    expect(sent[0]!.body).toMatchObject({ title: 'Mine', assignee: 'sam' })
+    session.value = was
   })
 })

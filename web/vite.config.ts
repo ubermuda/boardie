@@ -79,25 +79,39 @@ const lighter: Plugin = {
       less = less.replace(/(?<![\w$])[a-z]\w*(?![\w$])/gi, (word) => names.includes(word) ? `p${names.indexOf(word)}_` : word)
       return { code: less, map: null }
     }
-    if (id.includes('fractional-indexing')) {
-      // The checks of an alphabet that nobody passes, and what errors say. actions.ts catches them all.
-      const less = code.replace(/validate(Int)?Digits\(\w+\);/g, '').replace(/throw new Error\((?:"[^"]*"|[^()])*\)/g, 'throw 0')
-      if (code.length - less.length < 400) throw new Error('fractional-indexing is no longer built as it was. Look at what vite.config.ts leaves out.')
-      return { code: less, map: null }
-    }
   },
-  // The list of files that Vite's helper would load, which the one above doesn't look at.
   generateBundle: {
     order: 'post',
     handler(_, bundle) {
-      for (const part of Object.values(bundle)) if (part.type === 'chunk') part.code = part.code.replace(/^const __vite__mapDeps=.*?i=>d\[i\]\);\s*/, '').replace(/,__vite__mapDeps\(\[[\d,]*\]\)/g, '')
+      const parts = Object.values(bundle).filter((p) => p.type === 'chunk')
+      // The list of files that Vite's helper would load, which the one above doesn't look at.
+      for (const part of parts) part.code = part.code.replace(/^const __vite__mapDeps=.*?i=>d\[i\]\);\s*/, '').replace(/,__vite__mapDeps\(\[[\d,]*\]\)/g, '')
+      // The first file gives about 200 things to the others. Those that rest.ts uses get the names that they have
+      // there, or that would be a list of 200 pairs of random letters, which doesn't compress.
+      const first = parts.find((p) => p.isEntry)!, rest = parts.find((p) => p.name === 'rest')!
+      const pairs = (list: string) => list.split(',').map((x) => { const [from, to = from] = x.split(' as '); return [from!, to!] as const })
+      const uses = new RegExp(`(?<=import\\{)[^}]+(?=\\}from\\s*["'\`]\\./${first.fileName.split('/').pop()!.replace(/[.$]/g, '\\$&')})`), gives = /(?<=export\{)[^}]+(?=\};?\s*$)/
+      const names = new Map(pairs(uses.exec(rest.code)?.[0] ?? '')), all = pairs(gives.exec(first.code)?.[0] ?? '')
+      if (names.size < 100 || all.length < names.size) throw new Error('The files are no longer built as they were. Look at what vite.config.ts renames.')
+      const taken = new Set(names.values())
+      for (const [, name] of all) if (!names.has(name)) { let n = 0; while (taken.has('a' + n)) n++; names.set(name, 'a' + n); taken.add('a' + n) }
+      const say = (from: string, to: string) => from === to ? from : `${from} as ${to}`
+      first.code = first.code.replace(gives, (list) => { const own = new Map(pairs(list).map(([x, name]) => [name, x])); return [...names].map(([name, to]) => say(own.get(name)!, to)).join() })
+      for (const part of parts) part.code = part.code.replace(uses, (list) => pairs(list).map(([name, own]) => say(names.get(name)!, own)).join())
+      // Short names for what the styles use to tell light from dark.
+      for (const part of Object.values(bundle)) {
+        const short = (text: string) => text.replace(/--lightningcss-(l|d)(ight|ark)/g, '--$1')
+        if (part.type === 'chunk') part.code = short(part.code)
+        else if (part.fileName.endsWith('.css')) part.source = short(String(part.source))
+      }
     },
   },
 }
 
 /** The font without what nothing here uses: the digits for fractions, the heaviest weights,
  *  letters that style.css has the browser take from another file, and where accents go on
- *  letters that have no form with one. Browsers place those themselves. */
+ *  letters that have no form with one. Browsers place those themselves. Nor the forms for Turkish,
+ *  Romanian, and Catalan, which only show on a page in that language, and this one is in English. */
 const font: Plugin = {
   name: 'font',
   async buildStart() {
@@ -107,7 +121,7 @@ const font: Plugin = {
       const [from, to = from] = r.split('-').map((x) => parseInt(x, 16))
       return String.fromCodePoint(...Array.from({ length: to! - from! + 1 }, (_, i) => from! + i))
     }).join('')
-    writeFileSync(here('node_modules/' + name), await subset(readFileSync(here('node_modules/@fontsource-variable/figtree/files/' + name)), every, { targetFormat: 'woff2', keepFeatures: ['ccmp', 'locl', 'rvrn', 'kern', 'tnum'], variationAxes: { wght: { min: 300, max: 800 } } }))
+    writeFileSync(here('node_modules/' + name), await subset(readFileSync(here('node_modules/@fontsource-variable/figtree/files/' + name)), every, { targetFormat: 'woff2', keepFeatures: ['rvrn', 'kern', 'tnum'], variationAxes: { wght: { min: 300, max: 800 } } }))
   },
 }
 
@@ -125,8 +139,8 @@ const bird: Plugin = {
 // The Go server embeds the result.
 export default defineConfig({
   plugins: [lighter, font, bird],
-  // The tests use these as they are shipped.
-  test: { server: { deps: { inline: ['fractional-indexing', 'marked'] } } },
+  // The tests use it as it is shipped.
+  test: { server: { deps: { inline: ['marked'] } } },
   build: { outDir: '../internal/web/dist', emptyOutDir: true, target: 'es2023', assetsInlineLimit: 0, modulePreload: false },
   // The font is next to the styles, also when both come from another address (BOARDIE_ASSETS_URL).
   experimental: { renderBuiltUrl: (_, { hostType }) => hostType === 'css' ? { relative: true } : undefined },

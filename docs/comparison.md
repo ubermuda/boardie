@@ -11,8 +11,7 @@ date, please [open an issue](https://github.com/ubermuda/boardie/issues).
 
 Boardie doesn't yet have these features in the web app. Choose another app if you need them.
 
-- **Filters:** all the others have them.
-- **Webhooks:** all the others have them too.
+- **Webhooks:** all the others have them.
 - **Public boards:** all but Planka and Deck.
 - **Import from Trello:** all but Kanboard and OpenProject.
 - **Time tracking:** Planka, WeKan, Kanboard, Kaneo, or OpenProject.
@@ -63,7 +62,7 @@ apps are the free editions that you host yourself, apart from Trello. "Pro", "En
 | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | Card limits per list | ✓ | Power-Up | – | ✓ | ✓ | ✓ | – | – | ✓ | – | – |
 | Swimlanes | – | ? | – | ✓ | ✓ | – | – | – | ✓ | – | – |
-| Filters | – | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Filters | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Search | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Calendar, table, or timeline | – | Premium | List, the rest in Pro | ✓ | List, the rest as plugins | ✓ | ✓ | Calendar | Backlog and sprints | ✓ | ✓ |
 | Templates | – | ✓ | Pro | ✓ | Copy a project | Copy a project | – | ✓ | Copy a project | ✓ | Copy a board |

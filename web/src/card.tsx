@@ -9,15 +9,16 @@ import {
 import { get } from './api'
 import { Bar } from './bar'
 import { Calendar } from './calendar'
-import { Menu } from './cardmenu'
+import { boxOf, Menu } from './cardmenu'
 import { Choose } from './choose'
 import { keep, keepDescription, kept, keptDescription, settle } from './drafts'
 import { written } from './due'
+import { keyOf } from './filters'
 import { isShortcut, numbered, watchNumbers } from './keyboard'
 import { Labels } from './label'
 import { LinkIcon, Links } from './links'
 import { Markdown } from './markdown'
-import { assignees, Copy, copyLink, keyOf } from './menus'
+import { assignees, Copy, copyLink } from './menus'
 import { Checklist, Clock, pastIcon } from './past'
 import { back, view, viewing } from './router'
 import { boardPath, canEdit, loadCard, loadHistory, mine, problem, role, run, session, signs, shownBoard, shownCard, states, type ShownBoard, type ShownCard, until, writing, wrote } from './store'
@@ -362,11 +363,11 @@ const commentMenu = signal<{ id: string; button: HTMLElement; keys: boolean; edi
 function CommentMenu() {
   const m = commentMenu.value
   if (!m) return null
-  const r = m.button.getBoundingClientRect()
+  const r = boxOf(m.button)
   const close = () => { commentMenu.value = null; m.button.focus({ preventScroll: true }) }
   return (
     <div class="veil" onClick={(e) => { if (e.target === e.currentTarget) close() }}>
-      <Menu x={r.right - 190} y={r.bottom + 6} above={r.top - 6} label="Options for this comment" take={m.keys || 'menu'} close={close}>
+      <Menu under={r} x={r.right - 190} label="Options for this comment" take={m.keys || 'menu'} close={close}>
         {m.edit && <button class="item" role="menuitem" onClick={() => { close(); m.edit!() }}><Pen />Edit</button>}
         <button class="item" role="menuitem" onClick={() => { close(); m.remove() }}><Bin />Delete</button>
       </Menu>

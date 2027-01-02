@@ -3,7 +3,7 @@
 // component, so what is on screen is always right and only looks softer. That is why it can load later.
 import { paging } from './cardmenu'
 import { drag, dropped } from './drag'
-import { forget, pictures, takeOff } from './glide'
+import { forget, pictures, still, takeOff } from './glide'
 import { last } from './walk'
 
 const inLine = '.card, .list:not(.new), .it, .cm, .parts > section, .wrap > .row, .rows > .row'
@@ -280,7 +280,7 @@ const scrolls = (box: HTMLElement) => box.matches('.cards') && box.scrollHeight 
 const inside = (box: HTMLElement) => box.matches('.parts') ? 'section' : box.matches('.wrap, .rows') ? `.row, ${folds}` : `${inLine}, ${alone}, ${folds}`
 
 function look(all: MutationRecord[]) {
-  if (calm.matches || document.hidden || drag.peek() || dropped()) return forget()
+  if (still.on || calm.matches || document.hidden || drag.peek() || dropped()) return forget()
   const glides = takeOff()
   const boxes = new Map<HTMLElement, { came: Set<HTMLElement>; went: Map<HTMLElement, Gone>; other: boolean }>()
   for (const m of all) {

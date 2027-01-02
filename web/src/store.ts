@@ -7,7 +7,8 @@ import { ApiError, call, get, Unreachable, type Answer, changing } from './api'
 import { numberOf } from './codes'
 import { folded } from './folds'
 import { relabeled, type Relabel } from './labels'
-import { path } from './router'
+import { path, showing, staying, together } from './router'
+import { dueOf, fits } from './filters'
 import type { ActorRef, Agent, Assigned, Attachment, Board, BoardSummary, BoardView, Card, CardView, Checklist, Comment, Event, HistoryEntry, Item, LatestCards, Link, List, Me, Member, Older, PersonRef, Role, Session, Sign, Somebody } from './types'
 
 type Row = { id: string }
@@ -134,7 +135,8 @@ function once(key: string, load: () => Promise<void>): Promise<void> {
   return p
 }
 
-export const loadBoard = (id: string, again = false) => boards.has(id) && !again ? Promise.resolve() : once('b' + id, async () => { const v = await get<BoardView>(`/boards/${id}?recent=true`); know(id, v.board.id); keepBoard(v) })
+/** With `all`, also the older cards that its lists hide. */
+export const loadBoard = (id: string, again = false, all = false) => boards.has(id) && !again ? Promise.resolve() : once('b' + id + all, async () => { const v = await get<BoardView>(`/boards/${id}${all ? '' : '?recent=true'}`); know(id, v.board.id); keepBoard(v) })
 /** The next cards of a list that aren't here yet. */
 export const loadOlder = (id: string, list: string) => once('o' + list, async () => {
   const from = boards.get(id)?.away.get(list)
@@ -627,10 +629,10 @@ export const byPosition = (a: { position: string; id: string }, b: { position: s
   a.position < b.position ? -1 : a.position > b.position ? 1 : a.id < b.id ? -1 : 1
 
 export interface ShownBoard { board: Board; role: Role; people: Member[]; lists: List[]; cards: Map<string, Card[]>
-  /** The cards that lists show. The others are older. */
+  /** The cards that lists show. The others are older, or don't fit the filter, which finds older ones too. */
   seen: Map<string, Card[]>
-  /** How many cards each list has, how many of them are older, also while they show, and how many of those aren't here. */
-  counts: Map<string, { all: number; older: number; away: number }> }
+  /** How many cards each list has, how many of them are older, also while they show, how many of those aren't here, and the recent ones. */
+  counts: Map<string, { all: number; older: number; away: number; last: Card[] }> }
 export interface ShownCard {
   card: Card; description: string; checklists: { checklist: Checklist; items: Item[] }[]
   links: Link[]; comments: Comment[]; history: HistoryEntry[]; attachments: Attachment[]; moreHistory: boolean
@@ -666,13 +668,15 @@ export const shownBoard = cached((id): ShownBoard | null => {
   const lists = [...layer(b.lists, 'list', pending, (l) => l.boardId === id).values()].filter((l) => !l.archivedAt).map(folded).sort(byPosition)
   const by = new Map<string, Card[]>(lists.map((l) => [l.id, []]))
   for (const c of layer(b.cards, 'card', pending, (c) => c.boardId === id).values()) if (!c.archivedAt) by.get(c.listId)?.push(c)
-  const seen = new Map<string, Card[]>(), counts: ShownBoard['counts'] = new Map()
+  const seen = new Map<string, Card[]>(), counts: ShownBoard['counts'] = new Map(), board = one(b.board, 'board', pending)
+  const at = showing.value.length ? here.value : {}, all = at.board === id && showing.value
   for (const l of lists) {
-    const all = by.get(l.id)!.sort(byPosition), last = lastCards(l, all), away = b.away.get(l.id)?.count ?? 0
-    counts.set(l.id, { all: all.length + away, older: all.length + away - last.length, away })
-    seen.set(l.id, opened.value.includes(l.id) ? all : last)
+    const cards = by.get(l.id)!.sort(byPosition), last = lastCards(l, cards), away = b.away.get(l.id)?.count ?? 0
+    counts.set(l.id, { all: cards.length + away, older: cards.length + away - last.length, away, last })
+    // The open card stays until it is closed.
+    seen.set(l.id, all ? cards.filter((c) => c.id === at.card || staying.value.includes(c.id) || fits(all, c, dueOf(c, l.done, board.dueSoon), session.value.person?.id)) : opened.value.includes(l.id) ? cards : last)
   }
-  return { board: one(b.board, 'board', pending), role: b.role, people: b.people, lists, cards: by, seen, counts }
+  return { board, role: b.role, people: b.people, lists, cards: by, seen, counts }
 })
 
 export const shownCard = cached((id): ShownCard | null => {
@@ -713,13 +717,15 @@ export const shownMine = computed((): Assigned | null => {
 export const shownAgents = computed(() => { tick.value; return agents })
 export const shownPeople = computed(() => { tick.value; return people })
 
-/** The board in the address, when that is known yet, and the card on it. */
-export const here = computed(() => {
-  const [, kind, ref] = path.value.split('/')
+/** The board in an address, when that is known yet, and the card on it. */
+const leads = (to: string): { ref?: string; card?: string | undefined; board?: string | undefined } => {
+  const [, kind, ref] = to.split('/')
   if (kind !== 'b' || !ref) return {}
   const card = cardID(ref)
   return { ref, card, board: card ? boardOf(card) : boardID(ref) }
-})
+}
+export const here = computed(() => leads(path.value))
+together.ask = (a, b) => { const { board } = leads(a); return !!board && board === leads(b).board }
 /** What the person can do on that board. */
 export const role = computed(() => shownBoard(here.value.board ?? '').value?.role ?? 'admin')
 

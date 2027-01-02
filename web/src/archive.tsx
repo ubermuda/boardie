@@ -4,9 +4,9 @@ import { Page } from './bar'
 import { archiveChanged, problem, run } from './store'
 import { toast } from './toast'
 import type { ArchivedItem } from './types'
-import { Act, plural, question, Wait } from './ui'
+import { Act, plural, question, Seg, Wait } from './ui'
 
-const tabs = [['', 'Everything'], ['card', 'Cards'], ['list', 'Lists'], ['board', 'Boards']] as const
+const kinds = [{ id: '', label: 'Everything' }, { id: 'card', label: 'Cards' }, { id: 'list', label: 'Lists' }, { id: 'board', label: 'Boards' }]
 const path = { card: 'cards', list: 'lists', board: 'boards' } as const
 
 /** With those that were archived before their list. */
@@ -26,11 +26,11 @@ export function along(a: Pick<ArchivedItem, 'type' | 'count' | 'earlier' | 'earl
 }
 
 export function ArchiveScreen() {
-  const [tab, setTab] = useState<string>('')
+  const [kind, setKind] = useState('')
   const [items, setItems] = useState<ArchivedItem[] | null>(null)
   const [more, setMore] = useState(false)
   const load = async (before?: string) => {
-    const q = new URLSearchParams({ ...(tab && { type: tab }), ...(before && { before }) })
+    const q = new URLSearchParams({ ...(kind && { type: kind }), ...(before && { before }) })
     const page = await get<ArchivedItem[]>('/archive?' + q)
     setMore(page.length >= 50)
     setItems((was) => before && was ? [...was, ...page] : page)
@@ -40,7 +40,7 @@ export function ArchiveScreen() {
     let old = false
     const t = setTimeout(() => { if (!old) load().catch(() => { problem.value = 'The archive couldn’t be loaded. Try again.' }) }, items ? 100 : 0)
     return () => { old = true; clearTimeout(t) }
-  }, [tab, version])
+  }, [kind, version])
   const gone = (a: ArchivedItem) => setItems((was) => was?.filter((x) => x.id !== a.id) ?? null)
   const restore = async (a: ArchivedItem) => { const ok = await run('POST', `/${path[a.type]}/${a.id}/restore`); if (ok) { gone(a); toast(`${a.name} is back`, 'back') } return ok }
   const remove = (a: ArchivedItem) => {
@@ -48,8 +48,8 @@ export function ArchiveScreen() {
   }
   return (
     <Page><div class="wrap thin">
-      <h1>Archive</h1><p class="hint big gapped">Archived cards, lists and boards stay here until you restore or delete them.</p>
-      <div class="tabs">{tabs.map(([id, label]) => <button key={id} class="tab" aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}</div>
+      <h1>Archives</h1><p class="hint big gapped">Archived cards, lists and boards stay here until you restore or delete them.</p>
+      <Seg label="Show" options={kinds} value={kind} pick={setKind} />
       {!items && <Wait />}
       {items?.length === 0 && <p class="none">Nothing archived here.</p>}
       {items?.map((a) => (

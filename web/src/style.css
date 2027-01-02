@@ -156,7 +156,7 @@ body:not(.dragging) .card:active { background: color-mix(in oklab, var(--act) 9%
 .bars { display: flex; gap: 7px; align-items: flex-start; height: 76px } .bars span { flex: 1; max-width: 44px; border-radius: var(--r-tiny); background: color-mix(in oklab, light-dark(var(--g), #fff) 45%, var(--t)) }
 .row { display: flex; align-items: center; gap: 12px; padding: 14px 0; border-top: 1px solid light-dark(#0000001a, #ffffff24); flex-wrap: wrap } .row.tight { padding: 10px 0 } .none { padding: 28px 0; color: var(--soft); border-top: 1px solid light-dark(#0000001a, #ffffff24) }
 .page .btn.sec { background: light-dark(#fff, #2a2e36) } .page :is(dialog, .bye, .sheet) .btn.sec { background: var(--quiet) } .page :is(dialog, .bye, .sheet) { --panel: light-dark(#f3f4f6, #1c1f25) }
-.tabs { display: flex; gap: 4px; margin: 0 -4px 22px; overflow-x: auto; padding: 4px } .tab { min-height: 44px; padding: 0 14px; display: inline-flex; align-items: center; font-weight: 650; border-radius: var(--r-button); color: var(--soft); white-space: nowrap; text-decoration: none } .tab:is([aria-pressed=true], [aria-current]) { background: light-dark(#fff, #26324d); color: var(--ink) }
+.tab { min-height: 44px; padding: 0 14px; display: inline-flex; align-items: center; font-weight: 650; border-radius: var(--r-button); color: var(--soft); white-space: nowrap; text-decoration: none } .tab[aria-current] { background: light-dark(#fff, #26324d); color: var(--ink) }
 .code { display: flex; gap: 8px; align-items: flex-start; margin-top: 8px; padding: 6px 6px 6px 14px; border-radius: var(--r-card); background: var(--card) } .code pre { flex: 1; margin: 0; padding: 7px 0; font: 14px/1.55 ui-monospace, monospace; white-space: normal } .code pre div { padding-left: 2ch; text-indent: -2ch } .code pre span { display: inline-block; max-width: 100%; text-indent: 0; white-space: pre-wrap; overflow-wrap: anywhere } .code .btn { flex: none }
 
 /* Settings: a menu, and a white sheet with one section. On a phone the menu is a row of tabs. */
@@ -313,7 +313,7 @@ button.sum:active { opacity: .6 }
   :is([aria-checked=true] > .switch, .switch[aria-checked=true], .bar div, .seg i) { forced-color-adjust: none; background: Highlight }
   [aria-checked=true] > .switch span, .switch[aria-checked=true] span { background: HighlightText }
   .seg [aria-pressed=true] { forced-color-adjust: none; color: HighlightText }
-  :is(.item[aria-checked=true], .tab[aria-pressed=true], .tab[aria-current], .btn[aria-pressed=true]) { border: 2px solid Highlight }
+  :is(.item[aria-checked=true], .tab[aria-current], .btn[aria-pressed=true]) { border: 2px solid Highlight }
   .opt[aria-pressed=true], .opt[aria-pressed=true] .dot { border-color: Highlight }
   /* The color is what these are about. */
   :is(.sw, .dot, .face, .mark, .bars span) { forced-color-adjust: none }

@@ -830,6 +830,8 @@ sharp corner on the faces in comments was tried and dropped.
   asks first, and so does leaving a board.
 - A choice in that menu has a line under it that says what it allows. Use `text` in `<Choose>`.
 - Up to four faces show, on top of each other. With more, the last circle has how many.
+- ★ A face without its name next to it has the name in a tooltip, also for agents and for each
+  face of a few on top of each other. The circle with a number has the names of the rest.
 - What can't be changed looks like text: no button, no hand cursor, and no empty places that
   ask to be filled.
 - ★ A card is assigned to one person or agent. In a list only the face shows, 22 px, at the

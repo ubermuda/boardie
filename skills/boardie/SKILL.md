@@ -13,6 +13,7 @@ in their browser. If it is not installed, read `/agents.md` at that address.
 boardie board list
 boardie board show Website --list "To do" --with descriptions,comments
 boardie card find "login safari"
+boardie card find export --label bug --person me --due late
 boardie card show WEB-42
 boardie card add "Fix login" --list Doing --board Website --description "Fails on Safari"
 boardie card move WEB-42 WEB-43 --list Done --comment "Fixed in the last release."

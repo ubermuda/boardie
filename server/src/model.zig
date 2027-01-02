@@ -323,7 +323,10 @@ pub const Assigned = struct { seq: i64, cards: []const AssignedCard, done: []con
 /// The part of a text on a card that somebody was looking for. Only a comment has an author.
 pub const FoundText = struct { in: enum { description, item, comment }, text: []const u8, author: ?ActorRef };
 /// archived is how many there are in the archive, and left out when there are none.
-pub const Found = struct { cards: []const FoundCard, more: bool, archived: ?i64 = null };
+/// counts and assignees are only there when they were asked for.
+pub const Found = struct { cards: []const FoundCard, more: bool, archived: ?i64 = null, counts: ?[]const AlikeCards = null, assignees: ?[]const ActorRef = null };
+/// How many cards of a board are the same to a filter.
+pub const AlikeCards = struct { boardId: Id, labels: ?Raw, assignee: ?Id, due: ?Due, cards: i64 };
 pub const Activity = struct { seq: i64, events: []const Raw };
 pub const ChangedCard = struct { card: Card, listName: []const u8, comments: ?[]const Comment };
 

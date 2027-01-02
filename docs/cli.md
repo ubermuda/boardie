@@ -117,6 +117,8 @@ boardie board add Website --code WEB --list "To do" --list Doing --list Done
 boardie board show Website
 boardie board show Website --list "To do" --with descriptions,comments
 boardie card find "login safari"
+boardie card find export --label bug --person Linda
+boardie card find --person me --due late
 boardie card add "Fix login" --list Doing --board Website
 boardie card add "Fix login" --list Doing --description - < notes.md
 boardie card move "Fix login" --list Done

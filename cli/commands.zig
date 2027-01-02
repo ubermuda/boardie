@@ -214,7 +214,7 @@ pub const commands = [_]Command{
     \\  assigned    Show the cards that are assigned to you, on all boards
     \\  delete      Delete an archived card for good
     \\  edit        Change a card's title, description, assignee, due date, or labels
-    \\  find        Find cards by words in their title, description, comments, or checklists
+    \\  find        Find cards by words, label, person, or due date
     \\  move        Move cards to a list, or within their list; they go last without --first or --after
     \\  restore     Bring a card back from the archive
     \\  show        Show everything on a card
@@ -323,19 +323,25 @@ pub const commands = [_]Command{
     \\Global Flags:
     \\      --json[=true|false]   print the API's answer as JSON
     },
-    .{ .path = "card find", .flags = "archived? board:b", .min = 1, .max = 1, .help =
-    \\Find cards by words in their title, description, comments, or checklists
+    .{ .path = "card find", .flags = "all-labels? archived? board:b due label person", .min = 0, .max = 1, .help =
+    \\Find cards by words in their title, description, comments, or checklists, and by label, person, or due date
     \\
     \\Usage:
-    \\  boardie card find <text> [flags]
+    \\  boardie card find [text] [flags]
     \\
     \\Examples:
     \\  boardie card find "login safari"
+    \\  boardie card find export --label bug --person me
+    \\  boardie card find --due late
     \\
     \\Flags:
-    \\      --archived[=true|false]   only cards in the archive
-    \\  -b, --board string            the board, by code, name, ID or link (default: BOARDIE_BOARD, or look on all)
-    \\  -h, --help[=true|false]       help for find
+    \\      --all-labels[=true|false]   a card needs all of the labels, not any of them
+    \\      --archived[=true|false]     only cards in the archive
+    \\  -b, --board string              the board, by code, name, ID or link (default: BOARDIE_BOARD, or look on all)
+    \\      --due stringArray           cards that are late or soon; repeat for both
+    \\  -h, --help[=true|false]         help for find
+    \\      --label stringArray         cards with this label, such as bug or milestone:beta; repeat for more
+    \\      --person stringArray        cards of this person or agent, by name; me is you, nobody is for cards without anybody; repeat for more
     \\
     \\Global Flags:
     \\      --json[=true|false]   print the API's answer as JSON

@@ -1133,7 +1133,7 @@ pub fn TestTeamsCantReachEachOther() !void {
         try isolated(cl, "POST", create, .{ .title = "x", .id = other });
         try isolated(cl, "POST", path(cards, card, "/comments"), .{ .text = "x", .id = us.id("comment") });
         try isolated(cl, "POST", path(cards, card, "/links"), .{ .url = "https://example.com/x", .name = "x", .id = us.id("link") });
-        for ([_]S{ api ++ "/session", boards, people, agents, api ++ "/archive", cards ++ "?text=zebra", "/", "/b/ZEBRA", "/b/ZEBRA-1" }) |url| try hidden(cl, url);
+        for ([_]S{ api ++ "/session", boards, people, agents, api ++ "/archive", cards ++ "?text=zebra", cards ++ "?counts=true", cat(cards ++ "?counts=true&person=nobody&person=", us.id("person")), "/", "/b/ZEBRA", "/b/ZEBRA-1" }) |url| try hidden(cl, url);
     }
     try equal(try steady(before), try steady(try us.all()));
     try ok(us.owner, "POST", path(cards, other, "/working"), h.parse("{}"));
@@ -1160,7 +1160,10 @@ fn toolArgs(us: Team, tool: V, kind: S, real: bool) !V {
         try args.object.put(h.a, key, value);
     }
     if (field(props, "title") != .null) try args.object.put(h.a, "title", .{ .string = "x" });
-    if (eq(str(tool, "name"), "find_cards")) try args.object.put(h.a, "boardId", .{ .string = if (real) us.id("board") else nothing });
+    if (eq(str(tool, "name"), "find_cards")) {
+        try args.object.put(h.a, "text", .{ .string = "x" });
+        try args.object.put(h.a, "boardId", .{ .string = if (real) us.id("board") else nothing });
+    }
     return args;
 }
 pub fn TestTeamsCantReachEachOtherOverMCP() !void {

@@ -2214,21 +2214,83 @@ pub const Boards = struct {
         return .{ .seq = seq, .events = events };
     }
 
-    /// Cards with all the words, on the boards that the actor sees. The cards of one board can come first.
-    pub fn findCards(b: *Boards, r: R, a: Actor, text: []const u8, on: []const u8, first: []const u8, archive: bool) E!m.Found {
-        const small = try rules.lower(r.a, try r.line("The text to find", text, rules.max_name));
+    /// What somebody looks for: cards with all the words that fit the filter, on the boards that they see.
+    pub const Wanted = struct {
+        text: []const u8 = "",
+        labels: []const []const u8 = &.{},
+        all_labels: bool = false,
+        /// Names or IDs, me, and nobody.
+        people: []const []const u8 = &.{},
+        due: []const m.Due = &.{},
+        /// Only on these boards, and on all without any.
+        on: []const []const u8 = &.{},
+        /// The cards of this board come first.
+        first: []const u8 = "",
+        archived: bool = false,
+        /// The day it is for whoever asks. Without it, the day in UTC.
+        today: []const u8 = "",
+        /// Also says how many cards there are of each kind.
+        counts: bool = false,
+    };
+
+    pub fn findCards(b: *Boards, r: R, a: Actor, w: Wanted) E!m.Found {
         var words: std.ArrayList([]const u8) = .empty;
-        var it = std.mem.splitScalar(u8, small, ' ');
-        while (it.next()) |w| try words.append(r.a, w);
+        if (w.text.len > 0) {
+            var it = std.mem.splitScalar(u8, try rules.lower(r.a, try r.line("The text to find", w.text, rules.max_name)), ' ');
+            while (it.next()) |x| try words.append(r.a, x);
+        }
         if (words.items.len > 10) return r.fail(422, "Use at most 10 words.", .{});
+        if (@max(w.labels.len, w.people.len, w.due.len, w.on.len) > views.picks) return r.fail(422, "Use at most {d} labels, people, or boards.", .{views.picks});
+        const names = try r.a.alloc([]const u8, w.labels.len);
+        for (w.labels, names) |x, *o| o.* = try rules.lower(r.a, try (try labels.read(r, x)).text(r));
         try r.enter(.searches, "You’re searching for too much at the same time. Wait a moment and try again.");
         defer if (r.part) |p| p.give(.searches);
         const c = try b.db.read(r);
         defer b.db.done(r, c);
-        var q: search.Query = .{ .person = a.person, .words = words.items, .archived = archive };
-        if (on.len > 0) q.on = (try findBoard(c, r, a, on)).board.id;
-        if (first.len > 0) q.first = (try findBoard(c, r, a, first)).board.id;
-        return b.search.find(c, r, q);
+        var q: search.Query = .{ .person = a.person, .words = words.items, .archived = w.archived, .counts = w.counts, .filter = .{
+            .labels = names,
+            .all_labels = w.all_labels,
+            .people = try whose(c, r, a, w.people),
+            .due = w.due,
+            .who = whoIs(a),
+            .today = if (w.today.len > 0) w.today else try views.date(r, r.now()),
+        } };
+        if (w.on.len > 0) {
+            const on = try r.a.alloc(Id, w.on.len);
+            for (w.on, on) |x, *id| id.* = (try findBoard(c, r, a, x)).board.id;
+            q.on = on;
+        }
+        if (w.first.len > 0) q.first = (try findBoard(c, r, a, w.first)).board.id;
+        var out = try b.search.find(c, r, q);
+        if (out.counts != null) out.assignees = try store.assignees(c, r, a.person);
+        return out;
+    }
+
+    /// The IDs of people and agents by name. A name can be that of several, and then all of them are meant.
+    fn whose(c: C, r: R, a: Actor, given: []const []const u8) E![]const Id {
+        var out: std.ArrayList(Id) = .empty;
+        var all: std.ArrayList(m.ActorRef) = .empty;
+        for (given) |x| {
+            const name = try r.line("The name of a person", x, rules.max_name);
+            const small = try rules.lower(r.a, name);
+            const id = if (eql(u8, small, views.me)) views.me else if (eql(u8, small, views.nobody)) views.nobody else try rules.parseId(r.a, name);
+            if (id) |known| {
+                try out.append(r.a, known);
+                continue;
+            }
+            if (all.items.len == 0) {
+                for (try store.boards(c, r, a.person, false)) |b| for (b.people) |p| try all.append(r.a, .of(p));
+                const me = try store.thePerson(c, r, a.person);
+                for (try store.agents(c, r, a.person)) |g| try all.append(r.a, .ofAgent(g, me.ref));
+                try all.appendSlice(r.a, try store.assignees(c, r, a.person));
+            }
+            const was = out.items.len;
+            for (all.items) |p| {
+                if (eql(u8, small, try rules.lower(r.a, p.name)) and !among(out.items[was..], p.key())) try out.append(r.a, p.key());
+            }
+            if (out.items.len == was) return r.fail(404, "There is nobody called “{s}” on your boards.", .{try rules.short(r.a, name)});
+        }
+        return out.items;
     }
 
     /// Adds a link to a card. Without a name, it gets the title of its page.

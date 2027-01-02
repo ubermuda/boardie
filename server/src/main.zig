@@ -2105,9 +2105,12 @@ pub const App = struct {
         const open = boot.session.state == .open;
         var status: u16 = 200;
         var name: []const u8 = "";
+        // Of the page that shows before the app is there. Without one it has no bar. Signing in to the command line tool ends at /sign-in.
+        var color: ?[]const u8 = if (eql(u8, path, "/sign-in")) null else "blue";
         var scripts: []const []const u8 = &.{};
-        if (!open or boot.session.askLocal != null or !boot.session.person.?.named or eql(u8, path, "/reset") or eql(u8, path, "/approve") or std.mem.startsWith(u8, path, "/join/") or std.mem.startsWith(u8, path, "/waiting")) {
+        if (!open or boot.session.askLocal != null or !boot.session.person.?.named or (if (boot.session.terms) |x| x.changed != null else false) or eql(u8, path, "/reset") or eql(u8, path, "/approve") or std.mem.startsWith(u8, path, "/join/") or std.mem.startsWith(u8, path, "/waiting")) {
             scripts = &.{"pages.js"};
+            color = null;
         } else if (eql(u8, path, "/archive") or eql(u8, path, "/for-you")) {
             scripts = &.{"rest.js"};
         } else if (std.mem.startsWith(u8, path, "/settings")) {
@@ -2115,7 +2118,10 @@ pub const App = struct {
         }
         if (open) if (app.boards.start(r, v.actor.?, path)) |s| {
             boot = .{ .session = boot.session, .seq = s.seq, .boards = s.boards, .board = s.board, .card = s.card };
-            if (s.board) |b| name = b.board.name;
+            if (s.board) |b| {
+                name = b.board.name;
+                if (color != null) color = b.board.color;
+            }
             if (s.card) |x| {
                 name = x.card.title;
                 scripts = &.{"rest.js"};
@@ -2130,7 +2136,7 @@ pub const App = struct {
         const other = app.web.elsewhere.load(.acquire) and std.mem.find(u8, call.q.text, "files=own") == null;
         try r.header("cache-control", "no-store");
         try r.header("content-security-policy", app.web.policy(other));
-        return .{ .status = status, .kind = "text/html; charset=utf-8", .body = try app.web.page(r.a, other, name, scripts, try rules.json(r.a, boot)) };
+        return .{ .status = status, .kind = "text/html; charset=utf-8", .body = try app.web.page(r.a, other, color, name, scripts, try rules.json(r.a, boot)) };
     }
 
     // The live stream

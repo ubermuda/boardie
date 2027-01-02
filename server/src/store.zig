@@ -411,9 +411,9 @@ pub fn updateList(c: C, r: R, l: m.List) E!void {
 
 // Cards
 
-const card_columns = "c.id, b.code || '-' || c.number, c.board_id, c.list_id, c.title, c.position, c.description <> '', c.items_done, c.items_total, c.comment_count, c.attachment_count, " ++
-    "CASE WHEN g.id IS NULL THEN a.name ELSE g.name END, g.id IS NOT NULL, a.id, CASE WHEN g.id IS NOT NULL THEN a.name END, g.id, CASE WHEN g.id IS NULL THEN a.color ELSE g.color END, g.icon, " ++
-    "CASE WHEN g.id IS NULL THEN a.picture END, c.created_at, c.in_list_since, c.assigned_at, c.archived_at, c.due, c.labels";
+const assignee_columns = "CASE WHEN g.id IS NULL THEN a.name ELSE g.name END, g.id IS NOT NULL, a.id, CASE WHEN g.id IS NOT NULL THEN a.name END, g.id, CASE WHEN g.id IS NULL THEN a.color ELSE g.color END, g.icon, " ++
+    "CASE WHEN g.id IS NULL THEN a.picture END";
+const card_columns = "c.id, b.code || '-' || c.number, c.board_id, c.list_id, c.title, c.position, c.description <> '', c.items_done, c.items_total, c.comment_count, c.attachment_count, " ++ assignee_columns ++ ", c.created_at, c.in_list_since, c.assigned_at, c.archived_at, c.due, c.labels";
 /// Who has the card: an agent or script and whose it is, or a person.
 const card_assignee = " LEFT JOIN agents g ON g.id = c.assignee_agent LEFT JOIN people a ON a.id = coalesce(g.person_id, c.assignee_person) ";
 
@@ -542,18 +542,18 @@ pub fn descriptions(c: C, r: R, in: Id) E![]m.Description {
 /// How a query of search is written for a database. Which cards there are comes before reading their texts, so
 /// that what others have doesn't slow it down: SQLite takes the tables in this order.
 const scanning = struct {
-    const cards_seen = " WHERE p.person_id = ?1 AND ({s} IS NULL OR c.board_id = ?2) AND b.archived_at IS NULL AND (c.archived_at IS NOT NULL OR l.archived_at IS NOT NULL) = ?4";
+    const cards_seen = " WHERE p.person_id = ?1 AND (?2{0s} IS NULL OR c.board_id {1s}) AND b.archived_at IS NULL AND (c.archived_at IS NOT NULL OR l.archived_at IS NOT NULL) = ?4";
 
     fn sqlite(comptime start: []const u8, comptime end: []const u8) [:0]const u8 {
         const code = "lower(b.code || '-' || c.number)";
-        return std.fmt.comptimePrint(start ++ " FROM board_people p CROSS JOIN boards b ON b.id = p.board_id CROSS JOIN lists l ON l.board_id = b.id CROSS JOIN cards c ON c.list_id = l.id" ++ cards_seen, .{"?2"}) ++
+        return start ++ " FROM board_people p CROSS JOIN boards b ON b.id = p.board_id CROSS JOIN lists l ON l.board_id = b.id CROSS JOIN cards c ON c.list_id = l.id" ++ std.fmt.comptimePrint(cards_seen, .{ "", "IN (SELECT value FROM json_each(?2))" }) ++
             " AND NOT EXISTS (SELECT 1 FROM json_each(?3) w WHERE NOT has(c.title, w.value) AND NOT has(c.description, w.value) AND " ++ code ++ " <> w.value" ++
             " AND NOT EXISTS (SELECT 1 FROM comments m WHERE m.card_id = c.id AND has(m.text, w.value))" ++
             " AND NOT EXISTS (SELECT 1 FROM checklist_items i WHERE i.card_id = c.id AND has(i.text, w.value)))" ++ end;
     }
 
     fn postgres(comptime start: []const u8, comptime end: []const u8) [:0]const u8 {
-        return db.post(std.fmt.comptimePrint("WITH n AS MATERIALIZED (SELECT c.id, lower(b.code || '-' || c.number) AS code FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id JOIN board_people p ON p.board_id = c.board_id" ++ cards_seen ++ ") ", .{"?2::uuid"}) ++
+        return db.post("WITH n AS MATERIALIZED (SELECT c.id, lower(b.code || '-' || c.number) AS code, l.done, b.due_soon FROM cards c JOIN lists l ON l.id = c.list_id JOIN boards b ON b.id = c.board_id JOIN board_people p ON p.board_id = c.board_id" ++ std.fmt.comptimePrint(cards_seen, .{ "::jsonb", "= ANY(ARRAY(SELECT jsonb_array_elements_text(?2::jsonb)::uuid))" }) ++ ") " ++
             start ++ " FROM n JOIN cards c ON c.id = n.id WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(?3::jsonb) AS w(value) WHERE NOT " ++ has("c.title") ++ " AND NOT " ++ has("c.description") ++ " AND n.code <> w.value" ++
             " AND NOT EXISTS (SELECT 1 FROM comments m WHERE m.card_id = c.id AND " ++ has("m.text") ++ ")" ++
             " AND NOT EXISTS (SELECT 1 FROM checklist_items i WHERE i.card_id = c.id AND " ++ has("i.text") ++ "))" ++ end);
@@ -604,26 +604,36 @@ pub fn foundCards(c: C, r: R, person: Id, ids: []const u8, archive: bool) E![]m.
     return out;
 }
 
-pub const Scanned = struct { id: Id, title: []const u8 };
+/// A card with all the words, and what a filter asks about. named says that its title has them all, or its code.
+pub const Scanned = struct { id: Id, named: bool, board: Id, done: bool, dueSoon: i64, labels: ?m.Raw, assignee: ?Id, due: ?[]const u8 };
 
-pub fn scanCards(c: C, r: R, q: Query, words: []const u8) E![]Scanned {
+/// The best first. on has the boards to look on, and words what to find, both as JSON.
+pub fn scanCards(c: C, r: R, q: Query, on: ?[]const u8, words: []const u8) E![]Scanned {
+    const filtered = ", c.labels, coalesce(c.assignee_agent, c.assignee_person), c.due";
     return c.all(r, Scanned, comptime .{
-        .sqlite = scanning.sqlite("SELECT c.id, c.title", " ORDER BY c.board_id IS NOT ?5, EXISTS (SELECT 1 FROM json_each(?3) w WHERE NOT has(c.title, w.value) AND lower(b.code || '-' || c.number) <> w.value), c.created_at DESC, c.id LIMIT ?6"),
-        .postgres = scanning.postgres("SELECT c.id, c.title", " ORDER BY c.board_id IS DISTINCT FROM ?5::uuid, EXISTS (SELECT 1 FROM jsonb_array_elements_text(?3::jsonb) AS w(value) WHERE strpos(lower(c.title), w.value) = 0 AND n.code <> w.value), c.created_at DESC, c.id LIMIT ?6"),
-    }, .{ q.person, q.on, words, q.archived, q.first, q.limit });
+        .sqlite = scanning.sqlite("SELECT c.id, NOT EXISTS (SELECT 1 FROM json_each(?3) w WHERE NOT has(c.title, w.value) AND lower(b.code || '-' || c.number) <> w.value) AS named, c.board_id, l.done, b.due_soon" ++ filtered, " ORDER BY c.board_id IS NOT ?5, named DESC, c.created_at DESC, c.id"),
+        .postgres = scanning.postgres("SELECT c.id, NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(?3::jsonb) AS w(value) WHERE strpos(lower(c.title), w.value) = 0 AND n.code <> w.value) AS named, c.board_id, n.done, n.due_soon" ++ filtered, " ORDER BY c.board_id IS DISTINCT FROM ?5::uuid, named DESC, c.created_at DESC, c.id"),
+    }, .{ q.person, on, words, q.archived, q.first });
 }
 
-pub fn scanCount(c: C, r: R, q: Query, words: []const u8) E!i64 {
+pub fn scanCount(c: C, r: R, q: Query, on: ?[]const u8, words: []const u8) E!i64 {
     return c.one(r, "card", i64, comptime .{
         .sqlite = scanning.sqlite("SELECT count(*)", ""),
         .postgres = scanning.postgres("SELECT count(*)", ""),
-    }, .{ q.person, q.on, words, q.archived });
+    }, .{ q.person, on, words, q.archived });
+}
+
+/// Everyone who has a card on the boards that a person sees.
+pub fn assignees(c: C, r: R, person: Id) E![]m.ActorRef {
+    return c.all(r, m.ActorRef, "SELECT DISTINCT " ++ assignee_columns ++ " FROM board_people p JOIN boards b ON b.id = p.board_id JOIN cards c ON c.board_id = b.id" ++ card_assignee ++
+        "WHERE p.person_id = ?1 AND b.archived_at IS NULL AND (c.assignee_person IS NOT NULL OR c.assignee_agent IS NOT NULL)", .{person});
 }
 
 /// The texts of a card with a word that its title doesn't have: some of each, from a bit before the word.
 /// at is the character where the word starts, or 0 when there is none.
 pub const TextsOf = struct {
     id: Id,
+    title: []const u8,
     description: []const u8,
     description_at: i64,
     item: []const u8,
@@ -648,7 +658,7 @@ pub fn scanTexts(c: C, r: R, cards_json: []const u8, words: []const u8) E![]Text
                     return std.fmt.comptimePrint("coalesce(substr({s}, CASE WHEN {s} > {d} THEN {s} - {d} ELSE 1 END, {d}), ''), coalesce({s}, 0)", .{ text, at(text), TextsOf.before, at(text), TextsOf.before, TextsOf.most, at(text) });
                 }
             };
-            return "SELECT c.id, " ++ at.part("c.description") ++ ", " ++ at.part("i.text") ++ ", " ++ at.part("m.text") ++ ", " ++ author_columns ++
+            return "SELECT c.id, c.title, " ++ at.part("c.description") ++ ", " ++ at.part("i.text") ++ ", " ++ at.part("m.text") ++ ", " ++ author_columns ++
                 " FROM cards c LEFT JOIN checklist_items i ON i.id = (SELECT x.id FROM checklist_items x JOIN checklists k ON k.id = x.checklist_id WHERE x.card_id = c.id AND " ++ at.at("x.text") ++ " > 0 ORDER BY k.position, k.id, x.position, x.id LIMIT 1)" ++
                 " LEFT JOIN comments m ON m.id = (SELECT x.id FROM comments x WHERE x.card_id = c.id AND " ++ at.at("x.text") ++ " > 0 ORDER BY x.created_at DESC, x.id DESC LIMIT 1)" ++
                 " LEFT JOIN people p ON p.id = m.author_person WHERE c.id " ++ ids;

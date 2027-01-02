@@ -408,7 +408,7 @@ export interface paths {
         };
         /**
          * Find cards
-         * @description Cards that have every word somewhere: in the title, the description, a comment, or a checklist. The code of a card finds it too. At most 25.
+         * @description Cards that have every word somewhere: in the title, the description, a comment, or a checklist. The code of a card finds it too. They can also have some labels, belong to somebody, or be late or due soon: several of a kind mean any of them, and another kind narrows it. Ask for at least one of text, label, person, due, board, and counts. At most 25.
          */
         get: operations["find-cards"];
         put?: never;
@@ -1728,6 +1728,22 @@ export interface components {
             /** @description It can see everything on the boards, and change nothing */
             readOnly: boolean;
         };
+        AlikeCards: {
+            /** @description ID of the person or agent who has them. Left out for nobody */
+            assignee?: string;
+            boardId: string;
+            /**
+             * Format: int64
+             * @description How many there are
+             */
+            cards: number;
+            /**
+             * @description Left out for what is neither, or done
+             * @enum {string}
+             */
+            due?: "late" | "soon";
+            labels?: string[];
+        };
         "Answer-approvalRequest": {
             approve: boolean;
             /** @description Shown next to every change it makes */
@@ -2316,8 +2332,12 @@ export interface components {
              * @description How many others there are in the archive. Left out when there are none, and when archived was asked for
              */
             archived?: number;
+            /** @description With counts: everyone who has a card on your boards */
+            assignees?: components["schemas"]["ActorRef"][];
             /** @description Those of the board given as first come first. Then those with all words in the title, and the newest */
             cards: components["schemas"]["FoundCard"][];
+            /** @description With counts: how many cards have the same board, labels, person, and date. Left out when this server can’t count them */
+            counts?: components["schemas"]["AlikeCards"][];
             /** @description True when there are others, which more words can bring up */
             more: boolean;
         };
@@ -3035,6 +3055,7 @@ export type AddAgentRequest = components['schemas']['Add-agentRequest'];
 export type AddPasswordRequest = components['schemas']['Add-passwordRequest'];
 export type Added = components['schemas']['Added'];
 export type Agent = components['schemas']['Agent'];
+export type AlikeCards = components['schemas']['AlikeCards'];
 export type AnswerApprovalRequest = components['schemas']['Answer-approvalRequest'];
 export type AnswerAskRequest = components['schemas']['Answer-askRequest'];
 export type ArchivedItem = components['schemas']['ArchivedItem'];
@@ -4077,15 +4098,27 @@ export interface operations {
     };
     "find-cards": {
         parameters: {
-            query: {
+            query?: {
                 /** @description Only cards in the archive. Without it, only the others. Cards of archived boards are never found */
                 archived?: boolean;
-                /** @description Only on this board, by ID or code */
-                board?: string;
+                /** @description Only on this board, by ID or code. Repeat it for more */
+                board?: string[];
+                /** @description Also say how many cards there are of each kind. Only the words and boards count for that, not the rest of what you ask */
+                counts?: boolean;
+                /** @description Cards that are late or due soon and not done. Repeat it for both */
+                due?: ("late" | "soon")[];
                 /** @description The cards of this board come first, by ID or code */
                 first?: string;
+                /** @description Cards with this label, such as bug or milestone:beta. A name alone also finds its values. Capitals don’t matter. Repeat it for more */
+                label?: string[];
+                /** @description With all, a card needs every label, and not any of them */
+                labels?: "any" | "all";
+                /** @description Cards that this person or agent has, by ID or name. me is you, and nobody is for cards without anybody. Repeat it for more */
+                person?: string[];
                 /** @description Words, or parts of words. Capitals don’t matter */
-                text: string;
+                text?: string;
+                /** @description The day it is for you, such as 2027-01-15, which decides what is late or soon. Without it, the day in UTC */
+                today?: string;
             };
             header?: never;
             path?: never;

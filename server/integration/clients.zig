@@ -1957,6 +1957,86 @@ pub fn TestFindingCards() !void {
     try expect(rows(answer, "cards").len == 1 and num(answer, "archived") == 1);
 }
 
+/// Finding cards by what filters know, on all boards, and how many there are of each kind.
+pub fn TestFindingByFilter() !void {
+    const owner, const linda = try neighbors();
+    const s = owner.server;
+    const find = "/api/v1/cards?today=2027-01-16&";
+    const home = try owner.ok("POST", boards, .{ .name = "Home", .code = "HOME" });
+    _ = try owner.ok("POST", boards, .{ .name = "Work", .code = "WORK" });
+    const in = try get(owner, boards ++ "/HOME");
+    const out = try get(owner, boards ++ "/WORK");
+    const to = path(lists, lid(in, 0), "/cards");
+    const person = try personId(linda);
+    _ = try owner.ok("PUT", path(boards ++ "/", id(home), cat("/people/", person)), .{ .role = "read" });
+    const roof = try owner.ok("POST", to, .{ .title = "Roof", .labels = .{ "Bug:roof", "beta" }, .due = "2027-01-15", .assignee = person });
+    _ = try owner.ok("POST", to, .{ .title = "Shed", .labels = .{"bug"}, .due = "2027-01-20", .assignee = "me" });
+    _ = try owner.ok("POST", to, .{ .title = "Shed roof" });
+    _ = try owner.ok("POST", path(lists, lid(out, 0), "/cards"), .{ .title = "Roof at work", .labels = .{"BETA"}, .due = "2027-01-01" });
+    const done = try owner.ok("POST", path(lists, lid(in, 0), "/cards"), .{ .title = "Done roof", .labels = .{"bug:roof"}, .due = "2027-01-02" });
+    _ = try owner.ok("PATCH", cat(lists, lid(in, 2)), .{ .done = true });
+    _ = try owner.ok("POST", cat(cat(cards, id(done)), "/move"), .{ .listId = lid(in, 2) });
+
+    for ([_]struct { S, usize }{
+        .{ "label=bug", 3 },
+        .{ "label=BUG:Roof", 2 },
+        .{ "label=beta", 2 },
+        .{ "label=beta&label=bug", 4 },
+        .{ "label=beta&label=bug&labels=all", 1 },
+        .{ "label=beta&board=work", 1 },
+        .{ "board=work", 1 },
+        .{ "board=work&board=home", 5 },
+        .{ "person=me", 1 },
+        .{ "person=linda", 1 },
+        .{ "person=nobody", 3 },
+        .{ cat("person=me&person=", person), 2 },
+        .{ "due=late", 2 },
+        .{ "due=soon", 1 },
+        .{ "due=late&due=soon&person=nobody", 1 },
+        .{ "text=roof&label=bug", 2 },
+        .{ "text=roof&label=nope", 0 },
+    }) |x| {
+        const n = rows(try get(owner, cat(find, x[0])), "cards").len;
+        if (n != x[1]) std.debug.print("{s}: {d}, not {d}\n", .{ x[0], n, x[1] });
+        try expect(n == x[1]);
+    }
+    for ([_]S{ "due=never", "labels=some&label=bug", "" }) |odd| _ = try owner.fails(422, "GET", cat(find, odd), null);
+    _ = try owner.fails(422, "GET", "/api/v1/cards?today=x&due=late", null);
+    _ = try owner.fails(404, "GET", find ++ "person=nobody+at+all", null);
+    _ = try owner.fails(404, "GET", find ++ "label=bug&board=NOPE", null);
+
+    // The numbers are for the words, whatever else is asked.
+    var answer = try get(owner, find ++ "text=roof&label=beta&counts=true");
+    try expect(rows(answer, "cards").len == 2);
+    var n: i64 = 0;
+    for (rows(answer, "counts")) |x| n += num(x, "cards");
+    try expect(n == 4 and rows(answer, "counts").len == 4 and rows(answer, "assignees").len == 2);
+    answer = try get(owner, find ++ "counts=true");
+    try expect(rows(answer, "cards").len == 0 and field(answer, "more") == .bool and !field(answer, "more").bool);
+    // Linda only sees one of the boards.
+    answer = try get(linda, find ++ "counts=true&due=late");
+    try expect(rows(answer, "cards").len == 1);
+    for (rows(answer, "counts")) |x| try equal(id(home), str(x, "boardId"));
+    try expect(rows(try get(linda, find ++ "person=me"), "cards").len == 1);
+
+    _ = try owner.ok("POST", cat(cat(cards, id(roof)), "/archive"), null);
+    try expect(num(try get(owner, find ++ "label=bug:roof"), "archived") == 1);
+    try expect(field(try get(owner, find ++ "label=work"), "archived") == .null);
+    try expect(rows(try get(owner, find ++ "label=beta&archived=true"), "cards").len == 1);
+
+    const codex, _ = try s.agent(owner, "Codex");
+    _ = try owner.ok("PATCH", cat(cards, id(done)), .{ .assignee = "Codex" });
+    const m = try mcp(codex, versions[0]);
+    for ([_][2]S{ .{ "me", "Done roof" }, .{ "codex", "Done roof" }, .{ "Sam", "Shed" } }) |x| {
+        const found = rows(try m.call("find_cards", .{ .people = .{x[0]} }), "cards");
+        try expect(found.len == 1);
+        try equal(x[1], str(found[0], "title"));
+    }
+    try expect(rows(try m.call("find_cards", .{ .text = "roof", .labels = .{"beta"}, .boardId = "WORK" }), "cards").len == 1);
+    try m.fails("Say what to find", "find_cards", .{ .boardId = "WORK" });
+    try m.fails("late, soon", "find_cards", .{ .due = .{"never"} });
+}
+
 pub fn TestDueDates() !void {
     const owner, const linda = try neighbors();
     const s = owner.server;
@@ -2244,6 +2324,9 @@ pub fn TestSeveralCards() !void {
     try refused(env, 2, "missing [with]", &.{ "card", "edit", "HOME-3", "--replace", "x" });
     try equal("HOME-1  One  in To do on Home\n", try worked(env, "", &.{ "card", "find", "about one" }));
     try expect(has(try worked(env, "", &.{ "card", "find", "nothing", "--board", "Home" }), "No card"));
+    _ = try worked(env, "", &.{ "card", "edit", "HOME-1", "--add-label", "big idea", "--assign", "me" });
+    try equal("HOME-1  One  in To do on Home\n", try worked(env, "", &.{ "card", "find", "--label", "Big Idea", "--person", "me" }));
+    try refused(env, 2, "Say what to find", &.{ "card", "find", "--board", "Home" });
     const out = parse(try worked(env, "", &.{ "card", "move", "HOME-1", "-l", "Done", "-c", "Ok", "--json" }));
     try equal("Ok", str(rows(list(out)[0], "comments")[0], "text"));
 }

@@ -22,12 +22,21 @@ time it takes grows with the text.
   may not see it.
 - A backend says what it can do. The API refuses what it can't, and leaves it out of answers.
   Apps only offer what an answer has: without `archived` in it, there is no line for the archive.
+- A backend can also filter by what a board can be filtered by ([PDR-034](pdr-034-filters.md)). The
+  database only finds the words. `server/src/views.zig` then says which of those cards fit, so that
+  a filter means the same in search, in a view, and in a count. Capitals make no difference here,
+  because two boards can write the same label in two ways.
+- An answer can say how many cards there are of each kind: with the same board, labels, person, and
+  date. An app adds them up for any filter, without asking again for each one that somebody tries.
+- Late and soon depend on the day, which whoever asks can give, because the server doesn't know
+  their time zone. Soon is as many days ahead as the board of the card says.
 - The scan first picks the cards and then reads their texts. SQLite uses a function of ours that
   compares 32 characters at once. On PostgreSQL, compiling queries (`jit`) is off, because it
   took 10 times as long as the search.
 
 With 2,000 cards of about 2 KB each, a search takes about 14 ms on SQLite and 34 ms on
-PostgreSQL. It was 50 and 63 ms before.
+PostgreSQL. It was 50 and 63 ms before. Filters and counts add about 2 ms to that, and with 10,000
+cards a search with both takes 40 to 60 ms on SQLite.
 
 ## Turned down
 

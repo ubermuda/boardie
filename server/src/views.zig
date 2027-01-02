@@ -96,14 +96,19 @@ pub const Filter = struct {
             if (eql(u8, if (eql(u8, x, me)) f.who else x, assignee orelse nobody)) break;
         } else return false;
         if (v.due.len > 0) {
-            const d = due orelse return false;
-            if (done or std.mem.order(u8, d, f.soon) == .gt) return false;
-            const is: m.Due = if (std.mem.lessThan(u8, d, f.today)) .late else .soon;
+            const is = f.when(due, done) orelse return false;
             for (v.due) |x| {
                 if (x == is) break;
             } else return false;
         }
         return true;
+    }
+
+    /// Whether a date is late or soon. What is done is neither.
+    pub fn when(f: Filter, due: ?S, done: bool) ?m.Due {
+        const d = due orelse return null;
+        if (done or std.mem.order(u8, d, f.soon) == .gt) return null;
+        return if (std.mem.lessThan(u8, d, f.today)) .late else .soon;
     }
 };
 

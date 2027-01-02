@@ -34,7 +34,7 @@ approve you in the browser. {{.URL}}/settings/agents shows the exact command for
 common agents.
 
 A few tools save you calls and text: `get_board` can read a single list, with the
-descriptions and comments of its cards, `find_cards` finds cards by their text, also in the archive, and
+descriptions and comments of its cards, `find_cards` finds cards by their text, label, person, or due date, also in the archive, and
 `update_cards` changes, moves, and comments on one or more cards at once. It can also
 change one piece of a description. If one change fails, none is made.
 

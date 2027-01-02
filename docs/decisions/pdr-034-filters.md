@@ -34,8 +34,6 @@ cards ([PDR-033](pdr-033-labels.md)), people want to see only those with one of 
 
 - Saved filters and views, which came right after ([PDR-035](pdr-035-views.md)).
 - Cards without a label, such as everything but `beta`.
-- Filters for agents and scripts. They can read a whole board, or a view of it, but the search of the API, MCP, and the
-  command line doesn't know labels, people, or dates.
 
 ## What follows
 

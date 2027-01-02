@@ -381,7 +381,7 @@ const tools = .{
     // Reading
     .{ .name = "list_boards", .kind = Kind.reads, .title = "List boards", .run = listBoards, .description = "Lists all boards that are not archived." },
     .{ .name = "get_board", .kind = Kind.reads, .title = "Get a board", .run = getBoard, .description = "Shows a board, or only some of its lists or the cards of one view, with the cards in them. A list can leave out its older cards, unless you ask for it in lists. get_card shows everything on one card." },
-    .{ .name = "find_cards", .kind = Kind.reads, .title = "Find cards", .run = findCards, .description = "Finds cards by words in their title, description, comments or checklists. At most 25, and from the archive only with archived." },
+    .{ .name = "find_cards", .kind = Kind.reads, .title = "Find cards", .run = findCards, .description = "Finds cards by words in their title, description, comments or checklists, by label, by who has them, and by what is late or due soon. Several labels or people mean any of them, and each other kind narrows it. At most 25, and from the archive only with archived." },
     .{ .name = "assigned_cards", .kind = Kind.reads, .title = "Get assigned cards", .run = assignedCards, .description = "Lists the cards that are assigned to you, from all boards, or with person those assigned to whoever connected you. Cards in lists that mean done are only counted." },
     .{ .name = "get_card", .kind = Kind.reads, .title = "Get a card", .run = getCard, .description = "Shows everything on a card: description, links, checklists, comments and attachments. get_card_history has who changed it." },
     .{ .name = "get_card_history", .kind = Kind.reads, .title = "Get a card's history", .run = getHistory, .description = "Shows who changed a card and when, newest first, 50 at a time." },
@@ -732,17 +732,25 @@ const Found = struct {
     more: ?bool,
     archived: ?i64,
 
-    pub const about = .{ .more = "there are others, use more words", .archived = "how many others are in the archive" };
+    pub const about = .{ .more = "there are others, ask for less", .archived = "how many others are in the archive" };
 };
 
 fn findCards(x: Agent, in: struct {
-    text: []const u8,
+    text: []const u8 = "",
+    labels: ?[]const []const u8 = null,
+    allLabels: bool = false,
+    people: ?[]const []const u8 = null,
+    due: ?[]const []const u8 = null,
     boardId: Id = "",
     archived: bool = false,
 
-    pub const about = .{ .text = "the card has all these words, or words that contain them", .boardId = "only on this board, by ID or code", .archived = "only cards in the archive" };
+    pub const about = .{ .text = "the card has all these words, or words that contain them", .labels = view_labels, .allLabels = "a card needs all of the labels", .people = "names or IDs of people and agents. me is you, and nobody is for cards without anybody", .due = view_due, .boardId = "only on this board, by ID or code", .archived = "only cards in the archive" };
 }) E!Found {
-    const f = try x.app.boards.findCards(x.r, x.actor, in.text, in.boardId, "", in.archived);
+    const given = in.labels orelse &.{};
+    const people = in.people orelse &.{};
+    const due = try x.dues(in.due orelse &.{});
+    if (in.text.len + given.len + people.len + due.len == 0) return x.r.fail(422, "Say what to find: text, labels, people, or due.", .{});
+    const f = try x.app.boards.findCards(x.r, x.actor, .{ .text = in.text, .labels = given, .all_labels = in.allLabels, .people = people, .due = due, .on = if (in.boardId.len > 0) &.{in.boardId} else &.{}, .archived = in.archived });
     const out = try x.r.a.alloc(std.meta.Child(@FieldType(Found, "cards")), f.cards.len);
     for (f.cards, out) |c, *o| o.* = .{ .code = c.code, .title = c.title, .url = try x.url(c.code), .list = c.listName, .board = c.boardName, .assignee = try x.assignee(c.assignee), .due = c.due, .labels = some([]const u8, try labels.list(x.r, c.labels)) };
     return .{ .cards = out, .more = truth(f.more), .archived = f.archived };

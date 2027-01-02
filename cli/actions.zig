@@ -221,8 +221,15 @@ fn views() !void {
 
 fn cards() !void {
     if (is("card find")) {
-        const board = if (c.board.len == 0) "" else cat(&.{ "&board=", (try find.board(c.board)).id });
-        return show.matches(try api.get(cat(&.{ "/cards?text=", api.escape(arg()), board, if (c.flag("archived")) "&archived=true" else "" })));
+        var url: S = cat(&.{ "/cards?archived=", if (c.flag("archived")) "true" else "false" });
+        if (c.args.len > 0) url = cat(&.{ url, "&text=", api.escape(arg()) });
+        for ([_]S{ "label", "person", "due" }) |name| for (c.values(name)) |x| {
+            url = cat(&.{ url, "&", name, "=", api.escape(x) });
+        };
+        if (std.mem.findScalar(u8, url, '&') == null) return c.fail(2, "Say what to find: some text, --label, --person, or --due.", .{});
+        if (c.flag("all-labels")) url = cat(&.{ url, "&labels=all" });
+        if (c.board.len > 0) url = cat(&.{ url, "&board=", (try find.board(c.board)).id });
+        return show.matches(try api.get(url));
     }
     if (is("card assigned")) return show.assigned(try api.get(if (c.flag("person")) "/cards/assigned?person=true" else "/cards/assigned"));
     var body = c.object();

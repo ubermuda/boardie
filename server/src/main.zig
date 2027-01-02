@@ -530,6 +530,14 @@ pub const Route = enum {
 };
 
 /// Whether a query says yes to something.
+/// All values of something that can be repeated.
+fn several(q: Query, r: *Request, comptime name: []const u8) E![]const []const u8 {
+    var out: std.ArrayList([]const u8) = .empty;
+    var it = q;
+    while (try it.next(r.a)) |p| if (eql(u8, p[0], name) and p[1].len > 0) try out.append(r.a, p[1]);
+    return out.items;
+}
+
 fn yesOrNo(q: Query, r: *Request, comptime name: []const u8) E!bool {
     const s = try q.get(r.a, name);
     const yes: std.StaticStringMap(bool) = .initComptime(.{ .{ "", false }, .{ "1", true }, .{ "t", true }, .{ "T", true }, .{ "true", true }, .{ "TRUE", true }, .{ "True", true }, .{ "0", false }, .{ "f", false }, .{ "F", false }, .{ "false", false }, .{ "FALSE", false }, .{ "False", false } });
@@ -1851,10 +1859,7 @@ pub const App = struct {
             .@"DELETE /boards/*" => return change.save(Tx.deleteBoard, .{id}),
             .@"GET /boards" => return json(r, try b.boards(r, actor, try q.get(r.a, "today"))),
             .@"GET /boards/*" => {
-                var lists: std.ArrayList([]const u8) = .empty;
-                var it = q;
-                while (try it.next(r.a)) |p| if (eql(u8, p[0], "list") and p[1].len > 0) try lists.append(r.a, p[1]);
-                var part: boards.Part = .{ .lists = lists.items, .recent = try yesOrNo(q, r, "recent"), .view = try q.get(r.a, "view"), .today = try q.get(r.a, "today") };
+                var part: boards.Part = .{ .lists = try several(q, r, "list"), .recent = try yesOrNo(q, r, "recent"), .view = try q.get(r.a, "view"), .today = try q.get(r.a, "today") };
                 const all = try q.get(r.a, "include");
                 var include = std.mem.splitScalar(u8, all, ',');
                 if (all.len > 0) while (include.next()) |x| {
@@ -1874,9 +1879,24 @@ pub const App = struct {
             .@"PATCH /boards/*/views/*" => return change.save(Tx.updateView, .{ id, second, try take(m.ViewPatch, r, body) }),
             .@"DELETE /boards/*/views/*" => return change.save(Tx.deleteView, .{ id, second }),
             .@"GET /cards" => {
-                const text = try q.get(r.a, "text");
-                if (text.len == 0) return r.unfit(422, "required query parameter is missing");
-                return json(r, try b.findCards(r, actor, text, try q.get(r.a, "board"), try q.get(r.a, "first"), try yesOrNo(q, r, "archived")));
+                var due: std.ArrayList(m.Due) = .empty;
+                for (try several(q, r, "due")) |x| try due.append(r.a, std.meta.stringToEnum(m.Due, x) orelse return r.unfit(422, "expected value to be one of \"late, soon\""));
+                const labels = try q.get(r.a, "labels");
+                if (labels.len > 0 and !eql(u8, labels, "any") and !eql(u8, labels, "all")) return r.unfit(422, "expected value to be one of \"any, all\"");
+                const w: boards.Boards.Wanted = .{
+                    .text = try q.get(r.a, "text"),
+                    .labels = try several(q, r, "label"),
+                    .all_labels = eql(u8, labels, "all"),
+                    .people = try several(q, r, "person"),
+                    .due = due.items,
+                    .on = try several(q, r, "board"),
+                    .first = try q.get(r.a, "first"),
+                    .archived = try yesOrNo(q, r, "archived"),
+                    .today = try q.get(r.a, "today"),
+                    .counts = try yesOrNo(q, r, "counts"),
+                };
+                if (w.text.len + w.labels.len + w.people.len + w.due.len == 0 and w.on.len == 0 and !w.counts) return r.unfit(422, "required query parameter is missing");
+                return json(r, try b.findCards(r, actor, w));
             },
             .@"GET /cards/assigned" => {
                 const person = try yesOrNo(q, r, "person");

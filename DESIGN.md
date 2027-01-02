@@ -969,7 +969,8 @@ sharp corner on the faces in comments was tried and dropped.
   its top, so scrolling back up never opens it.
 - ★ Nobody sees a gesture, so a dimmed "Pull down to search or filter" is above the bar of a phone, on a
   board and on the page with all boards, also without any board. It is only there while nothing else
-  is: it fades out as soon as a list or a board needs the room. For the others, and for
+  is: it fades out as soon as a list or a board needs the room. Only its words count, so that a long list that
+  shows next to a short one doesn't hide it. For the others, and for
   people who can't pull, "Search and filter" is in the menu on the bird, only on a phone.
 
 ### Narrowing it down

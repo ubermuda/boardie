@@ -82,12 +82,13 @@ function look() {
 function watch() {
   eyes?.disconnect()
   inWay.clear()
-  // The bar, up to 69 px high, and the hint above it.
+  // The bar, up to 69 px high, and the hint above it. Only as wide as its words (196 px): the
+  // next list always reaches into the screen beside it, and is not in its way.
+  const middle = Math.min(innerWidth, 412) / 2
   eyes = new IntersectionObserver((all) => {
     for (const { target, isIntersecting } of all) inWay[isIntersecting ? 'add' : 'delete'](target)
     hint?.classList.toggle('off', !!inWay.size)
-  // Only in the middle: the list before and the one after reach the sides.
-  }, { rootMargin: `${126 - innerHeight}px -25% 0px` })
+  }, { rootMargin: `${126 - innerHeight}px ${middle + 98 - innerWidth}px 0px ${98 - middle}px` })
   look()
 }
 addEventListener('resize', watch)

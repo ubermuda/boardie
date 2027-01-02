@@ -50,7 +50,7 @@
 @media (pointer: coarse) { .cal .btn { min-height: 44px } .sg .item { min-height: 46px } .grip { width: 40px } .cal { width: 326px } .days button { width: 44px; height: 42px; font-size: 16px } .mon .ico { width: 44px; height: 44px } }
 /* What shows above a page that is pulled down, and the hint at the bottom that it can be, see pull.ts. */
 .pull { position: absolute; top: env(safe-area-inset-top); left: 0; right: 0; align-items: center; justify-content: center; gap: 8px; overflow: hidden; color: var(--soft); font-weight: 600 } .pull.go { color: var(--ink) }
-.hint.pull { inset: auto 0 0; height: 56px; font-size: 14px; font-weight: 500; pointer-events: none; transition: opacity .18s } .hint.pull svg { width: 16px } .hint.off { opacity: 0 }
+.hint.pull { inset: auto 0 0; height: 56px; font-size: 14px; font-weight: 500; pointer-events: none; transition: opacity .18s } .hint.pull svg { width: 16px } .hint.off { opacity: 0 } .lists ~ .hint.pull { max-width: 412px }
 /* Who is on a board. */
 .srow { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 0 } .srow + .srow { border-top: 1px solid var(--line) } .srow .mid { line-height: 20px } .srow .choose { width: 172px; flex: none } .srow .choose .btn { min-height: 40px; padding: 0 12px; font-size: 14px }
 .desc { margin: -6px -12px -8px; padding: 8px 12px; border-radius: var(--r-card); cursor: pointer } @media (hover: hover) { .desc:hover { background: var(--panel) } } .desc.none { margin: 0; padding: 12px 14px; border: 0; color: var(--soft); background: var(--panel); font-weight: 550 } @media (hover: hover) { .desc.none:hover { background: var(--quiet); color: var(--ink) } }

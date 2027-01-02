@@ -15,7 +15,7 @@ import { BoardLabels, glide, Tag } from './label'
 import { Ordered } from './order'
 import { recall, recent } from './recap'
 import { go } from './router'
-import { cardPath, mine, openView, problem, role, run, session, shownAgents, type ShownBoard } from './store'
+import { boardPath, cardPath, mine, openView, problem, role, run, session, shownAgents, type ShownBoard } from './store'
 import { copy, toast } from './toast'
 import type { ActorRef, Card, List, Member, View } from './types'
 import { By, Check, Clip, Cog, Day, Edit, focus, Fold, icon, Join, nameOf, Pop, question, Seg, Signs, Speech, State, Tags, Text } from './ui'
@@ -166,10 +166,14 @@ function CardFront({ id, b, back }: { id: string; b: ShownBoard['board']; back: 
 }
 
 /** The settings of the view that is open. */
+/** From a view to all the cards of its board. */
+const Whole = ({ id, b, close }: { id: string; b: ShownBoard['board']; close: () => void }) => <><a class="item" style="margin:-5px 0 0" href={boardPath(id)} onClick={close}><span class="dot" data-c={b.color} /><span class="cut">{b.name}</span></a><hr /></>
+
 function ViewPage({ id, b, v, close, more }: { id: string; b: ShownBoard['board']; v: View; close: () => void; more: () => void }) {
   const [wrong, setWrong] = useState('')
   const rename = (name: string) => { const no = taken(id, name, v.id); setWrong(no); return no ? Promise.resolve(false) : renameView(id, v, name) }
   return <>
+    <Whole id={id} b={b} close={close} />
     <label class="l" for="vname">View name</label>
     <div onInput={() => setWrong('')}><Edit id="vname" held={v.id} value={v.name} maxLength={60} autocomplete="off" save={rename} /></div>
     {wrong && <p class="hint bad" role="alert">{wrong}</p>}
@@ -190,6 +194,7 @@ export function BoardPanel({ id, b, admin, close, share, soon }: { id: string; b
       <p class="lab">Labels</p>
       <BoardLabels id={id} />
     </> : <>
+      {!v && openView.value && <Whole id={id} b={b} close={close} />}
       {v && <button class="item" style="margin:-5px 0 7px" ref={page ? undefined : opener(undefined)} onClick={() => setPage('view')}><Back />Back</button>}
       {admin && <><label class="l" for="bname">Board name</label>
       <Edit id="bname" held={id} value={b.name} maxLength={200} save={(name) => updateBoard(id, { name })} />

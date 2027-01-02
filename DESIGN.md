@@ -930,11 +930,15 @@ sharp corner on the faces in comments was tried and dropped.
 - ★ Views are on top of the *Filter* menu too, with the number of cards. A click opens one and closes
   the menu. The open one has a tick, and a click on it leads back to the whole board.
 - Its icon is a bookmark, everywhere.
-- The menu on the count has *Save to Beta*, *Create view*, and *Undo changes*. What can't be done is
-  dimmed and not left out, so that the lines keep their places.
-- ★ *Create view* is at the bottom of the *Filter* menu too, above the count. It slides open once there
+- ★ The menu on the count has *Save to Beta*, *Undo changes*, and *Create new view*, in this order. The
+  first two are only for a view that was changed. What can't be done is left out: a view without any filter can only be undone.
+- ★ *Create new view* is at the bottom of the *Filter* menu too, above the count. It slides open once there
   is something to save: a filter, or a view that was changed.
 - A menu with a second page slides to it and back, and keeps its place. Esc goes back first.
+- ★ A label that every card of an open view has isn't on its cards: the view's only label, or all of
+  them with *All*. With *Any* and several labels they stay, because they tell the cards apart, and so
+  does `bug:frontend` in a view of `bug`. This goes by the filter as it is now, also when it was changed.
+  An open card shows all its labels, and a filter without a view hides none.
 - Opening a view moves the cards as a filter does, and the new name fades in.
 - × and *Clear* lead to the whole board, also from a view.
 

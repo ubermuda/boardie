@@ -140,7 +140,7 @@ export function FilterMenu({ b, close }: { b: ShownBoard; close: () => void }) {
         return <button key={p} id={'fp' + j} type="button" tabIndex={-1} class={'item' + (j === cur ? ' cur' : '') + (n || on ? '' : ' zero')} role="option" aria-selected={on} aria-label={[words(p, about), says, plural(n, 'card')].filter(Boolean).join(', ')} onClick={() => { flip(p); back() }}><Chip p={p} known={about} />{says && <span class="whom">{says}</span>}<span class="hint">{n}</span><span class="end">{on && <Tick />}</span></button>
       })}
     </div>)}{has && <div role="group" aria-label="Words"><button id={'fp' + (flat.length - 1)} type="button" tabIndex={-1} class={'item apart' + (cur === flat.length - 1 ? ' cur' : '')} role="option" aria-selected={all.includes(has)} onClick={() => { need(id, text); setFilter([...all.filter((p) => kind(p) !== 'text'), has]); type(''); setAt(-1); back() }}><Glass /><span class="cut">Cards with “{text}”</span>{counted && <span class="hint">{count(b, [...all.filter((p) => kind(p) !== 'text'), has])}</span>}<span class="end" /></button></div>}{!flat.length && <p class="hint">Nothing on this board has that name.</p>}</div>
-    {role.value !== 'read' && <div class="unf fsave" inert={!changes.value || !all.length}><div><button type="button" class="item" onClick={() => { top.current = list.current!.scrollTop; setNaming(true) }}><New /><span class="cut">Create view</span></button></div></div>}
+    {role.value !== 'read' && <div class="unf fsave" inert={!changes.value || !all.length}><div><button type="button" class="item" onClick={() => { top.current = list.current!.scrollTop; setNaming(true) }}><New /><span class="cut">Create new view</span></button></div></div>}
     <div class="ffoot"><span class="hint" role="status">{sum(b)}</span><button type="button" class="link" disabled={!all.length} onClick={() => { go(boardPath(id)); back() }}>Clear</button></div>
   </>}</Pop>
 }
@@ -181,16 +181,16 @@ export const naming = signal(false)
 function Count({ b }: { b: ShownBoard }) {
   const [open, setOpen] = useState<{ keys: boolean } | null>(null), [called, setCalled] = useState(false), el = useRef<HTMLButtonElement>(null)
   useEffect(() => { if (naming.value && filter.value.length) { naming.value = false; setOpen({ keys: false }); setCalled(true) } }, [naming.value, filter.value])
-  const v = openView.value, dirty = !!changes.value, on = filter.value.length > 0
+  const v = changes.value && openView.value, on = filter.value.length > 0
   const text = <span role="status"><span class="full">{sum(b)}</span><span class="brief">{sum(b, true)}</span></span>
   if (role.value === 'read') return <span class="hint">{text}</span>
-  const close = () => { setOpen(null); setCalled(false); el.current?.focus({ preventScroll: true }) }, item = (Icon: typeof Keep, name: string, act: () => void, off: boolean) => <button type="button" class="item" role="menuitem" disabled={off} onClick={act}><Icon /><span class="cut">{name}</span></button>
+  const close = () => { setOpen(null); setCalled(false); el.current?.focus({ preventScroll: true }) }, item = (Icon: typeof Keep, name: string, act: () => void) => <button type="button" class="item" role="menuitem" onClick={act}><Icon /><span class="cut">{name}</span></button>
   return <><button type="button" class="link fct" ref={el} aria-haspopup="menu" aria-expanded={!!open} data-tip="Save as a view" onClick={(e) => setOpen({ keys: !e.detail })}>{text}<Down /></button>
-    {open && <div class="veil" onClick={(e) => { if (e.target === e.currentTarget) close() }}><Menu under={boxOf(el.current!)} width={262} page={called} dialog={called} label={called ? 'Create view' : 'Views'} take={!called && (open.keys || 'menu')} close={close}>
+    {open && <div class="veil" onClick={(e) => { if (e.target === e.currentTarget) close() }}><Menu under={boxOf(el.current!)} width={262} page={called} dialog={called} label={called ? 'Create new view' : 'Views'} take={!called && (open.keys || 'menu')} close={close}>
       {called ? <Name b={b} back={() => setCalled(false)} close={close} /> : <>
-        {item(Keep, v ? `Save to ${v.name}` : 'Save', () => { close(); saveView() }, !v || !dirty || !on)}
-        {item(New, 'Create view', () => setCalled(true), !on)}
-        {item(Undo, 'Undo changes', () => { close(); go(viewPath(b.board.id, v!)) }, !v || !dirty)}
+        {v && on && item(Keep, `Save to ${v.name}`, () => { close(); saveView() })}
+        {v && item(Undo, 'Undo changes', () => { close(); go(viewPath(b.board.id, v)) })}
+        {on && item(New, 'Create new view', () => setCalled(true))}
       </>}
     </Menu></div>}</>
 }

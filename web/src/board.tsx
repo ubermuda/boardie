@@ -13,7 +13,7 @@ import { fold, settle } from './folds'
 import { isTyping, letters } from './keyboard'
 import { Cards, Name, Panel, Row } from './lists'
 import { colorOf } from './labels'
-import { byPosition, canEdit, expectCard, filter, openView, showing, loadAgents, loadBoard, loadOlder, opened, shownAgents, role, run, shownBoard, states, touched, type ShownBoard, type Touch, until } from './store'
+import { byPosition, canEdit, expectCard, filter, openView, showing, loadAgents, loadBoard, loadOlder, opened, shownAgents, role, run, shared, shownBoard, states, touched, type ShownBoard, type Touch, until } from './store'
 import { phone } from './theme'
 import { toast } from './toast'
 import type { Card, List } from './types'
@@ -148,7 +148,7 @@ function Column({ list: l, board: b, cards, count: { all, older, away, last: fre
   for (const c of cards.length > room ? cards.slice(0, room) : cards) {
     const gone = c.id === lifted
     if (!gone && hole === n++) space()
-    items.push(<Front key={c.id} card={c} front={front} due={!l.done && !!c.due && daysTo(c.due) <= b.dueSoon} colors={b.labelPlace !== 'hidden' && c.labels?.map((x) => colorOf(b, x)).join(' ')} up={b.labelPlace === 'above'} lift={gone} old={(open || some) && !fresh.includes(c)} edit={c.id === writing} touch={hot.get(c.id)} state={saves.get(c.id)} />)
+    items.push(<Front key={c.id} card={c} front={front} due={!l.done && !!c.due && daysTo(c.due) <= b.dueSoon} less={shared.value} colors={b.labelPlace !== 'hidden' && c.labels?.filter((x) => !shared.value.includes(x)).map((x) => colorOf(b, x)).join(' ')} up={b.labelPlace === 'above'} lift={gone} old={(open || some) && !fresh.includes(c)} edit={c.id === writing} touch={hot.get(c.id)} state={saves.get(c.id)} />)
   }
   if (hole >= n) space()
   return (
@@ -183,15 +183,15 @@ const cardNear = (e: Event) => {
 }
 const cardFar = () => clearTimeout(soon)
 
-interface FrontProps { card: Card; front: string; due: boolean; colors: string | false | undefined; up: boolean; lift: boolean; old: boolean; edit: boolean; touch: Touch | undefined; state: 'saving' | 'saved' | undefined }
+interface FrontProps { card: Card; less: string[]; front: string; due: boolean; colors: string | false | undefined; up: boolean; lift: boolean; old: boolean; edit: boolean; touch: Touch | undefined; state: 'saving' | 'saved' | undefined }
 /** The front of a card. Only drawn again when something on it changed. */
 class Front extends Component<FrontProps> {
   override shouldComponentUpdate(next: Readonly<FrontProps>) {
     return (Object.keys(next) as (keyof FrontProps)[]).some((k) => next[k] !== this.props[k])
   }
   render() {
-    const { card: c, front, due, colors, up, lift, old, edit, touch, state } = this.props
-    const tags = colors && <Tags all={c.labels!} colors={colors} up={up} />
+    const { card: c, less, front, due, colors, up, lift, old, edit, touch, state } = this.props
+    const tags = colors && <Tags all={c.labels!.filter((l) => !less.includes(l))} colors={colors} up={up} />
     const meta = <>{!up && tags}<Signs c={c} front={front} due={due} /><Mark state={state} /></>
     // Enter and Escape give the focus back to the card.
     if (edit) return (

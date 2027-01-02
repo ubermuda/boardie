@@ -53,8 +53,9 @@ use it from your phone too, leave that line out and put this computer's address 
 ### Your own PostgreSQL
 
 Remove the `db` service from `compose.yaml` and point `BOARDIE_DATABASE_URL` at
-your server. Versions 15 to 19 work. The user must own its database, because
-the app creates and updates its own tables when it starts.
+your server, with the password in `.env` as `POSTGRES_PASSWORD`. Versions 15 to 19 work.
+The user must own its database, because the app creates and updates its own tables when it
+starts.
 
 ### What the containers may do
 
@@ -308,9 +309,23 @@ they like.
 
 ### Files on S3
 
-Set `BOARDIE_FILES` to `s3://bucket?region=us-east-1`, and set `AWS_ACCESS_KEY_ID` and
-`AWS_SECRET_ACCESS_KEY`. Add all three to `environment` in `compose.yaml`. For S3
-services other than Amazon's, add
+Put the address of your bucket and its key in `.env`:
+
+```sh
+BOARDIE_FILES=s3://bucket?region=us-east-1
+AWS_ACCESS_KEY_ID=
+AWS_SECRET_ACCESS_KEY=
+```
+
+Then add these lines to `environment` in your Compose file, as they are:
+
+```yaml
+      BOARDIE_FILES: ${BOARDIE_FILES}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+```
+
+For S3 services other than Amazon's, add
 `&endpoint=https://s3.example.com&use_path_style=true` to the address.
 
 ### Files on a CDN

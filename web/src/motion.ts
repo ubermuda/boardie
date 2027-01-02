@@ -108,9 +108,10 @@ paging.turn = (menu, { at, page: old, top }, back) => {
   for (const x of menu.children) x.animate({ translate: [way * at.width + 'px', '0px'], minWidth: Array(2).fill(getComputedStyle(x).width) }, time)
   // It is a menu of its own, so that the arrow keys pass it by.
   old.removeAttribute('style')
-  old.className = ''
+  const flex = menu.matches('.fpop') // its list scrolls inside
+  old.className = flex ? 'fpop' : ''
   old.inert = true
-  Object.assign(old.style, { position: 'absolute', left: pad + 'px', top: pad - top + 'px', width: at.width - 2 * pad + 'px' })
+  Object.assign(old.style, { position: 'absolute', left: pad + 'px', top: pad - top + 'px', width: at.width - 2 * pad + 'px', ...(flex && { height: at.height + 'px' }) })
   menu.style.overflow = 'clip'
   menu.append(old)
   old.animate({ translate: ['0px', -way * at.width + 'px'] }, { ...time, fill: 'forwards' })

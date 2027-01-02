@@ -19,11 +19,14 @@ const licenses = notices: {
 
 /// The page, with its files at one address.
 const Look = struct {
-    /// In four parts: up to what is added to the head, the title, the data, and the rest.
-    parts: [4][]const u8,
+    /// What is around that what page() fills in.
+    parts: Parts,
     policy: []const u8,
     /// By the name without its hash.
     assets: std.StringHashMapUnmanaged(Asset) = .empty,
+
+    /// The page up to each of these, and the rest. The app is what shows before the script runs.
+    const Parts = struct { color: []const u8, title: []const u8, head: []const u8, app: []const u8, shell: []const u8, data: []const u8, rest: []const u8 };
 
     /// The browser checks the sum, for a file at another address.
     const Asset = struct { at: []const u8, sum: ?[]const u8 = null };
@@ -69,16 +72,23 @@ pub const Web = struct {
         try image.appendSlice(a, "<meta property=\"og:image\" content=\"");
         try escape(a, &image, url);
         try image.appendSlice(a, "/icon-maskable-512.png\">");
-        const before, const titled = try cut(index, "<title>");
+        const start, const colored = try cut(index, "data-c=\"");
+        _, const html = try cut(colored, "\"");
+        const before, const titled = try cut(html, "<title>");
         _, const after = try cut(titled, "</title>");
         const head, const rest = try cut(after, "<!--head-->");
-        const middle, const data = try cut(rest, "id=\"boot\">");
+        const body, const in = try cut(rest, "id=\"app\">");
+        const shell, const out = try cut(in, "<!--/app-->");
+        const middle, const data = try cut(out, "id=\"boot\">");
         _, const end = try cut(data, "</script>");
         l.parts = .{
-            try std.mem.concat(a, u8, &.{ before, "<title>" }),
-            try std.mem.concat(a, u8, &.{ "Boardie</title>", head, image.items }),
-            try std.mem.concat(a, u8, &.{ middle, "id=\"boot\">" }),
-            try std.mem.concat(a, u8, &.{ "</script>", end }),
+            .color = try std.mem.concat(a, u8, &.{ start, "data-c=\"" }),
+            .title = try std.mem.concat(a, u8, &.{ "\"", before, "<title>" }),
+            .head = try std.mem.concat(a, u8, &.{ "Boardie</title>", head, image.items }),
+            .app = try std.mem.concat(a, u8, &.{ body, "id=\"app\">" }),
+            .shell = shell,
+            .data = try std.mem.concat(a, u8, &.{ middle, "id=\"boot\">" }),
+            .rest = try std.mem.concat(a, u8, &.{ "</script>", end }),
         };
         return l;
     }
@@ -92,13 +102,20 @@ pub const Web = struct {
         _ = it.next();
         while (it.next()) |tag| {
             const code = std.mem.cutPrefix(u8, tag, ">") orelse std.mem.cutPrefix(u8, tag, " type=\"importmap\">") orelse continue;
-            var hash: [32]u8 = undefined;
-            std.crypto.hash.sha2.Sha256.hash((try cut(code, "</script>"))[0], &hash, .{});
-            var b: [44]u8 = undefined;
-            try p.print(a, " 'sha256-{s}'", .{std.base64.standard.Encoder.encode(&b, &hash)});
+            try allow(a, &p, (try cut(code, "</script>"))[0]);
         }
-        try p.print(a, "; style-src{s}; font-src{s}; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'", .{ files, files });
+        try p.print(a, "; style-src{s}", .{files});
+        try allow(a, &p, (try cut((try cut(index, "<style>"))[1], "</style>"))[0]);
+        try p.print(a, "; font-src{s}; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'", .{files});
         return p.items;
+    }
+
+    /// Allows a script or style that is in the page itself.
+    fn allow(a: Allocator, to: *std.ArrayList(u8), code: []const u8) Allocator.Error!void {
+        var hash: [32]u8 = undefined;
+        std.crypto.hash.sha2.Sha256.hash(code, &hash, .{});
+        var b: [44]u8 = undefined;
+        try to.print(a, " 'sha256-{s}'", .{std.base64.standard.Encoder.encode(&b, &hash)});
     }
 
     fn shown(w: *const Web, other: bool) *const Look {
@@ -114,23 +131,28 @@ pub const Web = struct {
         return .{ s[0..i], s[i + at.len ..] };
     }
 
-    /// `other` is whether it loads its files from the other address.
-    pub fn page(w: *const Web, a: Allocator, other: bool, name: []const u8, scripts: []const []const u8, boot: []const u8) Allocator.Error![]const u8 {
+    /// `other` is whether it loads its files from the other address. Only with a color does it show the
+    /// bar before the script runs, so not for who isn't signed in.
+    pub fn page(w: *const Web, a: Allocator, other: bool, color: ?[]const u8, name: []const u8, scripts: []const []const u8, boot: []const u8) Allocator.Error![]const u8 {
         const l = w.shown(other);
-        var p: std.ArrayList(u8) = try .initCapacity(a, l.parts[0].len + l.parts[1].len + l.parts[2].len + l.parts[3].len + boot.len + 1024);
-        try p.appendSlice(a, l.parts[0]);
+        var p: std.ArrayList(u8) = try .initCapacity(a, boot.len + 8192);
+        try p.appendSlice(a, l.parts.color);
+        try p.appendSlice(a, color orelse "blue");
+        try p.appendSlice(a, l.parts.title);
         if (name.len > 0) {
             try escape(a, &p, name);
             try p.appendSlice(a, " · ");
         }
-        try p.appendSlice(a, l.parts[1]);
+        try p.appendSlice(a, l.parts.head);
         try p.print(a, "<link rel=\"preload\" as=\"font\" type=\"font/woff2\" crossorigin href=\"{s}\">", .{if (l.assets.get("figtree-latin-wght-normal.woff2")) |f| f.at else ""});
         for (scripts) |s| if (l.assets.get(s)) |f| {
             try p.print(a, "<link rel=\"modulepreload\" crossorigin href=\"{s}\"", .{f.at});
             if (f.sum) |sum| try p.print(a, " integrity=\"{s}\"", .{sum});
             try p.append(a, '>');
         };
-        try p.appendSlice(a, l.parts[2]);
+        try p.appendSlice(a, l.parts.app);
+        if (color != null) try p.appendSlice(a, l.parts.shell);
+        try p.appendSlice(a, l.parts.data);
         // No < may end the script early.
         var rest = boot;
         while (std.mem.findAny(u8, rest, "<>&")) |i| {
@@ -138,7 +160,7 @@ pub const Web = struct {
             rest = rest[i + 1 ..];
         }
         try p.appendSlice(a, rest);
-        try p.appendSlice(a, l.parts[3]);
+        try p.appendSlice(a, l.parts.rest);
         return p.items;
     }
 

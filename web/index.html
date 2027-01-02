@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-c="blue">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -13,10 +13,14 @@
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" data-theme-color="light">
 <meta name="theme-color" content="#1c1f25" media="(prefers-color-scheme: dark)" data-theme-color="dark">
 <script>{const t=document.documentElement.dataset.theme=localStorage.getItem('theme')||'system';if(t!='system')for(const m of document.querySelectorAll('[data-theme-color]'))m.media=m.dataset.themeColor==t?'all':'not all'}addEventListener('beforeinstallprompt',e=>{e.preventDefault();window.offer=e})</script>
+<style>@import "./src/shell.css";</style>
 <!--head-->
 </head>
 <body>
-<div id="app"></div>
+<!-- The server leaves out what is in #app for who isn't signed in. Safari shows nothing of it before style.css is there,
+     unless it has an image of more than 32 by 32 pixels. -->
+<div id="app"><div class="kb"><header class="top"><a class="home"><svg class="logo pale" width="26" height="26" viewBox="108 125 1010 1010" aria-hidden="true"><path fill-rule="evenodd" d="M492 498C490 336 605 189 762 189C860 189 933 238 984 322C1000 328 1081 361 1088 364C1097 369 1104 376 1104 387C1104 397 1099 402 1093 407C1086 414 1045 438 1032 448C1007 466 992 489 992 520C992 560 993 600 993 640C993 727 982 806 935 880C864 994 715 1071 583 1071C467 1071 355 1008 297 881C344 904 381 917 435 917C556 917 722 828 722 691C722 626 679 574 622 548C582 529 534 516 492 498ZM783.9 374.6a50.2 50.2 0 1 0 100.4 0a50.2 50.2 0 1 0 -100.4 0Z"/><path d="M247 426C273 426 294 433 318 444C375 473 418 499 480 526C521 543 576 559 609 575C655 596 692 638 692 690C692 804 548 887 435 887C257 887 122 690 122 557C122 484 177 426 247 426Z"/></svg></a></header><div class="held gone"></div><img class="large" alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'/%3E"></div><!--/app--></div>
+<!--styles-->
 <noscript>Boardie needs JavaScript.</noscript>
 <script type="application/json" id="boot">{"session":{"state":"signed-out"},"seq":0}</script>
 <script type="module" src="/src/main.tsx"></script>

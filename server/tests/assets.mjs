@@ -34,6 +34,8 @@ function page(session, cdn) {
     `<link rel="preload" as="font" type="font/woff2" crossorigin href="/${font}">` +
     `<link rel="modulepreload" crossorigin href="/${pages}">`
   let text = built('index.html').toString().replace('<!--head-->', preload)
+    // What shows before the script runs is only for who is signed in.
+    .replace(/(?<=id="app">).*?<!--\/app-->/s, '')
     .replace(/id="boot">.*?<\/script>/, () => `id="boot">${JSON.stringify({ session, seq: 0 })}</script>`)
   if (cdn) {
     const integrity = Object.fromEntries(files.filter(f => f.endsWith('.js')).map(f => [at + '/' + f, sums.get(f)]))
@@ -42,9 +44,9 @@ function page(session, cdn) {
     text = text.replace('<title>', imports + fallback + '<title>')
       .replace(/="\/(assets\/[^"]+)"/g, (_, f) => `="${at}/${f}"` + (f === font ? '' : ` integrity="${sums.get(f)}"`))
   }
-  const hashes = [...text.matchAll(/<script(?: type="importmap")?>(.*?)<\/script>/gs)].map(m => `'${sum('sha256', m[1])}'`)
+  const inline = (pattern) => [...text.matchAll(pattern)].map(m => `'${sum('sha256', m[1])}'`).join(' ')
   const sources = "'self'" + (cdn ? ' ' + at + '/assets/' : '')
-  const policy = `default-src 'none'; script-src ${sources} ${hashes.join(' ')}; style-src ${sources}; font-src ${sources}; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`
+  const policy = `default-src 'none'; script-src ${sources} ${inline(/<script(?: type="importmap")?>(.*?)<\/script>/gs)}; style-src ${sources} ${inline(/<style>(.*?)<\/style>/gs)}; font-src ${sources}; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`
   return { status: 200, cache: 'no-store', policy, text }
 }
 

@@ -86,7 +86,7 @@ feature does isn't design. If the reason for it isn't obvious, it gets a record 
   always there, so nothing moves.
 - Shadows are soft and tinted by the board. Only what floats has a strong one:
   a dialog, a menu, a message, a card being dragged.
-- Colors are variables at the top of `web/src/style.css`, each with a light and
+- Colors are variables at the top of `web/src/style.css`, and those of boards in `web/src/shell.css`, each with a light and
   a dark value. Use those before adding one.
 
 | Variable | For |
@@ -244,6 +244,10 @@ sharp corner on the faces in comments was tried and dropped.
 - ★ What the page still gets from the API by itself, such as a number in the bar, has a light
   loading sign too. It is the small ring, where the answer will be, so that nothing looks
   missing or changes without a reason.
+- ★ A page is never empty while the app loads. Its background, in the color of the board, and the bar
+  with the bird are there at once, each in its place. The bird is pale until the app is there, and then
+  the page fades in, both in 200 ms. Who isn't signed in only sees the background, because there is
+  no bar before signing in.
 - The loading state is a small ring. It only appears after a quarter of a
   second, so a fast answer doesn't flicker.
 - The success state is a green tick that fades after a second. When the result

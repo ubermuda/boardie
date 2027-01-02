@@ -102,8 +102,21 @@ const lighter: Plugin = {
       for (const part of Object.values(bundle)) {
         const short = (text: string) => text.replace(/--lightningcss-(l|d)(ight|ark)/g, '--$1')
         if (part.type === 'chunk') part.code = short(part.code)
-        else if (part.fileName.endsWith('.css')) part.source = short(String(part.source))
+        else if (/\.(css|html)$/.test(part.fileName)) part.source = short(String(part.source))
       }
+    },
+  },
+}
+
+/** Puts the styles after what index.html shows by itself. In the head, the browser would show nothing before they are there. */
+const shell: Plugin = {
+  name: 'shell',
+  transformIndexHtml: {
+    order: 'post',
+    handler(html) {
+      const link = /\s*<link rel="stylesheet"[^>]*>/.exec(html)?.[0]
+      if (link) html = html.replace(link, '').replace('<!--styles-->', link.trim())
+      return html.replace(/<!-- [^]*?-->\n/g, '')
     },
   },
 }
@@ -138,7 +151,7 @@ const bird: Plugin = {
 
 // The Go server embeds the result.
 export default defineConfig({
-  plugins: [lighter, font, bird],
+  plugins: [lighter, shell, font, bird],
   // The tests use it as it is shipped.
   test: { server: { deps: { inline: ['marked'] } } },
   build: { outDir: '../internal/web/dist', emptyOutDir: true, target: 'es2023', assetsInlineLimit: 0, modulePreload: false },

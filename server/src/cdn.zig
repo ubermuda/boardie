@@ -175,8 +175,8 @@ test Watch {
     try t.expect(try Watch.differs(&r, .{ .status = 200, .body = own[1..], .allows = "*" }, own, url) != null);
 
     const w: web.Web = try .init(a, url, at);
-    const mine = try w.page(a, false, "", &.{"settings.js"}, "{}");
-    const other = try w.page(a, true, "", &.{"settings.js"}, "{}");
+    const mine = try w.page(a, false, null, "", &.{"settings.js"}, "{}");
+    const other = try w.page(a, true, "plum", "", &.{"settings.js"}, "{}");
     try t.expect(std.mem.find(u8, mine, at) == null and std.mem.find(u8, w.policy(false), at) == null);
     try t.expect(std.mem.find(u8, other, "=\"/assets/") == null);
     try t.expect(std.mem.find(u8, other, try r.print("src=\"{s}/{s}\" integrity=\"sha384-", .{ at, main })) != null);

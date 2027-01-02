@@ -2128,19 +2128,26 @@ pub const Boards = struct {
     /// It goes away by itself, and once they did what it is about.
     pub fn working(b: *Boards, r: R, a: Actor, name: []const u8, on: signs.On, seconds: i64) E!void {
         if (seconds < 0 or seconds > signs.most) return r.fail(422, "Say for how long, up to 30 minutes.", .{});
-        const usual: i64 = if (a.automated()) 300 else switch (on) {
-            .thinking => 300,
+        const usual: i64 = if (a.automated()) signs.usual else switch (on) {
+            .thinking, .card => signs.usual,
             .comment => 15,
             .description => 120,
         };
-        try b.signs.show(r, try b.checkCard(r, a, name), a.ref(), on, if (seconds > 0) seconds else usual);
+        const x = try b.checkCard(r, a, name);
+        if (on == .card) {
+            if (!a.automated()) return r.fail(422, "Only agents and scripts can show that they are working on a whole card.", .{});
+            const theirs = if (x.assignee) |to| to.same(a.ref()) else false;
+            if (!theirs) return r.fail(409, "This card isn’t assigned to you. If it is yours to do, assign it to “me” first. Otherwise show what you do there: thinking, comment, or description.", .{});
+        }
+        try b.signs.show(r, x, a.ref(), on, if (seconds > 0) seconds else usual);
     }
 
-    pub fn doneWorking(b: *Boards, r: R, a: Actor, name: []const u8) E!void {
+    /// Ends one thing that the actor shows on a card, or all without it.
+    pub fn doneWorking(b: *Boards, r: R, a: Actor, name: []const u8, on: ?signs.On) E!void {
         try a.mayChange(r);
         const c = try b.db.read(r);
         defer b.db.done(r, c);
-        b.signs.stop(r.io, (try findCard(c, r, a, name)).id, a.agent orelse a.person);
+        b.signs.stop(r.io, (try findCard(c, r, a, name)).id, a.agent orelse a.person, on);
     }
 
     /// A card, unless it can't be changed.

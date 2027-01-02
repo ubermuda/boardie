@@ -9,17 +9,27 @@ const rules = @import("rules.zig");
 const live = @import("live.zig");
 const Allocator = std.mem.Allocator;
 
-pub const On = enum { thinking, comment, description };
+pub const On = enum {
+    thinking,
+    comment,
+    description,
+    /// An agent or script works on the card that it has. The others are about what comes next, and end with
+    /// that. This one is for the whole job, and is shown next to one of them.
+    card,
+};
+
+/// How long an agent's sign stays without saying for how long, in seconds.
+pub const usual = 300;
 
 /// The longest that a sign stays without being shown again, in seconds.
 pub const most = 1800;
 /// How long the end of a sign is kept, in ms. A stream that is further behind than this has to start again.
 const kept = 60_000;
 
-const Key = [72]u8;
+const Key = [73]u8;
 
-fn keyOf(card: m.Id, who: m.Id) Key {
-    return card[0..36].* ++ who[0..36].*;
+fn keyOf(card: m.Id, who: m.Id, on: On) Key {
+    return card[0..36].* ++ who[0..36].* ++ [1]u8{@intFromBool(on == .card)};
 }
 
 const Sign = struct {
@@ -44,8 +54,9 @@ const Sign = struct {
 
     fn print(s: *const Sign, gpa: Allocator, out: *std.ArrayList(u8), ended: bool) Allocator.Error!void {
         const head = "event: working\ndata: ";
-        const tail = if (ended) "}" else switch (s.on) {
-            inline else => |on| ",\"on\":\"" ++ @tagName(on) ++ "\"}",
+        const tail = switch (s.on) {
+            .card => if (ended) ",\"on\":\"card\",\"ended\":true}" else ",\"on\":\"card\"}",
+            inline else => |on| if (ended) "}" else ",\"on\":\"" ++ @tagName(on) ++ "\"}",
         };
         try out.print(gpa, "{x}\r\n" ++ head ++ "{s}{s}\n\n\r\n", .{ head.len + s.text.len + tail.len + 2, s.text, tail });
     }
@@ -58,6 +69,8 @@ pub const Happened = struct {
     who: m.Id,
     card: m.Id,
     board: m.Id,
+    /// Who a card was given to, or empty.
+    to: m.Id = "",
     /// Whose access to the board changed, who was removed, and agents that can't change anything any more.
     others: []const m.Id = &.{},
 
@@ -71,7 +84,7 @@ pub const Happened = struct {
             } else true else eql(u8, c.kind, "member");
             if (over) try others.append(a, c.id);
         }
-        return .{ .type = e.type, .at = e.at, .who = e.actor.agentId orelse e.actor.personId orelse "", .card = e.cardId orelse "", .board = e.boardId orelse "", .others = others.items };
+        return .{ .type = e.type, .at = e.at, .who = e.actor.agentId orelse e.actor.personId orelse "", .card = e.cardId orelse "", .board = e.boardId orelse "", .to = if (e.assignee) |to| to.key() else "", .others = others.items };
     }
 
     /// Whether what somebody was busy with is there, or they may not be on the card any more.
@@ -81,12 +94,15 @@ pub const Happened = struct {
         const board = eql(u8, h.board, &s.board);
         if (eql(u8, h.type, "board.archived") or eql(u8, h.type, "board.deleted")) return board;
         if (h.board.len == 0 or board) for (h.others) |id| if (eql(u8, id, &s.person) or eql(u8, id, &s.who)) return true;
+        // Nothing that is done on the card ends that somebody works on it, only that it isn't theirs any more.
+        if (s.on == .card) return card and (eql(u8, h.type, "card.assigned") and !eql(u8, h.to, &s.who) or eql(u8, h.type, "card.moved") and !board);
         // Another change may have been under way when the sign was shown for what comes next.
         if (!card or !eql(u8, h.who, &s.who) or s.since.us > h.at.us) return false;
         return switch (s.on) {
             .thinking => true,
             .comment => eql(u8, h.type, "comment.created"),
             .description => eql(u8, h.type, "card.updated"),
+            .card => unreachable,
         };
     }
 };
@@ -117,7 +133,8 @@ pub const Signs = struct {
         const person = who.personId.?;
         const id = who.agentId orelse person;
         const until = now(r.io) + seconds * 1000;
-        const found = try x.by_key.getOrPut(x.gpa, keyOf(card.id, id));
+        if (on != .card) x.renew(r.io, card.id, id);
+        const found = try x.by_key.getOrPut(x.gpa, keyOf(card.id, id, on));
         if (found.found_existing) {
             const s = found.value_ptr.*;
             s.since = r.now();
@@ -141,6 +158,13 @@ pub const Signs = struct {
         x.count.store(n, .release);
         x.wake(until);
         x.hub.ring();
+    }
+
+    /// Whoever does something on a card still works on it. The time they asked for doesn't get shorter.
+    fn renew(x: *Signs, io: Io, card: m.Id, who: m.Id) void {
+        if (card.len < 36 or who.len < 36) return;
+        const s = x.by_key.get(keyOf(card, who, .card)) orelse return;
+        if (!s.ended) s.until = @max(s.until, now(io) + usual * 1000);
     }
 
     fn wake(x: *Signs, at: i64) void {
@@ -178,22 +202,24 @@ pub const Signs = struct {
         x.sort();
     }
 
-    pub fn stop(x: *Signs, io: Io, card: m.Id, who: m.Id) void {
+    /// Takes down what somebody shows on a card: one thing, or all without it.
+    pub fn stop(x: *Signs, io: Io, card: m.Id, who: m.Id, on: ?On) void {
         x.lock.lockUncancelable(io);
         defer x.lock.unlock(io);
-        const key = keyOf(card, who);
-        x.end(io, &key, struct {
-            fn fits(k: *const Key, s: *const Sign) bool {
-                return eql(u8, k[0..36], &s.card) and eql(u8, k[36..], &s.who);
+        const Which = struct { card: m.Id, who: m.Id, on: ?On };
+        x.end(io, Which{ .card = card, .who = who, .on = on }, struct {
+            fn fits(w: Which, s: *const Sign) bool {
+                return eql(u8, w.card, &s.card) and eql(u8, w.who, &s.who) and (w.on == null or w.on == s.on);
             }
         }.fits);
     }
 
-    /// Takes signs down because of what happened.
+    /// Takes signs down because of what happened, or keeps them up for longer.
     pub fn heard(x: *Signs, io: Io, h: Happened) void {
         x.lock.lockUncancelable(io);
         defer x.lock.unlock(io);
         x.end(io, h, Happened.ends);
+        x.renew(io, h.card, h.who);
     }
 
     /// Ends the signs whose time is over, and forgets those that ended a while ago.
@@ -206,7 +232,7 @@ pub const Signs = struct {
         for (x.all.items) |s| {
             if (s.ended and s.until <= time) {
                 x.forgotten = @max(x.forgotten, s.last);
-                std.debug.assert(x.by_key.remove(keyOf(&s.card, &s.who)));
+                std.debug.assert(x.by_key.remove(keyOf(&s.card, &s.who, s.on)));
                 x.gpa.free(s.text);
                 x.gpa.free(s.people);
                 x.gpa.destroy(s);
@@ -342,7 +368,7 @@ test "signs" {
     try hears(&x, &sam, &.{"\"on\":\"comment\""});
     try x.show(&r, card, linda, .comment, 15);
     try hears(&x, &sam, &.{});
-    x.stop(t.io, id(1), id(4));
+    x.stop(t.io, id(1), id(4), null);
     try hears(&x, &sam, &.{"\"}}"});
     // An end is nothing to whoever never heard of the sign.
     var late: Signs.Reader = .{ .who = id(3), .person = id(3), .boards = on, .board = "" };
@@ -371,7 +397,7 @@ test "signs" {
     sam.boards.upto = 0;
     try x.show(&r, card, linda, .comment, 15);
     try hears(&x, &sam, &.{});
-    x.stop(t.io, id(5), id(4));
+    x.stop(t.io, id(5), id(4), null);
     try hears(&x, &sam, &.{});
     try x.show(&r, card, linda, .comment, 15);
     const from, const upto = .{ sam.after, x.count.load(.acquire) };
@@ -379,7 +405,40 @@ test "signs" {
     try t.expectEqual(0, (try x.changed(&r, upto, upto)).len);
     try x.seenBy(t.io, id(2), &.{ id(4), id(3) }, from, upto);
     try hears(&x, &sam, &.{id(5)});
-    x.stop(t.io, id(5), id(4));
+    x.stop(t.io, id(5), id(4), null);
+    // Somebody who works on a card shows that next to what they do there, and it stays when that is done.
+    sam.boards.upto = 1000;
+    try hears(&x, &sam, &.{id(5)});
+    try x.show(&r, card, linda, .card, 1);
+    try x.show(&r, card, linda, .thinking, 15);
+    try hears(&x, &sam, &.{ "\"on\":\"card\"}", "thinking" });
+    const ring = x.by_key.get(keyOf(id(5), id(4), .card)).?;
+    try t.expect(ring.until > Signs.now(t.io) + 200_000);
+    ring.until = 0;
+    x.heard(t.io, .{ .type = "comment.created", .at = r.now(), .who = id(4), .card = id(5), .board = id(2) });
+    try t.expect(ring.until > Signs.now(t.io) + 200_000);
+    try hears(&x, &sam, &.{"\"}}"});
+    ring.until = 0;
+    for ([_]Happened{
+        .{ .type = "comment.created", .at = r.now(), .who = id(3), .card = id(5), .board = id(2) },
+        .{ .type = "card.assigned", .at = r.now(), .who = id(3), .card = id(5), .board = id(2), .to = id(4) },
+        .{ .type = "card.moved", .at = r.now(), .who = id(3), .card = id(5), .board = id(2) },
+    }) |h| x.heard(t.io, h);
+    try t.expectEqual(0, ring.until);
+    try hears(&x, &sam, &.{});
+    x.stop(t.io, id(5), id(4), .thinking);
+    try t.expect(!ring.ended);
+    for ([_]Happened{
+        .{ .type = "card.assigned", .at = r.now(), .who = id(3), .card = id(5), .board = id(2), .to = id(3) },
+        .{ .type = "card.moved", .at = r.now(), .who = id(4), .card = id(5), .board = id(6) },
+    }) |h| {
+        x.heard(t.io, h);
+        try hears(&x, &sam, &.{"\"on\":\"card\",\"ended\":true}"});
+        try x.show(&r, card, linda, .card, 15);
+        try hears(&x, &sam, &.{"\"on\":\"card\"}"});
+    }
+    x.stop(t.io, id(5), id(4), null);
+    try hears(&x, &sam, &.{"ended"});
     // The ends are forgotten, and whoever missed them starts again.
     for (x.all.items) |s| s.until = 0;
     x.due.store(0, .release);

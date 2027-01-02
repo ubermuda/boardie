@@ -3,6 +3,7 @@ import { Component, type JSX } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { signal, useComputed } from '@preact/signals'
 import { Clock, Eye, ListFilter } from 'lucide'
+import { find } from './app'
 import { archiveCard, createCard, createList, moveCard, renameCard, updateList } from './actions'
 import { cardContext, cardMenu, held, menuAt } from './cardmenu'
 import { daysTo } from './due'
@@ -13,6 +14,7 @@ import { isTyping, letters } from './keyboard'
 import { Cards, Name, Panel, Row } from './lists'
 import { colorOf } from './labels'
 import { byPosition, canEdit, expectCard, filter, openView, showing, loadAgents, loadBoard, loadOlder, opened, shownAgents, role, run, shownBoard, states, touched, type ShownBoard, type Touch, until } from './store'
+import { phone } from './theme'
 import { toast } from './toast'
 import type { Card, List } from './types'
 import { Act, Cog, Dots, Edit, focus, Fold, Heads, icon, later, list as names, Mark, others, plural, Plus, saving, Signs, State, Tags, useDraft, useLeave, Wait } from './ui'
@@ -306,7 +308,7 @@ function keys(e: KeyboardEvent, id: string) {
   const li = open.findIndex((l) => b.seen.get(l.id)!.some((c) => c.id === on))
   const cards = li >= 0 ? b.seen.get(open[li]!.id)! : [], i = cards.findIndex((c) => c.id === on)
   if (k === 'm' && i >= 0) { e.preventDefault(); return menuAt(cardEl(on!)!) }
-  if (k === 'f') { e.preventDefault(); sifting.value = true; return }
+  if (k === 'f') { e.preventDefault(); phone.matches ? find() : sifting.value = true; return }
   if (reads() && (e.shiftKey || !k.startsWith('arrow'))) return
   if (k === 'n' && open.length) { e.preventDefault(); menu.value = null; adding.value = (open[li] ?? open[0]!).id; return }
   if (k === 'a' && i >= 0) {

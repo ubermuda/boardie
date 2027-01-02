@@ -40,12 +40,13 @@ export const sift = { to: clear }
 const set = ([v, o]: Sifted) => { inView.value = v; own.value = o }
 if (typeof location !== 'undefined') set(kept())
 
-export function go(to: string, replace = false, through?: Walk) {
+/** `by` is what the board is filtered by there. */
+export function go(to: string, replace = false, through?: Walk, by?: Pick[]) {
   const same = together.ask(to, path.value), here = to === path.value
   if (here && (same !== 1 || !own.value)) return
   // All at once, or a view would be looked for on the board before.
   batch(() => {
-    if (same < 2) (same ? sift.to : clear)(() => set([called(to), undefined]))
+    if (same < 2) (same ? sift.to : clear)(() => set([called(to), by]))
     history[replace || here ? 'replaceState' : 'pushState']({ inApp: true, walk: through, view: inView.value, filter: own.value }, '', to)
     path.value = to
     walk.value = through

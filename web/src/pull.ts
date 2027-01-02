@@ -9,7 +9,7 @@ const enough = 64, most = 120
 const phone = matchMedia('(max-width: 680px) and (pointer: coarse)')
 let held: { page: HTMLElement; x: number; y: number; sign?: HTMLElement; far: number } | null = null
 
-const words = 'Pull down to search'
+const words = 'Pull down to search or filter'
 function put(name: string) {
   const el = document.createElement('div')
   el.className = 'pulls pull ' + name
@@ -53,7 +53,7 @@ function move(e: TouchEvent) {
   sign.style.height = far + 'px'
   sign.style.opacity = `${Math.min(1, far / enough)}`
   const go = sign.classList.toggle('go', far >= enough)
-  sign.lastChild!.textContent = go ? 'Let go to search' : words
+  sign.lastChild!.textContent = go ? 'Let go to search or filter' : words
 }
 
 function end(e: TouchEvent) {

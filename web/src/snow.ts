@@ -44,7 +44,7 @@ export function snow() {
   const piles = new Map<string, Pile>()
   const off = new AbortController()
 
-  const lists = () => [...document.querySelectorAll<HTMLElement>('[data-list], .tile')].map((el) => ({ id: el.dataset.list ?? el.getAttribute('href')!, r: el.getBoundingClientRect() }))
+  const lists = () => [...document.querySelectorAll<HTMLElement>('[data-list], .tile')].map((el) => ({ id: el.dataset.list ?? el.querySelector('a')!.getAttribute('href')!, r: el.getBoundingClientRect() }))
 
   const wide = 18 // px around a finger or the mouse
   let was: { x: number; y: number; at: number } | null = null

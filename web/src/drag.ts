@@ -111,7 +111,7 @@ function scroll(d: Hold, now: number) {
 export const makeRoom: { in?: (box: HTMLElement, held: Drag | null) => () => void } = {}
 
 /** What only boards need, see arrange.ts. It loads later. */
-export const arrange: { where?: (box: HTMLElement, x: number, y: number) => Over; move?: Move; /** The same for the views of a board. */ view?: (board: string, ...to: Parameters<Move>) => void; key?: (e: KeyboardEvent, all: { id: string; name: string }[], move?: Move) => string | undefined } = {}
+export const arrange: { where?: (box: HTMLElement, x: number, y: number, top: number) => Over; move?: Move; /** The same for the views of a board. */ view?: (board: string, ...to: Parameters<Move>) => void; key?: (e: KeyboardEvent, all: { id: string; name: string }[], move?: Move) => string | undefined } = {}
 
 /** The cards and lists that slide to their place at the moment. */
 export const slides = new WeakMap<Element, Animation>()
@@ -129,7 +129,7 @@ export function place(el: Element) {
 }
 
 function where(d: Hold): Over | null {
-  if (d.box) return arrange.where?.(d.box, d.x, d.y) ?? null
+  if (d.box) return arrange.where?.(d.box, d.x, d.y, d.y - d.oy) ?? null
   const cols = [...document.querySelectorAll<HTMLElement>('[data-list]')]
   if (d.kind === 'list') {
     let index = 0

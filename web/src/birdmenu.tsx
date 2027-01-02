@@ -32,9 +32,9 @@ export function Boards({ board, at, keys, close, leave }: { board: string | unde
     <div class="veil" onClick={(e) => { if (e.target === e.currentTarget && !dropped()) close() }}>
       <Menu under={r} label="Boards" take={keys || 'menu'} close={close}>
         {all.length > 0 && <><Ordered class="some" all={all}>{(b, at) => {
-          const early = () => { loadBoard(b.id).catch(() => {}) }, some = b.views.length > 0
-          const row = (v?: View, its?: { class: string }) => <a key={v?.id ?? b.id} {...its} class={'item' + (its?.class ?? '')} draggable={false} role="menuitem" href={v ? viewPath(b.id, v) : boardPath(b.id)} data-first={!v && b.id === next ? '' : undefined} aria-current={b.id === board && open === v?.id ? 'page' : undefined} onClick={(e) => { dropped() ? e.preventDefault() : leave() }} onPointerEnter={early} onFocus={early}>{v ? <span class="vi" data-c={b.color}><Mark /></span> : <span class="dot" data-c={b.color} />}<span class="cut">{v ? v.name : some ? 'All cards' : b.name}</span></a>
-          return some ? <div key={b.id} {...at} class={'msec' + at.class} role="group" aria-label={b.name}><div class="gh">{b.name}</div>{row()}<Views b={b}>{row}</Views></div> : row(undefined, at)
+          const early = () => { loadBoard(b.id).catch(() => {}) }
+          const row = (v?: View, its?: { class: string }) => <a key={v?.id ?? b.id} {...its} class={'item' + (v ? ' vrow' : '') + (its?.class ?? '')} draggable={false} role="menuitem" href={v ? viewPath(b.id, v) : boardPath(b.id)} data-first={!v && b.id === next ? '' : undefined} aria-current={b.id === board && open === v?.id ? 'page' : undefined} onClick={(e) => { dropped() ? e.preventDefault() : leave() }} onPointerEnter={early} onFocus={early}>{v ? <span class="vi" data-c={b.color}><Mark /></span> : <span class="dot" data-c={b.color} />}<span class="cut">{(v ?? b).name}</span></a>
+          return b.views.length ? <div key={b.id} {...at} class={'msec' + at.class} role="group" aria-label={b.name}>{row()}<Views b={b} class="views">{row}</Views></div> : row(undefined, at)
         }}</Ordered><hr /><Bar /></>}
         <button class="item" role="menuitem" onClick={() => { leave(); if (canEdit()) { newBoard.value = true; go('/') } }}><Plus />New board</button>
         <button class="item pulls" role="menuitem" onClick={() => { leave(); find() }}><Look size={16} />Search</button>

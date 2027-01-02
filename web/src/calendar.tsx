@@ -16,14 +16,17 @@ export function Calendar({ c, close }: { c: Card; close: () => void }) {
   const choose = (day: string) => { pick(day); show(month(day)) }
   // The other month is still there while this one is drawn, and slides out as it comes in.
   const box = useRef<HTMLDivElement>(null), before = useRef({ shown, page: null as Node | null, height: 0 }), to = useRef('')
-  if (before.current.shown !== shown && box.current) before.current = { ...before.current, page: box.current.firstChild!.cloneNode(true), height: box.current.offsetHeight }
+  if (before.current.shown !== shown && box.current) {
+    before.current = { ...before.current, page: box.current.firstChild!.cloneNode(true), height: box.current.offsetHeight }
+    // After a quick click, one is still sliding out. It goes first, or Preact puts the new month behind it.
+    while (box.current.children[1]) box.current.lastChild!.remove()
+  }
   useLayoutEffect(() => {
     const el = box.current!, { page, height, shown: from } = before.current, way = from < shown ? 100 : -100, how = { duration: 240, easing: 'ease-out' }
     before.current = { shown, page: null, height }
     if (to.current) el.querySelector<HTMLElement>(`[data-day="${to.current}"]`)?.focus()
     to.current = ''
     if (!page || matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    while (el.children[1]) el.lastChild!.remove()
     const old = page as HTMLElement
     old.inert = true
     el.append(old)

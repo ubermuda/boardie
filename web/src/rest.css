@@ -101,6 +101,7 @@
 /* The face, the name, and at the right what can be done are on one line, and the text is under it. */
 .cm { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 6px 10px; align-items: center } .cm > div { display: contents } .cm > div > :not(.cmh, .cma) { grid-column: 1 / -1 } .cm > .face { width: 28px; height: 28px } .cm > .face :is(i, img) { width: 17px; height: 17px } .cm + .cm { margin-top: 18px } .cm > .who { font-size: 12px } .warn { color: var(--bad); font-weight: 600; margin-bottom: 10px }
 /* A ring around the face of an agent that works on its card. It lies outside the face, and takes no space.
-   Breathing is a filter that stops where it is, so that the ring fades out from there. */
-.to > .auto { position: relative } .to > .auto::after { content: ''; position: absolute; inset: -4px; border: 2px solid light-dark(oklch(.6 .15 var(--h)), oklch(.78 .12 var(--h))); border-radius: 50%; opacity: 0; transition: opacity .4s ease-out; pointer-events: none } .works > .auto::after { opacity: 1 }
-@media (prefers-reduced-motion: no-preference) { .to > .auto::after { animation: breathe 2.8s ease-in-out infinite paused } .works > .auto::after { animation-play-state: running } @keyframes breathe { 50% { filter: opacity(.35) } } }
+   Its color fades in and out, and its opacity always breathes, also while it is hidden: WebKit, so every
+   iPhone, can leave an animation standing still that starts, or goes on, together with a fade. */
+.to > .auto { position: relative } .to > .auto::after { content: ''; position: absolute; inset: -4px; visibility: hidden; border: 2px solid #0000; border-radius: 50%; transition: border-color .4s ease-out, visibility .4s; pointer-events: none } .works > .auto::after { visibility: visible; border-color: light-dark(oklch(.6 .15 var(--h)), oklch(.78 .12 var(--h))) }
+@media (prefers-reduced-motion: no-preference) { .to > .auto::after { animation: breathe 2.8s ease-in-out infinite } @keyframes breathe { 50% { opacity: .35 } } }

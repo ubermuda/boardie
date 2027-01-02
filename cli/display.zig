@@ -86,6 +86,18 @@ pub fn labels(v: V) !void {
     for (c.list(v)) |l| try t.add(&.{ str(l, "name"), str(l, "color"), count(num(l, "cards"), "card"), try strings(rows(l, "values")) });
     try t.print();
 }
+/// The views of a board in the list of boards.
+pub fn views(b: V) !void {
+    if (c.json) return c.print(field(b, "views"));
+    if (rows(b, "views").len == 0) return line("This board has no views.", .{});
+    var t = Table{};
+    for (rows(b, "views")) |v| {
+        var n: i64 = 0;
+        for (rows(v, "cardsPerList")) |x| n += x.integer;
+        try t.add(&.{ str(v, "name"), count(n, "card"), cat(&.{ api.url, "/b/", str(b, "code"), "/", api.escape(str(v, "slug")) }) });
+    }
+    try t.print();
+}
 pub fn boards(v: V) !void {
     if (c.json) return c.print(v);
     if (c.list(v).len == 0) return line("There are no boards yet.", .{});

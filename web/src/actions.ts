@@ -2,9 +2,9 @@
 // shows at once, and what the server is asked to save.
 import { ApiError, call, Unreachable } from './api'
 import { sorted } from './labels'
-import { canEdit, change, imagine, loadBoard, problem, session, shownAgents, shownBoard, shownBoards, shownCard, type Edit } from './store'
+import { canEdit, change, filter, showing, imagine, loadBoard, problem, session, shownAgents, shownBoard, shownBoards, shownCard, type Edit } from './store'
 import { given, keyOf } from './filters'
-import { filter, showing, staying } from './router'
+import { staying } from './router'
 import { toast } from './toast'
 import type { ActorRef, Agent, Attachment, Board, Card, Item, List, Member } from './types'
 
@@ -55,7 +55,7 @@ export const listColors = ['none', 'sky', 'lime', 'amber', 'rose', 'lilac'] as c
 export function createBoard(name: string, refused: () => void): string {
   const id = newId(), listIds = [newId(), newId(), newId()], names = ['To do', 'Doing', 'Done']
   const color = boardColors[(shownBoards.peek()?.length ?? 0) % boardColors.length]!
-  const b: Board = { id, code: '', name, color, createdAt: now(), cardFront: '-description checklist comments -attachments due', dueSoon: 7, labels: [], labelPlace: 'under' }
+  const b: Board = { id, code: '', name, color, createdAt: now(), cardFront: '-description checklist comments -attachments due', dueSoon: 7, labels: [], labelPlace: 'under', views: [] }
   let last = ''
   const alone = { role: 'admin' as const, people: [{ ...session.peek().person!, role: 'admin' as const }] }
   const undo = imagine({

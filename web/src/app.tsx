@@ -9,8 +9,8 @@ import { command, isShortcut, layers } from './keyboard'
 import { InHand } from './order'
 import { Me } from './me'
 import { dismiss, fresh, lines, opened, recent, show, watch } from './recap'
-import { filter, fromCli, path, rename } from './router'
-import { boardPath, cardPath, hasNotes, here, installed, isCard, isID, loadBoard, loadCard, online, run, session, settled, shownBoard, until } from './store'
+import { fromCli, path, rename } from './router'
+import { cardPath, changes, hasNotes, here, installed, isCard, isID, loadBoard, loadCard, online, openPath, openView, run, session, settled, shownBoard, until } from './store'
 import { season, seasonal, snowing, toggleSnow } from './seasons'
 import { Switcher, Waiting } from './switcher'
 import { edge } from './theme'
@@ -22,16 +22,16 @@ const CardDialog = later(() => import('./rest').then((m) => m.CardDialog))
 const Archive = later(() => import('./rest').then((m) => m.ArchiveScreen))
 const FilterLine = later(() => import('./rest').then((m) => m.FilterLine))
 const ForYou = later(() => import('./rest').then((m) => m.ForYou))
-const Settings = later(() => import('./pages').then((m) => m.SettingsScreen))
+const Settings = later(() => import('./pages').then((m) => m.SettingsScreen), () => <main class="lists"><Wait /></main>)
 const RecapList = later(() => import('./rest').then((m) => m.RecapList))
 const Search = later(() => import('./rest').then((m) => m.Search))
 const Shortcuts = later(() => import('./rest').then((m) => m.Shortcuts))
 const WhatsNew = later(() => import('./rest').then((m) => m.WhatsNew))
 const Gate = later(() => import('./pages').then((m) => m.Gate))
 
-/** Gets the rest of the app while nothing else is going on. */
+/** Gets the rest of the app while nothing else is going on. The settings only come once the pointer is on the way to them. */
 export function preload() {
-  const go = () => { for (const part of [CardDialog, Search, Archive, ForYou, Settings, RecapList]) part.preload() }
+  const go = () => { for (const part of [CardDialog, Search, Archive, ForYou, RecapList]) part.preload() }
   'requestIdleCallback' in window ? requestIdleCallback(go) : setTimeout(go, 300)
 }
 
@@ -41,17 +41,17 @@ export function App() {
   const closed = s.state !== 'open' || s.askLocal || !s.person?.named || s.terms?.changed || kind === 'sign-in' && !!fromCli || /^(reset|approve|join|waiting)$/.test(kind ?? '')
   // An address has the short code. From here on it is the ID.
   const { ref, card, board } = here.value
-  const at = closed ? undefined : card && board ? cardPath(card) : board ? boardPath(board) : undefined
+  const at = closed ? undefined : card && board ? cardPath(card) : board ? openPath(board) : undefined
   // The code of something new comes a moment later, and an old one is replaced.
   // So has a board its filter.
-  const by = card ? undefined : filter.value
-  useLayoutEffect(() => { if (at) rename(at, !card) }, [at, ref, by])
-  const shown = board ? shownBoard(board).value?.board : undefined
+  const by = card ? undefined : changes.value
+  useLayoutEffect(() => { if (at) rename(at, by) }, [at, ref, by])
+  const shown = board ? shownBoard(board).value?.board : undefined, view = openView.value && openView.value.name + ' · '
   useLayoutEffect(() => {
     document.documentElement.dataset.c = shown?.color ?? 'blue'
-    document.title = shown && !closed ? `${shown.name} · Boardie` : 'Boardie'
+    document.title = shown && !closed ? `${view ?? ''}${shown.name} · Boardie` : 'Boardie'
     edge(!closed)
-  }, [shown?.color, shown?.name, closed])
+  }, [shown?.color, shown?.name, view, closed])
   // Search waits under a card that was opened from it, and doesn't come along to another page.
   useLayoutEffect(() => { if (path.value !== finding.peek() && !(ref && isCard(ref))) finding.value = null }, [path.value])
   useEffect(() => watch(closed ? undefined : board), [closed, board])

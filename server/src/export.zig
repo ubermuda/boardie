@@ -472,8 +472,12 @@ const Card = struct {
 
 fn startText(a: Allocator, b: boards.Whole) Allocator.Error![]const u8 {
     var people: std.ArrayList(u8) = .empty;
+    var saved: std.ArrayList(u8) = .empty;
+    // board.json has what they filter by.
+    for (std.json.parseFromSliceLeaky([]const m.View, a, b.board.views.text, .{}) catch &.{}, 0..) |v, i| try saved.print(a, "{s}{s}", .{ if (i > 0) ", " else "Views: ", v.name });
+    if (saved.items.len > 0) try saved.append(a, '\n');
     for (b.people, 0..) |p, i| try people.print(a, "{s}{s}", .{ if (i > 0) ", " else "", p.name });
-    return std.fmt.allocPrint(a, "# {s}\n\n{s}On this board: {s}\n", .{ try rules.joined(a, b.board.name), try archived(a, b.board.archivedAt), try rules.joined(a, people.items) });
+    return std.fmt.allocPrint(a, "# {s}\n\n{s}On this board: {s}\n{s}", .{ try rules.joined(a, b.board.name), try archived(a, b.board.archivedAt), try rules.joined(a, people.items), saved.items });
 }
 
 fn cardText(a: Allocator, c: boards.WholeCard, files: []const Attached) Allocator.Error![]const u8 {

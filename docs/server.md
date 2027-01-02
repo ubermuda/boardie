@@ -146,6 +146,7 @@ The rest is in the server's `src` directory:
 - `files.zig`: attachments in a folder or S3.
 - `storage.zig`: how much a team may store, added up in memory.
 - `beta.zig`: everything that only a hosted beta needs. The rest only knows it as a `Door`, as in Go.
+- `views.zig`: filters with a name, and which cards they have. `web/src/filters.ts` has the same rules.
 - `gravatar.zig`: the picture that somebody keeps at Gravatar.
 - `mail.zig`: writes the emails.
 - `reference.zig`: serves the hand-edited API description and checks its calls against the route enum.

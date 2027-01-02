@@ -111,7 +111,7 @@ function scroll(d: Hold, now: number) {
 export const makeRoom: { in?: (box: HTMLElement, held: Drag | null) => () => void } = {}
 
 /** What only boards need, see arrange.ts. It loads later. */
-export const arrange: { where?: (box: HTMLElement, x: number, y: number) => Over; move?: Move; key?: (e: KeyboardEvent, all: { id: string; name: string }[], move?: Move) => string | undefined } = {}
+export const arrange: { where?: (box: HTMLElement, x: number, y: number) => Over; move?: Move; /** The same for the views of a board. */ view?: (board: string, ...to: Parameters<Move>) => void; key?: (e: KeyboardEvent, all: { id: string; name: string }[], move?: Move) => string | undefined } = {}
 
 /** The cards and lists that slide to their place at the moment. */
 export const slides = new WeakMap<Element, Animation>()

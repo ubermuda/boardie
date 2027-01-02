@@ -5,6 +5,7 @@ const Io = std.Io;
 const m = @import("model.zig");
 const rules = @import("rules.zig");
 const db = @import("db.zig");
+const views = @import("views.zig");
 const Query = @import("search.zig").Query;
 
 pub const Connection = db.Connection;
@@ -114,7 +115,7 @@ pub fn insertEvent(c: C, r: R, owner: Id, seq: i64, payload: []const u8, at: m.T
 pub fn teamText(c: C, r: R, owner: Id, more: i64) E!i64 {
     const on_card = " JOIN cards c ON c.id = x.card_id JOIN boards b ON b.id = c.board_id WHERE b.owner_id = ?1";
     const parts = [_][2][:0]const u8{
-        .{ "octet_length(x.name) + octet_length(x.labels)", "boards x WHERE x.owner_id = ?1" },
+        .{ "octet_length(x.name) + octet_length(x.labels) + octet_length(x.views)", "boards x WHERE x.owner_id = ?1" },
         .{ "octet_length(x.code)", "board_codes x WHERE x.owner_id = ?1" },
         .{ "octet_length(x.name)", "lists x JOIN boards b ON b.id = x.board_id WHERE b.owner_id = ?1" },
         .{ "octet_length(x.title) + octet_length(x.description) + coalesce(octet_length(x.labels), 0)", "cards x JOIN boards b ON b.id = x.board_id WHERE b.owner_id = ?1" },
@@ -302,15 +303,15 @@ pub fn removeBoardPerson(c: C, r: R, on: Id, person: Id) E!void {
 
 /// The boards of a person, in the order that they gave them. Those who can only read, can only read everywhere.
 pub fn boards(c: C, r: R, person: Id, read_only: bool) E![]m.BoardSummary {
-    const Row = struct { id: Id, code: []const u8, name: []const u8, color: []const u8, createdAt: m.Time, role: m.Role, place: i64, dueSoon: i64, cards: m.Raw };
+    const Row = struct { id: Id, code: []const u8, name: []const u8, color: []const u8, createdAt: m.Time, role: m.Role, place: i64, dueSoon: i64, views: m.Raw, cards: m.Raw };
     const rows = try c.all(r, Row, .{ .sqlite =
-        \\SELECT b.id, b.code, b.name, b.color, b.created_at, m.role, m.place, b.due_soon,
+        \\SELECT b.id, b.code, b.name, b.color, b.created_at, m.role, m.place, b.due_soon, b.views,
         \\       (SELECT json_group_array(n.cards) FROM (
         \\           SELECT (SELECT count(*) FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NULL) AS cards
         \\           FROM lists l WHERE l.board_id = b.id AND l.archived_at IS NULL ORDER BY l.position) n)
         \\FROM boards b JOIN board_people m ON m.board_id = b.id WHERE m.person_id = ?1 AND b.archived_at IS NULL ORDER BY m.place = 0, m.place, b.created_at, b.id
     , .postgres =
-        \\SELECT b.id, b.code, b.name, b.color, b.created_at, m.role, m.place, b.due_soon,
+        \\SELECT b.id, b.code, b.name, b.color, b.created_at, m.role, m.place, b.due_soon, b.views,
         \\       (SELECT coalesce(json_agg(n.cards ORDER BY n.position), '[]') FROM (
         \\           SELECT l.position, (SELECT count(*) FROM cards c WHERE c.list_id = l.id AND c.archived_at IS NULL) AS cards
         \\           FROM lists l WHERE l.board_id = b.id AND l.archived_at IS NULL) n)
@@ -321,9 +322,22 @@ pub fn boards(c: C, r: R, person: Id, read_only: bool) E![]m.BoardSummary {
     for (rows, out) |b, *o| {
         var members: std.ArrayList(m.Member) = .empty;
         for (everyone) |x| if (std.mem.eql(u8, x.board, b.id)) try members.append(r.a, x.member);
-        o.* = .{ .id = b.id, .code = b.code, .name = b.name, .color = b.color, .createdAt = b.createdAt, .role = if (read_only) .read else b.role, .people = members.items, .cardsPerList = b.cards, .place = if (b.place > 0) b.place else null, .dueSoon = b.dueSoon };
+        o.* = .{ .id = b.id, .code = b.code, .name = b.name, .color = b.color, .createdAt = b.createdAt, .role = if (read_only) .read else b.role, .people = members.items, .cardsPerList = b.cards, .place = if (b.place > 0) b.place else null, .dueSoon = b.dueSoon, .views = try views.list(r, b.views) };
     }
     return out;
+}
+
+/// Cards of a list that are the same to a view: how many, without those in the archive.
+pub const Alike = struct { board: Id, list: Id, done: bool, labels: ?m.Raw, assignee: ?Id, due: ?[]const u8, cards: i64 };
+
+/// Those on the boards of a person that have views, from left to right. An empty list has one with no cards.
+pub fn alike(c: C, r: R, person: Id) E![]Alike {
+    return c.all(r, Alike,
+        \\SELECT l.board_id, l.id, l.done, c.labels, coalesce(c.assignee_agent, c.assignee_person), c.due, count(c.id)
+        \\FROM board_people m JOIN boards b ON b.id = m.board_id JOIN lists l ON l.board_id = b.id LEFT JOIN cards c ON c.list_id = l.id AND c.archived_at IS NULL
+        \\WHERE m.person_id = ?1 AND b.views <> '[]' AND b.archived_at IS NULL AND l.archived_at IS NULL
+        \\GROUP BY l.board_id, l.id, l.done, l.position, c.labels, c.assignee_agent, c.assignee_person, c.due ORDER BY l.board_id, l.position, l.id
+    , .{person});
 }
 
 /// Says where a board is among those of a person.
@@ -335,7 +349,7 @@ pub fn placeBoard(c: C, r: R, on: Id, person: Id, place: i64) E!void {
 pub const Seen = struct { board: m.Board, role: m.Role };
 
 pub fn board(c: C, r: R, person: Id, id: Id) E!Seen {
-    return c.one(r, "board", Seen, "SELECT b.id, b.code, b.name, b.color, b.created_at, b.archived_at, b.card_front, b.due_soon, b.labels, b.label_place, m.role FROM boards b JOIN board_people m ON m.board_id = b.id WHERE m.person_id = ?1 AND b.id = ?2", .{ person, id });
+    return c.one(r, "board", Seen, "SELECT b.id, b.code, b.name, b.color, b.created_at, b.archived_at, b.card_front, b.due_soon, b.labels, b.label_place, b.views, m.role FROM boards b JOIN board_people m ON m.board_id = b.id WHERE m.person_id = ?1 AND b.id = ?2", .{ person, id });
 }
 
 pub fn boardByCode(c: C, r: R, owner: Id, code: []const u8) E!Id {
@@ -369,7 +383,7 @@ pub fn deleteBoard(c: C, r: R, id: Id) E!void {
 }
 
 pub fn updateBoard(c: C, r: R, b: m.Board) E!void {
-    _ = try c.run(r, "UPDATE boards SET code = ?2, name = ?3, color = ?4, archived_at = ?5, card_front = ?6, due_soon = ?7, labels = ?8, label_place = ?9 WHERE id = ?1", .{ b.id, b.code, b.name, b.color, b.archivedAt, b.cardFront, b.dueSoon, b.labels, b.labelPlace });
+    _ = try c.run(r, "UPDATE boards SET code = ?2, name = ?3, color = ?4, archived_at = ?5, card_front = ?6, due_soon = ?7, labels = ?8, label_place = ?9, views = ?10 WHERE id = ?1", .{ b.id, b.code, b.name, b.color, b.archivedAt, b.cardFront, b.dueSoon, b.labels, b.labelPlace, b.views });
 }
 
 // Lists

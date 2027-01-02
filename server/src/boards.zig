@@ -10,6 +10,7 @@ const signs = @import("signs.zig");
 const storage = @import("storage.zig");
 const titles = @import("outside").titles;
 const labels = @import("labels.zig");
+const views = @import("views.zig");
 const url = @import("address").url;
 const R = *rules.Request;
 const C = *store.Connection;
@@ -329,6 +330,13 @@ pub const Write = struct {
         const b = try w.enter(name);
         if (b.archivedAt != null) return w.t.r.fail(409, "This board is archived. Restore it first.", .{});
         return b;
+    }
+
+    fn saveViews(w: *Write, b: *m.Board, all: []const m.View) E!void {
+        b.views = .{ .text = try rules.json(w.t.r.a, all) };
+        try w.set("board", b.id, b.*);
+        try store.updateBoard(w.t.c, w.t.r, b.*);
+        try w.save();
     }
 
     fn homeBoard(w: *Write, id: Id) E!void {
@@ -696,6 +704,11 @@ pub const Tx = struct {
             if (renames) try w.tell("renamed the label {s} to {s}", .{ was, x.name });
             if (revalues) try w.tell("renamed the label {s}:{s} to {s}:{s}", .{ x.name, change.value.?, x.name, change.newValue.? });
             try w.set("label", b.id, change);
+            if (b.views.text.len > 2) {
+                const all = try r.a.dupe(m.View, try views.list(r, b.views));
+                try views.relabeled(r, all, change);
+                b.views = .{ .text = try rules.json(r.a, all) };
+            }
         }
         if (w.did.items.len == 0) return b;
         var kept: std.ArrayList(m.LabelColors) = .empty;
@@ -705,6 +718,113 @@ pub const Tx = struct {
         try store.updateBoard(c, r, b);
         try w.save();
         return b;
+    }
+
+    // Views
+
+    /// Saves what a board can be filtered by, under a name. Sent again, it is the same one.
+    pub fn createView(t: *Tx, board: []const u8, n: m.NewView) E!m.View {
+        const r = t.r;
+        const id = try r.orNew(n.id);
+        var w = t.begin("board.updated");
+        var b = try w.activeBoard(board);
+        var all: std.ArrayList(m.View) = .empty;
+        try all.appendSlice(r.a, try views.list(r, b.views));
+        for (all.items) |v| if (eql(u8, v.id, id)) return v;
+        if (all.items.len >= views.most) return r.fail(422, "A board can have at most {d} views.", .{views.most});
+        const name = try views.named(r, all.items, null, n.name);
+        var v: m.View = .{ .id = id, .name = name, .slug = try views.slug(r, all.items, null, name), .allLabels = n.allLabels };
+        try t.filterBy(b, &v, .{ .labels = n.labels, .people = n.people, .due = n.due });
+        try all.append(r.a, v);
+        try w.tell("created the view “{s}”", .{name});
+        try w.saveViews(&b, all.items);
+        return v;
+    }
+
+    /// Changes the name of a view, what it filters by, or its place among the others.
+    pub fn updateView(t: *Tx, board: []const u8, view: []const u8, p: m.ViewPatch) E!m.View {
+        const r = t.r;
+        try checkPlace(r, .{ .after = p.after, .first = p.first });
+        var w = t.begin("board.updated");
+        var b = try w.activeBoard(board);
+        var all: std.ArrayList(m.View) = .empty;
+        try all.appendSlice(r.a, try views.list(r, b.views));
+        const i = try views.find(r, all.items, view);
+        const was = all.items[i];
+        var v = was;
+        if (p.name) |given| {
+            v.name = try views.named(r, all.items, i, given);
+            if (!eql(u8, v.name, was.name)) {
+                v.slug = try views.slug(r, all.items, i, v.name);
+                try w.tell("renamed the view “{s}” to “{s}”", .{ was.name, v.name });
+            }
+        }
+        if (p.labels != null or p.people != null or p.due != null or p.allLabels != null) {
+            if (p.allLabels) |x| v.allLabels = x;
+            try t.filterBy(b, &v, p);
+            var same_name = was;
+            same_name.name, same_name.slug = .{ v.name, v.slug };
+            if (!eql(u8, try rules.json(r.a, same_name), try rules.json(r.a, v))) try w.tell("changed the view “{s}”", .{v.name});
+        }
+        var at = if (p.first) 0 else i;
+        if (p.after) |after| {
+            const j = try views.find(r, all.items, after);
+            at = if (j < i) j + 1 else j;
+        }
+        _ = all.orderedRemove(i);
+        try all.insert(r.a, at, v);
+        if (at == i and w.did.items.len == 0) return v;
+        try w.saveViews(&b, all.items);
+        return v;
+    }
+
+    pub fn deleteView(t: *Tx, board: []const u8, view: []const u8) E!void {
+        var w = t.begin("board.updated");
+        var b = try w.activeBoard(board);
+        var all: std.ArrayList(m.View) = .empty;
+        try all.appendSlice(t.r.a, try views.list(t.r, b.views));
+        const v = all.orderedRemove(try views.find(t.r, all.items, view));
+        try w.tell("deleted the view “{s}”", .{v.name});
+        try w.saveViews(&b, all.items);
+    }
+
+    /// Puts in a view what it is to filter by. Labels are written as on the board, and people are kept by ID.
+    fn filterBy(t: *Tx, b: m.Board, v: *m.View, p: m.ViewPatch) E!void {
+        const r = t.r;
+        const S = []const u8;
+        if (p.labels) |given| {
+            if (given.len > views.picks) return r.fail(422, "A view can have at most {d} labels.", .{views.picks});
+            const names = try labels.colors(r, b.labels);
+            const used = if (given.len > 0) try t.usedLabels(b.id) else &.{};
+            var all: std.ArrayList(S) = .empty;
+            for (given) |x| {
+                var l = try labels.read(r, x);
+                for (names) |n| {
+                    if (try labels.same(r, n.name, l.name)) l.name = n.name;
+                }
+                if (l.value) |value| for (used) |u| for (try labels.list(r, u.labels)) |y| {
+                    const other: labels.Label = .of(y);
+                    if (eql(u8, other.name, l.name) and try labels.same(r, other.value orelse "", value)) l.value = other.value;
+                };
+                const text = try l.text(r);
+                if (!among(all.items, text)) try all.append(r.a, text);
+            }
+            v.labels = all.items;
+        }
+        if (p.people) |given| {
+            if (given.len > views.picks) return r.fail(422, "A view can have at most {d} people.", .{views.picks});
+            var all: std.ArrayList(Id) = .empty;
+            for (given) |x| {
+                const small = try rules.lower(r.a, rules.trim(x));
+                // Somebody may have left, and only they can choose an agent of somebody else.
+                const id = if (eql(u8, small, views.me)) views.me else if (eql(u8, small, views.nobody)) views.nobody else try rules.parseId(r.a, x) orelse if (try t.somebody(b.id, x)) |a| a.key() else return r.fail(422, "The name of a person can’t be empty.", .{});
+                if (!among(all.items, id)) try all.append(r.a, id);
+            }
+            v.people = all.items;
+        }
+        if (p.due) |given| v.due = if (given.len == 0) &.{} else if (std.mem.allEqual(m.Due, given, given[0])) given[0..1] else &.{ .late, .soon };
+        if (v.labels.len < 2) v.allLabels = false;
+        if (v.labels.len + v.people.len + v.due.len == 0) return r.fail(422, "Say what the view filters by: labels, people, or due.", .{});
     }
 
     /// Gives a board a code. One it had before is still its own.
@@ -1679,16 +1799,53 @@ pub const Part = struct {
     comments: bool = false,
     /// Without the older cards of lists that show only their last ones. Lists that were asked for have all.
     recent: bool = false,
+    /// Only the cards of this view, also older ones.
+    view: []const u8 = "",
+    /// The day it is for whoever asks. Without it, the day in UTC.
+    today: []const u8 = "",
 };
+
+/// The ID that cards assigned to the actor have.
+fn whoIs(a: Actor) Id {
+    return a.agent orelse a.person;
+}
 
 /// How much text can be read from the cards of a board at once, in bytes.
 const max_text = 5 << 20;
+
+/// The boards of whoever asks, with how many cards each view has.
+fn summaries(c: C, r: R, a: Actor, given: []const u8) E![]m.BoardSummary {
+    const all = try store.boards(c, r, a.person, a.read_only);
+    for (all) |b| {
+        if (b.views.len > 0) break;
+    } else return all;
+    const today = if (given.len > 0) given else try views.date(r, r.now());
+    const cards = try store.alike(c, r, a.person);
+    const on = try r.a.alloc([]const []const u8, cards.len);
+    for (cards, on) |x, *l| l.* = try labels.list(r, x.labels);
+    for (all) |*b| {
+        const counted = try r.a.dupe(m.View, b.views);
+        for (counted) |*v| {
+            const f: views.Filter = try .of(r, v.*, whoIs(a), today, b.dueSoon);
+            var each: std.ArrayList(i64) = .empty;
+            var list: Id = "";
+            for (cards, on) |x, l| if (eql(u8, x.board, b.id)) {
+                if (!eql(u8, x.list, list)) try each.append(r.a, 0);
+                list = x.list;
+                if (f.fits(l, x.assignee, x.due, x.done)) each.items[each.items.len - 1] += x.cards;
+            };
+            v.cardsPerList = each.items;
+        }
+        b.views = counted;
+    }
+    return all;
+}
 
 fn readBoard(c: C, r: R, a: Actor, id: []const u8, p: Part) E!m.BoardView {
     const seen = try findBoard(c, r, a, id);
     const b = seen.board;
     var v: m.BoardView = .{ .seq = try store.lastSeq(c, r, a.owner), .board = b, .role = seen.role, .people = try store.boardPeople(c, r, b.id), .lists = try store.lists(c, r, b.id), .cards = &.{} };
-    if (p.recent and p.lists.len == 0) try readRecent(c, r, &v) else v.cards = try store.cards(c, r, b.id);
+    if (p.recent and p.lists.len == 0 and p.view.len == 0) try readRecent(c, r, &v) else v.cards = try store.cards(c, r, b.id);
     if (p.lists.len > 0) {
         var chosen: std.ArrayList(m.List) = .empty;
         for (p.lists) |name| {
@@ -1698,6 +1855,13 @@ fn readBoard(c: C, r: R, a: Actor, id: []const u8, p: Part) E!m.BoardView {
         var cards: std.ArrayList(m.Card) = .empty;
         for (v.cards) |x| if (withId(chosen.items, x.listId) != null) try cards.append(r.a, x);
         v.lists = chosen.items;
+        v.cards = cards.items;
+    }
+    if (p.view.len > 0) {
+        const all = try views.list(r, b.views);
+        const f: views.Filter = try .of(r, all[try views.find(r, all, p.view)], whoIs(a), if (p.today.len > 0) p.today else try views.date(r, r.now()), b.dueSoon);
+        var cards: std.ArrayList(m.Card) = .empty;
+        for (v.cards) |x| if (f.fits(try labels.list(r, x.labels), if (x.assignee) |to| to.key() else null, x.due, v.lists[withId(v.lists, x.listId).?].done)) try cards.append(r.a, x);
         v.cards = cards.items;
     }
     var size: i64 = 0;
@@ -1712,7 +1876,7 @@ fn readBoard(c: C, r: R, a: Actor, id: []const u8, p: Part) E!m.BoardView {
         if (p.descriptions) try descriptions.appendSlice(r.a, try store.descriptions(c, r, l.id));
         if (p.comments) try comments.appendSlice(r.a, try store.listComments(c, r, l.id));
     }
-    if (v.older != null) {
+    if (v.older != null or p.view.len > 0) {
         try onlyOn(r, m.Description, &descriptions, v.cards);
         try onlyOn(r, m.Comment, &comments, v.cards);
     }
@@ -1882,10 +2046,11 @@ pub const Boards = struct {
         r.status, r.message = .{ status, message };
     }
 
-    pub fn boards(b: *Boards, r: R, a: Actor) E![]m.BoardSummary {
+    /// today is the day it is for whoever asks. Without it, it is the day in UTC.
+    pub fn boards(b: *Boards, r: R, a: Actor, today: []const u8) E![]m.BoardSummary {
         const c = try b.db.read(r);
         defer b.db.done(r, c);
-        return store.boards(c, r, a.person, a.read_only);
+        return summaries(c, r, a, today);
     }
 
     /// Whether somebody is on any board, also an archived one.
@@ -2121,9 +2286,11 @@ pub const Boards = struct {
         defer b.db.done(r, c);
         var s: Start = .{ .seq = try store.lastSeq(c, r, a.owner) };
         if (eql(u8, path, "/")) {
-            const all = try store.boards(c, r, a.person, a.read_only);
+            const all = try summaries(c, r, a, "");
             if (all.len > 0) s.boards = all;
-        } else if (std.mem.cutPrefix(u8, path, "/b/")) |code| {
+        } else if (std.mem.cutPrefix(u8, path, "/b/")) |rest| {
+            // A view comes after the code of its board. The page finds it by itself.
+            const code = rest[0 .. std.mem.findScalar(u8, rest, '/') orelse rest.len];
             const upper = try rules.upper(r.a, code);
             if (rules.isBoardCode(upper)) {
                 s.board = try readBoard(c, r, a, code, .{ .recent = true });

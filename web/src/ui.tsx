@@ -1,3 +1,4 @@
+import { get } from './api'
 import { logos, pictures } from './faces'
 import type { ComponentChildren, FunctionComponent, Ref } from 'preact'
 import { h } from 'preact'
@@ -7,7 +8,7 @@ import { Bot, Calendar, ChevronDown, ChevronsRightLeft, Ellipsis, MessageSquare,
 import { usePages } from './cardmenu'
 import { daysTo, dueText } from './due'
 import { split } from './labels'
-import { canEdit, mine, session, states } from './store'
+import { canEdit, mine, session, settled, states, until } from './store'
 import { news } from './recap'
 import type { ActorRef, Card, PersonRef } from './types'
 import { keep, kept } from './drafts'
@@ -80,7 +81,7 @@ export function Dialog({ label, width, close, children, center, padded = true, t
 }
 
 /** A small panel that closes on Escape and on a click elsewhere. */
-export function Pop({ close, children, class: c = '', style, page }: { close: () => void; children: ComponentChildren; class?: string; style?: string; /** Whether its second page shows. */ page?: boolean }) {
+export function Pop({ close, children, class: c = '', style, page }: { close: () => void; children: ComponentChildren; class?: string; style?: string; /** Which of its pages shows. Later ones are further to the right. */ page?: boolean | number }) {
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(usePages(ref, page), [page])
   useEffect(() => {
@@ -306,16 +307,21 @@ export function Act({ act, quiet, children, ...rest }: { act: () => Promise<unkn
 /** The same for the button of a form. */
 export const saving = (on: boolean) => ({ disabled: on, 'data-s': on ? 'saving' : undefined, 'aria-busy': on })
 
-/** Loads a part of the app the first time it is shown. */
-export function later<P extends object>(load: () => Promise<FunctionComponent<P>>) {
+/** Loads a part of the app the first time it is shown, with `Meanwhile` in its place. When it can't, because there is no
+ *  connection or the server has another version by now, the page loads again as soon as the server is there. */
+export function later<P extends object>(load: () => Promise<FunctionComponent<P>>, Meanwhile: () => ComponentChildren = () => null) {
   let part: FunctionComponent<P> | null = null, loading: Promise<void> | null = null
   const fetchPart = () => loading ??= load().then((c) => { part = c }, (e) => { loading = null; throw e })
   const Later: FunctionComponent<P> = (props) => {
     const [, again] = useState(0)
     const Part = part
     // Asks what was shown, not what is loaded: the part can arrive between the two, and the page would stay empty.
-    useEffect(() => { if (!Part) fetchPart().then(() => again(1), () => location.reload()) }, [])
-    return Part ? <Part {...props} /> : null
+    useEffect(() => {
+      let here = true
+      if (!Part) fetchPart().then(() => again(1), () => until(() => get('/session')).then(settled).then(() => { if (here) location.reload() }))
+      return () => { here = false }
+    }, [])
+    return Part ? <Part {...props} /> : <>{Meanwhile()}</>
   }
   return Object.assign(Later, { preload: () => { fetchPart().catch(() => {}) } })
 }

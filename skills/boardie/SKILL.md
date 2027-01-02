@@ -21,6 +21,7 @@ boardie card edit WEB-42 --assign me
 boardie card edit WEB-42 --due 2027-01-15
 boardie card edit WEB-42 --add-label milestone:beta --remove-label bug
 boardie label list Website
+boardie board show Website --view Beta
 boardie card assigned
 boardie comment add "Fix login" "It also happens on Firefox."
 boardie item check <item-id>
@@ -41,6 +42,9 @@ boardie item check <item-id>
   name once, so another value replaces the one it had. Use the labels that `label list` shows, and
   don't make up new ones. `boardie label edit bug --color red` changes a label on every card, so
   only do that when the user asks.
+- A view is a filter that people saved under a name, for everyone on the board. `view list` has them, and
+  `board show --view Beta` shows only its cards. Only `view add`, `view edit`, or `view delete` one when the
+  user asks.
 - `boardie card assigned` shows the cards you have on all boards, and with `--person` those that
   wait for the user.
 - `board show` says "done" next to a list when the cards in it are done, whatever its name is.

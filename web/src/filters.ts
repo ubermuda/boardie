@@ -3,7 +3,7 @@
 // needs every label. filter.tsx has what people see of it.
 import { split } from './labels'
 import { daysTo } from './due'
-import type { ActorRef, Card } from './types'
+import type { ActorRef, Card, View } from './types'
 
 /** Such as label=bug, person= with an ID, nobody, or me for whoever is looking, due=late or due=soon, and labels=all. */
 export type Pick = string
@@ -18,6 +18,12 @@ export const keyOf = (a: ActorRef | undefined) => a?.agentId ?? a?.personId ?? '
 export const dueOf = (c: Card, done: boolean, soon: number) => { const n = c.due && !done ? daysTo(c.due) : Infinity; return n < 0 ? 'late' : n <= soon ? 'soon' : '' }
 /** A name also finds its values: bug has bug:frontend. */
 const has = (p: Pick, c: Card, due: string, me?: string) => { const [kind, v] = parts(p); return kind === 'label' ? !!c.labels?.some((l) => l === v || split(l)[0] === v) : (kind === 'due' ? due : keyOf(c.assignee) || 'nobody') === (p === 'person=me' ? me : v) }
+type Sieve = Omit<View, 'id' | 'name' | 'slug' | 'cardsPerList'>
+/** What a view filters by. */
+export const picksOf = (v: Sieve): Pick[] => [...v.labels.map((x) => 'label=' + x), ...v.people.map((x) => 'person=' + x), ...v.due.map((x) => 'due=' + x), ...(v.allLabels ? [every] : [])]
+/** The same filter, for a view. */
+export const viewOf = (all: Pick[]): Sieve => { const of = (kind: string) => all.filter((p) => p.startsWith(kind + '=')).map((p) => parts(p)[1]); return { labels: of('label'), allLabels: all.includes(every), people: of('person'), due: of('due') as View['due'] } }
+export const same = (a: Pick[], b: Pick[]) => a.length === b.length && a.every((p) => b.includes(p))
 /** `me` is the ID of whoever is looking. */
 export function fits(all: Pick[], c: Card, due: string, me?: string) {
   const each = all.includes(every)
@@ -25,6 +31,6 @@ export function fits(all: Pick[], c: Card, due: string, me?: string) {
 }
 /** What a new card gets: each label and person that the filter asks for, where that is only one. */
 export function given(all: Pick[]) {
-  const of = (kind: string) => all.filter((p) => p.startsWith(kind + '=')).map((p) => parts(p)[1]), labels = of('label'), people = of('person')
+  const { labels, people } = viewOf(all)
   return { labels: labels.length < 2 || all.includes(every) ? labels : [], person: people.length === 1 && people[0] !== 'nobody' ? people[0] : undefined }
 }

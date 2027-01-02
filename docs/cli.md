@@ -128,6 +128,9 @@ boardie card edit WEB-42 --due 2027-01-15
 boardie card edit WEB-42 --add-label milestone:beta --remove-label bug
 boardie label list Website
 boardie label edit milestone:beta --name 1.0 --board Website
+boardie view add Beta --label milestone:beta --board Website
+boardie view list Website
+boardie board show Website --view Beta
 boardie card assigned
 boardie list edit Done --show-last 7d
 boardie checklist add "Fix login" Steps --item Reproduce --item Fix
@@ -160,6 +163,11 @@ boardie card delete "Fix login" --yes
   name once, so `--add-label milestone:1.0` replaces `milestone:beta`. `card add` takes `--label`.
 - `label edit` changes a name, a value, or the color of a name on every card of the board. A name that
   is taken is an error.
+- A view is what a board is filtered by, saved under a name, and the same for everyone on the board.
+  `view add` and `view edit` take `--label`, `--person`, and `--due`, each more than once. Any of them is
+  enough, and `--all-labels` asks for all the labels. `--person me` is whoever looks at the view, and
+  `--person nobody` is for cards without anybody. A link to a view works where a board is asked
+  for, but means the whole board: use `board show --view`.
 - `card assigned` shows the cards that this sign-in has, on all boards, with the last comment
   from somebody else. With `--person` it shows yours, as "For you" does in the app, with cards that
   have a due date and nobody to do them. Cards in

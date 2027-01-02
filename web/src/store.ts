@@ -6,10 +6,11 @@ import { computed, effect, signal, type ReadonlySignal } from '@preact/signals'
 import { ApiError, call, get, Unreachable, type Answer, changing } from './api'
 import { numberOf } from './codes'
 import { folded } from './folds'
-import { relabeled, type Relabel } from './labels'
-import { path, showing, staying, together } from './router'
-import { dueOf, fits } from './filters'
-import type { ActorRef, Agent, Assigned, Attachment, Board, BoardSummary, BoardView, Card, CardView, Checklist, Comment, Event, HistoryEntry, Item, LatestCards, Link, List, Me, Member, Older, PersonRef, Role, Session, Sign, Somebody } from './types'
+import { relabel, relabeled, type Relabel } from './labels'
+import { inView, old, own, path, staying, together } from './router'
+import { today } from './due'
+import { dueOf, fits, type Pick, picksOf, same } from './filters'
+import type { ActorRef, Agent, Assigned, Attachment, Board, BoardSummary, BoardView, Card, CardView, Checklist, Comment, Event, HistoryEntry, Item, LatestCards, Link, List, Me, Member, Older, PersonRef, Role, Session, Sign, Somebody, View } from './types'
 
 type Row = { id: string }
 type Table<T extends Row> = Map<string, T>
@@ -97,6 +98,9 @@ export function cardID(ref: string): string | undefined {
 export const boardPath = (id: string) => '/b/' + (boards.get(id)?.board.code || summaries?.find((b) => b.id === id)?.code || id)
 /** The code of a card, when that is known yet. */
 export const codeOf = (id: string) => cards.get(id)?.card.code || boards.get(boardOf(id) ?? '')?.cards.get(id)?.code
+/** The address of a view has its ID until the server has made one of its name. */
+export const viewPath = (id: string, v: View) => boardPath(id) + '/' + encodeURIComponent(v.slug || v.id)
+export const openPath = (id: string) => openView.value ? viewPath(id, openView.value) : boardPath(id)
 export const cardPath = (id: string) => '/b/' + (codeOf(id) || id)
 
 /** A new code for a board is also a new one for its cards. */
@@ -121,6 +125,8 @@ export function start(boot: Boot) {
   running = ours = boot.session.version
   seen = boot.seq
   summaries = boot.boards ?? null
+  // The server doesn't know which day it is here.
+  summariesStale = today.value !== new Date().toISOString().slice(0, 10) && !!summaries?.some((b) => b.views.some((v) => v.due.length))
   if (boot.board) keepBoard(boot.board)
   if (boot.card) keepCard(boot.card)
   const [, kind, ref] = path.value.split('/')
@@ -166,7 +172,7 @@ export const loadCard = (id: string, again = false) => cards.has(id) && !again ?
 })
 export const loadBoards = () => summaries && !summariesStale ? Promise.resolve() : once('all', async () => {
   summariesStale = false
-  try { summaries = await get<BoardSummary[]>('/boards') } catch (e) { summariesStale = true; throw e }
+  try { summaries = await get<BoardSummary[]>('/boards?today=' + today.value) } catch (e) { summariesStale = true; throw e }
   changed()
 })
 /** The cards the person has, on all boards. The bar shows how many, so this is always kept fresh. */
@@ -228,7 +234,10 @@ function toBoard(b: BoardBase, e: Event) {
       b.board = c.value as Board
       for (const [id, x] of b.cards) b.cards.set(id, recoded(x, b.board))
     }
-    if (c.kind === 'label') for (const [id, x] of b.cards) b.cards.set(id, relabeled(x, c.value as Relabel))
+    if (c.kind === 'label') {
+      for (const [id, x] of b.cards) b.cards.set(id, relabeled(x, c.value as Relabel))
+      if (b.board.id === here.peek().board) refilter(c.value as Relabel)
+    }
     if (c.kind === 'list') {
       const was = b.lists.get(c.id), l = c.value as List | undefined
       put(b.lists, c.id, l)
@@ -301,7 +310,8 @@ function apply(e: Event) {
     if (!e.cardId) for (const c of cards.values()) if (c.card.boardId === e.boardId) toCard(c, e)
     // The overview is loaded again a moment later, and would show the board as it was until then.
     for (const c of e.changes) if (c.kind === 'board' && c.value) summaries = summaries?.map((s) => s.id === c.id ? { ...s, archivedAt: undefined, ...c.value as Board } : s) ?? null
-    if (!b || e.type.startsWith('board.')) staleSummaries()
+    // How many cards a view has is only known here when all of them are.
+    if (!b || e.type.startsWith('board.') || b.board.views?.length && b.away.size) staleSummaries()
     // Deleted, or not shared with the person any more.
     if (/^board\.(deleted|removed)$/.test(e.type)) {
       boards.delete(e.boardId)
@@ -705,7 +715,7 @@ export const shownBoards = computed((): BoardSummary[] | null => {
     .map((s) => {
       // An open board is more recent than its line in the overview.
       const open = shownBoard(s.id).value
-      return open ? { ...open.board, place: s.place, role: open.role, people: open.people, cardsPerList: open.lists.map((l) => open.counts.get(l.id)!.all) } : s
+      return open ? { ...open.board, views: open.board.views.map((v) => ({ ...v, cardsPerList: s.views.find((x) => x.id === v.id)?.cardsPerList })), place: s.place, role: open.role, people: open.people, cardsPerList: open.lists.map((l) => open.counts.get(l.id)!.all) } : s
     })
 })
 
@@ -725,7 +735,21 @@ const leads = (to: string): { ref?: string; card?: string | undefined; board?: s
   return { ref, card, board: card ? boardOf(card) : boardID(ref) }
 }
 export const here = computed(() => leads(path.value))
-together.ask = (a, b) => { const { board } = leads(a); return !!board && board === leads(b).board }
+together.ask = (a, b) => { const x = leads(a), y = leads(b); return !x.board || x.board !== y.board ? 0 : x.card || y.card ? 2 : 1 }
+
+/** The board in the address, without its cards. */
+export const openBoard = computed(() => { tick.value; const b = boards.get(here.value.board ?? ''); return b && one(b.board, 'board', ops.value) })
+/** The view of it that is open. */
+export const openView = computed(() => { const ref = inView.value; return ref ? openBoard.value?.views.find((v) => v.id === ref || v.slug === ref.toLowerCase()) : undefined })
+const none: Pick[] = []
+/** What the board is filtered by. When somebody saves the view that is open, this follows, unless it was changed here. */
+export const filter = computed(() => own.value ?? (openView.value ? picksOf(openView.value) : none))
+/** The same, a moment later: what doesn't fit fades out first. Lists go by this one. */
+export const showing = computed(() => old.value ?? filter.value)
+/** The same, when that isn't just the view that is open. */
+export const changes = computed(() => own.value && !(openView.value && same(own.value, picksOf(openView.value))) ? own.value : undefined)
+/** A label that it filters by has another name. */
+export const refilter = (to: Relabel) => { own.value = own.peek()?.map((p) => p.startsWith('label=') ? 'label=' + relabel(p.slice(6), to) : p) }
 /** What the person can do on that board. */
 export const role = computed(() => shownBoard(here.value.board ?? '').value?.role ?? 'admin')
 

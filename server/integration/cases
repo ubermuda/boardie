@@ -143,6 +143,7 @@ TestUnlistedProxy
 TestUpdateMessage
 TestUploadsAreCheckedFirst
 TestVeryLargeBoard
+TestViews
 TestWaitingList
 TestWaitingListFromAnotherSite
 TestWatch

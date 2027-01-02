@@ -40,7 +40,7 @@ export function spot(siblings: Placed[], index: number): Spot {
 }
 
 /** Somebody, or an agent of whoever is asking, as the one a card is assigned to. */
-export const refTo = (p: Member): ActorRef => ({ automated: false, name: p.name, personId: p.id, color: p.color, picture: p.picture })
+export const refTo = (p: Omit<Member, 'role'>): ActorRef => ({ automated: false, name: p.name, personId: p.id, color: p.color, picture: p.picture })
 export const agentRef = (a: Agent): ActorRef => { const me = session.value.person!; return { automated: true, name: a.name, personId: me.id, for: me.name, agentId: a.id, color: a.color, icon: a.icon } }
 
 const board = (id: string) => shownBoard(id).peek()
@@ -118,7 +118,7 @@ export function archiveList(boardId: string, id: string) {
 
 /** What a new card gets from the filter. An agent of somebody else can only be chosen by them. */
 export function gets(boardId: string): { labels: string[]; assignee: ActorRef | undefined } {
-  const { labels, person } = given(filter.value), p = board(boardId)?.people.find((p) => p.id === person), a = shownAgents.value?.find((a) => a.id === person)
+  const { labels, person: who } = given(filter.value), person = who === 'me' ? session.value.person?.id : who, p = board(boardId)?.people.find((p) => p.id === person), a = shownAgents.value?.find((a) => a.id === person)
   return { labels, assignee: p ? refTo(p) : a && agentRef(a) }
 }
 

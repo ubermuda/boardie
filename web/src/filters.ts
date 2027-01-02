@@ -5,7 +5,7 @@ import { split } from './labels'
 import { daysTo } from './due'
 import type { ActorRef, Card } from './types'
 
-/** Such as label=bug, person= with an ID or nobody, due=late or due=soon, and labels=all. */
+/** Such as label=bug, person= with an ID, nobody, or me for whoever is looking, due=late or due=soon, and labels=all. */
 export type Pick = string
 export const every = 'labels=all'
 export const parts = (p: Pick): [kind: string, value: string] => { const i = p.indexOf('='); return [p.slice(0, i), p.slice(i + 1)] }
@@ -17,10 +17,11 @@ export const keyOf = (a: ActorRef | undefined) => a?.agentId ?? a?.personId ?? '
 /** The same as what the color of a date says. What is done is neither. */
 export const dueOf = (c: Card, done: boolean, soon: number) => { const n = c.due && !done ? daysTo(c.due) : Infinity; return n < 0 ? 'late' : n <= soon ? 'soon' : '' }
 /** A name also finds its values: bug has bug:frontend. */
-const has = (p: Pick, c: Card, due: string) => { const [kind, v] = parts(p); return kind === 'label' ? !!c.labels?.some((l) => l === v || split(l)[0] === v) : (kind === 'due' ? due : keyOf(c.assignee) || 'nobody') === v }
-export function fits(all: Pick[], c: Card, due: string) {
+const has = (p: Pick, c: Card, due: string, me?: string) => { const [kind, v] = parts(p); return kind === 'label' ? !!c.labels?.some((l) => l === v || split(l)[0] === v) : (kind === 'due' ? due : keyOf(c.assignee) || 'nobody') === (p === 'person=me' ? me : v) }
+/** `me` is the ID of whoever is looking. */
+export function fits(all: Pick[], c: Card, due: string, me?: string) {
   const each = all.includes(every)
-  return all.every((p) => p === every || has(p, c, due) || !(each && p.startsWith('label=')) && all.some((q) => parts(q)[0] === parts(p)[0] && has(q, c, due)))
+  return all.every((p) => p === every || has(p, c, due, me) || !(each && p.startsWith('label=')) && all.some((q) => parts(q)[0] === parts(p)[0] && has(q, c, due, me)))
 }
 /** What a new card gets: each label and person that the filter asks for, where that is only one. */
 export function given(all: Pick[]) {

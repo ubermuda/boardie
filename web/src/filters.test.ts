@@ -5,7 +5,7 @@ import type { Card } from './types'
 
 beforeEach(() => { today.value = '2026-12-30' })
 const card = (x: Partial<Card>) => x as Card
-const by = (search: string, c: Partial<Card>, due = '') => fits(read(search), card(c), due)
+const by = (search: string, c: Partial<Card>, due = '', who?: string) => fits(read(search), card(c), due, who)
 
 test('what an address says, and the same address again', () => {
   const all = '?label=bug&label=area:hosted&labels=all&person=nobody&due=late'
@@ -34,6 +34,11 @@ test('any of a kind, and every kind', () => {
   expect(by('?label=beta&person=p1', { labels: ['beta'], assignee: me })).toBe(true)
   // An agent isn't the person it works for.
   expect(by('?person=p1', { assignee: { ...me, automated: true, agentId: 'a1' } })).toBe(false)
+  // Me is whoever is looking, so a link means the cards of the one who opens it.
+  expect(by('?person=me', { assignee: me }, '', 'p1')).toBe(true)
+  expect(by('?person=me', { assignee: me }, '', 'p2')).toBe(false)
+  expect(by('?person=p1', { assignee: me }, '', 'p2')).toBe(true)
+  expect(by('?person=me', {}, '', 'p2')).toBe(false)
   expect(by('?due=late&due=soon', {}, 'soon')).toBe(true)
   expect(by('?due=late', {}, 'soon')).toBe(false)
   expect(by('', {})).toBe(true)

@@ -3,14 +3,14 @@
 import { Check, UserRoundX, X } from 'lucide'
 import { batch } from '@preact/signals'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { gets } from './actions'
+import { gets, refTo } from './actions'
 import { dueOf, every, fits, keyOf, parts, type Pick } from './filters'
 import { still } from './glide'
 import { calm, go, places, useLabels } from './label'
 import { colorOf, join } from './labels'
 import { filter, showing, staying } from './router'
-import { loadBoard, mine, shownBoard, until, type ShownBoard } from './store'
-import type { ActorRef } from './types'
+import { loadBoard, mine, session, shownBoard, until, type ShownBoard } from './store'
+import type { ActorRef, Card } from './types'
 import { By, Close, Day, icon, Label, nameOf, plural, Pop, Seg } from './ui'
 
 const Tick = icon(Check, 16, 2), Off = icon(X, 14, 2), Nobody = icon(UserRoundX, 18)
@@ -18,10 +18,11 @@ const kinds = { label: 'Labels', person: 'Assigned to', due: 'Due' }, order = Ob
 
 /* What fits */
 
+const fit = (all: Pick[], c: Card, due: string) => fits(all, c, due, session.value.person?.id)
 const cards = (b: ShownBoard) => b.lists.flatMap((l) => b.cards.get(l.id)!.map((c) => [c, dueOf(c, l.done, b.board.dueSoon)] as const))
-const count = (b: ShownBoard, all: Pick[]) => cards(b).filter(([c, due]) => fits(all, c, due)).length
+const count = (b: ShownBoard, all: Pick[]) => cards(b).filter(([c, due]) => fit(all, c, due)).length
 const sum = (b: ShownBoard, short = false) => {
-  const all = cards(b), n = all.filter(([c, due]) => staying.value.includes(c.id) || fits(filter.value, c, due)).length
+  const all = cards(b), n = all.filter(([c, due]) => staying.value.includes(c.id) || fit(filter.value, c, due)).length
   return !filter.value.length ? plural(all.length, 'card') : n ? `${n} of ${all.length}${short ? '' : ' cards'}` : 'No cards match'
 }
 /** The older cards of a list are only here once somebody asks for them. */
@@ -77,14 +78,14 @@ const flip = (id: string, p: Pick) => setFilter(id, filter.peek().includes(p) ? 
 
 /* How a pick looks */
 
-/** Everyone on the board, and whoever else has a card. */
+/** Whoever is looking, everyone on the board by name, and whoever else has a card. */
 function useWho(b: ShownBoard) {
-  const all = new Map<string, ActorRef>()
-  for (const p of b.people) all.set(p.id, { automated: false, name: p.name, personId: p.id, color: p.color, picture: p.picture })
+  const me = session.value.person!, all = new Map<string, ActorRef>([['me', refTo(me)]])
+  for (const p of [...b.people].sort((x, y) => +(y.id === me.id) - +(x.id === me.id))) all.set(p.id, refTo(p))
   for (const [{ assignee: a }] of cards(b)) if (a && !all.has(keyOf(a))) all.set(keyOf(a), a)
   return all
 }
-const words = (p: Pick, who: ReturnType<typeof useWho>) => { const [k, v] = parts(p), a = who.get(v); return k === 'label' ? v.replace(':', ' ') : k === 'due' ? v === 'late' ? 'Late' : 'Soon' : v === 'nobody' ? 'Nobody' : a ? nameOf(a) : 'Somebody else' }
+const words = (p: Pick, who: ReturnType<typeof useWho>) => { const [k, v] = parts(p), a = who.get(v); return k === 'label' ? v.replace(':', ' ') : k === 'due' ? v === 'late' ? 'Late' : 'Soon' : v === 'nobody' ? 'Nobody' : a ? v !== 'me' && mine(a) ? a.name : nameOf(a) : 'Somebody else' }
 function Chip({ p, b, who, off }: { p: Pick; b: ShownBoard; who: ReturnType<typeof useWho>; off?: boolean }) {
   const [k, v] = parts(p), a = who.get(v), x = off && <Off />
   return k === 'label' ? <span class="lb" data-h={colorOf(b.board, v)}><Label l={v} bare />{x}</span>
@@ -103,7 +104,7 @@ export function FilterMenu({ b, close }: { b: ShownBoard; close: () => void }) {
   const of = (k: string) => all.filter((p) => kind(p) === k), low = typed.trim().toLowerCase()
   const groups = [
     [...new Set([...known.flatMap((x) => [...(x.bare ? [x.name] : []), ...x.values.map((v) => join(x.name, v))]).map((l) => 'label=' + l), ...of('label')])],
-    [...new Set([...[...who].sort(([, x], [, y]) => +mine(y) - +mine(x)).map(([key]) => 'person=' + key), 'person=nobody', ...of('person')])],
+    [...new Set([...[...who.keys()].map((key) => 'person=' + key), 'person=nobody', ...of('person')])],
     ['due=late', 'due=soon'],
   ].map((g) => g.filter((p) => [words(p, who), kind(p) === 'label' ? parts(p)[1] : ''].some((t) => t.toLowerCase().includes(low))))
   const flat = groups.flat(), cur = at >= 0 ? Math.min(at, flat.length - 1) : low ? 0 : -1, both = all.includes(every)

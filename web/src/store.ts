@@ -674,7 +674,7 @@ export const shownBoard = cached((id): ShownBoard | null => {
     const cards = by.get(l.id)!.sort(byPosition), last = lastCards(l, cards), away = b.away.get(l.id)?.count ?? 0
     counts.set(l.id, { all: cards.length + away, older: cards.length + away - last.length, away, last })
     // The open card stays until it is closed.
-    seen.set(l.id, all ? cards.filter((c) => c.id === at.card || staying.value.includes(c.id) || fits(all, c, dueOf(c, l.done, board.dueSoon))) : opened.value.includes(l.id) ? cards : last)
+    seen.set(l.id, all ? cards.filter((c) => c.id === at.card || staying.value.includes(c.id) || fits(all, c, dueOf(c, l.done, board.dueSoon), session.value.person?.id)) : opened.value.includes(l.id) ? cards : last)
   }
   return { board, role: b.role, people: b.people, lists, cards: by, seen, counts }
 })

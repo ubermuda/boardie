@@ -896,6 +896,8 @@ sharp corner on the faces in comments was tried and dropped.
 - The menu opens with the field on top, which has the focus on a computer. It stays open after a
   choice. Each choice says how many cards it would show together with what is picked elsewhere, and
   is dimmed when that is none.
+- *You* comes first under *Assigned to*, and means whoever is looking. The person's own name is
+  right after it, for a filter that means them for everyone.
 - Cards that no longer fit fade out in 140 ms. Then the others glide to their places in 280 ms,
   and those that are back fade in. Nothing reacts to the pointer meanwhile.
 - A card that is open stays on the board, and goes once it is closed if it no longer fits. A new one gets the

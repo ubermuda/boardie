@@ -573,4 +573,17 @@ describe('a board that is filtered', () => {
     await settle()
     expect(sent[0]!.body).toMatchObject({ title: 'New', labels: ['bug'] })
   })
+  it('takes You for whoever is looking, also for a new card', async () => {
+    const was = session.value, look = (id: string) => { session.value = { ...was, state: 'open', person: { id, name: id } } as typeof session.value }
+    internals.keepBoard({ ...view(), board: { ...view().board, code: 'HOME' }, people: [{ id: 'sam', name: 'Sam', role: 'admin', color: 'teal' }], cards: [{ ...card('a', 'l1', 'a0'), assignee: { automated: false, name: 'Sam', personId: 'sam' } }, card('b', 'l1', 'a1')] } as never)
+    by('person=me')
+    look('linda')
+    expect(ids()).toEqual([])
+    look('sam')
+    expect(ids()).toEqual(['a'])
+    createCard('b', 'l1', 'Mine')
+    await settle()
+    expect(sent[0]!.body).toMatchObject({ title: 'Mine', assignee: 'sam' })
+    session.value = was
+  })
 })

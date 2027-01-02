@@ -134,14 +134,14 @@ sharp corner on the faces in comments was tried and dropped.
 - In an open card, the arrows to the next and previous one take its place, in the same height.
   They disappear with the keyboard too.
 - ★ The bird opens a menu to switch boards, which can also start a new one. It ends with
-  "For you" and "All boards", so the bar of a phone doesn't need them, and "Archive". The bird
+  "For you" and "All boards", so the bar of a phone doesn't need them, and "Archives". The bird
   is still a link to all boards, for a new tab.
 - ★ There, every board is a row with its dot, and opens all its cards. Its views are under it, 22 px
   further to the right and a little lighter, each with a bookmark in the color of the board. The
   owner found a heading with "All cards" under it confusing: it looked as if the board was gone.
 - ★ A small arrow next to the bird says that it opens a menu. The owner chose it on 2026-12-28,
   after somebody new found this corner confusing.
-- ★ All the links are on the right: Boards and Shortcuts. The archive is only in the menu
+- ★ All the links are on the right: Boards and Shortcuts. The archives are only in the menu
   on the bird, also on a phone.
 - ★ An extra for the season is an icon before the links, which turns it on and off. While it
   is on, the icon has the same background as the page that is open. ★ On a phone it is in the
@@ -150,7 +150,7 @@ sharp corner on the faces in comments was tried and dropped.
 - ★ The board name is close to the bird: 16 px. On a phone it is in the middle.
 - ★ On the page with all boards, "Boardie" is there instead. It looks the same as a board name, and
   on a phone it is in the middle too. A click on it opens the menu of the bird.
-- ★ In the settings and the archive, "Back to Summer trip" is there, with an arrow. It leads to
+- ★ In the settings and the archives, "Back to Summer trip" is there, with an arrow. It leads to
   the last board that was open in this tab, or says "Back to your boards" without one. It is
   smaller than a board name, because it is a link and not a title.
 - ★ The board name has a cog, because it opens the settings of that board. Switching boards

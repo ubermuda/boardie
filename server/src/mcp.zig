@@ -404,7 +404,7 @@ const tools = .{
     .{ .name = "update_card", .kind = Kind.repeats, .title = "Change a card", .run = updateCard, .description = "Changes a card's title, description, assignee, due date, or labels. The history keeps the last 100 descriptions. To change only a part of it, use update_cards." },
     .{ .name = "update_cards", .kind = Kind.changes, .title = "Change cards", .run = updateCards, .description = "Changes, moves, assigns and comments on one or more cards in a single call, in the order given. Also moves them to another board. If one change fails, none is made." },
     .{ .name = "move_card", .kind = Kind.repeats, .title = "Move a card", .run = moveCard, .description = "Moves a card within its list, or to another list. With boardId it goes to a list of another board, where it gets a new code. The old code still leads to it." },
-    .{ .name = "working_on_card", .kind = Kind.repeats, .title = "Show that you are working on a card", .run = workingOnCard, .description = "Shows people that you are busy with a card, right away and under your name. It is for two things. 1. When you start to work on a card that is assigned to you, call it with on \"card\": your face on the board gets a ring. It stays while you comment on the card and change it, and goes away after 5 minutes in which you did nothing there, so give minutes for longer work, and call it with stop when you are done, or wait for somebody. 2. Without on, it shows whoever has the card open that an answer is coming. Use that before any comment on a card, for quick answers too, and before you think about what to say, so that people know it is coming. It ends once you comment on the card or change it, so if you move the card first, call this after the move. It isn't saved, and it wakes nobody." },
+    .{ .name = "working_on_card", .kind = Kind.repeats, .title = "Show that you are working on a card", .run = workingOnCard, .description = "Shows people that you are busy with a card, right away and under your name. It is for two things. 1. When you start to work on a card that is assigned to you, call it with on set to card: your face on the board gets a ring. It stays while you comment on the card and change it, and goes away after 5 minutes in which you did nothing there, so give minutes for longer work, and call it with stop when you are done, or wait for somebody. 2. Without on, it shows whoever has the card open that an answer is coming. Use that before any comment on a card, for quick answers too, and before you think about what to say, so that people know it is coming. It ends once you comment on the card or change it, so if you move the card first, call this after the move. It isn't saved, and it wakes nobody." },
     .{ .name = "restore_description", .kind = Kind.repeats, .title = "Bring back an earlier description", .run = restoreDescription, .description = "Replaces a card's description with the one from before a change. The current one stays in the history." },
     // Checklists
     .{ .name = "create_checklist", .kind = Kind.changes, .title = "Add a checklist", .run = createChecklist, .description = "Adds a checklist to a card, with its items. If one item can't be saved, nothing is. Also the way to ask the person for several things: they tick each one." },
@@ -1322,4 +1322,12 @@ fn restore(x: Agent, in: Thing) E!Done {
 
 fn delete(x: Agent, in: Thing) E!Done {
     return choose(x, in, Tx.deleteCard, Tx.deleteList, Tx.deleteBoard);
+}
+
+test "the list of tools can be read" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    // The descriptions go in as they are, so a quote in one would break the list for every agent.
+    const all = try std.json.parseFromSliceLeaky(std.json.Value, arena.allocator(), tools_json, .{});
+    try std.testing.expectEqual(tools.len, all.array.items.len);
 }

@@ -923,6 +923,7 @@ sharp corner on the faces in comments was tried and dropped.
 - ★ Its name comes after the one of the board, "Boardie / Beta", with "Boardie /" in soft text. A
   phone without room for both shows only the view. A click on it opens the settings of the view,
   and from there those of the board.
+- ★ The first line of that menu has the name and the dot of the board, and leads to all its cards.
 - ★ The line with the filter is closed while a view is open. It slides open once the filter differs
   from the view, and closes after it is saved or undone. The *Filter* button stays highlighted.
 - ★ Views are on top of the *Filter* menu too, with the number of cards. A click opens one and closes

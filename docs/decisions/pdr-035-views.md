@@ -23,7 +23,7 @@ a board.
   renamed. Changes that aren't saved are in the address too, so a link has them.
 - When somebody else changes a view that is open, it follows, unless it has changes of one's own.
   When somebody deletes it, its filter stays as a plain one, so the cards don't suddenly change.
-- *You* in a view means whoever looks at it. Late and soon follow each person's own day.
+- *Me* in a view means whoever looks at it. Late and soon follow each person's own day.
 - A label that is renamed is renamed in views too. A label or a person that is gone finds nothing,
   and can be taken out.
 - Agents and scripts can read, make, and change views, and read only the cards of one.

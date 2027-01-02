@@ -168,7 +168,8 @@ sharp corner on the faces in comments was tried and dropped.
   somebody else. ★ *Settings* is only there, not in the bar. While the settings are open, the
   face has the background of the page that is open.
 - In a window of its own, the title bar or status bar above it has the same color, in the
-  theme picked in the app. On a phone that has the color of the board instead.
+  theme picked in the app. On a phone that has the color of the board instead, and is dimmed
+  only while a window is open.
 
 ## Buttons
 

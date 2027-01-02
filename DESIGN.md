@@ -894,8 +894,9 @@ sharp corner on the faces in comments was tried and dropped.
 - ★ What is joined means "or": 2 px apart, with round corners only at the two ends. What stands
   apart means "and", and has that word in between. Screen readers hear both words.
 - ★ Then comes "4 of 14 cards", and right next to it an × with the tooltip "Clear the filter".
-  The count is a button that opens the menu to save the filter, see [Views](#views), and plain
-  text for who can only read the board.
+  The count is a button that opens the menu to save the filter, see [Views](#views). ★ It has a
+  small down arrow, and a gray background under the pointer and while its menu is open. On a phone
+  the arrow points up, as that menu does. For who can only read the board, it is plain text.
 - ★ The line wraps when it is full, so that nothing in it is hidden. An "and" goes along with what
   comes after it.
 - The menu opens with the field on top, which has the focus on a computer. It stays open after a
@@ -928,6 +929,8 @@ sharp corner on the faces in comments was tried and dropped.
 - Its icon is a bookmark, everywhere.
 - The menu on the count has *Save to Beta*, *Create view*, and *Undo changes*. What can't be done is
   dimmed and not left out, so that the lines keep their places.
+- ★ *Create view* is at the bottom of the *Filter* menu too, above the count. It slides open once there
+  is something to save: a filter, or a view that was changed.
 - A menu with a second page slides to it and back, and keeps its place. Esc goes back first.
 - Opening a view moves the cards as a filter does, and the new name fades in.
 - × and *Clear* lead to the whole board, also from a view.

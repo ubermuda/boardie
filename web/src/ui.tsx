@@ -86,7 +86,7 @@ export function Pop({ close, children, class: c = '', style, page }: { close: ()
   useLayoutEffect(usePages(ref, page), [page])
   useEffect(() => {
     const away = (e: Event) => { const box = ref.current?.parentElement; if (box && !box.contains(e.target as Node)) close() }
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close(); ref.current?.parentElement?.querySelector<HTMLElement>('[aria-expanded]')?.focus() } }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !(e.target as Element).closest('[data-esc]')) { e.stopPropagation(); close(); ref.current?.parentElement?.querySelector<HTMLElement>('[aria-expanded]')?.focus() } }
     document.addEventListener('pointerdown', away, true)
     document.addEventListener('keydown', key, true)
     return () => { document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', key, true) }

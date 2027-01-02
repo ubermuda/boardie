@@ -14,7 +14,7 @@ import { colorOf, join } from './labels'
 import { go, inView, old, own, sift, staying } from './router'
 import { boardPath, changes, filter, here, loadBoard, mine, openView, role, session, showing, shownBoard, until, viewPath, type ShownBoard } from './store'
 import type { ActorRef, Card } from './types'
-import { By, Close, Day, icon, Label, nameOf, plural, Pop, Seg } from './ui'
+import { By, Close, Day, Down, icon, Label, nameOf, plural, Pop, Seg } from './ui'
 import { createView, saveView, taken } from './views'
 
 const Tick = icon(Check, 16, 2), Off = icon(X, 14, 2), Nobody = icon(UserRoundX, 18), Me = icon(SquareUserRound, 18), Keep = icon(Save), Undo = icon(Undo2), New = icon(ListFilter)
@@ -106,11 +106,16 @@ function Chip({ p, b, who, off }: { p: Pick; b: ShownBoard; who: ReturnType<type
 
 export function FilterMenu({ b, close }: { b: ShownBoard; close: () => void }) {
   const id = b.board.id, all = filter.value, who = useWho(b), known = useLabels(b)
-  const [typed, type] = useState(''), [at, setAt] = useState(-1), box = useRef<HTMLInputElement>(null), list = useRef<HTMLDivElement>(null)
+  const [typed, type] = useState(''), [at, setAt] = useState(-1), [naming, setNaming] = useState(false), box = useRef<HTMLInputElement>(null), list = useRef<HTMLDivElement>(null), top = useRef(0)
   useAll(b, true)
   // On a phone the keyboard would cover the choices.
   const back = () => { if (!matchMedia('(pointer: coarse)').matches) box.current!.focus({ preventScroll: true }) }
-  useLayoutEffect(back, [])
+  // The list stays where it was, also on the picture of it that slides out.
+  useLayoutEffect(() => {
+    const el = naming ? document.querySelector('.fpop [inert] .fopts') : list.current
+    if (el) el.scrollTop = top.current
+    if (!naming) back()
+  }, [naming])
   const of = (k: string) => all.filter((p) => kind(p) === k), low = typed.trim().toLowerCase()
   const groups = [
     [...new Set([...known.flatMap((x) => [...(x.bare ? [x.name] : []), ...x.values.map((v) => join(x.name, v))]).map((l) => 'label=' + l), ...of('label')])],
@@ -119,9 +124,9 @@ export function FilterMenu({ b, close }: { b: ShownBoard; close: () => void }) {
   ].map((g) => g.filter((p) => [words(p, who), kind(p) === 'label' ? parts(p)[1] : ''].some((t) => t.toLowerCase().includes(low))))
   const views = b.board.views.filter((v) => v.name.toLowerCase().includes(low)).map((v) => 'view=' + v.id), open = !changes.value && openView.value?.id
   const flat = [...views, ...groups.flat()], cur = at >= 0 ? Math.min(at, flat.length - 1) : low ? 0 : -1, both = all.includes(every)
-  useLayoutEffect(() => { list.current!.querySelector('.cur')?.scrollIntoView({ block: 'nearest' }) }, [cur])
+  useLayoutEffect(() => { list.current?.querySelector('.cur')?.scrollIntoView({ block: 'nearest' }) }, [cur])
   const finds = b.board.views.length ? 'Find a view, label, or person' : 'Find a label or person'
-  return <Pop close={close} class="fpop">
+  return <Pop close={close} class="fpop" page={naming}>{naming ? <Name b={b} back={() => setNaming(false)} close={() => { close(); document.querySelector<HTMLElement>('.fb')?.focus({ preventScroll: true }) }} /> : <>
     <div class="ffind"><input class="field" ref={box} aria-label={finds} placeholder={finds} maxLength={60} autocomplete="off" autocapitalize="off" role="combobox" aria-expanded="true" aria-controls="fps" aria-activedescendant={cur >= 0 ? 'fp' + cur : undefined} value={typed} onInput={(e) => { type(e.currentTarget.value); setAt(-1) }} onKeyDown={(e) => {
       const by = { ArrowDown: 1, ArrowUp: -1 }[e.key]
       if (e.isComposing) return
@@ -139,8 +144,9 @@ export function FilterMenu({ b, close }: { b: ShownBoard; close: () => void }) {
         return <button key={p} id={'fp' + j} type="button" tabIndex={-1} class={'item' + (j === cur ? ' cur' : '') + (n || on ? '' : ' zero')} role="option" aria-selected={on} aria-label={[words(p, who), says, plural(n, 'card')].filter(Boolean).join(', ')} onClick={() => { flip(p); back() }}><Chip p={p} b={b} who={who} />{says && <span class="whom">{says}</span>}<span class="hint">{n}</span><span class="end">{on && <Tick />}</span></button>
       })}
     </div>)}{!flat.length && <p class="hint">Nothing on this board has that name.</p>}</div>
+    {role.value !== 'read' && <div class="unf fsave" inert={!changes.value || !all.length}><div><button type="button" class="item" onClick={() => { top.current = list.current!.scrollTop; setNaming(true) }}><New /><span class="cut">Create view</span></button></div></div>}
     <div class="ffoot"><span class="hint" role="status">{sum(b)}</span><button type="button" class="link" disabled={!all.length} onClick={() => { go(boardPath(id)); back() }}>Clear</button></div>
-  </Pop>
+  </>}</Pop>
 }
 
 /* The line under the bar */
@@ -170,30 +176,32 @@ function Line({ b }: { b: ShownBoard }) {
   for (const p of all) if (p !== every) { const g = groups.at(-1); if (g && kind(g[0]!) === kind(p) && !(both && kind(p) === 'label')) g.push(p); else groups.push([p]) }
   return <div class="unf frow" inert={!on} ref={box}><div><div class="fr">
     <div class="fchips" role="group" aria-label="Filter">{groups.map((g, i) => <div key={both ? g[0] : kind(g[0]!)} class="fu">{i > 0 && <span class="hint">and</span>}<div class="fgrp" role="group" aria-label={kinds[kind(g[0]!) as keyof typeof kinds]}>{g.map((p, j) => <button key={p} type="button" class="fchip" data-k={p} data-tip={p === 'person=me' ? 'Whoever is looking, now ' + session.value.person?.name : means(p, b) ? 'Now ' + means(p, b) : undefined} aria-label={`${j ? 'or ' : ''}${words(p, who)}, take it out of the filter`} onClick={() => flip(p)}><Chip p={p} b={b} who={who} off /></button>)}</div></div>)}</div>
-    <div class="fends"><Count b={b} names={() => now.filter((p) => p !== every).map((p) => words(p, who)).join(', ')} /><button type="button" class="ico" aria-label="Clear the filter" data-tip="Clear the filter" onClick={() => go(boardPath(id))}><Close size={18} /></button></div>
+    <div class="fends"><Count b={b} /><button type="button" class="ico" aria-label="Clear the filter" data-tip="Clear the filter" onClick={() => go(boardPath(id))}><Close size={18} /></button></div>
   </div></div></div>
 }
 
 /** How many cards fit. A click on it has what can be done with the filter: saving it, and taking back what was changed in a view. */
-function Count({ b, names }: { b: ShownBoard; names: () => string }) {
+function Count({ b }: { b: ShownBoard }) {
   const [open, setOpen] = useState<{ keys: boolean } | null>(null), [naming, setNaming] = useState(false), el = useRef<HTMLButtonElement>(null)
   const v = openView.value, dirty = !!changes.value, on = filter.value.length > 0
   const text = <span role="status"><span class="full">{sum(b)}</span><span class="brief">{sum(b, true)}</span></span>
   if (role.value === 'read') return <span class="hint">{text}</span>
   const close = () => { setOpen(null); setNaming(false); el.current?.focus({ preventScroll: true }) }, item = (Icon: typeof Keep, name: string, act: () => void, off: boolean) => <button type="button" class="item" role="menuitem" disabled={off} onClick={act}><Icon /><span class="cut">{name}</span></button>
-  return <><button type="button" class="link fct" ref={el} aria-haspopup="menu" aria-expanded={!!open} data-tip="Save as a view" onClick={(e) => setOpen({ keys: !e.detail })}>{text}</button>
+  return <><button type="button" class="link fct" ref={el} aria-haspopup="menu" aria-expanded={!!open} data-tip="Save as a view" onClick={(e) => setOpen({ keys: !e.detail })}>{text}<Down /></button>
     {open && <div class="veil" onClick={(e) => { if (e.target === e.currentTarget) close() }}><Menu under={boxOf(el.current!)} width={262} page={naming} dialog={naming} label={naming ? 'Create view' : 'Views'} take={!naming && (open.keys || 'menu')} close={close}>
-      {naming ? <Name b={b} idea={names()} back={() => setNaming(false)} close={close} /> : <>
+      {naming ? <Name b={b} back={() => setNaming(false)} close={close} /> : <>
         {item(Keep, v ? `Save to ${v.name}` : 'Save', () => { close(); saveView() }, !v || !dirty || !on)}
         {item(New, 'Create view', () => setNaming(true), !on)}
         {item(Undo, 'Undo changes', () => { close(); go(viewPath(b.board.id, v!)) }, !v || !dirty)}
       </>}
     </Menu></div>}</>
 }
-function Name({ b, idea, back, close }: { b: ShownBoard; idea: string; back: () => void; close: () => void }) {
+/** Gives a new view its name, which starts with what the filter has. */
+function Name({ b, back, close }: { b: ShownBoard; back: () => void; close: () => void }) {
+  const who = useWho(b), idea = filter.value.filter((p) => p !== every).map((p) => words(p, who)).join(', ')
   const fits = idea.length <= 40 && !taken(b.board.id, idea), [name, set] = useState(fits ? idea.charAt(0).toUpperCase() + idea.slice(1) : ''), [wrong, setWrong] = useState(''), box = useRef<HTMLInputElement>(null)
   useLayoutEffect(() => { box.current!.focus({ preventScroll: true }); box.current!.select() }, [])
-  return <form class="vnew" onSubmit={(e) => { e.preventDefault(); const no = taken(b.board.id, name); setWrong(no); if (!no && name.trim()) { close(); createView(name.trim()) } }} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); back() } }}>
+  return <form class="vnew" data-esc onSubmit={(e) => { e.preventDefault(); const no = taken(b.board.id, name); setWrong(no); if (!no && name.trim()) { close(); createView(name.trim()) } }} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); back() } }}>
     <label class="l" for="vn">View name</label><input class="field" id="vn" ref={box} maxLength={60} autocomplete="off" aria-invalid={!!wrong} value={name} onInput={(e) => { set(e.currentTarget.value); setWrong('') }} />
     {wrong && <p class="hint bad" role="alert">{wrong}</p>}<p class="hint">Everyone on this board sees it.</p>
     <div class="acts"><button class="btn sm" type="submit" disabled={!name.trim()}>Create view</button><button class="btn sm sec" type="button" onClick={back}>Cancel</button></div>

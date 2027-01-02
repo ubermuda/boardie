@@ -8,7 +8,6 @@ import { numberOf } from './codes'
 import { folded } from './folds'
 import { relabel, relabeled, type Relabel } from './labels'
 import { inView, old, own, path, staying, together } from './router'
-import { today } from './due'
 import { dueOf, fits, type Pick, picksOf, same } from './filters'
 import type { ActorRef, Agent, Assigned, Attachment, Board, BoardSummary, BoardView, Card, CardView, Checklist, Comment, Event, HistoryEntry, Item, LatestCards, Link, List, Me, Member, Older, PersonRef, Role, Session, Sign, Somebody, View } from './types'
 
@@ -125,8 +124,6 @@ export function start(boot: Boot) {
   running = ours = boot.session.version
   seen = boot.seq
   summaries = boot.boards ?? null
-  // The server doesn't know which day it is here.
-  summariesStale = today.value !== new Date().toISOString().slice(0, 10) && !!summaries?.some((b) => b.views.some((v) => v.due.length))
   if (boot.board) keepBoard(boot.board)
   if (boot.card) keepCard(boot.card)
   const [, kind, ref] = path.value.split('/')
@@ -172,7 +169,7 @@ export const loadCard = (id: string, again = false) => cards.has(id) && !again ?
 })
 export const loadBoards = () => summaries && !summariesStale ? Promise.resolve() : once('all', async () => {
   summariesStale = false
-  try { summaries = await get<BoardSummary[]>('/boards?today=' + today.value) } catch (e) { summariesStale = true; throw e }
+  try { summaries = await get<BoardSummary[]>('/boards') } catch (e) { summariesStale = true; throw e }
   changed()
 })
 /** The cards the person has, on all boards. The bar shows how many, so this is always kept fresh. */
@@ -715,7 +712,7 @@ export const shownBoards = computed((): BoardSummary[] | null => {
     .map((s) => {
       // An open board is more recent than its line in the overview.
       const open = shownBoard(s.id).value
-      return open ? { ...open.board, views: open.board.views.map((v) => ({ ...v, cardsPerList: s.views.find((x) => x.id === v.id)?.cardsPerList })), place: s.place, role: open.role, people: open.people, cardsPerList: open.lists.map((l) => open.counts.get(l.id)!.all) } : s
+      return open ? { ...open.board, place: s.place, role: open.role, people: open.people, cardsPerList: open.lists.map((l) => open.counts.get(l.id)!.all) } : s
     })
 })
 

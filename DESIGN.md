@@ -50,8 +50,8 @@ feature does isn't design. If the reason for it isn't obvious, it gets a record 
   tell them apart too.
 - ★ The boards can be dragged into another order, there and in the menu on the bird. What is in
   the hand is a picture of the tile or of the line in the menu, a little turned.
-- A board with views has its name above a row of tiles, *All cards* and one for each view, with
-  a bookmark. All of them have the color of the board, and move together.
+- A board with views is one tile like the others. Its views are small buttons under the number of
+  cards, with a bookmark, and a click anywhere else opens the whole board.
 - The button that archives a board is at the top right of its tile, only for its admins. It shows
   when the pointer is over the tile or the keyboard is on the button, and always on a touch
   screen. Its space is always there, so nothing moves.
@@ -136,8 +136,9 @@ sharp corner on the faces in comments was tried and dropped.
 - ★ The bird opens a menu to switch boards, which can also start a new one. It ends with
   "For you" and "All boards", so the bar of a phone doesn't need them, and "Archive". The bird
   is still a link to all boards, for a new tab.
-- ★ There, a board with views is a heading on a light tint, then *All cards* with a dot, then its
-  views, with a bookmark in the color of the board. A board without views stays one line.
+- ★ There, every board is a row with its dot, and opens all its cards. Its views are under it, 22 px
+  further to the right and a little lighter, each with a bookmark in the color of the board. The
+  owner found a heading with "All cards" under it confusing: it looked as if the board was gone.
 - ★ A small arrow next to the bird says that it opens a menu. The owner chose it on 2026-12-28,
   after somebody new found this corner confusing.
 - ★ All the links are on the right: Boards and Shortcuts. The archive is only in the menu

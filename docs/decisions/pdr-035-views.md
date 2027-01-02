@@ -15,7 +15,7 @@ a board.
 
 - Saved filters and views are one thing, called a view. It belongs to one board, and everyone on
   the board sees the same views. A filter without a name stays each person's own.
-- Views are listed under their board in the menu on the bird and on the page with all boards, and
+- Views are listed under their board in the menu on the bird, in its tile on the page with all boards, and
   on top of the *Filter* menu.
 - Whoever can change cards can make, change, order, and delete views, as with labels. Others can
   open a view and change its filter for themselves.
@@ -45,6 +45,6 @@ a board.
 
 - The server now knows what a filter means too, for the number of cards in a view and for agents.
   `server/src/views.zig` and `web/src/filters.ts` have to agree.
-- The page with all boards asks for the numbers with the day of the person, because the server
-  doesn't know their time zone.
+- Without the day it is for a person, the server counts late and soon in UTC, because it doesn't know
+  their time zone. The web app counts for itself.
 - The filter is kept as JSON. A new kind of filter is a new field in it, and needs no migration.

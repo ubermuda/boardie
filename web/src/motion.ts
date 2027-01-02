@@ -3,7 +3,7 @@
 // component, so what is on screen is always right and only looks softer. That is why it can load later.
 import { paging } from './cardmenu'
 import { drag, dropped } from './drag'
-import { forget, pictures, takeOff } from './glide'
+import { forget, pictures, still, takeOff } from './glide'
 import { last } from './walk'
 
 const inLine = '.card, .list:not(.new), .it, .cm, .parts > section, .wrap > .row, .rows > .row'
@@ -16,8 +16,6 @@ const time = 180
 // What stands in a line only fades, at its full size and in its place. The
 // space for it opens first, and closes last.
 const calmly = { open: 160, fadeIn: 320, after: 110, fadeOut: 200, before: 130 }
-/** While the board is filtered, its cards come and go in a way of their own, see filter.tsx. */
-export const still = { on: false }
 const ghosts = new WeakSet<Node>()
 export const calm = matchMedia('(prefers-reduced-motion: reduce)')
 const px = (v: string) => parseFloat(v) || 0

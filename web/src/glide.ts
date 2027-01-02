@@ -42,6 +42,9 @@ aboutToMove.tell = (id, list) => {
   starts.set(id, { from: flights.get(id)?.now ?? spot(place), el, box: el?.parentElement ?? null, next: el && near(el, 'nextElementSibling'), prev, edge: !!prev && !seen(prev, el!.parentElement!, 8), at: performance.now() })
 }
 
+/** While the board is filtered, its cards come and go in a way of their own, see filter.tsx. */
+export const still = { on: false }
+
 export const forget = () => { starts.clear(); for (const f of [...flights.values()]) f.stop() }
 
 /** Starts what has moved by now. Gives back the cards, old and new, that need no fade. */

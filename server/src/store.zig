@@ -626,7 +626,7 @@ pub fn scanCount(c: C, r: R, q: Query, on: ?[]const u8, words: []const u8) E!i64
 /// The labels of all boards that a person sees.
 pub fn labelsOfAll(c: C, r: R, person: Id, first: ?Id) E![]m.Raw {
     const Row = struct { labels: m.Raw };
-    const rows = try c.all(r, Row, "SELECT b.labels FROM board_people p JOIN boards b ON b.id = p.board_id WHERE p.person_id = ?1 AND b.archived_at IS NULL ORDER BY b.id = ?2 DESC, p.place = 0, p.place, b.created_at", .{ person, first orelse std.mem.zeroes(Id) });
+    const rows = try c.all(r, Row, "SELECT b.labels FROM board_people p JOIN boards b ON b.id = p.board_id WHERE p.person_id = ?1 AND b.archived_at IS NULL ORDER BY CASE WHEN b.id = ?2 THEN 0 ELSE 1 END, p.place = 0, p.place, b.created_at", .{ person, first });
     const out = try r.a.alloc(m.Raw, rows.len);
     for (rows, out) |x, *o| o.* = x.labels;
     return out;

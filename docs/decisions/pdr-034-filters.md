@@ -18,7 +18,7 @@ cards ([PDR-033](pdr-033-labels.md)), people want to see only those with one of 
 - A filter is only for the person who set it. It is in the address of the board and nowhere on the
   server, so a reload, the way back, and a link that is sent to somebody all keep it. A label or
   a person that is gone finds nothing, and can still be taken out of the filter.
-- *You* means whoever is looking, also in the address (`person=me`): a link to it shows everybody
+- *Me* means whoever is looking, also in the address (`person=me`): a link to it shows everybody
   their own cards. Somebody's name, also one's own, always means that person.
 - Older cards that a list hides are found too.
 - Moving around, such as with J and K, only goes through the cards that show. A card that is moved

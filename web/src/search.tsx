@@ -15,6 +15,7 @@ import { colorOf, split as halves } from './labels'
 import { go, path } from './router'
 import { boardPath, expectCard, filter, here, openView, session, shownBoard, shownBoards, until, viewPath, watchBoards } from './store'
 import { need } from './texts'
+import { opened } from './pull'
 import { phone } from './theme'
 import { begins, type Op, ops, read, type Value, type Values, withOp } from './typed'
 import type { ActorRef, AlikeCards, Found, FoundCard } from './types'
@@ -195,6 +196,7 @@ export function Search({ from, board, close }: { from: string; board: string | u
         picks.value = sorted(now.filter((p) => kind(p) !== 'text')); text.value = words ? split(words)[1] : ''
       })
     }
+    if (small && !w.back) opened(d)
     ask(true)
     return () => { w.back = true; d.close() }
   }, [shown])
@@ -272,7 +274,7 @@ export function Search({ from, board, close }: { from: string; board: string | u
   </>
   const lit = live ? live.short ? '@me' : live.op : next, panel = small && idle
   return (
-    <dialog ref={el} class="over find" aria-label={small ? 'Search and filter' : 'Search'} onCancel={(e) => { e.preventDefault(); close() }} onPointerDown={(e) => { pressed.current = e.target === e.currentTarget }} onClick={(e) => { if (e.target === e.currentTarget && pressed.current) close(); else open(e) }}
+    <dialog ref={el} class={'over find' + (shown ? '' : ' off')} aria-label={small ? 'Search and filter' : 'Search'} onCancel={(e) => { e.preventDefault(); close() }} onPointerDown={(e) => { pressed.current = e.target === e.currentTarget }} onClick={(e) => { if (e.target === e.currentTarget && pressed.current) close(); else open(e) }}
       // The field stays in use, and so does the keyboard of a phone.
       onMouseDown={(e) => { if ((e.target as Element).closest('button')) e.preventDefault() }}>
       <div class="dlg" ref={box} tabIndex={-1} autofocus={small}>

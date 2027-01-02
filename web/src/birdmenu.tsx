@@ -40,7 +40,7 @@ export function Boards({ board, at, keys, close, leave }: { board: string | unde
         <button class="item pulls" role="menuitem" onClick={() => { leave(); find() }}><Look size={16} />Search</button>
         <a class="item" role="menuitem" href="/for-you" aria-current={path.value === '/for-you' ? 'page' : undefined} onClick={leave}><You />For you<Waiting /></a>
         <a class="item" role="menuitem" href="/" onClick={leave}><All />All boards</a>
-        <a class="item" role="menuitem" href="/archive" aria-current={path.value === '/archive' ? 'page' : undefined} onClick={leave}><Box />Archive</a>
+        <a class="item" role="menuitem" href="/archive" aria-current={path.value === '/archive' ? 'page' : undefined} onClick={leave}><Box />Archives</a>
       </Menu>
     </div>
   )

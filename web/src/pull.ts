@@ -86,7 +86,8 @@ function watch() {
   eyes = new IntersectionObserver((all) => {
     for (const { target, isIntersecting } of all) inWay[isIntersecting ? 'add' : 'delete'](target)
     hint?.classList.toggle('off', !!inWay.size)
-  }, { rootMargin: `${126 - innerHeight}px 0px 0px` })
+  // Only in the middle: the list before and the one after reach the sides.
+  }, { rootMargin: `${126 - innerHeight}px -25% 0px` })
   look()
 }
 addEventListener('resize', watch)

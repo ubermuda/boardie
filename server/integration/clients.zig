@@ -1526,6 +1526,7 @@ pub fn TestCodesEverywhere() !void {
         .@"see-activity" = .{ .after = 0, .through = 1 },
         .@"update-board" = .{ .color = "plum" },
         .@"move-board" = .{ .first = true },
+        .@"find-on-board" = null,
         .@"list-labels" = null,
         .@"update-label" = .{ .name = "bug", .color = "red" },
         .@"create-view" = .{ .name = "Beta", .labels = .{"beta"} },
@@ -1577,7 +1578,7 @@ pub fn TestCodesEverywhere() !void {
                 if (eq(name, "restore-board") or eq(name, "delete-board")) _ = try owner.ok("POST", cat(boardUrl, "/archive"), null);
                 if (eq(name, "restore-card") or eq(name, "delete-card")) _ = try owner.ok("POST", path(cards, card, "/archive"), null);
                 const key = if (is_card) cat(ref, "-2") else ref;
-                var at = try std.mem.replaceOwned(u8, h.a, url, "{id}", key);
+                var at: S = try std.mem.replaceOwned(u8, h.a, url, "{id}", key);
                 if (has(at, "{view}")) {
                     _ = try owner.ok("POST", cat(boardUrl, "/views"), .{ .name = "Mine", .people = .{"me"} });
                     at = try std.mem.replaceOwned(u8, h.a, at, "{view}", "mine");
@@ -1587,6 +1588,7 @@ pub fn TestCodesEverywhere() !void {
                     at = try std.mem.replaceOwned(u8, h.a, at, "{person}", id(person));
                     if (eq(name, "unshare-board")) _ = try owner.ok("PUT", at, .{ .role = "read" });
                 }
+                if (eq(name, "find-on-board")) at = fmt("{s}?text=card", .{at});
                 if (eq(name, "attach-file")) {
                     const status, const file = try upload(owner, key, "", "a.txt", "hello");
                     try expect(status < 300 and eq(str(file, "cardId"), card));

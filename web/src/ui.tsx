@@ -250,13 +250,14 @@ export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : '
  * For a small form: closes it when it is left while still empty, or untouched
  * when that is given. It waits for
  * the mouse button to come up, because closing moves what is below, and the
- * click would land on something else.
+ * click would land on something else. `shown` is for a form that is not always there.
  */
-export function useLeave<T extends HTMLElement>(close: () => void, untouched?: () => boolean) {
+export function useLeave<T extends HTMLElement>(close: () => void, untouched?: () => boolean, shown = true) {
   const ref = useRef<T>(null), latest = useRef({ close, untouched })
   latest.current = { close, untouched }
   useEffect(() => {
-    const el = ref.current!
+    const el = ref.current
+    if (!el) return
     let down = false, timer = 0
     const empty = () => ![...el.querySelectorAll<HTMLInputElement>('input, textarea')].some((i) => i.value.trim())
     const check = () => { if (el.isConnected && !el.contains(document.activeElement) && (latest.current.untouched ?? empty)()) latest.current.close() }
@@ -274,7 +275,7 @@ export function useLeave<T extends HTMLElement>(close: () => void, untouched?: (
       removeEventListener('pointerup', release, true)
       removeEventListener('pointercancel', release, true)
     }
-  }, [])
+  }, [shown])
   return ref
 }
 

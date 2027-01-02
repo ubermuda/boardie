@@ -303,7 +303,7 @@ function Comments({ id, all }: { id: string; all: Comment[] }) {
   const [text, show] = useState(() => { const t = kept('c' + id); return all.some((m) => mine(m.author) && m.text === t.trim()) ? '' : t }), [open, setOpen] = useState(!!text)
   const set = (t: string) => { show(t); keep('c' + id, t) }
   const reads = role.value === 'read' && !text
-  const form = useLeave<HTMLFormElement>(() => setOpen(false))
+  const form = useLeave<HTMLFormElement>(() => setOpen(false), undefined, !reads)
   const [seen, setSeen] = useState(true), sent = useRef(0)
   // The box is under the comments. While it is used, and while it closes after sending, it stays in view when it or what is above it grows.
   useEffect(() => {

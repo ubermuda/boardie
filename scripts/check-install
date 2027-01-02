@@ -16,7 +16,7 @@ if [ "${1:-}" != --build ]; then
 		fi
 	done
 fi
-private=".env.check-install web/.env.check-install scripts/check-install.db"
+private=".env.check-install web/.env.check-install scripts/check-install.db examples/compose.check-install.yaml examples/docker-compose.check-install.yml"
 # The Intel checks all use the image built here in the same workflow run.
 case ${1:-} in
 	--load) docker load -i "${2:?image archive}" ;;

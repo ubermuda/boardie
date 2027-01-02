@@ -17,7 +17,7 @@ const time = 180
 // space for it opens first, and closes last.
 const calmly = { open: 160, fadeIn: 320, after: 110, fadeOut: 200, before: 130 }
 const ghosts = new WeakSet<Node>()
-const calm = matchMedia('(prefers-reduced-motion: reduce)')
+export const calm = matchMedia('(prefers-reduced-motion: reduce)')
 const px = (v: string) => parseFloat(v) || 0
 
 // What leaves the page forgets how far it was scrolled.

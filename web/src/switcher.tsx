@@ -1,5 +1,6 @@
 // The bird in the bar. A click on it, or B, opens a menu to go to another board. Next to
 // it, a page that isn't a board has the way back to the last one.
+import { find, Look } from './app'
 import { Bar } from './bar'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { signal } from '@preact/signals'
@@ -69,6 +70,7 @@ function Boards({ board, at, keys, close, leave }: { board: string | undefined; 
           return <a key={b.id} {...at} class={'item' + at.class} draggable={false} role="menuitem" href={boardPath(b.id)} data-first={b.id === next ? '' : undefined} aria-current={b.id === board ? 'page' : undefined} onClick={(e) => { dropped() ? e.preventDefault() : leave() }} onPointerEnter={early} onFocus={early}><span class="dot" data-c={b.color} /><span class="cut">{b.name}</span></a>
         }}</Ordered><hr /><Bar /></>}
         <button class="item" role="menuitem" onClick={() => { leave(); if (canEdit()) { newBoard.value = true; go('/') } }}><Plus />New board</button>
+        <button class="item pulls" role="menuitem" onClick={() => { leave(); find() }}><Look size={16} />Search</button>
         <a class="item" role="menuitem" href="/for-you" aria-current={path.value === '/for-you' ? 'page' : undefined} onClick={leave}><You />For you<Waiting /></a>
         <a class="item" role="menuitem" href="/" onClick={leave}><All />All boards</a>
         <a class="item" role="menuitem" href="/archive" aria-current={path.value === '/archive' ? 'page' : undefined} onClick={leave}><Box />Archive</a>

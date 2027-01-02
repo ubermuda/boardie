@@ -42,6 +42,7 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [ADR-028](adr-028-zig-server.md) | New server features are written only in Zig after 0.24.0 |
 | [ADR-029](adr-029-zig-tests.md) | Run integration tests and tooling without a Go toolchain |
 | [ADR-030](adr-030-search-backends.md) | What searches the cards can be replaced |
+| [ADR-031](adr-031-page-before-the-app.md) | The page shows the background and the bar before the app is there |
 
 ## Product
 

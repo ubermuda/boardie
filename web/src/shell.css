@@ -1,0 +1,25 @@
+/* What the page shows before style.css and the script are there: its background, the bar, and the
+   bird, see index.html. It is in the page itself, so only what that needs goes here. It comes before
+   style.css, which doesn't repeat any of it. */
+:root { color-scheme: light dark }
+[data-theme=light] { color-scheme: light } [data-theme=dark] { color-scheme: dark }
+[data-c=blue] { --g: light-dark(#5271b0, #2e4f86) } [data-c=plum] { --g: light-dark(#5f3371, #4c2b59) }
+[data-c=forest] { --g: light-dark(#115633, #064426) } [data-c=coral] { --g: light-dark(#b6725f, #935a49) }
+[data-c=yellow] { --g: light-dark(#a69525, #877c21) } [data-c=teal] { --g: light-dark(#54a0a5, #33747b) }
+[data-c=lime] { --g: light-dark(#587005, #4b5c08) } [data-c=rose] { --g: light-dark(#a14a66, #774050) }
+*, ::before, ::after { box-sizing: border-box; min-width: 0 }
+html { height: 100%; background: color-mix(in oklab, var(--g) 15%, light-dark(#fff, #0d0f13)) }
+body { margin: 0; height: 100%; font: 15px/1.45 Figtree, system-ui, sans-serif; color: var(--ink); -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; --left: env(safe-area-inset-left); --right: env(safe-area-inset-right); --low: calc(env(safe-area-inset-bottom) - var(--keys, 0px)) }
+.kb { position: fixed; inset: 0 0 var(--keys, 0px); display: flex; flex-direction: column; overflow: hidden }
+
+/* The bar. On a phone it is at the bottom. */
+.top { --hover: light-dark(#0000000f, #ffffff1a); position: relative; z-index: 20; flex: none; display: flex; align-items: center; gap: 6px; padding: calc(6px + env(safe-area-inset-top)) max(12px, var(--right)) 6px max(12px, var(--left)); background: light-dark(#fff, #1c1f25); border: solid light-dark(#0000001a, #ffffff1a); border-width: 0 0 1px }
+.top > a, .ends > a, .ends > button, .bn { min-height: 40px; padding: 0 12px; border-radius: var(--r-button); font-weight: 600; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; text-decoration: none; flex: none }
+.top > .home { padding: 0 6px; margin: 0 -6px 0 6px; gap: 4px }
+.logo { flex: none; fill: light-dark(#5370ac, #93a9d6) } .logo path + path { fill: light-dark(#a9bce0, #536894) }
+/* The app takes over what index.html has, so these fade: the bird gets its full color, and the page appears. */
+.home svg, .held { transition: opacity .2s } .pale { opacity: .4 } .gone { opacity: 0; flex: 1 } .large { position: absolute }
+@media (max-width: 680px) {
+  .kb { --foot: max(6px, env(safe-area-inset-bottom) - 12px); --bar: calc(47px + var(--foot)); padding-top: env(safe-area-inset-top) }
+  .top { order: 2; display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr); gap: 0; padding: 6px 6px var(--foot); border-width: 1px 0 0 } .top > .home { justify-self: start }
+}

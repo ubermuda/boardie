@@ -34,8 +34,8 @@ if (step === 'fill') {
   const source = await call('GET', '/source.tar.gz')
   const files = (text) => text.split('\n').filter((f) => f && !f.endsWith('/')).sort()
   const packed = files(execFileSync('tar', ['tz'], { input: source }).toString()).map((f) => f.replace(/^boardie\//, ''))
-  // The demo is a program of its own. A new file or folder at the top needs a line in .dockerignore.
-  const known = files(execFileSync('git', ['ls-files', '-co', '--exclude-standard']).toString()).filter((f) => !f.startsWith('demo/') && fs.existsSync(f))
+  // The demo is a program of its own, and no build needs the Compose files. A new file or folder at the top needs a line in .dockerignore.
+  const known = files(execFileSync('git', ['ls-files', '-co', '--exclude-standard']).toString()).filter((f) => !f.startsWith('demo/') && !/(^|\/)(docker-)?compose[^/]*\.ya?ml$/.test(f) && fs.existsSync(f))
   assert.deepEqual(packed.sort(), known, 'the source is every file that belongs to the repository, and no other')
   const licenses = (await call('GET', '/licenses.txt')).toString()
   for (const part of ['Zig, its standard library', 'SQLite', 'libjpeg-turbo', 'libwebp', 'Little CMS', 'preact', 'lucide']) assert.ok(licenses.includes(`\n${part}`), `${part} is in the license notices`)

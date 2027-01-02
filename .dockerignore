@@ -16,9 +16,6 @@
 !benchmark
 !cmd
 !cli
-!compose.dev.yaml
-!compose.sqlite.yaml
-!compose.yaml
 !docs
 !examples
 !server
@@ -38,7 +35,10 @@
 !.env.example
 **/*.db
 **/*.db-*
-**/compose.override.yaml
+# No build needs these.
+**/compose*.yaml
+**/compose*.yml
+**/docker-compose*
 benchmark/out
 server/out
 server/tests/out

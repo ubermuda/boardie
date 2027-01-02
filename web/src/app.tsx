@@ -76,7 +76,8 @@ function Find({ id, card }: { id: string; card: boolean }) {
   return missing ? <Page><div class="wrap"><h1>This {card ? 'card' : 'board'} doesn’t exist</h1><p class="hint big">It may have been deleted, or it isn’t shared with you any more. <a href="/">See your boards</a></p></div></Page> : <main class="lists"><Wait /></main>
 }
 
-const Flake = icon(Snowflake, 20), Look = icon(Glass, 20)
+const Flake = icon(Snowflake, 20)
+export const Look = icon(Glass, 20)
 
 /** The page that search was opened on, while it is open. */
 const finding = signal<string | null>(null)

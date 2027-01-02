@@ -4,6 +4,8 @@
 import { paging } from './cardmenu'
 import { drag, dropped } from './drag'
 import { forget, pictures, still, takeOff } from './glide'
+import { slide } from './pull'
+import { phone } from './theme'
 import { last } from './walk'
 
 const inLine = '.card, .list:not(.new), .it, .cm, .parts > section, .wrap > .row, .rows > .row'
@@ -200,7 +202,7 @@ function vanish({ el, next, prev }: Gone, box: HTMLElement, heir?: HTMLElement):
   box.append(el)
   if (over) { const r = el.getBoundingClientRect(); el.style.left = a.left - r.left + 'px'; el.style.top = a.top - r.top + 'px' }
   if (el.matches('.toast')) el.showPopover()
-  for (const x of [el, ...el.querySelectorAll('.cards, .body')]) x.scrollTop = scrolled.get(x) ?? 0
+  for (const x of [el, ...el.querySelectorAll('.cards, .body, .found')]) x.scrollTop = scrolled.get(x) ?? 0
   // It stops how far it was, and goes back from there.
   for (const a of el.getAnimations({ subtree: true })) if (/^(menu|fade|rise)$/.test((a as CSSAnimation).animationName)) {
     a.currentTime = performance.now() - (began.get((a.effect as KeyframeEffect).target!) ?? 0)
@@ -237,6 +239,7 @@ function vanish({ el, next, prev }: Gone, box: HTMLElement, heir?: HTMLElement):
     }
   }
   const end = () => el.remove()
+  if (phone.matches && el.matches('.find:not(.off)')) return slide(el, 0, end)
   if (el.matches('.news')) { shove(el, box, -1); return void el.animate(aside(el), { duration: time, easing: 'ease-out', direction: 'reverse', fill: 'forwards' }).finished.then(end, end) }
   if (el.matches('.pop, .veil, .sub')) {
     const menus = el.matches('.pop') ? [el] : [...el.querySelectorAll<HTMLElement>('.pop')]
@@ -281,7 +284,12 @@ const scrolls = (box: HTMLElement) => box.matches('.cards') && box.scrollHeight 
 const inside = (box: HTMLElement) => box.matches('.parts') ? 'section' : box.matches('.wrap, .rows') ? `.row, ${folds}` : `${inLine}, ${alone}, ${folds}`
 
 function look(all: MutationRecord[]) {
-  if (still.on || calm.matches || document.hidden || drag.peek() || dropped()) return forget()
+  if (calm.matches || document.hidden || drag.peek() || dropped()) return forget()
+  if (still.on) {
+    // On a phone, search leaves while the cards it filters come and go.
+    if (phone.matches) for (const m of all) for (const n of m.removedNodes) if (n instanceof HTMLElement && n.matches('dialog.find:not(.off)') && !n.isConnected) vanish({ el: n, next: null, prev: null }, m.target as HTMLElement)
+    return forget()
+  }
   const glides = takeOff()
   const boxes = new Map<HTMLElement, { came: Set<HTMLElement>; went: Map<HTMLElement, Gone>; other: boolean }>()
   for (const m of all) {

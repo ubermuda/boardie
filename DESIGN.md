@@ -977,10 +977,15 @@ sharp corner on the faces in comments was tried and dropped.
 - "1 more in the archive" shows archived cards at the end, with an outline and gray titles.
 - Opening it again has the last words, selected, so that typing replaces them.
 - On a phone it fills the screen, with the field at the bottom, where the bar was.
-- ★ On a phone, pulling the page down opens it too, as on an iPhone. The page follows the finger, and
-  more slowly the further it goes. "Pull down to search or filter" shows above it, and becomes "Let go to search or
-  filter" once it is far enough. Letting go earlier puts the page back. It only starts when what is under the finger is at
-  its top, so scrolling back up never opens it.
+- ★ On a phone, pulling the page down opens it too, as on an iPhone. Search is above the page and comes
+  down with the finger, and the page makes way at the bottom. The field comes in first, with the filters
+  right above it, and those move up to their place on the way. It only starts when what is under the finger
+  is at its top, so scrolling back up never opens it.
+- After 120 px, letting go brings it in all the way in 320 ms. Letting go earlier, or while pushing it back
+  up, sends it out again. Nothing says when it is far enough, because search itself shows it.
+- On a phone it leaves the way it came, in 240 ms, and the page comes back from below. That is so for the ×,
+  Escape, and "Show 4 cards on Boardie", and it also slides in when it is opened from the menu on the bird.
+  With less motion it only follows the finger.
 - ★ Nobody sees a gesture, so a dimmed "Pull down to search or filter" is above the bar of a phone, on a
   board and on the page with all boards, also without any board. It is only there while nothing else
   is: it fades out as soon as a list or a board needs the room. Only its words count, so that a long list that

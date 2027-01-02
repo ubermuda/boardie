@@ -1,4 +1,4 @@
-# PDR-036: The face of an agent that works on its card has a ring
+# PDR-037: The face of an agent that works on its card has a ring
 
 - Status: Accepted. Changes where signs show in [PDR-026](pdr-026-who-is-writing.md).
 - Date: 2027-01-02

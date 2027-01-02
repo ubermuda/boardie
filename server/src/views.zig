@@ -15,6 +15,8 @@ pub const max = 60;
 pub const most = 50;
 /// Of each kind in one view.
 pub const picks = 50;
+/// Views of a board with words, because reading the boards looks for each of them.
+pub const texts = 20;
 
 /// Whoever is looking, and no one.
 pub const me = "me";
@@ -74,13 +76,15 @@ pub const Filter = struct {
     /// Such as 2027-01-15, and the last day that is soon.
     today: S,
     soon: S,
+    /// The cards with its words, for a view that has any.
+    found: std.StringHashMapUnmanaged(void) = .empty,
 
     pub fn of(r: R, v: m.View, who: S, today: S, days: i64) E!Filter {
         const day = m.Time.parse(try r.print("{s}T00:00:00Z", .{today})) orelse return r.fail(422, "A day is written such as 2027-01-15.", .{});
         return .{ .view = v, .who = who, .today = today, .soon = try date(r, .{ .us = day.us + days * 86_400_000_000 }) };
     }
 
-    /// assignee is the ID of the person or agent who has the card.
+    /// What cards must have besides a text. assignee is the ID of the person or agent who has the card.
     pub fn fits(f: Filter, on: []const S, assignee: ?S, due: ?S, done: bool) bool {
         const v = f.view;
         if (v.labels.len > 0) {

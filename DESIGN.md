@@ -160,8 +160,7 @@ sharp corner on the faces in comments was tried and dropped.
   while hidden, so nothing moves when it appears.
 - ★ On a phone the name has no cog. A tap on it still opens the settings of the board.
 - Board name and its menu on the left, everything else on the right.
-- *Filter* comes right after the board name. On a phone it is next to the bird, and only an icon.
-  It has the background of the page that is open while a filter is on. See [Filters](#filters).
+- *Filter* comes right after the board name. A phone has none, and filters in [Search](#search). It has the background of the page that is open while a filter is on. See [Filters](#filters).
 - The faces of the others on a board are next to its name, and open the window to share it. A
   board that can only be read has an eye and "Read-only" beside them. On a phone that is only
   the eye. There is no cog then, because there is nothing to set.
@@ -925,6 +924,8 @@ sharp corner on the faces in comments was tried and dropped.
   the line. In the menu all names line up, after a face or an icon.
 - Cards that no longer fit fade out in 140 ms. Then the others glide to their places in 280 ms,
   and those that are back fade in. Nothing reacts to the pointer meanwhile.
+- ★ Words are a filter too: a chip with a magnifier and “export”. Typing in the menu offers *Cards with
+  “export”* after the labels and people with that name. It takes the place of earlier words.
 - A card that is open stays on the board, and goes once it is closed if it no longer fits. A new one gets the
   label and the person of the filter, where there is only one, and its form says so first.
   It stays until the filter changes.
@@ -972,15 +973,43 @@ sharp corner on the faces in comments was tried and dropped.
 - "1 more in the archive" shows archived cards at the end, with an outline and gray titles.
 - Opening it again has the last words, selected, so that typing replaces them.
 - On a phone it fills the screen, with the field at the bottom, where the bar was.
-- It looks on all boards. Showing less of one board is something else, and doesn't belong here.
 - ★ On a phone, pulling the page down opens it too, as on an iPhone. The page follows the finger, and
-  more slowly the further it goes. "Pull down to search" shows above it, and becomes "Let go to search" once it
-  is far enough. Letting go earlier puts the page back. It only starts when what is under the finger is at
+  more slowly the further it goes. "Pull down to search or filter" shows above it, and becomes "Let go to search or
+  filter" once it is far enough. Letting go earlier puts the page back. It only starts when what is under the finger is at
   its top, so scrolling back up never opens it.
-- ★ Nobody sees a gesture, so a dimmed "Pull down to search" is above the bar of a phone, on a
+- ★ Nobody sees a gesture, so a dimmed "Pull down to search or filter" is above the bar of a phone, on a
   board and on the page with all boards, also without any board. It is only there while nothing else
-  is: it fades out as soon as a list or a board needs the room. For the others, and for
-  people who can't pull, "Search" is in the menu on the bird, only on a phone.
+  is: it fades out as soon as a list or a board needs the room. Only its words count, so that a long list that
+  shows next to a short one doesn't hide it. For the others, and for
+  people who can't pull, "Search and filter" is in the menu on the bird, only on a phone.
+
+### Narrowing it down
+
+- ★ `label:`, `assignee:`, `due:`, and `board:` narrow a search down, with the same chips as
+  [Filters](#filters), in front of the words. A click takes one out, and so does Backspace in an empty field.
+- ★ What is typed completes in the field. The rest is clearly lighter and thinner than what is typed, and on a
+  computer a small "Tab" comes after it. Tab takes it, and so does the right arrow at the end.
+- After an operator, its values are listed with their numbers of cards. Enter takes one, and so does a
+  space after a whole name.
+- ★ The operators are always in sight while somebody types, and the one that fits has an outline. On a computer
+  they are under the field, and on a phone right above it. *@me* adds its chip at once.
+- Words that a filter is called like offer up to 5 chips, after "Filter by".
+- What doesn't exist says so: "No label is called “nope”."
+- ★ "Show these 2 cards on Boardie" is above the results, with Shift and Enter as its keys. It makes this the filter
+  of the board. The first card is still the one that Enter opens. It isn't there when it would change nothing, or
+  when two boards are named.
+
+### On a phone
+
+- ★ What filters a board is above the field: views, labels, people, dates, and boards, all at once and not behind
+  tabs. It starts with the filter that the board has.
+- ★ The keyboard only comes with a tap on the field, because it would cover all that. It goes as soon as
+  somebody scrolls.
+- Each choice has the number of cards it would leave. What leaves none is dimmed.
+- Nothing changes on the board until "Show 2 cards on Boardie", right above the field, next to *Clear*. After
+  that, it says "Show the whole board". Only a view opens right away.
+- ★ *Create new view* comes after the views. It is always there, so that nothing moves, and dimmed until
+  something is picked that isn't a view yet. It shows the cards on the board and asks for the name there.
 
 ## For you
 

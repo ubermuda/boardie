@@ -665,7 +665,7 @@ describe('a view', () => {
     await settle()
     expect(changes.value).toBeUndefined()
     expect(own.value).toBeUndefined()
-    expect(sent[1]).toEqual({ method: 'PATCH', path: '/boards/b/views/v1', body: { labels: ['beta', 'bug'], allLabels: false, people: [], due: [] } })
+    expect(sent[1]).toEqual({ method: 'PATCH', path: '/boards/b/views/v1', body: { labels: ['beta', 'bug'], allLabels: false, people: [], due: [], text: '' } })
   })
   it('is made from the filter, and opens', async () => {
     go('/b/HOME')

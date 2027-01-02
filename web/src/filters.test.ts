@@ -1,6 +1,6 @@
 import { beforeEach, expect, test } from 'vitest'
 import { today } from './due'
-import { dueOf, fits, given, read, written } from './filters'
+import { dueOf, fits, given, hits, picksOf, place, read, viewOf, written } from './filters'
 import type { Card } from './types'
 
 beforeEach(() => { today.value = '2026-12-30' })
@@ -53,4 +53,16 @@ test('what a new card gets', () => {
   expect(gets('?label=bug&person=p1&due=late')).toEqual({ labels: ['bug'], person: 'p1' })
   expect(gets('?label=bug&label=beta&person=nobody')).toEqual({ labels: [], person: undefined })
   expect(gets('?label=bug&label=beta&labels=all&person=p1&person=p2')).toEqual({ labels: ['bug', 'beta'], person: undefined })
+})
+test('words are in the title, or wherever the server found them', () => {
+  const c = { id: 'c1', boardId: 'b1', title: 'Export a board' }
+  expect(by('?text=BOARD+exp', c)).toBe(true)
+  expect(by('?text=board+slow', c)).toBe(false)
+  hits.value = new Map([[place('b1', 'board slow'), new Set(['c1'])]])
+  expect(by('?text=Board+slow', c)).toBe(true)
+  expect(by('?text=Board+slow&label=bug', c)).toBe(false)
+  expect(by('?text=Board+slow', { ...c, boardId: 'b2' })).toBe(false)
+  hits.value = new Map()
+  const all = read('?label=bug&text=board+slow')
+  expect(picksOf(viewOf(all))).toEqual(all)
 })

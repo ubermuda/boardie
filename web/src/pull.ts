@@ -9,7 +9,7 @@ const enough = 64, most = 120
 const phone = matchMedia('(max-width: 680px) and (pointer: coarse)')
 let held: { page: HTMLElement; x: number; y: number; sign?: HTMLElement; far: number } | null = null
 
-const words = 'Pull down to search'
+const words = 'Pull down to search or filter'
 function put(name: string) {
   const el = document.createElement('div')
   el.className = 'pulls pull ' + name
@@ -53,7 +53,7 @@ function move(e: TouchEvent) {
   sign.style.height = far + 'px'
   sign.style.opacity = `${Math.min(1, far / enough)}`
   const go = sign.classList.toggle('go', far >= enough)
-  sign.lastChild!.textContent = go ? 'Let go to search' : words
+  sign.lastChild!.textContent = go ? 'Let go to search or filter' : words
 }
 
 function end(e: TouchEvent) {
@@ -82,11 +82,13 @@ function look() {
 function watch() {
   eyes?.disconnect()
   inWay.clear()
-  // The bar, up to 69 px high, and the hint above it.
+  // The bar, up to 69 px high, and the hint above it. Only as wide as its words (196 px): the
+  // next list always reaches into the screen beside it, and is not in its way.
+  const middle = Math.min(innerWidth, 412) / 2
   eyes = new IntersectionObserver((all) => {
     for (const { target, isIntersecting } of all) inWay[isIntersecting ? 'add' : 'delete'](target)
     hint?.classList.toggle('off', !!inWay.size)
-  }, { rootMargin: `${126 - innerHeight}px 0px 0px` })
+  }, { rootMargin: `${126 - innerHeight}px ${middle + 98 - innerWidth}px 0px ${98 - middle}px` })
   look()
 }
 addEventListener('resize', watch)

@@ -148,6 +148,10 @@ checklist item, or move a card to a list, and react soon after. Agents know this
 offer it. It needs an app that keeps running on your computer. How long it waits for you to
 finish is a number in that command, so ask your agent to change it if it is too slow.
 
+While an agent works on a card that is assigned to it, its face on the board has a ring. Agents are
+told to say when they start and when they stop, and the ring goes away by itself after 5 minutes
+in which the agent did nothing on that card, or up to 30 if it asks for more.
+
 An open card shows when an agent is thinking about an answer, as it shows when a person is
 writing. Agents are told to say so before any comment, also a quick one.
 

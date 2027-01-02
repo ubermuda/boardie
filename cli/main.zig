@@ -270,7 +270,7 @@ fn run(argv: []const [:0]const u8, validate: bool) !void {
     if (validate and cmd.group and !flag("help")) return error.MissingCommand;
     if (help or flag("help") or cmd.group) return line("{s}", .{cmd.help});
     if (args.len < cmd.min or args.len > cmd.max) return fail(2, "Wrong number of arguments. See boardie {s} --help", .{path});
-    for ([_]S{ "first after", "since remember", "read-only with-key", "stop for", "stop on", "description replace" }) |pair| {
+    for ([_]S{ "first after", "since remember", "read-only with-key", "stop for", "description replace" }) |pair| {
         const split = std.mem.findScalar(u8, pair, ' ').?;
         if (has(pair[0..split]) and has(pair[split + 1 ..])) return fail(2, "These flags cannot be used together: {s}", .{pair});
     }

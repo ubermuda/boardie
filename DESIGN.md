@@ -457,7 +457,7 @@ sharp corner on the faces in comments was tried and dropped.
   wide as the section and starts where the bubbles do.
 - An agent's face is the logo of its app, a picture, or its initial. What people look like is
   under "People".
-- ★ A logo has no ring around it. It is as its company draws it, in its own colors or in
+- ★ A logo has no ring around it, except while that agent works on its card. It is as its company draws it, in its own colors or in
   black or white, on a plain gray circle. Boardie only gives it to that app. A picture is drawn in the agent's color. Both are files,
   listed in `web/src/faces.ts`, so only the ones on screen are downloaded.
 - In Settings, a click on an agent's face opens the choices.
@@ -466,6 +466,16 @@ sharp corner on the faces in comments was tried and dropped.
 - A time doesn't break over two lines.
 - ★ A robot icon marks what an agent or script did, in comments and in the history. Its
   tooltip and its name for screen readers are "Automated".
+
+### Who is working
+
+- ★ While an agent works on the card that it has, its face has a ring that breathes, on the board and
+  next to "Assigned to" in the open card. Nothing else on the board says who is busy.
+- The ring is 2 px, in the agent's color, and 4 px outside the face. It takes no space, so nothing on
+  the card moves. It fades in and out in 0.4 seconds, and gets lighter and darker in 2.8 seconds.
+  With less motion it stands still.
+- At full strength it is at least 3 to 1 against the card, in light and dark.
+- The tooltip and the name for screen readers say it in words: "Claude is working on this".
 
 ### Who is writing
 

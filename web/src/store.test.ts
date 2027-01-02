@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { archiveBoard, archiveCard, assignCard, between, createCard, moveCard, newId, renameCard, spot, updateBoard } from './actions'
-import { aboutToMove, boardID, boardPath, cardID, cardPath, changes, internals, lastCards, loadBoard, loadBoards, loadMine, loadOlder, filter, online, opened, openPath, openView, problem, session, shownBoard, shownBoards, shownCard, shownMine, shared, signs, until, writing, wrote } from './store'
+import { aboutToMove, boardID, boardPath, cardID, cardPath, changes, internals, lastCards, loadBoard, loadBoards, loadMine, loadOlder, filter, online, opened, openPath, openView, problem, session, shownBoard, shownBoards, shownCard, shownMine, shared, signs, until, working, writing, wrote } from './store'
 import './arrange'
 import { createView, deleteView, saveView, taken } from './views'
 import { arrange } from './drag'
@@ -200,6 +200,17 @@ describe('who is writing', () => {
     internals.apply({ ...event(2, card('x', 'l1', 'a0')), type: 'comment.created', actor: linda } as unknown as Event)
     expect(signs.value.map((s) => s.cardId + s.who.name)).toEqual(['xCodex', 'yLinda'])
     signs.value = []
+  })
+  it('is next to who works on the card, which stays', () => {
+    const on = (who: typeof codex, on?: 'card' | 'thinking', ended?: boolean) => internals.signed({ cardId: 'x', who, ...(on && { on }), ...(ended && { ended }) })
+    on(codex, 'card'); on(codex, 'thinking')
+    expect(signs.value.map((s) => s.on)).toEqual(['card', 'thinking'])
+    internals.apply({ ...event(3, card('x', 'l1', 'a0')), type: 'comment.created', actor: codex } as unknown as Event)
+    expect(signs.value.map((s) => s.on)).toEqual(['card'])
+    on(codex, 'thinking'); on(codex)
+    expect([working('x', codex), working('y', codex), working('x', { ...codex, agentId: 'a2' }), working('x', linda)]).toEqual([true, false, false, false])
+    on(codex, 'card', true)
+    expect([signs.value, working('x', codex)]).toEqual([[], false])
   })
   it('is told once, and taken back only when nothing was sent', async () => {
     writing('x', 'comment'); writing('x', 'comment')

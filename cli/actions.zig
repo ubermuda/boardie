@@ -264,7 +264,7 @@ fn cards() !void {
     if (is("card working")) {
         const working = cat(&.{ path, "/working" });
         if (c.flag("stop")) {
-            _ = try api.call(.DELETE, working, null);
+            _ = try api.call(.DELETE, if (opt("on").len > 0) cat(&.{ working, "?on=", api.escape(opt("on")) }) else working, null);
             return c.say(ok, "Nobody sees any more that you are working on {s}", .{card.name});
         }
         c.set(&body, "on", c.first(opt("on"), "thinking"));
@@ -273,6 +273,7 @@ fn cards() !void {
             if (seconds != 0) c.put(&body, "seconds", .{ .integer = seconds });
         }
         _ = try api.call(.POST, working, body);
+        if (eq(opt("on"), "card")) return c.say(ok, "Your face on {s} shows that you are working on it", .{card.name});
         return c.say(ok, "Whoever has {s} open sees that you are working on it", .{card.name});
     }
     if (opt("list").len == 0 and !c.flag("first") and opt("after").len == 0) return c.fail(2, "Say where, with --list, --first or --after.", .{});

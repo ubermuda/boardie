@@ -325,7 +325,7 @@ function apply(e: Event) {
     // It is gone for whoever isn't on the board it went to. The others know by now where it is.
     if (c?.card.boardId === e.boardId && e.changes.some((x) => x.id === e.cardId && !x.value)) cards.delete(e.cardId)
     // The comment takes the place of the sign in one go.
-    if (e.type === 'comment.created') signs.value = signs.value.filter((s) => s.cardId !== e.cardId || s.on === 'description' || (s.who.agentId ?? s.who.personId) !== (e.actor.agentId ?? e.actor.personId))
+    if (e.type === 'comment.created') signs.value = signs.value.filter((s) => s.cardId !== e.cardId || s.on === 'card' || s.on === 'description' || (s.who.agentId ?? s.who.personId) !== (e.actor.agentId ?? e.actor.personId))
     if (!mine(e.actor)) touch(e.cardId)
   }
   // Comments show the icon the agent has now, and assigned cards also its name.
@@ -409,10 +409,13 @@ async function reset(seq: number) {
 /* Who is busy on a card right now. Only the stream knows, and nothing keeps it. */
 
 export const signs = signal<Sign[]>([])
-const signed = (s: Sign) => {
-  const who = (a: ActorRef) => a.agentId ?? a.personId
-  signs.value = [...signs.value.filter((x) => x.cardId !== s.cardId || who(x.who) !== who(s.who)), ...(s.on ? [s] : [])]
-}
+const whose = (s: Sign) => s.cardId + (s.who.agentId ?? s.who.personId)
+// Working on the whole card is next to what they do there right now.
+const signed = (s: Sign) => { signs.value = [...signs.value.filter((x) => whose(x) !== whose(s) || (x.on === 'card') !== (s.on === 'card')), ...(s.on && !s.ended ? [s] : [])] }
+/** The cards that agents work on, each with the agent. It is one text, so that cards only hear of it when that changes. */
+const jobs = computed(() => signs.value.filter((s) => s.on === 'card').map(whose).join())
+/** Whether whoever has a card works on it right now. */
+export const working = (id: string, a: ActorRef) => a.automated && jobs.value.includes(id + a.agentId)
 let shown = { card: '', on: '', at: 0 }
 /** Shows the others that the person is writing. It is said again every ten seconds, for as long as they go on. */
 export function writing(card: string, on: 'comment' | 'description') {
@@ -760,4 +763,4 @@ export function imagine(v: BoardView) {
 }
 
 /** For tests. */
-export const internals = { apply, keepBoard, keepCard, reset: () => { boards.clear(); cards.clear(); refs.clear(); summaries = null; agents = null; people = null; assigned = null; recent = []; seen = 0; ops.value = []; queue = Promise.resolve(); online.value = true; problem.value = null } }
+export const internals = { signed, apply, keepBoard, keepCard, reset: () => { boards.clear(); cards.clear(); refs.clear(); summaries = null; agents = null; people = null; assigned = null; recent = []; seen = 0; ops.value = []; queue = Promise.resolve(); online.value = true; problem.value = null } }

@@ -181,6 +181,22 @@ boardie board show HOME --view Beta
 `create_view`, `update_view`, and `delete_view` change them for everyone on the board, so only do that
 when your person asks. `boardie view --help` has the same. In a view, `me` is whoever looks at it.
 
+## Show what you are working on
+
+When you start to work on a card that is assigned to you, say so. Your face on the board then has a
+ring, so people see what is going on without opening anything. Use `working_on_card` with `on` set to
+`card` over MCP, or the command line:
+
+```sh
+boardie card working HOME-42 --on card --for 30m
+boardie card working HOME-42 --on card --stop
+```
+
+It stays while you comment on the card and change it. It goes away after 5 minutes in which you did
+nothing there, or after the time you give, 30 minutes at most, so do it again when the work takes
+longer. Stop it as soon as you are done, or wait for somebody. Only do this for the card that you
+work on right now.
+
 ## Show that an answer is coming
 
 Before any comment on a card, show that you are on it. Do it for quick answers too, and before

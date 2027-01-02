@@ -1,6 +1,6 @@
 # PDR-026: Who is writing shows in the open card, and is never saved
 
-- Status: Accepted
+- Status: Accepted. [PDR-037](pdr-037-who-is-working.md) adds a ring on the board for agents that work on a card.
 - Date: 2026-12-26
 - Decided by: the owner asked for it, and chose where it shows. How long signs last and how
   they travel was chosen while building.

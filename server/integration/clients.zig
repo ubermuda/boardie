@@ -1747,6 +1747,72 @@ pub fn TestWorkingForAgents() !void {
     try m.fails("thinking, comment, or description", tool, .{ .cardId = "WEB-1", .on = "lunch" });
 }
 
+fn ring(st: *h.Stream, ended: bool) !void {
+    const data = try sign(st, "Script", "card");
+    try expect((field(data, "ended") == .bool) == ended);
+}
+
+pub fn TestWorkingOnACard() !void {
+    const f = try Flow.start();
+    try f.create("Ideas", "One");
+    const at = path(cards, "WEB-1", "");
+    const working = cat(at, "/working");
+    const other = try board(f.you, "Garden");
+    const st = try f.you.follow("");
+    const on = .{ .on = "card" };
+    const tool = "working_on_card";
+    const m = try mcp(f.script, versions[0]);
+
+    // Only whoever has the card, and only agents and scripts.
+    _ = try f.script.fails(409, "POST", working, on);
+    try m.fails("isn’t assigned to you", tool, .{ .cardId = "WEB-1", .on = "card" });
+    _ = try f.you.ok("PATCH", at, .{ .assignee = "me" });
+    try changed(st, "card.assigned");
+    _ = try f.you.fails(422, "POST", working, on);
+    _ = try f.script.ok("PATCH", at, .{ .assignee = "me" });
+    try changed(st, "card.assigned");
+
+    // It stays next to what comes next, and when that is done.
+    _ = try m.call(tool, .{ .cardId = "WEB-1", .on = "card", .minutes = 30 });
+    try ring(st, false);
+    _ = try m.call(tool, .{ .cardId = "WEB-1" });
+    _ = try sign(st, "Script", "thinking");
+    try say(f.script, "WEB-1", "Half of it");
+    try changed(st, "comment.created");
+    _ = try sign(st, "Script", "");
+    _ = try f.script.ok("PATCH", at, .{ .title = "Two" });
+    try changed(st, "card.updated");
+    try ring(try f.you.follow(""), false);
+    _ = try m.call(tool, .{ .cardId = "WEB-1", .stop = true, .on = "thinking" });
+    _ = try m.call(tool, .{ .cardId = "WEB-1", .stop = true, .on = "card" });
+    try ring(st, true);
+
+    _ = try f.script.ok("POST", working, .{ .on = "card", .seconds = 1 });
+    try ring(st, false);
+    try ring(st, true);
+
+    try expect(has(try worked(f.env, "", &.{ "card", "working", "WEB-1", "--on", "card", "--for", "20m" }), "Your face on Two"));
+    try ring(st, false);
+    _ = try worked(f.env, "", &.{ "card", "working", "WEB-1", "--on", "card", "--stop" });
+    try ring(st, true);
+    _ = try f.script.fails(422, "DELETE", cat(working, "?on=lunch"), null);
+
+    // Somebody else gets the card, and then it goes to another board.
+    _ = try f.script.ok("POST", working, on);
+    try ring(st, false);
+    _ = try f.you.ok("PATCH", at, .{ .assignee = "" });
+    try changed(st, "card.assigned");
+    try ring(st, true);
+    _ = try f.script.ok("PATCH", at, .{ .assignee = "me" });
+    try changed(st, "card.assigned");
+    _ = try f.script.ok("POST", working, on);
+    try ring(st, false);
+    _ = try f.you.ok("POST", cat(at, "/move"), .{ .boardId = bid(other), .listId = lid(other, 0) });
+    try changed(st, "card.moved");
+    try changed(st, "card.moved");
+    try ring(st, true);
+}
+
 pub fn TestWatchWaitsForWriters() !void {
     const f = try Flow.start();
     try f.create("Ideas", "One");

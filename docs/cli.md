@@ -141,6 +141,7 @@ boardie comment add "Fix login" "It only happens on Safari."
 boardie file add "Fix login" screenshot.png
 boardie card show WEB-42
 boardie card working "Fix login"
+boardie card working "Fix login" --on card --for 20m
 boardie card archive "Fix login"
 boardie card delete "Fix login" --yes
 ```
@@ -183,6 +184,9 @@ boardie card delete "Fix login" --yes
   long as `--for 20m` says, 30 minutes at most. It ends when you comment on the card or change
   it, or with `--stop`. It isn't saved. `watch` doesn't print it, and the API's live updates
   leave it out for the key that shows it, so check it in the app or with another key.
+- `card working --on card` is for an agent or script that works on a card it has: its face on the
+  board gets a ring. Comments and changes don't end it. It ends after 5 minutes in which it did nothing
+  on the card, or what `--for` says, with `--stop`, and when somebody else gets the card.
 - `card find` looks for all the words in titles, descriptions, comments, and checklists,
   and shows at most 25 cards. It says how many more are in the archive, and `--archived`
   shows those.

@@ -1947,7 +1947,8 @@ pub const App = struct {
                 return .{ .status = 204 };
             },
             .@"DELETE /cards/*/working" => {
-                try b.doneWorking(r, actor, id);
+                const on = try q.get(r.a, "on");
+                try b.doneWorking(r, actor, id, if (on.len == 0) null else std.meta.stringToEnum(signs.On, on) orelse return r.unfit(422, "expected value to be one of \"thinking, comment, description, card\""));
                 return .{ .status = 204 };
             },
             .@"POST /cards/*/archive" => return change.save(Tx.archiveCard, .{id}),

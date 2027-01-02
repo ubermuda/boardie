@@ -218,7 +218,7 @@ pub const commands = [_]Command{
     \\  move        Move cards to a list, or within their list; they go last without --first or --after
     \\  restore     Bring a card back from the archive
     \\  show        Show everything on a card
-    \\  working     Show for 5 minutes that you are working on a card, until you comment on it or change it
+    \\  working     Show that you are working on a card, or that an answer is coming
     \\
     \\Flags:
     \\  -h, --help[=true|false]   help for card
@@ -398,22 +398,27 @@ pub const commands = [_]Command{
     \\      --json[=true|false]   print the API's answer as JSON
     },
     .{ .path = "card working", .flags = "board:b for on stop?", .min = 1, .max = 1, .help =
-    \\Show for 5 minutes that you are working on a card, until you comment on it or change it
+    \\Show that you are working on a card, or that an answer is coming
+    \\
+    \\With --on card, an agent or script shows on the board that it works on a card that is assigned to
+    \\it. That stays while it comments on the card and changes it, and ends after 5 minutes in which it
+    \\did nothing there, or with --stop. Otherwise, whoever has the card open sees for 5 minutes that an
+    \\answer is coming, until you comment on the card or change it.
     \\
     \\Usage:
     \\  boardie card working <card> [flags]
     \\
     \\Examples:
     \\  boardie card working WEB-42
-    \\  boardie card working WEB-42 --for 20m
-    \\  boardie card working WEB-42 --stop
+    \\  boardie card working WEB-42 --on card --for 20m
+    \\  boardie card working WEB-42 --on card --stop
     \\
     \\Flags:
     \\  -b, --board string        the board, by code, name, ID or link (default: BOARDIE_BOARD, or look on all)
     \\      --for duration        how long to show it, up to 30m
     \\  -h, --help[=true|false]   help for working
-    \\      --on string           what you are doing: thinking, or writing a comment or the description (default "thinking")
-    \\      --stop[=true|false]   stop showing it
+    \\      --on string           what you are doing: card for working on it, thinking, or writing a comment or the description (default "thinking")
+    \\      --stop[=true|false]   stop showing it, or everything without --on
     \\
     \\Global Flags:
     \\      --json[=true|false]   print the API's answer as JSON

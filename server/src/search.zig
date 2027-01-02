@@ -97,14 +97,12 @@ pub const Backend = union(enum) {
         };
     }
 
-    /// The IDs of all cards on a board with the words of any of some texts, without those in the archive. Whoever
+    /// The IDs of all cards on a board with the words of a text, without those in the archive. Whoever
     /// asks knows which cards the person sees.
-    pub fn having(b: Backend, c: C, r: R, person: Id, board: Id, texts: []const []const u8) E!std.StringHashMapUnmanaged(void) {
+    pub fn having(b: Backend, c: C, r: R, person: Id, board: Id, text: []const u8) E!std.StringHashMapUnmanaged(void) {
         var out: std.StringHashMapUnmanaged(void) = .empty;
-        for (texts) |text| {
-            const q: Query = .{ .person = person, .words = try split(r, text), .on = &.{board}, .filter = .{ .who = person, .today = "" }, .limit = std.math.maxInt(usize), .reasons = false };
-            for ((try b.look(c, r, q)).matches) |x| try out.put(r.a, x.id, {});
-        }
+        const q: Query = .{ .person = person, .words = try split(r, text), .on = &.{board}, .filter = .{ .who = person, .today = "" }, .limit = std.math.maxInt(usize), .reasons = false };
+        for ((try b.look(c, r, q)).matches) |x| try out.put(r.a, x.id, {});
         return out;
     }
 

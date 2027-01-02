@@ -734,7 +734,7 @@ pub const Tx = struct {
         if (all.items.len >= views.most) return r.fail(422, "A board can have at most {d} views.", .{views.most});
         const name = try views.named(r, all.items, null, n.name);
         var v: m.View = .{ .id = id, .name = name, .slug = try views.slug(r, all.items, null, name), .allLabels = n.allLabels };
-        try t.filterBy(b, &v, .{ .labels = n.labels, .people = n.people, .due = n.due, .texts = n.texts });
+        try t.filterBy(b, &v, .{ .labels = n.labels, .people = n.people, .due = n.due, .text = n.text });
         try all.append(r.a, v);
         try fewTexts(r, all.items);
         try w.tell("created the view “{s}”", .{name});
@@ -760,7 +760,7 @@ pub const Tx = struct {
                 try w.tell("renamed the view “{s}” to “{s}”", .{ was.name, v.name });
             }
         }
-        if (p.labels != null or p.people != null or p.due != null or p.texts != null or p.allLabels != null) {
+        if (p.labels != null or p.people != null or p.due != null or p.text != null or p.allLabels != null) {
             if (p.allLabels) |x| v.allLabels = x;
             try t.filterBy(b, &v, p);
             var same_name = was;
@@ -774,7 +774,7 @@ pub const Tx = struct {
         }
         _ = all.orderedRemove(i);
         try all.insert(r.a, at, v);
-        if (p.texts != null) try fewTexts(r, all.items);
+        if (p.text != null) try fewTexts(r, all.items);
         if (at == i and w.did.items.len == 0) return v;
         try w.saveViews(&b, all.items);
         return v;
@@ -825,23 +825,18 @@ pub const Tx = struct {
             v.people = all.items;
         }
         if (p.due) |given| v.due = if (given.len == 0) &.{} else if (std.mem.allEqual(m.Due, given, given[0])) given[0..1] else &.{ .late, .soon };
-        if (p.texts) |given| {
-            var all: std.ArrayList(S) = .empty;
-            for (given) |x| {
-                _ = try search.split(r, x);
-                const text = try rules.joined(r.a, x);
-                if (!among(all.items, text)) try all.append(r.a, text);
-            }
-            v.texts = all.items;
+        if (p.text) |given| {
+            v.text = try rules.joined(r.a, given);
+            if (v.text.len > 0) _ = try search.split(r, v.text);
         }
         if (v.labels.len < 2) v.allLabels = false;
-        if (v.labels.len + v.people.len + v.due.len + v.texts.len == 0) return r.fail(422, "Say what the view filters by: labels, people, due, or texts.", .{});
+        if (v.labels.len + v.people.len + v.due.len + v.text.len == 0) return r.fail(422, "Say what the view filters by: labels, people, due, or text.", .{});
     }
 
     fn fewTexts(r: R, all: []const m.View) E!void {
         var n: usize = 0;
-        for (all) |v| n += v.texts.len;
-        if (n > views.texts) return r.fail(422, "The views of a board can have at most {d} texts to find.", .{views.texts});
+        for (all) |v| n += @intFromBool(v.text.len > 0);
+        if (n > views.texts) return r.fail(422, "At most {d} views of a board can have words to find.", .{views.texts});
     }
 
     /// Gives a board a code. One it had before is still its own.
@@ -1845,9 +1840,9 @@ fn summaries(c: C, r: R, a: Actor, finder: search.Backend, given: []const u8) E!
         for (counted) |*v| {
             var f: views.Filter = try .of(r, v.*, whoIs(a), today, b.dueSoon);
             var each: std.ArrayList(i64) = .empty;
-            if (v.texts.len > 0) {
+            if (v.text.len > 0) {
                 // Which cards these are, and not only how many are the same.
-                f.found = try finder.having(c, r, a.person, b.id, v.texts);
+                f.found = try finder.having(c, r, a.person, b.id, v.text);
                 const lists = try store.lists(c, r, b.id);
                 try each.appendNTimes(r.a, 0, lists.len);
                 for (try store.cards(c, r, b.id)) |x| {
@@ -1872,7 +1867,7 @@ fn summaries(c: C, r: R, a: Actor, finder: search.Backend, given: []const u8) E!
 
 /// Whether a view shows a card.
 fn passes(r: R, f: views.Filter, x: m.Card, done: bool) E!bool {
-    if (f.view.texts.len > 0 and !f.found.contains(x.id)) return false;
+    if (f.view.text.len > 0 and !f.found.contains(x.id)) return false;
     return f.fits(try labels.list(r, x.labels), if (x.assignee) |to| to.key() else null, x.due, done);
 }
 
@@ -1896,7 +1891,7 @@ fn readBoard(c: C, r: R, a: Actor, finder: search.Backend, id: []const u8, p: Pa
         const all = try views.list(r, b.views);
         var f: views.Filter = try .of(r, all[try views.find(r, all, p.view)], whoIs(a), if (p.today.len > 0) p.today else try views.date(r, r.now()), b.dueSoon);
         var cards: std.ArrayList(m.Card) = .empty;
-        if (f.view.texts.len > 0) f.found = try finder.having(c, r, a.person, b.id, f.view.texts);
+        if (f.view.text.len > 0) f.found = try finder.having(c, r, a.person, b.id, f.view.text);
         for (v.cards) |x| if (try passes(r, f, x, v.lists[withId(v.lists, x.listId).?].done)) try cards.append(r.a, x);
         v.cards = cards.items;
     }
@@ -2293,8 +2288,21 @@ pub const Boards = struct {
         }
         if (w.first.len > 0) q.first = (try findBoard(c, r, a, w.first)).board.id;
         var out = try b.search.find(c, r, q);
-        if (out.counts != null) out.assignees = try store.assignees(c, r, a.person);
+        if (out.counts != null) {
+            out.assignees = try store.assignees(c, r, a.person);
+            out.labels = try labelsOf(c, r, a.person, q.first);
+        }
         return out;
+    }
+
+    /// The colors of all names. One that several boards have has that of the first board, or of the one that comes first.
+    fn labelsOf(c: C, r: R, person: Id, first: ?Id) E![]const m.LabelColors {
+        var all: std.StringArrayHashMapUnmanaged(m.LabelColors) = .empty;
+        for (try store.labelsOfAll(c, r, person, first)) |saved| for (try labels.colors(r, saved)) |x| {
+            const has = try all.getOrPut(r.a, try rules.lower(r.a, x.name));
+            if (!has.found_existing) has.value_ptr.* = x;
+        };
+        return all.values();
     }
 
     /// All cards of a board with the words, for an app that has the board and not all of its texts.
@@ -2303,7 +2311,7 @@ pub const Boards = struct {
         defer if (r.part) |p| p.give(.searches);
         const c = try b.db.read(r);
         defer b.db.done(r, c);
-        const found = try b.search.having(c, r, a.person, (try findBoard(c, r, a, id)).board.id, &.{text});
+        const found = try b.search.having(c, r, a.person, (try findBoard(c, r, a, id)).board.id, text);
         const ids = try r.a.alloc(Id, found.count());
         var it = found.keyIterator();
         for (ids) |*x| x.* = it.next().?.*;

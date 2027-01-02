@@ -113,7 +113,7 @@ pub const Board = struct {
 
 /// What a board is filtered by, under a name. slug is what its address ends with, after that of the board.
 /// people has IDs, me for whoever is looking, and nobody. cardsPerList is only there in a list of boards.
-pub const View = struct { id: Id, name: []const u8, slug: []const u8, labels: []const []const u8 = &.{}, allLabels: bool = false, people: []const []const u8 = &.{}, due: []const Due = &.{}, texts: []const []const u8 = &.{}, cardsPerList: ?[]const i64 = null };
+pub const View = struct { id: Id, name: []const u8, slug: []const u8, labels: []const []const u8 = &.{}, allLabels: bool = false, people: []const []const u8 = &.{}, due: []const Due = &.{}, text: []const u8 = "", cardsPerList: ?[]const i64 = null };
 pub const Due = enum { late, soon };
 
 pub const LabelColors = struct { name: []const u8, color: LabelColor };
@@ -324,7 +324,7 @@ pub const Assigned = struct { seq: i64, cards: []const AssignedCard, done: []con
 pub const FoundText = struct { in: enum { description, item, comment }, text: []const u8, author: ?ActorRef };
 /// archived is how many there are in the archive, and left out when there are none.
 /// counts and assignees are only there when they were asked for.
-pub const Found = struct { cards: []const FoundCard, more: bool, archived: ?i64 = null, counts: ?[]const AlikeCards = null, assignees: ?[]const ActorRef = null };
+pub const Found = struct { cards: []const FoundCard, more: bool, archived: ?i64 = null, counts: ?[]const AlikeCards = null, assignees: ?[]const ActorRef = null, labels: ?[]const LabelColors = null };
 /// How many cards of a board are the same to a filter.
 pub const AlikeCards = struct { boardId: Id, labels: ?Raw, assignee: ?Id, due: ?Due, cards: i64 };
 /// The IDs of cards with some words.
@@ -564,9 +564,9 @@ pub const NewBoard = struct { id: ?Id = null, name: []const u8, code: []const u8
 pub const BoardPatch = struct { name: ?[]const u8 = null, code: ?[]const u8 = null, color: ?BoardColor = null, cardFront: ?[]const u8 = null, dueSoon: ?i64 = null, labelPlace: ?LabelPlace = null };
 pub const LabelPlace = enum { under, above, hidden };
 pub const LabelColor = enum { red, orange, yellow, green, teal, blue, violet, pink, gray };
-pub const NewView = struct { id: ?Id = null, name: []const u8, labels: []const []const u8 = &.{}, allLabels: bool = false, people: []const []const u8 = &.{}, due: []const Due = &.{}, texts: []const []const u8 = &.{} };
+pub const NewView = struct { id: ?Id = null, name: []const u8, labels: []const []const u8 = &.{}, allLabels: bool = false, people: []const []const u8 = &.{}, due: []const Due = &.{}, text: []const u8 = "" };
 /// after is another view, and what isn't there stays as it is.
-pub const ViewPatch = struct { name: ?[]const u8 = null, labels: ?[]const []const u8 = null, allLabels: ?bool = null, people: ?[]const []const u8 = null, due: ?[]const Due = null, texts: ?[]const []const u8 = null, after: ?[]const u8 = null, first: bool = false };
+pub const ViewPatch = struct { name: ?[]const u8 = null, labels: ?[]const []const u8 = null, allLabels: ?bool = null, people: ?[]const []const u8 = null, due: ?[]const Due = null, text: ?[]const u8 = null, after: ?[]const u8 = null, first: bool = false };
 pub const LabelPatch = struct { name: []const u8, color: ?LabelColor = null, newName: ?[]const u8 = null, value: ?[]const u8 = null, newValue: ?[]const u8 = null };
 pub const NewList = struct { id: ?Id = null, after: ?Id = null, first: bool = false, name: []const u8, color: ListColor = .none, cardLimit: i64 = 0, showLast: i64 = 0, showDays: bool = false, done: bool = false };
 pub const ListPatch = struct { name: ?[]const u8 = null, color: ?ListColor = null, cardLimit: ?i64 = null, showLast: ?i64 = null, showDays: ?bool = null, done: ?bool = null, collapsed: ?bool = null };

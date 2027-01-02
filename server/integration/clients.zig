@@ -2011,6 +2011,7 @@ pub fn TestFindingByFilter() !void {
     var n: i64 = 0;
     for (rows(answer, "counts")) |x| n += num(x, "cards");
     try expect(n == 4 and rows(answer, "counts").len == 4 and rows(answer, "assignees").len == 2);
+    try expect(rows(answer, "labels").len > 0);
     answer = try get(owner, find ++ "counts=true");
     try expect(rows(answer, "cards").len == 0 and field(answer, "more") == .bool and !field(answer, "more").bool);
     // Linda only sees one of the boards.
@@ -2237,8 +2238,8 @@ pub fn TestViews() !void {
     const quiet = try owner.ok("POST", path(lists, lid(b, 1), "/cards"), .{ .title = "Quiet" });
     _ = try owner.ok("POST", path(lists, lid(b, 1), "/cards"), .{ .title = "Loud quiet" });
     _ = try owner.ok("POST", cat(cat(cards, id(quiet)), "/comments"), .{ .text = "A LOUD one" });
-    const loud = try owner.ok("POST", all, .{ .name = "Loud", .texts = .{ "loud  Quiet", "loud Quiet", "xylophone" } });
-    try expect(rows(loud, "texts").len == 2);
+    const loud = try owner.ok("POST", all, .{ .name = "Loud", .text = "loud  Quiet" });
+    try equal("loud Quiet", str(loud, "text"));
     try expect(rows(try get(owner, cat(at, "?view=loud")), "cards").len == 2);
     try expect(rows(try get(owner, cat(at, "/found?text=LOUD+qui")), "cards").len == 2);
     try expect(rows(try get(owner, cat(at, "/found?text=nowhere")), "cards").len == 0);
@@ -2248,8 +2249,8 @@ pub fn TestViews() !void {
     };
     _ = try owner.ok("PATCH", cat(all, "/loud"), .{ .people = .{"linda"} });
     try expect(rows(try get(owner, cat(at, "?view=loud")), "cards").len == 0);
-    for ([_]S{ "", "a b c d e f g h i j k" }) |x| _ = try owner.fails(422, "PATCH", cat(all, "/loud"), .{ .texts = .{x} });
-    _ = try owner.fails(422, "POST", all, .{ .name = "Many", .texts = .{ "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19" } });
+    _ = try owner.fails(422, "PATCH", cat(all, "/loud"), .{ .text = "a b c d e f g h i j k" });
+    _ = try owner.fails(422, "PATCH", cat(all, "/loud"), .{ .text = "", .people = .{} });
     _ = try owner.fails(422, "GET", cat(at, "/found"), null);
     _ = try owner.ok("DELETE", cat(all, "/loud"), null);
 

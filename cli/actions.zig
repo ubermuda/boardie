@@ -212,7 +212,7 @@ fn views() !void {
     try these(&body, "labels", "label");
     try these(&body, "people", "person");
     try these(&body, "due", "due");
-    try these(&body, "texts", "text");
+    c.some(&body, "text", opt("text"));
     if (c.has("all-labels")) c.put(&body, "allLabels", .{ .bool = c.flag("all-labels") });
     if (c.flag("first")) c.put(&body, "first", .{ .bool = true });
     c.some(&body, "after", opt("after"));

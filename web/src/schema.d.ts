@@ -2226,8 +2226,8 @@ export interface components {
             name: string;
             /** @description Cards that any of these have: the ID of a person, agent, or script, me for whoever is looking, or nobody. The name of somebody on the board, or of one of your agents or scripts, works too */
             people?: string[];
-            /** @description Words to find, such as login safari: a card has all of them somewhere, as in search. With several texts, any of them is enough */
-            texts?: string[];
+            /** @description Words to find, such as login safari: a card has all of them somewhere, as in search */
+            text?: string;
         };
         CredentialsBody: {
             email: string;
@@ -2360,6 +2360,8 @@ export interface components {
             cards: components["schemas"]["FoundCard"][];
             /** @description With counts: how many cards have the same board, labels, person, and date. Left out when this server can’t count them */
             counts?: components["schemas"]["AlikeCards"][];
+            /** @description With counts: the color of each name on your boards. One that several boards have has the color of the board given as first, or of the first that has it */
+            labels?: components["schemas"]["LabelColor"][];
             /** @description True when there are others, which more words can bring up */
             more: boolean;
         };
@@ -3016,8 +3018,8 @@ export interface components {
             name?: string;
             /** @description Cards that any of these have: the ID of a person, agent, or script, me for whoever is looking, or nobody. The name of somebody on the board, or of one of your agents or scripts, works too */
             people?: string[];
-            /** @description Words to find, such as login safari: a card has all of them somewhere, as in search. With several texts, any of them is enough */
-            texts?: string[];
+            /** @description Words to find, such as login safari: a card has all of them somewhere, as in search. An empty one takes them out */
+            text?: string;
         };
         Updates: {
             /**
@@ -3051,8 +3053,8 @@ export interface components {
             people: string[];
             /** @description The name as it is in an address. The page of the view is /b/HOME/beta */
             slug: string;
-            /** @description Words to find, such as login safari: a card has all of them somewhere, as in search. With several texts, any of them is enough */
-            texts: string[];
+            /** @description Words to find, such as login safari: a card has all of them somewhere, as in search. Empty when it has none */
+            text: string;
         };
         Who: {
             /**

@@ -1143,7 +1143,7 @@ pub const commands = [_]Command{
     \\  -h, --help[=true|false]         help for add
     \\      --label stringArray         cards with this label, such as bug or milestone:beta; repeat for more
     \\      --person stringArray        cards of this person or agent, by name; me is whoever looks, nobody is for cards without anybody; repeat for more
-    \\      --text stringArray          cards with all of these words, such as "login safari"; repeat for cards with any of several
+    \\      --text string               cards with all of these words, such as "login safari"
     \\
     \\Global Flags:
     \\      --json[=true|false]   print the API's answer as JSON
@@ -1182,7 +1182,7 @@ pub const commands = [_]Command{
     \\      --label stringArray         a label, in place of those it had; empty is none; repeat for more
     \\      --name string               the new name
     \\      --person stringArray        a person or agent, in place of those it had; empty is none; repeat for more
-    \\      --text stringArray          words to find, in place of those it had; empty is none; repeat for more
+    \\      --text string               words to find, in place of those it had; empty is none
     \\
     \\Global Flags:
     \\      --json[=true|false]   print the API's answer as JSON

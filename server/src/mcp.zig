@@ -498,7 +498,7 @@ const View = struct {
     allLabels: ?bool,
     people: ?[]const []const u8,
     due: ?[]const []const u8,
-    texts: ?[]const []const u8,
+    text: ?[]const u8,
 
     /// known is who can be in it, besides me and nobody.
     fn of(x: Agent, code: []const u8, v: m.View, known: []const m.ActorRef) E!View {
@@ -511,10 +511,10 @@ const View = struct {
         for (v.due, due) |d, *o| o.* = @tagName(d);
         var path: std.ArrayList(u8) = .empty;
         for (v.slug) |c| if (c < 0x80) try path.append(r.a, c) else try path.print(r.a, "%{X:0>2}", .{c});
-        return .{ .name = v.name, .url = try r.print("{s}/{s}", .{ try x.url(code), path.items }), .labels = some([]const u8, v.labels), .allLabels = truth(v.allLabels), .people = some([]const u8, people), .due = some([]const u8, due), .texts = some([]const u8, v.texts) };
+        return .{ .name = v.name, .url = try r.print("{s}/{s}", .{ try x.url(code), path.items }), .labels = some([]const u8, v.labels), .allLabels = truth(v.allLabels), .people = some([]const u8, people), .due = some([]const u8, due), .text = if (v.text.len > 0) v.text else null };
     }
 
-    pub const about = .{ .url = its_page, .texts = "cards with all words of any of these", .labels = "cards with any of these, where a name alone also means all its values", .allLabels = "a card needs all of the labels", .people = "assigned to any of these. me is whoever looks at it" };
+    pub const about = .{ .url = its_page, .text = "cards with all of these words", .labels = "cards with any of these, where a name alone also means all its values", .allLabels = "a card needs all of the labels", .people = "assigned to any of these. me is whoever looks at it" };
 };
 const List = struct {
     id: Id,
@@ -999,7 +999,7 @@ fn updateLabel(x: Agent, in: struct {
 
 const view_labels = "such as bug, which also finds bug:frontend, or milestone:beta. Any of them is enough, unless allLabels";
 const view_people = "names or IDs of people and agents. me is whoever looks at the view, and nobody is for cards without anybody";
-const view_texts = "words to find, such as login safari: the card has all of them somewhere. With several texts, any of them is enough";
+const view_text = "words to find, such as login safari: a card has all of them somewhere";
 const view_due = "late, soon, or both";
 
 fn createView(x: Agent, in: struct {
@@ -1009,11 +1009,11 @@ fn createView(x: Agent, in: struct {
     allLabels: bool = false,
     people: ?[]const []const u8 = null,
     due: ?[]const []const u8 = null,
-    texts: ?[]const []const u8 = null,
+    text: ?[]const u8 = null,
 
-    pub const about = .{ .boardId = "ID or code", .labels = view_labels, .allLabels = "a card needs all of the labels", .people = view_people, .due = view_due, .texts = view_texts };
+    pub const about = .{ .boardId = "ID or code", .labels = view_labels, .allLabels = "a card needs all of the labels", .people = view_people, .due = view_due, .text = view_text };
 }) E!Done {
-    _ = try x.save(Tx.createView, .{ in.boardId, m.NewView{ .name = in.name, .labels = in.labels orelse &.{}, .allLabels = in.allLabels, .people = in.people orelse &.{}, .due = try x.dues(in.due orelse &.{}), .texts = in.texts orelse &.{} } });
+    _ = try x.save(Tx.createView, .{ in.boardId, m.NewView{ .name = in.name, .labels = in.labels orelse &.{}, .allLabels = in.allLabels, .people = in.people orelse &.{}, .due = try x.dues(in.due orelse &.{}), .text = in.text orelse "" } });
     return .{};
 }
 
@@ -1025,13 +1025,13 @@ fn updateView(x: Agent, in: struct {
     allLabels: ?bool = null,
     people: ?[]const []const u8 = null,
     due: ?[]const []const u8 = null,
-    texts: ?[]const []const u8 = null,
+    text: ?[]const u8 = null,
     after: ?[]const u8 = null,
     first: bool = false,
 
-    pub const about = .{ .boardId = "ID or code", .view = "its name", .name = "the new name", .labels = view_labels ++ ". Replaces those it had, and an empty list takes them out", .allLabels = "a card needs all of the labels", .people = view_people ++ ". Replaces those it had", .due = view_due ++ ". Replaces what it had", .texts = view_texts ++ ". Replaces those it had", .after = "puts it right after this view", .first = "puts it first" };
+    pub const about = .{ .boardId = "ID or code", .view = "its name", .name = "the new name", .labels = view_labels ++ ". Replaces those it had, and an empty list takes them out", .allLabels = "a card needs all of the labels", .people = view_people ++ ". Replaces those it had", .due = view_due ++ ". Replaces what it had", .text = view_text ++ ". Replaces those it had, and an empty text takes them out", .after = "puts it right after this view", .first = "puts it first" };
 }) E!Done {
-    _ = try x.save(Tx.updateView, .{ in.boardId, in.view, m.ViewPatch{ .name = in.name, .labels = in.labels, .allLabels = in.allLabels, .people = in.people, .due = if (in.due) |due| try x.dues(due) else null, .texts = in.texts, .after = in.after, .first = in.first } });
+    _ = try x.save(Tx.updateView, .{ in.boardId, in.view, m.ViewPatch{ .name = in.name, .labels = in.labels, .allLabels = in.allLabels, .people = in.people, .due = if (in.due) |due| try x.dues(due) else null, .text = in.text, .after = in.after, .first = in.first } });
     return .{};
 }
 

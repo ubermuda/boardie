@@ -15,7 +15,7 @@ pub const max = 60;
 pub const most = 50;
 /// Of each kind in one view.
 pub const picks = 50;
-/// Texts in all views of a board, because reading the boards looks for each of them.
+/// Views of a board with words, because reading the boards looks for each of them.
 pub const texts = 20;
 
 /// Whoever is looking, and no one.
@@ -76,7 +76,7 @@ pub const Filter = struct {
     /// Such as 2027-01-15, and the last day that is soon.
     today: S,
     soon: S,
-    /// The cards that have one of its texts, for a view that has any.
+    /// The cards with its words, for a view that has any.
     found: std.StringHashMapUnmanaged(void) = .empty,
 
     pub fn of(r: R, v: m.View, who: S, today: S, days: i64) E!Filter {

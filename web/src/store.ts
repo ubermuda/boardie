@@ -8,7 +8,7 @@ import { numberOf } from './codes'
 import { folded } from './folds'
 import { relabel, relabeled, type Relabel } from './labels'
 import { inView, old, own, path, staying, together } from './router'
-import { dueOf, fits, type Pick, picksOf, same } from './filters'
+import { dueOf, fits, given, type Pick, picksOf, same } from './filters'
 import type { ActorRef, Agent, Assigned, Attachment, Board, BoardSummary, BoardView, Card, CardView, Checklist, Comment, Event, HistoryEntry, Item, LatestCards, Link, List, Me, Member, Older, PersonRef, Role, Session, Sign, Somebody, View } from './types'
 
 type Row = { id: string }
@@ -743,6 +743,8 @@ const none: Pick[] = []
 export const filter = computed(() => own.value ?? (openView.value ? picksOf(openView.value) : none))
 /** The same, a moment later: what doesn't fit fades out first. Lists go by this one. */
 export const showing = computed(() => old.value ?? filter.value)
+/** Labels that every card of the open view has, so its cards don't show them. A plain filter hides none. */
+export const shared = computed(() => openView.value ? given(showing.value).labels : none)
 /** The same, when that isn't just the view that is open. */
 export const changes = computed(() => own.value && !(openView.value && same(own.value, picksOf(openView.value))) ? own.value : undefined)
 /** A label that it filters by has another name. */

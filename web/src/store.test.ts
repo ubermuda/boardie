@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { archiveBoard, archiveCard, assignCard, between, createCard, moveCard, newId, renameCard, spot, updateBoard } from './actions'
-import { aboutToMove, boardID, boardPath, cardID, cardPath, changes, internals, lastCards, loadBoard, loadBoards, loadMine, loadOlder, filter, online, opened, openPath, openView, problem, session, shownBoard, shownBoards, shownCard, shownMine, signs, until, writing, wrote } from './store'
+import { aboutToMove, boardID, boardPath, cardID, cardPath, changes, internals, lastCards, loadBoard, loadBoards, loadMine, loadOlder, filter, online, opened, openPath, openView, problem, session, shownBoard, shownBoards, shownCard, shownMine, shared, signs, until, writing, wrote } from './store'
 import './arrange'
 import { createView, deleteView, saveView, taken } from './views'
 import { arrange } from './drag'
@@ -608,6 +608,18 @@ describe('a view', () => {
     expect(openPath('b')).toBe('/b/HOME/beta')
     go('/b/HOME')
     expect(ids()).toEqual(['a', 'b', 'c'])
+  })
+  it('knows which labels all its cards have', () => {
+    expect(shared.value).toEqual(['beta'])
+    own.value = ['label=beta', 'label=bug']
+    expect(shared.value).toEqual([])
+    own.value = ['label=beta', 'label=bug', 'labels=all']
+    expect(shared.value).toEqual(['beta', 'bug'])
+    own.value = ['person=me']
+    expect(shared.value).toEqual([])
+    go('/b/HOME')
+    own.value = ['label=beta']
+    expect(shared.value).toEqual([])
   })
   it('stays open behind a card', () => {
     go('/b/HOME-2')

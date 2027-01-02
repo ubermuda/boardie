@@ -1,9 +1,10 @@
 // The menu that filters a board, and the line with what it is filtered by. What a filter
 // means is in filters.ts.
-import { Check, UserRoundX, X } from 'lucide'
+import { Check, SquareUserRound, UserRoundX, X } from 'lucide'
 import { batch } from '@preact/signals'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { gets, refTo } from './actions'
+import { later, today, written } from './due'
 import { dueOf, every, fits, keyOf, parts, type Pick } from './filters'
 import { still } from './glide'
 import { calm, go, places, useLabels } from './label'
@@ -13,7 +14,7 @@ import { loadBoard, mine, session, shownBoard, until, type ShownBoard } from './
 import type { ActorRef, Card } from './types'
 import { By, Close, Day, icon, Label, nameOf, plural, Pop, Seg } from './ui'
 
-const Tick = icon(Check, 16, 2), Off = icon(X, 14, 2), Nobody = icon(UserRoundX, 18)
+const Tick = icon(Check, 16, 2), Off = icon(X, 14, 2), Nobody = icon(UserRoundX, 18), Me = icon(SquareUserRound, 18)
 const kinds = { label: 'Labels', person: 'Assigned to', due: 'Due' }, order = Object.keys(kinds), kind = (p: Pick) => parts(p)[0]
 
 /* What fits */
@@ -78,18 +79,20 @@ const flip = (id: string, p: Pick) => setFilter(id, filter.peek().includes(p) ? 
 
 /* How a pick looks */
 
-/** Whoever is looking, everyone on the board by name, and whoever else has a card. */
+/** Everyone on the board, with whoever is looking first, and whoever else has a card. */
 function useWho(b: ShownBoard) {
-  const me = session.value.person!, all = new Map<string, ActorRef>([['me', refTo(me)]])
-  for (const p of [...b.people].sort((x, y) => +(y.id === me.id) - +(x.id === me.id))) all.set(p.id, refTo(p))
+  const me = session.value.person?.id, all = new Map<string, ActorRef>()
+  for (const p of [...b.people].sort((x, y) => +(y.id === me) - +(x.id === me))) all.set(p.id, refTo(p))
   for (const [{ assignee: a }] of cards(b)) if (a && !all.has(keyOf(a))) all.set(keyOf(a), a)
   return all
 }
-const words = (p: Pick, who: ReturnType<typeof useWho>) => { const [k, v] = parts(p), a = who.get(v); return k === 'label' ? v.replace(':', ' ') : k === 'due' ? v === 'late' ? 'Late' : 'Soon' : v === 'nobody' ? 'Nobody' : a ? v !== 'me' && mine(a) ? a.name : nameOf(a) : 'Somebody else' }
+const words = (p: Pick, who: ReturnType<typeof useWho>) => { const [k, v] = parts(p), a = who.get(v); return k === 'label' ? v.replace(':', ' ') : k === 'due' ? v === 'late' ? 'Late' : 'Soon' : v === 'nobody' ? 'Nobody' : v === 'me' ? 'Me' : a ? mine(a) ? a.name : nameOf(a) : 'Somebody else' }
+/** What a pick means right now, where that changes by itself. Its word has a dashed line then. */
+const means = (p: Pick, b: ShownBoard) => p === 'person=me' ? 'whoever is looking' : p === 'due=late' ? 'before today' : p === 'due=soon' ? 'until ' + written(later(today.value, b.board.dueSoon), { month: 'short', day: 'numeric' }) : ''
 function Chip({ p, b, who, off }: { p: Pick; b: ShownBoard; who: ReturnType<typeof useWho>; off?: boolean }) {
   const [k, v] = parts(p), a = who.get(v), x = off && <Off />
   return k === 'label' ? <span class="lb" data-h={colorOf(b.board, v)}><Label l={v} bare />{x}</span>
-    : <span class={'lb pl ' + v}>{k === 'due' ? <Day /> : a ? <By a={a} /> : <Nobody />}<span class="v">{words(p, who)}</span>{x}</span>
+    : <span class={'lb pl ' + v}>{k === 'due' ? <Day /> : v === 'me' ? <Me /> : a ? <By a={a} /> : <Nobody />}<span class={means(p, b) ? 'v dyn' : 'v'}>{words(p, who)}</span>{x}</span>
 }
 
 /* The menu under the button */
@@ -104,7 +107,7 @@ export function FilterMenu({ b, close }: { b: ShownBoard; close: () => void }) {
   const of = (k: string) => all.filter((p) => kind(p) === k), low = typed.trim().toLowerCase()
   const groups = [
     [...new Set([...known.flatMap((x) => [...(x.bare ? [x.name] : []), ...x.values.map((v) => join(x.name, v))]).map((l) => 'label=' + l), ...of('label')])],
-    [...new Set([...[...who.keys()].map((key) => 'person=' + key), 'person=nobody', ...of('person')])],
+    [...new Set(['person=me', ...[...who.keys()].map((key) => 'person=' + key), 'person=nobody', ...of('person')])],
     ['due=late', 'due=soon'],
   ].map((g) => g.filter((p) => [words(p, who), kind(p) === 'label' ? parts(p)[1] : ''].some((t) => t.toLowerCase().includes(low))))
   const flat = groups.flat(), cur = at >= 0 ? Math.min(at, flat.length - 1) : low ? 0 : -1, both = all.includes(every)
@@ -120,8 +123,8 @@ export function FilterMenu({ b, close }: { b: ShownBoard; close: () => void }) {
       <div class="fh"><p class="lab">{Object.values(kinds)[i]}</p>{!i && of('label').length > 1 && <Seg label="Cards with any or all of these labels" options={[{ id: 'any', label: 'Any' }, { id: 'all', label: 'All' }]} value={both ? 'all' : 'any'} pick={() => { flip(id, every); back() }} />}</div>
       {g.map((p) => {
         // With the other kinds, and with the other labels when a card needs them all.
-        const on = all.includes(p), n = count(b, [...all.filter((x) => kind(x) !== kind(p) || both && !i), p]), j = flat.indexOf(p)
-        return <button key={p} id={'fp' + j} type="button" tabIndex={-1} class={'item' + (j === cur ? ' cur' : '') + (n || on ? '' : ' zero')} role="option" aria-selected={on} aria-label={`${words(p, who)}, ${plural(n, 'card')}`} onClick={() => { flip(id, p); back() }}><Chip p={p} b={b} who={who} /><span class="hint">{n}</span><span class="end">{on && <Tick />}</span></button>
+        const on = all.includes(p), says = means(p, b), n = count(b, [...all.filter((x) => kind(x) !== kind(p) || both && !i), p]), j = flat.indexOf(p)
+        return <button key={p} id={'fp' + j} type="button" tabIndex={-1} class={'item' + (j === cur ? ' cur' : '') + (n || on ? '' : ' zero')} role="option" aria-selected={on} aria-label={[words(p, who), says, plural(n, 'card')].filter(Boolean).join(', ')} onClick={() => { flip(id, p); back() }}><Chip p={p} b={b} who={who} />{says && <span class="whom">{says}</span>}<span class="hint">{n}</span><span class="end">{on && <Tick />}</span></button>
       })}
     </div>)}{!flat.length && <p class="hint">Nothing on this board has that name.</p>}</div>
     <div class="ffoot"><span class="hint" role="status">{sum(b)}</span><button type="button" class="link" disabled={!all.length} onClick={() => { setFilter(id, []); back() }}>Clear</button></div>
@@ -154,13 +157,13 @@ function Line({ b }: { b: ShownBoard }) {
   // What is joined means "or", and what stands apart means "and".
   for (const p of all) if (p !== every) { const g = groups.at(-1); if (g && kind(g[0]!) === kind(p) && !(both && kind(p) === 'label')) g.push(p); else groups.push([p]) }
   return <div class="unf frow" inert={!on} ref={box}><div><div class="fr">
-    <div class="fchips" role="group" aria-label="Filter">{groups.map((g, i) => <div key={both ? g[0] : kind(g[0]!)} class="fu">{i > 0 && <span class="hint">and</span>}<div class="fgrp" role="group" aria-label={kinds[kind(g[0]!) as keyof typeof kinds]}>{g.map((p, j) => <button key={p} type="button" class="fchip" data-k={p} aria-label={`${j ? 'or ' : ''}${words(p, who)}, take it out of the filter`} onClick={() => flip(id, p)}><Chip p={p} b={b} who={who} off /></button>)}</div></div>)}</div>
+    <div class="fchips" role="group" aria-label="Filter">{groups.map((g, i) => <div key={both ? g[0] : kind(g[0]!)} class="fu">{i > 0 && <span class="hint">and</span>}<div class="fgrp" role="group" aria-label={kinds[kind(g[0]!) as keyof typeof kinds]}>{g.map((p, j) => <button key={p} type="button" class="fchip" data-k={p} data-tip={p === 'person=me' ? 'Whoever is looking, now ' + session.value.person?.name : means(p, b) ? 'Now ' + means(p, b) : undefined} aria-label={`${j ? 'or ' : ''}${words(p, who)}, take it out of the filter`} onClick={() => flip(id, p)}><Chip p={p} b={b} who={who} off /></button>)}</div></div>)}</div>
     <div class="fends"><span class="hint" role="status"><span class="full">{sum(b)}</span><span class="brief">{sum(b, true)}</span></span><button type="button" class="ico" aria-label="Clear the filter" data-tip="Clear the filter" onClick={() => setFilter(id, [])}><Close size={18} /></button></div>
   </div></div></div>
 }
 
 /** What a new card gets, under the box for its title. */
 export function Gets({ b }: { b: ShownBoard['board'] }) {
-  const { labels, assignee } = gets(b.id)
-  return labels.length || assignee ? <p class="gets"><span class="hint">It gets</span>{labels.map((l) => <Label key={l} l={l} color={colorOf(b, l)} />)}{assignee && <span class="lb pl"><By a={assignee} /><span class="v">{nameOf(assignee)}</span></span>}</p> : null
+  const { labels, assignee } = gets(b.id), me = filter.value.includes('person=me')
+  return labels.length || assignee ? <p class="gets"><span class="hint">It gets</span>{labels.map((l) => <Label key={l} l={l} color={colorOf(b, l)} />)}{assignee && <span class="lb pl">{me ? <Me /> : <By a={assignee} />}<span class="v">{me ? 'Me' : mine(assignee) ? assignee.name : nameOf(assignee)}</span></span>}</p> : null
 }

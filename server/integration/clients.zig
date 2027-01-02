@@ -2233,6 +2233,26 @@ pub fn TestViews() !void {
     _ = try linda.ok("PATCH", cat(at, "/labels"), .{ .name = "milestone", .newName = "release" });
     try hasLabels(rows(field(try get(owner, at), "board"), "views")[2], &.{"release"});
 
+    // One with words finds them wherever they are on a card, for its cards and for how many there are.
+    const quiet = try owner.ok("POST", path(lists, lid(b, 1), "/cards"), .{ .title = "Quiet" });
+    _ = try owner.ok("POST", path(lists, lid(b, 1), "/cards"), .{ .title = "Loud quiet" });
+    _ = try owner.ok("POST", cat(cat(cards, id(quiet)), "/comments"), .{ .text = "A LOUD one" });
+    const loud = try owner.ok("POST", all, .{ .name = "Loud", .texts = .{ "loud  Quiet", "loud Quiet", "xylophone" } });
+    try expect(rows(loud, "texts").len == 2);
+    try expect(rows(try get(owner, cat(at, "?view=loud")), "cards").len == 2);
+    try expect(rows(try get(owner, cat(at, "/found?text=LOUD+qui")), "cards").len == 2);
+    try expect(rows(try get(owner, cat(at, "/found?text=nowhere")), "cards").len == 0);
+    for (list(try get(linda, boards))) |x| if (eq(id(x), bid(b))) {
+        const v = rows(x, "views");
+        try expect(rows(v[v.len - 1], "cardsPerList")[1].integer == 2);
+    };
+    _ = try owner.ok("PATCH", cat(all, "/loud"), .{ .people = .{"linda"} });
+    try expect(rows(try get(owner, cat(at, "?view=loud")), "cards").len == 0);
+    for ([_]S{ "", "a b c d e f g h i j k" }) |x| _ = try owner.fails(422, "PATCH", cat(all, "/loud"), .{ .texts = .{x} });
+    _ = try owner.fails(422, "POST", all, .{ .name = "Many", .texts = .{ "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19" } });
+    _ = try owner.fails(422, "GET", cat(at, "/found"), null);
+    _ = try owner.ok("DELETE", cat(all, "/loud"), null);
+
     const codex, _ = try s.agent(linda, "Codex");
     const m = try mcp(codex, versions[0]);
     _ = try m.call("create_view", .{ .boardId = bid(b), .name = "Frontend", .labels = .{"bug:frontend"}, .due = .{} });

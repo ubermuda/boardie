@@ -253,6 +253,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/boards/{id}/found": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find the cards of a board
+         * @description The IDs of all cards on a board with every word somewhere, as in the search of cards, without those in the archive. It is for apps that show a board and not all of its texts.
+         */
+        get: operations["find-on-board"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/boards/{id}/labels": {
         parameters: {
             query?: never;
@@ -2206,6 +2226,8 @@ export interface components {
             name: string;
             /** @description Cards that any of these have: the ID of a person, agent, or script, me for whoever is looking, or nobody. The name of somebody on the board, or of one of your agents or scripts, works too */
             people?: string[];
+            /** @description Words to find, such as login safari: a card has all of them somewhere, as in search. With several texts, any of them is enough */
+            texts?: string[];
         };
         CredentialsBody: {
             email: string;
@@ -2406,6 +2428,10 @@ export interface components {
         };
         "Get-link-titleRequest": {
             url: string;
+        };
+        Having: {
+            /** @description IDs */
+            cards: string[];
         };
         Heir: {
             id: string;
@@ -2990,6 +3016,8 @@ export interface components {
             name?: string;
             /** @description Cards that any of these have: the ID of a person, agent, or script, me for whoever is looking, or nobody. The name of somebody on the board, or of one of your agents or scripts, works too */
             people?: string[];
+            /** @description Words to find, such as login safari: a card has all of them somewhere, as in search. With several texts, any of them is enough */
+            texts?: string[];
         };
         Updates: {
             /**
@@ -3023,6 +3051,8 @@ export interface components {
             people: string[];
             /** @description The name as it is in an address. The page of the view is /b/HOME/beta */
             slug: string;
+            /** @description Words to find, such as login safari: a card has all of them somewhere, as in search. With several texts, any of them is enough */
+            texts: string[];
         };
         Who: {
             /**
@@ -3100,6 +3130,7 @@ export type FoundCard = components['schemas']['FoundCard'];
 export type FoundText = components['schemas']['FoundText'];
 export type FromEmailBody = components['schemas']['FromEmailBody'];
 export type GetLinkTitleRequest = components['schemas']['Get-link-titleRequest'];
+export type Having = components['schemas']['Having'];
 export type Heir = components['schemas']['Heir'];
 export type HistoryEntry = components['schemas']['HistoryEntry'];
 export type Invite = components['schemas']['Invite'];
@@ -3742,6 +3773,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "find-on-board": {
+        parameters: {
+            query: {
+                /** @description Words, or parts of words. Capitals don’t matter */
+                text: string;
+            };
+            header?: never;
+            path: {
+                /** @description ID or code of the board */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Having"];
+                };
             };
             /** @description Error */
             default: {

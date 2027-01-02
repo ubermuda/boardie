@@ -28,11 +28,21 @@ pub const Query = struct {
     /// Also says how many cards with the words are the same to a filter, whatever this one asks for.
     counts: bool = false,
     limit: usize = most + 1,
+    /// Whether each card comes with the text that says why it was found.
+    reasons: bool = true,
 
     fn asks(q: Query) bool {
         return q.words.len > 0 or q.on != null or q.filter.asks();
     }
 };
+
+/// The words of a text, in small letters.
+pub fn split(r: R, text: []const u8) E![]const []const u8 {
+    var words: std.ArrayList([]const u8) = .empty;
+    var it = std.mem.splitScalar(u8, try rules.lower(r.a, try r.line("The text to find", text, rules.max_name)), ' ');
+    while (it.next()) |x| try words.append(r.a, x);
+    return if (words.items.len > 10) r.fail(422, "Use at most 10 words.", .{}) else words.items;
+}
 
 /// What a card must have besides the words, as in views.zig. Here capitals make no difference, because two
 /// boards can write a label in different ways.
@@ -85,6 +95,17 @@ pub const Backend = union(enum) {
         return switch (b) {
             inline else => |x| x.look(c, r, q),
         };
+    }
+
+    /// The IDs of all cards on a board with the words of any of some texts, without those in the archive. Whoever
+    /// asks knows which cards the person sees.
+    pub fn having(b: Backend, c: C, r: R, person: Id, board: Id, texts: []const []const u8) E!std.StringHashMapUnmanaged(void) {
+        var out: std.StringHashMapUnmanaged(void) = .empty;
+        for (texts) |text| {
+            const q: Query = .{ .person = person, .words = try split(r, text), .on = &.{board}, .filter = .{ .who = person, .today = "" }, .limit = std.math.maxInt(usize), .reasons = false };
+            for ((try b.look(c, r, q)).matches) |x| try out.put(r.a, x.id, {});
+        }
+        return out;
     }
 
     fn count(b: Backend, c: C, r: R, q: Query) E!i64 {
@@ -143,7 +164,7 @@ pub const Scan = struct {
             if (q.counts) try sieve.add(x);
             if (out.items.len == q.limit or !try sieve.fits(x)) continue;
             try out.append(r.a, .{ .id = x.id });
-            if (!x.named) try unclear.append(r.a, x.id);
+            if (q.reasons and !x.named) try unclear.append(r.a, x.id);
         }
         if (unclear.items.len > 0) for (try store.scanTexts(c, r, try rules.json(r.a, unclear.items), words)) |t| for (out.items) |*o| {
             if (!std.mem.eql(u8, o.id, t.id)) continue;

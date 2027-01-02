@@ -368,6 +368,7 @@ pub const Route = enum {
     @"GET /boards",
     @"GET /boards/*",
     @"GET /boards/*/activity",
+    @"GET /boards/*/found",
     @"GET /boards/*/labels",
     @"PATCH /boards/*/labels",
     @"POST /boards/*/views",
@@ -1873,6 +1874,7 @@ pub const App = struct {
                 if (unseen and (after > 0 or before > 0)) return r.fail(422, "Use unseen without after or before.", .{});
                 return json(r, try b.activity(r, actor, id, unseen, after, before));
             },
+            .@"GET /boards/*/found" => return json(r, try b.having(r, actor, id, try q.get(r.a, "text"))),
             .@"GET /boards/*/labels" => return json(r, try b.labelsOn(r, actor, id)),
             .@"PATCH /boards/*/labels" => return change.save(Tx.changeLabel, .{ id, try take(m.LabelPatch, r, body) }),
             .@"POST /boards/*/views" => return change.save(Tx.createView, .{ id, try take(m.NewView, r, body) }),

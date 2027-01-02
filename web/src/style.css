@@ -267,7 +267,7 @@ button.sum:active { opacity: .6 }
   /* The bar is at the bottom, with what is in the middle in the middle of the screen. --bar is its height. */
   .kb { --foot: max(6px, env(safe-area-inset-bottom) - 12px); --bar: calc(47px + var(--foot)); padding-top: env(safe-area-inset-top) }
   .top { order: 2; display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr); gap: 0; padding: 6px 6px var(--foot); border-width: 1px 0 0 } .top > .home { justify-self: start } .home > svg + svg { rotate: 180deg } .ends { grid-column: 3 }
-  .top .bm > .bn { padding: 0 9px } .bn:not(.fb) > svg, .fb > span { display: none } :is(.top > .home, .fm) { grid-area: 1 / 1 } .fm { margin-left: 58px } .bm + .ends, .top > .bm:not(.fm) { grid-row: 1 } .top > .bm:not(.fm) { grid-column: 2 } .fb > svg { width: 20px; height: 20px } .top > .back { padding-right: 34px }
+  .top .bm > .bn { padding: 0 9px } .bn > svg, .fm { display: none } .top > .back { padding-right: 34px }
   /* The name of the board goes to a second line, which doesn't show, when there is no room for both. */
   .bv { flex-wrap: wrap-reverse; align-content: flex-end; justify-content: center; height: 1.5em; line-height: 1.5 } .bv > span { max-width: 100% }
   .bm { position: static } .bm .pop { top: auto; bottom: 100%; left: 50%; translate: -50%; --from: -50% 8px; max-height: calc(100dvh - var(--keys, 0px) - var(--bar) - env(safe-area-inset-top) - 8px); overflow-y: auto }

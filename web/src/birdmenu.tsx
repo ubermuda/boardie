@@ -37,7 +37,7 @@ export function Boards({ board, at, keys, close, leave }: { board: string | unde
           return b.views.length ? <div key={b.id} {...at} class={'msec' + at.class} role="group" aria-label={b.name}>{row()}<Views b={b} class="views">{row}</Views></div> : row(undefined, at)
         }}</Ordered><hr /><Bar /></>}
         <button class="item" role="menuitem" onClick={() => { leave(); if (canEdit()) { newBoard.value = true; go('/') } }}><Plus />New board</button>
-        <button class="item pulls" role="menuitem" onClick={() => { leave(); find() }}><Look size={16} />Search</button>
+        <button class="item pulls" role="menuitem" onClick={() => { leave(); find() }}><Look size={16} />Search and filter</button>
         <a class="item" role="menuitem" href="/for-you" aria-current={path.value === '/for-you' ? 'page' : undefined} onClick={leave}><You />For you<Waiting /></a>
         <a class="item" role="menuitem" href="/" onClick={leave}><All />All boards</a>
         <a class="item" role="menuitem" href="/archive" aria-current={path.value === '/archive' ? 'page' : undefined} onClick={leave}><Box />Archives</a>

@@ -28,6 +28,8 @@ time it takes grows with the text.
   because two boards can write the same label in two ways.
 - An answer can say how many cards there are of each kind: with the same board, labels, person, and
   date. An app adds them up for any filter, without asking again for each one that somebody tries.
+- A filter with words asks the backend which cards of a board have them, because the web app doesn't have all
+  texts of a board. It shows the cards that have them in the title until the answer is there.
 - Late and soon depend on the day, which whoever asks can give, because the server doesn't know
   their time zone. Soon is as many days ahead as the board of the card says.
 - The scan first picks the cards and then reads their texts. SQLite uses a function of ours that

@@ -1526,6 +1526,7 @@ pub fn TestCodesEverywhere() !void {
         .@"see-activity" = .{ .after = 0, .through = 1 },
         .@"update-board" = .{ .color = "plum" },
         .@"move-board" = .{ .first = true },
+        .@"find-on-board" = null,
         .@"list-labels" = null,
         .@"update-label" = .{ .name = "bug", .color = "red" },
         .@"create-view" = .{ .name = "Beta", .labels = .{"beta"} },
@@ -1577,7 +1578,7 @@ pub fn TestCodesEverywhere() !void {
                 if (eq(name, "restore-board") or eq(name, "delete-board")) _ = try owner.ok("POST", cat(boardUrl, "/archive"), null);
                 if (eq(name, "restore-card") or eq(name, "delete-card")) _ = try owner.ok("POST", path(cards, card, "/archive"), null);
                 const key = if (is_card) cat(ref, "-2") else ref;
-                var at = try std.mem.replaceOwned(u8, h.a, url, "{id}", key);
+                var at: S = try std.mem.replaceOwned(u8, h.a, url, "{id}", key);
                 if (has(at, "{view}")) {
                     _ = try owner.ok("POST", cat(boardUrl, "/views"), .{ .name = "Mine", .people = .{"me"} });
                     at = try std.mem.replaceOwned(u8, h.a, at, "{view}", "mine");
@@ -1587,6 +1588,7 @@ pub fn TestCodesEverywhere() !void {
                     at = try std.mem.replaceOwned(u8, h.a, at, "{person}", id(person));
                     if (eq(name, "unshare-board")) _ = try owner.ok("PUT", at, .{ .role = "read" });
                 }
+                if (eq(name, "find-on-board")) at = fmt("{s}?text=card", .{at});
                 if (eq(name, "attach-file")) {
                     const status, const file = try upload(owner, key, "", "a.txt", "hello");
                     try expect(status < 300 and eq(str(file, "cardId"), card));
@@ -2011,6 +2013,7 @@ pub fn TestFindingByFilter() !void {
     var n: i64 = 0;
     for (rows(answer, "counts")) |x| n += num(x, "cards");
     try expect(n == 4 and rows(answer, "counts").len == 4 and rows(answer, "assignees").len == 2);
+    try expect(rows(answer, "labels").len > 0);
     answer = try get(owner, find ++ "counts=true");
     try expect(rows(answer, "cards").len == 0 and field(answer, "more") == .bool and !field(answer, "more").bool);
     // Linda only sees one of the boards.
@@ -2232,6 +2235,26 @@ pub fn TestViews() !void {
     // A label with another name has it there too.
     _ = try linda.ok("PATCH", cat(at, "/labels"), .{ .name = "milestone", .newName = "release" });
     try hasLabels(rows(field(try get(owner, at), "board"), "views")[2], &.{"release"});
+
+    // One with words finds them wherever they are on a card, for its cards and for how many there are.
+    const quiet = try owner.ok("POST", path(lists, lid(b, 1), "/cards"), .{ .title = "Quiet" });
+    _ = try owner.ok("POST", path(lists, lid(b, 1), "/cards"), .{ .title = "Loud quiet" });
+    _ = try owner.ok("POST", cat(cat(cards, id(quiet)), "/comments"), .{ .text = "A LOUD one" });
+    const loud = try owner.ok("POST", all, .{ .name = "Loud", .text = "loud  Quiet" });
+    try equal("loud Quiet", str(loud, "text"));
+    try expect(rows(try get(owner, cat(at, "?view=loud")), "cards").len == 2);
+    try expect(rows(try get(owner, cat(at, "/found?text=LOUD+qui")), "cards").len == 2);
+    try expect(rows(try get(owner, cat(at, "/found?text=nowhere")), "cards").len == 0);
+    for (list(try get(linda, boards))) |x| if (eq(id(x), bid(b))) {
+        const v = rows(x, "views");
+        try expect(rows(v[v.len - 1], "cardsPerList")[1].integer == 2);
+    };
+    _ = try owner.ok("PATCH", cat(all, "/loud"), .{ .people = .{"linda"} });
+    try expect(rows(try get(owner, cat(at, "?view=loud")), "cards").len == 0);
+    _ = try owner.fails(422, "PATCH", cat(all, "/loud"), .{ .text = "a b c d e f g h i j k" });
+    _ = try owner.fails(422, "PATCH", cat(all, "/loud"), .{ .text = "", .people = .{} });
+    _ = try owner.fails(422, "GET", cat(at, "/found"), null);
+    _ = try owner.ok("DELETE", cat(all, "/loud"), null);
 
     const codex, _ = try s.agent(linda, "Codex");
     const m = try mcp(codex, versions[0]);

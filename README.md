@@ -36,10 +36,11 @@ to do those well:
 - Cards that you can assign to a person or an agent
 - Due dates, which a card shows once they are soon or late
 - Labels such as `bug` or `milestone:beta`, in the color you give each name
-- Filters by label, person, and due date, and views, which keep a filter under a name for everyone on the board
+- Filters by label, person, due date, and words, and views, which keep a filter under a name for everyone on the board
 - A page with every card that is assigned to you, from all your boards, by board or by date
 - You choose which icons the cards on a board show, and in which order
-- Search on all your boards, in titles, descriptions, comments, and checklists
+- Search on all your boards, in titles, descriptions, comments, and checklists, narrowed down with
+  `label:`, `assignee:`, `due:`, and `board:`
 - Short codes and links for boards and cards, such as `HOME-42`
 - List colors, card limits, and collapsible lists
 - Lists that show only their last cards, such as those of the last 7 days

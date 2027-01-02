@@ -166,7 +166,7 @@ boardie card delete "Fix login" --yes
 - `label edit` changes a name, a value, or the color of a name on every card of the board. A name that
   is taken is an error.
 - A view is what a board is filtered by, saved under a name, and the same for everyone on the board.
-  `view add` and `view edit` take `--label`, `--person`, and `--due`, each more than once. Any of them is
+  `view add` and `view edit` take `--label`, `--person`, and `--due`, each more than once, and `--text`. Any of a kind is
   enough, and `--all-labels` asks for all the labels. `--person me` is whoever looks at the view, and
   `--person nobody` is for cards without anybody. A link to a view works where a board is asked
   for, but means the whole board: use `board show --view`.

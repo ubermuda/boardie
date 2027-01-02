@@ -12,7 +12,8 @@ cards ([PDR-033](pdr-033-labels.md)), people want to see only those with one of 
 
 ## Decision
 
-- A board can be filtered by label, by who a card is assigned to, and by what is late or due soon.
+- A board can be filtered by label, by who a card is assigned to, by what is late or due soon, and by words
+  ([PDR-036](pdr-036-search-and-filters.md)).
 - Several of a kind mean any of them, and another kind narrows that down. Labels can also mean all
   of them. `bug` also finds `bug:frontend`.
 - A filter is only for the person who set it. It is in the address of the board and nowhere on the

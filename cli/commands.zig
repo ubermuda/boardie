@@ -1126,7 +1126,7 @@ pub const commands = [_]Command{
     \\
     \\Use "boardie view [command] --help" for more information about a command.
     },
-    .{ .path = "view add", .flags = "all-labels? board:b due label person", .min = 1, .max = 1, .help =
+    .{ .path = "view add", .flags = "all-labels? board:b due label person text", .min = 1, .max = 1, .help =
     \\Save a filter of a board as a view, for everyone on it
     \\
     \\Usage:
@@ -1143,6 +1143,7 @@ pub const commands = [_]Command{
     \\  -h, --help[=true|false]         help for add
     \\      --label stringArray         cards with this label, such as bug or milestone:beta; repeat for more
     \\      --person stringArray        cards of this person or agent, by name; me is whoever looks, nobody is for cards without anybody; repeat for more
+    \\      --text string               cards with all of these words, such as "login safari"
     \\
     \\Global Flags:
     \\      --json[=true|false]   print the API's answer as JSON
@@ -1161,7 +1162,7 @@ pub const commands = [_]Command{
     \\Global Flags:
     \\      --json[=true|false]   print the API's answer as JSON
     },
-    .{ .path = "view edit", .flags = "after all-labels? board:b due first? label name person", .min = 1, .max = 1, .help =
+    .{ .path = "view edit", .flags = "after all-labels? board:b due first? label name person text", .min = 1, .max = 1, .help =
     \\Change a view's name, filter, or place
     \\
     \\Usage:
@@ -1181,6 +1182,7 @@ pub const commands = [_]Command{
     \\      --label stringArray         a label, in place of those it had; empty is none; repeat for more
     \\      --name string               the new name
     \\      --person stringArray        a person or agent, in place of those it had; empty is none; repeat for more
+    \\      --text string               words to find, in place of those it had; empty is none
     \\
     \\Global Flags:
     \\      --json[=true|false]   print the API's answer as JSON

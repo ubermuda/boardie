@@ -623,6 +623,15 @@ pub fn scanCount(c: C, r: R, q: Query, on: ?[]const u8, words: []const u8) E!i64
     }, .{ q.person, on, words, q.archived });
 }
 
+/// The labels of all boards that a person sees.
+pub fn labelsOfAll(c: C, r: R, person: Id, first: ?Id) E![]m.Raw {
+    const Row = struct { labels: m.Raw };
+    const rows = try c.all(r, Row, "SELECT b.labels FROM board_people p JOIN boards b ON b.id = p.board_id WHERE p.person_id = ?1 AND b.archived_at IS NULL ORDER BY CASE WHEN b.id = ?2 THEN 0 ELSE 1 END, p.place = 0, p.place, b.created_at", .{ person, first });
+    const out = try r.a.alloc(m.Raw, rows.len);
+    for (rows, out) |x, *o| o.* = x.labels;
+    return out;
+}
+
 /// Everyone who has a card on the boards that a person sees.
 pub fn assignees(c: C, r: R, person: Id) E![]m.ActorRef {
     return c.all(r, m.ActorRef, "SELECT DISTINCT " ++ assignee_columns ++ " FROM board_people p JOIN boards b ON b.id = p.board_id JOIN cards c ON c.board_id = b.id" ++ card_assignee ++

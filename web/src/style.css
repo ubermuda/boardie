@@ -3,6 +3,8 @@
 
 /* Corners: all of them are set here. Faces and dots are always round. */
 :root { --r-dialog: 14px; --r-list: 12px; --r-card: 8px; --r-button: 8px; --r-small: 6px; --r-tiny: 4px; --r-bubble: 20px }
+/* How far every menu opens from its button, see also cardmenu.tsx. */
+:root { --gap: 6px }
 
 /* Colors */
 :root {
@@ -75,7 +77,7 @@ body:not(.dragging) .card:active { background: color-mix(in oklab, var(--act) 9%
 .top [aria-current=page], .flake[aria-pressed=true] { background: var(--hover) } canvas { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 25; pointer-events: none } .lying { z-index: 10 } @media (prefers-reduced-motion: reduce) { .flake { display: none !important } } @media (hover: hover) { .top > a:hover, .ends > a:hover, .ends > button:hover, .bn:hover { background: var(--hover) } } .gap { flex: 1 } .ends { flex: 1 0 auto; display: flex; align-items: center; gap: 6px }
 .ends > .mine { padding: 0 6px } .ends > .with { padding: 0 8px } .top .heads .face { width: 30px; height: 30px; border-color: light-dark(#fff, #1c1f25) } .top .tag { min-height: 26px; background: light-dark(#0000000d, #ffffff1a) }
 .still, .still:hover { cursor: default } .desc.still:hover { background: none } span.name { display: block; line-height: 36px }
-.bm { position: relative } .bn { font-size: 18px; font-weight: 750; max-width: 100% } .bn span { overflow: hidden; text-overflow: ellipsis } .bn svg { flex: none; color: var(--soft) } @media (hover: hover) { .bn svg { transition: opacity .14s } .bn:not(:hover, :focus-visible, [aria-expanded=true]) svg { opacity: 0 } } .bm .pop { top: 46px; left: 0; width: 306px } :is(.bm .sws + .item, .sws + .l, .abreast) { position: relative; margin-top: 23px } .sws + .l { margin-top: 28px } :is(.bm .sws + .item, .sws + .l, .abreast)::before { content: ''; position: absolute; inset: -9px -14px auto; border-top: 1px solid var(--line) } .sws + .l::before { top: -14px }
+.bm { position: relative } .fm { margin-left: 4px } .top .fm > .fb { padding: 0 12px; font-size: 16px; font-weight: 600 } .fb[data-on=true], .fb[aria-expanded=true] { background: var(--hover) } .bn { font-size: 18px; font-weight: 750; max-width: 100% } .bn span { overflow: hidden; text-overflow: ellipsis } .bn svg { flex: none; color: var(--soft) } @media (hover: hover) { .bn svg { transition: opacity .14s } .bn:not(.fb, :hover, :focus-visible, [aria-expanded=true]) svg { opacity: 0 } } :is(.bm, .faces) .pop { top: calc(100% + var(--gap)) } .bm .pop { left: 0; width: 306px } :is(.bm .sws + .item, .sws + .l, .abreast) { position: relative; margin-top: 23px } .sws + .l { margin-top: 28px } :is(.bm .sws + .item, .sws + .l, .abreast)::before { content: ''; position: absolute; inset: -9px -14px auto; border-top: 1px solid var(--line) } .sws + .l::before { top: -14px }
 
 /* Board */
 .lists { flex: 1; display: flex; align-items: flex-start; gap: 16px; padding: 20px max(20px, var(--right)) max(20px, var(--low)) max(20px, var(--left)); overflow: auto hidden; min-height: 0 }
@@ -264,8 +266,8 @@ button.sum:active { opacity: .6 }
   .ends > :is(.wide, .flake), .top .tag > span { display: none } .ends > .with { padding: 0 4px } .ct { padding: 14px 12px 8px 20px } .give { padding-inline: 20px; margin-top: 0 } .note { margin-inline: 18px } .ends { gap: 0 } .top > a, .ends > a, .ends > button, .bn { padding: 0 9px }
   /* The bar is at the bottom, with what is in the middle in the middle of the screen. --bar is its height. */
   .kb { --foot: max(6px, env(safe-area-inset-bottom) - 12px); --bar: calc(47px + var(--foot)); padding-top: env(safe-area-inset-top) }
-  .top { order: 1; display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr); gap: 0; padding: 6px 6px var(--foot); border-width: 1px 0 0 } .top > .home { justify-self: start } .home > svg + svg { rotate: 180deg } .ends { grid-column: 3 }
-  .top .bm > .bn { padding: 0 9px } .bn > svg { display: none } .top > .back { padding-right: 34px }
+  .top { order: 2; display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr); gap: 0; padding: 6px 6px var(--foot); border-width: 1px 0 0 } .top > .home { justify-self: start } .home > svg + svg { rotate: 180deg } .ends { grid-column: 3 }
+  .top .bm > .bn { padding: 0 9px } .bn:not(.fb) > svg, .fb > span { display: none } :is(.top > .home, .fm) { grid-area: 1 / 1 } .fm { margin-left: 58px } .bm + .ends, .top > .bm:not(.fm) { grid-row: 1 } .top > .bm:not(.fm) { grid-column: 2 } .fb > svg { width: 20px; height: 20px } .top > .back { padding-right: 34px }
   .bm { position: static } .bm .pop { top: auto; bottom: 100%; left: 50%; translate: -50%; --from: -50% 8px; max-height: calc(100dvh - var(--keys, 0px) - var(--bar) - env(safe-area-inset-top) - 8px); overflow-y: auto }
   .top .some { max-height: calc(100dvh - 250px - env(safe-area-inset-top)) }
   /* It leaves its place to what is being written, unless that is in the bar itself. */

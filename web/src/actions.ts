@@ -1,10 +1,12 @@
 // Everything a person can do on a board. Each action says what the screen
 // shows at once, and what the server is asked to save.
-import { generateKeyBetween } from 'fractional-indexing'
 import { ApiError, call, Unreachable } from './api'
-import { canEdit, change, imagine, loadBoard, problem, session, shownBoard, shownBoards, shownCard, type Edit } from './store'
+import { sorted } from './labels'
+import { canEdit, change, imagine, loadBoard, problem, session, shownAgents, shownBoard, shownBoards, shownCard, type Edit } from './store'
+import { given, keyOf } from './filters'
+import { filter, showing, staying } from './router'
 import { toast } from './toast'
-import type { ActorRef, Attachment, Board, Card, Item, List } from './types'
+import type { ActorRef, Agent, Attachment, Board, Card, Item, List, Member } from './types'
 
 const now = () => new Date().toISOString()
 
@@ -22,17 +24,24 @@ export function newId(): string {
 interface Placed { id: string; position: string }
 interface Spot { position: string; body: { after?: string; first?: boolean } }
 
+/** A place between two others, or at an end. The server's answer soon replaces it, so it may be longer than one of the server. */
+export function between(a = '', b?: string): string {
+  // V is halfway through the digits and letters that the server uses. The more zeros before it, the closer it is to the first one.
+  for (let c = a; c.length <= Math.max(a.length, b?.length ?? 0); c += '0') if (!b || c + 'V' < b) return c + 'V'
+  return a || 'V' // equal neighbors can't be split
+}
+
 /** Where something goes at an index among its siblings, which don't include it. */
 export function spot(siblings: Placed[], index: number): Spot {
   const i = index < 0 || index > siblings.length ? siblings.length : index
-  const before = siblings[i - 1], after = siblings[i]
-  let position: string
-  // The server's answer replaces this. Equal neighbours can't be split, so the
-  // earlier one's position will do until then.
-  try { position = generateKeyBetween(before?.position ?? null, after?.position ?? null) } catch { position = before?.position ?? 'a0' }
+  const before = siblings[i - 1], after = siblings[i], position = between(before?.position, after?.position)
   if (i === siblings.length) return { position, body: {} }
   return { position, body: before ? { after: before.id } : { first: true } }
 }
+
+/** Somebody, or an agent of whoever is asking, as the one a card is assigned to. */
+export const refTo = (p: Member): ActorRef => ({ automated: false, name: p.name, personId: p.id, color: p.color, picture: p.picture })
+export const agentRef = (a: Agent): ActorRef => { const me = session.value.person!; return { automated: true, name: a.name, personId: me.id, for: me.name, agentId: a.id, color: a.color, icon: a.icon } }
 
 const board = (id: string) => shownBoard(id).peek()
 const cardsOf = (boardId: string, listId: string, except?: string) => (board(boardId)?.cards.get(listId) ?? []).filter((c) => c.id !== except)
@@ -47,11 +56,11 @@ export function createBoard(name: string, refused: () => void): string {
   const id = newId(), listIds = [newId(), newId(), newId()], names = ['To do', 'Doing', 'Done']
   const color = boardColors[(shownBoards.peek()?.length ?? 0) % boardColors.length]!
   const b: Board = { id, code: '', name, color, createdAt: now(), cardFront: '-description checklist comments -attachments due', dueSoon: 7, labels: [], labelPlace: 'under' }
-  let last: string | null = null
+  let last = ''
   const alone = { role: 'admin' as const, people: [{ ...session.peek().person!, role: 'admin' as const }] }
   const undo = imagine({
     seq: 0, board: b, cards: [], ...alone,
-    lists: listIds.map((lid, i) => ({ id: lid, boardId: id, name: names[i]!, color: 'none', cardLimit: 0, showLast: i === 2 ? 20 : 0, showDays: false, done: i === 2, collapsed: false, position: last = generateKeyBetween(last, null) })),
+    lists: listIds.map((lid, i) => ({ id: lid, boardId: id, name: names[i]!, color: 'none', cardLimit: 0, showLast: i === 2 ? 20 : 0, showDays: false, done: i === 2, collapsed: false, position: last = between(last) })),
   })
   change('The board', [{ kind: 'board', id, make: { ...b, ...alone, cardsPerList: [0, 0, 0] } }], () => call('POST', '/boards', { id, name, color, listIds })).then((ok) => { if (!ok) { refused(); undo() } })
   return id
@@ -107,10 +116,18 @@ export function archiveList(boardId: string, id: string) {
 
 /* Cards */
 
+/** What a new card gets from the filter. An agent of somebody else can only be chosen by them. */
+export function gets(boardId: string): { labels: string[]; assignee: ActorRef | undefined } {
+  const { labels, person } = given(filter.value), p = board(boardId)?.people.find((p) => p.id === person), a = shownAgents.value?.find((a) => a.id === person)
+  return { labels, assignee: p ? refTo(p) : a && agentRef(a) }
+}
+
 export function createCard(boardId: string, listId: string, title: string) {
   const id = newId(), at = spot(cardsOf(boardId, listId), -1)
-  const c: Card = { id, code: '', boardId, listId, title, position: at.position, hasDescription: false, itemsDone: 0, itemsTotal: 0, comments: 0, attachments: 0, createdAt: now(), inListSince: now() }
-  return change('The card', [{ kind: 'card', id, make: c }], () => call('POST', `/lists/${listId}/cards`, { id, title }))
+  const { labels, assignee } = gets(boardId)
+  if (filter.value.length) staying.value = [...staying.value, id]
+  const c: Card = { id, code: '', boardId, listId, title, ...(labels.length && { labels: sorted([...labels]) }), assignee, position: at.position, hasDescription: false, itemsDone: 0, itemsTotal: 0, comments: 0, attachments: 0, createdAt: now(), inListSince: now() }
+  return change('The card', [{ kind: 'card', id, make: c }], () => call('POST', `/lists/${listId}/cards`, { id, title, ...(labels.length && { labels }), ...(assignee && { assignee: keyOf(assignee) }) }))
 }
 
 /**
@@ -120,8 +137,9 @@ export function createCard(boardId: string, listId: string, title: string) {
 export function moveCard(boardId: string, id: string, listId: string, index: number, unseen = false) {
   const seen = board(boardId)?.seen.get(listId) ?? [], here = seen.findIndex((c) => c.id === id)
   if (here === index && index >= 0) return
-  const all = cardsOf(boardId, listId, id), next = seen.filter((c) => c.id !== id)[index]
-  const at = spot(all, next ? all.indexOf(next) : -1)
+  const all = cardsOf(boardId, listId, id), there = seen.filter((c) => c.id !== id), next = there[index]
+  // While filtered, it goes right after the card above it. What is between that and the next one doesn't show.
+  const at = spot(all, showing.peek().length && index >= 0 ? all.indexOf(there[index - 1]!) + 1 : next ? all.indexOf(next) : -1)
   const stays = board(boardId)?.cards.get(listId)?.some((c) => c.id === id)
   change('Moving the card', [{ kind: 'card', id, set: { listId, position: at.position, ...(!stays && { inListSince: now() }) } }], () => call('POST', `/cards/${id}/move`, { listId, ...at.body }), { at: unseen ? listId : 'list:' + id })
 }

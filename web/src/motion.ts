@@ -16,6 +16,8 @@ const time = 180
 // What stands in a line only fades, at its full size and in its place. The
 // space for it opens first, and closes last.
 const calmly = { open: 160, fadeIn: 320, after: 110, fadeOut: 200, before: 130 }
+/** While the board is filtered, its cards come and go in a way of their own, see filter.tsx. */
+export const still = { on: false }
 const ghosts = new WeakSet<Node>()
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
 const px = (v: string) => parseFloat(v) || 0
@@ -280,7 +282,7 @@ const scrolls = (box: HTMLElement) => box.matches('.cards') && box.scrollHeight 
 const inside = (box: HTMLElement) => box.matches('.parts') ? 'section' : box.matches('.wrap, .rows') ? `.row, ${folds}` : `${inLine}, ${alone}, ${folds}`
 
 function look(all: MutationRecord[]) {
-  if (calm.matches || document.hidden || drag.peek() || dropped()) return forget()
+  if (still.on || calm.matches || document.hidden || drag.peek() || dropped()) return forget()
   const glides = takeOff()
   const boxes = new Map<HTMLElement, { came: Set<HTMLElement>; went: Map<HTMLElement, Gone>; other: boolean }>()
   for (const m of all) {

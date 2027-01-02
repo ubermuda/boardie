@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { signal } from '@preact/signals'
 import { Archive, ArrowLeft, LayoutGrid, SquareUserRound } from 'lucide'
 import { newBoard } from './boards'
-import { Menu } from './cardmenu'
+import { boxOf, Menu } from './cardmenu'
 import { drag, dropped } from './drag'
 import { isShortcut } from './keyboard'
 import { Ordered } from './order'
@@ -57,13 +57,13 @@ export function Switcher({ board, at }: { board: string | undefined; at: string 
 }
 
 function Boards({ board, at, keys, close, leave }: { board: string | undefined; at: HTMLElement; keys: boolean; close: () => void; leave: () => void }) {
-  const all = shownBoards.value ?? [], r = at.getBoundingClientRect()
+  const all = shownBoards.value ?? [], r = boxOf(at)
   // B and then Enter goes to the next board, and from the last one to the first.
   const next = all[(all.findIndex((b) => b.id === board) + 1) % all.length]?.id
   useEffect(watchBoards, [])
   return (
     <div class="veil" onClick={(e) => { if (e.target === e.currentTarget && !dropped()) close() }}>
-      <Menu x={r.left} y={r.bottom + 6} above={r.top - 6} label="Boards" take={keys || 'menu'} close={close}>
+      <Menu under={r} label="Boards" take={keys || 'menu'} close={close}>
         {all.length > 0 && <><Ordered class="some" all={all}>{(b, at) => {
           const early = () => { loadBoard(b.id).catch(() => {}) }
           return <a key={b.id} {...at} class={'item' + at.class} draggable={false} role="menuitem" href={boardPath(b.id)} data-first={b.id === next ? '' : undefined} aria-current={b.id === board ? 'page' : undefined} onClick={(e) => { dropped() ? e.preventDefault() : leave() }} onPointerEnter={early} onFocus={early}><span class="dot" data-c={b.color} /><span class="cut">{b.name}</span></a>

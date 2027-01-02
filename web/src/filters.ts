@@ -1,0 +1,29 @@
+// What a board is filtered by, as in its address: ?label=bug&label=beta&person=…&due=late.
+// Several of a kind mean any of them, and another kind narrows it. With labels=all, a card
+// needs every label. filter.tsx has what people see of it.
+import { split } from './labels'
+import { daysTo } from './due'
+import type { ActorRef, Card } from './types'
+
+/** Such as label=bug, person= with an ID or nobody, due=late or due=soon, and labels=all. */
+export type Pick = string
+export const every = 'labels=all'
+export const parts = (p: Pick): [kind: string, value: string] => { const i = p.indexOf('='); return [p.slice(0, i), p.slice(i + 1)] }
+/** What an address says. What isn't a filter is left out. */
+export const read = (search: string): Pick[] => [...new Set([...new URLSearchParams(search)].map((x) => x.join('=')))].filter((p) => /^((label|person)=.|due=(late|soon)$|labels=all$)/.test(p))
+export const written = (all: Pick[]) => all.length ? '?' + `${new URLSearchParams(all.map(parts))}`.replaceAll('%3A', ':') : ''
+
+export const keyOf = (a: ActorRef | undefined) => a?.agentId ?? a?.personId ?? ''
+/** The same as what the color of a date says. What is done is neither. */
+export const dueOf = (c: Card, done: boolean, soon: number) => { const n = c.due && !done ? daysTo(c.due) : Infinity; return n < 0 ? 'late' : n <= soon ? 'soon' : '' }
+/** A name also finds its values: bug has bug:frontend. */
+const has = (p: Pick, c: Card, due: string) => { const [kind, v] = parts(p); return kind === 'label' ? !!c.labels?.some((l) => l === v || split(l)[0] === v) : (kind === 'due' ? due : keyOf(c.assignee) || 'nobody') === v }
+export function fits(all: Pick[], c: Card, due: string) {
+  const each = all.includes(every)
+  return all.every((p) => p === every || has(p, c, due) || !(each && p.startsWith('label=')) && all.some((q) => parts(q)[0] === parts(p)[0] && has(q, c, due)))
+}
+/** What a new card gets: each label and person that the filter asks for, where that is only one. */
+export function given(all: Pick[]) {
+  const of = (kind: string) => all.filter((p) => p.startsWith(kind + '=')).map((p) => parts(p)[1]), labels = of('label'), people = of('person')
+  return { labels: labels.length < 2 || all.includes(every) ? labels : [], person: people.length === 1 && people[0] !== 'nobody' ? people[0] : undefined }
+}

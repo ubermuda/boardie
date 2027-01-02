@@ -13,7 +13,7 @@ quietly in the background like one that everybody waits for.
 ## Decision
 
 Each has a limit of its own in `web/size.mjs`: 70 KB for the first screen, with the styles
-and the font, and 70 KB for what loads after it, which was 60 KB until due dates, search, and labels came. `web/src/rest.ts` has what isn't needed
+and the font, and 75 KB for what loads after it, which was 60 KB until due dates, search, labels, and filters came. `web/src/rest.ts` has what isn't needed
 to show a board: open cards, the content of menus, animations, tooltips, and more. It loads
 as soon as the browser is idle, or right away when somebody opens something from it.
 

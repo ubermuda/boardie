@@ -2,14 +2,14 @@ import { Archive as ArchiveShape, Check, Clock, Link, RefreshCw, Search as Glass
 import { signal } from '@preact/signals'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Page } from './bar'
-import { BoardMenu, BoardPeople, BoardScreen } from './board'
+import { BoardFilter, BoardMenu, BoardPeople, BoardScreen } from './board'
 import { BoardsScreen } from './boards'
 import { About, answered, apple, install, offer, suggest, title } from './install'
 import { command, isShortcut, layers } from './keyboard'
 import { InHand } from './order'
 import { Me } from './me'
 import { dismiss, fresh, lines, opened, recent, show, watch } from './recap'
-import { fromCli, path, rename } from './router'
+import { filter, fromCli, path, rename } from './router'
 import { boardPath, cardPath, hasNotes, here, installed, isCard, isID, loadBoard, loadCard, online, run, session, settled, shownBoard, until } from './store'
 import { season, seasonal, snowing, toggleSnow } from './seasons'
 import { Switcher, Waiting } from './switcher'
@@ -20,6 +20,7 @@ import { Act, Ask, Close, Down, icon, focus, later, list, Logo, plural, question
 
 const CardDialog = later(() => import('./rest').then((m) => m.CardDialog))
 const Archive = later(() => import('./rest').then((m) => m.ArchiveScreen))
+const FilterLine = later(() => import('./rest').then((m) => m.FilterLine))
 const ForYou = later(() => import('./rest').then((m) => m.ForYou))
 const Settings = later(() => import('./pages').then((m) => m.SettingsScreen))
 const RecapList = later(() => import('./rest').then((m) => m.RecapList))
@@ -42,7 +43,9 @@ export function App() {
   const { ref, card, board } = here.value
   const at = closed ? undefined : card && board ? cardPath(card) : board ? boardPath(board) : undefined
   // The code of something new comes a moment later, and an old one is replaced.
-  useLayoutEffect(() => { if (at && at !== path.peek()) rename(at) }, [at, ref])
+  // So has a board its filter.
+  const by = card ? undefined : filter.value
+  useLayoutEffect(() => { if (at) rename(at, !card) }, [at, ref, by])
   const shown = board ? shownBoard(board).value?.board : undefined
   useLayoutEffect(() => {
     document.documentElement.dataset.c = shown?.color ?? 'blue'
@@ -57,6 +60,7 @@ export function App() {
     <div class="kb">
       {!online.value && <div role="status" class="lost">Connection lost. Editing is paused, and your unsaved text is still here.</div>}
       <Bar board={board} at={kind ?? ''} />
+      {board && <FilterLine key={board} id={board} />}
       {ref && !board ? <Find key={ref} id={card ?? ref} card={isCard(ref)} /> : board ? <BoardScreen key={board} id={board} card={!!card} /> : kind === 'for-you' ? <ForYou /> : kind === 'archive' ? <Archive /> : kind === 'settings' ? <Settings tab={id ?? ''} /> : <BoardsScreen />}
       {card && board && <CardDialog key={card} id={card} board={board} />}
       {finding.value !== null && <Search from={finding.value} board={board} close={() => { finding.value = null }} />}
@@ -97,7 +101,7 @@ function Bar({ board, at }: { board: string | undefined; at: string }) {
   return (
     <header class="top">
       <Switcher board={board} at={at} />
-      {board && <BoardMenu key={board} id={board} />}
+      {board && <><BoardMenu key={board} id={board} /><BoardFilter key={'f' + board} id={board} /></>}
       <div class="ends">
         {board && <BoardPeople key={board} id={board} />}
         <div class="gap" />

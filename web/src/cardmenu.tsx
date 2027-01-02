@@ -39,12 +39,19 @@ export function usePages(ref: RefObject<HTMLElement | null>, page?: boolean) {
 }
 
 const items = 'button:enabled, a[href]'
-/** A menu that stays inside the window. `other` is where its right side goes when there is no room, and `above` its bottom. */
-export function Menu({ x, y, other, above, width, page, label, take, dialog, close, children }: { x: number; y: number; other?: number; above?: number; width?: number; page?: boolean; label: string; take: boolean | 'menu'; /** It has more than a list of choices. */ dialog?: boolean | undefined; close: () => void; children: ComponentChildren }) {
+/** How far every menu opens from its button. --gap in style.css is the same, for those that a style puts there. */
+const gap = 6
+/** Where a button is for a menu under it. It is a bit smaller while it is pressed, which doesn't count. */
+export function boxOf(el: HTMLElement) {
+  const r = el.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight
+  return new DOMRect(r.x + (r.width - w) / 2, r.y + (r.height - h) / 2, w, h)
+}
+/** A menu that stays inside the window. It opens `under` a button, and above it when there is no room, or at a place. `other` is where its right side goes when there is no room. */
+export function Menu({ under, x = under!.left, y = under!.bottom + gap, other, width, page, label, take, dialog, close, children }: { under?: DOMRect; x?: number; y?: number; other?: number; width?: number; page?: boolean; label: string; take: boolean | 'menu'; /** It has more than a list of choices. */ dialog?: boolean | undefined; close: () => void; children: ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null), typed = useRef({ text: '', at: 0 })
   const turn = usePages(ref, page)
   useLayoutEffect(() => {
-    const el = ref.current!
+    const el = ref.current!, above = under && under.top - gap
     if (width) el.style.minWidth = Math.max(190, width) + 'px'
     if (above !== undefined) el.style.maxHeight = Math.floor(Math.max(above, innerHeight - y)) - 9 + 'px'
     el.style.left = '' // the place of an earlier page would limit the width

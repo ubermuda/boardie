@@ -1,18 +1,20 @@
 // Choosing the labels of a card, and the page with all those of a board.
-import { Check, Tag as TagShape, X } from 'lucide'
+import { Check, ListFilter, Tag as TagShape, X } from 'lucide'
 import { signal } from '@preact/signals'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { call, get } from './api'
-import { Menu } from './cardmenu'
+import { boxOf, Menu } from './cardmenu'
 import { colorOf, join, peek, relabeled, sorted, split, type Color, type Relabel } from './labels'
-import { change, shownBoard, type ShownBoard } from './store'
+import { setFilter } from './filter'
+import { go as show } from './router'
+import { boardPath, change, shownBoard, type ShownBoard } from './store'
 import type { Board, Card, LabelInUse } from './types'
 import { Down, Edit, icon, Label, plural, Plus, State } from './ui'
 
 export const Tag = icon(TagShape)
-const Tick = icon(Check, 16, 2), Off = icon(X)
+const Tick = icon(Check, 16, 2), Off = icon(X), Only = icon(ListFilter)
 const colors = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'violet', 'pink', 'gray'] as const
-const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 const low = (s: string) => s.toLowerCase(), base = (l: string) => split(l)[0], like = (a: string, b: string) => low(a) === low(b)
 const clean = (s: string) => s.trim().replace(/\s+/g, ' ').replace(/\s*:\s*/, ':')
 
@@ -20,7 +22,7 @@ const clean = (s: string) => s.trim().replace(/\s+/g, ' ').replace(/\s*:\s*/, ':
 const used = signal<{ board: string; all: LabelInUse[] } | null>(null)
 const load = (board: string) => get<LabelInUse[]>(`/boards/${board}/labels`).then((all) => { used.value = { board, all } }, () => {})
 /** By name, with their values. Also those that only just came. */
-function useLabels(b: ShownBoard, c?: Card) {
+export function useLabels(b: ShownBoard, c?: Card) {
   const id = b.board.id, all = new Set([...(c ? [c] : []), ...[...b.cards.values()].flat()].flatMap((x) => x.labels ?? [])), known = used.value?.board === id ? used.value.all : []
   const mark = JSON.stringify([b.board.labels, [...all].sort()])
   useEffect(() => { const t = setTimeout(load, 150, id); return () => clearTimeout(t) }, [id, mark])
@@ -56,16 +58,16 @@ function Colors({ b, name }: { b: ShownBoard; name: string }) {
   return <div class="hsws" role="group" aria-label={`Color of ${name}`} onPointerLeave={() => { peek.value = null }}>{colors.map((color) => <button key={color} type="button" class="hsw" data-h={color} aria-label={color} aria-pressed={color === now} onPointerEnter={(e) => { if (e.pointerType === 'mouse') peek.value = { name, color } }} onClick={() => { peek.value = null; if (color !== now) update(b, { name, newName: name, color }) }} />)}</div>
 }
 
-/* What glides: the children of some boxes, each to its new place in its box */
+/* What glides: the children of some boxes, or `which` is in them, each to its new place in its box */
 
-const places = (boxes: Element[]) => new Map(boxes.flatMap((box, i) => {
+export const places = (boxes: Element[], which = ':scope > *') => new Map(boxes.flatMap((box, i) => {
   const b = box.getBoundingClientRect()
-  return ([...box.children] as HTMLElement[]).map((el) => { const r = el.getBoundingClientRect(); return [i + (el.dataset.k ?? el.dataset.card ?? el.className.split(' ')[0]!), { el, r, x: r.x - b.x, y: r.y - b.y }] as const })
+  return [...box.querySelectorAll<HTMLElement>(which)].map((el) => { const r = el.getBoundingClientRect(); return [i + (el.dataset.k ?? el.dataset.card ?? el.className.split(' ')[0]!), { el, r, x: r.x - b.x, y: r.y - b.y }] as const })
 }))
-function go(was: ReturnType<typeof places>, boxes: Element[], duration: number) {
+export function go(was: ReturnType<typeof places>, boxes: Element[], duration: number, which?: string) {
   if (calm()) return
   const how = { duration, easing: 'cubic-bezier(.2, .8, .2, 1)' }
-  for (const [key, { el, r, x, y }] of places(boxes)) {
+  for (const [key, { el, r, x, y }] of places(boxes, which)) {
     const o = was.get(key)
     if (r.bottom < 0 || r.y > innerHeight) continue
     if (!o) { el.animate({ opacity: [0, 1] }, how); continue }
@@ -95,7 +97,7 @@ export function Labels({ c, b, fixed }: { c: Card; b: ShownBoard; fixed: boolean
     const a = e.animate({ opacity: 0 }, { duration: 110, easing: 'ease-out', fill: 'forwards' }), end = () => { remove(c, l); a.cancel() }
     return a.finished.then(end, end)
   }
-  const r = open?.el.getBoundingClientRect()
+  const r = open && boxOf(open.el)
   // Its value can change meanwhile, and somebody else can take the label off.
   const label = open?.label && all.find((l) => base(l) === base(open.label!))
   return <div class="labs" ref={box}>
@@ -103,7 +105,7 @@ export function Labels({ c, b, fixed }: { c: Card; b: ShownBoard; fixed: boolean
     <button type="button" class={all.length ? 'put plus' : 'put link soft'} data-k={all.length ? '+' : undefined} aria-label={all.length ? 'Add a label' : undefined} data-tip={all.length ? 'Add a label' : undefined} aria-haspopup="dialog" aria-expanded={!!open && !open.label} onClick={(e) => show(e)}>{all.length ? <Plus /> : <><Tag />Add a label</>}</button>
     <State id={'labels:' + c.id} />
     {r && (label || !open!.label) && <div key={label ?? '+'} class="veil" onClick={(e) => { if (e.target === e.currentTarget) close() }}>
-      <Menu x={r.left} y={r.bottom + 6} above={r.top - 6} width={290} label={label ? 'Change this label' : 'Add a label'} take={label ? open!.keys || 'menu' : false} dialog={!label} close={close}>
+      <Menu under={r} width={290} label={label ? 'Change this label' : 'Add a label'} take={label ? open!.keys || 'menu' : false} dialog={!label} close={close}>
         {label ? <Change c={c} b={b} l={label} close={close} off={() => off(label)} other={() => setOpen({ el: open!.el, keys: true, text: base(label) + ':' })} /> : <Choose c={c} b={b} start={open!.text ?? ''} below={r.bottom} off={(l) => { remove(c, l) }} close={close} />}
       </Menu>
     </div>}
@@ -151,7 +153,8 @@ function Change({ c, b, l, close, off, other }: { c: Card; b: ShownBoard; l: str
     {values.length > 0 && known!.bare && item(undefined)}{values.map(item)}
     <button type="button" class="item" role="menuitem" onClick={other}><Plus />{values.length ? 'Another value' : 'Add a value'}</button>
     <hr /><p class="lab why">Color</p><Colors b={b} name={name} /><p class="hint why">For every {name} on this board.</p>
-    <hr /><button type="button" class="item" role="menuitem" onClick={off}><Off />Remove label</button>
+    <hr /><button type="button" class="item" role="menuitem" onClick={() => { close(); setFilter(b.board.id, ['label=' + l]); show(boardPath(b.board.id)) }}><Only />Show only these cards</button>
+    <button type="button" class="item" role="menuitem" onClick={off}><Off />Remove label</button>
   </div>
 }
 

@@ -37,7 +37,8 @@ them. Without them, people made a board for each kind of work, or wrote the kind
 - Several values for one name, such as `bug:frontend+backend`. A value can't have a `+`, so that
   this stays possible.
 - Making values before a card has them.
-- Filters, and labels on "For you" and in the menu of a card on the board.
+- Filters, which came the day after ([PDR-034](pdr-034-filters.md)).
+- Labels on "For you" and in the menu of a card on the board.
 
 ## What follows
 

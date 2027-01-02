@@ -8,7 +8,7 @@ import { Bot, Calendar, ChevronDown, ChevronsRightLeft, Ellipsis, MessageSquare,
 import { usePages } from './cardmenu'
 import { daysTo, dueText } from './due'
 import { split } from './labels'
-import { canEdit, mine, session, settled, states, until } from './store'
+import { canEdit, mine, session, settled, states, until, working } from './store'
 import { news } from './recap'
 import type { ActorRef, Card, PersonRef } from './types'
 import { keep, kept } from './drafts'
@@ -186,8 +186,13 @@ export const Tags = ({ all, colors, up }: { all: string[]; colors: string; up: b
 
 /** When a card is due. */
 export const Due = ({ day, done }: { day: string; done?: boolean | undefined }) => { const n = done ? 1 : daysTo(day); return <span class={'due' + (n < 0 ? ' late' : n ? '' : ' today')}><Day label="Due" />{dueText(day, done)}</span> }
+/** The face of whoever has a card, with a ring while an agent works on it. `named` is for where the name is next to it. */
+export function Holder({ id, a, named }: { id: string; a: ActorRef; named?: boolean }) {
+  const on = working(id, a), name = `${a.name} ${whose(a)}`.trim(), tip = on ? name + ' is working on this' : named ? undefined : name
+  return <span class={on ? 'to works' : 'to'} role={tip ? 'img' : undefined} aria-label={on ? tip : tip && 'Assigned to ' + nameOf(a)} data-tip={tip}><By a={a} /></span>
+}
 /** What the front of a card shows, in the order that its board says. What is hidden has a minus there. */
-export function Signs({ c, front, due }: { c: Pick<Card, 'hasDescription' | 'itemsDone' | 'itemsTotal' | 'comments' | 'attachments' | 'assignee' | 'due'>; front: string; due: boolean }) {
+export function Signs({ c, front, due }: { c: Pick<Card, 'id' | 'hasDescription' | 'itemsDone' | 'itemsTotal' | 'comments' | 'attachments' | 'assignee' | 'due'>; front: string; due: boolean }) {
   const all: Record<string, ComponentChildren> = {
     description: c.hasDescription && <span><Text label="Has a description" /></span>,
     checklist: c.itemsTotal > 0 && <span><Check label="Checklist" />{c.itemsDone}/{c.itemsTotal}</span>,
@@ -196,7 +201,7 @@ export function Signs({ c, front, due }: { c: Pick<Card, 'hasDescription' | 'ite
     due: due && <Due day={c.due!} />,
   }
   const shown = front.split(' ').map((x) => all[x]).filter(Boolean)
-  return shown.length || c.assignee ? <span class="meta">{shown}{c.assignee && <span class="to" role="img" aria-label={'Assigned to ' + nameOf(c.assignee)} data-tip={`${c.assignee.name} ${whose(c.assignee)}`.trim()}><By a={c.assignee} /></span>}</span> : null
+  return shown.length || c.assignee ? <span class="meta">{shown}{c.assignee && <Holder id={c.id} a={c.assignee} />}</span> : null
 }
 
 const Robot = icon(Bot, 16, 1.8)

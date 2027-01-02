@@ -148,7 +148,7 @@ function CardFront({ id, b, back }: { id: string; b: ShownBoard['board']; back: 
   return <>
     <button class="item" style="margin:-5px 0 7px" ref={focus} onClick={back}><Back />Back</button>
     <p class="lab">What cards show</p>
-    <div class="try"><div class="card">{tags(true)}<span class="title">Plan the summer party</span>{tags(false)}<Signs front={now} due c={{ hasDescription: true, itemsDone: 1, itemsTotal: 2, comments: 3, attachments: 1, due: today.value, assignee: { ...session.value.person!, personId: session.value.person!.id, automated: false } }} /></div></div>
+    <div class="try"><div class="card">{tags(true)}<span class="title">Plan the summer party</span>{tags(false)}<Signs front={now} due c={{ id: '', hasDescription: true, itemsDone: 1, itemsTotal: 2, comments: 3, attachments: 1, due: today.value, assignee: { ...session.value.person!, personId: session.value.person!.id, automated: false } }} /></div></div>
     <Ordered class="sgs" all={all.map((x) => ({ id: key(x), name: fronts[key(x)][0], on: key(x) === x }))} move={(what, index) => save(placed(what, index))}>{({ id: what, name, on }, { class: c, ...at }) => {
       const Icon = fronts[what][1]
       return <div key={what} {...at} class={'sg' + c}>

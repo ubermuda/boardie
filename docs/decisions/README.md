@@ -77,6 +77,7 @@ Everything listed here holds today. What was replaced is in [the archive](archiv
 | [PDR-033](pdr-033-labels.md) | Cards can have labels, with a value if needed, and each name has a color |
 | [PDR-034](pdr-034-filters.md) | A board can be filtered, by each person for themselves, and its address has the filter |
 | [PDR-035](pdr-035-views.md) | A view is a filter with a name, the same for everyone on the board |
+| [PDR-036](pdr-036-who-is-working.md) | The face of an agent that works on its card has a ring |
 
 ## When to write one
 

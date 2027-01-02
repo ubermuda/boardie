@@ -26,7 +26,7 @@ import { toast } from './toast'
 import type { ActorRef, Attachment, Card, Comment, HistoryEntry, Item } from './types'
 import { Viewer } from './viewer'
 import { Neighbors } from './walk'
-import { Act, Auto, Busy, By, Clip, Close, Day, Dialog, Dots, Due, Edit, focus, icon, plural, Plus, question, size, Speech, State, Text, Time, useDraft, nameOf, list, useLeave, Wait, who, whose, Join } from './ui'
+import { Act, Auto, Busy, By, Clip, Close, Day, Dialog, Dots, Due, Edit, focus, Holder, icon, plural, Plus, question, size, Speech, State, Text, Time, useDraft, nameOf, list, useLeave, Wait, who, whose, Join } from './ui'
 
 /** Opened from the Home Screen of an iPhone. Other browsers don't have this. */
 const inApp = !!(navigator as { standalone?: boolean }).standalone
@@ -120,7 +120,7 @@ export function CardDialog({ id, board }: { id: string; board: string }) {
 /** The line under the title: who has the card, when it is due, and its labels. There is nobody to choose for somebody on their own. */
 function Given({ c, b, fixed }: { c: Card; b: ShownBoard; fixed: boolean }) {
   const a = c.assignee, options = fixed ? null : assignees(c, b.people), done = b.lists.some((l) => l.id === c.listId && l.done)
-  const say = a ? <><By a={a} /><span class="cut">Assigned to <b>{mine(a) ? 'you' : nameOf(a)}</b></span></> : <><Join />Assign to someone</>
+  const say = a ? <><Holder id={c.id} a={a} named /><span class="cut">Assigned to <b>{mine(a) ? 'you' : nameOf(a)}</b></span></> : <><Join />Assign to someone</>
   const due = c.due && <Due day={c.due} done={done} />, day = c.due ? 'Due ' + written(c.due, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) : ''
   if (fixed && !a && !due && !c.labels) return null
   return <div class="give">
@@ -178,7 +178,7 @@ function Leave({ close, untouched, onKeyDown, children }: { close: () => void; u
 }
 
 /** Who else is busy on the card: with its description, or with an answer. */
-const busy = (id: string, description: boolean) => signs.value.filter((s) => s.cardId === id && (s.on === 'description') === description)
+const busy = (id: string, description: boolean) => signs.value.filter((s) => s.cardId === id && s.on !== 'card' && (s.on === 'description') === description)
 
 function DescriptionPart({ id, text, fixed, reads }: { id: string; text: string; fixed: boolean; reads: boolean }) {
   const [draft, show] = useState<string | null>(null), [old, setOld] = useState(false)

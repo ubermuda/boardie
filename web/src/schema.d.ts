@@ -630,7 +630,7 @@ export interface paths {
         put?: never;
         /**
          * Show that you are working on a card
-         * @description Whoever has the card open sees it at once, with your name. It isn’t saved. It goes away by itself after a while, and once you did what it is about. Call it again to keep it longer.
+         * @description It is seen at once, with your name, and isn’t saved. With `card`, an agent or script works on the card, which has to be assigned to it. Everyone on the board sees that, until it stops, somebody else gets the card, or the card goes to another board. Otherwise, whoever has the card open sees what you are busy with, until you did that. All go away by themselves after a while. Call it again to keep it longer.
          */
         post: operations["show-working"];
         /** Stop showing that you are working on a card */
@@ -725,7 +725,7 @@ export interface paths {
          * @description Follow every change as it happens, as [server-sent events](https://developer.mozilla.org/docs/Web/API/Server-sent_events).
          *
          *     - `change`: something changed. The data is an Event and the ID is its sequence number.
-         *     - `working`: somebody is busy on a card right now, or not any more. The data has `cardId`, `boardId`, `who`, and `on`: `thinking`, `comment`, or `description`. Without `on` they stopped. It isn’t a change: it has no ID, and isn’t kept. After connecting you get the ones there are, so forget those from before. You don’t get your own.
+         *     - `working`: somebody is busy on a card right now, or not any more. The data has `cardId`, `boardId`, `who`, and `on`: `thinking`, `comment`, or `description`. Without `on` they stopped. An agent or script can also work on a card that it has, next to one of those. Then `on` is `card`, and with `ended` they stopped. It isn’t a change: it has no ID, and isn’t kept. After connecting you get the ones there are, so forget those from before. You don’t get your own.
          *     - `reset`: events after the one you gave are no longer kept. Load what you need again and continue from the `seq` in the data.
          *     - `ping`: sent when there was nothing else to send for 15 seconds, also while other boards change. The first one comes at once, and its `seq` is the last event from before you connected. Its `version` is the version of Boardie that is running.
          *
@@ -2782,11 +2782,11 @@ export interface components {
         };
         "Show-workingRequest": {
             /**
-             * @description What you are busy with. The sign for a comment goes away once you add one, the one for the description once you change the card, and thinking with any change to the card.
+             * @description What you are busy with. The sign for a comment goes away once you add one, the one for the description once you change the card, and thinking with any change to the card. The one for the card stays, next to any of these, and whatever you do on the card keeps it for at least 5 more minutes.
              * @default thinking
              * @enum {string}
              */
-            on: "thinking" | "comment" | "description";
+            on: "thinking" | "comment" | "description" | "card";
             /**
              * Format: int64
              * @description How long to show it. Without it, that is 5 minutes for agents and scripts. For a person it is 15 seconds with a comment, and 2 minutes with the description.
@@ -4629,7 +4629,10 @@ export interface operations {
     };
     "stop-working": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only this. Without it, everything you show on the card */
+                on?: "thinking" | "comment" | "description" | "card";
+            };
             header?: never;
             path: {
                 /** @description ID or code of the card */

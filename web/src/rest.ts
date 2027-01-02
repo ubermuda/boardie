@@ -2,6 +2,7 @@
 // compresses better than several. The settings aren't in it: few open them, and signing in needs them alone, see pages.ts.
 import './arrange'
 import './aside'
+import './clock'
 import './motion'
 import './pull'
 import './texts'

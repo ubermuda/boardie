@@ -1,12 +1,22 @@
-// On a phone, search also opens when the page is pulled down. What scrolls under the finger
-// has to be at its top, so that scrolling back up never turns into it.
+// On a phone, search opens when the page is pulled down. What scrolls under the finger has to
+// be at its top, so that scrolling back up never turns into it. A hint says so, where there is room.
 import { find } from './app'
 import { drag } from './drag'
+import { calm } from './motion'
 
 /** How far the page has to come down, and how far it can at most. It lags behind the finger, more and more. */
 const enough = 64, most = 120
-const phone = matchMedia('(max-width: 680px)'), calm = matchMedia('(prefers-reduced-motion: reduce)')
+const phone = matchMedia('(max-width: 680px) and (pointer: coarse)')
 let held: { page: HTMLElement; x: number; y: number; sign?: HTMLElement; far: number } | null = null
+
+const words = 'Pull down to search'
+function put(name: string) {
+  const el = document.createElement('div')
+  el.className = 'pulls pull ' + name
+  el.ariaHidden = 'true'
+  el.append(document.querySelector('.look svg')!.cloneNode(true), words)
+  return el
+}
 
 /** The page goes back to its place, also while search opens over it. */
 function back() {
@@ -16,8 +26,7 @@ function back() {
   const time = { duration: calm.matches ? 0 : 180, easing: 'ease-out' }
   page.animate({ translate: [page.style.translate, '0 0'] }, time)
   page.style.translate = ''
-  const end = () => sign.remove()
-  sign.animate({ opacity: [sign.style.opacity, 0] }, { ...time, fill: 'forwards' }).finished.then(end, end)
+  sign.animate({ opacity: 0 }, { ...time, fill: 'forwards' }).onfinish = () => sign.remove()
 }
 
 function start(e: TouchEvent) {
@@ -36,19 +45,15 @@ function move(e: TouchEvent) {
   if (!held.sign) {
     if (!down && clientX === x) return
     if (down <= Math.abs(clientX - x)) { held = null; return }
-    const sign = held.sign = document.createElement('div')
-    sign.className = 'pull'
-    sign.ariaHidden = 'true'
-    sign.append(document.querySelector('.look svg')!.cloneNode(true), document.createElement('span'))
-    page.before(sign)
+    page.before(held.sign = put(''))
   }
   e.preventDefault()
   const far = held.far = most * (1 - Math.exp(-Math.max(0, down) / 180)), sign = held.sign!
   page.style.translate = `0 ${far}px`
   sign.style.height = far + 'px'
   sign.style.opacity = `${Math.min(1, far / enough)}`
-  sign.classList.toggle('far', far >= enough)
-  sign.lastElementChild!.textContent = far < enough ? 'Pull down to search' : 'Let go to search'
+  const go = sign.classList.toggle('go', far >= enough)
+  sign.lastChild!.textContent = go ? 'Let go to search' : words
 }
 
 function end(e: TouchEvent) {
@@ -62,3 +67,28 @@ addEventListener('touchstart', start, { passive: true })
 addEventListener('touchmove', move, { passive: false })
 addEventListener('touchend', end)
 addEventListener('touchcancel', end)
+
+// The hint, at the bottom of a board and of the page with all boards. It is only there while
+// nothing else is: what is in its way is seen by the browser, also while lists slide, fold, or grow.
+let hint: HTMLElement | undefined, eyes: IntersectionObserver | undefined
+const inWay = new Set<Element>()
+function look() {
+  const page = document.querySelector('.held:has(> .lists, .tiles, :not(.fy) > .empty)')
+  if (!page || !phone.matches) return
+  hint ??= put('hint off')
+  if (hint.parentNode !== page) page.append(hint)
+  for (const el of page.querySelectorAll('.list, .addl, .tiles, .empty')) eyes!.observe(el)
+}
+function watch() {
+  eyes?.disconnect()
+  inWay.clear()
+  // The bar, up to 69 px high, and the hint above it.
+  eyes = new IntersectionObserver((all) => {
+    for (const { target, isIntersecting } of all) inWay[isIntersecting ? 'add' : 'delete'](target)
+    hint?.classList.toggle('off', !!inWay.size)
+  }, { rootMargin: `${126 - innerHeight}px 0px 0px` })
+  look()
+}
+addEventListener('resize', watch)
+new MutationObserver(look).observe(document.getElementById('app')!, { childList: true, subtree: true })
+watch()

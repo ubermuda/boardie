@@ -905,7 +905,7 @@ sharp corner on the faces in comments was tried and dropped.
 ## Search
 
 - ★ `/` opens it, and ⌘K or Ctrl+K, also while typing and in an open card. The button is a
-  magnifier in the bar: before the links on a computer, and next to the face on a phone.
+  magnifier in the bar, before the links. ★ A phone has none, and pulls down instead.
 - ★ Closing a card that was opened from it leads back to the search as it was, with the same
   words, in the same place. Esc once more closes the search. In that card, J and K go through the
   results, and the one that was open last is then selected.
@@ -925,7 +925,11 @@ sharp corner on the faces in comments was tried and dropped.
 - ★ On a phone, pulling the page down opens it too, as on an iPhone. The page follows the finger, and
   more slowly the further it goes. "Pull down to search" shows above it, and becomes "Let go to search" once it
   is far enough. Letting go earlier puts the page back. It only starts when what is under the finger is at
-  its top, so scrolling back up never opens it. The magnifier stays, because nobody sees a gesture.
+  its top, so scrolling back up never opens it.
+- ★ Nobody sees a gesture, so a dimmed "Pull down to search" is above the bar of a phone, on a
+  board and on the page with all boards, also without any board. It is only there while nothing else
+  is: it fades out as soon as a list or a board needs the room. For the others, and for
+  people who can't pull, "Search" is in the menu on the bird, only on a phone.
 
 ## For you
 

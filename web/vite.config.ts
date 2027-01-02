@@ -24,30 +24,53 @@ const lighter: Plugin = {
         .replace(/\{pedantic:(\w+),gfm:(\w+)\}=this\.options/g, '$1=false,$2=true')
         // markdown.tsx always passes its own.
         .replace(/(this\.options=\w)\|\|\w+(?=[,}])/g, '$1')
+      // Of its sets of rules, only those for these choices are ever used.
+      for (const [what, by] of [
+        [/\{normal:\w+,gfm:(\w+)\}/, '{gfm:$1}'], [/\{normal:\w+,gfm:\w+,breaks:(\w+)\}/, '{breaks:$1}'],
+        [/(block:\w+)\.normal\b/, '$1.gfm'], [/(inline:\w+)\.normal\b/, '$1.breaks'], [/\.normal(?=\.tag\b)/, '.breaks'], [/\.normal(?=\.autolink\b)/, '.breaks'],
+        [/\{if\((\w)\.url===\w+\.url\)\{if\(\1\.text===\w+\.text\)return \w+;if\(\1\.text===\w+\.text\)return (\w+)\}\}/, '{return $2}'],
+      ] as const) {
+        if (!what.test(less)) throw new Error('marked no longer picks its rules as it did. Look at what vite.config.ts leaves out.')
+        less = less.replace(what, by)
+      }
       // What puts the parts together for any options, and an instance of that. markdown.tsx uses the parts.
       const name = (part: string) => new RegExp(`(\\w+) as ${part}\\b`).exec(code)?.[1], end = less.indexOf(`var ${name('Marked')}=class`)
       if (code.length - less.length < 400 || end < 0) throw new Error('marked is no longer built as it was. Look at what vite.config.ts leaves out.')
       less = less.slice(0, end) + `export{${['Lexer', 'Parser', 'Renderer'].map((n) => `${name(n)} as ${n}`)}}`
-      // Patterns that nothing refers to any more, also those in a list of them. The build can't tell that making one does nothing else.
-      for (let before = 0; before !== less.length;) {
-        before = less.length
-        const all = this.parse(less).body.flatMap((line) => line.type === 'VariableDeclaration' ? line.declarations : [])
-        const once = (name: string, dot = '') => less.match(new RegExp(`(?<![\\w$${dot}])${name.replace('$', '\\$')}(?![\\w$])`, 'g'))?.length === 1
-        const gone = all.filter(({ id, init }) => id.type === 'Identifier' && init && 'end' in init && once(id.name, '.'))
-        for (const { init } of gone.reverse()) less = less.slice(0, init!.start) + '0' + less.slice(init!.end)
-        if (before !== less.length) continue
-        const parts = all.flatMap(({ init }) => init?.type === 'ObjectExpression' ? init.properties : []).filter((p) => p.type === 'Property' && p.key.type === 'Identifier' && (/^pedantic./.test(p.key.name) || once(p.key.name)))
-        for (const { start, end } of parts.reverse()) less = less.slice(0, start) + less.slice(end).replace(/^,/, '')
-      }
       // The long way to say renderer[type](token), and how it writes pictures, which markdown.tsx replaces.
       for (const [what, by] of [
         [/switch\((\w)\.type\)\{case"space":\{(\w)\+=([\w.]+)\..*?throw new Error\(\w\)\}\}/s, '$2+=$3[$1.type]($1)'],
         [/switch\((\w)\.type\)\{case"escape":\{(\w)\+=([\w.]+)\..*?throw new Error\(\w\)\}\}/s, '$2+=$3[$1.type==="escape"?"text":$1.type]($1)'],
         [/image\(\{href:[^]*?,\w\}(?=text\()/, ''],
+        // The language of a piece of code, which markdown.tsx leaves out.
+        [/(?<=let )\w=\(\w\|\|""\)\.trim\(\)\.match\([^)]*\)\?\.\[0\],/, ''],
+        [/\w\?'<pre><code class="language-'[^]*?:(?="<pre>)/, ''],
+        // What markdown.tsx doesn't call.
+        [/static get rules\(\)\{return\{[^}]*\}\}/, ''],
+        [/static lexInline\([^]*?\.inlineTokens\(\w\)\}/, ''],
+        [/static parseInline\([^}]*\}/, ''],
         [/,this\.textRenderer=new \w+,this\.textRenderer\.parser=this/, ''],
       ] as const) {
         if (!what.test(less)) throw new Error('marked no longer writes HTML as it did. Look at what vite.config.ts shortens.')
         less = less.replace(what, by)
+      }
+      const key = (p: { type: string; key?: unknown }) => p.type === 'Property' ? (p.key as { name?: string }).name : undefined
+      // Patterns that nothing refers to any more, also those in a list of them. The build can't tell that making one does nothing else.
+      for (let before = 0; before !== less.length;) {
+        before = less.length
+        const all = this.parse(less).body.flatMap((line) => line.type === 'VariableDeclaration' ? line.declarations : [])
+        const once = (name: string, dot = '') => less.match(new RegExp(`(?<![\\w$]${dot})${name.replace('$', '\\$')}(?![\\w$])`, 'g'))?.length === 1
+        const gone = all.filter(({ id, init }) => id.type === 'Identifier' && init && 'end' in init && once(id.name, '|(?<!\\.\\.)\\.'))
+        for (const { init } of gone.reverse()) less = less.slice(0, init!.start) + '0' + less.slice(init!.end)
+        if (before !== less.length) continue
+        const parts = all.flatMap(({ init }) => init?.type === 'ObjectExpression' ? init.properties : []).filter((p) => p.type === 'Property' && p.key.type === 'Identifier' && (/^pedantic./.test(p.key.name) || once(p.key.name)))
+        // And those in rules that are only there to be added to, and replaced there.
+        for (const { id, init } of all) {
+          if (id.type !== 'Identifier' || init?.type !== 'ObjectExpression') continue
+          const by = all.flatMap(({ init }) => init?.type === 'ObjectExpression' && init.properties[0]?.type === 'SpreadElement' && init.properties[0].argument.type === 'Identifier' && init.properties[0].argument.name === id.name ? [init.properties.map(key)] : [])
+          if (by.length && less.match(new RegExp(`(?<![\\w$])${id.name.replace('$', '\\$')}(?![\\w$])`, 'g'))?.length === by.length + 1) parts.push(...init.properties.filter((p) => key(p) && by.every((keys) => keys.includes(key(p)))))
+        }
+        for (const { start, end } of [...new Set(parts)].sort((a, b) => b.start - a.start)) less = less.slice(0, start) + less.slice(end).replace(/^,/, '')
       }
       // Short names for what only its own parts read from each other, such as blockquoteListItemStart. Nothing outside uses one with a capital.
       const own = ['lastIndex', ...[String, RegExp, Array, Number, Object, WeakMap].flatMap((x) => [x, x.prototype].flatMap((y) => Object.getOwnPropertyNames(y)))]

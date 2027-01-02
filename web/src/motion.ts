@@ -19,7 +19,7 @@ const calmly = { open: 160, fadeIn: 320, after: 110, fadeOut: 200, before: 130 }
 /** While the board is filtered, its cards come and go in a way of their own, see filter.tsx. */
 export const still = { on: false }
 const ghosts = new WeakSet<Node>()
-const calm = matchMedia('(prefers-reduced-motion: reduce)')
+export const calm = matchMedia('(prefers-reduced-motion: reduce)')
 const px = (v: string) => parseFloat(v) || 0
 
 // What leaves the page forgets how far it was scrolled.
